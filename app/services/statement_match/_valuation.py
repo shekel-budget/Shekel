@@ -1,51 +1,27 @@
 """What ONE candidate is WORTH, and when the app believes its money moved.
 
-The VALUATION half of the offer set, split out of :mod:`._candidates` at plan
-step ``credit_card:CC-5-4a-1`` when that module crossed the 1,000-line bound
-(ruling **balance:R-IR**: the session that breaks a module is the one that
-splits it, by SUBJECT).  The seam is the one :func:`repriced`'s own docstring
-has drawn since plan step ``bank_import:X-f6a-3c-2``: *the scope answers WHICH
-rows an act may reach; this answers what one of them is WORTH, and the two
-must be asked at different moments.*  :mod:`._candidates` keeps the scope --
-the arms that decide which rows exist and may be offered, and the claims
-that say which are already spoken for -- and calls the constructors here once
-per row; the write doors call :func:`repriced` once per act.
+The VALUATION half of the offer set.  *The scope answers WHICH rows an act may
+reach; this answers what one of them is WORTH, and the two must be asked at
+different moments.*  :mod:`._candidates` decides which rows exist and may be
+offered and asks the constructors here once per row; the write doors ask
+:func:`repriced` once per act.
 
-**ONE construction per kind, because two callers build each and one of them
-writes money with it** (plan step ``bank_import:X-f6a-3c-2``): the offer set
-builds a candidate for every row the account holds, and the accept door
-re-builds the one to four rows an act names -- through the same function, so
-what a row is worth and when the app believes it moved come from one read on
-both sides of the money gate.  One constructor per subject of
-:class:`~._subjects.RowKind`, and two for the SETTLEMENT because a payment has
-two kinds of parent: a PURCHASE (:func:`purchase_candidate`), a Projected
-TRANSACTION (:func:`transaction_candidate`), a still-planned transfer LEG
-(:func:`~._leg_valuation.leg_candidate`, leaf ``balance:X-bi-6-4c-1``, in its
-own module since that leaf took this one past the 1,000-line bound, ruling
-**balance:R-IR**: the seam is the kind), and a SETTLEMENT -- a
-settled row's covering movement, the subject of every settled match since
-ruling **R-CC43** (:func:`settlement_candidate`), or a paid transfer leg's
-(:func:`leg_settlement_candidate`).
+**One construction each for what is recorded and what is planned, because two
+callers build a row and one of them writes money with it** (plan step
+``bank_import:X-f6a-3c-2``): the offer set builds one for everything the account
+holds, and the accept door builds again the few an act names, through the same
+function, so what a row is worth and when its money moved come from one read on
+both sides of the money gate.
 
-**Pricing is the cash ledger's and the settle verbs', never restated here.**
-A purchase and a DATED covering movement are worth
-``cash_ledger.movement_cash_leg`` (ruling **R-BAL35**), the one valuation
-the fold and the ledger book for a movement, over its parent -- a row, or
-the transfer LEG the movement is the record of; a Projected row -- and an
-UN-DATED covering movement, a reverted row's kept record that a match
-re-settles through the row's door -- is worth ``cash_ledger.cash_leg_of``
-over what its own settle verb says it would book, and a still-planned leg
-over what the TRANSFER's would: one price for both,
-:func:`~._settle_price.settle_prices`, the item's PARENT's answer from the
-settle composition (**ruling#1983**).  A
-matcher that computed its own figure could offer a line against a number no
-door would book.
-
-**No site here reaches a transfer through its shadow row** (leaf
-``balance:X-bi-6-4c-1``, ruling **R-BAL106**): a leg arrives as a
-``transfer_legs.TransferLeg`` from the offer set's leg loaders, and every
-figure is asked of the leg's transfer (:func:`~._settle_price.settle_prices`)
-or of the leg (the cash ledger's producers, which take a leg as a row).
+* **Money already recorded** -- a purchase, a bill's payment or one side of a
+  transfer -- is a :class:`~app.services.money_moved.Share`, and
+  :func:`recorded_rows` is its one constructor (step#6233).  What it is worth,
+  when the bank took it and what it is called are the reader's answers.
+* **A plan** is a Projected row (:func:`transaction_candidate`) or a still-planned
+  side of a transfer (:func:`~._leg_valuation.leg_candidate`), worth what
+  settling it would book (:func:`~._settle_price.settle_prices`,
+  **ruling#1983**).  A matcher that computed its own figure could offer a line
+  against a number no door would book.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): reads only, plain
 data in, frozen dataclasses out, no Flask import, no clock read.
@@ -58,178 +34,45 @@ from dataclasses import replace
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
-from app.models.transfer import Transfer
-from app.services import cash_ledger, transfer_legs
-from app.services.settle_day import recorded_settle_day
-from app.services.transfer_legs import TransferLeg
-from app.utils.balance_predicates import is_projected
-
-from ._leg_valuation import (
-    leg_candidate,
-    matched_elsewhere,
-    repriced_leg,
+from app.services import cash_ledger
+from app.services.money_moved import (
+    Share,
+    other_sides_explained,
+    payment_of,
+    shares_of,
 )
+from app.services.transfer_legs import PlanItem, TransferLeg
+
+from ._leg_valuation import leg_candidate, repriced_leg
 from ._settle_price import settle_prices
-from ._subjects import CandidateRow, HeldElsewhere, RowKind
+from ._subjects import CandidateRow, RowKind
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.services.pay_calendar import PayCalendar
 
 
-def _day_basis(row) -> SettledDayBasisEnum | None:
-    """Return WHICH KIND of settle day *row* records, or ``None`` for none.
-
-    Plan step **X-az**.  ONE reading for both candidate constructors, because a
-    transaction and a purchase carry the same pair of columns and answering the
-    question twice is two chances to answer it differently -- which is exactly
-    what the two ``reconciled_by_id`` tests this replaced were.
-
-    **It reads the stored basis and derives nothing.**  The basis is what the
-    row's own settle door recorded: ``observed`` for a day the bank posted,
-    ``asserted`` for the day a balance was asserted FOR (an upper bound), and
-    ``entered`` for the owner's own.  Nothing here re-classifies, because a
-    re-classification is the defect finding **N-332** names.
-
-    Its parameter is the two models' shared
-    :class:`~app.models.mixins.SettleDatedMixin`, which is where the pair is
-    declared once for both -- so this reads a column set the schema guarantees
-    rather than one it happens to share.
-
-    Args:
-        row: A :class:`~app.models.transaction.Transaction` or a
-            :class:`~app.models.transaction_entry.TransactionEntry`.
-
-    Returns:
-        Its :class:`~app.enums.SettledDayBasisEnum` member, or ``None`` when the
-        row carries no settle day at all.
-
-    Raises:
-        ValueError: When the row carries a day and no basis, or a basis and no
-            day (propagated from
-            :func:`app.services.settle_day.recorded_settle_day`).  Each table's
-            ``ck_*_settle_day_basis_pairing`` makes both unstorable, so reaching
-            either means something wrote around every door.
-    """
-    recorded = recorded_settle_day(row)
-    return None if recorded is None else recorded.basis
-
-
-def purchase_candidate(
-    entry: TransactionEntry, calendar: "PayCalendar",
-) -> CandidateRow:
-    """Return one purchase as the candidate value every consumer here shares.
-
-    **ONE construction, because two callers build it and one of them writes
-    money with it** (plan step ``bank_import:X-f6a-3c-2``):
-    :func:`~._candidates._purchase_candidates` builds it for every purchase this account
-    holds, and :func:`~._create.create_purchase_from_line` builds it for the
-    ONE purchase that door has just created -- a row no offer set derived
-    before it can contain.  Two constructions would be two answers to what a
-    purchase is worth and when the app believes it moved, on the two sides of a
-    single match.
-
-    A purchase's cash is :func:`app.services.cash_ledger.movement_cash_leg`
-    -- its stored figure in its PARENT's direction, the one valuation every
-    reader of a movement shares since plan step ``balance:X-bi-3b`` (ruling
-    **R-BAL35**).  This spelled ``-entry.amount`` for itself before that
-    step, total over both signs of the figure (it read *"always money
-    LEAVING"* until plan step ``bank_import:X-gj-2b-3``; ruling
-    **bank_import:R-II** ended that, and a stored refund of ``-28.29`` is a
-    ``+28.29`` cash candidate here, which is why :mod:`._already_held`'s
-    positive-cash set need not be income) but wrong in direction for a
-    movement under an income row.  Every purchase offered here is a DEBIT
-    under a CONTRIBUTING expense row (:func:`~._candidates._purchase_candidates`'s filter;
-    ``create_entry`` refuses an income parent), so on that set the two agree
-    to the cent; the producer is also total where this was not.
-
-    **It takes the calendar since plan step ``bank_import:X-gz``**, for the
-    reason its twin always has: the row states the paycheck it is budgeted in
-    (ruling **R-BI9**), and a purchase's is its ENVELOPE's --
-    ``entry.transaction.pay_period_id``, which every caller already has loaded
-    beside the envelope's name.  Unlike the twin it never declines a row
-    whose period the calendar lacks: a purchase is dated by its own day, and
-    the offer set's period filter is what keeps such a row out of it
-    (``TestTheCalendarIsTheOwnershipSCOPE``), so the placement is ``None``
-    there and the row is otherwise what it was.
-
-    Args:
-        entry: The purchase, with its parent transaction loaded.
-        calendar: The pass's
-            :class:`~app.services.pay_calendar.PayCalendar`, which the
-            envelope's period is read from.
-
-    Returns:
-        Its :class:`~._subjects.CandidateRow`.
-    """
-    return CandidateRow(
-        kind=RowKind.PURCHASE,
-        row_id=entry.id,
-        name=f"{entry.transaction.name}: {entry.description}",
-        cash_amount=cash_ledger.movement_cash_leg(entry.transaction, entry),
-        settled_on=entry.settled_on,
-        is_settled=entry.settled_on is not None,
-        parent_id=entry.transaction_id,
-        envelope_definition_id=entry.transaction.template_id,
-        category_id=entry.transaction.category_id,
-        # WHERE it is budgeted: its envelope's paycheck, read off the parent
-        # the name already reads (plan step ``bank_import:X-gz``).
-        period=calendar.period_by_id(entry.transaction.pay_period_id),
-        # A purchase's budget clock is ONE day, so both ends of its window are
-        # that day: it is not undated, it is dated on a clock the cash column
-        # does not hold (ruling **R-FW**).  ``expected_on`` and
-        # ``expected_through`` derive from it.
-        purchased_on=entry.purchased_on,
-        # WHICH KIND of day ``settled_on`` is, READ rather than inferred (plan
-        # step **X-az**, finding **N-332**).  It tested ``reconciled_by_id`` --
-        # a different question, WHICH statement was seen to show this money --
-        # and that inference was exact over the panel's bound and the bank's
-        # observation and blind to the owner's own typed day, which carries no
-        # link and so read as an observation.  ``CandidateRow.expected_window``
-        # is the single reader and states the measurement.
-        # WHICH REVISION the screen is about to show (plan step
-        # ``bank_import:X-f6d-3``, finding **N-336**).  Read here rather than
-        # by the reader that emits it, for the reason every fact beside it is:
-        # the OFFER SET and the ACCEPT DOOR both build a candidate through this
-        # one constructor, so the state a review is checked against and the
-        # state it was taken against come from the same read.
-        version_id=entry.version_id,
-        settle_day_basis=_day_basis(entry),
-    )
-
-
 def transaction_candidate(
     txn: Transaction, calendar: "PayCalendar", amount: Decimal,
 ) -> "CandidateRow | None":
-    """Return one transaction as the candidate value every consumer shares.
-
-    :func:`purchase_candidate`'s twin, and it exists for the same reason plus
-    one more: **an act RE-PRICES the rows it names**
-    (:func:`~._resolve.resolve_rows`), so the construction the offer set uses
-    and the construction a write door uses have to be one.  Two would be two
-    answers to what a row is worth and when the app believes it moved, on the
-    two sides of a money gate.
+    """Return one planned bill, deposit or envelope as the candidate it is.
 
     Args:
-        txn: The row, with ``entries`` loaded.
+        txn: The row.
         calendar: The pass's
             :class:`~app.services.pay_calendar.PayCalendar`, which the row's
             window is read from.
-        amount: Its signed cash effect, already resolved by
-            :func:`~._settle_price.settle_prices` --
-            taken rather than computed here because the caller has to tell an
-            UNPRICEABLE row (reported) from a zero-valued one (not offerable),
-            and a constructor returning ``None`` for both could not.
+        amount: Its signed cash effect, already resolved
+            (:func:`~._settle_price.settle_prices`) -- taken rather than computed
+            here because the caller has to tell an UNPRICEABLE row (reported)
+            from a zero-valued one (not offerable), and a constructor returning
+            ``None`` for both could not.
 
     Returns:
         Its :class:`~._subjects.CandidateRow`, or ``None`` when the row is worth
         nothing or its pay period is not one this calendar carries -- neither
-        is offerable, and neither is an error.  A transfer's shadow never
-        reaches it (both row arms exclude one, leaf ``balance:X-bi-6-4c-1``),
-        so the candidate carries no ``transfer_id``.
+        is offerable, and neither is an error.
     """
     if not amount:
         return None
@@ -244,353 +87,179 @@ def transaction_candidate(
         row_id=txn.id,
         name=txn.name,
         cash_amount=amount,
-        settled_on=txn.settled_on,
-        is_settled=txn.status.is_settled,
+        bank_day=None,
         category_id=txn.category_id,
         is_envelope=txn.tracks_purchases,
-        # Its own paycheck, whole: ``expected_on`` / ``expected_through`` are
-        # its two ends, derived.
         period=period,
-        # The same fact its twin carries, from the same column and for the same
-        # reason.  A transaction settled through the reconcile panel takes the
-        # assertion's day (``reconcile_service._transactions``), so its window
-        # opens at the period rather than closing on that day.
         # WHICH REVISION the screen is about to show (plan step
-        # ``bank_import:X-f6d-3``, finding **N-336**).  Read here rather than
-        # by the reader that emits it, for the reason every fact beside it is:
-        # the OFFER SET and the ACCEPT DOOR both build a candidate through this
-        # one constructor, so the state a review is checked against and the
-        # state it was taken against come from the same read.
+        # ``bank_import:X-f6d-3``, finding **N-336**): the offer set and the
+        # accept door both build a candidate here, so the state a review is
+        # checked against and the state it was taken against come from one read.
         version_id=txn.version_id,
-        settle_day_basis=_day_basis(txn),
     )
 
 
-def settlement_prices(
-    entries: "Iterable[TransactionEntry]", basis: "cash_ledger.AmountBasis",
-) -> "dict[int, Decimal | None]":
-    """Return what each row's covering movement in *entries* is worth to a statement.
-
-    Two arms, and the day is what tells them apart (plan step
-    ``credit_card:CC-5-4a-1``):
-
-    * a DATED movement is the row's settled record and is worth
-      :func:`app.services.cash_ledger.movement_cash_leg` -- its stored figure
-      in its parent's direction, the ONE valuation the fold and the ledger
-      book for it (ruling **R-BAL35**), ``0.00`` under a parent that no
-      longer contributes;
-    * an UN-DATED one is a REVERTED row's kept record (ruling **R-BAL61**,
-      retained where the money moved by ruling **R-CC42**), and a match
-      re-settles that row through its own door, so it is worth what the door
-      would book: :func:`~._settle_price.settle_prices`, which honours a kept
-      STATED figure and
-      re-prices a ``resolved`` one -- not the movement's stored column,
-      which for a ``resolved`` record is the figure of a plan the owner may
-      have edited since.
-
-    **The un-dated movements' rows are priced as ONE set**
-    (ruling#4557), so an offer arm asks its whole list in one load and a
-    re-price its one movement, a set of one.  A row holds at most one
-    covering movement (``uq_transaction_entries_one_settlement_record``), so
-    no two movements here share a row's price.
-
-    Args:
-        entries: The covering movements, each with its transaction loaded.
-        basis: The pass's :class:`~app.services.cash_ledger.AmountBasis`.
-
-    Returns:
-        ``{entry id: price}`` covering every movement: its signed cash effect
-        on the account it is on, or ``None`` when the amount model cannot
-        price its row's re-settle.
-    """
-    entries = list(entries)
-    kept = settle_prices(
-        [entry.transaction for entry in entries if entry.settled_on is None],
-        basis,
-    )
-    return {
-        entry.id: (
-            kept[entry.transaction.id] if entry.settled_on is None
-            else cash_ledger.movement_cash_leg(entry.transaction, entry)
-        )
-        for entry in entries
-    }
-
-
-def row_is_offered_here(txn: Transaction, account_id: int) -> bool:
-    """Return whether *txn* is a candidate AS A ROW on *account_id*'s screen.
-
-    **The partition between the two arms, in Python** (plan step
-    ``credit_card:CC-5-4a-1``, ruling **R-CC43**): a Projected row on the
-    screen's account is offered as itself by :func:`~._candidates._transaction_candidates`,
-    and a covering movement is offered by :func:`~._candidates._settlement_candidates`
-    exactly when its row is NOT -- a settled row's, on whichever account the
-    money moved; a reverted row's kept movement, where the row's screen is
-    another account's.  One subject per row per screen, never both.  The
-    two queries spell the same partition in SQL from the same two published
-    predicates (``is_projected_clause``, ``Transaction.account_id``); this is
-    :func:`repriced`'s re-read of it against the row as it stands NOW, so a
-    kept movement whose row has since moved onto this account -- where the
-    row is the candidate -- is declined rather than matched twice over.
-
-    **A Projected row on this account whose payment is recorded on ANOTHER
-    account is offered by neither arm here** (plan step
-    ``credit_card:CC-5-4a-5``, leaf 5c-2a, ruling **R-CC137**): the row arm
-    withholds it (``status_seam.payment_recorded_elsewhere_clause``) and its
-    payment is the other account's subject.  This predicate needs no clause
-    for that case, because it is asked only of a movement ON the screen's
-    account (:func:`settlement_candidate` declines any other first), and a
-    row whose payment is here is not that row.  A clause for it would be a
-    guard no input reaches.
-
-    Args:
-        txn: The row.
-        account_id: The screen's account.
-
-    Returns:
-        ``True`` when the row is a Projected row on this screen's account --
-        the row arm's subject, unless its payment is recorded elsewhere.
-    """
-    return is_projected(txn) and txn.account_id == account_id
-
-
-def settlement_candidate(
-    entry: TransactionEntry, calendar: "PayCalendar", amount: Decimal,
-    account_id: int,
+def _plan_row(
+    plan: PlanItem, calendar: "PayCalendar", amount: Decimal,
 ) -> "CandidateRow | None":
-    """Return one covering movement as the candidate value every consumer shares.
+    """Return *plan* as its candidate at *amount*, a bill's row or a transfer's side."""
+    if isinstance(plan, TransferLeg):
+        return leg_candidate(plan, calendar, amount)
+    return transaction_candidate(plan, calendar, amount)
 
-    The third constructor (plan step ``credit_card:CC-5-4a-1``, ruling
-    **R-CC43**), and it exists for the reason the other two do: the offer
-    set and the accept door's re-price build it through ONE function, so
-    what a row's payment is worth and when the app believes it moved come
-    from one read on both sides of the money gate.
 
-    **A SETTLEMENT is the movement's identity with the ROW's record**
-    (:class:`~._subjects.RowKind`): the member names the movement
-    (``row_id``, on the account the money moved through), the price is the
-    row's (*amount*, from :func:`settlement_prices`), the window is the row's
-    paycheck (``period``; no ``purchased_on``, a payment's stored purchase
-    day being its settle day, ruling **R-BAL39**), the door is the row's
-    (``parent_id`` is the row :func:`~._moving._apply_day` re-settles,
-    naming no tender, so the seam books it where the movement is -- the
-    kept record's account, ruling **R-CC42**; it named this account as an
-    echo the door dropped until plan step ``credit_card:CC-5-4a-5``, leaf
-    5c-2a, ruling **R-CC137**).  **It is never a row worth its
-    purchases**: a payment kept by a row that holds a purchase is priced
-    at ``0`` (:func:`settlement_prices` over
-    :func:`~._settle_price.settle_prices`, ruling **R-BAL81**) and declined
-    below, and a DATED one never shares a row with a purchase (a purchase
-    door refuses one under it, ``entry_service.closed_purchases_refusal``,
-    and the status seam a stated figure over purchases, ruling
-    **R-BAL78**).  A transfer leg's payment is
-    :func:`leg_settlement_candidate`'s, and never reaches this constructor:
-    the offer set's row arm excludes a shadow's movement in SQL (leaf
-    ``balance:X-bi-6-4c-1``).  The REVISION is the movement's
-    counter PLUS the row's: the seam mirrors the row's assertion onto the
-    movement, so a settle, a revert, a day or figure correction and a tender
-    re-point all UPDATE the movement -- but a reverted row can be moved to
-    another paycheck or renamed without its kept movement changing, and the
-    row's counter is what sees those.  Both counters only ever rise, so the
-    sum rises on any change to either and a form drawn against an older
-    state of EITHER home is refused as moved
-    (:func:`~._resolve._reject_moved_since_review`); the review of this leaf
-    named the movement's counter alone as narrower than its docstring
-    claimed.
+def recorded_rows(
+    shares: Iterable[Share], calendar: "PayCalendar",
+) -> "list[CandidateRow]":
+    """Return money already recorded as the candidates it is, whatever it was for.
+
+    The one constructor of a recorded row.  Each is its PLAN's candidate, taken
+    onto the record: the paycheck, the category and what a transfer's side says
+    of its other end are the plan's, and the figure, the bank's day and the
+    identity a match names are the record's.
 
     Args:
-        entry: The covering movement, with its transaction loaded.
+        shares: What was recorded.
         calendar: The pass's :class:`~app.services.pay_calendar.PayCalendar`,
-            which the row's window is read from.
-        amount: Its signed cash effect, already resolved by
-            :func:`settlement_prices` -- taken rather than computed here so the
-            caller can tell an UNPRICEABLE row (reported) from a zero-valued
-            one (not offerable), exactly as :func:`transaction_candidate` does.
-        account_id: The screen's account, which decides whether the bill is
-            planned on another one (:attr:`~._subjects.CandidateRow
-            .budgeted_on`) and the partition (:func:`row_is_offered_here`).
+            which each row's paycheck is read from.
 
     Returns:
-        Its :class:`~._subjects.CandidateRow`, or ``None`` when the movement is
-        worth nothing, is not ON this screen's account, its row is this
-        screen's candidate as a row, or its pay period is not one this
-        calendar carries -- none is offerable, and none is an error.  The
-        account test is the offer set's first clause re-asked in Python for
-        :func:`repriced`'s sake: a payment re-pointed onto another account
-        since the screen offered it (a "Paid from" correction, plan step
-        ``credit_card:CC-5-3``) is refused as no longer available rather
-        than written as a member the key
-        ``fk_statement_match_members_entry_account`` would reject at the
-        flush -- a first cut of this leaf declined it in SQL alone, and its
-        own re-price docstring claimed a refusal it did not make.
+        One :class:`~._subjects.CandidateRow` per share, the oldest bank day
+        first and money still on its way last, then by record: the proposals a
+        screen shows must not depend on the order a query answered in.  Those
+        worth nothing and those whose plan is in a paycheck the calendar does
+        not carry are left out: neither is offerable, and neither is an error.
     """
-    if not amount or entry.account_id != account_id:
-        return None
-    txn = entry.transaction
-    if row_is_offered_here(txn, account_id):
-        return None
-    period = calendar.period_by_id(txn.pay_period_id)
-    if period is None:
-        return None
-    return CandidateRow(
-        kind=RowKind.SETTLEMENT,
-        row_id=entry.id,
-        name=txn.name,
-        cash_amount=amount,
-        settled_on=entry.settled_on,
-        is_settled=entry.settled_on is not None,
-        category_id=txn.category_id,
-        is_envelope=txn.tracks_purchases,
-        budgeted_on=(
-            None if txn.account_id == account_id else txn.account.name
-        ),
-        parent_id=txn.id,
-        period=period,
-        version_id=entry.version_id + txn.version_id,
-        settle_day_basis=_day_basis(entry),
+    shares = list(shares)
+    other_side_matched = other_sides_explained(shares)
+    rows = []
+    for share in shares:
+        planned = _plan_row(share.plan, calendar, share.amount)
+        if planned is not None:
+            rows.append(_recorded(
+                share, planned,
+                other_side_matched=share.side.id in other_side_matched,
+            ))
+    return sorted(
+        rows, key=lambda row: (row.bank_day is None, row.bank_day, row.row_id),
     )
 
 
-def held_elsewhere_of(
-    payment: TransactionEntry, amount: Decimal,
-) -> "HeldElsewhere | None":
-    """Return what a screen says about a row it withholds because *payment* is elsewhere.
+def _recorded(
+    share: Share, planned: CandidateRow, *, other_side_matched: bool,
+) -> CandidateRow:
+    """Return *planned*, a share's plan, as the money recorded for it.
 
-    Plan step ``credit_card:CC-5-4a-5`` (leaf 5c-2a): the row arm withholds a
-    Projected row whose payment is recorded on another account (ruling
-    **R-CC137**) and the screen names it (ruling **R-CC140**) at what
-    pressing Paid records NOW (ruling **R-CC139**, developer 2026-10-04:
-    *"Don't display $120 if the bill is $135."*).  *amount* is
-    :func:`settlement_prices` of that payment -- the price the payment's OWN
-    account's screen offers it at (:func:`settlement_candidate`), so the two
-    screens state one figure from one function: for a kept, un-dated
-    payment, :func:`~._settle_price.settle_prices`, which re-prices a
-    ``resolved`` record
-    and honours a stated one -- exactly what Paid records.  On a DATED
-    payment under a Projected row, a drift no door writes, it is the
-    movement's own figure, which is what the card's screen offers; Paid
-    keeps that figure when it was typed and re-prices it when it was
-    resolved.  It is taken rather than computed here for the
-    reason every constructor's is: the caller tells an UNPRICEABLE row
-    (reported among :attr:`~._subjects.Candidates.unpriceable`) from a
-    zero-valued one.
+    Two arms, because the page describes the two by different facts:
 
-    The figure is that price turned back into the row's own terms by
-    ``cash_ledger.movement_figure_for`` -- the sign rule read the other way,
-    so ``-135.00`` of cash under a bill is the bill's ``135.00`` -- and the
-    sentence's verb carries the direction.  The payment's account name is
-    read through a lazy relationship: the shape is rare (production held
-    none on 2026-10-04), and an eager load on every candidate row for it
-    would be paid by every pass.
+    * a PURCHASE has a name, a day and a version of its own, and says which
+      envelope it is in;
+    * a PAYMENT is what its bill or transfer is called, is expected in that
+      plan's paycheck, and is dated through that plan's door.  Its version is
+      its own plus its plan's, because the page shows the plan's name beside it
+      (:attr:`~._subjects.CandidateRow.version_id`).
 
     Args:
-        payment: The row's covering movement, on another account than the
-            screen's, with its transaction loaded.
-        amount: Its signed cash effect, already resolved by
-            :func:`settlement_prices`.
+        share: What was recorded.
+        planned: Its plan's candidate, at the share's own figure.
+        other_side_matched: Whether a bank line on the other account is matched
+            to the other side of the transfer this is one side of.  **With no
+            default**: ``False`` lets the bank's figure be written to the
+            transfer (ruling#5258), so a caller that forgot to ask would let one
+            statement overwrite what another already showed.
 
     Returns:
-        Its :class:`~._subjects.HeldElsewhere`, or ``None`` when the payment
-        is worth nothing: a ``0.00`` row is offered on no screen
-        (:func:`transaction_candidate`, :func:`settlement_candidate`), so it
-        is not withheld for being elsewhere, and a sentence saying it was
-        would give the wrong reason.
+        The recorded row.
     """
-    if not amount:
-        return None
-    txn = payment.transaction
-    return HeldElsewhere(
-        name=txn.name,
-        figure=cash_ledger.movement_figure_for(txn, amount),
-        recorded_on=payment.account.name,
-        is_income=txn.is_income,
+    plan = share.plan
+    row = replace(planned, row_id=share.side.id, bank_day=share.side.bank_day)
+    if share.is_purchase:
+        return replace(
+            row,
+            kind=RowKind.PURCHASE,
+            name=f"{plan.name}: {share.name}",
+            version_id=share.version,
+            is_envelope=False,
+            parent_id=plan.id,
+            envelope_definition_id=plan.template_id,
+            # A purchase's budget clock is ONE day, so both ends of its window
+            # are that day (ruling **R-FW**).
+            purchased_on=share.happened.day,
+        )
+    row = replace(
+        row, kind=RowKind.SETTLEMENT,
+        version_id=share.version + planned.version_id,
     )
-
-
-def leg_settlement_candidate(
-    leg: TransferLeg, calendar: "PayCalendar", account_id: int,
-    *, other_side_matched: bool,
-) -> "CandidateRow | None":
-    """Return a transfer leg's DATED covering movement as the candidate every consumer shares.
-
-    :func:`settlement_candidate`'s LEG twin (leaf ``balance:X-bi-6-4c-1``):
-    **a SETTLEMENT whose parent is a transfer's leg rather than a row** --
-    the member names the movement (``row_id``), the figure is what the
-    movement moves on its account (``cash_ledger.movement_cash_leg``, which
-    takes a leg as a parent: its direction and contributing gate are the
-    transfer's and side's), the window is the transfer's paycheck, the door
-    is the transfer's (``transfer_id``; no ``parent_id``, since it pays no
-    row), and the REVISION is the movement's counter plus the TRANSFER's,
-    for :func:`settlement_candidate`'s reason one row over.  Until this leaf
-    it was built off the SHADOW the movement hangs off.
-
-    **Only a DATED record is a leg's payment** (ruling **R-BAL80**: a
-    settled leg is its dated covering movement).  So a side is a LEG while
-    its transfer is Projected (``transfer_legs.offerable_transfer_legs``),
-    its payment once the money has moved, and NEITHER when its record is
-    un-dated under a transfer that is no longer Projected.  Under a
-    Cancelled transfer (a door-written state: the seam keeps a cancelled
-    row's movement) that was already so -- the contributing gate offers
-    nothing -- and under a Paid or Received one it is a state the
-    status-band rule refuses at commit, which the cash fold also reads as
-    nothing (its plan half needs a Projected parent and its record half a
-    dated movement).  Offering it there booked the WRONG day: an
-    Apply runs ``transfer_service.settle_transfer`` with the bank's day, the
-    parent is already settled so the door keeps its status and drops that
-    day, and the pair repair dates the kept record on the owner's TODAY
-    (measured 2026-09-30: bank day 2024-01-05, record dated the test
-    clock's 2026-03-20 -- ``transfer_service``, which this leaf does not
-    touch, did the same to the shadow's record on the branch base).
-    A row's un-dated kept movement is a candidate where a leg's is not
-    because the row's is a door-written state (ruling **R-CC42**: a reverted
-    card-tendered row) that its own door re-settles on the bank's day.  So
-    a leg's payment is never priced by a derivation that can refuse, and no
-    leg payment is ever unpriceable.
-
-    Args:
-        leg: The leg, carrying the movement as its ``record``
-            (``transfer_legs.recorded_transfer_legs``).
-        calendar: The pass's :class:`~app.services.pay_calendar.PayCalendar`.
-        account_id: The screen's account.
-        other_side_matched: Whether a bank line on the other account is
-            matched to the transfer's other side
-            (:func:`~._leg_valuation.matched_elsewhere`), for
-            :func:`~._leg_valuation.leg_candidate`'s reason.
-
-    Returns:
-        Its :class:`~._subjects.CandidateRow`, or ``None`` when the leg has
-        no DATED record on this screen's account, the movement is worth
-        nothing, or the transfer's pay period is not one this calendar
-        carries -- none is offerable, and none is an error.
-    """
-    record = leg.record
-    if (
-        record is None or record.settled_on is None
-        or record.account_id != account_id
-    ):
-        return None
-    # **The leg's own candidate, re-keyed onto its record**: the name, the
-    # transfer and the paycheck are the LEG's (one construction,
-    # :func:`~._leg_valuation.leg_candidate`, which also declines a zero
-    # figure and a period the calendar lacks), and the movement contributes
-    # its figure, its identity, its day and how that day is known, and its
-    # counter -- which is what a SETTLEMENT is (``RowKind``: the movement's
-    # identity with its parent's record).
-    candidate = leg_candidate(
-        leg, calendar, cash_ledger.movement_cash_leg(leg, record),
-        other_side_matched=other_side_matched,
-    )
-    if candidate is None:
-        return None
+    if planned.transfer_id is not None:
+        return replace(row, other_side_matched=other_side_matched)
     return replace(
-        candidate,
-        kind=RowKind.SETTLEMENT,
-        row_id=record.id,
-        settled_on=record.settled_on,
-        is_settled=True,
-        version_id=record.version_id + leg.transfer.version_id,
-        settle_day_basis=_day_basis(record),
+        row,
+        parent_id=plan.id,
+        budgeted_on=(
+            None if plan.account_id == share.side.account_id
+            else plan.account.name
+        ),
     )
+
+
+def recorded_row(share: Share, calendar: "PayCalendar") -> CandidateRow:
+    """Return a record an act has JUST made as the candidate its match names.
+
+    :func:`recorded_rows` for the doors that build a record and match it in one
+    act: a record made inside a pass is in no offer set derived before it.
+
+    Args:
+        share: The record, saved.
+        calendar: The pass's calendar.
+
+    Returns:
+        Its :class:`~._subjects.CandidateRow`.
+
+    Raises:
+        RuntimeError: When it is worth nothing or its paycheck is not on the
+            calendar: the act that made it had refused both, so this is a broken
+            contract, and loud because money has moved by now and a designed
+            refusal would say that nothing had.
+    """
+    rows = recorded_rows([share], calendar)
+    if not rows:
+        raise RuntimeError(
+            f"The record {share.side.id} was made for a bank line and cannot be "
+            f"matched to it: it moved {share.amount} for {share.plan!r}, and a "
+            "row is offered only at a figure and in a paycheck this pass's "
+            "calendar carries."
+        )
+    (row,) = rows
+    return row
+
+
+def payment_row(plan: PlanItem, calendar: "PayCalendar") -> CandidateRow:
+    """Return the payment a settle has just recorded for *plan*, as its candidate.
+
+    What a match names once its act has paid a planned bill or transfer: the
+    money, never the plan (ruling **R-CC43**).
+
+    Args:
+        plan: The bill's row, or the side of the transfer on the pass's account.
+        calendar: The pass's calendar.
+
+    Returns:
+        Its :class:`~._subjects.CandidateRow`.
+
+    Raises:
+        RuntimeError: When *plan* holds no payment, or one that is no candidate
+            (:func:`recorded_row`).  A settle that books a figure always records
+            one, and no plan worth nothing is offered, so either is a broken
+            invariant.
+    """
+    payment = payment_of(plan)
+    if payment is None:
+        raise RuntimeError(
+            f"{plan!r} was settled for a bank line and holds no payment: a "
+            "settle records one for every figure it books, and the page offers "
+            "no plan whose settle books nothing."
+        )
+    return recorded_row(payment, calendar)
 
 
 def repriced(
@@ -599,31 +268,13 @@ def repriced(
 ) -> "CandidateRow | None":
     """Return *row* as it stands NOW, re-read and re-valued on *account_id*.
 
-    **The scope answers WHICH rows an act may reach; this answers what one of
-    them is WORTH, and the two must be asked at different moments.**  Plan step
-    ``bank_import:X-f6a-3c-2`` first shared both, on the argument that the only
-    way one act can move another's figure is by adding a purchase to it or
-    posting one under it -- which makes the two an envelope and its own child,
-    and is refused.  **Adversarial financial review measured that argument
-    false on 2026-08-19**, with a counterexample and a booked figure:
-
-    ``entry_service.update_entry`` -- which every matched PURCHASE goes through
-    -- called ``entry_credit_workflow.sync_entry_payback`` until step#1034
-    deleted it, and that WROTE the envelope's CC Payback ``estimated_amount``.
-    A payback was a transaction on the SAME account, so it was a candidate, and
-    it was priced from that column.
-    The purchase and the payback were SIBLINGS under one envelope rather than a
-    parent and its own child, so no guard here could see the relation.  Measured:
-    matching a `$25.00` purchase and then the payback dropped the payback from
-    `$60.00` to `$50.00`, and the second match was accepted against the stale
-    `$60.00` -- the ledger booked `$50.00` for a `-$60.00` bank line and the
-    account read **`$10.00` high**.  A fresh derivation refused it by name.
-
-    **So the figure is re-derived per act and the enumeration is abandoned.**
-    Enumerating sibling writes is a guard the next unenumerated writer
-    reopens; re-pricing is total.  It is also cheap in the only way that
-    matters: the 3.593 s belongs to the 827-row SCAN, which is still derived
-    once, and an act names one to four rows.
+    **The figure is re-derived per act and never carried from the offer set.**
+    One act can move another's figure through rows that are neither an envelope
+    nor its own purchase: measured 2026-08-19, matching a `$25.00` purchase moved
+    a sibling row from `$60.00` to `$50.00`, and the second match booked
+    `$50.00` for a `-$60.00` bank line.  Listing such writes is a guard the next
+    unlisted writer reopens; re-pricing is total.  An act names one to four rows,
+    so it is cheap.
 
     Args:
         row: The candidate the scope offered.
@@ -631,98 +282,40 @@ def repriced(
             :class:`~app.services.pay_calendar.PayCalendar`.
         basis: The pass's
             :class:`~app.services.cash_ledger.AmountBasis` (plan step X-au-j).
-            **Sharing it does NOT weaken the re-derivation this function
-            exists for**, and the counterexample above is why it cannot: an
-            :class:`~app.services.cash_ledger.AmountBasis` holds the owner's
-            salary and loan DERIVATIONS, never a per-row answer, and the
-            sibling write that defect turns on writes a ROW's own column.
-            This re-reads the row and its entries from the database either
-            way.  Nothing an accept act does -- settling rows, creating
-            purchases -- writes a salary profile, a payday or a loan
-            parameter, which is the same argument that lets the calendar
-            beside it be shared across the pass.  **A card's worked-out payment
-            is the one exception** (task#2859): its price is read off the
-            pass's memoized fold, so it stays what it was when the pass first
-            folded the card, and what refuses a stale one is
+            Sharing it does not weaken the re-derivation: it holds the owner's
+            salary and loan DERIVATIONS, never a per-row answer, and no act here
+            writes a salary profile, a payday or a loan parameter.  **A card's
+            worked-out payment is the one exception** (task#2859): its price is
+            read off the pass's memoized fold, so it stays what it was when the
+            pass first folded the card, and what refuses a stale one is
             :func:`~._accept._reject_drifted_under_the_act`.
-        account_id: The pass's account (:class:`~._scope.ReviewScope`), the
-            screen a SETTLEMENT is re-read for (:func:`settlement_candidate`:
-            its partition and what it says of the bill's account) -- so a
-            payment re-pointed onto another account since the screen offered
-            it, or one whose row has since become this screen's candidate as
-            a row, re-prices to nothing here and the act naming it is refused
-            rather than booked
-            against money this account never moved.
+        account_id: The pass's account (:class:`~._scope.ReviewScope`).  A record
+            moved to another account since the page offered it answers ``None``,
+            so the act naming it is refused rather than booked against money this
+            account never moved.
 
     Returns:
         The row as it stands now, or ``None`` when it has gone, cannot be
-        priced, or is no longer worth anything -- each of which means the act
-        naming it must be refused rather than applied against a stale figure.
-        **A TRANSACTION that has SETTLED since it was offered is ``None``
-        too** (plan step ``credit_card:CC-5-4a-1``, ruling **R-CC43**): its
-        subject is its movement now, and the act that named the row is a
-        stale form -- and so is a LEG whose transfer has settled, or that is
-        no longer offerable on this screen at all (leaf
-        ``balance:X-bi-6-4c-1``).
+        priced, is worth nothing, or is a plan that has been paid since: its
+        payment is what a line can be matched to now (ruling **R-CC43**).  Each
+        means the act naming it is refused rather than applied to a stale figure.
     """
-    if row.kind is RowKind.PURCHASE:
-        return _repriced_purchase(row, calendar)
+    if row.kind.names_an_entry:
+        here = [
+            share for share in shares_of((row.row_id,)).values()
+            if share.side.account_id == account_id
+        ]
+        return next(iter(recorded_rows(here, calendar)), None)
     if row.kind is RowKind.LEG:
         return repriced_leg(row, calendar, basis, account_id)
-    if row.kind is RowKind.SETTLEMENT:
-        # WHICH parent the payment has is the candidate's own tag, set by the
-        # arm that offered it (``RowKind``'s rule: tagged, never derived
-        # downstream), and a movement never changes parent.
-        if row.transfer_id is not None:
-            return _repriced_leg_settlement(row, calendar, account_id)
-        return _repriced_settlement(row, calendar, basis, account_id)
     return _repriced_transaction(row, calendar, basis)
-
-
-def _repriced_purchase(
-    row: CandidateRow, calendar: "PayCalendar",
-) -> "CandidateRow | None":
-    """Return :func:`repriced`'s PURCHASE arm: the purchase as it stands now."""
-    entry = db.session.get(TransactionEntry, row.row_id)
-    if entry is None or not entry.amount:
-        return None
-    return purchase_candidate(entry, calendar)
-
-
-def _repriced_settlement(
-    row: CandidateRow, calendar: "PayCalendar",
-    basis: "cash_ledger.AmountBasis", account_id: int,
-) -> "CandidateRow | None":
-    """Return :func:`repriced`'s SETTLEMENT arm: the payment as it stands now.
-
-    Re-read by the movement's id and re-valued by :func:`settlement_prices`,
-    then rebuilt for *account_id*'s screen, whose partition
-    (:func:`row_is_offered_here`) is re-asked against the row as it stands.
-    An entry that is no longer a covering movement is not this subject and
-    answers ``None`` -- unreachable through any door (the mark is written once
-    and never cleared; the seam deletes the row instead), stated so a stale
-    id cannot be re-valued as a purchase.
-    """
-    entry = db.session.get(TransactionEntry, row.row_id)
-    if entry is None or not entry.covers_settlement:
-        return None
-    amount = settlement_prices([entry], basis)[entry.id]
-    if amount is None:
-        return None
-    return settlement_candidate(entry, calendar, amount, account_id)
 
 
 def _repriced_transaction(
     row: CandidateRow, calendar: "PayCalendar",
     basis: "cash_ledger.AmountBasis",
 ) -> "CandidateRow | None":
-    """Return :func:`repriced`'s TRANSACTION arm: the Projected row as it stands now.
-
-    A row that has SETTLED since it was offered answers ``None`` (plan step
-    ``credit_card:CC-5-4a-1``, ruling **R-CC43**): its subject is its
-    covering movement now, and an act still naming the row is a stale form
-    the caller refuses.
-    """
+    """Return :func:`repriced`'s arm for a planned row: ``None`` once it is paid."""
     txn = db.session.get(Transaction, row.row_id)
     if txn is None or txn.status.is_settled:
         return None
@@ -730,77 +323,3 @@ def _repriced_transaction(
     if amount is None:
         return None
     return transaction_candidate(txn, calendar, amount)
-
-
-def _repriced_leg_settlement(
-    row: CandidateRow, calendar: "PayCalendar", account_id: int,
-) -> "CandidateRow | None":
-    """Return :func:`repriced`'s leg-payment arm: the paid leg's movement as it stands now.
-
-    :func:`_repriced_settlement`'s LEG twin: re-read by the movement's id as
-    its leg's record (``transfer_legs.recorded_transfer_legs``), which a
-    movement that is no longer a covering movement, or hangs off a dead
-    shadow, is not -- ``None`` then, as there, and so is one a revert has
-    un-dated since (:func:`leg_settlement_candidate` offers a dated record
-    only: the side is its LEG again).
-    """
-    return _leg_payment(
-        transfer_legs.recorded_transfer_legs(
-            TransactionEntry.id == row.row_id,
-        ),
-        calendar, account_id,
-    )
-
-
-def recorded_leg_payment(
-    transfer_id: int, calendar: "PayCalendar", account_id: int,
-) -> "CandidateRow | None":
-    """Return *transfer_id*'s side on *account_id* as its payment's candidate, or ``None``.
-
-    The accept door's read-back of a LEG it has just settled
-    (``_accept._as_recorded``, leaf ``balance:X-bi-6-4c-1``): the side's
-    covering movement, reached as the leg's RECORD through
-    ``transfer_legs.recorded_transfer_legs`` by the transfer and the account,
-    and priced by the same constructor the offer set prices a paid leg with
-    -- the same function on both sides of the money gate, as every candidate
-    here is.  Until that leaf a transfer was ticked as its shadow and read
-    back off the shadow row (``status_seam.covering_movement_of``).
-
-    Args:
-        transfer_id: The transfer the ticked leg is a side of.
-        calendar: The pass's :class:`~app.services.pay_calendar.PayCalendar`.
-        account_id: The screen's account, the leg's.
-
-    Returns:
-        The SETTLEMENT, or ``None`` when that side holds no covering movement
-        or its movement is not a candidate on this screen -- after the
-        transfer's own settle, a broken invariant the caller raises on.
-    """
-    return _leg_payment(
-        transfer_legs.recorded_transfer_legs(
-            Transfer.id == transfer_id,
-            TransactionEntry.account_id == account_id,
-        ),
-        calendar, account_id,
-    )
-
-
-def _leg_payment(
-    legs: "list[TransferLeg]", calendar: "PayCalendar", account_id: int,
-) -> "CandidateRow | None":
-    """Return the one paid leg a lookup found as its payment's candidate, or ``None``.
-
-    The shared tail of the two ways a paid leg is looked up again -- by its
-    movement (:func:`_repriced_leg_settlement`) and by its transfer and
-    account (:func:`recorded_leg_payment`): at most one leg matches either,
-    since a side holds at most one covering movement.
-    """
-    if not legs:
-        return None
-    (leg,) = legs
-    return leg_settlement_candidate(
-        leg, calendar, account_id,
-        other_side_matched=bool(
-            matched_elsewhere(account_id, (leg.transfer.id,)),
-        ),
-    )

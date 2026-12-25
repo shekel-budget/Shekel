@@ -82,8 +82,13 @@
         <p class="small mb-2">
           {% if offer.is_split %}
           You filed {{ offer.filed_count }} <strong>{{ offer.merchant }}</strong>
-          purchase(s) in more than one place. Which should be the standing
+          {% if offer.includes_a_charge %}line(s){% else %}purchase(s){% endif %} in more than one place. Which should be the standing
           answer?
+          {% elif offer.answers[0].item_value %}
+          {# One of the card's own charges (step#1247) is no purchase and goes
+             in no envelope: what the owner said is what it IS. #}
+          You recorded {{ offer.filed_count }} <strong>{{ offer.merchant }}</strong>
+          line(s) as <strong>{{ offer.answers[0].label }}</strong>.
           {% else %}
           You filed {{ offer.filed_count }} <strong>{{ offer.merchant }}</strong>
           purchase(s) into <strong>{{ offer.answers[0].label }}</strong>.
@@ -103,15 +108,15 @@
           <input class="form-check-input" type="radio"
                  id="rule-{{ offer.merchant_id }}-{{ loop.index0 }}"
                  name="rule-{{ offer.merchant_id }}"
-                 value="{% if answer.statement.template_id %}t:{{ answer.statement.template_id }}{% else %}new{% endif %}">
+                 value="{% if answer.item_value %}{{ answer.item_value }}{% elif answer.statement.template_id %}t:{{ answer.statement.template_id }}{% else %}new{% endif %}">
           <label class="form-check-label small"
                  for="rule-{{ offer.merchant_id }}-{{ loop.index0 }}">
-            Always file {{ offer.merchant }} in
+            Always {% if answer.item_value %}record{% else %}file{% endif %} {{ offer.merchant }} {% if answer.item_value %}as{% else %}in{% endif %}
             <strong>{{ answer.label }}</strong>{% if offer.is_split %}
             ({{ answer.count }} this time){% endif %}
           </label>
         </div>
-        {% if not answer.statement.template_id %}
+        {% if not answer.statement.template_id and not answer.item_value %}
         {# The name and category a NEW-envelope answer needs, paired with the
            merchant because that is the key the form reads them by.  Read only
            for the `new` arm, so they ride along harmlessly when a template
@@ -362,22 +367,6 @@
   </p>
   {% endif %}
 
-  {# ── Planned here, paid from another account (R-CC137, R-CC140) ────── #}
-  {# The rows this screen does NOT offer because their payment is recorded
-     on another account, and where to change that.  Each sentence is
-     composed in the SERVICE (``HeldElsewhere.said``) from the same query
-     that withholds the row, so every row named is one withheld; a withheld
-     row worth $0.00, or one nothing can price, is not named. #}
-  {% if page.held_elsewhere %}
-  <div class="alert alert-secondary small" role="note">
-    <ul class="mb-0">
-      {% for held in page.held_elsewhere %}
-      <li>{{ held.said }}</li>
-      {% endfor %}
-    </ul>
-  </div>
-  {% endif %}
-
   {# ── The tab bar ───────────────────────────────────────────────────── #}
   {# EVERY TAB, since plan step X-gj-1c.  The route narrowed this to the three
      it had cards for while Explained and Filed at import were unbuilt -- a tab
@@ -540,14 +529,18 @@
      answer with the pane collapsed, taking the owner out of the card they
      were working in -- and with scripting off, re-opening it is a second
      navigation.  `url_for` drops a None argument, so the ordinary render
-     posts the plain URL. #}
-  {% set open_line = page.opened.line.line_id if page.opened else none %}
+     posts the plain URL.
+
+     THE BROWSER REFILLS NOTHING HERE (step#4991).  Each pick on a card asks
+     the server what goes with it, so after Back a card opens as it is drawn:
+     a pick put back alone would sit beside the answers for another one. #}
+  {% set open_line = page.opened.asked %}
   <form method="post"
         action="{{ url_for('accounts.apply_statement_reconcile', account_id=account.id, open=open_line) }}"
         hx-post="{{ url_for('accounts.apply_statement_reconcile', account_id=account.id, open=open_line) }}"
         hx-target="#statement-reconcile-body"
         hx-swap="outerHTML show:top"
-        hx-disabled-elt="find button[type=submit]"
+        hx-disabled-elt="find button[type=submit]" autocomplete="off"
         data-rec-form>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     {# ONE reader for both methods (``_requested_tab``): the GET carries the
@@ -563,7 +556,7 @@
     </div>
     {% endif %}
     {% for card in section.cards %}
-    {{ line_card(account, card, categories, page.tab, page.opened) }}
+    {{ line_card(account, card, categories, page.item_choices, page.tab, page.opened.of(card.line.line_id)) }}
     {% endfor %}
     {% if section.withheld %}
     <p class="small text-body-secondary">

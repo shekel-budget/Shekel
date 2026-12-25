@@ -16,19 +16,19 @@ that walk beside the door.
 """
 
 import gc
-import re
 from datetime import date
 from decimal import Decimal
 
 from app.extensions import db as _db
 from app.services.balance_at._cash_fold import assembled_fold, balances_at
+from tests._events import bought
 from tests._test_helpers import (
-    add_entry,
     add_txn,
     capture_sql_statements,
     create_savings_account,
     create_transfer,
     read_pass,
+    without_parentheses,
 )
 
 from ._helpers import _instant, _opened_at
@@ -48,8 +48,6 @@ _PURCHASE = Decimal("10.00")
 _PAYCHECK = "2000.00"
 _SAVED = Decimal("50.00")
 
-_WHERE = re.compile(r"\bWHERE\b")
-
 
 def _plan_in(seed_user, period, savings):
     """Add one period's plan: an expense with a purchase in flight, a paycheck, a transfer.
@@ -63,9 +61,9 @@ def _plan_in(seed_user, period, savings):
     """
     expense = add_txn(
         _db.session, seed_user, period, "Groceries", _ESTIMATE,
-        category_key="Groceries",
+        category_key="Groceries", is_envelope=True,
     )
-    add_entry(_db.session, seed_user, expense, _PURCHASE, date(2026, 1, 2))
+    bought(expense, _PURCHASE, date(2026, 1, 2))
     add_txn(
         _db.session, seed_user, period, "Paycheck", _PAYCHECK,
         is_income=True, category_key="Salary",
@@ -84,9 +82,9 @@ def _fold_read(account, scenario):
     references): the plan's rows, so the fold reads
     them from nothing, and the test's held objects are the same in every
     measurement.  The read pass is built outside the capture, so the
-    statements are the fold's own.  Each is kept up to its ``WHERE``: the
-    ``IN`` list after it grows with the plan, which is the one difference
-    this control allows.
+    statements are the fold's own.  Each is kept without what it holds in
+    parentheses: its ``IN`` list grows with the plan, which is the one
+    difference this control allows.
     """
     _db.session.commit()
     gc.collect()
@@ -94,7 +92,7 @@ def _fold_read(account, scenario):
     balances, statements = capture_sql_statements(
         lambda: balances_at(assembled_fold(account, ctx), [_READ_ON]),
     )
-    reads = [_WHERE.split(text, maxsplit=1)[0] for text, _params in statements]
+    reads = [without_parentheses(text) for text, _params in statements]
     return reads, balances[_READ_ON]
 
 

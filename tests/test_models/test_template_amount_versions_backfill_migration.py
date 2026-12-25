@@ -58,6 +58,7 @@ from tests._test_helpers import (
     load_migration_module,
     make_every_period_rule,
     make_salary_profile,
+    leftover_answer_for,
 )
 from tests.test_models._default_amount_drop import (
     readd_the_default_amount_columns,
@@ -126,6 +127,7 @@ def _template(seed_user, name="Geico", amount="165.30"):
         account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=expense.id,
+        leftover_answer_id=leftover_answer_for(),
         name=name,
     )
     _db.session.add(template)
@@ -148,11 +150,12 @@ def _row(  # pylint: disable=too-many-arguments
     reads), the due date the case names, and the status, flags and scenario
     that decide whether it is evidence.  The engine writes into the baseline;
     a what-if row is moved after the fact, which is the one axis that case is
-    about.
+    about.  A settled status is laid by hand, with no payment under it: the
+    backfill reads neither.
     """
     txn = generate_row_of(template, period)
     txn.amount_ownership = AmountOwnership.own(Decimal(amount))
-    txn.due_date = due_date
+    txn.stated_due_date = due_date
     txn.status_id = ref_cache.status_id(status)
     txn.is_override = is_override
     txn.is_deleted = is_deleted
@@ -194,7 +197,7 @@ def _transfer_row(template, period, amount, due_date, *, is_override=False):
     """
     xfer = generate_transfer_of(template, period)
     xfer.amount_ownership = AmountOwnership.own(Decimal(amount))
-    xfer.due_date = due_date
+    xfer.stated_due_date = due_date
     xfer.is_override = is_override
     _db.session.flush()
     return xfer

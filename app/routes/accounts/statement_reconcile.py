@@ -85,6 +85,7 @@ from app.routes.accounts._cash_page import load_cash_account_or_404
 from app.routes.accounts._reconcile_query import (
     asked_for_everything,
     asked_to_open,
+    form_echo,
     opened_ask,
     read_match,
     requested_tab,
@@ -110,7 +111,6 @@ from app.services import balance_at, bank_agreement
 from app.services.category_service import list_active_categories
 from app.services.statement_match import (
     REGISTER_LIMIT,
-    FormEcho,
     MatchAsk,
     MatchReach,
     ReviewScope,
@@ -121,6 +121,7 @@ from app.services.statement_match import (
     reconcile_page,
     refused_adds,
     refused_match,
+    refused_matches,
     refused_transfers,
     review_set,
     rules_worth_offering,
@@ -238,12 +239,16 @@ class ReconcilePass:
             the answer draws open again.
         refused_transfers: The TRANSFERs it refused, likewise
             (:func:`~app.services.statement_match.refused_transfers`).
+        refused_matches: Every MATCH it refused, likewise
+            (:func:`~app.services.statement_match.refused_matches`): the answer
+            draws open those that still need to be told something.
     """
 
     batch: object
     offers: tuple
     refused_adds: tuple
     refused_transfers: tuple
+    refused_matches: tuple
 
 
 @dataclass(frozen=True)
@@ -328,16 +333,7 @@ def _reconcile_context(account, scope, tab, answer: _Answer, opened) -> dict:
         # What this request's form holds for the cards: the open one, and every
         # ADD and TRANSFER the pass refused, which comes back as its owner left
         # it.
-        echo=FormEcho(
-            opened=opened,
-            refused_adds=(
-                () if answer.outcome is None else answer.outcome.refused_adds
-            ),
-            refused_transfers=(
-                () if answer.outcome is None
-                else answer.outcome.refused_transfers
-            ),
-        ),
+        echo=form_echo(answer.outcome, opened),
     )
     return {
         "account": account,
@@ -506,8 +502,8 @@ def apply_statement_reconcile(account_id):
 
     # ONE derivation, built HERE.  Only a route builds a read pass -- the same
     # rule ``BalanceContext`` is held to -- and this one serves three
-    # purposes: the door applies against it, either failure arm renders from
-    # it, and the receipt's offer reads its destinations off it.
+    # purposes: the door applies against it, a body refused before the door is
+    # answered from it, and the receipt's offer reads its destinations off it.
     scope = ReviewScope.build(
         balance_at.BalanceContext.build(current_user.id), account_id,
     )
@@ -562,6 +558,7 @@ def apply_statement_reconcile(account_id):
             batch=outcome,
             refused_adds=refused_adds(batch, outcome),
             refused_transfers=refused_transfers(batch, outcome),
+            refused_matches=refused_matches(batch, outcome),
             # **From what the door APPLIED, which is the whole of
             # ``bank_import:R-IB``.**  ``AppliedItem.line_ids`` is documented
             # as a correlation key for exactly this: saying WHICH submitted
@@ -601,7 +598,7 @@ def apply_statement_reconcile(account_id):
 
     return run_statement_fragment_door(
         fragment_door(
-            _logger, render=render, scope=scope, account_id=account_id,
+            _logger, render=render, account_id=account_id,
             act="apply a statement reconcile pass",
             db_error_message=_DB_ERROR_MESSAGE,
         ),
@@ -688,22 +685,17 @@ def state_reconcile_merchant_rules(account_id):
     account = load_cash_account_or_404(account_id)
     tab = requested_tab()
 
-    # ONE derivation, built BEFORE the write and still valid after it, and the
-    # argument is CLOSED rather than an enumeration of writers:
-    # this door writes exactly one table, ``budget.merchant_rules``,
-    # through the ORM and calls no service -- so nothing it can do touches the
-    # calendar, the candidates or their prices, and ``review_set`` re-reads the
-    # rules themselves.  That is a closed argument over one table rather than
-    # an enumeration over an open set of writers.
-    scope = ReviewScope.build(
-        balance_at.BalanceContext.build(current_user.id), account_id,
-    )
     # **This door's form is the receipt's offer and carries no card**, so an
     # ``?open=`` on it is priced from the proposal, as the GET is.
     render = _answering(account, tab, None, opened_ask(asked_to_open()))
 
     outcome = record_submitted_rules(
         request.form, current_user.id, account_id, _logger,
+    )
+    # ONE derivation, built AFTER the write: the write lets this request's lock
+    # go, so what is on offer is read from then on (step#6233).
+    scope = ReviewScope.build(
+        balance_at.BalanceContext.build(current_user.id), account_id,
     )
     if outcome.refusal is not None:
         return render(scope, error=outcome.refusal)

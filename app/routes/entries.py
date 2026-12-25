@@ -22,6 +22,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.routes._purchase_form import compose_the_amount, pair_the_posting_day
 from app.routes._shown_lines import read_posted
 from app.routes._typed_figure import typed_figure
+from app.enums import CardItemKindEnum
 from app.routes._render_helpers import (
     fragment_amounts,
     render_carried_into_cells,
@@ -35,10 +36,11 @@ from app.schemas.validation import (
 from app.services import entry_service
 from app.services.balance_at import BalanceContext
 from app.services.card_cash_back import short_after_the_press
-from app.services.card_cash_back_item import holds_cash_back
+from app.services.card_item import item_kind_of_row
 from app.services.movement_account import owner_accounts, purchase_choices
-from app.services.match_press import NOTHING_SHOWN, OwnerOnly, Press, Shown, Silent
+from app.services.match_press import OwnerOnly, Press, Shown
 from app.services.pay_calendar import FiledRow, calendar_for
+from app.services.planned_and_spent import planned_and_spent
 from app.exceptions import NotFoundError, PageOutOfDate, ValidationError
 from app.utils.auth_helpers import (
     get_accessible_transaction,
@@ -162,16 +164,9 @@ def _render_entry_list(
     Returns:
         Rendered HTML string.
     """
-    entries = entry_service.get_entries_for_transaction(
+    purchases = entry_service.get_entries_for_transaction(
         txn.id, current_user.id,
     )
-    # The WHOLE derived context, from the one producer that builds it
-    # (:func:`app.services.entry_service.entry_list_view`), SPLATTED rather
-    # than named key by key.  This route assembled its own until 2026-08-13,
-    # and the grid macro assembled a different one that was missing the
-    # posted-purchase indicator -- so every initial render showed already-posted
-    # purchases as outstanding while the projection had released them.  A
-    # caller that cannot name the keys cannot forget one.
     budgets = fragment_amounts(txn).budgets
     # The paycheck this row is FILED in, DERIVED (pay-calendar plan step
     # C4-a-3).  The producer read ``txn.pay_period`` for its span until then,
@@ -226,10 +221,9 @@ def _render_entry_list(
     # What each purchase's X and CC tick would leave unexplained on the
     # statement screen, and whether the session's user may be shown it (plan
     # step ``credit_card:CC-5-4a-5``, rulings **R-CC80** / **R-CC132**), read
-    # off the same row the list is: its purchases ARE ``entries``
-    # (``get_entries_for_transaction`` returns ``txn.purchases``).
-    view = entry_service.entry_list_view(
-        entries, budgets[txn.id], period,
+    # off the same row the list is.
+    purchase_list = entry_service.entry_list_view(
+        purchases, planned_and_spent(txn, budgets[txn.id]), period,
         purchase_choices(txn, owner_accounts(txn.user_id)),
         entry_service.purchase_controls([txn], current_user.id)[txn.id],
     )
@@ -247,8 +241,8 @@ def _render_entry_list(
         editing_id=editing_id,
         entry_list_host=host,
         entry_list_host_id=_entry_list_host_id(txn.id, host),
+        purchase_list=purchase_list,
         **({notice.name: notice.value} if notice is not None else {}),
-        **view,
     )
 
 
@@ -319,7 +313,7 @@ def _refused_entry_response(
 
 def _entry_shown(
     txn: Transaction, data: dict[str, Any], *, refusal: str,
-) -> Shown | Silent:
+) -> Shown:
     """Return what an X or an edit declares about the bank lines it frees.
 
     Plan step ``credit_card:CC-5-4a-5``.  The OWNER's list names what each
@@ -330,9 +324,9 @@ def _entry_shown(
     line and never could (rulings **R-CC130** / **R-CC132**, developer
     2026-10-04, "Refuse, shown first"), so its press may free none, refused
     with *refusal* where it would.  Who pressed is the request's, so it is
-    read here, as Mark Paid's door reads it
-    (``routes.transactions._press._mark_paid_posted``); a companion's posted
-    field is dropped, not read, for the reason that door gives.
+    read here; a companion's posted field is dropped, not read: no companion
+    surface renders it, so a request carrying one is crafted, and the owner's
+    statement is never the companion's to name.
 
     Args:
         txn: The purchase's row, on a request the door has already admitted.
@@ -346,7 +340,7 @@ def _entry_shown(
         A :class:`~app.services.match_press.Shown` or
         :class:`~app.services.match_press.OwnerOnly`.
     """
-    shown = read_posted(data, absent=NOTHING_SHOWN).shown
+    shown = read_posted(data).shown
     if txn.user_id == current_user.id:
         return shown
     return OwnerOnly(refusal=refusal)
@@ -399,7 +393,7 @@ def _cash_back_notice(txn: Transaction) -> "_Notice | None":
         The notice; ``None`` for any row that is not a card's Cash back item's,
         and while the cash back covers every redemption.
     """
-    if not holds_cash_back(txn):
+    if item_kind_of_row(txn) is not CardItemKindEnum.CASH_BACK:
         return None
     short = short_after_the_press(txn.account, BalanceContext.build(txn.user_id))
     return None if short is None else _Notice("cash_back_short", short)
@@ -645,7 +639,7 @@ def create_entry(txn_id):
         # The list draws this sentence where its Add form would stand, so only
         # a stale page or a crafted post reaches it (step#1038).
         refused = entry_service.hand_purchase_refusal(
-            txn, is_cash_back=holds_cash_back(txn),
+            txn, item=item_kind_of_row(txn),
         )
         if refused is not None:
             raise ValidationError(refused)
@@ -676,7 +670,7 @@ def create_entry(txn_id):
 
 def _execute_entry_update(
     entry_id: int, txn: Transaction, data: dict[str, Any], host: str,
-    shown: Shown | Silent,
+    shown: Shown,
 ) -> ResponseReturnValue:
     """Run the entry update + commit, translating service outcomes to HTTP.
 
@@ -836,7 +830,7 @@ def delete_entry(txn_id, entry_id):
 
 
 def _execute_entry_delete(
-    entry_id: int, txn: Transaction, host: str, shown: Shown | Silent,
+    entry_id: int, txn: Transaction, host: str, shown: Shown,
 ) -> ResponseReturnValue:
     """Run the entry delete + commit, translating service outcomes to HTTP.
 

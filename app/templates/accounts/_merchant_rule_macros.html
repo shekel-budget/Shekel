@@ -3,7 +3,7 @@
    Plan step bank_import:X-gf-2, ruling bank_import:R-GX.  Two surfaces ask
    where a merchant's spending goes: the review QUEUE, for a merchant nobody
    has answered for, and the REGISTER, where an answer already given is
-   changed.  What they ask is identical -- the same four answers, the same
+   changed.  What they ask is identical -- the same answers, the same
    option list, the same two fields belonging to one of the options -- and what
    differs is only which merchants each renders and what sits beside them.  So
    the row is a macro, and the tables around it are each surface's own.
@@ -64,7 +64,7 @@
 {% endif %}
 {% endmacro %}
 
-{% macro merchant_answer_cell(row, idx, templates, categories) %}
+{% macro merchant_answer_cell(row, idx, directory, categories) %}
 <div class="row g-2 align-items-center" data-rule-row>
   <div class="col-12 col-lg-5">
     <select class="form-select form-select-sm"
@@ -77,6 +77,28 @@
       {% if not row.rule %}
       <option value="unset" selected>-- I have not said --</option>
       {% endif %}
+      {# THE CARD'S OWN CHARGES (step#1247, ruling#6720): its Interest and its
+         Fees item, which are no envelope and earn no cash back.  A group of
+         its own because each says what a line IS and not which envelope it
+         goes in.  Empty on an account that is no credit card.  WITHHELD where
+         only "never a purchase" is taken, as the income options below are and
+         for their reason. #}
+      {% if directory.item_choices and not row.takes_only_never %}
+      <optgroup label="This card's own charges">
+        {% for choice in directory.item_choices|sort(attribute='label') %}
+        <option value="{{ choice.select_value }}"{% if row.rule and row.rule.item_value == choice.select_value %} selected{% endif %}>{{ choice.label }}</option>
+        {% endfor %}
+      </optgroup>
+      {% endif %}
+      {# One STORED on an account that has since stopped being a credit card,
+         shown for the reason the stale template below is. #}
+      {% if row.unofferable.card_item %}
+      <optgroup label="No longer offered here">
+        <option value="{{ row.rule.item_value }}" selected>
+          {{ row.unofferable.card_item }} -- this account is not a credit card any more
+        </option>
+      </optgroup>
+      {% endif %}
       {# A STORED answer whose template has stopped being offerable --
          deactivated, or no longer an envelope -- still has to be shown,
          because a select with no selected option displays and submits its
@@ -87,7 +109,7 @@
          than a refusal. #}
       {% set stale = [(row.rule.template_id, row.unofferable.template ~ " -- no longer offered")]
                      if row.unofferable.template else [] %}
-      {% for template_id, template_name in (templates|list + stale)|sort(attribute=1) %}
+      {% for template_id, template_name in (directory.templates|list + stale)|sort(attribute=1) %}
       <option value="t:{{ template_id }}"{% if row.rule and row.rule.template_id == template_id %} selected{% endif %}>
         {{ template_name }}
       </option>
@@ -151,7 +173,7 @@
   <div class="col-12 col-lg-4" data-rule-new-field>
     <input class="form-control form-control-sm" type="text"
            name="rule_name-{{ idx }}" maxlength="200"
-           value="{{ row.rule.envelope_name if row.rule and row.rule.is_new_envelope else row.merchant }}"
+           value="{{ row.rule.new_envelope.name if row.rule and row.rule.is_new_envelope else row.merchant }}"
            aria-label="Name for the envelope to create">
   </div>
   <div class="col-12 col-lg-3" data-rule-new-field>
@@ -162,7 +184,7 @@
          none: the category is what every spending report groups by, so an
          envelope filed under whichever one sorts first is a misclassification
          nobody chose. #}
-      {% set answered = row.rule.category_id if row.rule and row.rule.is_new_envelope else None %}
+      {% set answered = row.rule.new_envelope.category_id if row.rule and row.rule.is_new_envelope else None %}
       <option value=""{% if not answered %} selected{% endif %}>-- choose a category --</option>
       {% for category in categories %}
       <option value="{{ category.id }}"{% if answered == category.id %} selected{% endif %}>{{ category.display_name }}</option>
@@ -178,7 +200,7 @@
          cascade the rule away, so this is live state rather than a
          hypothetical (plan step bank_import:X-gd-2). #}
       {% if row.unofferable.category %}
-      <option value="{{ row.rule.category_id }}" selected>
+      <option value="{{ row.rule.new_envelope.category_id }}" selected>
         {{ row.unofferable.category }} -- archived
       </option>
       {% endif %}

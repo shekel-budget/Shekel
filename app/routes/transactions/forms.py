@@ -26,11 +26,12 @@ from app.services import (
     definition_delete,
     movement_account,
     pay_period_service,
+    planned_rows_books,
     status_seam,
     transaction_service,
 )
 from app.services.account_resolver import resolve_cash_flow_set
-from app.services.card_cash_back_item import is_a_cash_back_item
+from app.services.card_item import CARD_ITEM_WORDS, CardItemWords, item_kind_of
 from app.services.card_today import date_left_by_a_move
 from app.services.cash_flow_set import CashFlowSet
 from app.services.balance_at import BalanceContext
@@ -40,21 +41,25 @@ from app.services.cash_ledger import (
     carries_by_key,
     own_amounts_by_key,
 )
+from app.services.money_moved import purchases_of
 from app.services.pay_calendar import FiledRow
+from app.services.paycheck_leftover_service import paycheck_answer
 from app.services.scenario_resolver import get_baseline_scenario
 from app.utils.auth_helpers import require_owner
+from app.utils.balance_predicates import is_cancelled
 from app.utils.dates import display_today
 from app.utils.digit_strings import integer_arg
 from app.routes._period_options import period_move_options
+from app.routes._paid_panel import row_undo
 from app.routes._refused_press import RedrawnCard
 from app.routes._render_helpers import (
     amounts_against,
     fragment_basis,
     render_transaction_cell,
-    settles_at_nothing,
 )
 from app.routes.transactions._bp import transactions_bp
 from app.routes.transactions._helpers import (
+    _changed_day_records_nothing,
     _get_owned_transaction,
     _resolve_owned_fks,
     _resolve_owned_period,
@@ -182,8 +187,8 @@ def render_full_edit(txn, *, page_refusal):
     #     the equality this leg used to establish by asking is now a fact the
     #     schema will not let be false.  The leg is replaced, not lost.
     #
-    # **One read pass for the render** (task#3095): Undo CC's
-    # credit line reads the card's balance on a pass, and a pass derives the
+    # **One read pass for the render** (task#3095): the line saying a card is
+    # left in credit reads its balance on a pass, and a pass derives the
     # owner's calendar for itself (``BalanceContext.calendar``) and prices the
     # row (``amounts_against``), so this render takes its one calendar and
     # the row's amounts from that pass rather than deriving each a second
@@ -213,57 +218,54 @@ def render_full_edit(txn, *, page_refusal):
     return render_template(
         "grid/_transaction_full_edit.html",
         card_id=full_edit_dom_id(txn.id),
-        is_cash_back=item_controls.is_cash_back,
+        card_item=item_controls.card_item,
+        # A cancelled envelope draws its purchase list only where it holds one.
+        holds_purchases=bool(purchases_of(txn)),
+        # What this envelope's paycheck does with money left over, for the card's
+        # two buttons; ``None`` where it offers none (step#6530).
+        paycheck_answer=paycheck_answer(txn),
         # A date a move left on a card opens its box (ruling#2991).
         date_left_by_a_move=date_left_by_a_move(txn, calendar),
         page_refusal=page_refusal,
-        # **What taking the row's payment out of its matches would WITHDRAW**
-        # -- read once, for the card's four captions: a different "Paid
-        # from" pick re-points the payment (plan step
-        # ``credit_card:CC-5-4a-1``, ruling **R-CC46**), and a ``$0.00``
-        # Actual, a ``$0.00`` estimate saved as Paid (ruling **R-CC129**) or
-        # Paid on a row whose purchases replace its payment takes it off the
-        # books (plan step ``credit_card:CC-5-4a-3``, rulings **R-CC54** /
-        # **R-CC56**).  Every accepted match names the row's payment, and
-        # none of the four keeps it named, so all four free the same lines
-        # -- said BEFORE the press, the disclosure a delete makes through its
-        # dialog, read through the seam's own twin of those writes
+        # **What a paid row's page says of undoing it** (step#6229): what the
+        # act is called, the payment it takes away, and why it would be refused
+        # where it would.  ``None`` for a row that is not paid, whose body is
+        # the planned one.
+        undo=row_undo(txn, amounts.budgets[txn.id]),
+        # **Why a cancelled row may not be planned again**, or ``None``: the
+        # reason its card gives where Undo cancel would stand (ruling#6686),
+        # and what the save's status door would refuse the press with.
+        set_back_refusal=(
+            planned_rows_books.revert_refusal(txn) if is_cancelled(txn) else None
+        ),
+        # **What the row's payment leaving its matches would WITHDRAW** -- one
+        # read, for the caption under a paid row's boxes and for its Undo's
+        # question.  Undoing takes the payment away (step#6229), a different
+        # "Paid from" pick re-points it (plan step ``credit_card:CC-5-4a-1``,
+        # ruling **R-CC46**), and a ``$0.00`` amount takes it off the books
+        # (plan step ``credit_card:CC-5-4a-3``, rulings **R-CC54** /
+        # **R-CC56**).  Every accepted match names the row's payment, and none
+        # of these keeps it named, so all free the same lines -- said BEFORE
+        # the press, the disclosure a delete makes through its dialog, read
+        # through the seam's own twin of those writes
         # (``status_seam.pending_payment_withdrawal``, which the grid's cell
-        # asks too, task#3114).  ``None`` for a row holding no
-        # payment; a withdrawal freeing nothing renders nothing.
+        # asks too, task#3114).  ``None`` for a row holding no payment; a
+        # withdrawal freeing nothing renders nothing.
         payment_withdraws=payment_withdraws,
-        # **Whether Undo CC takes the row's payment OFF THE CARD**
-        # (task#3055): a row put on the card from another account, whose
-        # revert moves its payment home and out of every match naming it on
-        # the card -- the lines ``payment_withdraws`` names, so the card's
-        # Undo CC caption reads them.  The seam asks the same predicate as
-        # it reverts.  ``False`` for a bill that lives on the card.  The
-        # card draws no "Paid from" box where it is ``True``, Undo CC being
-        # the way off the card, and the seam's tender reading refuses a
-        # re-point there by the same predicate (task#3289).
-        takes_off_the_card=status_seam.revert_moves_payment_home(txn),
-        # **What the card holds once Undo CC has taken the row off it, when
-        # that is in credit** (task#3095, ruling#3955): the
-        # card's balance today with the row's payment left out, so a payoff
-        # already marked Paid shows as money the card keeps.  ``None`` where
-        # Undo CC takes nothing off a card or the card is left at or below
-        # $0.00.
-        left_in_credit=transaction_service.undo_credit_leaves_in_credit(txn, ctx),
-        # **Whether Credit would then put it back on the card**
-        # (task#5095): not on a card archived since, nor on a row that tracks
-        # its purchases now, so the caption promises it only where it is so.
-        credit_returns_it=transaction_service.credit_returns_it(
-            txn, credit_cards,
-        ),
-        # **Whether Paid / Received would record $0.00** (plan step
-        # ``credit_card:CC-5-4a-5``): such a settle takes a kept payment off
-        # the books exactly as a typed $0.00 does, so Paid's caption names
-        # what it withdraws (R-CC56) -- read off the two maps this card
-        # already draws, by the contract they state.  The card asks it only
-        # of a Projected row whose figure is not its purchases'.
-        paid_records_nothing=settles_at_nothing(
-            amounts.budgets[txn.id], amounts.retained[txn.id],
-        ),
+        # Whether another account's row was put on a card, where a $0.00
+        # amount is refused (task#5095), so the caption does not offer one.
+        put_on_the_card=status_seam.is_put_on_a_card(txn),
+        # **What the card holds once the payment has left it, when that is in
+        # credit** (task#3095, ruling#3955): the card's balance today with the
+        # payment left out, so a payoff already marked Paid shows as money the
+        # card keeps.  ``None`` for no bill paid on a card, or a card left at
+        # or below $0.00.
+        left_in_credit=transaction_service.payment_leaves_in_credit(txn, ctx),
+        # **Whether a settle would record $0.00**, so the card says there is
+        # nothing to put on a credit card before Credit is pressed
+        # (task#3056): the row's PLAN, which is what a settle stating no
+        # figure books.  The card asks it only where Credit is offered.
+        paid_records_nothing=amounts.budgets[txn.id] == 0,
         txn=txn,
         categories=item_controls.categories,
         # The row's OWN paycheck, as the DERIVED value (plan step C4-a-5).  The
@@ -281,17 +283,14 @@ def render_full_edit(txn, *, page_refusal):
         # the owner to correct (``credit_day``); the cards it could mean, for
         # the card it names, the picker it offers with two or more, or the ask
         # to add one with none
-        # (``credit_cards``, the producer the press itself asks); and whether
-        # it frees a bank line a match names (``credit_frees_a_line``, the
-        # producer the C key asks too, over the ``payment_withdraws`` read
-        # above), so its caption names those lines and the press posts them
-        # (ruling **R-CC127**).
+        # (``credit_cards``, the producer the press itself asks).
         credit_offered=transaction_service.credit_offered(txn, credit_cards),
         credit_on=transaction_service.credit_day(txn),
+        # What that box says when the day in it is changed and Save would leave
+        # the bill unpaid: the door's own sentence, for the script to hold the
+        # press with (step#5160).
+        changed_day_records_nothing=_changed_day_records_nothing(txn),
         credit_cards=credit_cards,
-        credit_frees_a_line=transaction_service.credit_frees_a_line(
-            txn, credit_cards, payment_withdraws,
-        ),
         # See ``get_quick_edit`` for why the Estimated field is primed with the
         # RESOLVED amount rather than the column, and why it is a MAP.
         #
@@ -300,19 +299,17 @@ def render_full_edit(txn, *, page_refusal):
         # rather than the column, and why it is a MAP.
         own_budgets=own.own,
         carried_in=own.carried,
-        # All three travel because :class:`RenderAmounts` is one value and a
-        # surface may not publish two of it, and this card reads every one:
-        # ``budgets``, the row's whole plan, is what the delete dialog says the
-        # balance still expects, ``settled`` primes the Actual box, and
-        # ``retained`` draws the re-book notice.  A draft of plan step X-au-c3
-        # drew that Actual box gated on ``locked`` and then deleted it as
+        # This card reads both maps of :class:`RenderAmounts`: ``budgets``, the
+        # row's whole plan, is what the delete dialog says the balance still
+        # expects and what an undone row is planned at again, and ``settled``
+        # primes a paid row's amount box.  A draft of plan step
+        # X-au-c3 drew that Actual box gated on ``locked`` and then deleted it as
         # unreachable -- every ``is_settled`` status is also ``is_immutable``,
         # so it rendered ``disabled`` on 100% of the rows it appeared on.
         # Being disabled WAS the defect: a lock protects a budget decision, and
         # what the bank took is an observation.
         budgets=amounts.budgets,
         settled=amounts.settled,
-        retained=amounts.retained,
         statuses=statuses,
         periods=periods,
         # The settle-day correction's bounds (rulings R-EJ / R-EL) -- see the
@@ -333,10 +330,10 @@ def render_full_edit(txn, *, page_refusal):
         # amount is correctable exactly when the settle verb takes its MANUAL
         # branch.  An envelope carrying purchases settles at ``sum(entries)``,
         # so an Actual box beside it would take a figure the settle discards.
-        # A card's Cash back row is its redemptions even once it holds none
+        # A row of a card's own item is its entries even once it holds none
         # (step#1038), so it offers no box either.
         amount_correctable=not (
-            item_controls.is_cash_back
+            item_controls.card_item is not None
             or transaction_service.settles_from_entries(txn)
         ),
         # **Why this row may NOT be deleted, or ``None``** (plan step
@@ -366,27 +363,24 @@ def render_full_edit(txn, *, page_refusal):
         ),
         # Money on a card did not leave "your account": the dialog says it
         # was spent (task#5095).
-        has_money_on_a_card=movement_account.has_money_on_a_card(txn),
+        has_money_on_a_card=movement_account.has_money_on_a_card(txn, owner),
         # **What the delete takes out of a LATER paycheck** (plan step
         # ``balance:X-ax``, **ruling#3979**): the unspent budget Carry
         # Forward Unpaid rolled on from this envelope goes with it, off a row
         # the dialog would otherwise never mention.  ``None`` for a row whose
-        # delete moves no other paycheck.  The Status box says it too: setting
-        # the envelope back undoes the same carry (**ruling#4901**).
+        # delete moves no other paycheck.  Reopen's question says it too:
+        # reopening the envelope undoes the same carry (**ruling#4901**).
         carried_on=carried_on(txn, ctx.amounts()),
         # **The "Paid from" picker** (plan step ``credit_card:CC-5-3``): the
         # accounts a payment under this row may have been paid from
         # -- the row's own first, then every account of the
-        # OWNER's that holds cash (ruling#3227; the SAME tuple the
-        # add-purchase form renders and both doors gate on,
-        # ``movement_account.paid_from_accounts``) -- and which one to preselect: what the row
-        # RECORDS as its tender (the kept payment's account, else the row's
-        # own; ``status_seam.tender_account_id_of``, the seam's one default),
-        # so an untouched Save posts an echo the door drops and a reverted
-        # bill paid from another account shows that account (ruling
-        # **R-CC42**; one put on the card is home again, ruling#3104).  The card
-        # renders it only when there is a choice (ruling **R-CC34**), and
-        # never on a row put on the card (``takes_off_the_card``, above).
+        # OWNER's that holds cash (ruling#3227), and on a paid row the
+        # owner's cards too (ruling#6496; the SAME tuple its gate asks,
+        # ``movement_account.payment_accounts``) -- and which one to preselect: what the row
+        # RECORDS as its tender (a paid row's payment's account, else the
+        # row's own; ``status_seam.tender_account_id_of``, the seam's one
+        # default), so an untouched Save posts an echo the door drops.  The card
+        # renders it only when there is a choice (ruling **R-CC34**).
         # Resolved for the OWNER (``txn.user_id``; this door is owner-only,
         # so the two coincide), as every picker is.
         tender_accounts=tender_accounts,
@@ -400,15 +394,15 @@ class _ItemControls(NamedTuple):
     Attributes:
         categories: The category select's options, empty for a row that is
             not placed.
-        is_cash_back: Whether the item is its card's Cash back item
-            (step#1038), whose every control reads what that item is: its
-            category stays open though its row is Paid and reaches every row
-            of it, and it never stops tracking its entries, never repeats and
-            takes no typed Actual.
+        card_item: The words of the card's own item it is (its Cash back,
+            Interest or Fees; step#1038, step#1247), or ``None`` for any
+            other, whose every control reads what that item is: its category
+            files the card's money to come too, and it never stops tracking
+            its entries, never repeats and takes no typed Actual.
     """
 
     categories: list[Category]
-    is_cash_back: bool
+    card_item: "CardItemWords | None"
 
 
 def _item_controls(txn: Transaction) -> _ItemControls:
@@ -426,8 +420,8 @@ def _item_controls(txn: Transaction) -> _ItemControls:
     definition's (edited on the template form) or, until the family's
     cutover, a legacy row's own, which the popover has never offered.
 
-    *Track individual purchases* and *Make this repeat* are offered for a
-    placed row, but not for a row of a card's Cash back item, which is its
+    What happens to money left over and *Make this repeat* are offered for a
+    placed row, but not for a row of a card's own item, which is its
     entries and never repeats (step#1038): the PATCH door and the item's edit
     form refuse each.
 
@@ -439,12 +433,13 @@ def _item_controls(txn: Transaction) -> _ItemControls:
         query.
     """
     if not txn.is_placed:
-        return _ItemControls(categories=[], is_cash_back=False)
+        return _ItemControls(categories=[], card_item=None)
+    kind = item_kind_of(txn.template_id)
     return _ItemControls(
         categories=category_service.list_categories_for_edit(
             current_user.id, txn.category,
         ),
-        is_cash_back=is_a_cash_back_item(txn.template_id),
+        card_item=None if kind is None else CARD_ITEM_WORDS[kind],
     )
 
 
@@ -558,12 +553,10 @@ def _tender_picker(txn, owner):
     """Return ``(accounts, selected id)`` for the popover's "Paid from" picker.
 
     The accounts a payment under *txn* may NAME
-    (:func:`~app.services.movement_account.paid_from_accounts` over the
-    OWNER's accounts, the tuple both doors gate on) **plus the account the
+    (:func:`~app.services.movement_account.payment_accounts` over the
+    OWNER's accounts, the tuple Paid and the correction gate on) **plus the account the
     row RECORDS when that is no longer among them** -- an account the owner
-    has since archived, or a card a Projected row's kept payment is still
-    on (a card bill reopened and its definition moved to checking,
-    finding#3105).  The same shape this route gives an archived category one
+    has since archived.  The same shape this route gives an archived category one
     block up, and for the same reason: a ``<select>`` whose preselected
     value is missing submits its FIRST option, so without this arm an
     untouched Save on a checking bill paid from a since-archived savings
@@ -571,9 +564,8 @@ def _tender_picker(txn, owner):
     door drops), re-point the payment onto checking and release both
     clearing links -- and the documented unlock path (Status = Projected)
     would be refused for a tender nobody changed.  Found by the neutral
-    review of plan step ``credit_card:CC-5-3``, over a since-archived card;
-    a row put on the card from another account draws no box at all now
-    (task#3289).  The recorded account never reaches the gate: an
+    review of plan step ``credit_card:CC-5-3``, over a since-archived card.
+    The recorded account never reaches the gate: an
     echo of it is dropped before the gate is asked
     (``status_seam.tender_for_status``).
 
@@ -586,7 +578,7 @@ def _tender_picker(txn, owner):
     Returns:
         The accounts to offer and the id to preselect.
     """
-    accounts = movement_account.paid_from_accounts(txn, owner)
+    accounts = movement_account.payment_accounts(txn, owner)
     recorded_id = status_seam.tender_account_id_of(txn)
     if recorded_id not in {account.id for account in accounts}:
         accounts = (*accounts, db.session.get(Account, recorded_id))

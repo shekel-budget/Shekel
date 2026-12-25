@@ -32,8 +32,9 @@ from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.one_off import OneOffToPlace, place_one_off
+from tests._events import bought
 from tests._ledger_reads import budgeted_nets_by_period
-from tests._test_helpers import add_entry, derived_span
+from tests._test_helpers import derived_span, leftover_answer_for
 from tests.test_routes._statement_forms import form_fields
 
 #: The two controls a client must send for the PATCH to be accepted at all:
@@ -55,16 +56,13 @@ def _paid_envelope_holding_a_purchase(auth_client, seed_user, period):
             name="Kayla's Kindle",
             amount=Decimal("162.25"),
             category_id=seed_user["categories"]["Groceries"].id,
-            is_envelope=True,
+            leftover_answer_id=leftover_answer_for(is_envelope=True),
         ),
         derived_span(period),
         scenario_id=seed_user["scenario"].id,
     )
     db.session.commit()
-    add_entry(
-        db.session, seed_user, row, Decimal("40.00"),
-        period.start_date, settled_on=period.start_date,
-    )
+    bought(row, Decimal("40.00"), period.start_date, bank_day=period.start_date)
     db.session.commit()
     resp = auth_client.post(f"/transactions/{row.id}/mark-done")
     assert resp.status_code == 200, resp.data

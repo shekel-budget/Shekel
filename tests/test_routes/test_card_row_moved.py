@@ -37,6 +37,7 @@ from tests._test_helpers import (
     create_account_of_type,
     generate_transfer_of,
     make_transfer_template,
+    leftover_answer_for,
 )
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_row_with_no_date import (
@@ -270,7 +271,7 @@ class TestABillAlreadyBought:
 
         _move(auth_client, row, seed_periods[2])
 
-        assert _dates(row) == (_JAN_30, _JAN_30)
+        assert _dates(row) == (_JAN_30, None)
 
 
 class TestABillDatedAhead:
@@ -294,7 +295,7 @@ class TestABillDatedAhead:
 
         _move(auth_client, row, seed_periods[1])
 
-        assert _dates(row) == (_JAN_22, _JAN_22)
+        assert _dates(row) == (_JAN_22, None)
         assert _price(template, _JAN_30, _JAN_22) == Decimal("100.00")
         assert _balances(seed_user, card, _JAN_22, _JAN_30) == (Decimal("900.00"), _ZERO)
 
@@ -314,7 +315,7 @@ class TestABillDatedAhead:
 
         _move(auth_client, row, seed_periods[1])
 
-        assert _dates(row) == (_JAN_22, _JAN_22)
+        assert _dates(row) == (_JAN_22, None)
         assert _price(template, _JAN_30, _JAN_22) == _ZERO
         assert _balances(seed_user, card, _JAN_22, _JAN_30) == (Decimal("1000.00"), _ZERO)
 
@@ -328,7 +329,7 @@ class TestABillDatedAhead:
 
         _move(auth_client, row, seed_periods[0])
 
-        assert _dates(row) == (_JAN_22, _JAN_22)
+        assert _dates(row) == (_JAN_22, None)
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_moved_forward_it_takes_the_new_first_day(
@@ -348,7 +349,7 @@ class TestABillDatedAhead:
 
         _move(auth_client, row, seed_periods[3])
 
-        assert _dates(row) == (_FEB_13, _FEB_13)
+        assert _dates(row) == (_FEB_13, None)
         assert _price(template, _JAN_30, _JAN_22) == _ZERO
         assert _price(template, _FEB_13, _JAN_22) == _ZERO
         assert _price(template, _FEB_27, _JAN_22) == Decimal("100.00")
@@ -370,7 +371,7 @@ class TestABillDatedAhead:
         response = _carry(auth_client, seed_periods[1])
 
         assert response.status_code == 200, response.data[:400]
-        assert _dates(row) == (_FEB_1, _FEB_1)
+        assert _dates(row) == (_FEB_1, None)
         assert _price(template, _FEB_13, _FEB_1) == Decimal("100.00")
         assert _balances(seed_user, card, _FEB_1, _FEB_13) == (Decimal("900.00"), _ZERO)
 
@@ -397,7 +398,7 @@ class TestAnExtraPayment:
 
         _move(auth_client, xfer, seed_periods[2])
 
-        assert _dates(xfer) == (_JAN_30, _JAN_30)
+        assert _dates(xfer) == (_JAN_30, None)
         _true_up(card, "800.00", _JAN_25)
         assert _price(template, _JAN_30, _JAN_25) == Decimal("600.00")
         assert _balances(seed_user, card, _JAN_25, _JAN_30) == (Decimal("200.00"), _ZERO)
@@ -413,7 +414,7 @@ class TestAnExtraPayment:
 
         _move(auth_client, xfer, seed_periods[1])
 
-        assert _dates(xfer) == (_JAN_22, _JAN_22)
+        assert _dates(xfer) == (_JAN_22, None)
 
     @pytest.mark.usefixtures("on_jan_22")
     @pytest.mark.parametrize("typed", [_JAN_28, _JAN_16])
@@ -422,8 +423,8 @@ class TestAnExtraPayment:
     ):
         """Typed beside the move it stands, its old paycheck's first day included.
 
-        Off a card a typed Jan 16, the paycheck it is leaving's first day, would read as
-        the default and move to Jan 30.
+        Jan 16 is the first day of the paycheck it is leaving, and it is a day typed all
+        the same.
         """
         card = _card(seed_user)
         xfer = _add_extra_payment(auth_client, seed_user, card, seed_periods[1])
@@ -447,7 +448,7 @@ class TestAnExtraPayment:
         response = _carry(auth_client, seed_periods[1])
 
         assert response.status_code == 200, response.data[:400]
-        assert _dates(xfer) == (_FEB_1, _FEB_1)
+        assert _dates(xfer) == (_FEB_1, None)
         assert xfer.pay_period_id == seed_periods[2].id
 
     @pytest.mark.usefixtures("on_jan_22")
@@ -476,7 +477,7 @@ class TestAnExtraPayment:
         )
         db.session.commit()
 
-        assert _dates(onto) == (_JAN_30, _JAN_30)
+        assert _dates(onto) == (_JAN_30, None)
         assert _dates(off) == (_JAN_22, _JAN_22)
 
 
@@ -486,7 +487,7 @@ def _survivor(seed_user, to_account, period, day, *, name):
     template.name = name
     xfer = generate_transfer_of(template, period)
     template.recurrence_rule = None
-    xfer.due_date = day
+    xfer.stated_due_date = day
     xfer.occurs_on = day
     db.session.commit()
     assert xfer.is_placed is True
@@ -521,7 +522,7 @@ class TestATypedDateOnABill:
 
 
 class TestAnEnvelopeOnTheCard:
-    """No card counts from an envelope's date, so a move takes ruling R-BAL33 there."""
+    """No card counts from an envelope's date, so a move takes the new first day there."""
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_it_takes_the_new_first_day_not_today(
@@ -537,7 +538,7 @@ class TestAnEnvelopeOnTheCard:
 
         _move(auth_client, row, seed_periods[1])
 
-        assert _dates(row) == (_JAN_16, _JAN_16)
+        assert _dates(row) == (_JAN_16, None)
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_made_an_envelope_in_the_same_save_it_is_one(
@@ -547,10 +548,13 @@ class TestAnEnvelopeOnTheCard:
         card = _card(seed_user)
         row = _add_bill(auth_client, seed_user, card, seed_periods[2])
 
-        _move(auth_client, row, seed_periods[1], is_envelope="true")
+        _move(
+            auth_client, row, seed_periods[1],
+            leftover_answer_id=leftover_answer_for(is_envelope=True),
+        )
 
         assert row.tracks_purchases is True
-        assert _dates(row) == (_JAN_16, _JAN_16)
+        assert _dates(row) == (_JAN_16, None)
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_made_a_bill_in_the_same_save_it_is_one(
@@ -563,10 +567,10 @@ class TestAnEnvelopeOnTheCard:
             door=_THE_ADD_FORM, envelope=True,
         )
 
-        _move(auth_client, row, seed_periods[1], is_envelope="false")
+        _move(auth_client, row, seed_periods[1], leftover_answer_id=leftover_answer_for())
 
         assert row.tracks_purchases is False
-        assert _dates(row) == (_JAN_22, _JAN_22)
+        assert _dates(row) == (_JAN_22, None)
 
 
 class TestAMoveWithNoEnvelopeBox:
@@ -586,7 +590,7 @@ class TestAMoveWithNoEnvelopeBox:
         })
 
         assert response.status_code == 200, response.data[:400]
-        assert _dates(row) == (_JAN_16, _JAN_16)
+        assert _dates(row) == (_JAN_16, None)
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_a_bill_stays_a_bill(self, auth_client, seed_user, seed_periods):
@@ -599,11 +603,11 @@ class TestAMoveWithNoEnvelopeBox:
         })
 
         assert response.status_code == 200, response.data[:400]
-        assert _dates(row) == (_JAN_22, _JAN_22)
+        assert _dates(row) == (_JAN_22, None)
 
 
 class TestOffACard:
-    """Off a card rulings R-BAL33 and R-BAL93 stand: the same acts, the old answers."""
+    """Off a card a day given stays, and a row given none takes the new first day."""
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_a_first_day_row_takes_the_new_first_day(
@@ -615,7 +619,7 @@ class TestOffACard:
 
         _move(auth_client, row, seed_periods[2])
 
-        assert _dates(row) == (_JAN_30, _JAN_30)
+        assert _dates(row) == (_JAN_30, None)
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_a_date_dated_ahead_stays(self, auth_client, seed_user, seed_periods):
@@ -630,10 +634,10 @@ class TestOffACard:
         assert _dates(row) == (_JAN_28, _JAN_28)
 
     @pytest.mark.usefixtures("on_jan_22")
-    def test_a_transfer_to_savings_is_read_by_position(
+    def test_a_transfer_to_savings_follows_until_a_day_is_typed(
         self, auth_client, seed_user, seed_periods,
     ):
-        """Dated Jan 16, moved to Jan 30's: Jan 30.  Then typed Feb 5 and moved: Feb 5."""
+        """Given no day, moved to Jan 30's: Jan 30.  Then typed Feb 5 and moved: Feb 5."""
         savings = create_account_of_type(
             seed_user, db.session, "Savings", "Rainy Day",
             anchor_balance=_ZERO, observed_on=date(2026, 1, 2),
@@ -643,7 +647,7 @@ class TestOffACard:
         assert xfer.due_date == _JAN_16
 
         _move(auth_client, xfer, seed_periods[2])
-        assert _dates(xfer) == (_JAN_30, _JAN_30)
+        assert _dates(xfer) == (_JAN_30, None)
 
         _move(auth_client, xfer, seed_periods[1], due_date=_FEB_5.isoformat())
         assert _dates(xfer) == (_FEB_5, _FEB_5)
@@ -659,14 +663,16 @@ class TestOneBatch:
         """Carried on Feb 1 from Jan 16's paycheck into Jan 30's.
 
         On the card: Jan 16 has passed and stays, Feb 5 is ahead and takes today.  On
-        checking: the first day takes Jan 30, and Feb 5 stays where the card's would not.
+        checking: a row given no day takes Jan 30, one given Jan 16 keeps it though it is
+        a payday (step#6536), and Feb 5 stays where the card's would not.
         """
         card = _card(seed_user)
         rows = {}
         for key, account, typed in (
             ("bought", card, _JAN_16),
             ("planned", card, _FEB_5),
-            ("first_day", seed_user["account"], _JAN_16),
+            ("no_day", seed_user["account"], None),
+            ("payday", seed_user["account"], _JAN_16),
             ("stated", seed_user["account"], _FEB_5),
         ):
             rows[key] = _named_bill(auth_client, seed_user, account, seed_periods[1], key, typed)
@@ -674,15 +680,17 @@ class TestOneBatch:
         modal = _modal(auth_client, seed_periods[1])
         assert "It keeps its date, Jan 16, 2026." in _sentence_for(modal, "bought")
         assert "It will be dated Feb 01, 2026." in _sentence_for(modal, "planned")
-        assert "It will be dated Jan 30, 2026." in _sentence_for(modal, "first_day")
+        assert "It will be dated Jan 30, 2026." in _sentence_for(modal, "no_day")
+        assert "It keeps its date, Jan 16, 2026." in _sentence_for(modal, "payday")
         assert "It keeps its date, Feb 05, 2026." in _sentence_for(modal, "stated")
 
         response = _carry(auth_client, seed_periods[1])
 
         assert response.status_code == 200, response.data[:400]
         assert _dates(rows["bought"]) == (_JAN_16, _JAN_16)
-        assert _dates(rows["planned"]) == (_FEB_1, _FEB_1)
-        assert _dates(rows["first_day"]) == (_JAN_30, _JAN_30)
+        assert _dates(rows["planned"]) == (_FEB_1, None)
+        assert _dates(rows["no_day"]) == (_JAN_30, None)
+        assert _dates(rows["payday"]) == (_JAN_16, _JAN_16)
         assert _dates(rows["stated"]) == (_FEB_5, _FEB_5)
         for row in rows.values():
             assert row.pay_period_id == seed_periods[2].id
@@ -702,17 +710,20 @@ class TestOneBatch:
 
 
 def _named_bill(client, seed_user, account, period, name, typed):
-    """A $100.00 bill called *name*, added by the Add Transaction form, dated *typed*."""
-    response = client.post(_THE_ADD_FORM, data={
+    """A $100.00 bill called *name*, added by the Add Transaction form, *typed* its day."""
+    form = {
         "name": name,
         "estimated_amount": "100.00",
         "account_id": account.id,
         "category_id": seed_user["categories"]["Groceries"].id,
         "pay_period_id": period.id,
         "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        "leftover_answer_id": leftover_answer_for(),
         "scenario_id": seed_user["scenario"].id,
-        "due_date": typed.isoformat(),
-    })
+    }
+    if typed is not None:
+        form["due_date"] = typed.isoformat()
+    response = client.post(_THE_ADD_FORM, data=form)
     assert response.status_code == 201, response.data[:400]
     return db.session.query(Transaction).filter_by(name=name).one()
 

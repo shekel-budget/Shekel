@@ -145,6 +145,55 @@ def state_template_price(template, amount, *, effective_on=None):
     )
 
 
+def leftover_answer_for(*, is_envelope=False):
+    """Return the answer for money left over a fixture's definition is given.
+
+    ``budget.transaction_templates.leftover_answer_id`` has no default
+    (step#6530), so every fixture states one.  The tests keep saying
+    ``is_envelope``, which is what nearly all of them are about: does a row
+    take purchases.  The answers are what the column's migration gave the
+    owner's own rows (ruling#6448): an envelope carries over, anything else is
+    unpaid until paid.  A test about the answer itself names its member.
+
+    Args:
+        is_envelope: Whether the definition's rows take purchases.
+
+    Returns:
+        The ``ref.leftover_answers`` id.
+    """
+    # Pylint: ``import-outside-toplevel`` -- this module imports no app
+    # symbols at top level (its collection-time-safety convention).
+    # pylint: disable=import-outside-toplevel
+    from app import ref_cache
+    from app.enums import LeftoverAnswerEnum
+
+    return ref_cache.leftover_answer_id(
+        LeftoverAnswerEnum.CARRIES_OVER if is_envelope
+        else LeftoverAnswerEnum.UNPAID_UNTIL_PAID
+    )
+
+
+def is_an_envelope(definition):
+    """Return whether *definition*'s rows take purchases in the current paycheck.
+
+    What its answer for money left over says there (step#6530), read off a day in
+    that paycheck: an answer is changed from a paycheck's first day, so every day of
+    the paycheck reads the same one.
+
+    Args:
+        definition: The transaction definition.
+
+    Returns:
+        ``True`` for one whose money left over goes back to checking or carries over.
+    """
+    # Pylint: ``import-outside-toplevel`` -- this module imports no app
+    # symbols at top level (its collection-time-safety convention).
+    # pylint: disable=import-outside-toplevel
+    from app.utils.dates import display_today
+
+    return definition.leftover_setting.is_envelope_on(display_today())
+
+
 def bare_expense_template(
     db_session, seed_user, name="Cadence Under Test", *, account=None,
     is_envelope=False,
@@ -208,7 +257,7 @@ def bare_expense_template(
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         name=name,
-        is_envelope=is_envelope,
+        leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
     )
     db_session.add(template)
     db_session.flush()
@@ -689,6 +738,40 @@ def make_cadence_rule(owner, cadence, **kwargs):
         calendar,
         owner,
     )
+
+
+def walked_phase(resolved, calendar):
+    """Return which paychecks of its cycle an every-N-paychecks rule fires on.
+
+    The first occurrence's paycheck index modulo the interval, read off the
+    WALK, with the two occurrences after it asserted to keep the same one: the
+    phase is what a rule does and nothing states it (step#1084 deleted the
+    derived ``offset_periods``).
+
+    Args:
+        resolved: The :class:`~app.services.recurrence.ResolvedRecurrence` of a
+            paycheck cadence whose first three occurrences the calendar holds
+            or projects.
+        calendar: The owner's calendar.
+
+    Returns:
+        int: The phase, in ``0 .. interval_n - 1``.
+    """
+    # Pylint: ``import-outside-toplevel`` -- this module imports no app
+    # symbols at top level (its collection-time-safety convention).
+    # pylint: disable=import-outside-toplevel
+    from itertools import islice
+
+    from app.services.recurrence import occurrences
+    from app.utils.dates import CALENDAR_DATE_MAX
+
+    fired = [
+        calendar.span_containing(day).period_index
+        for day in islice(occurrences(resolved, calendar, through=CALENDAR_DATE_MAX), 3)
+    ]
+    first = fired[0]
+    assert fired == [first, first + resolved.interval_n, first + 2 * resolved.interval_n]
+    return first % resolved.interval_n
 
 
 def rows_by_paycheck(rows, periods):

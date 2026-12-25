@@ -48,6 +48,7 @@ from tests._test_helpers import (
     make_cadence_rule,
     priced_alone,
     state_template_price,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._statement_forms import form_fields
@@ -71,6 +72,7 @@ _JAN_30 = date(2026, 1, 30)
 _FEB_1 = date(2026, 2, 1)
 _FEB_3 = date(2026, 2, 3)
 _FEB_5 = date(2026, 2, 5)
+_FEB_8 = date(2026, 2, 8)
 _FEB_13 = date(2026, 2, 13)
 _FEB_27 = date(2026, 2, 27)
 
@@ -86,6 +88,13 @@ def _on_jan_22():
 def _on_feb_14():
     """Today is Feb 14, Jan 30's paycheck over."""
     with _held_at(date(2026, 2, 14)):
+        yield
+
+
+@pytest.fixture(name="on_feb_8")
+def _on_feb_8():
+    """Today is Feb 8, inside Jan 30's paycheck and past the 5th."""
+    with _held_at(_FEB_8):
         yield
 
 
@@ -108,6 +117,7 @@ def _bill(seed_user, account, starts_on, price="100.00"):
         account_id=account.id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        leftover_answer_id=leftover_answer_for(),
         name="Streaming",
     )
     db.session.add(template)
@@ -490,7 +500,7 @@ class TestUnchanged:
         """No card counts from an envelope's date: moved, it stays Jan 30."""
         card = _card(seed_user)
         bill = _bill(seed_user, card, _JAN_30)
-        bill.is_envelope = True
+        bill.leftover_answer_id = leftover_answer_for(is_envelope=True)
         db.session.commit()
         row = _row_of(bill, _JAN_30)
 
@@ -692,6 +702,24 @@ class TestAMoveBackToItsOwnPaycheck:
         # 1,000 - 120, as if it had never moved.
         assert _price(payoff, _FEB_13, _JAN_22) == Decimal("120.00")
         assert _balances(seed_user, card, _JAN_22, _FEB_13)[0] == Decimal("880.00")
+
+    @pytest.mark.usefixtures("on_feb_8")
+    def test_moved_home_once_its_rules_day_has_passed_it_takes_today(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """Due on the 5th, put off to Feb 13 and moved home the same day: Feb 8.
+
+        Dated Feb 5, a true-up made since would hold a bill nobody has bought.
+        """
+        card = _card(seed_user)
+        bill = _bill(seed_user, card, _FEB_5)
+        row = _row_of(bill, _FEB_5)
+        _move(auth_client, row, seed_periods[3], due_date=_FEB_13.isoformat())
+        assert _dates(row) == (_FEB_13, _FEB_5)
+
+        _move(auth_client, row, seed_periods[2])
+
+        assert _dates(row) == (_FEB_8, _FEB_5)
 
     @pytest.mark.usefixtures("on_feb_1")
     def test_a_date_that_has_passed_stays_and_its_box_stays_open(

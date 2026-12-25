@@ -37,22 +37,37 @@ var POPOVER_ESTIMATED_WIDTH = 280;
 var POPOVER_VIEWPORT_MARGIN = 8;
 
 /**
+ * The highest the popover may start: under the top bar, which is stuck to the
+ * window's top and drawn over the popover, so a card placed any higher hides
+ * its title and its close button.
+ */
+function popoverTopLimit() {
+    var bar = document.querySelector('.shekel-navbar');
+    var barBottom = bar ? Math.max(bar.getBoundingClientRect().bottom, 0) : 0;
+    return barBottom + POPOVER_VIEWPORT_MARGIN;
+}
+
+/**
  * Compute and apply a desktop position for the popover relative to its
  * anchor cell, measuring the popover's actual rendered size when available.
  *
  * Placement strategy (in order):
  *   1. If the popover fits below the cell, open below.
  *   2. Else if it fits above the cell, flip and open above.
- *   3. Else pick the side with more room and clamp the top edge to the
- *      viewport.  The .txn-full-edit-popover CSS max-height + overflow
- *      keeps the popover fully visible and internally scrollable in this
- *      worst case.
+ *   3. Else pick the side with more room and clamp the top edge under the
+ *      top bar (popoverTopLimit).  The .txn-full-edit-popover CSS
+ *      max-height, measured from that same edge, + overflow keeps the
+ *      popover fully visible and internally scrollable in this worst case.
  *
  * Horizontal placement starts at the cell's left edge and clamps to keep
  * the popover inside the viewport on both sides.
  */
 function applyDesktopPlacement(popover, cell) {
     if (!popover || !cell) return;
+
+    // Before the popover is measured: its CSS max-height reads the limit.
+    var topLimit = popoverTopLimit();
+    popover.style.setProperty('--popover-top-limit', topLimit + 'px');
 
     var cellRect = cell.getBoundingClientRect();
     // offsetHeight/offsetWidth are zero before the popover has content or
@@ -63,7 +78,7 @@ function applyDesktopPlacement(popover, cell) {
     var viewportH = window.innerHeight;
     var viewportW = window.innerWidth;
     var spaceBelow = viewportH - cellRect.bottom;
-    var spaceAbove = cellRect.top;
+    var spaceAbove = cellRect.top - topLimit;
 
     var topPos;
     if (popoverHeight <= spaceBelow) {
@@ -89,7 +104,7 @@ function applyDesktopPlacement(popover, cell) {
     // card invisibly off-screen.
     var maxTop = viewportH - popoverHeight - POPOVER_VIEWPORT_MARGIN;
     if (topPos > maxTop) topPos = maxTop;
-    if (topPos < POPOVER_VIEWPORT_MARGIN) topPos = POPOVER_VIEWPORT_MARGIN;
+    if (topPos < topLimit) topPos = topLimit;
 
     var leftPos = cellRect.left;
     if (leftPos + popoverWidth > viewportW - POPOVER_VIEWPORT_MARGIN) {
@@ -376,16 +391,21 @@ function openFullEdit(txnId, triggerEl) {
  * asked (balance:X-bi-6-1).  Sent as ?leg_account_id= so the popover's form
  * and quick buttons target that cell and post the id back for its re-render;
  * the transfers page passes none and the popover targets #xfer-cell-<id>.
+ *
+ * paidWaits (optional): Paid was pressed and first asks whether the card's typed
+ * balance already holds the payment (ruling#6698), so the popover says so.
  */
-function openTransferFullEdit(xferId, triggerEl, legAccountId) {
+function openTransferFullEdit(xferId, triggerEl, legAccountId, paidWaits) {
     const cell = triggerEl.closest('td');
     const popover = positionPopover(cell);
     if (!popover) return;
     activePopoverQuickForm = triggerEl.closest('.txn-quick-edit');
 
     activePopoverFetchController = new AbortController();
-    const legQuery = legAccountId ? '?leg_account_id=' + legAccountId : '';
-    fetch('/transfers/' + xferId + '/full-edit' + legQuery, {
+    const query = new URLSearchParams();
+    if (legAccountId) query.set('leg_account_id', legAccountId);
+    if (paidWaits) query.set('paid_waits', '1');
+    fetch('/transfers/' + xferId + '/full-edit?' + query, {
         headers: { 'HX-Request': 'true' },
         signal: activePopoverFetchController.signal
     })
@@ -608,6 +628,16 @@ document.addEventListener('keydown', function(e) {
         return;
     }
 
+    // Enter in the small box's dropdown saves it, as Enter in its text fields
+    // does: a browser submits a form from those and never from a dropdown, so
+    // the pick would have to be followed by a trip back to the amount.
+    if (e.key === 'Enter' && e.target.matches
+        && e.target.matches('.txn-quick-edit select')) {
+        e.preventDefault();
+        e.target.form.requestSubmit();
+        return;
+    }
+
     // F2 in quick edit/create → open full edit/create popover.
     if (e.key === 'F2') {
         const quickInput = document.activeElement;
@@ -681,6 +711,44 @@ function openCellFullEdit(opener) {
     }
     openFullEdit(parseInt(opener.dataset.txnId, 10), opener);
 }
+
+// A one-click Paid -- the cell's tick, the phone card's Mark Paid -- on a payment
+// nobody has said is in the card's typed balance, or not (ruling#6698).  Nothing was
+// saved, and the server's answer raises this on the button pressed.
+document.addEventListener('askBeforePaid', function(e) {
+    openTransferFullEdit(e.detail.xferId, e.target, e.detail.legAccountId, true);
+});
+
+// A box the browser refuses can sit folded under the card's "More options":
+// the name emptied, or the due date.  The browser can neither focus nor point
+// at a box that is not drawn, so the press did nothing and said nothing
+// (step#5160).  "invalid" reaches the box before the browser looks for the one
+// to point at, so the fold opened here is where it says why.  Capture: the
+// event does not bubble.
+document.addEventListener('invalid', function(e) {
+    if (!activePopover || !activePopover.contains(e.target)) return;
+    const fold = e.target.closest('.collapse:not(.show)');
+    if (fold) bootstrap.Collapse.getOrCreateInstance(fold, { toggle: false }).show();
+}, true);
+
+// A day changed beside Credit is the payment's, so a Save that leaves the bill
+// unpaid has nowhere to put it (step#5160).  The server refuses that Save, and
+// a refusal closes the popup with every other box typed in it: the browser
+// holds the press here instead, pointing at the day in the server's words.
+// Every press of the form is judged again, so Paid, Credit or the day put back
+// goes through.  Capture on "click": Enter clicks the form's first submit, and
+// the browser checks the boxes only after the click.
+document.addEventListener('click', function(e) {
+    const button = e.target.closest('button[type="submit"]');
+    if (!button || !button.form || !activePopover || !activePopover.contains(button)) return;
+    const boxes = button.form.elements;
+    const day = boxes.credit_on;
+    if (!day) return;
+    const changed = day.value !== '' && day.value !== boxes.credit_on_as_rendered.value;
+    const settles = boxes.status_id.selectedOptions[0].hasAttribute('data-settles');
+    const held = changed && button.name !== 'act' && !settles;
+    day.setCustomValidity(held ? day.dataset.unpaidSays : '');
+}, true);
 
 // --- Delegated click handlers (CSP-compliant, replaces inline onclick) ---
 document.addEventListener('click', function(e) {
@@ -766,12 +834,13 @@ document.addEventListener('mousedown', function(e) {
 });
 
 document.addEventListener('focusout', function(e) {
-    // .txn-quick-name is the quick-create form's optional name input
-    // (grid audit A5): clicking away from EITHER field must run the
-    // same revert check, and the activeElement guard below keeps the
-    // form open while focus moves between the two.
-    if (!e.target.matches
-        || !e.target.matches('.txn-quick-input, .txn-quick-name')) return;
+    // Clicking away from ANY field of the form runs the same revert check: the
+    // amount, a new row's name, and what happens to money left over in a new
+    // expense (step#6530).  The activeElement guard below keeps the form open
+    // while focus moves between them.  Not its expand button, which loses the
+    // focus to the popover it opens: this form stands behind that until the
+    // popover closes, and closeFullEdit reverts it then.
+    if (!e.target.matches || !e.target.matches('input, select')) return;
     const quickForm = e.target.closest('.txn-quick-edit');
     if (!quickForm) return;
 

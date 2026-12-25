@@ -31,8 +31,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import (
@@ -50,13 +49,32 @@ from ._offers import (
     corrected_purchase_day,
 )
 from ._paying_day import PayingDay
+from ._payment_asks import HeardAnswer
 from ._scope import ReviewScope
 from ._landing import DifferenceLanding
 
 
+@dataclass(frozen=True)
+class TransferActs:
+    """What a match does to its transfers besides dating a side.
+
+    Each is resolved before the first write, since resolving it can refuse
+    (:func:`~._accept.record_match`).
+
+    Attributes:
+        moves: Where each settled transfer the Transfer button made moves, by
+            transfer id (:func:`~._paying_day.paying_days`, ruling#5260).
+        heard: What the owner said of each unpaid payment into a card, by transfer
+            id (:func:`~._payment_asks.heard_answers`, ruling#6760).
+    """
+
+    moves: "dict[int, PayingDay]"
+    heard: "dict[int, HeardAnswer]"
+
+
 def _move_transfer_side(
     row: CandidateRow, scope: ReviewScope, settle_day: SettleDay,
-    paying_day: PayingDay | None, stated: StatedFigure | None,
+    acts: TransferActs, stated: StatedFigure | None,
 ) -> None:
     """Date one side of a transfer on the bank's day, and move the transfer with it.
 
@@ -69,21 +87,18 @@ def _move_transfer_side(
     sides until that step, which is how every far side of a matched transfer
     came to claim a bank line it never had.
 
-    *paying_day* moves a transfer the Transfer button made to the paycheck
+    *acts* moves a transfer the Transfer button made to the paycheck
     and day of the paying account's line (ruling#5260,
     :mod:`._paying_day`), **in the same call that dates the side**, so one
-    act of the door re-dates and re-places it.  Three arms, one per thing
-    the call has to say:
+    act of the door re-dates and re-places it.  Two arms:
 
     * a SETTLED transfer takes the day as a correction
       (``update_transfer``), with the move beside it when there is one;
-    * a Projected one with no move is settled by the named verb
-      (``settle_transfer``), which is all it means;
-    * a Projected one WITH a move is settled and moved by ``update_transfer``
-      stating the settling status among its other fields, the route that
-      door names for a caller meaning more than a settle.  It is reached by a
-      transfer the button made and the owner set back to Projected, which
-      keeps the act that made it, and so its record, standing.
+    * a Projected one is settled by the named verb (``settle_transfer``).
+      It never moves: the act that says the button made a transfer names the
+      transfer's payment, and an undo takes both away (step#6229).  A payment
+      into a card he was asked about is settled as he answered
+      (``settle_as_said``, ruling#6760).
 
     *stated* is the bank's figure for the TRANSFER where it differs from
     what the transfer holds and no statement has shown the other side
@@ -96,7 +111,7 @@ def _move_transfer_side(
         row: The member, one side of a transfer on this account.
         scope: The pass: the owner, and the account whose statement it is.
         settle_day: The bank's day for this side, observed.
-        paying_day: Where the transfer moves, or ``None``.
+        acts: Where a settled transfer moves, and what he said of an unpaid one.
         stated: The bank's figure for the transfer, observed, or ``None``
             where the transfer already holds it.
 
@@ -104,33 +119,34 @@ def _move_transfer_side(
         ValidationError: From ``transfer_service``: a future day, a day
             before an account's books, an illegal transition.
     """
-    side_days = (transfer_service.SideDay(scope.account_id, settle_day),)
+    shown = transfer_service.SideDay(scope.account_id, settle_day)
+    if not row.is_settled:
+        heard = acts.heard.get(row.transfer_id)
+        if heard is not None:
+            transfer_service.settle_as_said(
+                heard.asks, heard.said, shown, submitted=stated,
+            )
+            return
+        transfer_service.settle_transfer(
+            row.transfer_id, scope.owner_id, submitted=stated,
+            side_days=(shown,),
+        )
+        return
+    paying_day = acts.moves.get(row.transfer_id)
     # What the call states beside the day: the move, and the bank's figure.
     fields = {} if paying_day is None else paying_day.fields()
     if stated is not None:
         fields["figure"] = stated
-    if row.is_settled:
-        transfer_service.update_transfer(
-            row.transfer_id, scope.owner_id, side_days=side_days, **fields,
-        )
-    elif paying_day is None:
-        transfer_service.settle_transfer(
-            row.transfer_id, scope.owner_id, submitted=stated,
-            side_days=side_days,
-        )
-    else:
-        transfer_service.update_transfer(
-            row.transfer_id, scope.owner_id,
-            status_id=ref_cache.status_id(StatusEnum.DONE),
-            side_days=side_days, **fields,
-        )
+    transfer_service.update_transfer(
+        row.transfer_id, scope.owner_id, side_days=(shown,), **fields,
+    )
 
 
 def _apply_day(
     row: CandidateRow, scope: ReviewScope, days: "MatchDays",
     figure: Decimal | None = None,
     *,
-    paying_day: PayingDay | None,
+    acts: TransferActs,
 ) -> str:
     """Move one member row onto the bank's days AND figure through its own door.
 
@@ -160,22 +176,12 @@ def _apply_day(
       is an identity transition) and its type's settled status when it is
       not -- **and naming NO tender** (plan step ``credit_card:CC-5-4a-5``,
       leaf 5c-2a, ruling **R-CC137**, developer 2026-10-04: *"A bill's
-      payment then changes account only through 'Paid from'"*).  It named
-      the pass's account through that leaf (plan step ``credit_card:CC-5-3``,
-      ruling **R-CC15**), so a Projected row reverted out of a card-tendered
-      settle and matched on checking had its kept payment moved off the card
-      (``status_seam._covering._re_point``).  Such a row is not offered on
-      this account's screen any more, for two reasons that together cover
-      every row with a kept payment elsewhere: one holding no purchase is
-      withheld (``_candidates._transaction_candidates``, the reconcile
-      panel's own clause), and one holding purchases is worth ``0.00`` to
-      the offer (``_settle_price.settle_prices``: its purchases are the
-      candidates) and is never offered as a row.  So the seam's default
-      (``status_seam.tender_account_id_of``: the kept payment's account, else
-      the row's) IS this account for every member an accept can reach, and
-      R-CC15 holds by the offer set's construction rather than by a named
-      tender: a TRANSACTION is this account's row with no payment elsewhere,
-      and a SETTLEMENT is a movement ON this account -- which is how a
+      payment then changes account only through 'Paid from'"*).  The seam's
+      default (``status_seam.tender_account_id_of``: the payment's account,
+      else the row's) IS this account for every member an accept can reach,
+      and ruling **R-CC15** holds by the offer set's construction rather than
+      by a named tender: a TRANSACTION is this account's row and holds no
+      payment yet, and a SETTLEMENT is a movement ON this account -- which is how a
       checking bill's payment matched on the CARD's screen stays on the
       card, and the movement follows the row's new day
       (``status_seam._covering._mirror_assertion``).
@@ -198,9 +204,8 @@ def _apply_day(
             figure is a person's.  A match with no figure for a row confirms
             its DAY alone, and a day-only confirmation leaves who wrote the
             figure exactly where it was.
-        paying_day: Where a transfer the Transfer button made moves now its
-            paying account's line is matched (:func:`~._paying_day
-            .paying_days`, ruling#5260), or ``None`` for every other row.
+        acts: What this match does to its transfers besides dating a side
+            (:class:`TransferActs`), which every other row ignores.
 
     Returns:
         ``"settled"`` when the row entered the settled band, ``"corrected"``
@@ -224,8 +229,8 @@ def _apply_day(
     posts_on = days.posts_on
     purchase_day = corrected_purchase_day(row, days)
     outcome = (
-        "unchanged" if row.is_settled and row.settled_on == posts_on
-        and purchase_day is None
+        "unchanged" if row.bank_day is not None
+        and row.bank_day.civil == posts_on and purchase_day is None
         else "corrected" if row.is_settled
         else "settled"
     )
@@ -242,7 +247,7 @@ def _apply_day(
     #
     # It writes through the row's own settle door rather than assigning the
     # column, exactly as the other arms do, so the basis keeps the single writer
-    # ``settled_on`` has.  Each door compares the resulting DAY with the stored
+    # bank's day has.  Each door compares the resulting DAY with the stored
     # one to decide whether to release the clearing link, and the day is equal
     # here -- so a confirmation strengthens the observation the link records
     # instead of dropping it.  (No transfer has a move to lose here:
@@ -250,12 +255,12 @@ def _apply_day(
     # carries one.)
     if (
         outcome == "unchanged"
-        and row.settle_day_basis is SettledDayBasisEnum.OBSERVED
+        and row.bank_day.basis is SettledDayBasisEnum.OBSERVED
         and figure is None
     ):
         return outcome
 
-    settle_day = SettleDay(day=posts_on, basis=SettledDayBasisEnum.OBSERVED)
+    settle_day = days.settle_day
     stated = (
         None if figure is None
         else StatedFigure(
@@ -277,7 +282,7 @@ def _apply_day(
         return outcome
 
     if row.transfer_id is not None:
-        _move_transfer_side(row, scope, settle_day, paying_day, stated)
+        _move_transfer_side(row, scope, settle_day, acts, stated)
         return outcome
 
     txn = db.session.get(Transaction, row.transaction_id)
@@ -319,7 +324,7 @@ def move_members(
     rows: "list[CandidateRow]",
     landing: DifferenceLanding,
     days: MatchDays,
-    paying: "dict[int, PayingDay]",
+    acts: TransferActs,
 ) -> Moved:
     """Move every member row onto the bank's days and figure, and count it.
 
@@ -333,13 +338,12 @@ def move_members(
     holding a purchase is worth ``$0.00`` to the offer and is never offered
     (ruling **R-BAL81**); a parent an earlier match settled on a payment takes
     no purchase while it stays settled (ruling **R-BAL78**), and set back to
-    Projected its kept payment is un-dated and counts nothing (finding
-    **CC-385**, ruling **R-CC143**).  So no submission this door accepts can
-    actually hit the interaction today, and the accept door's guard against
-    the pairing was deleted as unreachable (plan step
-    ``credit_card:CC-5-4a-5``, leaf 5c-2c-1, finding **CC-386**, ruling
-    **R-CC144**).  **The order is kept anyway and the reason is stated rather
-    than invented**: a first draft justified it by "the parent is in a
+    Projected it holds no payment and no match names it (step#6229).  So no
+    submission this door accepts can actually hit the interaction today, and
+    the accept door's guard against the pairing was deleted as unreachable
+    (plan step ``credit_card:CC-5-4a-5``, leaf 5c-2c-1, finding **CC-386**,
+    ruling **R-CC144**).  **The order is kept anyway and the reason is stated
+    rather than invented**: a first draft justified it by "the parent is in a
     different match accepted in the same request", which cannot happen.  Not
     because one POST accepts one match -- the statement review's batch
     accepts several in one request (:func:`~._batch.apply_reviewed`), and
@@ -362,8 +366,7 @@ def move_members(
             value that says no row has to be minted for it, so the two cannot
             be answered differently.
         days: The days the match writes.
-        paying: Where each transfer the Transfer button made moves, keyed by
-            the transfer's id (:func:`~._paying_day.paying_days`, ruling#5260).
+        acts: What the match does to its transfers besides dating a side.
             **Taken rather than derived**, because resolving it can refuse and
             the caller asks every refusal before the first write.
 
@@ -398,13 +401,7 @@ def move_members(
     figures = [landing.figure_for(row) for row in ordered]
     return Moved(
         outcomes=[
-            _apply_day(
-                row, scope, days, figure,
-                paying_day=(
-                    None if row.transfer_id is None
-                    else paying.get(row.transfer_id)
-                ),
-            )
+            _apply_day(row, scope, days, figure, acts=acts)
             for row, figure in zip(ordered, figures, strict=True)
         ],
         redated_count=redated_count,

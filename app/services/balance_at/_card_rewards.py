@@ -8,9 +8,10 @@ is its one producer:
   measured on the owner's statements, where rounding the sum once over the
   history came to the issuer's figure less 3 cents.  A refund under an expense
   row takes back its own rounded figure.  A payment into the card (a transfer
-  leg), money in under an income row and a redemption earn nothing.  An interest
-  or fee charge earns until it has an identity of its own (finding#5582,
-  step#1247's).
+  leg), money in under an income row and a redemption earn nothing, and neither
+  does interest or a fee the card charged: an entry under its Interest or Fees
+  item (ruling#6719, :mod:`app.models.card_item`) is no purchase, so one given
+  back takes nothing back either (finding#5582).
 * **The rate is the purchase day's; the cash back is earned on the posting day**
   (ruling#5571): the ``cashback_rate`` of the terms version in force on the day
   the purchase was made (:func:`app.services.card_statement.terms_in_effect`),
@@ -22,7 +23,7 @@ is its one producer:
   seed (:func:`app.utils.books_boundary.books_hold`).  Not stated, the walk
   starts from $0.00 and says so (:attr:`CardRewards.opening`).
 * **A redemption is an entry under the card's Cash back item** (ruling#5568,
-  ruling#5812, :mod:`app.models.card_cash_back_item`): stored as a refund is,
+  ruling#5812, :mod:`app.models.card_item`): stored as a refund is,
   below zero under an expense row, and told from one by the item its row is
   of, never by a type or a name.  Cash back the card TOOK BACK is an entry
   above zero there (task#5679): it puts that much back, and earns nothing.
@@ -96,17 +97,12 @@ from functools import cached_property
 from itertools import chain, groupby
 from typing import NamedTuple
 
-from app.extensions import db
-from app.models.card_cash_back_item import CardCashBackItem
+from app.enums import CardItemKindEnum
 from app.models.credit_card_params import CreditCardParams
-from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.card_statement import terms_in_effect
-from app.services.cash_ledger import (
-    CashLedgerWalk,
-    CashOpeningFact,
-    InFlightMovement,
-)
+from app.services.cash_ledger import CashLedgerWalk, CashOpeningFact
+from app.services.money_moved import Share
 from app.services.pay_calendar import PayCalendar
 from app.services.transfer_legs import TransferLeg
 from app.utils.books_boundary import books_hold
@@ -118,7 +114,7 @@ from ._assertions import CardLine
 from ._card_credits import _Credit
 from ._card_payment_rule import _CardTerms
 from ._cash_estimate import EstimatedCashTier
-from ._cash_plan import _CashPlan, dated_on_a_card
+from ._cash_plan import _CashPlan, dated_on_a_card, plan_of
 
 _ONE_DAY = timedelta(days=1)
 
@@ -185,7 +181,7 @@ class AutomaticRedemption:
         """
         return _Credit(
             dated_on=self.on, held_from=self.on, amount=self.amount,
-            transfer_id=None, is_payment=False,
+            transfer_id=None, is_payment=False, recorded=False,
         )
 
     def as_line(self) -> CardLine:
@@ -197,7 +193,7 @@ class AutomaticRedemption:
         """
         return CardLine(
             day=self.on, net=self.amount, counts_on_top=False,
-            after_balance_id=None, movement_id=None, name=AUTOMATIC_REDEMPTION_NAME,
+            movement_id=None, name=AUTOMATIC_REDEMPTION_NAME,
         )
 
 
@@ -382,7 +378,7 @@ class RewardsWalk:
     @property
     def versions(self) -> "list[CreditCardParams]":
         """The card's terms versions, earliest first; none off a card and for a dormant card."""
-        return [] if self._plan.card is None else self.terms.loaded
+        return [] if self._plan.card_opened_on is None else self.terms.loaded
 
     def walked(self, through: date) -> CardRewards:
         """Return the card's cash back walked from its books' opening, through *through*.
@@ -521,10 +517,10 @@ class RewardsWalk:
     def _known(self) -> "tuple[_Step, ...]":
         """The steps the card's walk and plan take, whatever day is asked: recorded, planned."""
         versions = self.versions
-        redemptions = _redemption_rows(self.terms.card_id, self._tier.ctx.user_id)
+        items = self.terms.items
         return (
-            *_recorded(self._walk, versions, redemptions),
-            *_planned(self._plan, self._calendar, versions, redemptions, self._as_of),
+            *_recorded(self._walk, versions, items),
+            *_planned(self._plan, self._calendar, versions, items, self._as_of),
         )
 
 
@@ -601,33 +597,37 @@ def _redemption_step(on: date, cash: Decimal) -> _Step:
 def _recorded(
     walk: CashLedgerWalk,
     versions: "list[CreditCardParams]",
-    redemptions: "frozenset[int]",
+    items: "dict[int, CardItemKindEnum]",
 ) -> Iterator[_Step]:
     """Yield the steps the card's recorded movements take: earned, or redeemed.
 
     An entry under the Cash back item redeems, or puts back what the card took
-    back (:func:`_redemption_step`), on the day the card posted it,
-    asked first because it is stored as a refund is; any other purchase or
-    refund (under an expense row) earns on the day it posted, at its purchase
-    day's rate.  A payment into the card, income and a movement that moves
-    nothing take no step.
+    back (:func:`_redemption_step`), on the day the card posted it; an entry
+    under none of the card's own items (a purchase or refund, under an expense
+    row) earns on the day it posted, at its purchase day's rate.  Interest, a
+    fee, a payment into the card, income and a movement that moves nothing take
+    no step.  Which item is asked first, because each stores its entries as a
+    purchase or a refund is stored.
 
     Args:
         walk: The card's walk.
         versions: The card's terms versions.
-        redemptions: The ids of the rows of the card's Cash back item.
+        items: The rows of the card's own items, each with its kind
+            (:attr:`~._card_payment_rule._CardTerms.items`).
 
     Yields:
         Each :class:`_Step`: positive earned, negative taken back or redeemed.
     """
-    for fact in walk.source_facts:
-        if fact.transfer_id is not None or fact.delta == ZERO:
+    for share in walk.moved:
+        if isinstance(share.plan, TransferLeg) or share.amount == ZERO:
             continue
-        if fact.transaction_id in redemptions:
-            yield _redemption_step(fact.settled_on, fact.delta)
-        elif not fact.is_income:
+        posted_on = share.side.bank_day.civil
+        item = items.get(share.plan.id)
+        if item is CardItemKindEnum.CASH_BACK:
+            yield _redemption_step(posted_on, share.amount)
+        elif item is None and not share.plan.is_income:
             yield _Step(
-                fact.settled_on, _earned(versions, fact.purchased_on, -fact.delta),
+                posted_on, _earned(versions, share.happened.day, -share.amount),
                 redeems=False,
             )
 
@@ -636,7 +636,7 @@ def _planned(
     plan: _CashPlan,
     calendar: PayCalendar,
     versions: "list[CreditCardParams]",
-    redemptions: "frozenset[int]",
+    items: "dict[int, CardItemKindEnum]",
     as_of: date,
 ) -> Iterator[_Step]:
     """Yield the steps the card's plan takes, each on the day the card's fold holds it.
@@ -644,34 +644,38 @@ def _planned(
     The items counted from their own dates, then those landing by ruling R-G
     (:class:`~._cash_plan._CashPlan`), each at the plan's one price.  An entry in
     flight under the Cash back item redeems, or puts back what the card took
-    back (:func:`_redemption_step`), on the day the fold holds it (the
-    item's rows are closed from birth, so a redemption is in the plan only as
-    such an entry); any other item under an expense row earns at the rate of the
-    day it is dated, and a purchase in flight no earlier than *as_of*'s tomorrow
-    (the module docstring).  A payment, income and an item priced at $0.00 take
-    no step; the card's worked-out payments are in neither list.
+    back (:func:`_redemption_step`), on the day the fold holds it, and one
+    under the Interest or Fees item takes no step (the card's own items' rows
+    are closed from birth, so each is in the plan only by such entries); any
+    other item under an expense row earns at the rate of the day it is dated,
+    and a purchase in flight no earlier than *as_of*'s tomorrow (the module
+    docstring).  A payment, income and an item priced at $0.00 take no step; the
+    card's worked-out payments are in neither list.
 
     Args:
         plan: The card's plan.
         calendar: The owner's pay calendar, which dates an item with no date of
             its own.
         versions: The card's terms versions.
-        redemptions: The ids of the rows of the card's Cash back item.
+        items: The rows of the card's own items, each with its kind
+            (:attr:`~._card_payment_rule._CardTerms.items`).
         as_of: The pass's day.
 
     Yields:
         Each :class:`_Step`: positive earned, negative taken back or redeemed.
     """
     held = [(priced.item, priced.day) for priced in plan.priced_on_their_dates]
-    held.extend((item, day) for day, items in plan.by_day.items() for item in items)
+    held.extend((item, day) for day, landing in plan.by_day.items() for item in landing)
     for item, day in held:
         net = plan.deltas[item]
-        if isinstance(item, TransferLeg) or net == ZERO:
+        row = plan_of(item)
+        if isinstance(row, TransferLeg) or net == ZERO:
             continue
-        in_flight = isinstance(item, InFlightMovement)
-        if in_flight and item.transaction_id in redemptions:
+        in_flight = isinstance(item, Share)
+        kind = items.get(row.id) if in_flight else None
+        if kind is CardItemKindEnum.CASH_BACK:
             yield _redemption_step(day, net)
-        elif not item.is_income:
+        elif kind is None and not row.is_income:
             yield _Step(
                 landing_day(day, as_of) if in_flight else day,
                 _earned(versions, dated_on_a_card(item, calendar), -net),
@@ -690,8 +694,8 @@ def _estimated(
     Each occurrence of a transaction definition spending on the card, earned
     the day the tier lands it (ruling R-G's floor on its paycheck's day) at the
     rate of the day its row would be due.  Nothing inside the saved schedule,
-    where the plan's rows stand; the Cash back item repeats on nothing, so no
-    redemption is estimated.
+    where the plan's rows stand; the card's own items repeat on nothing, so no
+    redemption, interest or fee is among them.
 
     Args:
         tier: The card's estimated tier.
@@ -839,36 +843,6 @@ def _next_change(
     if pending:
         candidates.append(pending[0].on)
     return min(candidates, default=None)
-
-
-def _redemption_rows(card_id: int, user_id: int) -> "frozenset[int]":
-    """Return the ids of the rows of the card's Cash back item, which its redemptions are under.
-
-    In every scenario (an id names one row, so the walk's facts and the plan's
-    entries in flight each find their own).  Empty for a card
-    whose item has not been made.  One read, joined on
-    ``uq_card_cash_back_items_card_account_id``.
-
-    Args:
-        card_id: The card, owner-checked by the pass's fold.
-        user_id: Its owner, which the item's row is held to.
-
-    Returns:
-        The row ids.
-    """
-    rows = (
-        db.session.query(Transaction.id)
-        .join(
-            CardCashBackItem,
-            CardCashBackItem.transaction_template_id == Transaction.template_id,
-        )
-        .filter(
-            CardCashBackItem.card_account_id == card_id,
-            CardCashBackItem.user_id == user_id,
-        )
-        .all()
-    )
-    return frozenset(row_id for (row_id,) in rows)
 
 
 __all__ = ["AutomaticRedemption", "CardRewards", "CashBackShort", "RewardsWalk"]

@@ -17,8 +17,13 @@ from app.exceptions import RecurrenceConflict
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.recurrence_engine._amounts import DerivedRowFields
+from tests._events import events_of
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, MONTHLY_FIRST
-from tests._test_helpers import make_cadence_rule, state_template_price
+from tests._test_helpers import (
+    make_cadence_rule,
+    state_template_price,
+    leftover_answer_for,
+)
 
 
 class TestARowRecordsItsOccurrence:
@@ -54,6 +59,7 @@ class TestARowRecordsItsOccurrence:
             account_id=seed_user["account"].id,
             category_id=seed_user["categories"]['Car Payment'].id,
             transaction_type_id=expense_type.id,
+            leftover_answer_id=leftover_answer_for(),
             name='Occurrence Recorder',
         )
         db.session.add(template)
@@ -666,7 +672,7 @@ class TestARowRecordsItsOccurrence:
             assert victim.is_deleted is False
             assert victim.status.is_immutable is False
             assert victim.notes is None
-            assert victim.entries == []
+            assert not events_of(victim)
 
             with pytest.raises(RecurrenceConflict) as conflict:
                 recurrence_engine.regenerate_for_template(

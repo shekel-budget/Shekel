@@ -34,8 +34,7 @@ opens with a $1000.00 assertion.
 from datetime import date, timedelta
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import StatusEnum, TxnTypeEnum
+from app.enums import StatusEnum
 from app.models.account_opening import AccountOpening
 from app.models.ref import AccountType
 from app.services import account_service, balance_at, cash_ledger
@@ -43,12 +42,10 @@ from app.services.balance_at import BalanceContext
 from app.services.balance_at._assertions import assertion_corrections
 from app.services.scenario_resolver import get_baseline_scenario
 from tests._test_helpers import (
+    add_txn,
     append_balance_assertion,
-    default_settle_day,
-    one_off_row_of,
+    freeze_today,
     open_books_before_the_first_assertion,
-    settle_day_columns,
-    cover_bare_settled_row,
 )
 from tests.test_services.test_cash_fold._helpers import _instant
 
@@ -64,50 +61,11 @@ def _settled(
         account: The account to file it against, or ``None`` for the seeded
             Checking.  A case that opens its own account states it.
     """
-    status_id = ref_cache.status_id(StatusEnum.DONE)
-    txn = one_off_row_of(
-        period,
-        name=name,
-        amount=Decimal(str(amount)),
-        user_id=period.user_id,
-        account_id=(seed_user["account"] if account is None else account).id,
-        scenario_id=seed_user["scenario"].id,
-        transaction_type_id=ref_cache.txn_type_id(
-            TxnTypeEnum.INCOME if is_income else TxnTypeEnum.EXPENSE,
-        ),
+    return add_txn(
+        db.session, seed_user, period, name, amount,
+        status_enum=StatusEnum.RECEIVED if is_income else StatusEnum.DONE,
+        is_income=is_income, account=account, settled_on=day,
     )
-    txn.status_id = status_id
-    # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-    # record is the covering movement written after the flush (X-bi-4b-2).
-    for _column, _value in settle_day_columns(day).items():
-        setattr(txn, _column, _value)
-    db.session.flush()
-    cover_bare_settled_row(db.session, txn, amount, amount)
-    return txn
-
-
-def _projected(db, seed_user, period, name, amount, due_date):
-    """Insert one still-PROJECTED row -- the fold's planned tier."""
-    status_id = ref_cache.status_id(StatusEnum.PROJECTED)
-    txn = one_off_row_of(
-        period,
-        name=name,
-        amount=Decimal(str(amount)),
-        user_id=period.user_id,
-        account_id=seed_user["account"].id,
-        scenario_id=seed_user["scenario"].id,
-        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-        due_date=due_date,
-    )
-    txn.status_id = status_id
-    # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-    # record is the covering movement written after the flush (X-bi-4b-2).
-    for _column, _value in settle_day_columns(default_settle_day(period, status_id)).items():
-        setattr(txn, _column, _value)
-    db.session.flush()
-    if default_settle_day(period, status_id) is not None:
-        cover_bare_settled_row(db.session, txn, amount)
-    return txn
 
 
 def _account_opened_on(db, seed_user, day, name="Second Checking"):
@@ -157,9 +115,11 @@ class TestTheThreeTiersSumToTheDaysMovement:
     """The identity, and what breaks it."""
 
     def test_a_settled_row_lands_wholly_in_RECORDED(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods, db, monkeypatch,
     ):
         """Cash the app's own row moved is the only tier that saw money move."""
+        # The day the rent is paid.
+        freeze_today(monkeypatch, date(2026, 4, 6))
         with app.app_context():
             _settled(
                 db, seed_user, seed_periods[6], "Rent", "500.00",
@@ -246,9 +206,9 @@ class TestTheThreeTiersSumToTheDaysMovement:
             assert opening.delta == Decimal("600.00")
 
             facts = _series(
-                seed_user, opening.observed_on, opening.observed_on,
+                seed_user, opening.observed_on.civil, opening.observed_on.civil,
             ).facts
-            assert facts[opening.observed_on].asserted == Decimal("600.00")
+            assert facts[opening.observed_on.civil].asserted == Decimal("600.00")
 
     def test_the_OPENING_EQUITY_is_level_and_the_first_assertion_is_movement(
         self, app, seed_user, seed_periods, db,
@@ -281,7 +241,7 @@ class TestTheThreeTiersSumToTheDaysMovement:
             opening = assertion_corrections(walk, None)[0]
 
             facts = _series(
-                seed_user, opening.observed_on, opening.observed_on,
+                seed_user, opening.observed_on.civil, opening.observed_on.civil,
             ).facts
 
             # The seed is the level, and it is a real figure -- so "asserted is
@@ -291,10 +251,10 @@ class TestTheThreeTiersSumToTheDaysMovement:
             # The declaration agrees with the books it opened, so it corrects
             # nothing and the day carries no assertion movement.
             assert opening.delta == _ZERO
-            assert facts[opening.observed_on].asserted == _ZERO
+            assert facts[opening.observed_on.civil].asserted == _ZERO
 
     def test_the_three_tiers_sum_to_the_days_change_in_balance(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods, db, monkeypatch,
     ):
         """The identity, over a span carrying all three kinds at once.
 
@@ -310,6 +270,8 @@ class TestTheThreeTiersSumToTheDaysMovement:
         calendar opens in 2024 and April 2026 never sees that day.  A test of
         an identity must span the one day the identity has a special case on.
         """
+        # The day the balance is stated, after both rows have settled.
+        freeze_today(monkeypatch, date(2026, 4, 10))
         with app.app_context():
             _settled(
                 db, seed_user, seed_periods[6], "Rent", "500.00",
@@ -323,9 +285,9 @@ class TestTheThreeTiersSumToTheDaysMovement:
                 db.session, seed_user["account"],
                 Decimal("2600.00"), _instant(2026, 4, 10),
             )
-            _projected(
-                db, seed_user, seed_periods[7], "Car", "800.00",
-                date(2026, 4, 20),
+            add_txn(
+                db.session, seed_user, seed_periods[7], "Car", "800.00",
+                due_date=date(2026, 4, 20),
             )
             db.session.commit()
 
@@ -333,7 +295,7 @@ class TestTheThreeTiersSumToTheDaysMovement:
                 seed_user["account"].id,
                 get_baseline_scenario(seed_user["user"].id).id,
             ).anchor_facts[0]
-            first, last = opening.observed_on, date(2026, 4, 30)
+            first, last = opening.observed_on.civil, date(2026, 4, 30)
             series = _series(seed_user, first - timedelta(days=1), last)
             facts = series.facts
 
@@ -356,9 +318,9 @@ class TestTheThreeTiersSumToTheDaysMovement:
         its span at the reader's NOW rather than trusting the statement's dates.
         """
         with app.app_context():
-            _projected(
-                db, seed_user, seed_periods[0], "Old bill", "125.00",
-                date(2026, 1, 5),
+            add_txn(
+                db.session, seed_user, seed_periods[0], "Old bill", "125.00",
+                due_date=date(2026, 1, 5),
             )
             db.session.commit()
 
@@ -423,7 +385,7 @@ class TestTheThreeTiersSumToTheDaysMovement:
             ).facts
             fact = facts[opening_day]
 
-            assert second.observed_on == opening_day
+            assert second.observed_on.civil == opening_day
             assert fact.asserted == second.delta
             assert fact.balance - facts[
                 opening_day - timedelta(days=1)
@@ -434,7 +396,7 @@ class TestItCannotDisagreeWithTheBalanceSeriesBesideIt:
     """Two seam entries reporting one day's balance is the drift shape."""
 
     def test_both_entries_report_the_same_balance_on_every_day(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods, db, monkeypatch,
     ):
         """``cash_daily_balance_series`` and this one are one running total.
 
@@ -446,6 +408,8 @@ class TestItCannotDisagreeWithTheBalanceSeriesBesideIt:
         maintaining an agreement -- and it is the assertion that notices if one
         of them ever grows its own assembly.
         """
+        # The day the balance is stated, after the rent is paid.
+        freeze_today(monkeypatch, date(2026, 4, 8))
         with app.app_context():
             _settled(
                 db, seed_user, seed_periods[6], "Rent", "500.00",
@@ -455,9 +419,9 @@ class TestItCannotDisagreeWithTheBalanceSeriesBesideIt:
                 db.session, seed_user["account"],
                 Decimal("1300.00"), _instant(2026, 4, 8),
             )
-            _projected(
-                db, seed_user, seed_periods[7], "Car", "800.00",
-                date(2026, 4, 20),
+            add_txn(
+                db.session, seed_user, seed_periods[7], "Car", "800.00",
+                due_date=date(2026, 4, 20),
             )
             db.session.commit()
 

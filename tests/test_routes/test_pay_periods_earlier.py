@@ -32,6 +32,7 @@ from tests._test_helpers import (
     rhythm_of,
     shift_form_value,
     state_template_price,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 
@@ -231,6 +232,7 @@ def _monthly_bill_from(seed_user, starts_on):
         account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        leftover_answer_id=leftover_answer_for(),
         name="Rent",
     )
     _db.session.add(template)

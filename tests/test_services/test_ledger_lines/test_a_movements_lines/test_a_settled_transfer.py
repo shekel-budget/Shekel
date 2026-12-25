@@ -13,6 +13,7 @@ from app.enums import StatusEnum
 from app.extensions import db as _db
 from app.services import transfer_service
 from app.services.ledger_lines import linked_key, transit_key
+from tests._events import event_of, side_on
 from tests._ledger_reads import (
     account_net,
     budgeted_lines,
@@ -24,7 +25,6 @@ from tests._records_oracle import settled_transfer_effect
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
-    transfer_side_record,
 )
 from app.models.amount_ownership import AmountOwnership
 
@@ -72,15 +72,13 @@ class TestASettledTransferBooksEachSideAgainstTransit:
             # Two lines per side, its account and transit, on its own record's
             # recorded day.
             lines = budgeted_lines(_db.session, _scenario_id(seed_user))
+            moved = event_of(transfer)
             assert Counter(
                 (line.key, line.entry_date, line.amount) for line in lines
             ) == Counter(
-                (key, record.settled_on, amount)
+                (key, side_on(moved, account).bank_day.day, amount)
                 for account, amount_in in (
                     (checking, Decimal("-100.00")), (savings, Decimal("100.00")),
-                )
-                for record in (
-                    transfer_side_record(_db.session, transfer.id, account.id),
                 )
                 for key, amount in (
                     (linked_key(account), amount_in), (transit_key(), -amount_in),
@@ -212,8 +210,8 @@ class TestARevertAndAReSettle:
     ):
         """A revert -> edit-amount -> re-settle books the new amount.
 
-        Arithmetic: settle $100 (+100 on Savings), revert (the door un-dates
-        both records, ruling **R-BAL61**: net 0), edit the amount to $150,
+        Arithmetic: settle $100 (+100 on Savings), revert (the door takes both
+        records away, step#6229: net 0), edit the amount to $150,
         re-settle: the pair books +150 on Savings, so the Savings net is its
         $100.00 opening + 150 = 250.00, and transit nets to zero.
         """
@@ -304,8 +302,8 @@ class TestTheOracleAgreesWithTheRead:
     ):
         """A settled-then-reverted transfer contributes zero on both sides.
 
-        Arithmetic: the revert un-dates each side's record (ruling
-        **R-BAL61**), so the settled transfer effect drops it to zero, and
+        Arithmetic: the revert takes each side's record away (step#6229), so
+        the settled transfer effect drops it to zero, and
         each account's net lands back exactly on its opening (Savings 100.00,
         Checking 1000.00) -- the transfer contributes nothing.
         """

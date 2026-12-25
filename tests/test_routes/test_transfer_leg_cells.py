@@ -33,6 +33,7 @@ from app.models.amount_ownership import AmountOwnership
 from app.models.ref import AccountType, Status
 from app.services import account_service, transfer_service
 from app.services.grid_view_service import leg_dom_id
+from tests._form_controls import press
 from tests._test_helpers import (
     create_account_of_type,
     open_books_before_the_first_assertion,
@@ -192,15 +193,13 @@ class TestTheGridDrawsALegOffItsParent:
         assert "st-done" in cell
         assert 'class="paybtn"' not in cell
 
-    def test_a_reverted_leg_draws_what_a_re_settle_would_book(
+    def test_an_undone_leg_draws_its_plan_alone(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Settle with a typed figure, revert: the cell says what marking paid records.
+        """Paid at a typed $187.50, undone: the $200.00 plan, and no other figure.
 
-        The retained figure is the transfer's, kept across the revert beside
-        each side's kept, un-dated record (``retained_amounts_by_key``, the
-        leg valued by its transfer through ``status_seam.honoured_correction``),
-        the one map a plain row's cell reads too (ruling#1983).
+        The $187.50 went with both sides' payments (step#6229); until then the
+        cell said "marking paid records $187.50".
         """
         with app.app_context():
             savings = _create_savings(seed_user)
@@ -222,7 +221,9 @@ class TestTheGridDrawsALegOffItsParent:
             cell = _cell(html, leg_dom_id(xfer.id, checking_id))
 
         assert "-- Projected" in cell
-        assert "marking paid records $187.50" in cell
+        assert "$200.00" in cell
+        assert "marking paid records" not in cell
+        assert "187.50" not in cell
         assert 'class="paybtn"' in cell
 
 
@@ -363,12 +364,10 @@ class TestTheTransferDoorsServeTheLeg:
     def test_a_refused_mobile_mark_paid_on_a_cancelled_leg_keeps_the_cards_id(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A stale card's Mark Paid on a CANCELLED transfer: a 400 banner in the card's wrapper.
+        """A stale card's Mark Paid on a CANCELLED transfer: the leg's card, with a 400 banner.
 
-        A cancelled leg yields no row key (the card lists filter cancelled
-        items out), so the refusal swaps in the banner-only wrapper that
-        keeps the requesting card's id -- ``_mobile_card_error.html``, whose
-        id now composes through ``card_dom_id`` for a leg as for a row.
+        A cancelled leg has a card of its own (ruling#6683), so the refusal
+        redraws it, under the requesting card's id, saying Cancelled.
         """
         with app.app_context():
             savings = _create_savings(seed_user)
@@ -393,18 +392,18 @@ class TestTheTransferDoorsServeTheLeg:
         html = resp.get_data(as_text=True)
         assert f'id="card-tp-xfer-{xfer_id}-{checking_id}"' in html
         assert "Invalid transfer status transition" in html
+        assert '<span class="cancelled-word text-nowrap">Cancelled</span>' in html
+        assert "Mark Paid" not in html
 
-    def test_a_stale_card_of_a_cancelled_leg_answers_the_legs_desktop_cell(
+    def test_a_stale_card_of_a_cancelled_leg_answers_the_legs_card(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A stale card's conflict on a CANCELLED transfer: the leg's desktop cell.
+        """A stale card's conflict on a CANCELLED transfer: the leg's card, saying so.
 
-        A stale PATCH's 409 names no refusal, and a cancelled leg yields no
-        card row key, so the one card renderer falls back to the item's
-        desktop cell -- the rule a row's card takes (finding BAL-565's race),
-        written once for both shapes by ruling#1983's route fold and
-        decided by the lane.  The transfer twin drew the banner-only wrapper
-        here with no message: a red banner reading ``None``.
+        A stale PATCH's 409 names no refusal.  The leg yielded no card until
+        ruling#6683, and this answered its desktop cell; before ruling#1983's
+        route fold it was the banner-only wrapper with no message, a red
+        banner reading ``None``.
         """
         with app.app_context():
             savings = _create_savings(seed_user)
@@ -429,9 +428,9 @@ class TestTheTransferDoorsServeTheLeg:
             )
         assert resp.status_code == 409, resp.get_data(as_text=True)[:300]
         html = resp.get_data(as_text=True)
-        assert f'data-cell="{leg_dom_id(xfer_id, checking_id)}"' in html
-        assert "$200" in html
-        assert "mobile-card-wrapper" not in html
+        assert f'id="card-tp-xfer-{xfer_id}-{checking_id}"' in html
+        assert ": $200.00 -- Cancelled" in html
+        assert '<span class="cancelled-word text-nowrap">Cancelled</span>' in html
         assert "<span>None</span>" not in html
 
     def test_one_card_renderer_falls_back_alike_for_a_row_and_a_leg(
@@ -441,9 +440,11 @@ class TestTheTransferDoorsServeTheLeg:
 
         The two shapes' cards are ONE renderer since ruling#1983
         (``routes/_mobile_card.render_mobile_card``), so the fallback is one
-        rule: a cancelled row and a cancelled transfer's leg, each drawn as a
-        card with no refusal to show, come back as the cell the desktop grid
-        draws for that item -- its own ``data-cell`` id and its own figure.
+        rule: a deleted row and a deleted transfer's leg, each drawn as a card
+        with no refusal to show (finding BAL-565's race, a Delete queued
+        behind Mark Paid), come back as the cell the desktop grid draws for
+        that item -- its own ``data-cell`` id and its own figure.  A
+        CANCELLED item took this arm too until ruling#6683 gave it a card.
         """
         # pylint: disable=import-outside-toplevel
         from flask_login import login_user
@@ -469,15 +470,9 @@ class TestTheTransferDoorsServeTheLeg:
             db.session.commit()
             row_id, xfer_id = row.id, xfer.id
             checking_id = seed_user["account"].id
-            transfer_service.update_transfer(
-                xfer_id, seed_user["user"].id,
-                status_id=ref_cache.status_id(StatusEnum.CANCELLED),
-            )
+            row.is_deleted = True
+            xfer.is_deleted = True
             db.session.commit()
-            cancelled_row = auth_client.post(f"/transactions/{row_id}/cancel")
-            assert cancelled_row.status_code == 200, (
-                cancelled_row.get_data(as_text=True)[:300]
-            )
             with app.test_request_context("/"):
                 login_user(seed_user["user"])
                 row_card = render_mobile_card(
@@ -500,7 +495,7 @@ class TestTheTransferDoorsServeTheLeg:
     def test_the_popover_from_a_leg_carries_the_leg_back_on_every_door(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The form, Paid and Cancel buttons all target the leg's cell and post its account."""
+        """The form, which Paid is a submit of, and Cancel target the leg's cell and name it."""
         with app.app_context():
             savings = _create_savings(seed_user)
             xfer = _create_transfer(seed_user, seed_periods_today[4], savings)
@@ -510,9 +505,10 @@ class TestTheTransferDoorsServeTheLeg:
             ).get_data(as_text=True)
             xfer_id = xfer.id
         target = f'hx-target="#{leg_dom_id(xfer_id, checking_id)}"'
-        assert html.count(target) == 3, html.count(target)
-        assert f'name="leg_account_id" value="{checking_id}"' in html
-        assert html.count(f'hx-vals=\'{{"leg_account_id": "{checking_id}"}}\'') == 2
+        assert html.count(target) == 2, html.count(target)
+        for says in ("Save", "Paid"):
+            assert press(html, says).posted["leg_account_id"] == [str(checking_id)]
+        assert html.count(f'hx-vals=\'{{"leg_account_id": "{checking_id}"}}\'') == 1
         assert 'name="amount_as_rendered"' in html
 
 
@@ -529,6 +525,7 @@ class TestTheTransfersPageCellShowsTheRecord:
     def test_a_corrected_settle_shows_the_record_struck_against_the_plan(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
+        """``$187.50`` moved against a ``$200.00`` plan: both drawn, the plan struck through."""
         with app.app_context():
             savings = _create_savings(seed_user)
             xfer = _create_transfer(seed_user, seed_periods_today[4], savings)
@@ -547,9 +544,10 @@ class TestTheTransfersPageCellShowsTheRecord:
         assert "$188" in cell and "$200" in cell
         assert '"{:,.0f}".format' not in cell
 
-    def test_a_reverted_transfer_says_what_a_re_settle_would_book(
+    def test_an_undone_transfer_says_its_plan_alone(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
+        """Paid at a typed $187.50, undone (step#6229): the $200.00 plan, Projected."""
         with app.app_context():
             savings = _create_savings(seed_user)
             xfer = _create_transfer(seed_user, seed_periods_today[4], savings)
@@ -566,7 +564,8 @@ class TestTheTransfersPageCellShowsTheRecord:
             )
             assert revert.status_code == 200
             cell = auth_client.get(f"/transfers/cell/{xfer.id}").get_data(as_text=True)
-        assert "$200.00 -- marking paid records $187.50 (Projected)" in cell
+        assert "$200.00 (Projected)" in cell
+        assert "187.50" not in cell
 
     def test_the_conflict_cell_of_a_deleted_transfer_still_renders(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -592,4 +591,3 @@ class TestTheTransfersPageCellShowsTheRecord:
         html = resp.get_data(as_text=True)
         assert "changed by another action" in html
         assert "$200.00" in html
-

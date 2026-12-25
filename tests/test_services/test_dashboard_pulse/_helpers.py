@@ -5,17 +5,10 @@
 from datetime import date
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import StatusEnum, TxnTypeEnum
 from tests._test_helpers import (
     create_transfer,
-    one_off_row_of,
-    add_entry,
     create_envelope_txn,
     create_savings_account,
-    default_settle_day,
-    settle_day_columns,
-    cover_bare_settled_row,
 )
 
 
@@ -28,49 +21,12 @@ _TODAY = date(2026, 3, 20)
 # ── Helpers ──────────────────────────────────────────────────────────
 
 
-def _add_expense(
-    db_session, seed_user, period, name, amount,
-    status_enum=StatusEnum.PROJECTED, due_date=None, is_deleted=False,
-):
-    """Create a non-tracked expense transaction for testing -- a ONE-OFF.
-
-    Placed through the producer since plan step balance:X-bi-7c, so
-    ``due_date=None`` means the paycheck's start (ruling R-BAL22), never an
-    undated row: the undated shape is the LEGACY one, whose builder
-    ``_legacy_undated_expense`` went with plan step balance:X-bi-7d-2's
-    cutover.  Returns the created Transaction (flushed).
-    """
-    status_id = ref_cache.status_id(status_enum)
-    txn = one_off_row_of(
-        period,
-        name=name,
-        amount=Decimal(str(amount)),
-        user_id=period.user_id,
-        account_id=seed_user["account"].id,
-        scenario_id=seed_user["scenario"].id,
-        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-        due_date=due_date,
-    )
-    txn.status_id = status_id
-    txn.is_deleted = is_deleted
-    # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-    # record is the covering movement written after the flush (X-bi-4b-2).
-    settled_on = default_settle_day(period, status_id)
-    for _column, _value in settle_day_columns(settled_on).items():
-        setattr(txn, _column, _value)
-    db_session.flush()
-    if settled_on is not None:
-        cover_bare_settled_row(db_session, txn, Decimal(str(amount)))
-    return txn
-
-
 def _undated_transfer_out(db_session, seed_user, period, to_account_name, amount):
     """Create an UNDATED transfer out of the checking account.
 
     The pulse's "anytime this period" shelf exists for items with no due date.
-    Every one-off is dated on its paycheck's start since plan step
-    balance:X-bi-7b (R-BAL22) and the cutover (balance:X-bi-7d-2) dated
-    production's 26 undated one-offs the same way, so what still feeds the
+    A one-off nobody gave a day is due on its paycheck's start (R-BAL22,
+    step#6536), so what still feeds the
     shelf is an item NO definition prices: a transfer's expense leg (the
     unpaid-expense loader draws the expense leg of a projected transfer out of
     the set, the Gate B4b ruling) made without a due date, which the transfer
@@ -103,8 +59,3 @@ def _add_tracked_expense(db_session, seed_user, period, name, estimated):
     return create_envelope_txn(
         seed_user, db_session, period, name, Decimal(str(estimated)),
     )
-
-
-def _add_entry(db_session, seed_user, txn, amount, purchased_on):
-    """Attach one debit entry of ``amount`` to ``txn`` (string-amount wrapper)."""
-    add_entry(db_session, seed_user, txn, Decimal(str(amount)), purchased_on)

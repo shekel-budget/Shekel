@@ -1,0 +1,83 @@
+{# The ITEM's fields, for a row whose item is edited HERE.
+
+   **A ONE-OFF is a rule-less definition plus its placed row, and this
+   card is its whole lifecycle** (plan step balance:X-bi-7b, rulings
+   R-BAL20 / R-BAL23; the controls R-BAL36): its name, category and
+   visibility flag are the DEFINITION's, so for a PLACED row
+   (``txn.is_placed``) they render here and the PATCH door lands them
+   on the definition and brings its rows into line.  What happens to
+   its money left over is the definition's too, and has a file of its
+   own, ``_transaction_leftover_field.html``: the planned card shows it
+   above More options (ruling#6635).  A rename or a
+   re-category moves the row to another grid row (R-BAL34), which the
+   door answers with a full ``gridRefresh``.  The category select
+   offers no way to UN-categorise: a placeholder posting the empty
+   value, which the schema drops as "leave alone", is shown only on a
+   row that has none (the bank door's row for money it could not
+   categorise, R-FN).
+
+   The checkbox renders for a PLACED row alone (ruling R-BAL73,
+   plan step balance:X-bi-7d-2).  A recurring definition's row reads
+   its flag off the definition and renders no control, and the PATCH
+   door loads a schema that declares none for it (BAL-484's writer is
+   gone).
+   Until the cutover a legacy link-less row stated its flag in a cell
+   of its own and the predicate was ``not txn.recurs``.
+
+   The checkbox is followed by a hidden "false" input so an explicit
+   value is always submitted: werkzeug's MultiDict keeps the FIRST
+   value, so a checked box yields "true" (checkbox first) and an
+   unchecked box yields only the hidden "false".  This lets the item
+   schema apply the flag without a load_default that would otherwise
+   let a quick-edit silently clear it. #}
+{% if txn.is_placed %}
+<div class="mb-2">
+  <label class="form-label mb-0 small" for="txn-name-{{ txn.id }}">Name</label>
+  <input type="text" name="name" id="txn-name-{{ txn.id }}"
+         value="{{ txn.name }}" maxlength="200" required
+         class="form-control form-control-sm">
+</div>
+<div class="mb-2">
+  <label class="form-label mb-0 small" for="txn-category-{{ txn.id }}">Category</label>
+  <select name="category_id" id="txn-category-{{ txn.id }}"
+          class="form-select form-select-sm">
+    {% if txn.category_id is none %}
+    <option value="" selected>(no category yet)</option>
+    {% endif %}
+    {% for cat in categories %}
+    <option value="{{ cat.id }}" {{ 'selected' if txn.category_id == cat.id else '' }}>
+      {{ cat.display_name }}
+    </option>
+    {% endfor %}
+  </select>
+  {# A row of a card's own item, its Cash back, Interest or Fees
+     (step#1038, ruling#5812, step#1247): the category is the item's, so
+     picking one here files all of the card's money of that kind. #}
+  {% if card_item %}
+  <div class="form-text">Files all of this card's {{ card_item.money }}, past and to come.</div>
+  {% endif %}
+</div>
+<div class="form-check mb-2">
+  <input type="checkbox" class="form-check-input" id="companion_visible"
+         name="companion_visible" value="true"
+         {{ 'checked' if txn.visible_to_companion else '' }}>
+  <input type="hidden" name="companion_visible" value="false">
+  <label class="form-check-label small" for="companion_visible">
+    Visible to companion
+  </label>
+</div>
+{# *Make this repeat* (ruling R-BAL23): the one act on a one-off this
+   card does not perform is giving it a cadence, and that is the
+   definition's own edit form, which opens on the cadence placeholder
+   so nothing is authored by accident (R-BAL32).  The placed row takes the
+   day it shows (step#6536), and is adopted by a rule that names that day,
+   else replaced by the rule's own.  Not for a row of a card's own item
+   (step#1038): it never repeats, and its edit form refuses it. #}
+{% if not card_item %}
+<div class="mb-2">
+  <a class="small" href="{{ url_for('templates.edit_template', template_id=txn.template_id) }}">
+    <i class="bi bi-arrow-repeat"></i> Make this repeat
+  </a>
+</div>
+{% endif %}
+{% endif %}

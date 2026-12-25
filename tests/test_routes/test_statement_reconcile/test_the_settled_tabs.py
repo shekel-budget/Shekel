@@ -7,10 +7,10 @@ from datetime import timedelta
 
 import pytest
 
-from app.models.statement_match import StatementMatch
-from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from app.services.statement_match import REGISTER_LIMIT
+from tests._events import all_events, event, matches
+from tests._test_helpers import an_entered_day
 from tests.test_services.test_statement_match._builders import (
     an_envelope,
     an_unexplained_outflow,
@@ -129,8 +129,8 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         db.session.expire_all()
 
         assert response.status_code == 302
-        assert db.session.query(StatementMatch).count() == 0
-        assert db.session.get(TransactionEntry, purchase_id) is None
+        assert not matches()
+        assert event(purchase_id) is None
 
     def test_the_undo_comes_back_to_the_tab_it_was_pressed_on(
         self, auth_client, db, seed_user,
@@ -168,7 +168,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         A cascade elsewhere can take a row a match names and leave the act
         standing, explaining less than it claims -- so such an act sorts above
         every agreeing one whatever its age, and the card says why.  Staged by
-        moving a member's day, which is what a later hand edit produces.
+        the owner's own edit of the day the purchase reached the bank.
 
         **The OLDER act is the one drifted, and that is the whole case.**
         ``acts_of`` orders ``created_at DESC, id DESC``, so drifting the newer
@@ -183,12 +183,14 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         )
         self._an_act(seed_user, db, "Walmart", envelope, by_rule=False, seq=1)
         db.session.commit()
-        # THE ROW ITSELF, reached by the id the door reports: a hand edit that
-        # moves a member's day off the one the act asserted is exactly what
-        # `AcceptedGroup.agrees` reports, and it is an ordinary thing an owner
-        # can do on the grid.
-        row = db.session.get(TransactionEntry, drifted.entry_id)
-        row.settled_on = row.settled_on + timedelta(days=3)
+        # An edit that moves a member's day off the one the act asserted is
+        # exactly what `AcceptedGroup.agrees` reports, and it is an ordinary
+        # thing an owner can do.
+        filed_on = event(drifted.entry_id).side.bank_day.day
+        entry_service.update_entry(
+            drifted.entry_id, seed_user["user"].id,
+            settle_day=an_entered_day(filed_on + timedelta(days=3)),
+        )
         db.session.commit()
 
         page = _page(auth_client, seed_user, "explained")
@@ -221,9 +223,9 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         envelope = an_envelope(seed_user)
         self._an_act(seed_user, db, "Walmart", envelope, by_rule=False)
         db.session.commit()
-        entry = db.session.query(TransactionEntry).one()
+        (filed,) = all_events()
         entry_service.update_entry(
-            entry.id, seed_user["user"].id, description="Walmart -- hose",
+            filed.ref, seed_user["user"].id, description="Walmart -- hose",
         )
         db.session.commit()
 
@@ -253,7 +255,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         page = _page(auth_client, seed_user, "explained")
 
         assert page.count('name="match_id"') == 1
-        assert db.session.query(StatementMatch).count() == 1, (
+        assert len(matches()) == 1, (
             "only one act exists at all, so this case cannot yet tell a "
             "scoped fold from an unscoped one"
         )

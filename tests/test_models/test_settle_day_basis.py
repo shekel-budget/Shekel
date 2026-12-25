@@ -66,19 +66,15 @@ from app.models.ref import TransactionType
 from app.models.amount_ownership import AmountOwnership
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services.settle_day import (
-    SettleDay,
-    record_settle_day,
-    recorded_settle_day,
-    submitted_settle_day,
-)
+from app.services.settle_day import SettleDay, recorded_settle_day, submitted_settle_day
+from app.services.settle_day_writer import record_settle_day
+from tests._events import paid
 from tests._test_helpers import (
     an_asserted_day,
     an_entered_day,
     an_observed_day,
     append_balance_assertion,
     bare_expense_template,
-    cover_bare_settled_row,
     figure_source_columns,
     last_covered_day,
     load_migration_module,
@@ -140,7 +136,7 @@ def _make_transaction(seed_user, seed_periods, **overrides):
         "category_id": seed_user["categories"]["Rent"].id,
         "transaction_type_id": expense_type.id,
         "estimated_amount": Decimal("300.00"),
-        "due_date": seed_periods[0].start_date,
+        "stated_due_date": seed_periods[0].start_date,
         "occurs_on": seed_periods[0].start_date,
     }
     fields.update(overrides)
@@ -225,7 +221,7 @@ class TestTheDayAndItsBasisArePairedBothWays:
         """The ``<-`` direction, which the FIGURE's pairing deliberately admits.
 
         A revert clears both columns in one statement
-        (``settle_day.record_settle_day``), so no door can leave this behind.
+        (``settle_day_writer.record_settle_day``), so no door can leave this behind.
         The constraint is what makes that a property of the table rather than a
         discipline every future writer has to keep -- and it costs nothing,
         because there is no state this forbids that anything means.
@@ -725,15 +721,10 @@ class TestTheDayBasisMovesNoMoney:
 
         with app.app_context():
             day = seed_periods[0].start_date
-            txn = _make_transaction(
-                seed_user, seed_periods,
-                status_id=ref_cache.status_id(StatusEnum.DONE),
-                **settle_day_columns(day),
-            )
+            txn = _make_transaction(seed_user, seed_periods)
             db.session.add(txn)
             db.session.flush()
-            # The record's home is the covering movement (X-bi-4b-1).
-            cover_bare_settled_row(db.session, txn, "300.00")
+            paid(txn, on=day)
 
             figures = set()
             for basis in SettledDayBasisEnum:
@@ -782,15 +773,14 @@ class TestTheFigureBasisAndTheDayBasisAreDifferentColumns:
     and repeating it for the DAY would be the same defect one column over.
     """
 
-    def test_a_revert_releases_the_day_pair_and_keeps_what_moved(
+    def test_an_undo_takes_the_day_pair_and_what_moved(
         self, app, db, seed_user, seed_periods,
     ):
-        """The asymmetry, end to end through the seam.
+        """Paid at a typed $287.31 and undone: the day, its basis, the link and the figure go.
 
-        A revert withdraws the ASSERTION -- the day, its basis and the clearing
-        link -- and KEEPS what moved, because the popover TELLS the user to
-        revert in order to edit and destroying their statement reading there is
-        the data loss **N-241**'s fix exists to prevent.
+        step#6229's first Decision.  The figure was kept until then: the
+        popover TOLD the user to revert in order to edit, and destroying their
+        statement reading there was the data loss **N-241**'s fix prevented.
         """
         # pylint: disable-next=import-outside-toplevel
         from app.services.status_seam import (
@@ -818,12 +808,9 @@ class TestTheFigureBasisAndTheDayBasisAreDifferentColumns:
             apply_status_change(txn, ref_cache.status_id(StatusEnum.PROJECTED))
             db.session.flush()
 
-            # The ASSERTION is gone, all three columns of it.
             assert txn.settled_on is None
             assert txn.settled_day_basis_id is None
             assert txn.reconciled_by_id is None
-            # WHAT MOVED is kept, which is the whole point of the split.
-            assert recorded_settlement(txn) == Settlement(
-                Decimal("287.31"), MovementFigureSourceEnum.TYPED,
-            )
+            assert txn.entries == []
+            assert recorded_settlement(txn) is None
             db.session.rollback()

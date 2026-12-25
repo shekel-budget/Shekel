@@ -55,6 +55,8 @@ from tests._test_helpers import (
     open_books_before_the_first_assertion,
     resolved_amount,
     run_migration_callable,
+    with_the_envelope_flag_back,
+    is_an_envelope,
 )
 from tests.test_models._default_amount_drop import (
     step_down_through_the_default_amount_drop,
@@ -72,8 +74,8 @@ _PRIOR_TEMPLATE_KEY = "transactions_template_id_fkey"
 
 
 def _run(step):
-    """Run a migration step against this test's clone."""
-    run_migration_callable(step, db.session)
+    """Run a migration step against this test's clone, the definitions' yes or no back."""
+    run_migration_callable(with_the_envelope_flag_back(step), db.session)
 
 
 def _conn():
@@ -205,13 +207,14 @@ def _plant_bare(  # pylint: disable=too-many-arguments
 
 def _one_off(seed_user, period, *, name="Kayla's Kindle", amount="162.25",
              **flags):
-    """Place a one-off's row through the producer, committed."""
+    """Place a one-off's row, due on its paycheck's first day as each then was, committed."""
     row = one_off_row_of(
         period, name=name, amount=Decimal(amount),
         user_id=seed_user["user"].id, account_id=seed_user["account"].id,
         scenario_id=seed_user["scenario"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-        category_id=seed_user["categories"]["Groceries"].id, **flags,
+        category_id=seed_user["categories"]["Groceries"].id,
+        due_date=period.start_date, **flags,
     )
     db.session.commit()
     return row
@@ -305,7 +308,7 @@ class TestTheCutoverMintsADefinitionPerBareRow:
                 assert (definition.name, _copy(definition.id)) == (
                     name, Decimal(plan),
                 ), key
-                assert (definition.is_envelope, definition.companion_visible) == (
+                assert (is_an_envelope(definition), definition.companion_visible) == (
                     envelope, companion,
                 ), key
                 assert (row.tracks_purchases, row.visible_to_companion) == (

@@ -37,6 +37,7 @@ from app.services import (
     entry_service,
     match_withdrawal,
 )
+from tests._events import event
 from tests._test_helpers import generate_row_of, make_expense_template, typed
 from tests.test_routes._statement_forms import ReconcileFormReader
 from tests.test_routes.test_cc5_4a3_captions import (
@@ -72,7 +73,7 @@ def _accept(seed_user, line, *, entries=(), transactions=()):
     scope = a_scope(seed_user)
     accept_match(
         a_submission(
-            scope, lines=[line], entries=list(entries),
+            scope, lines=[line], entries=[event(entry.id) for entry in entries],
             transactions=list(transactions),
         ),
         scope,
@@ -449,8 +450,8 @@ class TestALineAnotherTabFreedRedrawsTheDoor:
     refuses it, and these were the cases that grade the close at those five
     doors.  Two were an old Credit row's (Undo CC, and Status leaving Credit,
     naming its CC Payback's line) and went at step#1034, which left no row in
-    Credit (ruling#5552); a row on the card's Undo CC is graded the same way
-    in ``tests/test_routes/test_undo_cc_on_the_card.py``.
+    Credit (ruling#5552); a row on the card's Undo is graded the same way
+    in ``tests/test_routes/test_undo_payment_on_the_card.py``.
     """
 
     def test_the_x_is_refused_and_the_redrawn_x_goes_ahead(
@@ -490,15 +491,15 @@ class TestOneReadAnswersManyRemovals:
             publix = _purchase(seed_user, txn, "8.00", "Publix")
 
             each = match_withdrawal.pending_for_each(
-                {"kroger": [kroger], "publix": [publix]},
+                {"kroger": [kroger.id], "publix": [publix.id]},
             )
 
             assert each["kroger"] == match_withdrawal.pending_for_movements(
-                [kroger],
+                [kroger.id],
             )
             assert each["kroger"].line_ids == frozenset({line.id})
             assert each["publix"] == match_withdrawal.pending_for_movements(
-                [publix],
+                [publix.id],
             )
             assert not each["publix"].frees_a_line
 
@@ -519,7 +520,7 @@ class TestOneReadAnswersManyRemovals:
             purchase = db.session.get(TransactionEntry, created.entry_id)
             envelope = db.session.get(Transaction, created.transaction_id)
 
-            alone = match_withdrawal.pending_for_each({"x": [purchase]})["x"]
+            alone = match_withdrawal.pending_for_each({"x": [purchase.id]})["x"]
             leaving = match_withdrawal.pending_for_rows([envelope])
 
             assert alone.kept_rows == 1, "the envelope stays"

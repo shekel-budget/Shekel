@@ -174,7 +174,7 @@ def _account_surfaces(account, balance_ctx):
             lambda: reconcile_service.outstanding_set(
                 reconcile_service.Statement(
                     balance_ctx.calendar(), account.id,
-                    cash_ledger.governing_anchor(account.id),
+                    cash_ledger.governing_anchor(account.id), balance_ctx.scenario_id,
                 ),
                 balance_ctx,
             ),

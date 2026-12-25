@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- The card's list: PAYMENTS ALREADY MARKED PAID
 
-A balance typed for a card holds every payment dated on or before it
-(ruling#2963).  A card's website can lag: a payment marked paid on Jan 16 may not be in
+A balance typed for a card holds every payment marked paid and dated on or before it.
+A card's website can lag: a payment marked paid on Jan 16 may not be in
 the balance it shows on Jan 17, and nothing said so to the app.  So the "Has your bank
 taken these yet?" list that opens when a balance is typed for a card also shows the
 payments that balance is the first to hold, each already ticked (**ruling#5128**,
@@ -23,8 +23,11 @@ date already.
 
 **Which payments.**  Those whose first balance is one typed for this day, so a payment
 an earlier balance held is not asked about again, and a second balance typed for the
-same day asks again.  A payment the card itself showed is not listed: one ticked on
-this list before it was marked, or matched to the card's own bank line.
+same day asks again.  A payment the card itself showed is not listed: one matched to the
+card's own bank line.  Nor is one he has said this balance has and on which day, by a tick
+on this list or a Yes that marked it Paid (step#6768).  One marked Paid from the paying
+account, and answered Yes there or in its popup, stays, ticked.  An unpaid one
+is in no balance (ruling#6698): a tick marks it Paid, and says this balance holds it.
 
 Architecture (``CLAUDE.md``): no Flask import; the writer mutates and does NOT commit.
 """
@@ -36,15 +39,10 @@ from decimal import Decimal
 
 from app.enums import SettledDayBasisEnum
 from app.exceptions import PageOutOfDate
-from app.models.transaction_entry import TransactionEntry
-from app.models.transfer import Transfer
-from app.services import cash_ledger, transfer_legs, transfer_service
-from app.services.match_press import Press
+from app.services import cash_ledger, transfer_service
+from app.services.money_moved import Share, Side, reached_by_transfer
 from app.services.reconcile_service._offers import BALANCE_ANSWER_PREFIX
 from app.services.reconcile_service._rows import Statement
-from app.services.row_valuation import settled_contribution
-from app.services.settle_day import recorded_settle_day
-from app.services.transfer_legs import TransferLeg
 from app.services.transfer_service import BalanceAnswer
 
 #: What a save unticking a payment this list no longer shows is told.
@@ -123,50 +121,55 @@ def marked_payments(statement: Statement) -> MarkedPayments:
         return MarkedPayments()
     coverage = cash_ledger.coverage_for(statement.account_id)
     held, left_out = [], Decimal("0.00")
-    for leg in _not_shown_by_the_card(statement):
-        amount = settled_contribution(leg.transfer)
-        if leg.after_balance_id == statement.anchor.anchor_id:
-            left_out += amount
+    for payment in _not_shown_by_the_card(statement):
+        if payment.side.after_balance_id == statement.anchor.anchor_id:
+            left_out += payment.amount
             continue
-        holder = coverage.anchor_holding(leg.record, leg.after_balance_id)
-        if holder is None or coverage.day_of(holder) != statement.observed_on:
+        holder = coverage.anchor_holding(payment.side)
+        if holder is None or coverage.day_of(holder).civil != statement.observed_on:
             continue
         held.append(MarkedPayment(
-            transfer_id=leg.transfer.id,
-            name=leg.name,
-            counted_on=leg.settled_on,
-            amount=amount,
+            transfer_id=payment.plan.transfer.id,
+            name=payment.plan.name,
+            counted_on=payment.side.bank_day.civil,
+            amount=payment.amount,
             balance_id=statement.anchor.anchor_id,
         ))
     held.sort(key=lambda payment: (payment.counted_on, payment.transfer_id))
     return MarkedPayments(held=tuple(held), left_out=left_out)
 
 
-def _not_shown_by_the_card(statement: Statement) -> "list[TransferLeg]":
-    """Return the paid payments into this card that no statement of its own showed.
+def _not_shown_by_the_card(statement: Statement) -> list[Share]:
+    """Return the payments that reached this card that it has not shown itself.
 
-    Its owner's, each holding a dated record on the card's side.  A deleted payment and
-    one set back to Projected hold none (``app.deleted_row_infrastructure``,
+    What the one reader says reached the card by transfer (step#6233), less those the
+    card has shown (:func:`_shown_already`).  A deleted payment and one set back to
+    Projected hold no record to be read (``app.deleted_row_infrastructure``,
     ``app.side_band_infrastructure``), nor does one closed at ``$0.00``.
     """
-    legs = transfer_legs.recorded_transfer_legs(
-        Transfer.user_id == statement.owner_id,
-        Transfer.to_account_id == statement.account_id,
-        TransactionEntry.account_id == statement.account_id,
-        TransactionEntry.settled_on.isnot(None),
-        TransactionEntry.reconciled_by_id.is_(None),
-    )
     return [
-        leg for leg in legs
-        if recorded_settle_day(leg.record).basis is not SettledDayBasisEnum.OBSERVED
+        share for share in reached_by_transfer(
+            [statement.account_id], statement.scenario_id,
+        )
+        if not _shown_already(share.side)
     ]
+
+
+def _shown_already(side: Side) -> bool:
+    """Return whether the card has shown the payment *side* received.
+
+    One linked to a balance on a day of the card's own is one he ticked here, or
+    marked Paid by saying the balance had it, so it is shown already.  Linked on a day
+    borrowed from the paying account, he said only that the balance had it.
+    """
+    if side.balance_id is None:
+        return side.bank_day.basis is SettledDayBasisEnum.OBSERVED
+    return side.bank_day.basis is not SettledDayBasisEnum.BORROWED
 
 
 def leave_out(
     statement: Statement,
     answers: Mapping[int, BalanceAnswer],
-    *,
-    press: Press,
 ) -> None:
     """Record the payments unticked on this card's list as not in its balance.
 
@@ -179,7 +182,6 @@ def leave_out(
     Args:
         statement: The statement being reconciled.
         answers: ``{transfer id: answer}`` as the list posted them.
-        press: The save's press.
 
     Raises:
         PageOutOfDate: A payment unticked is not one the list shows now, whatever it
@@ -200,7 +202,7 @@ def leave_out(
         raise PageOutOfDate(_NOT_LISTED)
     for transfer_id, answer in unticked.items():
         transfer_service.update_transfer(
-            transfer_id, statement.owner_id, press=press, balance_answer=answer,
+            transfer_id, statement.owner_id, balance_answer=answer,
         )
 
 

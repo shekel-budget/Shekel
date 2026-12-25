@@ -28,15 +28,25 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import cash_ledger, reconcile_service, transfer_service
 from app.services.balance_at import BalanceContext, balance_at, cash_balance_at
 from app.services.pay_calendar import calendar_for
 from app.services.settle_day import recorded_settle_day
 from app.services.transfer_legs import transfer_sides
+from tests._events import (
+    BankDay,
+    HowKnown,
+    Side,
+    all_events,
+    event,
+    event_of,
+    events_of,
+    payment_of,
+)
 from tests._test_helpers import (
     add_txn,
+    an_asserted_day,
     append_balance_assertion,
     create_account_via_service,
     freeze_today,
@@ -74,6 +84,7 @@ _JAN_18 = date(2026, 1, 18)
 _JAN_19 = date(2026, 1, 19)
 _JAN_20 = date(2026, 1, 20)
 _JAN_21 = date(2026, 1, 21)
+_JAN_22 = date(2026, 1, 22)
 _JAN_27 = date(2026, 1, 27)
 _JAN_29 = date(2026, 1, 29)
 _JAN_30 = date(2026, 1, 30)
@@ -88,7 +99,7 @@ def _statement(seed_user, account):
     """The statement of *account*'s latest true-up, as the panel's route builds it."""
     return reconcile_service.Statement(
         calendar_for(seed_user["user"].id), account.id,
-        cash_ledger.governing_anchor(account.id),
+        cash_ledger.governing_anchor(account.id), seed_user["scenario"].id,
     )
 
 
@@ -124,9 +135,11 @@ def _the_row(card):
 
 
 def _the_swipe(card):
-    """The one purchase on *card*, re-read."""
-    db.session.expire_all()
-    return db.session.query(TransactionEntry).filter_by(account_id=card.id).one()
+    """The one purchase on *card*, as it is stored now."""
+    [swipe] = [
+        one for one in all_events() if card.id in {side.account_id for side in one.sides}
+    ]
+    return swipe
 
 
 def _offered_rows(statement):
@@ -202,14 +215,11 @@ class TestABillOnTheCard:
         anchor_id = cash_ledger.governing_anchor(card.id).anchor_id
 
         assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
-        assert row.settled_on == _JAN_3
-        assert recorded_settle_day(row).basis is SettledDayBasisEnum.ENTERED
-        assert row.reconciled_by_id == anchor_id
-        payment = row.covering_movements[0]
-        assert (payment.account_id, payment.settled_on, payment.amount) == (
-            card.id, _JAN_3, Decimal("800.00"),
+        payment = payment_of(row)
+        assert payment.amount == Decimal("800.00")
+        assert payment.side == Side(
+            card.id, anchor_id, BankDay(_JAN_3, HowKnown.BALANCE),
         )
-        assert payment.reconciled_by_id == anchor_id
 
     def test_it_is_offered_by_its_own_date(self, seed_user, seed_periods):
         """Dated Jan 14 with the row in Jan 16's paycheck: offered by Jan 14, marked Jan 14.
@@ -225,7 +235,7 @@ class TestABillOnTheCard:
 
         assert _offered_rows(statement) == {row.id: _JAN_14}
         assert _tick(statement, rows={row.id}) == 1
-        assert _the_row(card).settled_on == _JAN_14
+        assert payment_of(_the_row(card)).side.bank_day.day == _JAN_14
 
     def test_one_dated_after_the_statement_is_not_offered(
         self, seed_user, seed_periods,
@@ -244,7 +254,7 @@ class TestABillOnTheCard:
 
         assert _offered_rows(statement) == {}
         assert _tick(statement, rows={row.id}) == 0
-        assert _the_row(card).settled_on is None
+        assert not _the_row(card).status.is_settled
 
     def test_an_envelope_keeps_the_statements_day(self, seed_user, seed_periods):
         """An $800 envelope on the card holding nothing, ticked: marked Jan 20, reconciled.
@@ -259,8 +269,11 @@ class TestABillOnTheCard:
 
         assert _tick(_statement(seed_user, card), rows={row.id}) == 1
         row = _the_row(card)
-        assert row.settled_on == _JAN_20
-        assert recorded_settle_day(row).basis is SettledDayBasisEnum.ASSERTED
+        assert event_of(row).side.bank_day == BankDay(
+            _JAN_20, HowKnown.BALANCE,
+        )
+        # The stored word, for the reason :func:`_stored_kind` gives.
+        assert recorded_settle_day(row) == an_asserted_day(_JAN_20)
 
     def test_a_bill_inside_the_opening_keeps_the_statements_day(
         self, seed_user, seed_periods,
@@ -277,22 +290,35 @@ class TestABillOnTheCard:
 
         assert _tick(_statement(seed_user, card), rows={row.id}) == 1
         row = _the_row(card)
-        assert row.settled_on == _JAN_20
-        assert recorded_settle_day(row).basis is SettledDayBasisEnum.ASSERTED
+        assert event_of(row).side.bank_day == BankDay(
+            _JAN_20, HowKnown.BALANCE,
+        )
+        # The stored word, for the reason :func:`_stored_kind` gives.
+        assert recorded_settle_day(row) == an_asserted_day(_JAN_20)
 
 
 def _sides(transfer):
-    """``{account id: (day, basis, statement id)}`` for each side of *transfer*, re-read."""
+    """``{account id: (day, how it is known, balance id)}``: each side of *transfer*, re-read."""
     db.session.expire_all()
-    xfer = db.session.get(Transfer, transfer.id)
     return {
-        side.account_id: (
-            side.record.settled_on,
-            recorded_settle_day(side.record).basis,
-            side.record.reconciled_by_id,
-        )
-        for side in transfer_sides(xfer)
+        side.account_id: (side.bank_day.day, side.bank_day.known, side.in_balance_id)
+        for side in event_of(transfer).sides
     }
+
+
+def _stored_kind(transfer, card):
+    """How *card*'s side of *transfer* stores that its day is known, in the tables' word.
+
+    Asked where that day is the balance's own.  On a card the package reads "the owner said
+    so" beside a balance as the balance's word too, so only the stored kind tells an item's
+    own date from the balance's day, and the new tables keep no such kind.
+    """
+    [stored] = [
+        side.record
+        for side in transfer_sides(db.session.get(Transfer, transfer.id))
+        if side.account_id == card.id
+    ]
+    return recorded_settle_day(stored).basis
 
 
 def _checking_at(seed_user, day, as_of=_JAN_21):
@@ -318,8 +344,8 @@ class TestAPaymentIntoTheCard:
 
     The ruling's example: $800 on the card Jan 3, $200 sent to it dated Jan 5 and not
     marked, the card trued up to $600 owed on Jan 20 and the $200 ticked there.  The
-    card counts the $200 from Jan 5 before the tick, because the Jan 20 true-up holds
-    it (ruling#2963).  **The control** for each case is the statement's day, as
+    tick says the $600 holds the $200, which nothing took as said before it
+    (ruling#6503).  **The control** for each case is the statement's day, as
     the tick recorded it: Jan 20 on both accounts (measured on this tree before the
     fix).
     """
@@ -336,28 +362,32 @@ class TestAPaymentIntoTheCard:
 
         assert _tick(_statement(seed_user, card), transfers={transfer.id}) == 1
         assert _sides(transfer) == {
-            card.id: (_JAN_5, SettledDayBasisEnum.ENTERED, anchor_id),
-            seed_user["account"].id: (_JAN_5, SettledDayBasisEnum.BORROWED, None),
+            card.id: (_JAN_5, HowKnown.BALANCE, anchor_id),
+            seed_user["account"].id: (_JAN_5, HowKnown.WORKED_OUT, None),
         }
 
-    def test_the_card_owes_what_it_owed_before_the_tick(self, seed_user, seed_periods):
-        """The card: -$800.00 on Jan 4, -$600.00 on Jan 5, Jan 19 and Jan 20, ticked as unticked.
+    def test_the_tick_puts_it_in_the_balance_on_its_date(self, seed_user, seed_periods):
+        """Ticked: -$800.00 on Jan 4, then -$600.00 on Jan 5, Jan 19, Jan 20 and Jan 22.
 
         0 - 800 = -800 from Jan 3; + 200 = -600 from Jan 5; the Jan 20 true-up states
-        -600, so it corrects nothing.  The control: -$800.00 through Jan 19, the $200
-        counted from Jan 20, so the card owed $200 more Jan 5-19.
+        -600, so it corrects nothing.  Not ticked, the $200 is still to come: -$800.00
+        through Jan 19, the -$600.00 stated on Jan 20, and tomorrow, Jan 22, -600 + 200 =
+        -$400.00 (ruling#6503).  The control: -$800.00 through Jan 19, the $200 counted
+        from Jan 20, so the card owed $200 more Jan 5-19.
         """
         card = _card(seed_user)
         transfer = _payment(seed_user, seed_periods, card)
-        days = (_JAN_4, _JAN_5, _JAN_19, _JAN_20)
-        expected = [
-            Decimal("-800.00"), Decimal("-600.00"), Decimal("-600.00"),
-            Decimal("-600.00"),
+        days = (_JAN_4, _JAN_5, _JAN_19, _JAN_20, _JAN_22)
+        assert [_card_at(seed_user, card, day) for day in days] == [
+            Decimal("-800.00"), Decimal("-800.00"), Decimal("-800.00"),
+            Decimal("-600.00"), Decimal("-400.00"),
         ]
-        assert [_card_at(seed_user, card, day) for day in days] == expected
 
         assert _tick(_statement(seed_user, card), transfers={transfer.id}) == 1
-        assert [_card_at(seed_user, card, day) for day in days] == expected
+        assert [_card_at(seed_user, card, day) for day in days] == [
+            Decimal("-800.00"), Decimal("-600.00"), Decimal("-600.00"),
+            Decimal("-600.00"), Decimal("-600.00"),
+        ]
 
     def test_checking_pays_it_on_its_date(self, seed_user, seed_periods):
         """Checking: $1,000.00 on Jan 4, $800.00 on Jan 5, Jan 19 and Jan 20.
@@ -438,7 +468,8 @@ class TestAPaymentIntoTheCard:
         _true_up(card, "600.00", _JAN_20)
 
         assert _tick(_statement(seed_user, card), transfers={transfer.id}) == 1
-        assert _sides(transfer)[card.id][:2] == (_JAN_20, SettledDayBasisEnum.ENTERED)
+        assert _sides(transfer)[card.id][0] == _JAN_20
+        assert _stored_kind(transfer, card) is SettledDayBasisEnum.ENTERED
 
     def test_one_dated_after_the_statement_is_not_offered(
         self, seed_user, seed_periods,
@@ -513,8 +544,8 @@ class TestAWorkedOutPaymentIntoTheCard:
             [_checking_at(seed_user, day) for day in days],
         ) == (
             {
-                card.id: (_JAN_16, SettledDayBasisEnum.ENTERED),
-                seed_user["account"].id: (_JAN_16, SettledDayBasisEnum.BORROWED),
+                card.id: (_JAN_16, HowKnown.BALANCE),
+                seed_user["account"].id: (_JAN_16, HowKnown.WORKED_OUT),
             },
             [
                 Decimal("-800.00"), Decimal("-300.00"), Decimal("-300.00"),
@@ -569,8 +600,8 @@ class TestAWorkedOutPaymentIntoTheCard:
             [_checking_at(seed_user, day, _FEB_2) for day in days],
         ) == (
             {
-                card.id: (_JAN_30, SettledDayBasisEnum.ENTERED),
-                seed_user["account"].id: (_JAN_30, SettledDayBasisEnum.BORROWED),
+                card.id: (_JAN_30, HowKnown.BALANCE),
+                seed_user["account"].id: (_JAN_30, HowKnown.WORKED_OUT),
             },
             [Decimal("-800.00"), Decimal("-300.00"), Decimal("-300.00")],
             [Decimal("1000.00"), Decimal("500.00"), Decimal("500.00")],
@@ -595,9 +626,10 @@ class TestAPaymentOnTheCardsBooks:
         assert _tick(_statement(seed_user, card), transfers={transfer.id}) == 1
         sides = _sides(transfer)
         assert {side: sides[side][:2] for side in sides} == {
-            card.id: (_JAN_20, SettledDayBasisEnum.ASSERTED),
-            seed_user["account"].id: (_JAN_20, SettledDayBasisEnum.BORROWED),
+            card.id: (_JAN_20, HowKnown.BALANCE),
+            seed_user["account"].id: (_JAN_20, HowKnown.WORKED_OUT),
         }
+        assert _stored_kind(transfer, card) is SettledDayBasisEnum.ASSERTED
 
     def test_one_the_paying_accounts_books_hold_is_refused(
         self, seed_user, seed_periods,
@@ -645,7 +677,7 @@ def _swipe_ticked(seed_user, seed_periods, card):
     _swipe(seed_user, row, card, "800.00", _JAN_3)
     _true_up(card, "800.00", _JAN_20)
     swipe = _the_swipe(card)
-    assert _tick(_statement(seed_user, card), purchases={swipe.id}) == 1
+    assert _tick(_statement(seed_user, card), purchases={swipe.ref}) == 1
     return _the_swipe(card)
 
 
@@ -675,9 +707,8 @@ class TestASwipeOnTheCard:
         card = _card(seed_user)
         swipe = _swipe_ticked(seed_user, seed_periods, card)
 
-        assert swipe.settled_on == _JAN_3
-        assert recorded_settle_day(swipe).basis is SettledDayBasisEnum.ENTERED
-        assert swipe.reconciled_by_id == cash_ledger.governing_anchor(
+        assert swipe.side.bank_day == BankDay(_JAN_3, HowKnown.BALANCE)
+        assert swipe.side.in_balance_id == cash_ledger.governing_anchor(
             card.id,
         ).anchor_id
 
@@ -697,22 +728,14 @@ class TestASwipeOnTheCard:
         for on in (_JAN_1, _JAN_3, _JAN_7):
             _swipe(seed_user, row, card, "100.00", on, name=f"Kroger {on.day}")
         _true_up(card, "300.00", _JAN_20)
-        swipes = db.session.query(TransactionEntry).filter_by(account_id=card.id)
-        ids = {swipe.description: swipe.id for swipe in swipes}
+        refs = {swipe.description: swipe.ref for swipe in events_of(row)}
 
-        assert _tick(_statement(seed_user, card), purchases=set(ids.values())) == 3
-        db.session.expire_all()
-        stamped = {
-            name: (
-                db.session.get(TransactionEntry, key).settled_on,
-                recorded_settle_day(db.session.get(TransactionEntry, key)).basis,
-            )
-            for name, key in ids.items()
-        }
+        assert _tick(_statement(seed_user, card), purchases=set(refs.values())) == 3
+        stamped = {name: event(ref).side.bank_day for name, ref in refs.items()}
         assert stamped == {
-            "Kroger 1": (_JAN_2, SettledDayBasisEnum.ENTERED),
-            "Kroger 3": (_JAN_3, SettledDayBasisEnum.ENTERED),
-            "Kroger 7": (_JAN_7, SettledDayBasisEnum.ENTERED),
+            "Kroger 1": BankDay(_JAN_2, HowKnown.BALANCE),
+            "Kroger 3": BankDay(_JAN_3, HowKnown.BALANCE),
+            "Kroger 7": BankDay(_JAN_7, HowKnown.BALANCE),
         }
 
     def test_one_made_by_the_opening_takes_the_day_after(
@@ -733,10 +756,8 @@ class TestASwipeOnTheCard:
         read = [_ZERO, _OWED, _OWED]
         assert [_card_at(seed_user, card, day) for day in days] == read
 
-        assert _tick(_statement(seed_user, card), purchases={swipe.id}) == 1
-        swipe = _the_swipe(card)
-        assert swipe.settled_on == _JAN_2
-        assert recorded_settle_day(swipe).basis is SettledDayBasisEnum.ENTERED
+        assert _tick(_statement(seed_user, card), purchases={swipe.ref}) == 1
+        assert event(swipe.ref).side.bank_day == BankDay(_JAN_2, HowKnown.BALANCE)
         assert [_card_at(seed_user, card, day) for day in days] == read
         assert _card_at(seed_user, card, _JAN_20) == _OWED
 
@@ -766,10 +787,7 @@ class TestCheckingIsUnchanged:
         _checking_true_up(seed_user, "200.00", _JAN_20)
 
         assert _tick(_statement(seed_user, seed_user["account"]), rows={row.id}) == 1
-        db.session.expire_all()
-        row = db.session.get(Transaction, row.id)
-        assert row.settled_on == _JAN_20
-        assert recorded_settle_day(row).basis is SettledDayBasisEnum.ASSERTED
+        assert payment_of(row).side.bank_day == BankDay(_JAN_20, HowKnown.BALANCE)
         ctx = BalanceContext.build(seed_user["user"].id, as_of=_JAN_21)
         assert balance_at(seed_user["account"], ctx, _JAN_20) == Decimal("200.00")
 
@@ -783,17 +801,12 @@ class TestCheckingIsUnchanged:
         db.session.commit()
         _swipe(seed_user, row, seed_user["account"], "60.00", _JAN_3)
         _checking_true_up(seed_user, "940.00", _JAN_20)
-        entry = db.session.query(TransactionEntry).filter_by(
-            transaction_id=row.id,
-        ).one()
+        swipe = event_of(row)
 
         assert _tick(
-            _statement(seed_user, seed_user["account"]), purchases={entry.id},
+            _statement(seed_user, seed_user["account"]), purchases={swipe.ref},
         ) == 1
-        db.session.expire_all()
-        entry = db.session.get(TransactionEntry, entry.id)
-        assert entry.settled_on == _JAN_20
-        assert recorded_settle_day(entry).basis is SettledDayBasisEnum.ASSERTED
+        assert event(swipe.ref).side.bank_day == BankDay(_JAN_20, HowKnown.BALANCE)
 
     def test_a_payment_into_the_card_is_dated_the_statements_day(
         self, seed_user, seed_periods,
@@ -812,6 +825,6 @@ class TestCheckingIsUnchanged:
 
         assert _tick(_statement(seed_user, checking), transfers={transfer.id}) == 1
         assert _sides(transfer)[checking.id] == (
-            _JAN_20, SettledDayBasisEnum.ASSERTED,
+            _JAN_20, HowKnown.BALANCE,
             cash_ledger.governing_anchor(checking.id).anchor_id,
         )

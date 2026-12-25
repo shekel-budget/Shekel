@@ -6,8 +6,8 @@ from datetime import date
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
-from tests._test_helpers import create_loan_account, transfer_side_record
+from app.services import loan_loaders
+from tests._test_helpers import create_loan_account
 
 
 #: The loan's origination and contractual due day.
@@ -40,36 +40,15 @@ def _loan(seed_user):
     return loan
 
 
-_SETTLED_UNDATED = (
-    r"is settled but its sides hold 1 dated and 1 un-dated payment record"
-)
-
-
-def _stage_an_undated_loan_side(transfer, account):
-    """STAGE ruling R-BAL147's state, uncommitted: a Paid transfer whose loan side lost its day.
-
-    The loan side's record -- on the TRANSFER since plan step
-    ``balance:X-bi-6-4d-2`` (ruling **R-BAL88**), where it hung off the
-    income twin until then -- is un-dated by bulk update, its transfer left
-    Paid: the shape a revert of the twin ALONE used to leave (the seam keeps
-    a reverted record and releases its day, ruling **R-BAL61**).  No door
-    writes it, and since that step the status-band rule refuses it at
-    COMMIT, so it exists only inside this save (ruling **R-BAL167** class
-    2): the caller commits and expects the refusal, and reads the halves
-    only after the rollback.
-
-    Returns:
-        The loan side's record.  It returned the income twin beside it until
-        plan step ``balance:X-bi-6-4d-2`` made a transfer one row (ruling
-        **R-BAL258**; the helper rewritten under ruling **R-BAL167** class 4).
-    """
-    record = transfer_side_record(db.session, transfer.id, account.id)
-    db.session.query(TransactionEntry).filter(
-        TransactionEntry.id == record.id,
-    ).update(
-        {"settled_on": None, "settled_day_basis_id": None},
-        synchronize_session=False,
+def _halves(loan, scenario_id):
+    """Return ``(settled, projected)``: the transfer ids in each half of *loan*'s payments."""
+    return (
+        [
+            payment.leg.transfer.id
+            for payment in loan_loaders.settled_payments(loan.id, scenario_id)
+        ],
+        [
+            leg.transfer.id
+            for leg in loan_loaders.projected_income_legs(loan.id, scenario_id)
+        ],
     )
-    db.session.flush()
-    db.session.expire_all()
-    return record

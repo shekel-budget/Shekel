@@ -1,4 +1,4 @@
-"""The entry helpers' unit tests: build_entry_sums_dict's debit and credit sums, and
+"""The entry helpers' unit tests: build_entry_sums_dict's total and its part on a card, and
 build_entry_lists_dict's entry-list rendering inputs.
 """
 
@@ -13,9 +13,15 @@ from app.services.movement_account import owner_accounts
 from app.services.entry_service import build_entry_lists_dict
 
 from tests._cards import add_card
+from tests._events import paid
 from tests._test_helpers import generate_row_of, make_expense_template
 
 from ._helpers import _sums, _lists, _create_tracked_txn, _create_plain_txn, _add_entry
+
+
+def _out_of_period(purchase_list):
+    """Return the ids of the purchases the list marks as outside the paycheck."""
+    return {line.id for line in purchase_list.lines if line.out_of_period}
 
 
 class TestBuildEntrySumsDict:
@@ -25,53 +31,49 @@ class TestBuildEntrySumsDict:
         """Tracked txn with only debit entries: credit sum is Decimal('0')."""
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("100.00"))
-            _add_entry(txn, seed_user, Decimal("50.00"))
+            _add_entry(txn, Decimal("100.00"))
+            _add_entry(txn, Decimal("50.00"))
             db.session.commit()
 
             result = _sums([txn])
 
             assert txn.id in result
             sums = result[txn.id]
-            # 100 + 50 = 150 debit, 0 credit
-            assert sums["debit"] == Decimal("150.00")
+            # 100 + 50 = 150, none of it on a card
             assert sums["credit"] == Decimal("0")
             assert isinstance(sums["credit"], Decimal)
             assert sums["total"] == Decimal("150.00")
             assert sums["count"] == 2
 
     def test_credit_entries_only(self, app, seed_user, seed_periods_today):
-        """Tracked txn with only purchases on a card: debit sum is Decimal('0')."""
+        """Tracked txn with only purchases on a card: the whole total is on it."""
         with app.app_context():
             card = add_card(seed_user)
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("75.00"), account_id=card.id)
+            _add_entry(txn, Decimal("75.00"), account=card)
             db.session.commit()
 
             result = _sums([txn])
 
             sums = result[txn.id]
-            assert sums["debit"] == Decimal("0")
-            assert isinstance(sums["debit"], Decimal)
             assert sums["credit"] == Decimal("75.00")
             assert sums["total"] == Decimal("75.00")
             assert sums["count"] == 1
 
     def test_mixed_entries(self, app, seed_user, seed_periods_today):
-        """Both debit and credit sums correct for mixed entries, $100.00 on a card."""
+        """The total counts every purchase, and $100.00 of it is on a card."""
         with app.app_context():
             card = add_card(seed_user)
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("150.00"))
-            _add_entry(txn, seed_user, Decimal("80.00"))
-            _add_entry(txn, seed_user, Decimal("100.00"), account_id=card.id)
+            _add_entry(txn, Decimal("150.00"))
+            _add_entry(txn, Decimal("80.00"))
+            _add_entry(txn, Decimal("100.00"), account=card)
             db.session.commit()
 
             result = _sums([txn])
 
             sums = result[txn.id]
-            # 150 + 80 = 230 debit, 100 credit, 330 total
-            assert sums["debit"] == Decimal("230.00")
+            # 150 + 80 = 230 from checking and 100 on the card: 330 in all
             assert sums["credit"] == Decimal("100.00")
             assert sums["total"] == Decimal("330.00")
             assert sums["count"] == 3
@@ -102,16 +104,14 @@ class TestBuildEntrySumsDict:
             txn1, _ = _create_tracked_txn(
                 seed_user, seed_periods_today, estimated=Decimal("500.00"),
             )
-            _add_entry(txn1, seed_user, Decimal("100.00"))
+            _add_entry(txn1, Decimal("100.00"))
 
             txn2, _ = _create_tracked_txn(
                 seed_user, seed_periods_today, period_index=1,
                 estimated=Decimal("300.00"),
             )
-            _add_entry(txn2, seed_user, Decimal("250.00"))
-            _add_entry(
-                txn2, seed_user, Decimal("50.00"), account_id=add_card(seed_user).id,
-            )
+            _add_entry(txn2, Decimal("250.00"))
+            _add_entry(txn2, Decimal("50.00"), account=add_card(seed_user))
             db.session.commit()
 
             result = _sums([txn1, txn2])
@@ -130,7 +130,7 @@ class TestBuildEntrySumsDict:
     def test_c31_4_remaining_server_computed(
         self, app, seed_user, seed_periods_today,
     ):
-        """C31-4 -- ``remaining`` and ``over_budget`` are server-computed.
+        """C31-4 -- ``left``, ``over`` and ``over_budget`` are server-computed.
 
         Previously :file:`grid/_transaction_cell.html` subtracted
         ``estimated_amount - es.total`` in Jinja (TA-01); the value
@@ -138,35 +138,36 @@ class TestBuildEntrySumsDict:
         without inline arithmetic.
 
         Arithmetic: estimated $500.00 budget, two debit entries
-        $150.00 + $80.00 = $230.00 spent; remaining = 500 - 230 = 270.
+        $150.00 + $80.00 = $230.00 spent; left = 500 - 230 = 270.
         """
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("150.00"))
-            _add_entry(txn, seed_user, Decimal("80.00"))
+            _add_entry(txn, Decimal("150.00"))
+            _add_entry(txn, Decimal("80.00"))
             db.session.commit()
 
             sums = _sums([txn])[txn.id]
-            assert sums["remaining"] == Decimal("270.00")
+            assert sums["left"] == Decimal("270.00")
+            assert sums["over"] == Decimal("0")
             assert sums["over_budget"] is False
-            assert isinstance(sums["remaining"], Decimal)
+            assert isinstance(sums["left"], Decimal)
 
     def test_c31_4_over_budget_flag_server_computed(
         self, app, seed_user, seed_periods_today,
     ):
-        """C31-4 -- the over-budget flag matches a remaining < 0 test.
+        """C31-4 -- the over-budget flag is set once more is spent than planned.
 
-        Arithmetic: estimated $500 budget, $600 spent; remaining = -100,
-        over_budget = True (matches the prior Jinja conditional
-        ``remaining < 0``).
+        Arithmetic: estimated $500 budget, $600 spent; over = 600 - 500 = 100,
+        and nothing is left.
         """
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("600.00"))
+            _add_entry(txn, Decimal("600.00"))
             db.session.commit()
 
             sums = _sums([txn])[txn.id]
-            assert sums["remaining"] == Decimal("-100.00")
+            assert sums["over"] == Decimal("100.00")
+            assert sums["left"] == Decimal("0")
             assert sums["over_budget"] is True
 
 
@@ -193,27 +194,27 @@ class TestBuildEntryListsDict:
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
             payday = seed_periods_today[0].start_date
-            _add_entry(txn, seed_user, Decimal("150.00"), purchased_on=payday)
-            _add_entry(txn, seed_user, Decimal("80.00"), purchased_on=payday)
+            _add_entry(txn, Decimal("150.00"), purchased_on=payday)
+            _add_entry(txn, Decimal("80.00"), purchased_on=payday)
             db.session.commit()
 
             result = _lists([txn])
 
             assert txn.id in result
             data = result[txn.id]
-            assert len(data["entries"]) == 2
-            assert data["remaining"] == Decimal("270.00")
-            assert isinstance(data["remaining"], Decimal)
+            assert len(data.lines) == 2
+            assert data.remaining == Decimal("270.00")
+            assert isinstance(data.remaining, Decimal)
             # **EXACT, and both purchases are dated on the PAYDAY itself**, so
             # the answer is known by construction rather than by where in the
             # calendar the suite happens to run.  This read
-            # ``assert isinstance(data["out_of_period_ids"], set)`` under a
+            # an ``isinstance`` check of the old set of ids under a
             # comment saying membership "depends on the period dates" -- and
             # an adversarial review of plan step C4-a-3 measured that comment
             # false and the assertion free: the entries were dated 2026-04-12
             # against periods built around today, so BOTH were unconditionally
             # out of period and a shape check read as coverage.
-            assert data["out_of_period_ids"] == set()
+            assert _out_of_period(data) == set()
 
     def test_out_of_period_purchases_are_named_EXACTLY(
         self, app, seed_user, seed_periods_today,
@@ -246,19 +247,18 @@ class TestBuildEntryListsDict:
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
             payday = seed_periods_today[0].start_date
             inside = _add_entry(
-                txn, seed_user, Decimal("10.00"),
-                description="On the payday", purchased_on=payday,
+                txn, Decimal("10.00"), description="On the payday", purchased_on=payday,
             )
             outside = _add_entry(
-                txn, seed_user, Decimal("20.00"), description="The day before",
-                purchased_on=payday - timedelta(days=1),
+                txn, Decimal("20.00"),
+                description="The day before", purchased_on=payday - timedelta(days=1),
             )
             db.session.commit()
 
             data = _lists([txn])[txn.id]
 
-            assert data["out_of_period_ids"] == {outside.id}
-            assert inside.id not in data["out_of_period_ids"]
+            assert _out_of_period(data) == {outside.id}
+            assert inside.id not in _out_of_period(data)
 
     def test_a_row_whose_paycheck_the_map_omits_RAISES(
         self, app, seed_user, seed_periods_today,
@@ -279,7 +279,7 @@ class TestBuildEntryListsDict:
         """
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("10.00"))
+            _add_entry(txn, Decimal("10.00"))
             db.session.commit()
             budgets = fragment_amounts(txn).budgets
 
@@ -308,9 +308,47 @@ class TestBuildEntryListsDict:
 
             assert txn.id in result
             data = result[txn.id]
-            assert data["entries"] == []
-            assert data["remaining"] == Decimal("500.00")
-            assert data["out_of_period_ids"] == set()
+            assert data.lines == []
+            assert data.remaining == Decimal("500.00")
+            assert _out_of_period(data) == set()
+
+    @pytest.mark.parametrize("amounts, remaining", [
+        # 500 - (300 + 230): the list prints how far past the plan it went, in red.
+        (("300.00", "230.00"), "-30.00"),
+        # One refund and nothing else: 500 - (-50) (ruling bank_import:R-IK).
+        (("-50.00",), "550.00"),
+    ])
+    def test_remaining_is_signed(
+        self, app, seed_user, seed_periods_today, amounts, remaining,
+    ):
+        """The list prints one signed figure, stopped neither at $0.00 nor at the plan."""
+        with app.app_context():
+            txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
+            for amount in amounts:
+                _add_entry(txn, Decimal(amount))
+            db.session.commit()
+
+            assert _lists([txn])[txn.id].remaining == Decimal(remaining)
+
+    @pytest.mark.parametrize("figure, remaining", [
+        (None, "0"), ("460.00", "40.00"), ("512.00", "-12.00"),
+    ])
+    def test_a_payment_counts_against_remaining(
+        self, app, seed_user, seed_periods_today, figure, remaining,
+    ):
+        """An envelope closed on one payment and no purchases (**ruling#6878**).
+
+        Planned at $500.00: closed at the plan nothing remains, at $460.00 it is
+        500 - 460 = $40.00, and at $512.00 it is $12.00 over.
+        """
+        with app.app_context():
+            txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
+            paid(txn, amount=None if figure is None else Decimal(figure))
+            db.session.commit()
+
+            data = _lists([txn])[txn.id]
+            assert data.lines == []
+            assert data.remaining == Decimal(remaining)
 
     def test_non_envelope_excluded(
         self, app, seed_user, seed_periods_today,
@@ -364,21 +402,21 @@ class TestBuildEntryListsDict:
             txn1, _ = _create_tracked_txn(
                 seed_user, seed_periods_today, estimated=Decimal("500.00"),
             )
-            _add_entry(txn1, seed_user, Decimal("100.00"))
+            _add_entry(txn1, Decimal("100.00"))
 
             txn2, _ = _create_tracked_txn(
                 seed_user, seed_periods_today, period_index=1,
                 estimated=Decimal("300.00"),
             )
-            _add_entry(txn2, seed_user, Decimal("250.00"))
+            _add_entry(txn2, Decimal("250.00"))
             db.session.commit()
 
             result = _lists([txn1, txn2])
 
-            assert result[txn1.id]["remaining"] == Decimal("400.00")
-            assert len(result[txn1.id]["entries"]) == 1
-            assert result[txn2.id]["remaining"] == Decimal("50.00")
-            assert len(result[txn2.id]["entries"]) == 1
+            assert result[txn1.id].remaining == Decimal("400.00")
+            assert len(result[txn1.id].lines) == 1
+            assert result[txn2.id].remaining == Decimal("50.00")
+            assert len(result[txn2.id].lines) == 1
 
     def test_empty_list_returns_empty_dict(self, app):
         """Empty transaction list returns empty dict, no errors."""

@@ -8,9 +8,9 @@ transition into a 400 -- and confirm that legal transitions still
 produce the cell-render 200 the HTMX UI depends on.
 
 The same PATCH route also enforces the finalised-row field-edit lock
-(``finalised_edit_rejection``, #26): money / period / category /
-due-date edits are refused on a finalised row unless the same request
-reverts it to Projected.  ``TestPatchRejectsFinalisedFieldEdit`` /
+(``state_machine.edit_is_locked``, #26): money / period / due-date edits
+are refused on a paid row, and a category edit on a cancelled one too,
+unless the same request reverts it to Projected.  ``TestPatchRejectsFinalisedFieldEdit`` /
 ``TestPatchAllowsEditableField`` cover that policy at the route layer.
 
 Audit reference: F-046 / F-047 / F-161 / commit C-21 of the
@@ -24,7 +24,8 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.services import status_seam
 from app.models.ref import TransactionType
-from tests._test_helpers import one_off_row_of, resolved_amount, settlement_if_settling
+from tests._events import paid
+from tests._test_helpers import one_off_row_of, resolved_amount
 
 
 def _create_projected_expense(seed_user, seed_periods_today):
@@ -67,8 +68,7 @@ def _walk_to_paid(txn):
     live, or deleted where the move it called illegal has become legal --
     which for ``Settled -> Projected`` is the whole point of the step.
     """
-    done_id = ref_cache.status_id(StatusEnum.DONE)
-    status_seam.apply_status_change(txn, done_id, settlement=settlement_if_settling(txn, done_id))
+    paid(txn)
     db.session.commit()
 
 
@@ -107,12 +107,11 @@ class TestPatchRejectsIllegalTransition:
                 data={"status_id": str(cancelled_id)},
             )
             assert response.status_code == 400
-            # Body names the transition so the user understands why
-            # the request was refused.
-            body = response.data.decode()
-            assert "transaction" in body
-            assert str(paid_id) in body
-            assert str(cancelled_id) in body
+            # The body says what stands in the way and the act that clears it.
+            assert (
+                f"{txn.name} is paid. To give it another status, undo the payment "
+                "first."
+            ) in response.data.decode()
 
             db.session.refresh(txn)
             assert txn.status_id == paid_id
@@ -171,11 +170,10 @@ class TestPatchAcceptsLegalTransition:
         """Revert path stays open so users can fix mismarks."""
         with app.app_context():
             txn = _create_projected_expense(seed_user, seed_periods_today)
-            done_id = ref_cache.status_id(StatusEnum.DONE)
             projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
 
             # Walk to Done first.
-            status_seam.apply_status_change(txn, done_id, settlement=settlement_if_settling(txn, done_id))
+            paid(txn)
             db.session.commit()
 
             response = auth_client.patch(
@@ -208,10 +206,11 @@ class TestPatchAcceptsLegalTransition:
 
 
 class TestPatchRejectsFinalisedFieldEdit:
-    """A finalised (Paid/Received/Credit/Cancelled) row's
-    money / period / category / due-date fields cannot be rewritten via
-    PATCH unless the same request reverts it to Projected.  Each test
-    drives a row to Paid, edits a locked field with NO
+    """A finalised (Paid/Received/Cancelled) row's
+    money / period / due-date fields cannot be rewritten via
+    PATCH unless the same request reverts it to Projected, nor a cancelled
+    row's category (a paid row's is open since step#6229).  Each test
+    drives a row to its status, edits a locked field with NO
     status change, and asserts a 400 plus an unchanged stored value --
     the gap was that a status-less PATCH skipped every guard.
 
@@ -227,7 +226,7 @@ class TestPatchRejectsFinalisedFieldEdit:
         stored amount is unchanged (the headline silent-rewrite gap)."""
         with app.app_context():
             txn = _create_projected_expense(seed_user, seed_periods_today)
-            status_seam.apply_status_change(txn, ref_cache.status_id(StatusEnum.DONE), settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.DONE)))
+            paid(txn)
             db.session.commit()
 
             response = auth_client.patch(
@@ -235,23 +234,28 @@ class TestPatchRejectsFinalisedFieldEdit:
                 data={"estimated_amount": "999.99", "estimated_amount_as_rendered": "123.45"},
             )
             assert response.status_code == 400
-            body = response.data.decode()
-            assert "finalised" in body
-            assert "Paid" in body
-            assert "Revert" in body
+            assert (
+                f"{txn.name} is paid, so its planned amount is locked. To change it, "
+                "undo the payment first."
+            ) in response.data.decode()
 
             db.session.refresh(txn)
             # The pre-edit value (123.45 from _create_projected_expense)
             # survives -- the rewrite never reached the row.
             assert resolved_amount(txn) == Decimal("123.45")
 
-    def test_paid_row_category_edit_rejected(
+    def test_cancelled_row_category_edit_rejected(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Re-categorising a Paid row is refused; category unchanged."""
+        """Re-categorising a Cancelled row is refused; category unchanged.
+
+        A Paid row's was refused too until step#6229 opened it: no balance
+        reads a category (``test_a_paid_items_category``).
+        """
         with app.app_context():
             txn = _create_projected_expense(seed_user, seed_periods_today)
-            _walk_to_paid(txn)
+            status_seam.apply_status_change(txn, ref_cache.status_id(StatusEnum.CANCELLED))
+            db.session.commit()
             original_category_id = txn.category_id
             other_category_id = seed_user["categories"]["Rent"].id
             assert other_category_id != original_category_id
@@ -261,6 +265,10 @@ class TestPatchRejectsFinalisedFieldEdit:
                 data={"category_id": str(other_category_id)},
             )
             assert response.status_code == 400
+            assert (
+                f"{txn.name} is cancelled, so its category is locked. To change it, "
+                "undo the cancel first."
+            ) in response.data.decode()
             db.session.refresh(txn)
             assert txn.category_id == original_category_id
 
@@ -302,7 +310,7 @@ class TestPatchRejectsFinalisedFieldEdit:
         with app.app_context():
             txn = _create_projected_expense(seed_user, seed_periods_today)
             done_id = ref_cache.status_id(StatusEnum.DONE)
-            status_seam.apply_status_change(txn, done_id, settlement=settlement_if_settling(txn, done_id))
+            paid(txn)
             db.session.commit()
 
             response = auth_client.patch(
@@ -340,10 +348,10 @@ class TestPatchAllowsEditableField:
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A display field (notes) stays editable on a Paid row -- only the
-        money / period / category / due-date fields are locked."""
+        money / period / due-date fields are locked."""
         with app.app_context():
             txn = _create_projected_expense(seed_user, seed_periods_today)
-            status_seam.apply_status_change(txn, ref_cache.status_id(StatusEnum.DONE), settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.DONE)))
+            paid(txn)
             db.session.commit()
 
             response = auth_client.patch(
@@ -361,7 +369,7 @@ class TestPatchAllowsEditableField:
         allowed -- the escape hatch the lock deliberately preserves."""
         with app.app_context():
             txn = _create_projected_expense(seed_user, seed_periods_today)
-            status_seam.apply_status_change(txn, ref_cache.status_id(StatusEnum.DONE), settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.DONE)))
+            paid(txn)
             db.session.commit()
             projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
 
@@ -390,7 +398,7 @@ class TestPatchAllowsEditableField:
         with app.app_context():
             txn = _create_projected_expense(seed_user, seed_periods_today)
             done_id = ref_cache.status_id(StatusEnum.DONE)
-            status_seam.apply_status_change(txn, done_id, settlement=settlement_if_settling(txn, done_id))
+            paid(txn)
             db.session.commit()
 
             response = auth_client.patch(

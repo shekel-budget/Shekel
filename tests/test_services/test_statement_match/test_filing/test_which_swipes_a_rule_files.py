@@ -7,13 +7,11 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import SettledDayBasisEnum
-from app.models.statement_match import StatementMatch
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.services import transaction_service
 
+from tests._events import BankDay, HowKnown, matches
 from tests.test_services.test_statement_match._builders import (
     a_later_period,
     a_purchase,
@@ -21,7 +19,7 @@ from tests.test_services.test_statement_match._builders import (
     a_transaction,
     an_import,
 )
-from tests._test_helpers import last_covered_day, resolved_amount
+from tests._test_helpers import last_covered_day, resolved_amount, is_an_envelope
 
 from ._helpers import MERCHANT, _groceries, _swipe, _file, _balance_on, _purchases_in, _story
 
@@ -57,10 +55,7 @@ class TestARuleFilesANewSwipeByItself:
             assert filing.filed_total == Decimal("-10.89")
             purchases = _purchases_in(envelope)
             assert [p.amount for p in purchases] == [Decimal("10.89")]
-            assert purchases[0].settled_on == day
-            assert purchases[0].settled_day_basis_id == (
-                ref_cache.settled_day_basis_id(SettledDayBasisEnum.OBSERVED)
-            )
+            assert purchases[0].side.bank_day == BankDay(day, HowKnown.BANK)
             assert _balance_on(seed_user, day + timedelta(days=2)) == (
                 before - Decimal("10.89")
             )
@@ -84,9 +79,8 @@ class TestARuleFilesANewSwipeByItself:
             _file(seed_user, statement)
             db.session.flush()
 
-            assert db.session.query(StatementMatch).one().filed_at_import is (
-                True
-            )
+            (match,) = matches()
+            assert match.filed_at_import is True
 
     def test_a_new_envelope_answer_MINTS_the_container_and_files_into_it(
         self, app, db, seed_user,
@@ -118,7 +112,7 @@ class TestARuleFilesANewSwipeByItself:
                 .filter(Transaction.name == "Amazon")
                 .one()
             )
-            assert minted.tracks_purchases is True and minted.template.is_envelope is True
+            assert minted.tracks_purchases is True and is_an_envelope(minted.template) is True
             # Nothing budgeted it, so it budgets nothing and records only its
             # own purchases (``_container._NO_BUDGET``) -- priced by its
             # rule-less DEFINITION's one version since leaf 7b-3 of

@@ -40,6 +40,17 @@ everything with a person or a judgment in it is here.
   left, as `uv sync` writes through one into the main checkout's venv. Never in `~/projects/Shekel`
   (CLAUDE.md, Multi-session operation): step 8 alone moves it, and step 11 runs its
   `deploy/verify_prod_deploy.sh`.
+- **Each answer of Josh's goes into `$R/answers.txt` before anything is done on it**: his words
+  exactly, with the step, the time, what he was asked and, for an approval, the cut. After a
+  compaction, or in a resumed run, an approval counts only as that file already holds it: one that
+  is not there is asked again, and never written in from the summary. His word to release needs no
+  line: `current.sh` exists because he gave it.
+- **A compaction is not a stop here either** (ruling#6542), but only the first part of this skill
+  comes back after one. Invoke `/release` again, read `current.sh`, `answers.txt` and what else `$R`
+  holds, and go on at the step they show; the start block below is not run again. Before an act
+  that changes anything outside `$R` (a push, an enqueue, an install, a host step, a deploy), read
+  whether it already happened, in its output file and in the thing it changes: one that did is not
+  done again.
 - **Production changes by two commands**, `sudo shekel-install` and `sudo shekel-deploy`
   (`docs/runbook/2_deployment.md` 2.1), which a session runs only on Josh's word: his "release" for
   step 4's dump, his approval at step 5 for the rest. The `sudo` rule asks no password for either.
@@ -154,8 +165,9 @@ what `main` holds beyond production:
 - A release whose record ends at "Not now" at step 10: resume it at step 9 by copying its record's
   `current.sh` back.
 - The start block refused with `an unfinished run`: a run that never reached step 13 (a lost
-  session, say) still holds `current.sh`. Read its record folder and Josh's last answer, then
-  resume it at its next step, or end it by step 13. Never delete the file.
+  session, say) still holds `current.sh`. Read its record folder, `answers.txt` first, then
+  resume it at its next step, or end it by step 13. A "Logged out, deploy now" given to the lost
+  session is spent, since he may have logged in again: step 10 asks anew. Never delete the file.
 - A release whose deploy rolled back or refused (step 11): STOP and tell Josh; it is never re-run
   from here.
 
@@ -187,12 +199,12 @@ Then, line by line:
   landed each member it names, never deleting a marker by hand (that leaves the code in
   production, unseen).
 - For each card reading `moves money: yes`, find the rehearsal kit its lane wrote as its "Release
-  kit" task: card N's is `~/projects/shekel-handoffs/kits/plan-N/` (ruling#1980); a kit
-  written before that ruling is named by its lane's handoff file,
-  `~/projects/shekel-handoffs/HANDOFF-<lane>.md`, or, once the lane posted its first note, the
-  same file under `~/projects/shekel-handoffs/archive/` (`/handoff` moves it there). Append each
-  directory found to `current.sh` as `KITS="<dir> <dir> ..."`. For each with no kit, re-run with
-  `--unrehearsed step#N`; `plan` then refuses the release for it.
+  kit" task: card N's is `~/projects/shekel-handoffs/kits/plan-N/` (ruling#1980); a kit written
+  before that ruling is named by its lane's handoff file,
+  `~/projects/shekel-handoffs/HANDOFF-<lane>.md`, or, once the lane posted its first note, the same
+  file under `~/projects/shekel-handoffs/archive/`. Append each directory found to `current.sh` as
+  `KITS="<dir> <dir> ..."`. For each with no kit, re-run with `--unrehearsed step#N`; `plan` then
+  refuses the release for it.
 - An `ADDED` migration needs no kit: step 4's row comparison rehearses every one
   (ruling#2873). `plan` takes no revision as unrehearsed: given one, it judges nothing (exit 2).
 - A refusal naming a card the tracker does not hold, a card that is no work, or an entry under
@@ -824,7 +836,10 @@ docker inspect "$C" --format '{{.Config.Image}} {{.State.Health.Status}} {{.Rest
   RESTART (not a fresh deploy) it reads VERIFY FAILED on gunicorn's `Control server error: [Errno
   13]` line (BAL-628): read the ERROR line before treating a failure as real.
 - The image reference ends in `$DIGEST`; health `healthy`; restarts 0.
-- Then tell Josh to reload and log back in, in one plain sentence of what changed.
+- Then tell Josh to reload and log back in, in one plain sentence of what changed. A step he does by
+  hand that waited for this release (`quill by-hand --after-release`) is now on the board's Direction
+  page, under Needs you, and nothing told his phone: when the release carries one, say that it is
+  there. `quill show step#N` of each card it carries prints them.
 - Main's CI (trap v): `gh run list --workflow ci.yml --branch main --json
   databaseId,headSha,attempt`; watch the run for `$M` into `$R/main_ci_<run>.txt` as step 6
   watches its queue run, its verdict the run's own line, read as step 0 says. `gh run list` hides
@@ -865,9 +880,9 @@ table and column and of each figure that moved, and each verdict with its exit (
 comparison, each figure comparison, each kit, the checks, each queue run, the build, each host step,
 the install, the dry run, the deploy, verify, main's CI, the census);
 a run that ended early says where and why, and names what it left open. Beside it:
-`main_beyond_production.txt` (when step 1 wrote it), `plan.txt`, `production.txt`, `dump.txt`,
-`dump_err.txt`, `rows.txt`, `rows_report.txt`, `figures_moves.txt`, `figures.txt` (or each
-`figures_<n>.txt`), `rehearsal.txt` (when a kit ran), each
+`answers.txt`, `main_beyond_production.txt` (when step 1 wrote it), `plan.txt`, `production.txt`,
+`dump.txt`, `dump_err.txt`, `rows.txt`, `rows_report.txt`, `figures_moves.txt`, `figures.txt` (or
+each `figures_<n>.txt`), `rehearsal.txt` (when a kit ran), each
 `before_merge_<card>.txt` and `host_<card>_<step>.txt`,
 `checks_<PR>.txt`, `checks_<RS>.txt`, each
 `queue_<run>.txt`, `build_<run>.txt`, `build_log_<run>.txt`, each `build_steps_<run>_attempt<n>.txt`

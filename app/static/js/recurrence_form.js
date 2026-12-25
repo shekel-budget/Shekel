@@ -41,10 +41,19 @@
  * optional here, the container included.  And that form lives INSIDE the
  * #lines-section fragment that htmx swaps wholesale after every add, edit
  * and delete: the elements this closure bound at load are replaced, and a
- * script that ran once would leave the new form's interval box hidden and
- * disabled -- the next add would post no interval and be refused.  So the
- * body is a function, run once at load and again after any swap that carries
- * a fresh unit select; the old closure's listeners die with the old nodes.
+ * script that ran once would leave the new form's rows hidden and nothing
+ * listening to them.  So the body is a function, run once at load and again
+ * after any swap that carries a fresh unit select; the old closure's
+ * listeners die with the old nodes.
+ *
+ * **The page is set from its controls at ``pageshow``, never as this script
+ * runs** (step#4991).  After the browser's Back, Chromium puts back what the
+ * owner had typed between the two, with no event, and skips any control that
+ * is disabled or read-only when it looks: a first run on the server's values
+ * turned the interval off, and a bill typed as every 3 months came back as
+ * every 1.  So ``initRecurrenceForm`` reads the server's locks and binds, and
+ * RETURNS the function that sets the page, for its caller to run once the
+ * controls hold what they will hold.
  *
  * **Plan step credit_card:CC-6 added a unit only a transfer into a card takes**:
  * a repeat on each statement's due date.  The server states both facts this
@@ -85,6 +94,8 @@ function initRecurrenceForm() {
 
   // Whether the SERVER rendered it locked -- a loan payment, whose first
   // occurrence the app derives from the loan's first contractual installment.
+  // ``disabled`` from the server means exactly that on every control here
+  // (_recurrence_fields.html).
   // Read ONCE at load, for the reason endBoundLocked is: the toggling below
   // turns the same control off and on and must never hand back one the server
   // locked.
@@ -150,11 +161,12 @@ function initRecurrenceForm() {
   // account, the transfer form's source -- read by name so the preview and
   // its change listeners list them once (plan step pay_calendar:C18-a).
   var SOURCE_ACCOUNT_FIELDS = ['account_id', 'from_account_id'];
-  // The transaction form's envelope box (ruling R-PC89): an envelope's row
-  // is compared with the books on its paycheck's LAST day, a bill's on its
-  // due day, so the box decides which dates saving would generate.  Absent
-  // on the transfer form -- a transfer is never an envelope.
-  var envelopeBox = document.getElementById('is_envelope');
+  // What the transaction form says happens to money left over (ruling R-PC89,
+  // step#6530): a row that takes purchases is compared with the books on its
+  // paycheck's LAST day, a bill's on its due day, so the answer decides which
+  // dates saving would generate.  None on the transfer form, and turned off
+  // with its fieldset for income (leftover_setting.js).
+  var LEFTOVER_ANSWERS = 'input[name="leftover_answer_id"]';
 
   // The one question ``starts_on`` cannot answer: how it is READ.  A date
   // that is its own month's LAST day in a month shorter than 31 days could
@@ -825,7 +837,8 @@ function initRecurrenceForm() {
       var el = document.getElementById(field);
       if (el && el.value) params.set(field, el.value);
     });
-    if (envelopeBox && envelopeBox.checked) params.set('is_envelope', '1');
+    var leftover = document.querySelector(LEFTOVER_ANSWERS + ':checked:enabled');
+    if (leftover) params.set('leftover_answer_id', leftover.value);
 
     // Abort any preview still in flight, then reject non-2xx so a 4xx/5xx or
     // session-expiry login page is never injected as if it were the dates.
@@ -843,9 +856,6 @@ function initRecurrenceForm() {
         preview.innerHTML = '<small class="text-muted">Could not load preview</small>';
       });
   }
-
-  // Initialize on page load.
-  toggleFields();
 
   // Listen for changes.  The unit re-links everything below it; the interval
   // re-links the placements, because which are authorable depends on the unit.
@@ -870,13 +880,17 @@ function initRecurrenceForm() {
   if (destinationSelect) {
     destinationSelect.addEventListener('change', toggleFields);
   }
-  // The source accounts and the envelope box re-preview too (plan step
-  // pay_calendar:C18-a): the books floor the endpoint bounds by is theirs,
-  // and the box picks which of a row's days it is compared on.
-  ['repeats_on', 'max_per_month', 'end_date',
-   'max_occurrences', 'is_envelope'].concat(SOURCE_ACCOUNT_FIELDS).forEach(function(id) {
+  // The source accounts and the answer for money left over re-preview too
+  // (plan step pay_calendar:C18-a): the books floor the endpoint bounds by is
+  // theirs, and the answer picks which of a row's days it is compared on.  So
+  // does the Type, which turns the answer off for income.
+  ['repeats_on', 'max_per_month', 'end_date', 'max_occurrences',
+   'transaction_type_id'].concat(SOURCE_ACCOUNT_FIELDS).forEach(function(id) {
     var el = document.getElementById(id);
     if (el) el.addEventListener('change', fetchPreview);
+  });
+  document.querySelectorAll(LEFTOVER_ANSWERS).forEach(function(el) {
+    el.addEventListener('change', fetchPreview);
   });
   // The first occurrence re-links the "repeating on" control before it
   // previews: which readings that date allows, and in which words, are
@@ -911,18 +925,22 @@ function initRecurrenceForm() {
   // The pay-period <select> no longer drives the preview: it is shown only
   // when the definition does NOT repeat, and a non-repeating definition has
   // no occurrences to list.
+  return toggleFields;
 }
 
-initRecurrenceForm();
+// The page's own controls: set once the browser has put back what it will.
+var setRecurrenceForm = initRecurrenceForm();
+if (setRecurrenceForm) window.addEventListener('pageshow', setRecurrenceForm);
 
 // Re-link after an htmx swap that brought a fresh set of controls (plan step
 // salary:R15-c: the payroll-lines section is re-rendered whole after every
 // add / edit / delete, form included).  event.target is the settled NEW node
 // -- app.js records why detail.target is the wrong one to read after an
 // outerHTML swap -- and a swap carrying no unit select (a grid cell, a
-// raises section) re-links nothing.
+// raises section) re-links nothing.  Set at once: nothing puts a value back
+// into controls a swap brought, and no pageshow follows one.
 document.body.addEventListener('htmx:afterSwap', function(event) {
   var settled = event.target;
   if (!settled || typeof settled.querySelector !== 'function') return;
-  if (settled.querySelector('#recurrence_unit')) initRecurrenceForm();
+  if (settled.querySelector('#recurrence_unit')) initRecurrenceForm()();
 });

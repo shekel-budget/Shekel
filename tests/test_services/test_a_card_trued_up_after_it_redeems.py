@@ -35,7 +35,6 @@ import pytest
 from app.enums import CardPaymentModeEnum, LedgerAccountClassEnum
 from app.extensions import db
 from app.models.category import Category
-from app.services import grid_view_service
 from app.services.balance_at import (
     BalanceContext,
     books_lines_on,
@@ -47,9 +46,10 @@ from app.services.balance_at import (
     payments_lowered_on,
     records_balance_at,
 )
-from app.services.card_cash_back import cash_back_item_for
+from app.services.card_payment_notes import PaymentNote, payment_notes_by_key
 from app.services.ledger_lines import category_key, linked_key, worked_out_lines
 from app.services.transfer_legs import leg_of
+from tests._card_items import cash_back_item_for
 from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
 from tests.test_services.test_card_payment_price import _price, _row, _works_out
 from tests.test_services.test_card_rewards import (
@@ -360,7 +360,7 @@ class TestTheBooks:
         books = card_books(card, _pass(card))
 
         assert books.redemptions == (_auto(2, 4),)
-        assert (books.corrections[-1].observed_on, books.corrections[-1].delta) == (
+        assert (books.corrections[-1].observed_on.civil, books.corrections[-1].delta) == (
             _FEB_10, _ZERO,
         )
 
@@ -384,10 +384,13 @@ class TestTheMarker:
 
         assert self._lowered(card) == {_FEB_13: (_25, (_auto(2, 4),))}
         side = leg_of(_row(template, _FEB_13), card.id)
-        assert grid_view_service.redemption_notes_by_key(
-            [side], _pass(card),
-        ) == {side.cell_key: (
-            "$25.00 less: the card redeemed $25.00 of cash back by itself on Feb 4."
+        assert payment_notes_by_key([side], _pass(card)) == {side.cell_key: (
+            PaymentNote(
+                raises=False,
+                sentence=(
+                    "$25.00 less: the card redeemed $25.00 of cash back by itself on Feb 4."
+                ),
+            ),
         )}
 
     def test_one_the_balance_typed_holds_is_marked_nowhere(
@@ -431,4 +434,23 @@ class TestTheMarker:
             typed=(("1725.00", _FEB_10),),
         ))
 
+        assert self._lowered(card) == {_FEB_27: (_25, (_auto(2, 4),))}
+
+    @pytest.mark.parametrize("typed", ["1225.00", "925.00"])
+    def test_it_names_it_whatever_the_balance_typed_says(
+        self, seed_user, seed_periods, typed,
+    ):
+        """$1,225.00 typed Feb 10 asks $1,225.00, and $300 paid unrecorded $925.00: $25.00 less.
+
+        The statement held 1,250 - 25 = $1,225.00, and what the balance typed says
+        went is the same with the redemption or without (step#6524's third
+        decision): $0.00, then $300.00.
+        """
+        card = _visa(seed_user)
+        template = _works_out(seed_user, card, _STATEMENT, on_due_dates=True)
+        _happened(seed_user, seed_periods, card, _Case(
+            "", "", "", bought=(("1250.00", _FEB_3),), typed=((typed, _FEB_10),),
+        ))
+
+        assert _price(template, _FEB_27, _FEB_10) == Decimal(typed)
         assert self._lowered(card) == {_FEB_27: (_25, (_auto(2, 4),))}

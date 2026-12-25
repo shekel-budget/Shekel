@@ -19,7 +19,7 @@ calendar and no candidate derivation of its own.
 
 **Agreement is DERIVED, never stored** (:mod:`app.models.statement_match`).
 Nothing records the day a match asserted -- that is ``max(posted_on)`` over its
-bank lines, and each member row carries it in its own ``settled_on``.  So an
+bank lines, and each record it names carries it as its own bank day.  So an
 owner who later moves a day by hand puts the group out of agreement with the
 bank, and :attr:`AcceptedGroup.agrees` SHOWS it rather than a release nobody
 can see: the repair door finding **N-302** says a refusal owes.
@@ -38,15 +38,16 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.statement_import import BankStatementLine
 from app.models.statement_match import StatementMatch
-from app.models.transaction_entry import TransactionEntry
-from app.services import cash_ledger, status_seam, transfer_legs
+from app.services import transfer_legs
+from app.services.money_moved import Share
+from app.utils.kinds_of_day import MovedOn
 from app.utils.log_events import (
     ERROR,
     EVT_STATEMENT_MATCH_LINELESS,
     log_event,
 )
 
-from ._acts import NAMES_A_BANK_LINE, acts_of, named_rows
+from ._acts import NAMES_A_BANK_LINE, acts_of, named_rows, shares_named
 from ._release import planned_removals
 from ._removals import PlannedRemovals
 from ._sides import MatchSides
@@ -57,24 +58,24 @@ _logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class AcceptedRow:
-    """One member of an accepted match, as the screen lists it.
+    """One record an accepted match names, as the screen lists it.
 
     Attributes:
-        label: What to call the app row.
-        settled_on: The day it currently records, which is the bank's own day
-            for a match still in agreement.
-        cash_amount: Its signed cash effect NOW -- what its covering movement
-            or its own movement moves (ruling **R-BAL81**), ``0.00`` for a
-            member soft-deleted or reverted since.  Carried because
+        label: What to call it: a purchase's own wording, or the bill, deposit or
+            transfer a payment was for.
+        bank_day: The day it records the bank took it, which is the bank's own day
+            for a match still in agreement, or ``None`` where it records none.
+        cash_amount: What the record itself moved, signed, as it stands NOW,
+            whatever became of its plan (step#6230).  Its OWN amount and never
+            everything paid on its bill: another payment of the bill is another
+            record, which this match may not name.  Carried because
             :func:`_still_holds` re-asks the balance the accept door checked,
-            and such a member contributes zero -- which no test over days
-            could see.  It was ``Decimal | None`` while a reverted member's
-            valuation could refuse (through ``X-bi-4a``'s first cut).
+            and a corrected figure is not one a test over days could see.
         agrees: Whether that day is still the one the match asserted.
     """
 
     label: str
-    settled_on: "date | None"
+    bank_day: MovedOn | None
     cash_amount: Decimal
     agrees: bool
 
@@ -254,6 +255,7 @@ def accepted_groups(
     if not matches:
         return []
 
+    named = shares_named(matches)
     groups = []
     for match in matches:
         # **Every act reaching this fold names a bank line, and that is now the
@@ -289,11 +291,8 @@ def accepted_groups(
             if member.bank_statement_line_id is not None
         ]
         posts_on = max(line.posted_on for line in match_lines)
-        rows = [
-            _accepted_row(member.entry, posts_on, match.account_id)
-            for member in match.members
-            if member.transaction_entry_id is not None
-        ]
+        shares = named[match.id]
+        rows = [_accepted_row(share, posts_on) for share in shares]
         # **Asked where both relations are loaded**, which is only here: what
         # an act NAMES and what it MADE are two tables
         # (:class:`~app.models.statement_match.StatementMatchCreation`), and
@@ -307,7 +306,7 @@ def accepted_groups(
         # payment names its LEG (a ``(transfer id, account id)`` pair, plan
         # step ``balance:X-bi-6-4d-2``), which only a transfer this act made
         # can equal (:func:`_made_by`).
-        named_items, named_purchases = named_rows(match)
+        named_items, named_purchases = named_rows(shares)
         member_keys = (
             {(item, None) for item in named_items}
             | {(None, entry_id) for entry_id in named_purchases}
@@ -322,8 +321,8 @@ def accepted_groups(
             descriptions=tuple(line.description for line in match_lines),
             rows=tuple(rows),
             verb=_verb(member_keys, _made_by(match), named_items),
-            agrees=_still_holds(rows, match_lines, posts_on),
-            removes=planned_removals(match),
+            agrees=_still_holds(rows, match_lines),
+            removes=planned_removals(match, shares),
             filed_at_import=match.filed_at_import,
         ))
     return groups
@@ -473,8 +472,8 @@ def accepted_counts(owner_id: int, account_id: int) -> AcceptedCounts:
     open, so the operator is told whenever anyone looks; and it is the only
     reader that sees the whole set, the fold now being unable to receive one.
     Skipping SILENTLY was the original defect (two adversarial reviews,
-    2026-08-20) -- such an act goes on claiming its transactions in
-    ``matched_subjects``, so those rows can never be matched again and no
+    2026-08-20) -- such an act goes on explaining its records
+    (``money_moved.explained``), so those can never be matched again and no
     release control exists to free them -- and RAISING would take the screen
     down for the account with no in-app repair, which is finding **N-302**'s
     shape.
@@ -598,99 +597,38 @@ def accepted_register(
     )
 
 
-def _accepted_row(
-    entry: TransactionEntry, posts_on: date, account_id: int,
-) -> AcceptedRow:
-    """Return one member of an accepted match, valued as it stands NOW.
+def _accepted_row(share: Share, posts_on: date) -> AcceptedRow:
+    """Return one record an accepted match names, as it stands NOW.
 
-    **The valuation is the cash ledger's, and it is what makes a soft-deleted
-    member visible.**  ``covered_cash_leg`` answers ``0.00`` for a row that
-    contributes nothing -- soft-deleted or Cancelled -- and for one
-    whose covering movement is un-dated (REVERTED since the match was
-    accepted, plan step ``X-bi-3e-2``), so a member that has quietly left
-    the balance shows up in :func:`_still_holds`'s sum even though its
-    recorded day is untouched.  A purchase takes the same gate through its
-    PARENT, which is ruling **R-FM**: a non-contributing row's purchases post
-    nothing either.  Nothing here can fail to price: a movement's figure is
-    stored (ruling **R-BAL81**).  Through ``X-bi-4a``'s first cut the
-    transaction arm read ``settled_family_leg``, which REFUSED a reverted
-    member, and this caught the refusal as ``None`` so the group was offered
-    for re-review rather than the page raising (finding **N-302**'s shape);
-    the arithmetic says the same thing now.
-
-    **A member that names a row's PAYMENT is valued as that row's payment ON
-    THIS ACCOUNT** (plan steps ``credit_card:CC-5-4a-1`` / ``CC-5-4a-2``,
-    rulings **R-CC43**, **R-CC45**): every act names the covering movement
-    rather than the row, and the member key holds the MOVEMENT to the act's
-    account.  ``covered_cash_leg`` is that movement while it is dated and
-    ``0.00`` once a revert un-dates it (a "Paid from" correction cannot leave
-    it here: the member goes with the re-point, ruling **R-CC46**); and it is
-    labelled by the row it pays.  The acts recorded before ``CC-5-4a-1``
-    named the ROW and were valued by the same ``covered_cash_leg`` on the
-    row, so migration ``2eabfa596ee0`` re-keyed them onto the payment
-    without moving a label or a figure.  The DAY (and so the agreement) is
-    the payment's, which reads as the row's wherever the seam's mirror holds
-    -- 103 of 103 on production's shape; the migration counts and prints any
-    member whose payment is dated on another day.
-
-    **A transfer's payment is valued and named through its LEG** (leaf
-    ``balance:X-bi-6-4c-1``): the member's parent is read by
-    ``transfer_legs.movement_parent`` -- the plan row, or the transfer leg
-    whose record the movement is -- and ``covered_cash_leg`` asks either
-    the same question (a leg answers ``covering_movements`` with its
-    record), so one expression values a bill's payment and a transfer's
-    with no shape branch here.  Until that leaf a transfer's was read off
-    the SHADOW row the movement hangs off (its stored ``name``; its
-    contributing gate): the label is now the leg's, composed from the
-    endpoints' CURRENT names, and the gate the TRANSFER's (ruling **R-JM**:
-    the parent decides), which the shadow's equals on every door-written
-    state.
+    Its figure and its day are the one reader's (step#6233), so this asks neither
+    what kind of record it is nor what became of its plan.  Only its label has two
+    arms, because the owner names a purchase and nobody names a payment: a
+    payment is called what its bill, deposit or transfer is called now.
 
     Args:
-        entry: The :class:`~app.models.transaction_entry.TransactionEntry`
-            the member names -- a person's purchase or a row's payment.
+        share: The record.
         posts_on: The day the match asserted.
-        account_id: The match's account -- the statement the member was
-            matched on, and the account a row's payment is valued ON.
 
     Returns:
         Its :class:`AcceptedRow`.
     """
-    if entry.covers_settlement:
-        parent = transfer_legs.movement_parent(entry)
-        return AcceptedRow(
-            label=parent.name, settled_on=entry.settled_on,
-            # What the parent's covering movement moves ON THIS ACCOUNT
-            # (rulings **R-BAL81**, **R-CC40**) -- the same valuation the
-            # offer and the post-apply check use.
-            cash_amount=status_seam.covered_cash_leg(parent, account_id),
-            agrees=entry.settled_on == posts_on,
-        )
-    # **A purchase is valued, never read by its magnitude**: one under a
-    # parent that stopped contributing moves no cash, so a match naming it
-    # explains none.  (A purchase flipped to the old CC flag was a second such
-    # case, found by adversarial financial review 2026-08-17, until step#1034
-    # deleted the flag's arm, finding#2975; the CC tick MOVES a matched
-    # purchase off this account and out of its match since task#3142.)
+    bank_day = share.side.bank_day
     return AcceptedRow(
-        label=entry.description, settled_on=entry.settled_on,
-        # The ONE valuation of a movement (plan step X-bi-3b): its figure in
-        # its parent's direction, ``0.00`` under a non-contributing parent --
-        # the clauses this spelled inline.
-        cash_amount=cash_ledger.movement_cash_leg(entry.transaction, entry),
-        agrees=entry.settled_on == posts_on,
+        label=share.name if share.is_purchase else share.plan.name,
+        bank_day=bank_day,
+        cash_amount=share.amount,
+        agrees=bank_day is not None and bank_day.civil == posts_on,
     )
 
 
 def _still_holds(
     rows: "list[AcceptedRow]",
     lines: "list[BankStatementLine]",
-    posts_on: date,
 ) -> bool:
     """Return whether an accepted match still says what it said when accepted.
 
-    Two questions, because a group can lose a member, or a member stop
-    contributing, without touching a single day:
+    Two questions, because a group can lose a member, or a member's figure be
+    corrected, without touching a single day:
 
     * every row still carries the day the match asserted;
     * the rows still SUM to what the bank stated -- the invariant
@@ -707,16 +645,13 @@ def _still_holds(
     here.
 
     Args:
-        rows: The act's app-row members as the screen holds them.
+        rows: The act's records as the screen holds them.
         lines: Its bank lines.
-        posts_on: The day it asserted.
 
     Returns:
-        Whether the match still holds.  A soft-deleted member is caught by the
-        SUM rather than by the day: it keeps its ``settled_on`` and contributes
-        nothing to any balance, so only the total can see it has gone.
+        Whether the match still holds.
     """
-    if any(row.settled_on != posts_on for row in rows):
+    if not all(row.agrees for row in rows):
         return False
     # **Through the door's OWN derivation** (plan step ``bank_import:X-f6d-4``).
     # This reader summed and rounded the two sides itself until then, with a

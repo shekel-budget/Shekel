@@ -77,16 +77,16 @@ class TestDueDate:
     def test_a_moved_date_carries_the_occurrence_with_it(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """R-BAL25: a placed row answers its own due date, so ``occurs_on`` moves too.
+        """R-BAL25: a placed row answers the day given it, so ``occurs_on`` moves too.
 
         Leaf 7b-1 wrote both at birth and the popover's date move rewrote
         one: two homes for one fact, and a rule added later would have
         looked for the row at the day it no longer read.  ``one_off.
-        state_due_date`` is the one writer now.
+        state_dates`` is the one writer now.
         """
         with app.app_context():
             row = _placed(seed_user, seed_periods_today[0])
-            assert row.occurs_on == row.due_date
+            assert row.occurs_on is None
             moved_to = row.due_date + timedelta(days=5)
             resp = _submit(auth_client, row, due_date=moved_to.isoformat())
             assert resp.status_code == 200, resp.data

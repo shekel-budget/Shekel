@@ -31,17 +31,15 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from app.models.statement_import import BankStatementLine
-from app.models.statement_match import StatementMatch
-from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
+from tests._events import event, matches
 from tests._test_helpers import create_account_of_type, typed
-from tests.manual.reconcile_pages import PaneSpan
 from tests.test_routes._statement_forms import reconcile_form_fields
 from tests.test_routes.test_statements._helpers import _upload
 from tests.test_services.test_statement_import import _ofx_builder as ofx
 from tests.test_services.test_statement_match._builders import a_transaction
 
-from ._helpers import _apply_action, _match_url, _open_url, _url
+from ._helpers import PaneSpan, _apply_action, _match_url, _open_url, _url
 
 #: What the refusal opens with, on the pane and on the receipt alike.
 _REFUSED = "reviewed against a different day"
@@ -204,10 +202,8 @@ class TestTheDayMovesUnderAnOpenCard:
 
         assert _REFUSED in self._pressed(auth_client, card, line, page)
         db.session.expire_all()
-        assert db.session.query(StatementMatch).count() == 0
-        assert db.session.get(
-            TransactionEntry, purchase.id,
-        ).purchased_on == shown_on + timedelta(days=3)
+        assert not matches()
+        assert event(purchase.id).happened_on == shown_on + timedelta(days=3)
 
     def test_the_card_drawn_AGAIN_shows_the_new_day_and_takes_the_match(
         self, auth_client, db, card, purchase, shown_on,
@@ -226,10 +222,8 @@ class TestTheDayMovesUnderAnOpenCard:
 
         assert _REFUSED not in self._pressed(auth_client, card, line, page)
         db.session.expire_all()
-        assert db.session.query(StatementMatch).count() == 1
-        assert db.session.get(
-            TransactionEntry, purchase.id,
-        ).purchased_on == restated
+        assert len(matches()) == 1
+        assert event(purchase.id).happened_on == restated
 
     def test_a_refused_press_draws_the_open_cards_pane_on_the_day_its_header_prints(
         self, auth_client, db, card, purchase, shown_on,
@@ -263,17 +257,13 @@ class TestTheDayMovesUnderAnOpenCard:
             if field[0] == f"rows-{line.id}"
         ] == ticked
         db.session.expire_all()
-        assert db.session.query(StatementMatch).count() == 0
-        assert db.session.get(
-            TransactionEntry, purchase.id,
-        ).purchased_on == shown_on + timedelta(days=3)
+        assert not matches()
+        assert event(purchase.id).happened_on == shown_on + timedelta(days=3)
 
         assert _REFUSED not in _pane(
             self._repriced(auth_client, card, line, answer), line.id,
         )
         assert _REFUSED not in self._pressed(auth_client, card, line, answer)
         db.session.expire_all()
-        assert db.session.query(StatementMatch).count() == 1
-        assert db.session.get(
-            TransactionEntry, purchase.id,
-        ).purchased_on == restated
+        assert len(matches()) == 1
+        assert event(purchase.id).happened_on == restated

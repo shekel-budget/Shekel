@@ -23,11 +23,10 @@ import pytest
 from app.exceptions import BaselineMissingError
 from app.models.account import Account
 from app.models.scenario import Scenario
-from app.services import balance_at, cash_ledger, dashboard_service, status_seam
+from app.services import balance_at, cash_ledger, dashboard_service
 from app.services.balance_at import BalanceContext
+from tests._events import bought
 from tests._test_helpers import (
-    cover_bare_settled_row,
-    figure_source_columns,
     add_txn as _add_txn,
     dashboard_section,
     generate_row_of,
@@ -53,7 +52,7 @@ class TestBillRowSingleBase:
     """
 
     def _make_entry_tracked_txn(
-        self, db, seed_user, period, estimated, retained_actual=None,
+        self, db, seed_user, period, estimated,
     ):
         """Construct an entry-tracked (is_envelope=True) Transaction.
 
@@ -62,30 +61,12 @@ class TestBillRowSingleBase:
         (:func:`generate_row_of`, plan step balance:X-cf).  The
         seed_entry_template fixture is not used because these tests need
         explicit control over the figure.
-
-        *retained_actual* lays the RETAINED settlement record on the row: a
-        figure a human typed at a settle (``typed``) that a revert kept, as
-        an un-dated covering movement, while releasing the settle day (plan
-        step X-bi-3e-2; the record's one home since ``balance:X-bi-4b-2``).
-        That is the one way a Projected row carries an actual since plan
-        step X-au-c3.  It was a bare ``actual`` until X-cf-3, resolved
-        through the row's own figure columns -- which a helper answered
-        ``None`` for a row with no settle day, so the figure two callers
-        passed had written nothing (measured); the two cases that name it
-        grade the record now.  ``status_enum`` went with it: no caller moved
-        the status.
         """
         template = make_expense_template(
             db.session, seed_user, amount=str(estimated),
             name="Envelope bill", category_key="Groceries", is_envelope=True,
         )
-        txn = generate_row_of(template, period)
-        if retained_actual is not None:
-            db.session.flush()
-            cover_bare_settled_row(
-                db.session, txn, estimated, submitted=retained_actual,
-            )
-        return txn
+        return generate_row_of(template, period)
 
     @staticmethod
     def _bill(seed_user, txn, today):
@@ -112,59 +93,11 @@ class TestBillRowSingleBase:
             txn, today, contributions[txn.id], budgets[txn.id],
         )
 
-    def _add_entries(self, db, seed_user, txn, *amounts):
-        """Attach debit entries to ``txn`` summing the supplied amounts."""
-        # pylint: disable=import-outside-toplevel
-        from app.models.transaction_entry import TransactionEntry
+    @staticmethod
+    def _add_entries(txn, *amounts):
+        """Record a purchase on ``txn`` of each of the supplied amounts."""
         for amt in amounts:
-            db.session.add(TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-                user_id=seed_user["user"].id,
-                amount=Decimal(str(amt)),
-                description="purchase",
-                purchased_on=date(2026, 1, 5),
-            ))
-        db.session.flush()
-
-    def test_row_single_base_actual_lt_estimated(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """C30-1: retained actual=$100, estimated=$120, entries sum $80.
-
-        Pre-fix (F-028): amount=$100 (effective=actual) while
-        remaining=$120-$80=$40 -- one row, two undisclosed bases.  The
-        ``$100`` is a RETAINED record on a still-Projected row (a revert
-        keeps what a settle recorded), which is the shape that could tempt
-        a producer onto the actual.
-
-        E-21: amount must equal $120 (estimated) so all three figures
-        share the declared base.
-            amount         = estimated_amount      = $120.00
-            entry_total    = $50 + $30             = $80.00
-            entry_remaining = estimated - entries  = $120.00 - $80.00 = $40.00
-            entry_over_budget = (entries > est)    = ($80 > $120) = False
-        """
-        with app.app_context():
-            txn = self._make_entry_tracked_txn(
-                db, seed_user, seed_periods[0],
-                estimated="120.00", retained_actual="100.00",
-            )
-            self._add_entries(db, seed_user, txn, "50.00", "30.00")
-            db.session.commit()
-
-            bill = self._bill(seed_user, txn, date(2026, 1, 1))
-
-            # MED-03 / F-028: amount now equals estimated (was
-            # effective=actual=$100); the row's three numbers share
-            # one declared base.
-            assert bill["amount"] == Decimal("120.00")
-            assert bill["is_tracked"] is True
-            assert bill["entry_total"] == Decimal("80.00")
-            assert bill["entry_remaining"] == Decimal("40.00")
-            assert bill["entry_over_budget"] is False
-            # Internal consistency: entry_total + entry_remaining == amount.
-            assert bill["entry_total"] + bill["entry_remaining"] == bill["amount"]
+            bought(txn, Decimal(amt), date(2026, 1, 5), description="purchase")
 
     def test_an_untracked_bill_shows_what_it_contributes(
         self, app, db, seed_user, seed_periods,
@@ -191,22 +124,21 @@ class TestBillRowSingleBase:
         Overspent case: estimated=$100, entries sum $130.
             amount         = $100.00
             entry_total    = $130.00
-            entry_remaining = $100.00 - $130.00 = -$30.00
             entry_over_budget = ($130 > $100) = True
-        amount/remaining/over-budget all reference the same $100 base.
+        The amount and over-budget reference the same $100 base.
         """
         with app.app_context():
             overspent = self._make_entry_tracked_txn(
                 db, seed_user, seed_periods[0],
                 estimated="100.00",
             )
-            self._add_entries(db, seed_user, overspent, "70.00", "60.00")
+            self._add_entries(overspent, "70.00", "60.00")
 
             under = self._make_entry_tracked_txn(
                 db, seed_user, seed_periods[1],
                 estimated="100.00",
             )
-            self._add_entries(db, seed_user, under, "40.00")
+            self._add_entries(under, "40.00")
             db.session.commit()
 
             over_bill = self._bill(seed_user, overspent, date(2026, 1, 1))
@@ -214,10 +146,8 @@ class TestBillRowSingleBase:
 
             assert over_bill["amount"] == Decimal("100.00")
             assert over_bill["entry_total"] == Decimal("130.00")
-            assert over_bill["entry_remaining"] == Decimal("-30.00")
             assert over_bill["entry_over_budget"] is True
-            # Same base across the three fields: total > amount iff
-            # over-budget, and amount - total = remaining.
+            # Same base across the three fields: total > amount iff over-budget.
             assert (
                 over_bill["entry_over_budget"]
                 is (over_bill["entry_total"] > over_bill["amount"])
@@ -225,44 +155,11 @@ class TestBillRowSingleBase:
 
             assert under_bill["amount"] == Decimal("100.00")
             assert under_bill["entry_total"] == Decimal("40.00")
-            assert under_bill["entry_remaining"] == Decimal("60.00")
             assert under_bill["entry_over_budget"] is False
             assert (
                 under_bill["entry_over_budget"]
                 is (under_bill["entry_total"] > under_bill["amount"])
             )
-
-    def test_actual_amount_does_not_shift_base(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """E-21 (MED-03): the base is estimated unconditionally.
-
-        Even when a RETAINED record sits on a still-Projected entry-tracked
-        txn -- a ``$77`` a human typed at a settle that a revert kept -- the
-        amount cell stays on the row's plan so it agrees with the
-        entry-derived remaining/over-budget.
-
-        retained actual=$77, estimated=$120, no entries:
-            amount = $120.00 (the plan, NOT the $77 record)
-            entry_remaining = None (no entries -> progress fields off)
-        """
-        with app.app_context():
-            txn = self._make_entry_tracked_txn(
-                db, seed_user, seed_periods[0],
-                estimated="120.00", retained_actual="77.00",
-            )
-            assert status_seam.recorded_settlement(txn).amount == Decimal("77.00"), (
-                "fixture: recorded"
-            )
-            db.session.commit()
-
-            bill = self._bill(seed_user, txn, date(2026, 1, 1))
-
-            assert bill["amount"] == Decimal("120.00")
-            assert bill["amount"] != Decimal("77.00")
-            # Without entries the progress fields are off.
-            assert bill["is_tracked"] is True
-            assert bill["entry_total"] is None
 
 
 # ── compute_balance_section: the anchor-edit revert fragment ─────────

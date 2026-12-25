@@ -25,10 +25,10 @@ row for the DELETE-and-recreate regenerate machine -- conflict, immutable, or
 engines have now dropped.  Plan step R10-a replaced it on the transaction side
 (``transaction_entries`` CASCADED then, so deleting a projected envelope destroyed
 the owner's purchases); R10-b replaces it on the transfer side, where a delete took
-the row's ``notes``, its id and any settlement record it had retained through a
-revert.  What stands in its place is :func:`classify_maintain_work`, which both
-engines share -- so the shared helper is the decision that MAINTAINS rather than
-the one that partitioned them for destruction.
+the row's ``notes`` and its id.  What stands in its place is
+:func:`classify_maintain_work`, which both engines share -- so the shared
+helper is the decision that MAINTAINS rather than the one that partitioned them
+for destruction.
 
 **``regeneration_bound`` is gone** (pay-calendar plan step C2-f3c).  It existed
 because the regenerate sweep was an SQL bound on ``pay_periods.end_date``, so
@@ -401,7 +401,10 @@ def classify_maintain_work(
     holds**, and that is the cost of the claim above rather than a second
     defect: the row holds its whole pay period, so an occurrence the rule
     NAMES there is blocked and no row is written for it -- measured at one
-    unanswered occurrence on a single moved row.  Retiring the row used to
+    unanswered occurrence on a single moved row.  One that only holds money
+    carried into it holds no paycheck
+    (:func:`~app.services._occurrence_claims.plans_nothing`, step#6530's
+    Decision), so its item's own row is still written.  Retiring the row used to
     free the paycheck and let the create arm answer it.  This pass now agrees
     with the GENERATE path, which has held a paycheck this way since **R17**,
     so the two stopped disagreeing about what an undated row claims.
@@ -409,12 +412,11 @@ def classify_maintain_work(
     **This branch is scaffolding and says so.**  The root cause is that a
     template-linked, non-override row can exist without recording the
     occurrence it answers -- ``carry_forward_service`` already avoids it by
-    flagging its rows ``is_override``, and the one-time transfer's producer
-    (``one_time_transfer.place_one_time_transfer``) has recorded its own due
-    date as the occurrence since plan step ``balance:X-ci-1`` (ruling
-    **R-BAL94**), though the one-time transfers born undated before it still
-    stand.  When every such row records an occurrence this branch stops being
-    reachable and is deleted rather than kept quiet.
+    flagging its rows ``is_override``, and a one-time item given no date, which
+    answers none, takes the day it shows when its repeat is added
+    (``one_off.state_the_days_shown``, step#6536), though a row made before R17
+    can still stand.  When every such row records an occurrence this branch stops
+    being reachable and is deleted rather than kept quiet.
 
     **The claims that decide CREATE come from *claimants*, NOT from *existing*,
     and that distinction is ledger row D57 on this path.**  *existing* is a
@@ -432,8 +434,9 @@ def classify_maintain_work(
 
     **The retired rows are removed from the claimants first, and since finding
     REC-516 that subtraction can remove nothing.**  It was load-bearing while
-    an undated row could retire: such a row holds its whole paycheck
-    (:class:`OccurrenceClaims`), so classifying after the claims read let one
+    an undated row could retire: such a row, unless it plans nothing, holds its
+    whole paycheck (:class:`OccurrenceClaims`), so classifying after the claims
+    read let one
     row both block a write and be deleted in the same pass, leaving a period
     the rule names with no row at all.  Now that an undated row is retained,
     the two sets are DISJOINT by construction -- every row in ``work.retire``
@@ -493,8 +496,8 @@ def classify_maintain_work(
         # not the rule's row to rewrite; but "answers no occurrence" is not
         # "the rule dropped this occurrence", and only the second is a reason
         # to delete.  It still claims its PAY PERIOD through
-        # :class:`OccurrenceClaims`, so leaving it here cannot let the create
-        # arm answer that paycheck twice.
+        # :class:`OccurrenceClaims`, unless it plans nothing of its own, so
+        # leaving it here cannot let the create arm answer that paycheck twice.
         #
         # It is RETAINED rather than skipped silently because the definition
         # has moved past it and cannot be applied to it: a template repriced

@@ -9,12 +9,14 @@ Mark Paid withdraws and logs it without a caption, as the Paid-from change
 does today."*  Ruling **R-CC54**'s one act is what the two presses reach
 (``status_seam._covering._withdraw`` -> ``movement_removal.remove_movements``).
 
-What is graded here is what the template EMITS and what its presses DO: each
-caption over a matched payment and its absence where nothing would be freed;
-the popover's own Save carrying ``$0.00`` (the form's controls, read off the
-render, not a hand-picked payload); Paid on the reverted envelope; and the
-delete dialog's sentence, whose clause this step moved into the macro the
-three captions share, byte for byte.
+What is graded here is what the template EMITS and what its presses DO: the
+caption under a matched payment's boxes and its absence where nothing would
+be freed; the page's own Save carrying ``$0.00`` (the form's controls, read
+off the render, not a hand-picked payload); and the delete dialog's sentence.
+The second caption, beside Paid, went at step#6229: an unpaid row holds no
+payment for its purchases to replace.  The first is one with "Paid from"'s
+since ruling#6495, whose panel names the line once under the boxes: "Matched
+to the bank's 10/6 $120.00 line. Another account, or $0.00, unmatches it."
 """
 
 from __future__ import annotations
@@ -22,24 +24,28 @@ from __future__ import annotations
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.statement_match import StatementMatch
+from app.models.transaction import Transaction
 from app.services import (
-    entry_service, transaction_service, transfer_legs, transfer_service,
+    transfer_legs,
+    transfer_service,
 )
-from app.services.settle_day import SettleDay
-from app.services.statement_match import accept_match, matched_subjects
+from app.services.statement_match import accept_match
 from app.services.transaction_service import settle_transaction
+from tests._cards import add_savings
+from tests._explained import lines_explained_on
 from tests._test_helpers import (
+    an_entered_day,
     create_account_of_type,
     create_transfer,
-    generate_row_of,
-    make_expense_template,
-    typed,
 )
 from tests.test_routes._statement_forms import ReconcileFormReader
+from tests.test_routes._undo_button import said
 # Pylint: ``shekel-private-module-import`` -- the statement-match builders are
 # the one way a test stages a bank line, a scope and an accepted act as the
 # app does; the convention ``test_statement_reconcile`` keeps.
@@ -59,9 +65,7 @@ def _day(seed_user):
 
 def _settle(seed_user, txn):
     settle_transaction(
-        txn, settle_day=SettleDay(
-            day=_day(seed_user), basis=SettledDayBasisEnum.ENTERED,
-        ),
+        txn, settle_day=an_entered_day(_day(seed_user)),
     )
     db.session.commit()
 
@@ -87,35 +91,6 @@ def _hotel(seed_user):
     return txn, _matched(seed_user, txn)
 
 
-def _reverted_envelope(seed_user, *, with_purchase, companion_visible=False):
-    """A matched $120.00 envelope reverted to Projected, its payment kept un-dated.
-
-    *companion_visible* lets the owner's companion see (and press) its row.
-    """
-    template = make_expense_template(
-        db.session, seed_user, amount="120.00", name="Hotel",
-        category_key="Rent", is_envelope=True,
-        companion_visible=companion_visible,
-    )
-    txn = generate_row_of(template, seed_user["bootstrap_period"])
-    db.session.commit()
-    _settle(seed_user, txn)
-    line = _matched(seed_user, txn)
-    transaction_service.apply_requested_status(
-        txn, ref_cache.status_id(StatusEnum.PROJECTED),
-    )
-    db.session.commit()
-    if with_purchase:
-        entry_service.create_entry(
-            txn.id, seed_user["user"].id, entry_service.EntryDetails(
-                figure=typed(Decimal("120.00")), description="Hilton",
-                purchased_on=_day(seed_user),
-            ),
-        )
-        db.session.commit()
-    return txn, line
-
-
 def _popover(auth_client, txn_id):
     response = auth_client.get(f"/transactions/{txn_id}/full-edit")
     assert response.status_code == 200
@@ -131,7 +106,7 @@ def _form_fields(html):
 
 
 def _frees(seed_user):
-    """The clause every caption shares, for the one HOTEL line."""
+    """The delete dialog's clause, for the one HOTEL line."""
     day = _day(seed_user)
     return (
         "withdraws 1 accepted match, so 1 bank line is unexplained again on "
@@ -140,27 +115,41 @@ def _frees(seed_user):
 
 
 def _claimed(seed_user, line):
-    return line.id in matched_subjects(seed_user["account"].id).lines
+    return line.id in lines_explained_on(seed_user["account"].id)
 
 
-class TestTheActualBoxSaysWhatAZeroWouldFree:
-    """The first caption: under the Actual box of a settled, matched row."""
+def _under_the_boxes(html, item_id):
+    """The matched caption's text on *item_id*'s page, or ``None`` when none is drawn."""
+    marker = f'id="matched-to-{item_id}"'
+    if marker not in html:
+        return None
+    caption = html[html.index(marker):]
+    return said(caption[caption.index(">") + 1:caption.index("</div>")])
+
+
+class TestTheAmountBoxSaysWhatAZeroWouldFree:
+    """The caption under a settled, matched row's boxes."""
 
     def test_a_matched_payment_names_its_line_under_the_box(
         self, app, auth_client, seed_user,
     ):
+        """HOTEL's -$120.00, as the mockup prints it; no account named, checking being the one."""
         with app.app_context():
             txn, _line = _hotel(seed_user)
 
             html = _popover(auth_client, txn.id)
 
             assert f'id="settled-amount-{txn.id}"' in html, "the box is drawn"
-            assert f'id="zero-withdraws-{txn.id}"' in html
-            assert f"Recording $0.00 {_frees(seed_user)}" in html
+            day = _day(seed_user)
+            assert _under_the_boxes(html, txn.id) == (
+                f"Matched to the bank's {day.month}/{day.day} $120.00 line. "
+                "$0.00 unmatches it."
+            )
 
     def test_an_unmatched_payment_renders_no_caption(
         self, app, auth_client, seed_user,
     ):
+        """The box alone: a $0.00 would free nothing."""
         with app.app_context():
             txn = a_transaction(seed_user, name="Hotel", amount="120.00")
             db.session.commit()
@@ -169,12 +158,53 @@ class TestTheActualBoxSaysWhatAZeroWouldFree:
             html = _popover(auth_client, txn.id)
 
             assert f'id="settled-amount-{txn.id}"' in html, "the box is drawn"
-            assert "zero-withdraws-" not in html
+            assert _under_the_boxes(html, txn.id) is None
+
+    @pytest.mark.parametrize("box, matched_after", [
+        ("settled_amount", True), ("settled_on", True), ("tender_account_id", False),
+    ])
+    def test_it_says_what_unmatches_the_line_and_what_does_not(
+        self, app, auth_client, seed_user, box, matched_after,
+    ):
+        """Its two acts are the whole of it: another amount or another day keeps the match.
+
+        A second bank account stands beside checking, so the caption names both.
+        Each case changes one box of the page's own form and saves it.
+        """
+        with app.app_context():
+            txn, line = _hotel(seed_user)
+            savings = add_savings(
+                seed_user, observed_on=seed_user["bootstrap_period"].start_date,
+            )
+            db.session.commit()
+            html = _popover(auth_client, txn.id)
+            assert _under_the_boxes(html, txn.id).endswith(
+                "Another account, or $0.00, unmatches it."
+            )
+            fields = _form_fields(html)
+            fields[box] = {
+                "settled_amount": "121.00",
+                "settled_on": (_day(seed_user) + timedelta(days=1)).isoformat(),
+                "tender_account_id": str(savings.id),
+            }[box]
+
+            assert auth_client.patch(
+                f"/transactions/{txn.id}", data=fields,
+            ).status_code == 200
+
+            db.session.expire_all()
+            (movement,) = db.session.get(Transaction, txn.id).covering_movements
+            assert str({
+                "settled_amount": movement.amount,
+                "settled_on": movement.settled_on,
+                "tender_account_id": movement.account_id,
+            }[box]) == fields[box], "CONTROL: the box was saved"
+            assert _claimed(seed_user, line) is matched_after
 
     def test_saving_zero_from_the_popover_withdraws_the_match(
         self, app, auth_client, seed_user,
     ):
-        """The Save the card emits, its Actual set to 0.00: the act is withdrawn."""
+        """The Save the card emits, its amount set to 0.00: the act is withdrawn."""
         with app.app_context():
             txn, line = _hotel(seed_user)
             payload = _form_fields(_popover(auth_client, txn.id))
@@ -182,61 +212,6 @@ class TestTheActualBoxSaysWhatAZeroWouldFree:
             payload["settled_amount"] = "0.00"
 
             response = auth_client.patch(f"/transactions/{txn.id}", data=payload)
-
-            assert response.status_code == 200
-            db.session.expire_all()
-            assert db.session.query(StatementMatch).count() == 0
-            assert not _claimed(seed_user, line)
-
-
-class TestPaidSaysWhatReplacingThePaymentWouldFree:
-    """The second caption: beside Paid, on a reverted row holding purchases."""
-
-    def test_a_reverted_envelope_with_a_purchase_names_its_line(
-        self, app, auth_client, seed_user,
-    ):
-        with app.app_context():
-            txn, _line = _reverted_envelope(seed_user, with_purchase=True)
-
-            html = _popover(auth_client, txn.id)
-
-            assert f'id="purchases-withdraws-{txn.id}"' in html
-            assert (
-                f"Marking this paid from its purchases {_frees(seed_user)}"
-                in html
-            )
-            assert "zero-withdraws-" not in html, "a Projected row has no Actual box"
-
-    def test_a_reverted_row_WITHOUT_purchases_renders_no_caption(
-        self, app, auth_client, seed_user,
-    ):
-        """Paid re-dates the kept payment there, and frees nothing."""
-        with app.app_context():
-            txn, line = _reverted_envelope(seed_user, with_purchase=False)
-
-            html = _popover(auth_client, txn.id)
-
-            assert "purchases-withdraws-" not in html
-            response = auth_client.post(f"/transactions/{txn.id}/mark-done")
-            assert response.status_code == 200
-            db.session.expire_all()
-            assert db.session.query(StatementMatch).count() == 1
-            assert _claimed(seed_user, line)
-
-    def test_pressing_paid_withdraws_the_match(
-        self, app, auth_client, seed_user,
-    ):
-        """A Paid POST with no field: the purchases replace the payment.
-
-        Since plan step CC-5-4a-5 an empty POST is the GRID's one-click Mark
-        Paid, silent by ruling R-CC56; the popover's own Paid posts the lines
-        its caption named, graded in ``test_cc5_4a5_popover_presses``.
-        """
-        with app.app_context():
-            txn, line = _reverted_envelope(seed_user, with_purchase=True)
-            assert _claimed(seed_user, line)
-
-            response = auth_client.post(f"/transactions/{txn.id}/mark-done")
 
             assert response.status_code == 200
             db.session.expire_all()
@@ -332,8 +307,8 @@ def _transfer_popover(auth_client, xfer_id):
     return response.get_data(as_text=True)
 
 
-class TestTheTransferActualBoxSaysWhatAZeroWouldFree:
-    """Ruling R-CC59: the transfer popover's Actual box, the bill's caption.
+class TestTheTransferAmountBoxSaysWhatAZeroWouldFree:
+    """Ruling R-CC59: the transfer page's amount box, the bill's caption.
 
     It reads BOTH legs' payments, because a ``$0.00`` takes both off: a
     case per leg and one with both matched, so a read over either leg alone
@@ -343,6 +318,7 @@ class TestTheTransferActualBoxSaysWhatAZeroWouldFree:
     def test_a_matched_checking_leg_names_its_line_under_the_box(
         self, app, auth_client, seed_user,
     ):
+        """Checking's -$500.00 line."""
         with app.app_context():
             xfer, (line,) = _matched_transfer(seed_user, legs=("checking",))
             day = line.posted_on
@@ -350,60 +326,59 @@ class TestTheTransferActualBoxSaysWhatAZeroWouldFree:
             html = _transfer_popover(auth_client, xfer.id)
 
             assert f'id="settled-amount-{xfer.id}"' in html, "the box is drawn"
-            assert f'id="zero-withdraws-{xfer.id}"' in html
-            assert (
-                "Recording $0.00 withdraws 1 accepted match, so 1 bank line "
-                "is unexplained again on your statement screen: "
-                f"{day.month}/{day.day} TRANSFER OUT -$500.00."
-            ) in html
+            assert _under_the_boxes(html, xfer.id) == (
+                f"Matched to the bank's {day.month}/{day.day} $500.00 line. "
+                "$0.00 unmatches it."
+            )
 
     def test_a_matched_savings_leg_names_its_line_under_the_box(
         self, app, auth_client, seed_user,
     ):
+        """Savings' +$500.00 line."""
         with app.app_context():
             xfer, (line,) = _matched_transfer(seed_user, legs=("savings",))
             day = line.posted_on
 
             html = _transfer_popover(auth_client, xfer.id)
 
-            assert (
-                "Recording $0.00 withdraws 1 accepted match, so 1 bank line "
-                "is unexplained again on your statement screen: "
-                f"{day.month}/{day.day} TRANSFER IN $500.00."
-            ) in html
+            assert _under_the_boxes(html, xfer.id) == (
+                f"Matched to the bank's {day.month}/{day.day} $500.00 line. "
+                "$0.00 unmatches it."
+            )
 
     def test_both_legs_matched_names_both_lines(
         self, app, auth_client, seed_user,
     ):
+        """One on each account, and "them"."""
         with app.app_context():
-            xfer, _lines = _matched_transfer(
+            xfer, lines = _matched_transfer(
                 seed_user, legs=("checking", "savings"),
             )
+            out, into = (f"{line.posted_on.month}/{line.posted_on.day}" for line in lines)
 
             html = _transfer_popover(auth_client, xfer.id)
 
-            assert (
-                "Recording $0.00 withdraws 2 accepted matches, so 2 bank "
-                "lines are unexplained again on your statement screen:"
-            ) in html
-            assert "TRANSFER OUT -$500.00" in html
-            assert "TRANSFER IN $500.00" in html
+            assert _under_the_boxes(html, xfer.id) == (
+                f"Matched to the bank's {out} $500.00 and {into} $500.00 lines. "
+                "$0.00 unmatches them."
+            )
 
     def test_an_unmatched_transfer_renders_no_caption(
         self, app, auth_client, seed_user,
     ):
+        """The box alone."""
         with app.app_context():
             xfer, _lines = _matched_transfer(seed_user, legs=())
 
             html = _transfer_popover(auth_client, xfer.id)
 
             assert f'id="settled-amount-{xfer.id}"' in html, "the box is drawn"
-            assert "zero-withdraws-" not in html
+            assert _under_the_boxes(html, xfer.id) is None
 
     def test_saving_zero_from_the_popover_withdraws_both_legs_matches(
         self, app, auth_client, seed_user,
     ):
-        """The Save the transfer card emits, its Actual set to 0.00."""
+        """The Save the transfer card emits, its amount set to 0.00."""
         with app.app_context():
             xfer, lines = _matched_transfer(
                 seed_user, legs=("checking", "savings"),

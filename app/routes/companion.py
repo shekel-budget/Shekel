@@ -24,7 +24,7 @@ Rendering pipeline (mobile-first v3 plan Commit 13):
     sections; ``grid_view_service.build_matched_by_row_period``
     builds the per-cell match dict.
   * ``entry_service.build_entry_sums_dict`` produces the unified
-    entry aggregate (debit, credit, total, count, remaining,
+    entry aggregate (credit, total, count, left, over,
     over_budget, pct) consumed by the mobile progress bar.
   * The shared ``grid/_mobile_this_period.html`` partial renders
     the cards via ``render_row_card`` with ``can_edit=False``
@@ -54,7 +54,6 @@ from app.services.cash_ledger import (
     settled_amounts_by_key,
 )
 from app.services.entry_service import build_entry_lists_dict, build_entry_sums_dict
-from app.services.transaction_service import retained_amounts_by_key
 from app.utils.dates import display_today
 from app.exceptions import NotFoundError
 
@@ -147,14 +146,14 @@ def _build_partial_context(
     # does.  It needs no basis: a settlement record is the row's own, and
     # reading one consults no producer.
     settled = settled_amounts_by_key(transactions)
-    # And what each row WOULD book if it were marked paid, where that differs
-    # from both maps above (plan step X-au-c3, developer 2026-08-17): a row
-    # reverted out of the settled band keeps what it recorded and a re-settle
-    # honours it.  The shared card macro draws it, so the companion publishes it
-    # for the same reason it publishes the other two -- a surface that took two
-    # of the three would show a figure the tick beside it does not book.
-    retained = retained_amounts_by_key(transactions)
-    entry_sums = build_entry_sums_dict(transactions, budgets)
+    # **The OWNER's accounts, whoever is looking** (plan step
+    # ``credit_card:CC-5-2``, task#3232): a companion records the owner's purchase
+    # (ruling R-CC11), and the purchase door gates the account against the
+    # ROW's owner, so the add-purchase picker a companion sees is the owner's --
+    # the linked owner's accounts, never the companion's own (none) -- and so are
+    # the cards "on CC" is asked of.
+    accounts = owner_accounts(owner_id)
+    entry_sums = build_entry_sums_dict(transactions, budgets, accounts)
     # Pre-render context for the inline envelope entries list -- see
     # app/routes/grid/page.py::_build_entry_maps for the rate-limit
     # rationale.  Companion shares the macro with owner mobile
@@ -171,15 +170,9 @@ def _build_partial_context(
     # it out (the design review of plan step C2-f2b), so asking for a whole
     # calendar here to look up a period we are already holding would be a
     # redundant read for no new answer.
-    #
-    # **The OWNER's accounts, for the add-purchase picker** (plan step
-    # ``credit_card:CC-5-2``, task#3232): a companion records the owner's purchase
-    # (ruling R-CC11), and the purchase door gates the account against the
-    # ROW's owner, so the picker a companion sees is the owner's -- the
-    # linked owner's accounts, never the companion's own (none).
     entry_lists = build_entry_lists_dict(
         transactions, budgets, {view.period.period_id: view.period},
-        owner_accounts(owner_id),
+        accounts,
         # The COMPANION is looking, never the owner whose rows these are, so
         # no purchase list here names the owner's bank lines (rulings
         # R-CC130 / R-CC132, plan step ``credit_card:CC-5-4a-5``).
@@ -193,10 +186,9 @@ def _build_partial_context(
         "matched_by_row_period": matched_by_row_period,
         "budgets": budgets,
         "settled": settled,
-        "retained": retained,
         # No marker to draw: only a transfer's side can carry one (a card's
-        # payment, ruling#5805), and the companion is shown no transfer.
-        "redemption_notes": {},
+        # payment), and the companion is shown no transfer.
+        "payment_notes": {},
         "entry_sums": entry_sums,
         "entry_lists": entry_lists,
         # The USER's civil day, never the process's.  This reaches

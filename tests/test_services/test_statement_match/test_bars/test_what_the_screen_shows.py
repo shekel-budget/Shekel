@@ -17,6 +17,7 @@ from app.services.statement_match import (
     review_set,
 )
 
+from tests._events import payment_of
 from tests.test_services.test_statement_match._builders import (
     a_bars,
     a_rule,
@@ -157,7 +158,9 @@ class TestWhatTheScreenShowsInstead:
         assert [row.line_id for row in after.unmatched] == []
         # The bar refused a PURCHASE and never touched the match: both rows
         # took the bank's day.
-        assert {first.settled_on, second.settled_on} == {line.posted_on}
+        assert {
+            payment_of(row).side.bank_day.day for row in (first, second)
+        } == {line.posted_on}
 
     def test_the_rule_control_says_WHY_it_is_asking(
         self, app, db, seed_user,

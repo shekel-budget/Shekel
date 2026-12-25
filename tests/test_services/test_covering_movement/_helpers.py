@@ -46,9 +46,8 @@ def _revert(txn):
 
     ``transaction_service.apply_requested_status`` is what every revert of a
     transaction reaches (the popover's PATCH and the cancel route; the
-    matcher never reverts) -- the seam (and, until task#3097, the
-    family reconcile that reversed the survivor's legs).  The seam alone is
-    driven where the claim is the seam's (:class:`TestTheBareSeamUnDatesAndKeeps`).
+    matcher never reverts).  The seam alone is driven where the claim is the
+    seam's (:class:`TestTheBareSeamTakesThePaymentAway`).
     """
     transaction_service.apply_requested_status(
         txn, ref_cache.status_id(StatusEnum.PROJECTED),
@@ -66,11 +65,11 @@ def _only_movement(txn):
     return movements[0]
 
 
-def _per_day(facts):
-    """Sum the facts' deltas per settle day."""
+def _per_day(shares):
+    """Sum what moved per bank day."""
     sums = defaultdict(Decimal)
-    for fact in facts:
-        sums[fact.settled_on] += fact.delta
+    for share in shares:
+        sums[share.side.bank_day.civil] += share.amount
     return dict(sums)
 
 

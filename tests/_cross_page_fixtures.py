@@ -12,10 +12,10 @@ from app.enums import BusinessDayShiftEnum
 from app.services import pay_rhythm
 from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today
+from tests._events import bought
 from tests._ledger_reads import posted_loan_balance_at
 from tests._test_helpers import (
     create_loan_account,
-    figure_source_columns,
     generate_row_of,
     insert_trueup_event,
     make_appreciating_account,
@@ -23,7 +23,6 @@ from tests._test_helpers import (
     make_investment_account,
     open_books_before_the_first_assertion,
     rebuild_calendar_on,
-    settle_day_columns,
 )
 
 
@@ -202,7 +201,6 @@ def seed_cross_page_account(app, db, seed_user):
     """
     # pylint: disable=import-outside-toplevel
     from app.models.account import Account
-    from app.models.transaction_entry import TransactionEntry
     from tests._test_helpers import override_anchor
 
     def _build(
@@ -270,22 +268,15 @@ def seed_cross_page_account(app, db, seed_user):
         # for this fixture and the calendar surface's balance equals
         # the resolver's anchor-period balance by construction.
         for amount, on_card, is_settled in entries:
-            db.session.add(TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id,
-                account_id=card.id if on_card else txn.account_id,
-                owner_id=txn.user_id,
-                user_id=user.id,
-                amount=amount,
+            # The assertion ``override_anchor`` wrote is observed on this
+            # same day, so a purchase settled on it is INSIDE that balance
+            # -- the state the retired ``is_cleared`` flag named.
+            bought(
+                txn, amount, anchor_period.start_date,
+                account=card if on_card else None,
+                bank_day=anchor_period.start_date if is_settled else None,
                 description="PT-01 entry",
-                purchased_on=anchor_period.start_date,
-                # The assertion ``override_anchor`` wrote is observed on this
-                # same day, so a purchase settled on it is INSIDE that balance
-                # -- the state the retired ``settled_on=anchor_period.start_date`` flag named.
-                **settle_day_columns(
-                    anchor_period.start_date if is_settled else None
-                ),
-            ))
+            )
         db.session.commit()
 
         return {

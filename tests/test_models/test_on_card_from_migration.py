@@ -29,6 +29,8 @@ from tests._test_helpers import (
     make_every_period_rule,
     one_off_row_of,
     run_migration_callable,
+    leftover_answer_for,
+    with_the_envelope_flag_back,
 )
 from tests.test_services.test_card_payment_price import _card, _works_out
 
@@ -65,7 +67,7 @@ def _bill(seed_user, account, name, *, is_envelope=False):
         user_id=seed_user["user"].id, account_id=account.id, name=name,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-        is_envelope=is_envelope,
+        leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
     )
     db.session.add(template)
     db.session.flush()
@@ -140,7 +142,9 @@ class TestTheDayARowCameOntoItsCard:
                 _created(
                     "transfers", "transfer_template_id", template, "2026-01-23 03:30+00",
                 )
-            run_migration_callable(_MIGRATION.upgrade, db.session)
+            run_migration_callable(
+                with_the_envelope_flag_back(_MIGRATION.upgrade), db.session,
+            )
 
             bills = _rows("transactions", "template_id", on_the_card)
             assert bills[_JAN_16] == _JAN_16

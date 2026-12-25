@@ -24,7 +24,7 @@ the engine's chooser asks it, and ``one_off`` imports the engine.
 
 **ruling#4836 and ruling#4837**: a repeating row saves the day it came onto its card
 (``on_card_from``) and is due the later of that day and the one its rule gives it.
-:func:`~app.services.recurrence.day_on_a_card` is that rule and :func:`rule_day_of_row` is
+:func:`~app.utils.due_days.day_on_a_card` is that rule and :func:`rule_day_of_row` is
 it read off a stored row, for every reader that asks what day a row's repeat gives it;
 which day a row came onto its card is :mod:`app.services.card_row_dates`'s.
 """
@@ -37,25 +37,23 @@ from app.models.transfer import Transfer
 from app.services.account_projection import is_revolving
 from app.services.pay_calendar import DerivedPeriod, PayCalendar, calendar_for
 from app.services.payoff_row import is_payoff_row
-from app.services.recurrence import (
-    compute_due_date,
-    day_on_a_card,
-    period_of_occurrence,
-)
+from app.services.recurrence import compute_due_date, period_of_occurrence
 from app.utils.dates import display_today
+from app.utils.due_days import day_on_a_card
 
 
 def today_on_a_card(account: Account, *, is_envelope: bool = False) -> date | None:
     """Return the owner's day when *account* is a card that counts the row, else ``None``.
 
-    What a door hands :mod:`app.services.one_off` as its ``card_today``, so that "is
-    this row on a card" is asked one way at every door.
+    What a door hands :mod:`app.services.one_off` as the day a row it adds came onto its
+    card, or as ``card_today`` for one it moves, so that "is this row on a card" is asked
+    one way at every door.
 
     Args:
         account: The account the row is on, or a transfer's destination, with its
             ``account_type`` loaded (:func:`~app.services.account_projection.is_revolving`).
         is_envelope: Whether the row is an envelope.  No card counts from an envelope's
-            date (``balance_at._cash_plan._day_it_counts_from``), so it takes the rule
+            date (``balance_at._cash_plan.own_day_on_a_card``), so it takes the rule
             a row off a card takes.
 
     Returns:
@@ -70,7 +68,7 @@ def rule_day_of_row(row: Transaction | Transfer, period: DerivedPeriod) -> date:
 
     What the passes wrote, read back: the rule's day for the occurrence the row answers,
     no earlier than the day the row came onto its card
-    (:func:`~app.services.recurrence.day_on_a_card`).  A reader asking the rule alone
+    (:func:`~app.utils.due_days.day_on_a_card`).  A reader asking the rule alone
     would call a row the card dated a moved one.
 
     Args:
@@ -88,6 +86,7 @@ def rule_day_of_row(row: Transaction | Transfer, period: DerivedPeriod) -> date:
 
 def card_today_of_repeating_row(
     row: Transaction | Transfer, *, account: Account | None = None,
+    payday: date | None = None,
 ) -> date | None:
     """Return the owner's day when a move re-dates repeating *row*, else ``None``.
 
@@ -107,6 +106,9 @@ def card_today_of_repeating_row(
         row: The row.
         account: For a transfer, the account the save leaves it paying into, when an
             endpoint move in the same save changes it; ``None`` reads the row's own.
+        payday: The first day of the paycheck the save leaves it in, when it moves:
+            a row is an envelope or a bill by its own paycheck's answer (step#6530).
+            ``None`` reads the paycheck it is in.
 
     Returns:
         The owner's day, or ``None`` when a move leaves this row's date alone.
@@ -117,7 +119,10 @@ def card_today_of_repeating_row(
         if is_payoff_row(row):
             return None
         return today_on_a_card(row.to_account if account is None else account)
-    return today_on_a_card(row.account, is_envelope=row.tracks_purchases)
+    return today_on_a_card(row.account, is_envelope=(
+        row.tracks_purchases if payday is None
+        else row.template.leftover_setting.is_envelope_on(payday)
+    ))
 
 
 def date_left_by_a_move(row: Transaction | Transfer, calendar: PayCalendar) -> bool:
@@ -136,8 +141,10 @@ def date_left_by_a_move(row: Transaction | Transfer, calendar: PayCalendar) -> b
 
     **What it cannot tell.**  A row typed over and never moved reads ``True`` once its
     rule's funding is edited, because the paycheck the rule names moved out from under
-    it.  Its date box opens, which it need not use, and "use" hands back its figure and
-    leaves its date (:attr:`~app.services.use_the_template.UseRestore.keep_their_hold`).
+    it.  So does one filed in the first recorded paycheck, before step#1084, for a date
+    an earlier paycheck funds, which the rule now names no paycheck for.  Its date box
+    opens, which it need not use, and "use" hands back its figure and leaves its date
+    (:attr:`~app.services.use_the_template.UseRestore.keep_their_hold`).
 
     ``False`` for a row answering no occurrence, which has nothing to compare, and a row
     :func:`card_today_of_repeating_row` leaves alone.
@@ -162,7 +169,7 @@ def date_left_by_a_move(row: Transaction | Transfer, calendar: PayCalendar) -> b
     return row.due_date != rule_day_of_row(row, own)
 
 
-def a_save_may_date(row: Transaction | Transfer, period_id_after: int) -> bool:
+def a_save_may_date(row: Transaction | Transfer, period_id_after: int | None) -> bool:
     """Whether a save leaving repeating *row* in *period_id_after* may state its date.
 
     The two PATCH doors' backstop for the box their popovers render.
@@ -174,10 +181,13 @@ def a_save_may_date(row: Transaction | Transfer, period_id_after: int) -> bool:
         period_id_after: The paycheck the save leaves it in.
 
     Returns:
-        ``True`` when the save's date is the owner's to state.
+        ``True`` when the save's date is the owner's to state.  ``False`` for a move to a
+        paycheck that is not the owner's, which the door refuses by itself.
     """
-    if card_today_of_repeating_row(row) is None:
-        return False
-    if period_id_after != row.pay_period_id:
-        return True
-    return date_left_by_a_move(row, calendar_for(row.user_id))
+    calendar = calendar_for(row.user_id)
+    if period_id_after == row.pay_period_id:
+        return date_left_by_a_move(row, calendar)
+    target = calendar.period_by_id(period_id_after)
+    return target is not None and card_today_of_repeating_row(
+        row, payday=target.start_date,
+    ) is not None

@@ -5,7 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import pytest
 
 from app import ref_cache
-from app.enums import StatusEnum, TxnTypeEnum
+from app.enums import TxnTypeEnum
 from app.exceptions import AmountUnresolvable
 from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
@@ -13,13 +13,13 @@ from app.models.transfer_template import TransferTemplate
 from app.services import obligations_aggregator
 from app.services.balance_at import BalanceContext
 
+from tests._events import paid
 from tests._test_helpers import (
-    cover_bare_settled_row,
     make_cadence_rule,
     one_off_row_of,
-    settle_day_columns,
     state_template_price,
     transient_cadence_rule,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, EVERY_N_PERIODS, MONTHLY, ANNUAL
 
@@ -54,6 +54,7 @@ def _create_expense_template(seed_user, cadence, amount, name="Test Expense",
         account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        leftover_answer_id=leftover_answer_for(),
         name=name,
         is_active=is_active,
     )
@@ -173,11 +174,10 @@ class TestEmergencyFundCommittedBaseline:
             )
 
             # Create small settled expenses across 6 recent periods.
-            settled_id = ref_cache.status_id(StatusEnum.DONE)
             expense_type_id = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
             category_id = seed_user["categories"]["Rent"].id
 
-            for period in seed_periods[1:7]:
+            for period in seed_periods[0:6]:
                 txn = one_off_row_of(
                     period,
                     name="Small Expense",
@@ -188,14 +188,7 @@ class TestEmergencyFundCommittedBaseline:
                     transaction_type_id=expense_type_id,
                     category_id=category_id,
                 )
-                txn.status_id = settled_id
-                # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-                # record is the covering movement written after the flush (X-bi-4b-2).
-                for _column, _value in settle_day_columns(period.start_date).items():
-                    setattr(txn, _column, _value)
-                db.session.flush()
-                # The record's home is the covering movement (X-bi-4b-1).
-                cover_bare_settled_row(db.session, txn, "10.00")
+                paid(txn, on=period.start_date, amount=Decimal("10.00"))
 
             # Transfer template with higher committed amount.
             _create_test_transfer_template(
@@ -242,7 +235,6 @@ class TestEmergencyFundCommittedBaseline:
                 anchor_balance=Decimal("10000.00"),
             )
 
-            settled_id = ref_cache.status_id(StatusEnum.DONE)
             expense_type_id = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
             category_id = seed_user["categories"]["Rent"].id
 
@@ -262,14 +254,7 @@ class TestEmergencyFundCommittedBaseline:
                     transaction_type_id=expense_type_id,
                     category_id=category_id,
                 )
-                row.status_id = settled_id
-                # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-                # record is the covering movement written after the flush (X-bi-4b-2).
-                for _column, _value in settle_day_columns(period.start_date).items():
-                    setattr(row, _column, _value)
-                db.session.flush()
-                # The record's home is the covering movement (X-bi-4b-1).
-                cover_bare_settled_row(db.session, row, "120.00")
+                paid(row, on=period.start_date, amount=Decimal("120.00"))
                 row = one_off_row_of(
                     period,
                     name="Savings Expense",
@@ -280,13 +265,7 @@ class TestEmergencyFundCommittedBaseline:
                     transaction_type_id=expense_type_id,
                     category_id=category_id,
                 )
-                row.status_id = settled_id
-                # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-                # record is the covering movement written after the flush (X-bi-4b-2).
-                for _column, _value in settle_day_columns(period.start_date).items():
-                    setattr(row, _column, _value)
-                db.session.flush()
-                cover_bare_settled_row(db.session, row, "300.00")
+                paid(row, on=period.start_date, amount=Decimal("300.00"))
             db.session.commit()
 
             resp = auth_client.get("/savings")
@@ -496,6 +475,7 @@ class TestEmergencyFundCommittedBaseline:
                 account_id=seed_user["account"].id,
                 category_id=seed_user["categories"]["Rent"].id,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+                leftover_answer_id=leftover_answer_for(),
                 name="No price",
                 recurrence_rule=transient_cadence_rule(
                     seed_user["user"].id, EVERY_PERIOD,

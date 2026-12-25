@@ -178,8 +178,8 @@ fi
 unset _daemon
 
 # THE SUITE RUNS WHAT THIS TREE'S LOCK NAMES (ruling#2828).  A lane has a
-# venv of its own, built from its own ``uv.lock`` (``tools/quill/lane.py`` makes
-# a new lane's), and this keeps it on that lock through every merge; what that
+# venv of its own, built from its own ``uv.lock`` (``lane`` builds it as each
+# session starts), and this keeps it on that lock through every merge; what that
 # costs is in docs/testing-standards.md, Test Run Guidelines.  This block and the
 # lock reach a lane in one merge, so a lane before the lock keeps its link because
 # its wrapper has no such block; here, a tree with no lock has nothing to build from.

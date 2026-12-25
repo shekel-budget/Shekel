@@ -7,7 +7,9 @@
    days' differences while being unmatched on neither, so a list filtered to
    "unexplained" would omit exactly the timing case a reader is here to
    understand.  The match state is shown per item instead, and a card's line
-   waiting to post is marked as that (ruling#5371).
+   waiting to post is marked as that (ruling#5371).  A row a typed balance held
+   before the bank posted it is on both its days, each naming the other
+   (step#6768).
 
    It replaces the whole <tr>, so it renders its own cells.
 
@@ -64,6 +66,10 @@
             {{ row.description }}
             {% if row.waiting %}
             <span class="text-muted">(waiting, not posted by your bank yet)</span>
+            {% elif row.taken_later_on %}
+            <span class="text-muted">(already in the balance you typed, posted by your bank {{ row.taken_later_on }})</span>
+            {% elif row.counted_since %}
+            <span class="text-muted">(in your balance since {{ row.counted_since }})</span>
             {% endif %}
           </span>
           <span class="font-mono text-nowrap">{{ money(row.amount) }}</span>

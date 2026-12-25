@@ -31,14 +31,13 @@ import pytest
 from sqlalchemy import text
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum, TxnTypeEnum
+from app.enums import TxnTypeEnum
 from app.extensions import db as _db
 from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import definition_edit
-from app.services.settle_day import SettleDay
 from app.services.transaction_service import (
     StatedRecord,
     apply_requested_status,
@@ -49,10 +48,16 @@ from app.services.transaction_service import (
 # app does (the convention ``test_cc5_4a4_row_keeps_its_movements`` keeps).
 # pylint: disable=shekel-private-module-import
 from app.services.statement_match import accept_match
+from tests._card_items import (
+    down_past_the_card_items,
+    up_past_the_card_items,
+)
+from tests._events import bought
 from tests._test_helpers import (
-    add_entry,
+    an_entered_day,
     create_account_of_type,
     generate_row_of,
+    leave_a_kept_payment,
     load_migration_module,
     make_expense_template,
     one_off_row_of,
@@ -81,14 +86,22 @@ _M_CARD = load_migration_module(
 #: downgrade makes that superkey itself, so this one goes before it.
 _M_ITEM = load_migration_module("b5c8e2d7f914_a_card_owns_one_cash_back_item.py")
 
+#: Another newer dependent of ``_M_CARD``'s (task#6655): one paycheck's choice
+#: names its item with its owner by ``uq_transaction_templates_id_user``, which
+#: ``_M_CARD``'s downgrade drops.
+_M_CHOICE = load_migration_module("d4b7e1a90c36_one_paycheck_can_differ.py")
+
 
 def _downgrade(session):
     """Run this revision's ``downgrade`` after its newer dependents'.
 
     Newest-first, as Alembic runs them.  No case replays the newer ones: what
-    they hold is a match's CREATIONS and a card's Cash back item, and every act
-    here only accepts rows that were already there, none a card's cash back.
+    they hold is a match's CREATIONS, a card's Cash back item and one paycheck's
+    choice for money left over, and every act here only accepts rows that were
+    already there, none a card's cash back and none asked what its paycheck does.
     """
+    down_past_the_card_items(session)
+    _run(_M_CHOICE.downgrade, session)
     _run(_M_ITEM.downgrade, session)
     _run(_M_CARD.downgrade, session)
     _run(_M.downgrade, session)
@@ -122,6 +135,7 @@ def _installed(session):
 
 
 def _is_upgraded(session):
+    """Return whether the members stand as the revision under test leaves them."""
     state = _installed(session)
     return (
         (state["column"], state["key"], state["index"]) == (0, 0, 0)
@@ -181,10 +195,7 @@ def _diverge_ids(seed_user):
     """
     envelope = an_envelope(seed_user)
     for amount in ("18.64", "7.10", "3.25", "41.00"):
-        add_entry(
-            _db.session, seed_user, envelope, Decimal(amount),
-            seed_user["bootstrap_period"].start_date,
-        )
+        bought(envelope, Decimal(amount), seed_user["bootstrap_period"].start_date)
     _db.session.commit()
 
 
@@ -196,9 +207,7 @@ def _settled_bill(seed_user, name="Hotel", *, day_offset=1):
     )
     row = generate_row_of(template, seed_user["bootstrap_period"])
     _db.session.commit()
-    settle_transaction(row, settle_day=SettleDay(
-        day=_day(seed_user, day_offset), basis=SettledDayBasisEnum.ENTERED,
-    ))
+    settle_transaction(row, settle_day=an_entered_day(_day(seed_user, day_offset)))
     _db.session.commit()
     return row
 
@@ -248,6 +257,7 @@ def _members(match_id):
 
 
 def _row_members():
+    """Return each member that names a budget row, as ``(id, transaction_id)``, in order."""
     return _db.session.execute(text(
         "SELECT id, transaction_id FROM budget.statement_match_members "
         " WHERE transaction_id IS NOT NULL ORDER BY id"
@@ -362,6 +372,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
 
     @staticmethod
     def _refused(db):
+        """Run the upgrade, which must refuse, and return what it said."""
         with pytest.raises(RuntimeError) as caught:
             _run(_M.upgrade, db.session)
         db.session.rollback()
@@ -533,10 +544,7 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
         """
         _diverge_ids(seed_user)
         envelope = an_envelope(seed_user, name="Dining")
-        add_entry(
-            db.session, seed_user, envelope, Decimal("30.00"),
-            seed_user["bootstrap_period"].start_date,
-        )
+        bought(envelope, Decimal("30.00"), seed_user["bootstrap_period"].start_date)
         db.session.commit()
         line = a_bank_line(
             seed_user, an_import(seed_user), amount="-30.00", posted_on=_day(seed_user),
@@ -664,7 +672,7 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
         )
         hotel = _settled_bill(seed_user)
         act = _matched(seed_user, hotel)
-        apply_requested_status(hotel, ref_cache.status_id(StatusEnum.PROJECTED))
+        leave_a_kept_payment(hotel)
         db.session.commit()
         payment = _payment(hotel)
         assert payment.settled_on is None
@@ -713,27 +721,27 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         )
         db.session.commit()
-        settle_transaction(row, settle_day=SettleDay(
-            day=_day(seed_user), basis=SettledDayBasisEnum.ENTERED,
-        ))
+        settle_transaction(row, settle_day=an_entered_day(_day(seed_user)))
         db.session.commit()
         act = _matched(seed_user, row)
-        apply_requested_status(row, ref_cache.status_id(StatusEnum.PROJECTED))
+        leave_a_kept_payment(row)
         db.session.commit()
         payment = _payment(row)
         template_id = row.template_id
         _downgrade(db.session)
-        # The door asks whether the definition is a card's Cash back item, so
-        # it reads ``_M_ITEM``'s table.  The table's key needs only the superkey
+        # The door asks whether the definition is one of a card's own items, so
+        # it reads ``_M_ITEM``'s table, under the name and with the kind the
+        # revision after it gave it.  The table's key needs only the superkey
         # ``_M_CARD``'s downgrade has just put back, so the revision's own
         # callable makes the table here, and not the superkey a second time.
         _run(_M_ITEM._create_card_cash_back_items, db.session)
+        up_past_the_card_items(db.session)
         _as_the_past_recorded_it(act, row.id)
 
         template = db.session.get(TransactionTemplate, template_id)
         template.account_id = other.id
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            definition_edit.propagate_to_unruled_rows(template)
+            definition_edit.propagate_to_unruled_rows(template, refiled=False)
         assert "fk_statement_match_members_transaction_account" in str(caught.value)
         db.session.rollback()
 
@@ -741,7 +749,7 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
         members = _members(act)
         template = db.session.get(TransactionTemplate, template_id)
         template.account_id = other.id
-        definition_edit.propagate_to_unruled_rows(template)
+        definition_edit.propagate_to_unruled_rows(template, refiled=False)
         db.session.commit()
 
         db.session.expire_all()

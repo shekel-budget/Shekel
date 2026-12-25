@@ -26,6 +26,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.services import recurrence_engine, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests import _events
 from tests._test_helpers import (
     create_account_of_type,
     create_savings_account,
@@ -33,7 +34,6 @@ from tests._test_helpers import (
     repriced_by_the_owner,
     resolved_amount,
     restate_account_opening,
-    settle_cash_row,
 )
 from app.utils.dates import display_today
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
@@ -263,7 +263,7 @@ class TestTheSaveAsksBeforeMovingARowChangedByHand:
             )
             repriced_by_the_owner(db.session.get(Transaction, hand), "1500.00")
             repriced_by_the_owner(db.session.get(Transaction, earlier), "1300.00")
-            settle_cash_row(db.session.get(Transaction, paid))
+            _events.paid(db.session.get(Transaction, paid))
             db.session.commit()
 
             resp = auth_client.post(f"/templates/{bill.tid}", data=_apply(bill, {
@@ -595,7 +595,7 @@ class TestTheMoveActRefusesWhatItMayNotMove:
             bill = _a_bill(seed_user, seed_periods_today)
             hand, paid, gone = (bill.rows[TODAY + i] for i in (1, 2, 3))
             repriced_by_the_owner(db.session.get(Transaction, hand), "1500.00")
-            settle_cash_row(db.session.get(Transaction, paid))
+            _events.paid(db.session.get(Transaction, paid))
             transaction_service.delete_transaction(
                 db.session.get(Transaction, gone), seed_user["user"].id,
             )

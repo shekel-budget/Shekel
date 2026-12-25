@@ -405,8 +405,8 @@ def pay_periods_hydrated():
     Shared here rather than per-suite because two SUITES now assert the same
     structural property -- no ORM ``PayPeriod`` on this path.  Written for plan
     step C2-f3d (``test_spending_report_service``), moved here whole by plan
-    step C2-f3e (``test_transaction_auth``); both are pay-calendar steps, and
-    an earlier wording of this sentence said "two arcs".
+    step C2-f3e (``test_transaction_ownership_loads_no_paycheck``); both are
+    pay-calendar steps, and an earlier wording of this sentence said "two arcs".
 
     Yields:
         The list of hydrated :class:`~app.models.pay_period.PayPeriod`

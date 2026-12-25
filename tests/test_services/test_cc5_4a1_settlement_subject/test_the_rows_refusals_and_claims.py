@@ -10,27 +10,33 @@ import pytest
 
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.services import transfer_service
-from app.services.statement_match import RowKind, accept_match, matched_subjects, release_match
-from app.services.statement_match._claims import unmatched_rows
+from app.services.statement_match import (
+    RowKind,
+    accept_match,
+)
+from app.services.statement_match._claims import unexplained
 from app.services.transaction_service import settle_transaction
-from tests._test_helpers import create_account_of_type, create_transfer, on_both_sides
+from tests._events import matches
+from tests._explained import lines_explained_on
+from tests._test_helpers import (
+    an_entered_day,
+    create_account_of_type,
+    create_transfer,
+    on_both_sides,
+    undo_payment,
+)
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_scope,
     a_submission,
-    accepted_acts,
     an_import,
     shown_by_the_other_statement,
 )
 
 from ._helpers import (
     _hotel_bill,
-    _movement,
-    _revert,
     _correct_tender,
-    _entered,
     _first_day,
     _offered_for,
     _accept,
@@ -73,7 +79,7 @@ class TestTheRowsRefusalsApplyToItsPayment:
                 transfer.id, seed_user["user"].id,
                 side_days=on_both_sides(
                     transfer.from_account_id, transfer.to_account_id,
-                    _entered(bank_day),
+                    an_entered_day(bank_day),
                 ),
             )
             db.session.commit()
@@ -96,62 +102,22 @@ class TestTheRowsRefusalsApplyToItsPayment:
                 accept_match(submission, scope)
             db.session.rollback()
             # Savings' match alone: Checking's was refused.
-            assert db.session.query(StatementMatch).count() == 1
+            assert len(matches()) == 1
 
 
 class TestTheClaimsSeeARowThroughItsPayment:
     """What an act already names, read through the row's payment."""
 
-    def test_a_reverted_row_whose_payment_an_act_names_is_not_offered_again(
+    def test_undoing_a_matched_payment_leaves_no_act_naming_the_row(
         self, app, seed_user,
     ):
-        """The act shows on the register as no longer holding; the row waits on its Undo."""
-        with app.app_context():
-            checking = seed_user["account"]
-            bank_day = _first_day(seed_user)
-            txn = _hotel_bill(seed_user, seed_user["bootstrap_period"])
-            line = a_bank_line(
-                seed_user, an_import(seed_user), amount="-120.00", posted_on=bank_day,
-            )
-            db.session.commit()
-            _accept(seed_user, checking, [line], [txn])
-            _revert(txn)
+        """The match goes with the payment, so the bill and the bank's line are both free again.
 
-            scope = a_scope(seed_user, checking)
-            claims = matched_subjects(checking.id)
-            assert claims.transactions == {txn.id}
-            assert [
-                row for row in unmatched_rows(scope.candidates, claims)
-                if row.transaction_id == txn.id
-            ] == []
-            assert [
-                row for row in scope.candidates.rows
-                if row.transaction_id == txn.id
-            ] != [], "the scope still holds it; the claims are what narrow"
-
-    def test_a_row_whose_payment_the_TENDERS_act_names_is_named_on_its_own_screen_and_freed_there(
-        self, app, seed_user,
-    ):
-        """Its own screen names it before and after the Undo, which frees it on the tender.
-
-        Rewritten under ruling **R-CC137** (developer 2026-10-04, "Only Paid
-        from, say why", amending R-CC43): *"Checking's statement screen does
-        not offer Hotel while its payment is recorded on the Visa (the
-        reconcile panel's test, R-CC126), and says so on that screen"*.  It
-        was ``test_a_row_whose_payment_the_CARDS_act_names_is_claimed_on_checking_too``,
-        which pinned the OWNER's claim (the review's M1) narrowing Checking's
-        offer of the Projected row, and the card's Undo freeing the row for
-        Checking as a TRANSACTION.  Since R-CC137 Checking offers no row
-        whose payment is on another account, act or no act; the card's
-        register still carries the act as no longer holding, with its Undo,
-        and the Undo frees the payment on the card's screen only.  Developer
-        confirmation 2026-10-04 (rule 5, ruling **R-CC138**): "Make the
-        tests match the code".  Re-expressed again by ruling#3104
-        (developer 2026-11-09), whose option text moves these tests "to a
-        second checking or savings account, where it still works": a revert
-        of a row put on the card takes its payment home now, so the bill is
-        planned on Savings and paid from Checking -- Savings withholds it,
-        where Checking did, and Checking's act and Undo are the card's.
+        The bill is planned on Savings, paid from Checking and matched on
+        Checking.  While a revert kept the payment the act outlived it, and
+        the claims held the row back until the act's own Undo; since
+        step#6229 the undo withdraws the act, so nothing claims the row and
+        Savings, the account it is planned on, offers it.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -159,58 +125,30 @@ class TestTheClaimsSeeARowThroughItsPayment:
             bank_day = _first_day(seed_user)
             txn = _hotel_bill(seed_user, seed_user["bootstrap_period"], account=savings)
             settle_transaction(
-                txn, settle_day=_entered(bank_day), tender_account_id=checking.id,
+                txn, settle_day=an_entered_day(bank_day), tender_account_id=checking.id,
             )
             db.session.commit()
-            checking_line = a_bank_line(
+            line = a_bank_line(
                 seed_user, an_import(seed_user, checking), amount="-120.00",
                 posted_on=bank_day,
             )
-            savings_line = a_bank_line(
-                seed_user, an_import(seed_user, savings), amount="-120.00",
-                posted_on=bank_day,
-            )
             db.session.commit()
-            accepted = _accept(seed_user, checking, [checking_line], [txn])
-            _revert(txn)
+            _accept(seed_user, checking, [line], [txn])
+            assert lines_explained_on(checking.id) == {line.id}
 
-            scope = a_scope(seed_user, savings)
-            assert _offered_for(seed_user, savings, txn) == []
-            (held,) = scope.candidates.held_elsewhere
-            assert (held.name, held.recorded_on) == ("Hotel", checking.name)
-            stale = a_submission(scope, lines=[savings_line], transactions=[txn])
-            with pytest.raises(ValidationError, match="no longer available"):
-                accept_match(stale, a_scope(seed_user, savings))
-            db.session.rollback()
-            assert db.session.query(StatementMatch).count() == 1
-            assert _movement(txn).account_id == checking.id
-            (group,) = accepted_acts(seed_user, checking)
-            assert group.agrees is False
-            # Checking's act still names the kept payment, so Checking's own
-            # screen does not offer it again until the Undo.
-            assert [
-                row for row in unmatched_rows(
-                    a_scope(seed_user, checking).candidates,
-                    matched_subjects(checking.id),
-                )
-                if row.transaction_id == txn.id
-            ] == []
+            undo_payment(txn)
 
-            release_match(accepted.match_id, seed_user["user"].id, checking.id)
-            db.session.commit()
-
+            assert not matches()
+            for account in (checking, savings):
+                assert lines_explained_on(account.id) == set()
             (offered,) = [
-                row for row in unmatched_rows(
-                    a_scope(seed_user, checking).candidates,
-                    matched_subjects(checking.id),
+                row for row in unexplained(
+                    a_scope(seed_user, savings).candidates.rows,
                 )
                 if row.transaction_id == txn.id
             ]
-            assert offered.kind is RowKind.SETTLEMENT
-            assert offered.row_id == _movement(txn).id
-            assert _offered_for(seed_user, savings, txn) == []
-            (held,) = a_scope(seed_user, savings).candidates.held_elsewhere
-            assert (held.name, held.recorded_on) == ("Hotel", checking.name)
+            assert (offered.kind, offered.row_id) == (RowKind.TRANSACTION, txn.id)
+            assert _offered_for(seed_user, checking, txn) == []
 
     def test_a_payment_re_pointed_since_the_screen_offered_it_is_refused_not_written(
         self, app, seed_user,
@@ -218,7 +156,7 @@ class TestTheClaimsSeeARowThroughItsPayment:
         """A stale screen cannot name money that moved elsewhere.
 
         Two guards, and the first is what answers here: the re-price re-asks
-        the account (``settlement_candidate`` declines a movement not on the
+        the account (``repriced`` declines a record not on the
         screen's account, so the row is "no longer available"), and behind
         it the movement's revision -- bumped by the re-point -- would refuse
         the form as moved.  The constructor's account test is graded
@@ -232,7 +170,7 @@ class TestTheClaimsSeeARowThroughItsPayment:
             savings = _savings(seed_user)
             bank_day = _first_day(seed_user)
             txn = _hotel_bill(seed_user, seed_user["bootstrap_period"])
-            settle_transaction(txn, settle_day=_entered(bank_day))
+            settle_transaction(txn, settle_day=an_entered_day(bank_day))
             db.session.commit()
             line = a_bank_line(
                 seed_user, an_import(seed_user), amount="-120.00", posted_on=bank_day,
@@ -247,4 +185,4 @@ class TestTheClaimsSeeARowThroughItsPayment:
             with pytest.raises(ValidationError, match="no longer available"):
                 accept_match(stale, a_scope(seed_user, checking))
             db.session.rollback()
-            assert db.session.query(StatementMatchMember).count() == 0
+            assert not matches()

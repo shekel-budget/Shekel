@@ -27,8 +27,7 @@ from app.enums import (
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import balance_at, pay_period_service, status_seam
-from app.services.balance_at import BalanceContext
+from app.services import pay_period_service, status_seam
 from app.utils.balance_predicates import settled_status_ids
 from app.utils.dates import display_today
 
@@ -38,7 +37,7 @@ from tests._test_helpers import (
     settlement_if_settling,
 )
 from tests._test_helpers import freeze_today
-from app.services.settle_day import record_settle_day
+from app.services.settle_day_writer import record_settle_day
 
 #: A civil day whose EVENING in ``America/New_York`` falls on the PREVIOUS UTC
 #: day's successor -- i.e. an instant where the two calendars disagree.  Frozen
@@ -54,7 +53,9 @@ def _make_txn(seed_user, period, *, status):
     The seam operates on any non-transfer transaction, so a one-off expense
     (a rule-less definition's placed row, no entries) is the minimal fixture
     since plan step balance:X-bi-7c.  ``status`` is a
-    :class:`StatusEnum` member resolved to its id.
+    :class:`StatusEnum` member resolved to its id, and laid by hand: a settled
+    row holds no payment and no day, so what the seam writes on it is all it
+    has.
     """
     txn = one_off_row_of(
         period,

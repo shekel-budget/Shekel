@@ -3,6 +3,7 @@
 
 {% block content %}
 {% from "grid/_grid_row_macros.html" import render_row_cells, mstart %}
+{% from "_leftover_macros.html" import leftover_select with context %}
 {# --- Scenario Controls (Phase 7) --- #}
 <div class="d-none" id="scenario-controls-slot">{# Phase 7: Scenario controls will go here. This row will contain: (1) a scenario selector dropdown, (2) a "Compare" mode toggle button, and (3) when compare mode is active, a second scenario selector for the comparison target. This row is separate from period navigation to avoid crowding the header. #}</div>
 {# --- Anchor Balance Display --- #}
@@ -297,9 +298,9 @@
         {% endif %}
 
         {{ render_row_cells(rk, periods, matched_by_row_period,
-                             entry_sums, budgets, settled, retained,
+                             entry_sums, budgets, settled,
                              due_captions, credit_opens_popover,
-                             redemption_notes,
+                             payment_notes,
                              TXN_TYPE_INCOME, account, today,
                              current_period_id=current_period.period_id,
                              band=ns.band % 2) }}
@@ -363,9 +364,9 @@
         {% endif %}
 
         {{ render_row_cells(rk, periods, matched_by_row_period,
-                             entry_sums, budgets, settled, retained,
+                             entry_sums, budgets, settled,
                              due_captions, credit_opens_popover,
-                             redemption_notes,
+                             payment_notes,
                              TXN_TYPE_EXPENSE, account, today,
                              current_period_id=current_period.period_id,
                              band=ns2.band % 2) }}
@@ -486,19 +487,9 @@
           </div>
           {%- endif %}
 
-          {# Tracking & visibility flags.  Both post to create_transaction,
-             whose schema defaults them off and rejects is_envelope on
-             income.  Purchase tracking is expense-only, so app.js hides
-             the tracking row (data-adhoc-envelope-row) whenever Type is
-             set to Income. #}
-          <div class="form-check mb-2" data-adhoc-envelope-row
-               data-expense-type-id="{{ TXN_TYPE_EXPENSE }}">
-            <input type="checkbox" class="form-check-input"
-                   id="add_is_envelope" name="is_envelope" value="true">
-            <label class="form-check-label" for="add_is_envelope">
-              Track individual purchases
-            </label>
-          </div>
+          {# What happens to money left over (step#6530): nothing picked, so
+             the owner chooses each time (ruling#6635). #}
+          {{ leftover_select('add_txn_leftover') }}
           <div class="form-check mb-3">
             <input type="checkbox" class="form-check-input"
                    id="add_companion_visible" name="companion_visible" value="true">

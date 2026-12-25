@@ -10,6 +10,7 @@ import pytest
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.models.transaction import Transaction
 from app.services import pay_calendar, statement_match, status_seam, transaction_service
+from tests._events import payment_of, purchases_of
 from tests._test_helpers import eras_of, last_covered_day, typed
 
 from tests.test_services.test_statement_match._builders import a_basis, a_payday_on, a_transaction
@@ -379,7 +380,7 @@ class TestWhatTheScreenMayOFFER:
                 stated=transaction_service.StatedRecord(figure=typed(Decimal("0.00"))),
             )
             db.session.flush()
-            assert envelope.covering_movements == []
+            assert payment_of(envelope) is None
             assert envelope.id in self._offered(seed_user)
 
     def test_a_CANCELLED_envelope_is_not(self, app, db, seed_user):
@@ -402,7 +403,6 @@ class TestWhatTheScreenMayOFFER:
         with app.app_context():
             deposit = a_transaction(
                 seed_user, name="Paycheck", amount="2473.38", income=True,
-                is_envelope=True,
             )
             assert deposit.id not in self._offered(seed_user)
 
@@ -435,8 +435,8 @@ class TestWhatTheScreenMayOFFER:
             offered = {(row.kind, row.row_id) for row in leg.rows}
             assert (statement_match.RowKind.TRANSACTION, envelope.id) not in offered
             assert {
-                (statement_match.RowKind.PURCHASE, purchase.id)
-                for purchase in envelope.purchases
+                (statement_match.RowKind.PURCHASE, one.ref)
+                for one in purchases_of(envelope)
             } <= offered
 
             assert envelope.id in self._offered(seed_user)

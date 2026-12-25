@@ -10,8 +10,8 @@ the same things underneath them, and this package owns the cash copies:
 question                        here                      loan analog
 ==============================  ========================  ======================
 what is stored?                 :mod:`._facts`            ``loan_loaders``
-what happened, when?            :mod:`._events`           ``loan_ledger._events``
-whose movements?                :mod:`._movement_scope`   (no loan analog)
+what moved, when?               :mod:`~app.services.money_moved` (one reader for both)
+what balance was typed?         :mod:`._events`           ``loan_ledger._events``
 where do books open?            :mod:`._books`            (no loan analog)
 what IS the amount?             :mod:`._amount_source`    (see below)
 what was carried into it?       :mod:`._carry`            (no loan analog)
@@ -109,7 +109,7 @@ since plan step ``X-bi-4a`` a SETTLED side is its DATED covering movement
 the transfer by its side link since.  The movement says where and when the
 money moved; how much is the figure the transfer stores once (rulings
 **R-BAL365**, **R-BAL366**: :attr:`~app.models.transfer.Transfer.settled_figure`,
-read by ``_cash_leg._moved_figure``; the transfer paragraph at the end of
+read by ``money_moved._figure``; the transfer paragraph at the end of
 ``CLAUDE.md``'s Architecture), so the fold reads no PLANNED amount for a side
 that has settled.
 **What the two halves could and could not double count, measured rather than
@@ -153,10 +153,10 @@ producers import this package, and this package imports none of them.  The WALK
 is facts (what happened, in the order it happened); the FOLD that samples those
 facts at a date is the seam's, exactly as plan step D-fold split the loan pair.
 
-**The walk (plan step X-a, ruling R-H).**  :mod:`._events` and :mod:`._walk`
-build the account's ONE event stream -- every balance ASSERTION, every SETTLED
-row, and every PURCHASE whose bank posting day the owner recorded (ruling
-**R-FM**, plan step X-f3b) -- and :mod:`._clearing` answers which assertion
+**The walk (plan step X-a, ruling R-H).**  :mod:`._walk` puts the account's
+ONE event stream together -- every balance ASSERTION (:mod:`._events`) and all
+the money the bank took (:mod:`app.services.money_moved`, step#6231) -- and
+:mod:`._clearing` answers which assertion
 CLEARED each source (ruling **R-FL**), falling to the first assertion dated on
 or after it where no statement is recorded as having shown it (ruling R-DH).
 **What an assertion then DOES to a running total is not here** and has not been
@@ -205,6 +205,9 @@ in, frozen dataclasses out; no Flask symbol, no writes.  All money is
 # money DID names the same module it asks what the row's amount IS -- the same
 # reason ``_amounts`` re-exports ``settled_contribution``.
 from app.services.row_valuation import settled_amounts_by_key
+# What money that moved is worth lives a tier down for the same reason, and is
+# re-exported for the statement packages that ask it beside a row's worth.
+from app.services.money_moved import movement_cash_leg, movement_figure_for
 # The loan-pricing leaf FIRST, because it is the bottom of this package's
 # pricing line: ``_loan_installment`` -> ``_loan_pricing`` -> ``_amount_basis``
 # -> ``_amount_source``, and the block below reads in tier order.
@@ -251,7 +254,6 @@ from ._amounts import (
     settled_contribution,
     whole_amounts_by_key,
 )
-from ._carry import unspent_budget
 from ._inputs import load_definition_inputs, load_settlement_inputs
 from ._own_amounts import (
     carried_on,
@@ -262,16 +264,10 @@ from ._own_amounts import (
 from ._cash_leg import (
     cash_leg_of,
     elsewhere_purchase_sum,
-    movement_cash_leg,
-    movement_figure_for,
     off_statement_sum,
     posted_purchase_sum,
 )
-from ._clearing import (
-    ClearableLine,
-    StatementCoverage,
-    statement_coverage,
-)
+from ._clearing import StatementCoverage, statement_coverage
 from ._books import (
     books_hold,
     earliest_assertion_day,
@@ -284,15 +280,7 @@ from ._books import (
     reject_loan_start_on_or_after_records,
     reject_movement_before_books_open,
 )
-from ._events import (
-    CashAnchorFact,
-    CashSourceFact,
-    InFlightMovement,
-    cash_anchor_facts,
-    coverage_for,
-    in_flight_movements,
-    settled_cash_facts,
-)
+from ._events import CashAnchorFact, cash_anchor_facts, coverage_for
 from ._facts import (
     AnchorPoint,
     governing_anchor,
@@ -302,7 +290,6 @@ from ._facts import (
     resolve_anchor,
 )
 from ._flows import planned_deltas
-from ._movement_scope import rows_moving_money_on
 from ._openings import (
     BooksStart,
     BooksStartKind,
@@ -332,16 +319,12 @@ __all__ = [
     "BooksStartKind",
     "LoanPricing",
     "governing_account_opening",
-    "in_flight_movements",
     "governing_anchor",
     "governing_anchor_on",
     "CashAnchorFact",
     "CashLedgerWalk",
     "OwnerCashRecords",
     "CashOpeningFact",
-    "CashSourceFact",
-    "InFlightMovement",
-    "ClearableLine",
     "ReconciledThrough",
     "StatementCoverage",
     "amount_basis",
@@ -394,13 +377,10 @@ __all__ = [
     "reject_loan_start_on_or_after_records",
     "reject_movement_before_books_open",
     "required_books_start",
-    "rows_moving_money_on",
     "settled_amounts_by_key",
-    "settled_cash_facts",
     "stated_prices",
     "statement_coverage",
     "transaction_definition_cash_by_row",
-    "unspent_budget",
     "walk_cash_ledger",
     "whole_amounts_by_key",
 ]

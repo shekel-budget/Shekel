@@ -21,9 +21,9 @@ from app.exceptions import ValidationError
 from app.extensions import db as _db
 from app.models.account import AccountAnchorHistory
 from app.models.loan_params import LoanParams
-from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, transaction_service, transfer_service
-from app.services.cash_ledger import account_opening_fact, settled_cash_facts
+from app.services.cash_ledger import account_opening_fact
+from app.services.money_moved import moved_on
 from app.services.ledger_lines import (
     LedgerLine,
     category_key,
@@ -31,17 +31,14 @@ from app.services.ledger_lines import (
     loan_key,
     transit_key,
 )
-from app.services.settle_day import record_settle_day
-from app.services.transfer_legs import transfer_sides
+from tests._events import bought, event_of, events_of, payment_of, planted
 from tests._test_helpers import (
     an_entered_day,
     create_account_of_type,
     create_settled_transfer,
-    figure_source_columns,
     generate_row_of,
     insert_origination_rate,
     make_expense_template,
-    typed,
 )
 
 from ._helpers import _TODAY, _budgeted, _read
@@ -79,18 +76,9 @@ def _envelope(seed_user, period, amount):
     return generate_row_of(template, period)
 
 
-def _purchase(seed_user, txn, amount, *, posted_on=_TODAY):
+def _purchase(txn, amount, *, posted_on=_TODAY):
     """Record a purchase of *amount* on *txn*, made and posted on *posted_on*."""
-    return entry_service.create_entry(
-        transaction_id=txn.id,
-        user_id=seed_user["user"].id,
-        details=entry_service.EntryDetails(
-            figure=typed(Decimal(amount)),
-            description="Market",
-            purchased_on=posted_on,
-            settle_day=an_entered_day(posted_on),
-        ),
-    )
+    return bought(txn, Decimal(amount), posted_on, bank_day=posted_on, description="Market")
 
 
 def _revert(txn):
@@ -129,12 +117,12 @@ def _revert_transfer(xfer):
 
 def _clear_bank_day(purchase):
     """Clear *purchase*'s bank posting day through the purchase door."""
-    entry_service.update_entry(purchase.id, purchase.owner_id, settle_day=None)
+    entry_service.update_entry(purchase.ref, purchase.record.owner_id, settle_day=None)
 
 
 def _delete_purchase(purchase):
     """Delete *purchase* through the purchase door."""
-    entry_service.delete_entry(purchase.id, purchase.owner_id)
+    entry_service.delete_entry(purchase.ref, purchase.record.owner_id)
 
 
 def _checked_today(checking):
@@ -175,7 +163,7 @@ class TestASourceThatLeftHasNoLine:
         balance for a later day, absorbs it: the true-up becomes ``5,000.00
         - (1,000.00 - 148.32) = 4,148.32`` (the controls: the source entered
         the movement lines AND moved a correction).  Each exit takes the
-        movement out of the dated set -- a revert un-dates it, Cancel follows
+        movement off the books -- a revert takes it away, Cancel follows
         a revert, a delete removes the row with its movements -- and the
         whole read, the true-up back at 4,000.00 included, is then the read
         from before the settle.  An old Credit after a revert was an exit
@@ -212,8 +200,8 @@ class TestASourceThatLeftHasNoLine:
     ):
         """A settled $250.00 transfer soft-deleted or reverted: the read is as before it.
 
-        A soft delete takes both sides' records with it; a revert keeps them
-        and un-dates them, the most common way a transfer leaves.  Either
+        A soft delete takes both sides' records with it, and so does a revert
+        (step#6229), the most common way a transfer leaves.  Either
         way neither side's two lines stay, and the read is the one taken
         before the transfer.
         """
@@ -258,8 +246,7 @@ class TestASourceThatLeftHasNoLine:
             before = _read(seed_user)
             assert _true_ups_of(before, checking) == [Decimal("4000.00")]
             purchase = _purchase(
-                seed_user, envelope, "40.00",
-                posted_on=_TODAY - timedelta(days=1),
+                envelope, "40.00", posted_on=_TODAY - timedelta(days=1),
             )
             posted = _read(seed_user)
             assert sorted(
@@ -328,19 +315,19 @@ class TestAMovedSettleDayIsReadWhereItLands:
             assert lines == first
 
 
-def _folded_cash(account, movement, scenario_id):
-    """Return the cash fold's delta for *movement* on *account*: its one fact's.
+def _folded_cash(account, xfer, scenario_id):
+    """Return the cash fold's delta for *xfer*'s side on *account*: its one fact's.
 
-    The fold's own producer (``settled_cash_facts``, through
+    The fold's own producer (``money_moved.moved_on``, through
     ``movement_cash_leg``), so a line equal to it is the balance's valuation
-    of the same movement.  A movement the fold holds no fact for, or two,
+    of the same movement.  A side the fold holds no fact for, or two,
     fails the unpacking.
     """
-    (fact,) = [
-        fact for fact in settled_cash_facts(account.id, scenario_id)
-        if fact.entry_id == movement.id
+    (share,) = [
+        share for share in moved_on(account.id, scenario_id)
+        if share.plan.transfer.id == xfer.id
     ]
-    return fact.delta
+    return share.amount
 
 
 class TestATransferHasOneRule:
@@ -355,7 +342,7 @@ class TestATransferHasOneRule:
         ``{Savings +250.00, Transit -250.00}``, each in the
         transfer's paycheck on its own record's day; the transit line nets
         to zero.  No other line comes from a movement.  Each side's cash line
-        is the cash fold's fact for the same movement (``settled_cash_facts``,
+        is the cash fold's fact for the same movement (``money_moved.moved_on``,
         through ``movement_cash_leg``), so the posted effect and the balance
         are one valuation, not two rules that agree.
         """
@@ -368,32 +355,32 @@ class TestATransferHasOneRule:
                 seed_user, _db.session, checking, savings, seed_periods[0],
                 amount=Decimal("250.00"),
             )
-            out, back = (leg.record for leg in transfer_sides(xfer))
+            out, back = event_of(xfer).sides
             assert (out.account_id, back.account_id) == (checking.id, savings.id)
 
             lines = _budgeted(_read(seed_user))
 
             assert lines == [
                 LedgerLine(
-                    linked_key(checking), xfer.pay_period_id, out.settled_on,
+                    linked_key(checking), xfer.pay_period_id, out.bank_day.day,
                     Decimal("-250.00"),
                 ),
                 LedgerLine(
-                    transit_key(), xfer.pay_period_id, out.settled_on,
+                    transit_key(), xfer.pay_period_id, out.bank_day.day,
                     Decimal("250.00"),
                 ),
                 LedgerLine(
-                    linked_key(savings), xfer.pay_period_id, back.settled_on,
+                    linked_key(savings), xfer.pay_period_id, back.bank_day.day,
                     Decimal("250.00"),
                 ),
                 LedgerLine(
-                    transit_key(), xfer.pay_period_id, back.settled_on,
+                    transit_key(), xfer.pay_period_id, back.bank_day.day,
                     Decimal("-250.00"),
                 ),
             ]
             assert (lines[0].amount, lines[2].amount) == (
-                _folded_cash(checking, out, seed_user["scenario"].id),
-                _folded_cash(savings, back, seed_user["scenario"].id),
+                _folded_cash(checking, xfer, seed_user["scenario"].id),
+                _folded_cash(savings, xfer, seed_user["scenario"].id),
             )
 
 
@@ -411,7 +398,7 @@ class TestRefundsCardsAndOverPostedEnvelopes:
         """
         with app.app_context():
             envelope = _envelope(seed_user, seed_periods[0], "200.00")
-            _purchase(seed_user, envelope, "-28.29")
+            _purchase(envelope, "-28.29")
 
             lines = _budgeted(_read(seed_user))
 
@@ -440,7 +427,7 @@ class TestRefundsCardsAndOverPostedEnvelopes:
         """
         with app.app_context():
             envelope = _envelope(seed_user, seed_periods[0], "163.95")
-            _purchase(seed_user, envelope, "367.62")
+            _purchase(envelope, "367.62")
             transaction_service.settle_transaction(envelope)
             _db.session.flush()
 
@@ -454,9 +441,7 @@ class TestRefundsCardsAndOverPostedEnvelopes:
                     Decimal("367.62"),
                 ),
             ]
-            assert _db.session.query(TransactionEntry).filter_by(
-                transaction_id=envelope.id,
-            ).count() == 1
+            assert len(events_of(envelope)) == 1
 
     def test_a_purchase_beside_a_stated_close_books_each_movement_at_its_own_figure(
         self, app, db, seed_user, seed_periods,
@@ -481,20 +466,14 @@ class TestRefundsCardsAndOverPostedEnvelopes:
             envelope = _envelope(seed_user, seed_periods[0], "163.95")
             transaction_service.settle_transaction(envelope)
             _db.session.flush()
-            (close,) = envelope.covering_movements
-            assert close.amount == Decimal("163.95")
+            assert payment_of(envelope).amount == Decimal("163.95")
             with pytest.raises(ValidationError, match="records a fixed figure"):
-                _purchase(seed_user, envelope, "367.62")
-            past_the_door = TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=envelope.id, account_id=checking.id,
-                owner_id=envelope.user_id, user_id=envelope.user_id,
-                amount=Decimal("367.62"), description="Past the door",
-                purchased_on=_TODAY,
+                _purchase(envelope, "367.62")
+            planted(
+                envelope, Decimal("367.62"), _TODAY, bank_day=_TODAY,
+                description="Past the door",
+                reason="the app adds no purchase to a bill paid at a fixed figure",
             )
-            record_settle_day(past_the_door, an_entered_day(_TODAY))
-            _db.session.add(past_the_door)
-            _db.session.flush()
 
             groceries = category_key(
                 seed_user["categories"]["Groceries"].id,

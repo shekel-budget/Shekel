@@ -1,6 +1,6 @@
 """The books boundary itself, the one ORM writer, and the bulk writer asking for itself."""
 
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -18,16 +18,19 @@ from app.services.cash_ledger import (
 )
 from app.services.pay_calendar import calendar_for
 from app.services.reconcile_service import Statement, record_settled_days
-from app.services.settle_day import record_settle_day
+from app.services.settle_day_writer import record_settle_day
 from tests._test_helpers import (
     account_never_asserted,
+    add_txn,
+    an_entered_day,
     create_account_of_type,
     create_settled_cash_transaction,
     figure_source_columns,
     one_off_row_of,
+    purchase_row,
 )
 
-from ._helpers import _ONE_DAY, _books_open_on, _entered
+from ._helpers import _ONE_DAY, _books_open_on
 
 
 class TestTheBoundaryItself:
@@ -134,7 +137,7 @@ class TestTheOneOrmWriter:
             )
             before = (row.settled_on, row.settled_day_basis_id)
             with pytest.raises(ValidationError, match=r"books open on"):
-                record_settle_day(row, _entered(opened_on))
+                record_settle_day(row, an_entered_day(opened_on))
             assert (row.settled_on, row.settled_day_basis_id) == before
 
     def test_a_purchase_cannot_be_settled_on_the_opening_day(
@@ -164,7 +167,7 @@ class TestTheOneOrmWriter:
                 purchased_on=_books_open_on(account) - _ONE_DAY,
             )
             with pytest.raises(ValidationError, match=r"books open on"):
-                record_settle_day(entry, _entered(_books_open_on(account)))
+                record_settle_day(entry, an_entered_day(_books_open_on(account)))
             assert entry.settled_on is None
 
     def test_CLEARING_a_settle_day_is_never_bounded(
@@ -214,7 +217,7 @@ class TestTheOneOrmWriter:
             with pytest.raises(ValidationError, match=r"books open on"):
                 status_seam.apply_status_change(
                     row, done,
-                    settle_day=_entered(_books_open_on(account)),
+                    settle_day=an_entered_day(_books_open_on(account)),
                     settlement=status_seam.Settlement.from_settle(
                         Decimal("10.00"), None,
                     ),
@@ -227,7 +230,7 @@ class TestTheBulkWriterAsksForItself:
     It stamps a statement's day onto every ticked purchase with one
     ``query.update()``, by design (its own comment: "there is no ORM instance
     to hand that function"), so the refusal
-    :func:`app.services.settle_day.record_settle_day` inherits cannot reach it.
+    :func:`app.services.settle_day_writer.record_settle_day` inherits cannot reach it.
     It asks the same predicate itself, and this is the control that says so.
 
     **Reachable rather than theoretical.**  An assertion's ``observed_on`` is
@@ -250,22 +253,14 @@ class TestTheBulkWriterAsksForItself:
         with app.app_context():
             account = seed_user["account"]
             opened_on = _books_open_on(account)
-            parent = create_settled_cash_transaction(
-                seed_user, seed_periods[0], Decimal("40.00"),
-                settled_on=opened_on + timedelta(days=5), name="envelope",
+            parent = add_txn(
+                db.session, seed_user, seed_periods[0], "envelope", "40.00",
+                is_envelope=True,
             )
-            entry = TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=parent.id,
-                account_id=account.id,
-                owner_id=parent.user_id,
-                user_id=seed_user["user"].id,
-                amount=Decimal("10.00"),
-                description="ticked purchase",
-                purchased_on=opened_on - _ONE_DAY,
+            entry = purchase_row(
+                parent, Decimal("10.00"), opened_on - _ONE_DAY,
+                account=account, description="ticked purchase",
             )
-            db.session.add(entry)
-            db.session.flush()
 
             governing = cash_anchor_facts(account.id)[0]
             statement = Statement(
@@ -277,6 +272,7 @@ class TestTheBulkWriterAsksForItself:
                     observed_on=opened_on,
                     created_at=governing.asserted_at,
                 ),
+                seed_user["scenario"].id,
             )
             with pytest.raises(ValidationError, match=r"books open on"):
                 record_settled_days(statement, {entry.id})

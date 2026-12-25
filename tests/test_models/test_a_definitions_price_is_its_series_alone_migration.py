@@ -38,6 +38,7 @@ from app.models.loan_payment_settings import LoanPaymentSettings
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.utils.dates import display_today
+from tests._events import paid
 from tests._test_helpers import (
     create_savings_account,
     generate_row_of,
@@ -48,8 +49,8 @@ from tests._test_helpers import (
     make_salary_profile,
     make_transfer_template,
     run_migration_callable,
-    settle_cash_row,
     state_template_price,
+    leftover_answer_for,
 )
 from tests.test_models._default_amount_drop import (
     step_down_through_the_default_amount_drop,
@@ -142,6 +143,7 @@ def _paycheck_definition(seed_user, name, *, is_active=True, stated=None):
             account_id=seed_user["account"].id,
             category_id=seed_user["categories"]["Salary"].id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+            leftover_answer_id=leftover_answer_for(),
             name=name,
         )
         db.session.add(definition)
@@ -162,7 +164,7 @@ def _received(definition, period, recorded):
     """Return *definition*'s row in *period*, Received, recording *recorded*.
 
     The engine's row (:func:`generate_row_of`), settled Received on its
-    paycheck's start through the status seam with *recorded* typed, so its
+    paycheck's start through the app's own door with *recorded* typed, so its
     covering movement holds that figure -- and none for ``$0.00``, which the
     seam writes none for (ruling R-BAL82).
 
@@ -174,10 +176,9 @@ def _received(definition, period, recorded):
     Returns:
         The flushed row.
     """
-    return settle_cash_row(
-        generate_row_of(definition, period), is_income=True,
-        settled_amount=Decimal(recorded), settled_on=period.start_date,
-    )
+    row = generate_row_of(definition, period)
+    paid(row, on=period.start_date, amount=Decimal(recorded))
+    return row
 
 
 def _loan_payment(seed_user, account, name, *, derive_from_loan, stated=None):
@@ -383,6 +384,7 @@ def _unrestorable(app, db, seed_user, seed_periods):
             account_id=seed_user["account"].id,
             category_id=seed_user["categories"]["Groceries"].id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+            leftover_answer_id=leftover_answer_for(),
             name="Gadget",
         )
         db.session.add(gadget)

@@ -18,13 +18,12 @@ Architecture (``CLAUDE.md``):
 """
 
 import enum
-from dataclasses import dataclass, field
+from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from app.services.match_withdrawal import MatchWithdrawal
 from app.services.pay_calendar import DerivedPeriod
-from app.services.reconcile_service._named import NamedLines, SharedMatch
 from app.services.reconcile_service._rows import Statement
 from app.services.transfer_legs import is_leg_key
 from app.services.transfer_service import BalanceQuestion
@@ -52,23 +51,14 @@ class OfferKind(enum.Enum):
     **R-EY** exist to prevent.  An arm knows what it produced; a renderer
     guessing from shape does not.
 
-    **The member's VALUE is the section heading the panel prints**, and
-    :attr:`section_label` says so at the call site, because a bare ``.value``
-    does not tell a reader the string is user-visible copy.
+    **The member's VALUE is the section heading the panel prints**, but for a
+    card's refunds, and :meth:`section_label` says so at the call site, because a
+    bare ``.value`` does not tell a reader the string is user-visible copy.
 
     **The definition ORDER is the section order**, and plan step X-f2-c3 added
     ``TRANSFER`` below as exactly that -- an addition, not an edit.  A rank map
     beside the class would be a second place to edit, and an omission there
     sorts a whole section to the wrong end rather than failing.
-
-    **``SETTLEMENT`` is a section of WHERE a row is planned, not of what it
-    is** (plan step ``credit_card:CC-5-4b``, ruling **R-CC44**, headed
-    "Paid from this account" by ruling **R-CC111**): a row planned on ANOTHER
-    account whose payment was recorded on this one and then reopened.  Its
-    offers are bills, deposits and empty envelopes alike -- R-CC111 accepted
-    the heading's mislabel of the rare deposit -- so what a tick DOES to one is
-    not this tag's to say: closing an envelope is the offer's own
-    :attr:`OutstandingTransaction.closes_envelope` (ruling **R-CC119**).
 
     It is a service-tier classification and not a ``ref`` table, so it carries
     no id and nothing compares it to a string: the assembler reads
@@ -79,7 +69,6 @@ class OfferKind(enum.Enum):
     BILL = "Bills"
     DEPOSIT = "Deposits"
     TRANSFER = "Transfers"
-    SETTLEMENT = "Paid from this account"
 
     @property
     def rank(self) -> int:
@@ -92,33 +81,38 @@ class OfferKind(enum.Enum):
         """
         return _KIND_RANK[self]
 
-    @property
-    def section_label(self) -> str:
+    def section_label(self, *, on_a_card: bool) -> str:
         """Return the heading the panel prints above this kind's first block.
+
+        Money coming in that is no transfer is a deposit to a cash account and a
+        refund to a card (**ruling#6568**), so that one heading asks which list it
+        is on.  The others read the same on both.
+
+        Args:
+            on_a_card: Whether the list is a credit card's.
 
         Returns:
             The user-visible section heading.
         """
+        if on_a_card and self is OfferKind.DEPOSIT:
+            return "Refunds"
         return self.value
 
     @property
     def section_note(self) -> "str | None":
         """Return the sentence printed UNDER this kind's section heading.
 
-        Two kinds carry one, and each is a fact about the SECTION rather than
+        One kind carries one, and it is a fact about the SECTION rather than
         about any row.  Ticking a transfer settles its other side, on the
         other account, too, because a transfer is one row and its settle moves
         both of its sides together (the transfer paragraph at the end of
         ``CLAUDE.md``'s Architecture;
         ``transfer_service._status.apply_status_to_all_three``); a user who
         reads the panel as "this account's statement" would otherwise be
-        surprised by a second account moving.  And every row under "Paid from this account"
-        was recorded here and then reopened, and a tick records it here on the
-        statement's day (ruling **R-CC111**'s note, plan step
-        ``credit_card:CC-5-4b``).  Both are per SECTION and not per row because
-        each row already names the other account ("Transfer to Fidelity Money
-        Market Savings", "Groceries (Checking's plan, paid from this card)"),
-        so a per-row caption would repeat what the label says.
+        surprised by a second account moving.  It is per SECTION and not per
+        row because each row already names the other account ("Transfer to
+        Fidelity Money Market Savings"), so a per-row caption would repeat
+        what the label says.
 
         **A map beside the class, and here that is right where :attr:`rank`'s
         would be wrong.**  A missing rank silently sorts a section to the wrong
@@ -144,11 +138,69 @@ _KIND_NOTES = {
         "Ticking a transfer settles both sides -- the matching row on the "
         "other account is settled at the same time."
     ),
-    OfferKind.SETTLEMENT: (
-        "Recorded on this account, then reopened. Ticking one records it "
-        "here on your statement date."
-    ),
 }
+
+
+class SettleNoun(enum.Enum):
+    """What the panel's sentence calls the settle offers it counts together.
+
+    **ruling#6568** (step#4572).  A direction has no one name: money out of
+    checking is a payment and money in a deposit, while money out of a card is a
+    charge, and money into one is either the payment that pays it or a refund, which
+    pays nothing.  The set counted by direction alone, in checking's words, so a
+    card's list called an ``$800.00`` charge "1 payment" and added a ``$250.00``
+    payment to a ``$15.00`` refund as "2 deposits".
+
+    **The definition ORDER is the order the sentence names them in**, money out
+    first, as :class:`OfferKind`'s is the sections'.
+
+    Each value is the noun's ``(singular, plural)``.
+    """
+
+    CHARGE = ("charge", "charges")
+    PAYMENT = ("payment", "payments")
+    DEPOSIT = ("deposit", "deposits")
+    REFUND = ("refund", "refunds")
+
+    def counted(self, count: int) -> str:
+        """Return the noun as it follows *count* in a sentence.
+
+        Args:
+            count: How many are counted.
+
+        Returns:
+            The singular for one, else the plural.
+        """
+        singular, plural = self.value
+        return singular if count == 1 else plural
+
+    @classmethod
+    def of(cls, offer: "OutstandingTransaction", *, on_a_card: bool) -> "SettleNoun":
+        """Return what *offer* is to the account whose list it is on.
+
+        Money that leaves a card is owed on it, so on a card every offer that is not
+        money in is a charge: a bill, an envelope's close, and a transfer out,
+        which only an account re-typed to a card still holds
+        (finding#3733).  Coming in, a transfer is the payment and everything else a
+        refund.
+
+        It is the offer's kind of money and not its amount's sign.  An envelope that
+        holds only a return closes below zero and nets among the charges, as it does
+        among checking's payments and as a refund does among purchases (ruling
+        **bank_import:R-II**).
+
+        Args:
+            offer: The settle offer.
+            on_a_card: Whether the list is a credit card's.
+
+        Returns:
+            The offer's noun.
+        """
+        if not on_a_card:
+            return cls.DEPOSIT if offer.is_income else cls.PAYMENT
+        if not offer.is_income:
+            return cls.CHARGE
+        return cls.PAYMENT if offer.kind is OfferKind.TRANSFER else cls.REFUND
 
 
 class TickForm(enum.Enum):
@@ -172,26 +224,13 @@ class TickForm(enum.Enum):
     shape already says which form a tick takes and no second field can
     disagree with it.
 
-    **A form is per TABLE, not per list** (ruling **R-CC116**, plan step
-    ``credit_card:CC-5-4b``): the "Paid from this account" list offers ROWS,
-    so its tick posts :attr:`ROW`'s fields exactly as the same row's tick on
-    its own account's list does.  The number means one thing in both lists,
-    which is the property R-BAL145 made two fields to keep; the two row scopes
-    partition on the row's account, so one posted id lands in at most one.
-
-    Each value is ``(ids field, amount-box prefix, control-id prefix,
-    shown-lines prefix)``; the third keeps a row's checkbox and a leg's apart
-    in the page's DOM, where one id number can name both.  The fourth names
-    the hidden field a tick posts the bank lines its caption printed under
-    (plan step ``credit_card:CC-5-4a-5``, rulings **R-CC76** /
-    **R-CC127**), and only a ROW has one: a leg holds no purchase to settle
-    from, so once ruling **R-CC125** refuses a typed ``$0.00`` box no
-    transfer tick the panel could caption takes a payment out of its
-    matches, and a leg's tick names nothing and posts no field.
+    Each value is ``(ids field, amount-box prefix, control-id prefix)``; the
+    third keeps a row's checkbox and a leg's apart in the page's DOM, where
+    one id number can name both.
     """
 
-    ROW = ("transaction_ids", "settled_amount-", "t", "shown_lines-")
-    LEG = ("transfer_ids", "transfer_amount-", "l", None)
+    ROW = ("transaction_ids", "settled_amount-", "t")
+    LEG = ("transfer_ids", "transfer_amount-", "l")
 
     @property
     def ids_field(self) -> str:
@@ -207,15 +246,6 @@ class TickForm(enum.Enum):
     def control_prefix(self) -> str:
         """Return the prefix a tick's checkbox id carries before its id."""
         return self.value[2]
-
-    @property
-    def shown_prefix(self) -> "str | None":
-        """Return the prefix a tick's posted-lines field carries before its id.
-
-        ``None`` for :attr:`LEG`, whose tick names no line (the class
-        docstring).
-        """
-        return self.value[3]
 
     @classmethod
     def of(cls, key) -> "TickForm":
@@ -244,9 +274,9 @@ class Section:
     which is not a state the panel has.
 
     Attributes:
-        label: The heading, from :attr:`OfferKind.section_label`.
-        note: The sentence under it, or ``None``.  The TRANSFER and
-            SETTLEMENT sections have one (:attr:`OfferKind.section_note`).
+        label: The heading, from :meth:`OfferKind.section_label`.
+        note: The sentence under it, or ``None``.  The TRANSFER section has
+            one (:attr:`OfferKind.section_note`).
     """
 
     label: str
@@ -263,34 +293,22 @@ BALANCE_ANSWER_PREFIX = "transfer_balance_answer-"
 class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
     """A settle tick offered -- an envelope's close, a bill, or a transfer's leg.
 
-    Pylint: ``too-many-instance-attributes`` (11/7) -- the eighth is
-    :attr:`closes_envelope` (ruling **R-CC119**), the ninth
-    :attr:`withdraws` (plan step ``credit_card:CC-5-4a-5``, ruling
-    **R-CC76**), the tenth :attr:`shared` (leaf 5c-2c-1, ruling
-    **R-CC135**) and the eleventh :attr:`balance_question`
-    (**ruling#5127**), and these ARE one tick: what it names, when it lands,
-    what it books and what the statement shows, whether a figure may be
-    typed and what typing one asks, which tally and section it counts in, and
-    what the tick DOES --
-    to a budget line, and to the bank lines a match explains, alone and with
-    other ticks.  None of the last three can be read off the section once a
-    section names where a row is planned (``OfferKind.SETTLEMENT``), and
-    grouping any of the others into a sub-value would only re-spell the
-    template's reads of them.
+    Pylint: ``too-many-instance-attributes`` (8/7) -- the eighth is
+    :attr:`balance_question` (**ruling#5127**), and these ARE one tick: what
+    it names, when it lands, what it books and what the statement shows,
+    whether a figure may be typed and what typing one asks, which tally it
+    counts in, and which section.  Grouping any of them into a sub-value would
+    only re-spell the template's reads of them.
 
     The TRANSACTION arm's offer (plan step X-f2-c2, ruling **R-FA**), beside
     the purchase arm's :class:`OutstandingPurchase`, and the TRANSFER arm's
     too (plan step X-f2-c3).  Ticking a row settles it through
     ``transaction_service.settle_transaction`` -- the same verb the grid's
     Mark Paid calls -- stamping the statement's own day; ticking a leg settles
-    its transfer through ``transfer_service.settle_transfer``.  A row planned
-    on ANOTHER account whose kept payment is on this one (plan step
-    ``credit_card:CC-5-4b``) is offered by the transaction arm's second scope
-    and settles through the same verb.
+    its transfer through ``transfer_service.settle_transfer``.
 
     Attributes:
-        key: WHICH thing is offered: a row's ``budget.transactions`` id --
-            whichever of its two lists offers it -- or a
+        key: WHICH thing is offered: a row's ``budget.transactions`` id, or a
             transfer leg's ``(transfer id, account id)`` pair --
             ``transfer_legs.cell_key``, the ONE place a row and a leg are told
             apart (ruling **R-BAL87**).  It was ``transaction_id``, holding a
@@ -336,61 +354,20 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
             legitimately IS total spend
             (``cash_ledger.off_statement_sum`` is the difference).
         is_income: Whether this row is money ARRIVING.  The panel counts
-            deposits separately from payments (ruling **R-FD**) because a
-            deposit and a bill do not sum to anything a reader wants.
+            money in separately from money out (ruling **R-FD**) because a
+            deposit and a bill do not sum to anything a reader wants; what it
+            calls each is :class:`SettleNoun`'s.
         kind: The section this offer puts its block in, TAGGED by the arm that
             produced it rather than derived downstream -- see
             :class:`OfferKind` for the two defects deriving it caused.  This
             arm sets ``DEPOSIT`` for income, ``ENVELOPE`` for a purchase-tracked
             row and ``BILL`` for the rest; the transfer arm sets ``TRANSFER``
-            on every offer it makes (plan step X-f2-c3); the transaction arm's
-            second scope sets ``SETTLEMENT`` (plan step
-            ``credit_card:CC-5-4b``).
-        closes_envelope: Whether ticking this offer CLOSES an envelope -- its
-            row is purchase-tracked, so the tick ends a budget line rather
-            than only recording a payment (see
-            :attr:`OutstandingGroup.settle_closes_an_envelope`).  A fact of
-            its own rather than read off :attr:`kind` since plan step
-            ``credit_card:CC-5-4b`` (ruling **R-CC119**): a ``SETTLEMENT``
-            offer's kind names where its row is PLANNED, and an empty
-            envelope reopened there still closes when ticked.  Both row
-            scopes read it off the ONE classification that tags a row
-            ``ENVELOPE`` (``_transactions._offer_kind``), so on a row's own
-            list it and :attr:`kind` cannot part; a transfer leg's is
-            ``False``, since a leg is never purchase-tracked.
-        withdraws: What ticking it would take out of its MATCHES -- the
-            accepted acts left naming no app row and the bank lines they
-            free (:class:`~app.services.match_withdrawal.MatchWithdrawal`),
-            read through the act's own twin by the arm's reader (plan step
-            ``credit_card:CC-5-4a-5``, ruling **R-CC76**: the panel names
-            what a tick would free before the press, from the same read it
-            acts on).  Read for one shape: a row on this account settling
-            FROM its purchases while holding the payment a revert kept
-            (``_transactions._settle_one``), which after rulings **R-CC125**
-            and **R-CC126** is the one tick of a FRESH page the panel can
-            caption; ``None`` for every other.  It holds the matches this
-            tick empties BY ITSELF; one it empties only with other ticks is
-            :attr:`shared`'s.  One tick it does not read can still take a
-            payment off, uncaptioned (``_transactions._settle_one``: ledger
-            row **BAL-596**).  The panel prints the caption and posts the
-            lines it names (:attr:`shown_field`) only where it frees one.
-        shared: The matches this tick withdraws only TOGETHER with other rows
-            on the same list (leaf 5c-2c-1, ruling **R-CC135**,
-            :class:`~._named.SharedMatch`) -- read in the same one pass as
-            :attr:`withdraws`; empty for every tick but that same shape, and
-            for every leg.
-
+            on every offer it makes (plan step X-f2-c3).
         balance_question: Whether the balance typed for the card already includes
             this payment, asked where another amount is typed in the box
             (**ruling#5127**, ``transfer_service.balance_question``).  ``None`` for
             every offer but a payoff's on the account that pays it.
 
-    :attr:`withdraws` and :attr:`shared` DEFAULT to a tick that frees
-    nothing: the one arm that reads them adds them to the offer it built
-    (``_transactions.outstanding_transactions``), and a tick an arm leaves
-    at the default names no line, so a save of it that would free one is
-    refused (ruling **R-CC127**: *"A button with no warning sends
-    nothing"*).
     """
 
     key: "int | tuple[int, int]"
@@ -400,9 +377,6 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
     is_correctable: bool
     is_income: bool
     kind: OfferKind
-    closes_envelope: bool
-    withdraws: MatchWithdrawal | None = None
-    shared: "tuple[SharedMatch, ...]" = ()
     balance_question: BalanceQuestion | None = None
 
     @property
@@ -456,17 +430,6 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
         """
         return f"{self.tick_form.control_prefix}{self.tick_id}"
 
-    @property
-    def shown_field(self) -> "str | None":
-        """Return the field name this tick posts its caption's bank lines under.
-
-        Returns:
-            :attr:`TickForm.shown_prefix` followed by :attr:`tick_id`, or
-            ``None`` for a leg, whose tick names no line.
-        """
-        prefix = self.tick_form.shown_prefix
-        return None if prefix is None else f"{prefix}{self.tick_id}"
-
 
 @dataclass(frozen=True)
 class OutstandingPurchase:
@@ -484,9 +447,10 @@ class OutstandingPurchase:
 
     Attributes:
         entry_id: The ``budget.transaction_entries`` id, and the value the
-            tick posts back.  Re-scoped by
-            :func:`~app.services.reconcile_service.record_settled_days` rather
-            than trusted, so publishing it grants nothing.
+            tick posts back.
+            :func:`~app.services.reconcile_service.record_settled_days` looks for
+            it in the list as it then stands rather than trusting it, so
+            publishing it grants nothing.
         purchased_on: The day the purchase was MADE -- the budget clock, and
             what the row is captioned with.  Never the day it settled: a
             purchase in an envelope has no settle day, which is the definition,
@@ -556,11 +520,7 @@ class OutstandingGroup:
         name: The parent's name, for the block's heading -- for a transfer's
             block, its leg's label composed from the endpoints' CURRENT names
             (``transfer_legs.TransferLeg.name``) since leaf
-            ``balance:X-bi-6-4c-2``, where it was the shadow's stored copy;
-            for a row planned on ANOTHER account (plan step
-            ``credit_card:CC-5-4b``), the row's name with that account's and
-            where its money moved, "Groceries (Checking's plan, paid from this
-            card)" (rulings **R-CC111** / **R-CC117**).
+            ``balance:X-bi-6-4c-2``, where it was the shadow's stored copy.
         period: The pay period the parent is budgeted in, as the owner's
             calendar DERIVES it, so the heading names WHICH one.  **Without it
             two blocks can carry the identical heading**: the recurrence engine
@@ -634,10 +594,8 @@ class OutstandingGroup:
 
         **A purchase's ``ENVELOPE`` tag says it was filed in one WHEN IT WAS
         WRITTEN** (``entry_service.create_entry`` checks ``tracks_purchases``),
-        and a template's ``is_envelope`` is editable afterwards (the panel's own
-        ``settle_row`` macro says so).  A de-enveloped parent still holding
-        purchases therefore sections as an ENVELOPE here and as a ``BILL`` the
-        moment its own close becomes offerable -- a mis-section, no wrong figure.
+        and its parent is still one: no save makes a paycheck holding purchases
+        stop taking them (``leftover_setting_service``, step#6530).
 
         **The settle's tag wins over the purchases**, and the case is real: an
         envelope with outstanding purchases AND an overdue close is one block,
@@ -684,20 +642,17 @@ class OutstandingGroup:
         through ids and predicates here, never through a name a template
         matches on.
 
-        **Read off the offer's own fact, not off the block's section**, since
-        plan step ``credit_card:CC-5-4b`` (ruling **R-CC119**).  It asked
-        ``kind is ENVELOPE`` until then, which was the same answer while every
-        section named what its rows ARE; a "Paid from this account" block's
-        section names where its row is PLANNED, and an empty envelope reopened
-        there closes when ticked like any other -- so the panel prints "Close
-        Groceries (Checking's plan, paid from this card)", the verb Checking's
-        own list prints for the same row.
+        **Read off the offer's own tag** (:attr:`OutstandingTransaction.kind`):
+        an arm tags a purchase-tracked row ``ENVELOPE`` and nothing else.  The
+        offer held it as a field of its own while a "Paid from this account"
+        section named where a row was PLANNED instead of what it was (ruling
+        **R-CC119**), until step#6229 deleted that section.
 
         Returns:
             True for a block carrying its parent's own tick when that tick
-            closes an envelope (:attr:`OutstandingTransaction.closes_envelope`).
+            closes an envelope.
         """
-        return self.settle is not None and self.settle.closes_envelope
+        return self.settle is not None and self.settle.kind is OfferKind.ENVELOPE
 
     @property
     def total(self) -> Decimal:
@@ -722,12 +677,44 @@ class OutstandingGroup:
 
 
 @dataclass(frozen=True)
+class NotInIt:
+    """An unpaid payment into a card its owner said is not in the balance typed.
+
+    The card's list leaves it out and says so (**ruling#6697**): offered, a tick would
+    mark it Paid and put it in the balance he has just said does not hold it.  The next
+    balance asks about it again.
+
+    Attributes:
+        amount: What marking it Paid would record.
+        paid_from: The name of the account it is still to leave.
+        dated: The day it is planned for, as the question named it.
+    """
+
+    amount: Decimal
+    paid_from: str
+    dated: date
+
+
+@dataclass(frozen=True)
+class Tally:
+    """How many offers of one kind a set holds, and what they come to.
+
+    Attributes:
+        count: How many ticks they are.
+        total: The SIGNED sum of their amounts.
+    """
+
+    count: int
+    total: Decimal
+
+
+@dataclass(frozen=True)
 class OutstandingSet:
     """What a statement of one civil day could still settle, grouped.
 
-    **There are THREE tallies and deliberately no fourth that sums them**
-    (ruling **R-FA**, extended by **R-FD**).  A single ``total`` double-counts
-    the moment the close tick joins the purchases: an envelope settles at
+    **Each kind of money has its own tally and deliberately none sums them**
+    (ruling **R-FA**, extended by **R-FD** and **ruling#6568**).  A single
+    ``total`` double-counts the moment the close tick joins the purchases: an envelope settles at
     ``sum(entries)``, so counting its two `$40` / `$60` purchases AND its `$100`
     close reports `$200` against `$100` of money.  And a payment and a deposit
     do not sum to anything a reader wants.  Naming each tally for exactly what
@@ -754,14 +741,13 @@ class OutstandingSet:
             what the envelope's reservation is really holding, since `$120.00`
             is expected to leave and `$45.00` to arrive.  The count stays a
             count of ROWS: it says how many ticks the owner has to make.
-        payment_count: How many EXPENSE rows the set offers -- an envelope's
-            own close, or a bill, whichever list offers it (a row planned on
-            another account is counted here too, plan step
-            ``credit_card:CC-5-4b``).  Ticking one settles the row.
-        payment_total: What those rows would book.
-        deposit_count: How many INCOME rows the set offers -- money the
-            projection is still waiting to arrive (ruling **R-FD**).
-        deposit_total: What those rows would book.
+        settles: The settle offers -- an envelope's own close, a bill, money
+            the projection is still waiting to arrive, a transfer's leg --
+            tallied under what each is to this account
+            (:class:`SettleNoun`), in that class's order: how many there are,
+            and what ticking them would book.  It holds only the nouns
+            something is counted under, so a card's never names a deposit nor
+            checking's a charge.
 
     Counting lives here and not in the template because these are the figures
     the panel's copy pluralises on, and money-adjacent counting belongs on the
@@ -771,10 +757,7 @@ class OutstandingSet:
     groups: "tuple[OutstandingGroup, ...]"
     purchase_count: int
     purchase_total: Decimal
-    payment_count: int
-    payment_total: Decimal
-    deposit_count: int
-    deposit_total: Decimal
+    settles: "Mapping[SettleNoun, Tally]"
 
     @classmethod
     def empty(cls) -> "OutstandingSet":
@@ -782,17 +765,15 @@ class OutstandingSet:
 
         The ROUTE's shape for an account carrying no assertion at all: there is
         no day for anything to be inside of, so the producer is never asked.
-        It is a constructor here rather than a literal there because the zeros
-        are MONEY, and the services boundary is where money is built (a route
+        It is a constructor here rather than a literal there because the zero
+        is MONEY, and the services boundary is where money is built (a route
         composing ``Decimal("0.00")`` is the shape ``outstanding_total`` had
         before plan step X-f2-c1, and it is how a caller ends up quantising).
         """
-        zero = Decimal("0.00")
         return cls(
             groups=(),
-            purchase_count=0, purchase_total=zero,
-            payment_count=0, payment_total=zero,
-            deposit_count=0, deposit_total=zero,
+            purchase_count=0, purchase_total=Decimal("0.00"),
+            settles={},
         )
 
     @property
@@ -812,11 +793,7 @@ class OutstandingSet:
         wrong for a different reason each leaf; "nothing to tick" survives all
         of them.
         """
-        return (
-            self.purchase_count == 0
-            and self.payment_count == 0
-            and self.deposit_count == 0
-        )
+        return self.purchase_count == 0 and not self.settles
 
 
 @dataclass(frozen=True)
@@ -855,10 +832,7 @@ class ReconcileSubmission:
             money as having moved.
         entry_ids: The purchase entry ids the user ticked.
         transaction_ids: The source-row ids the user ticked
-            (:attr:`TickForm.ROW`), from either of a row's two lists: the
-            write union hands them to BOTH row scopes, which partition on the
-            row's account (ruling **R-CC116**, plan step
-            ``credit_card:CC-5-4b``).
+            (:attr:`TickForm.ROW`).
         corrections: ``{transaction id: amount}`` from the rows' amount
             boxes.  Passed through: the arm decides which of them it may READ
             (ruling **R-FF**) and the settle verb decides whether each is a
@@ -870,19 +844,6 @@ class ReconcileSubmission:
             ticks' amount boxes, passed through on the same terms as
             :attr:`corrections`.  A field of its own because a transfer id and
             a row id can be the same number.
-        named: What the panel's captions NAMED, as the page posted them
-            back (:class:`~._named.NamedLines`, plan step ``credit_card:CC-5-4a-5``,
-            rulings **R-CC76** / **R-CC127** / **R-CC135**): the save's one
-            press is graded against :meth:`~._named.NamedLines.for_ticks` over
-            :attr:`transaction_ids` (``_assemble.record_reconciliation``).
-            Owner input and never a scope: the press only compares it, whole,
-            with what the save frees.  A transfer's tick names none, so there
-            is no transfer twin.  **Defaults to EMPTY -- every tick named
-            nothing**, the default every settle verb under it already has
-            (``None``: nothing shown) for the ruled reason: *"A button with no
-            warning sends nothing"* (ruling **R-CC127**), so a submission
-            built without it refuses any tick that would free a line rather
-            than freeing one unannounced.
     """
 
     statement: Statement
@@ -891,4 +852,3 @@ class ReconcileSubmission:
     corrections: "dict[int, Decimal]"
     transfer_ids: "set[int]"
     transfer_corrections: "dict[int, Decimal]"
-    named: NamedLines = field(default_factory=NamedLines)

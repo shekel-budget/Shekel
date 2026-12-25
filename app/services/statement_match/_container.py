@@ -35,7 +35,7 @@ from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import TxnTypeEnum
+from app.enums import LeftoverAnswerEnum, TxnTypeEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
@@ -45,11 +45,11 @@ from app.models.transaction_template import TransactionTemplate
 from app.services import (
     transaction_service,
 )
+from app.services.card_item_row import item_row_for
 from app.services.cash_ledger import books_hold, required_books_start
 from app.services.one_off import (
     OneOffToPlace,
     another_row_answers,
-    due_date_for,
     holds_a_row_in,
     place_one_off,
     place_row_of,
@@ -194,11 +194,12 @@ def reject_ambiguous_destination(creation: PurchaseCreation) -> None:
     """Refuse a submission naming two destinations or none.
 
     The arms are exclusive by construction: a purchase has exactly one parent,
-    so "put it in this envelope", "make an envelope for it" and "place a row
-    of this definition for it" cannot two of them be the answer.  Stated as a
-    refusal rather than a precedence rule -- a door that silently preferred
-    one arm would record something the owner did not ask for.  THREE arms
-    since leaf 7b-3 of ``balance:X-bi-7b`` (ruling **R-BAL24**).
+    so "put it in this envelope", "make an envelope for it", "place a row of
+    this definition for it" and "it is this card's interest" cannot two of
+    them be the answer.  Stated as a refusal rather than a precedence rule -- a
+    door that silently preferred one arm would record something the owner did
+    not ask for.  The third arm is leaf 7b-3 of ``balance:X-bi-7b``'s (ruling
+    **R-BAL24**) and the fourth step#1247's (ruling#6720).
 
     Args:
         creation: What the owner submitted.
@@ -210,12 +211,13 @@ def reject_ambiguous_destination(creation: PurchaseCreation) -> None:
         creation.transaction_id is not None,
         creation.new_envelope is not None,
         creation.template_id is not None,
+        creation.card_item is not None,
     ))
     if named != 1:
         raise ValidationError(
             "Choose exactly one place for this purchase: an envelope you "
-            "already have, a new one, or a one-off envelope to place here.  "
-            "Nothing was changed."
+            "already have, a new one, a one-off envelope to place here, or "
+            "a card's own interest or fees.  Nothing was changed."
         )
 
 
@@ -284,8 +286,9 @@ def _existing_envelope(
     15 the sentence about the envelope being gone rather than a refusal from
     a tier deeper.  **A match that merely NAMES the envelope refuses nothing
     since plan step ``credit_card:CC-5-4a-5``** (leaf 5c-2b, finding
-    **CC-385**, ruling **R-CC141**): a Projected envelope's payment a match
-    names is one its revert kept un-dated, which counts nothing.
+    **CC-385**, ruling **R-CC141**), and none can name a Projected envelope's
+    payment since step#6229: undoing the payment removes it, and with it the
+    match.
 
     **The PERIOD is part of that set and a first version left it out**, so the
     screen offered the line's own period and the door accepted any of them --
@@ -432,8 +435,8 @@ def _create_envelope(
     becomes structural); nothing because the spending was unplanned, and a
     budget equal to the spend would make it look planned.
 
-    **It is an ENVELOPE (``is_envelope=True``), and that is the whole point of
-    the arm.**  A plain row would be a budget line that is also its own single
+    **It is an ENVELOPE (its leftover money carries over), and that is the whole
+    point of the arm.**  A plain row would be a budget line that is also its own single
     payment, so the next statement line for the same merchant would have
     nowhere to go; an envelope can hold that one too, and the row's cost stays
     the sum of what the bank actually showed.
@@ -467,7 +470,10 @@ def _create_envelope(
             name=creation.new_envelope.name,
             amount=_NO_BUDGET,
             category_id=category.id,
-            is_envelope=True,
+            # What every envelope but two starts as (ruling#6448).
+            leftover_answer_id=ref_cache.leftover_answer_id(
+                LeftoverAnswerEnum.CARRIES_OVER,
+            ),
         ),
         period,
         # **The BASELINE scenario, unconditionally.**  A what-if scenario is a
@@ -488,8 +494,8 @@ def _placeable_definition(
 
     The same offer-versus-accept discipline :func:`_existing_envelope` keeps,
     resolved against the SAME set the screen offered from: the pass's
-    :attr:`~._rules.RuleView.placeable_templates`, which is
-    :func:`~._rules._offerable_template_rows` (the active envelope definitions
+    :attr:`~._rules.RuleView.placeable`, which is
+    :func:`~._offerable.offerable_template_rows` (the active envelope definitions
     on the accounts this statement's spending is budgeted on, income excluded)
     narrowed to those with no rule.  A definition outside that set is refused
     here whatever the submission says -- a foreign one, a recurring one, one
@@ -533,7 +539,7 @@ def _placed_or_held(
     here is a definition with no offerable row in this paycheck.
 
     **Placed only where the paycheck holds NO row of the definition and no
-    row of it answers the paycheck's start** (``one_off.holds_a_row_in``,
+    row of it is due on the paycheck's start** (``one_off.holds_a_row_in``,
     ``one_off.another_row_answers``: R-BAL24's one row per paycheck and the
     occurrence index's own predicate, asked at the door as the placement
     asks them at the screen).  A cancelled, credited, match-claimed or
@@ -553,19 +559,23 @@ def _placed_or_held(
         ``(row, created)`` -- the row, and whether this act placed it.
 
     Raises:
-        ValidationError: When the paycheck already holds a row of the
-            definition, a row of it answers the day the placed row would, or
-            the definition's account's books open after the line posted.
+        ValidationError: When the definition is a bill in that paycheck, the
+            paycheck already holds a row of it, a row of it answers the day the
+            placed row would, or its account's books open after the line posted.
     """
     already = act.minted.row_for(definition.id, period.period_id)
     if already is not None:
         return db.session.get(Transaction, already), False
+    if not definition.leftover_setting.is_envelope_on(period.start_date):
+        raise ValidationError(
+            f"{definition.name} takes no purchases in this pay period: its "
+            f"money left over is unpaid until paid.  Reload the page and pick "
+            f"another place.  Nothing was changed."
+        )
     scenario_id = require_baseline_scenario(act.scope.owner_id).id
     if holds_a_row_in(
         definition.id, scenario_id, period.period_id,
-    ) or another_row_answers(
-        definition.id, scenario_id, due_date_for(None, period),
-    ):
+    ) or another_row_answers(definition.id, scenario_id, period.start_date):
         raise ValidationError(
             f"This pay period already holds a row of {definition.name} that "
             f"cannot take a purchase, and an item holds one row per "
@@ -635,7 +645,7 @@ def _close_day(
 ) -> "SettleDay | None":
     """Return the day this envelope should CLOSE on, or ``None`` to leave it.
 
-    Three cases, and the middle one is the correction adversarial review found
+    Four cases, and the second is the correction adversarial review found
     2026-08-20.
 
     * a container this act CREATED closes on the day the bank took the money it
@@ -654,7 +664,12 @@ def _close_day(
     * a container that ALREADY EXISTED keeps its own close day.  That is the
       shipped behaviour of the destination arm and it is deliberate: that row's
       close is a record the OWNER made, and re-dating it would edit their
-      record rather than complete this press's own.
+      record rather than complete this press's own;
+    * **the row of one of the card's own items keeps its close day too, an
+      earlier line of this press having placed it or not** (step#1247), as the
+      row of its cash back does (:func:`~app.services.card_cash_back
+      .place_redemption`): every entry under it carries its own posting day,
+      and no day of the owner's is on it.
 
     Args:
         creation: What the owner submitted, which says which arm this is.
@@ -679,7 +694,7 @@ def _close_day(
     """
     if created:
         return observed
-    if creation.transaction_id is not None:
+    if creation.transaction_id is not None or creation.card_item is not None:
         return None
     # A line joining the row an earlier line of this press minted or placed
     # -- the new-envelope arm's, or the PLACE arm's, second line in one
@@ -730,7 +745,7 @@ def close_container(
         # so.**  A first version justified this by calling a Projected `$0.00`
         # row "carry-forward bait that would roll a NEGATIVE leftover", which is
         # measurably FALSE -- an unspent budget is floored at zero by its one
-        # producer (``cash_ledger.unspent_budget``).  Found by adversarial
+        # producer (``planned_and_spent``).  Found by adversarial
         # design review 2026-08-19.
         #
         # The real reason is narrower and holds: this row records money that has
@@ -757,7 +772,7 @@ class ActReads:
         scope: The pass (:class:`~._scope.ReviewScope`).
         minted: What this REQUEST has already minted or placed.
         placeable: The rule-less definitions a PLACE creation may name
-            (:attr:`~._rules.RuleView.placeable_templates`).
+            (:attr:`~._rules.RuleView.placeable`).
         posted_on: The day the bank posted the line, which is the day an
             envelope put down for it closes on.
     """
@@ -777,8 +792,9 @@ def resolve_destination(
 
     The arms of ruling **R-FX**, resolved in one place: an envelope the owner
     picked from the set the screen offers, one this door creates for the
-    line, or -- since leaf 7b-3 of ``balance:X-bi-7b`` (ruling **R-BAL24**)
-    -- a row of a rule-less definition PLACED in the line's period.
+    line, a row of a rule-less definition PLACED in the line's period (leaf
+    7b-3 of ``balance:X-bi-7b``, ruling **R-BAL24**), or the row of one of the
+    card's own items (step#1247, ruling#6720).
     :func:`reject_ambiguous_destination` has already refused a submission
     naming two arms or none, so the branch below is a dispatch rather than a
     preference.
@@ -799,14 +815,24 @@ def resolve_destination(
         ValidationError: When the named envelope is not one the screen could
             have offered, the named category is not this owner's, the named
             definition is not one the pass could offer to place, the
-            paycheck already holds its row, or the account the envelope would
-            go on opened its books after the line posted.
+            paycheck already holds its row, the account the envelope would
+            go on opened its books after the line posted, or one of a card's
+            items is named on an account that is no credit card.
     """
     if creation.transaction_id is not None:
         return (
             _existing_envelope(creation, period.period_id, act.scope),
             False,
         )
+    if creation.card_item is not None:
+        # The item is the STATEMENT's own account's, whose books the door has
+        # already held this line to.
+        under = item_row_for(
+            db.session.get(Account, act.scope.account_id), creation.card_item,
+            period,
+            scenario_id=require_baseline_scenario(act.scope.owner_id).id,
+        )
+        return under.row, under.placed
     if creation.template_id is not None:
         return _placed_or_held(
             _placeable_definition(creation, act.placeable), period, act,

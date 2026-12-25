@@ -34,6 +34,7 @@ from tests._test_helpers import (
     resolved_amount,
     rhythm_of,
     start_test_pay_list,
+    leftover_answer_for,
 )
 from app.services.balance_at import BalanceContext
 from app.services.row_valuation import settled_figure
@@ -62,6 +63,7 @@ def _create_profile(seed_user):
         account_id=seed_user["account"].id,
         category_id=cat.id,
         transaction_type_id=income_type.id,
+        leftover_answer_id=leftover_answer_for(),
         name="Day Job",
     )
     db.session.add(template)
@@ -129,6 +131,7 @@ class TestTemplateDoubleSubmit:
                 "amount": "1200.00",
                 "category_id": seed_user["categories"]["Rent"].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": seed_user["account"].id,
                 # A transaction template REQUIRES a cadence since plan step
                 # balance:X-bi-7b (R-BAL23); the double-submit is what this
@@ -282,6 +285,7 @@ class TestTransactionDoubleSubmit:
                 "scenario_id": str(seed_user["scenario"].id),
                 "category_id": str(seed_user["categories"]["Rent"].id),
                 "transaction_type_id": str(expense_type.id),
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": str(seed_user["account"].id),
             }
 
@@ -336,6 +340,7 @@ class TestTransactionDoubleSubmit:
                 "scenario_id": str(seed_user["scenario"].id),
                 "category_id": str(seed_user["categories"]["Rent"].id),
                 "transaction_type_id": str(expense_type.id),
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": str(seed_user["account"].id),
             }
 
@@ -350,6 +355,7 @@ class TestTransactionDoubleSubmit:
                 "scenario_id": str(seed_user["scenario"].id),
                 "category_id": str(seed_user["categories"]["Rent"].id),
                 "transaction_type_id": str(expense_type.id),
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": str(seed_user["account"].id),
             }
             resp2 = auth_client.post("/transactions", data=invalid_data)
@@ -383,6 +389,7 @@ class TestTransactionDoubleSubmit:
                 "scenario_id": str(seed_user["scenario"].id),
                 "category_id": str(seed_user["categories"]["Rent"].id),
                 "transaction_type_id": str(expense_type.id),
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": str(seed_user["account"].id),
             }
             resp1 = auth_client.post("/transactions", data=invalid_data)
@@ -396,6 +403,7 @@ class TestTransactionDoubleSubmit:
                 "scenario_id": str(seed_user["scenario"].id),
                 "category_id": str(seed_user["categories"]["Rent"].id),
                 "transaction_type_id": str(expense_type.id),
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": str(seed_user["account"].id),
             }
             resp2 = auth_client.post("/transactions", data=valid_data)

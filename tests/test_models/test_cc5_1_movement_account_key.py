@@ -42,8 +42,12 @@ from sqlalchemy import text
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.services import entry_service, transaction_service
+from tests._card_items import (
+    down_past_the_card_items,
+    up_past_the_card_items,
+)
+from tests._events import bought
 from tests._test_helpers import (
-    add_entry,
     create_savings_account,
     generate_row_of,
     load_migration_module,
@@ -69,9 +73,16 @@ _M_CARD = load_migration_module(
 #: downgrade makes that superkey itself, so this one goes before it.
 _M_ITEM = load_migration_module("b5c8e2d7f914_a_card_owns_one_cash_back_item.py")
 
+#: Another newer dependent of ``_M_CARD``'s (task#6655): one paycheck's choice
+#: names its item with its owner by ``uq_transaction_templates_id_user``, which
+#: ``_M_CARD``'s downgrade drops.
+_M_CHOICE = load_migration_module("d4b7e1a90c36_one_paycheck_can_differ.py")
+
 
 def _downgrade(session):
     """Run this revision's ``downgrade`` after its newer dependents'."""
+    down_past_the_card_items(session)
+    _run(_M_CHOICE.downgrade, session)
     _run(_M_ITEM.downgrade, session)
     _run(_M_CARD.downgrade, session)
     _run(_M_CC5_1.downgrade, session)
@@ -82,6 +93,8 @@ def _upgrade(session):
     _run(_M_CC5_1.upgrade, session)
     _run(_M_CARD.upgrade, session)
     _run(_M_ITEM.upgrade, session)
+    _run(_M_CHOICE.upgrade, session)
+    up_past_the_card_items(session)
 
 
 _NEW_KEYS = (
@@ -158,10 +171,7 @@ class TestTheRevisionRoundTrips:
         that looks right.
         """
         row = _envelope_row(seed_user, seed_periods[0])
-        add_entry(
-            db.session, seed_user, row, Decimal("18.64"),
-            seed_periods[0].start_date,
-        )
+        bought(row, Decimal("18.64"), seed_periods[0].start_date)
         db.session.commit()
         before = db.session.execute(
             text("SELECT count(*) FROM budget.transaction_entries"),
@@ -192,15 +202,8 @@ class TestTheRevisionRoundTrips:
             seed_second_user, seed_second_user["bootstrap_period"],
             name="Theirs",
         )
-        for row, seed, amount in (
-            (mine, seed_user, "18.64"),
-            (mine, seed_user, "7.10"),
-            (theirs, seed_second_user, "42.00"),
-        ):
-            add_entry(
-                db.session, seed, row, Decimal(amount),
-                row.pay_period.start_date,
-            )
+        for row, amount in ((mine, "18.64"), (mine, "7.10"), (theirs, "42.00")):
+            bought(row, Decimal(amount), row.pay_period.start_date)
         db.session.commit()
         ids_by_row = {
             mine.id: [e.id for e in mine.entries],
@@ -251,10 +254,7 @@ class TestTheDowngradeREFUSESAMovementOffItsRowsAccount:
             seed_user, db.session, "Savings", Decimal("0.00"),
         )
         row = _envelope_row(seed_user, seed_periods[0])
-        add_entry(
-            db.session, seed_user, row, Decimal("18.64"),
-            seed_periods[0].start_date,
-        )
+        bought(row, Decimal("18.64"), seed_periods[0].start_date)
         swipe = row.entries[0]
         swipe.account = savings
         db.session.commit()
@@ -280,10 +280,7 @@ class TestTheDowngradeREFUSESAMovementOffItsRowsAccount:
         migration that could never be downgraded at all.
         """
         row = _envelope_row(seed_user, seed_periods[0])
-        add_entry(
-            db.session, seed_user, row, Decimal("18.64"),
-            seed_periods[0].start_date,
-        )
+        bought(row, Decimal("18.64"), seed_periods[0].start_date)
         db.session.commit()
 
         _downgrade(db.session)

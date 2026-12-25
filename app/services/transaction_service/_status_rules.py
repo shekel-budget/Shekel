@@ -10,8 +10,8 @@ does.**  A row put on the card is stored Paid and drawn Credit
 (``grid_view_service.drawn_status``), which is a label and no status
 (ruling#5810): the popover labels the row's own option with it, and that option
 posts Paid.  So what is offered (:func:`offerable_status_ids`) and what is
-posted are the state machine's own ids, and only the sentence refusing one says
-Credit (:func:`verify_requested_status`, task#3057).
+posted are the state machine's own ids, and the sentence refusing one names no
+status the screen does not draw (:func:`verify_requested_status`).
 
 **It is a display convention with an enforced consequence**, which is why it is
 a leaf of its own rather than a line inside the settle.  Every reader of the
@@ -28,10 +28,9 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.models.transaction import Transaction
-from app.services.card_cash_back_item import holds_cash_back
+from app.services.card_item import item_kind_of_row
 from app.services.state_machine import allowed_transitions, verify_transition
-from app.services.status_seam import settled_on_a_card
-from app.utils.balance_predicates import is_identity_move
+from app.services.status_seam import undo_act, undo_refusal
 
 
 def settled_status_member(txn: Transaction) -> StatusEnum:
@@ -220,8 +219,8 @@ def offerable_status_ids(txn: Transaction) -> frozenset[int]:
     Until ruling#5810 the set named Credit's own ``ref.statuses`` row there,
     and the door read a posted one back as Paid.
 
-    **A card's Cash back row is offered staying put alone** (step#1038;
-    :func:`_reject_reopening_cash_back` says why and refuses the rest).
+    **A row of a card's own item is offered staying put alone** (step#1038;
+    ``status_seam.card_item_refusal`` says why, and the seam refuses the rest).
 
     Args:
         txn: The row the dropdown is being rendered for.
@@ -230,26 +229,23 @@ def offerable_status_ids(txn: Transaction) -> frozenset[int]:
         The legal successor ids, the row's own among them, minus the settled
         status this row's type does not take.
     """
-    if txn.status.is_settled and holds_cash_back(txn):
+    if txn.status.is_settled and item_kind_of_row(txn) is not None:
         return frozenset({txn.status_id})
     return allowed_transitions(txn) - _mismatched_settled_status_ids(txn)
 
 
 def verify_requested_status(txn: Transaction, requested: int) -> None:
-    """Refuse a move the popover's Save asks for that the row cannot make, in its drawn status.
+    """Refuse a move the popover's Save asks for that the row cannot make, in plain words.
 
     The state machine grades the move on the STORED status
     (``state_machine.verify_transition``), and its sentence names that status,
     so on a row put on the card it said "from Paid" in a cell labelled Credit
-    (review L4 of task#3054).  A move refused on such a row, whose only moves
-    are staying as it is and going back to Projected, is therefore said here
-    in plain words with what each does (task#3057); every other row is drawn
-    as it is stored and keeps the state machine's sentence.  (A posted Credit
-    had a sentence of its own until ruling#5810 took Credit out of
-    ``ref.statuses``: no option posts one.)
-
-    One refusal is this module's own, on a move the state machine allows: a
-    card's Cash back row stays Paid (:func:`_reject_reopening_cash_back`).
+    (review L4 of task#3054).  A paid row has one move, taking its payment
+    back, so another asked of it is told that (step#6229), or why it may not
+    be taken back (``status_seam.undo_refusal``); every other row keeps the
+    state machine's sentence.  (A posted Credit had a sentence of its own
+    until ruling#5810 took Credit out of ``ref.statuses``: no option posts
+    one.)
 
     The PATCH door's early check, for error precedence (``routes/transactions/
     _gates``); the status seam re-runs the state machine's own.
@@ -261,44 +257,17 @@ def verify_requested_status(txn: Transaction, requested: int) -> None:
     Raises:
         ValidationError: When the state machine refuses the move.  A 400 at
             the route.
-        ValueError: From ``status_seam.settled_on_a_card``, on a row holding
-            two covering movements.
+        AmountUnresolvable: From ``status_seam.undo_refusal``.
+        UnsupportedStateError: From ``status_seam.undo_refusal``.
     """
     try:
         verify_transition(txn, requested)
     except ValidationError as refusal:
-        if settled_on_a_card(txn):
-            raise ValidationError(
-                f"{txn.name} is on the card, so its Status can only stay "
-                "Credit or go back to Projected, which takes it off the card."
-            ) from refusal
-        raise
-    _reject_reopening_cash_back(txn, requested)
-
-
-def _reject_reopening_cash_back(txn: Transaction, requested: int) -> None:
-    """Refuse to move a card's Cash back row out of Paid (step#1038).
-
-    An unpaid envelope holds back what is left of its budget, and a redemption
-    raises what is left: $25.00 of cash back under a $0.00 row set back to
-    Projected would hold $25.00 back again, and the card would owe no less for
-    cash back it has paid.  Nothing about the row needs it open: its category
-    is filed while it is Paid, and each redemption under it is corrected or
-    deleted there.
-
-    Args:
-        txn: The row, before any field is written.
-        requested: The status asked for.
-
-    Raises:
-        ValidationError: When *txn* is a settled Cash back row and *requested*
-            is another status.
-    """
-    if is_identity_move(txn, requested) or not txn.status.is_settled:
-        return
-    if holds_cash_back(txn):
-        raise ValidationError(
-            f"{txn.name} is cash back your card has already redeemed, so its "
-            f"Status stays Paid.  To correct or remove a redemption, edit or "
-            f"delete it in the list under the row."
+        if txn.status is None or not txn.status.is_settled:
+            raise
+        way = undo_refusal(txn) or (
+            f"To give it another status, {undo_act(txn)} first."
         )
+        raise ValidationError(
+            f"{txn.name} is {txn.status.name.lower()}. {way}"
+        ) from refusal

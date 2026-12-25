@@ -3,14 +3,14 @@
 :mod:`app.side_band_infrastructure`'s deferred constraint trigger: a
 transfer's side record is DATED exactly while the transfer is settled, and a
 settled transfer records both sides or -- closed at ``$0.00`` -- neither
-(rulings **R-BAL82**, **R-BAL90**, **R-BAL141**; a revert keeps each record
-un-dated, ruling **R-BAL61**).  The two drifts the balance arc's specification
-says are "made unrepresentable here" -- a dated record under an unsettled
-transfer (ruling **R-BAL79**'s "counted once" case) and an un-dated one under
-a settled transfer (ruling **R-BAL147**'s ``UndatedSettleError``) -- are
-refused by the database.  So is a transfer whose ONE settled figure the
-records do not match (the figure arm, rulings **R-BAL365**, **R-BAL366**): a
-figure above zero is recorded on both sides, none or ``0.00`` on neither.
+(rulings **R-BAL82**, **R-BAL90**, **R-BAL141**).  An un-dated record is
+refused under any transfer, by a CHECK (step#6229;
+``test_a_payment_stands_only_under_a_paid_item.py``), so a transfer that is not
+settled holds no record and no figure at all.  A dated record under an unsettled
+transfer (ruling **R-BAL79**'s "counted once" case) is refused here.  So is a
+transfer whose ONE settled figure the records do not match (the figure arm,
+rulings **R-BAL365**, **R-BAL366**): a figure above zero is recorded on both
+sides, none or ``0.00`` on neither.
 
 Each case plants its state the way a writer nobody enumerated would -- the
 bare ORM and raw SQL, around every door -- and COMMITS, because the rule is
@@ -28,17 +28,18 @@ import pytest
 from sqlalchemy import text
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db as _db
 from app.models.transaction_entry import TransactionEntry
-from app.services.settle_day import SettleDay
 from app.side_band_infrastructure import (
+    ALL_ARMS,
     BAND_ARM,
     FIGURE_ARM,
     SIDE_BAND_TRIGGERS,
     apply_side_band_infrastructure,
 )
 from tests._test_helpers import (
+    an_observed_day,
     create_account_of_type,
     create_transfer,
     load_migration_module,
@@ -104,8 +105,19 @@ def _set_figure(xfer, figure):
     )
 
 
-def _record(xfer, seed_user, *, income=False, dated=True):
-    """Stage one side's payment record of *xfer*, dated on :func:`_day` or not.
+def _clear_figure(xfer):
+    """Empty *xfer*'s settled figure and its source in raw SQL, as an undo does."""
+    _db.session.execute(
+        text(
+            "UPDATE budget.transfers SET settled_figure = NULL, "
+            "settled_figure_source_id = NULL WHERE id = :id"
+        ),
+        {"id": xfer.id},
+    )
+
+
+def _record(xfer, seed_user, *, income=False):
+    """Stage one side's payment record of *xfer*, dated on :func:`_day`.
 
     It states no figure: a side's record never does (ruling **R-BAL366**);
     :func:`_set_figure` plants the transfer's.
@@ -120,12 +132,9 @@ def _record(xfer, seed_user, *, income=False, dated=True):
         description="Band record",
         purchased_on=day,
         covers_settlement=True,
+        settled_on=day,
+        settled_day_basis_id=an_observed_day(day).basis_id,
     )
-    if dated:
-        entry.settled_on = day
-        entry.settled_day_basis_id = SettleDay(
-            day=day, basis=SettledDayBasisEnum.OBSERVED,
-        ).basis_id
     _db.session.add(entry)
     return entry
 
@@ -137,8 +146,8 @@ def _commit_refused(match):
     _db.session.rollback()
 
 
-class TestAnUnsettledTransfersRecordsAreUnDated:
-    """Out of the settled band, no side's record is dated."""
+class TestAnUnsettledTransferHoldsNoRecord:
+    """Out of the settled band, neither side holds a record."""
 
     def test_a_dated_record_under_a_projected_transfer_is_refused(
         self, app, seed_user,
@@ -148,17 +157,6 @@ class TestAnUnsettledTransfersRecordsAreUnDated:
         xfer = _transfer(seed_user)
         _record(xfer, seed_user)
         _commit_refused(_UNSETTLED_REFUSED)
-
-    def test_two_kept_records_under_a_projected_transfer_commit(
-        self, app, seed_user,
-    ):
-        """CONTROL: a revert's shape, both sides kept un-dated (ruling R-BAL61)."""
-        del app
-        xfer = _transfer(seed_user)
-        _record(xfer, seed_user, dated=False)
-        _record(xfer, seed_user, income=True, dated=False)
-        _set_figure(xfer, Decimal("500.00"))
-        _db.session.commit()
 
     def test_reverting_a_transfer_whose_records_stay_dated_is_refused(
         self, app, seed_user,
@@ -175,10 +173,10 @@ class TestAnUnsettledTransfersRecordsAreUnDated:
         _set_status(xfer, StatusEnum.PROJECTED)
         _commit_refused(_UNSETTLED_REFUSED)
 
-    def test_a_revert_un_dating_both_in_one_transaction_commits(
+    def test_an_undo_taking_both_off_in_one_transaction_commits(
         self, app, seed_user,
     ):
-        """CONTROL: the writer's own revert, status and both records in one unit."""
+        """CONTROL: the writer's own undo, status, figure and both records in one unit."""
         del app
         xfer = _transfer(seed_user)
         _set_status(xfer, StatusEnum.DONE)
@@ -189,25 +187,13 @@ class TestAnUnsettledTransfersRecordsAreUnDated:
 
         _set_status(xfer, StatusEnum.PROJECTED)
         for record in (expense, income):
-            record.settled_on = None
-            record.settled_day_basis_id = None
+            _db.session.delete(record)
+        _clear_figure(xfer)
         _db.session.commit()
 
 
 class TestASettledTransferRecordsBothSidesOrNeither:
     """In the settled band, each side holds one dated record, or neither side holds one."""
-
-    def test_an_undated_record_under_a_paid_transfer_is_refused(
-        self, app, seed_user,
-    ):
-        """R-BAL147's drift: a settled payment whose record says it did not move."""
-        del app
-        xfer = _transfer(seed_user)
-        _set_status(xfer, StatusEnum.DONE)
-        _record(xfer, seed_user)
-        _record(xfer, seed_user, income=True, dated=False)
-        _set_figure(xfer, Decimal("500.00"))
-        _commit_refused(_SETTLED_REFUSED)
 
     def test_a_record_on_one_side_only_is_refused(self, app, seed_user):
         """Money that left Checking and never arrived anywhere."""
@@ -216,49 +202,6 @@ class TestASettledTransferRecordsBothSidesOrNeither:
         _set_status(xfer, StatusEnum.DONE)
         _record(xfer, seed_user)
         _commit_refused(_SETTLED_REFUSED)
-
-    @pytest.mark.parametrize("sides", [2, 1], ids=["both-sides", "one-side"])
-    def test_a_paid_transfer_holding_no_dated_record_is_refused(
-        self, app, seed_user, sides,
-    ):
-        """The state DC-11's deleted leg arm reported: settled, un-dated records, NONE dated.
-
-        Refused by the rule's un-dated clause alone (``v_undated > 0``): with
-        no dated record, ``v_dated NOT IN (0, 2)`` holds nothing, so the two
-        cases above, which each hold one dated record, cannot grade it.  The
-        status and the records arrive in one transaction (the records' INSERT).
-        """
-        del app
-        xfer = _transfer(seed_user)
-        _set_status(xfer, StatusEnum.DONE)
-        _record(xfer, seed_user, dated=False)
-        if sides == 2:
-            _record(xfer, seed_user, income=True, dated=False)
-            _set_figure(xfer, Decimal("500.00"))
-        _commit_refused(
-            rf"transfer \d+ is settled but its sides hold 0 dated and {sides} un-dated",
-        )
-
-    def test_a_reverted_pair_set_paid_around_the_seam_is_refused(
-        self, app, seed_user,
-    ):
-        """A revert's kept records, then the status alone set Paid by SQL (its UPDATE).
-
-        ``ck_side_record_band_on_status`` carrying the transfer INTO the band
-        over two kept un-dated records: refused by the un-dated clause alone, as
-        above.
-        """
-        del app
-        xfer = _transfer(seed_user)
-        _record(xfer, seed_user, dated=False)
-        _record(xfer, seed_user, income=True, dated=False)
-        _set_figure(xfer, Decimal("500.00"))
-        _db.session.commit()
-
-        _set_status(xfer, StatusEnum.DONE)
-        _commit_refused(
-            r"transfer \d+ is settled but its sides hold 0 dated and 2 un-dated",
-        )
 
     def test_a_paid_transfer_with_no_records_commits(self, app, seed_user):
         """CONTROL: the $0.00 close stores no record on either side, and its figure 0.00."""
@@ -283,10 +226,10 @@ class TestTheFigureAgreesWithTheRecords:
     """The figure arm: a figure above zero is recorded on both sides, none or 0.00 on neither.
 
     Rulings **R-BAL365** and **R-BAL366**.  Each state passes the band (no
-    dated record off a settled transfer, no un-dated one on it), so the
+    record off a settled transfer, both or neither on it), so the
     figure arm's own words are what refuses it; the band's controls above
-    are this arm's controls too (both sides dated at ``500.00``, both kept
-    at ``500.00``, a ``$0.00`` close storing ``0.00``).
+    are this arm's controls too (both sides dated at ``500.00``, a ``$0.00``
+    close storing ``0.00``).
     """
 
     def test_a_settled_transfer_storing_no_figure_is_refused(self, app, seed_user):
@@ -309,25 +252,27 @@ class TestTheFigureAgreesWithTheRecords:
         ("status", "figure", "records", "words"),
         [
             (StatusEnum.PROJECTED, "500.00", 0, r"of 500\.00 but holds 0"),
-            (StatusEnum.PROJECTED, "500.00", 1, r"of 500\.00 but holds 1"),
-            (StatusEnum.PROJECTED, None, 2, r"of none but holds 2"),
+            (StatusEnum.CANCELLED, "500.00", 0, r"of 500\.00 but holds 0"),
+            (StatusEnum.DONE, "500.00", 0, r"of 500\.00 but holds 0"),
             (StatusEnum.DONE, "0.00", 2, r"of 0\.00 but holds 2"),
         ],
-        ids=["a-figure-no-record", "a-figure-one-record",
-             "two-records-no-figure", "zero-two-records"],
+        ids=["a-waiting-transfers-figure", "a-cancelled-transfers-figure",
+             "a-paid-figure-no-record", "zero-two-records"],
     )
     def test_a_figure_its_records_do_not_match_is_refused(
         self, app, seed_user, status, figure, records, words,
     ):
-        """Records and figure out of step: refused whichever way, by the record count."""
+        """Records and figure out of step: refused whichever way, by the record count.
+
+        The first two are what an undo must not leave: a figure on a transfer
+        that is not paid (step#6229).
+        """
         del app
         xfer = _transfer(seed_user)
-        dated = status == StatusEnum.DONE
         _set_status(xfer, status)
-        if figure is not None:
-            _set_figure(xfer, Decimal(figure))
+        _set_figure(xfer, Decimal(figure))
         for income in (False, True)[:records]:
-            _record(xfer, seed_user, income=income, dated=dated)
+            _record(xfer, seed_user, income=income)
         _commit_refused(rf"transfer \d+ stores a settled figure {words}")
 
     def test_a_transfer_inserted_settled_storing_no_figure_is_refused(
@@ -389,6 +334,16 @@ class TestTheRulesAttachments:
         with pytest.raises(ValueError, match="omits 'band'"):
             apply_side_band_infrastructure(lambda _sql: None, arms=(FIGURE_ARM,))
 
+    def test_the_row_arm_leaves_the_transfer_arms_text_alone(self):
+        """``b7d2e4f19a63``'s check function is head's: the row arm has its own."""
+        texts = []
+        for arms in ((BAND_ARM, FIGURE_ARM), ALL_ARMS):
+            emitted = []
+            apply_side_band_infrastructure(emitted.append, arms=arms)
+            texts.append(emitted[0])
+        assert texts[0] == texts[1]
+        assert "refuse_a_side_record_off_its_band_for" in texts[0]
+
     def test_the_bands_revision_installs_its_own_text(self):
         """A replay of ``e616adf7fe22``'s ``(BAND_ARM,)`` installs the band's function byte for byte.
 
@@ -424,7 +379,7 @@ class TestTheRevisionsCensus:
         _db.session.rollback()
 
     def test_a_clean_database_passes_the_census(self, app, seed_user):
-        """CONTROL: a settled pair and a kept pair, both in band, refuse nothing."""
+        """CONTROL: a settled pair, in band, refuses nothing."""
         del app
         settled = _transfer(seed_user)
         _set_status(settled, StatusEnum.DONE)

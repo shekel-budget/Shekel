@@ -10,12 +10,20 @@ from marshmallow import (
 
 from app.schemas.validation._helpers import (
     BaseSchema,
+    PopupAct,
     RowId,
     ShownIds,
     _NON_NEGATIVE_MONETARY,
     _normalize_empty_inputs,
-    _reject_envelope_on_income,
+    _without_the_undone_payment,
     reject_figure_without_its_rendered_companion,
+    reject_undo_without_its_version,
+)
+from app.schemas.validation._leftover import (
+    PAYCHECK_ANSWER_KEY,
+    LeftoverAnswerField,
+    LeftoverAnswerFieldsMixin,
+    PaycheckAnswerField,
 )
 
 
@@ -54,8 +62,16 @@ class TransactionUpdateSchema(BaseSchema):
 
     @pre_load
     def strip_empty_strings(self, data, **kwargs):
-        """Drop empty inputs; map empties on nullable fields to None."""
-        return _normalize_empty_inputs(self, data)
+        """Drop empty inputs, and what is typed over a payment being undone.
+
+        An empty input on a nullable field is None.
+        """
+        return _without_the_undone_payment(_normalize_empty_inputs(self, data))
+
+    @validates_schema
+    def reject_an_undo_that_names_no_version(self, data, **kwargs):
+        """Refuse an undo that does not say which version of the row it was drawn from."""
+        reject_undo_without_its_version(data)
 
     name = fields.String(validate=validate.Length(min=1, max=200))
     estimated_amount = fields.Decimal(places=2, as_string=True, validate=validate.Range(min=0))
@@ -89,6 +105,24 @@ class TransactionUpdateSchema(BaseSchema):
         in either direction.
         """
         reject_figure_without_its_rendered_companion(data, "estimated_amount")
+
+    @validates_schema
+    def reject_a_day_that_does_not_say_what_was_rendered(self, data, **kwargs):
+        """Refuse a ``credit_on`` with no rendered companion, by the same rule (step#5160).
+
+        Alone it cannot be told from the day the popup drew, which says nothing
+        about a payment another button records.
+        """
+        reject_figure_without_its_rendered_companion(data, "credit_on")
+
+    @validates_schema
+    def reject_an_answer_that_does_not_say_what_was_rendered(self, data, **kwargs):
+        """Refuse a paycheck's own answer with no rendered companion, by the same rule.
+
+        Alone it cannot be told from the button the card drew pressed (step#6530).
+        """
+        reject_figure_without_its_rendered_companion(data, PAYCHECK_ANSWER_KEY)
+
     # WHAT MOVED, and the ONLY thing this door may do with one is hand it to a
     # SETTLE arriving in the same request (plan step X-au-c3).  A figure without
     # a settling status is refused by
@@ -157,30 +191,53 @@ class TransactionUpdateSchema(BaseSchema):
     # quick edit, whose door then names nothing.  ``allow_none`` is presence:
     # :class:`~app.schemas.validation._helpers.ShownIds` says why.
     shown_lines = ShownIds(allow_none=True)
+    # Which button was pressed (step#5160): Paid and Received save the boxes as
+    # Save does, then settle the row; Credit saves them, then puts it on a
+    # card; Undo takes a paid row's payment away and saves the item's boxes.
+    # Absent on Save and from the grid's quick edit.
+    # ``routes._popup_act`` takes it out before the field loop.
+    act = fields.Enum(PopupAct, by_value=True)
+    # The two boxes beside CREDIT: the day it puts the row on the card, and the
+    # card when the owner has two or more.  Every press of the form posts them
+    # (``routes/transactions/_press.take_credit`` says who reads which), so
+    # neither shares a name with a box another button reads: as ``settled_on``
+    # an untouched day would date a payment from checking by the bill's due
+    # date.  Not ``allow_none``: an empty box loads as absent, a press that
+    # named none.  The day drawn is posted beside the day in the box, as the
+    # Estimated box's figure is and for its reason (ruling **R-JR**).
+    credit_on = fields.Date()
+    credit_on_as_rendered = fields.Date()
+    credit_card_account_id = RowId()
+    # What ONE paycheck does with this envelope's money left over (step#6530),
+    # and the answer the card was drawn with: one of the two buttons is always
+    # pressed, so an answer alone says only that they were drawn.
+    paycheck_leftover_answer_id = PaycheckAnswerField()
+    paycheck_leftover_answer_id_as_rendered = PaycheckAnswerField()
+
     version_id = RowId(validate=validate.Range(min=1))
 
 
 class TransactionItemUpdateSchema(TransactionUpdateSchema):
-    """The row's fields plus the flags of the ITEM the row is.
+    """The row's fields plus the settings of the ITEM the row is.
 
     Loaded by the PATCH door for a PLACED row alone -- a rule-less
-    definition's, whose tracking / visibility flags are the definition's and
-    land there (plan step ``balance:X-bi-7b``, rulings **R-BAL23**,
+    definition's, whose answer for money left over and visibility flag are the
+    definition's and land there (plan step ``balance:X-bi-7b``, rulings **R-BAL23**,
     **R-BAL36**).  Until the family's cutover (``balance:X-bi-7d-2``, ruling
     **R-BAL73**) it was loaded for every non-recurring row: a legacy
     link-less one-off stated its flags in cells of its own.  Those cells are
     gone, and every row names a definition (``Transaction.recurs`` says
     why), so every other row is a recurring definition's and loads the row
-    schema, which declares no flag.
+    schema, which declares neither.
 
-    The flags carry deliberately NO load_default: the quick-edit and inline
-    PATCH forms render no flag control, and without a default a PATCH that
-    omits them leaves the flags untouched, so a quick-edit cannot silently
-    clear them.  The popover uses a checkbox + hidden "false" field so an
-    explicit true/false is always submitted when the controls are present.
+    Both carry deliberately NO load_default: the quick-edit and inline
+    PATCH forms render no control for them, and without a default a PATCH that
+    omits them leaves them untouched, so a quick-edit cannot silently
+    clear them.  The popover's visibility checkbox has a hidden "false" beside
+    it, so an explicit true or false is always submitted where it is drawn.
     """
 
-    is_envelope = fields.Boolean()
+    leftover_answer_id = LeftoverAnswerField()
     companion_visible = fields.Boolean()
     # The DEFINITION's optimistic-locking counter, rendered by the card for a
     # placed row (whose price, name, category and flags live there) and
@@ -191,16 +248,17 @@ class TransactionItemUpdateSchema(TransactionUpdateSchema):
     template_version_id = RowId(validate=validate.Range(min=1))
 
 
-class TransactionCreateSchema(BaseSchema):
+class TransactionCreateSchema(LeftoverAnswerFieldsMixin, BaseSchema):
     """Validates POST data for creating a ONE-OFF from the Add Transaction modal.
 
     A one-off is a rule-less DEFINITION plus its placed row since plan step
     ``balance:X-bi-7b`` (ruling **R-BAL20**), so this schema validates the
     inputs to BOTH: what the definition says (``name``, the figure, the
-    category, the type, the two flags) and where its row goes (the account,
-    the paycheck, the scenario, an optional due date and note).  The route
-    hands the first set to ``one_off.OneOffToPlace`` and the second to the
-    producer's placing arguments.
+    category, the type, what happens to money left over, whether a companion
+    sees it) and where its row goes (the account, the paycheck, the scenario,
+    an optional due date and note).  The route hands the first set to
+    ``one_off.OneOffToPlace`` and the second to the producer's placing
+    arguments.
     """
 
     name = fields.String(required=True, validate=validate.Length(min=1, max=200))
@@ -222,29 +280,18 @@ class TransactionCreateSchema(BaseSchema):
     # Projected, then marking it done.
     notes = fields.String(allow_none=True, validate=validate.Length(max=500))
     due_date = fields.Date(allow_none=True)
-    # The DEFINITION's tracking / visibility flags (plan step
-    # ``balance:X-bi-7b``): the one-off's definition carries them and every
-    # row it places reads them from there; the row's own cells are never
-    # written by a create.  load_default=False so a create that omits them
-    # (the modal's unticked boxes) defaults to off, which is the correct
-    # baseline for a brand-new plan item.
-    is_envelope = fields.Boolean(load_default=False)
+    # The DEFINITION's visibility flag (plan step ``balance:X-bi-7b``), which
+    # the row it places reads from there.  load_default=False so an unticked
+    # box, which posts nothing, is off.
     companion_visible = fields.Boolean(load_default=False)
 
-    @validates_schema
-    def validate_envelope_only_on_expense(self, data, **kwargs):
-        """Reject ``is_envelope=True`` on an income one-off's definition."""
-        _reject_envelope_on_income(
-            data, "Purchase tracking is only available for expenses."
-        )
 
-
-class InlineTransactionCreateSchema(BaseSchema):
+class InlineTransactionCreateSchema(LeftoverAnswerFieldsMixin, BaseSchema):
     """Validates POST data for creating a ONE-OFF from a grid cell.
 
     The same definition-plus-row split :class:`TransactionCreateSchema`
     describes, minus the due date the cell's forms do not offer (the row
-    takes the day ``one_off.due_date_for`` gives one with none stated).
+    states none, and is due on its paycheck's first day).
     Unlike TransactionCreateSchema, the name field is OPTIONAL: the
     quick-create form offers it so an ad-hoc row can be named at the
     Tier-1 entry point (grid audit A5), and the route falls back to the
@@ -267,23 +314,14 @@ class InlineTransactionCreateSchema(BaseSchema):
     # submitted status is dropped by ``unknown=EXCLUDE``; the route assigns
     # Projected and the status seam owns every later transition.
     notes = fields.String(allow_none=True, validate=validate.Length(max=500))
-    # The DEFINITION's tracking / visibility flags, as on
-    # :class:`TransactionCreateSchema`.  load_default=False so the
-    # quick-create form (which omits these controls) defaults to off.
-    is_envelope = fields.Boolean(load_default=False)
+    # The DEFINITION's visibility flag, as on :class:`TransactionCreateSchema`:
+    # off from the quick-create form, which has no box for it.
     companion_visible = fields.Boolean(load_default=False)
 
     @pre_load
     def strip_empty_strings(self, data, **kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
-
-    @validates_schema
-    def validate_envelope_only_on_expense(self, data, **kwargs):
-        """Reject ``is_envelope=True`` on an income one-off's definition."""
-        _reject_envelope_on_income(
-            data, "Purchase tracking is only available for expenses."
-        )
 
 
 class MarkDoneSchema(BaseSchema):
@@ -357,49 +395,6 @@ class MarkDoneSchema(BaseSchema):
         places=2, as_string=True, allow_none=True,
         validate=_NON_NEGATIVE_MONETARY,
     )
-    # The TENDER -- which account the money moved through (plan step
-    # ``credit_card:CC-5-3``, ruling **R-CC15**), posted by the popover's
-    # Paid / Received buttons, which include its "Paid from" picker; absent
-    # when the surface carries no picker (the cell's checkmark, the mobile
-    # card, a one-account owner: ruling **R-CC34**), and then the settle
-    # verb's seam books on its default -- the kept record's account, else the
-    # row's (ruling **R-CC42**).  Gated by the verb against the ROW's owner.
-    tender_account_id = RowId()
-    # The bank lines the popover's captions NAMED, posted by its Paid /
-    # Received buttons (plan step ``credit_card:CC-5-4a-5``, ruling
-    # **R-CC127**); ABSENT from the grid's one-click Mark Paid and the phone
-    # card -- the owner's withdraw silently by ruling **R-CC56**, and a
-    # companion's may free no line (ruling **R-CC130**) -- and from the
-    # reconcile panel, which loads only ``settled_amount`` here.
-    # ``allow_none`` is presence: :class:`ShownIds` says why.
-    shown_lines = ShownIds(allow_none=True)
-
-
-class CreditPressSchema(BaseSchema):
-    """What the popover's Credit press posts: the day, the card, the lines it named.
-
-    task#3056.  The day it puts the row on the card, typed or left
-    as the popover showed it (``transaction_service.credit_day``); the card,
-    when the owner has two or more to pick from; and the bank lines its
-    caption named (ruling **R-CC127**).  Each is absent from a press that
-    shows none -- the C key and the palette's Credit, which post nothing --
-    and the door then reads the row's own day and its one card.  An empty
-    box is absent too, never a cleared day.
-    """
-
-    @pre_load
-    def strip_empty_strings(self, data, **kwargs):
-        """Drop an empty box: a press that named no day or no card."""
-        return _normalize_empty_inputs(self, data)
-
-    # The day the money went on the card, posted under the name the popover's
-    # "Money moved on" box posts, because it is that fact (ruling R-ED).  Not
-    # ``allow_none``: an empty box loads as absent, as the box does there.
-    settled_on = fields.Date()
-    # The card named; gated by the verb as "Paid from" gates one.
-    card_account_id = RowId()
-    # ``allow_none`` is presence: :class:`ShownIds` says why.
-    shown_lines = ShownIds(allow_none=True)
 
 
 class TransactionDeleteSchema(BaseSchema):

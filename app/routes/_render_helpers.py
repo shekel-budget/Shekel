@@ -27,6 +27,7 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext
+from app.services.card_payment_notes import payment_notes_by_key
 from app.services.cash_ledger import (
     AmountBasis,
     amounts_by_key,
@@ -37,14 +38,9 @@ from app.services.movement_account import owner_accounts
 from app.services.entry_service import build_entry_sums_dict
 from app.services.row_valuation import settled_figure
 from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
-from app.services.grid_view_service import (
-    due_captions_by_key,
-    redemption_notes_by_key,
-)
+from app.services.grid_view_service import due_captions_by_key
 from app.services.transaction_service import (
     credit_opens_the_popover_by_key,
-    retained_amount,
-    retained_amounts_by_key,
 )
 from app.services.transfer_legs import (
     PlanItem,
@@ -58,11 +54,11 @@ from app.utils.digit_strings import integer_arg
 
 @dataclass(frozen=True)
 class RenderAmounts:
-    """The THREE amount maps every surface showing an item's figure must publish.
+    """The TWO amount maps every surface showing an item's figure must publish.
 
     A row is a PLAN until its money moves and a RECORD of what moved once it has
     (plan step **X-au-c3**), and a screen shows the record where there is one and
-    the plan otherwise.  All three are needed to render one cell, so they are
+    the plan otherwise.  Both are needed to render one cell, so they are
     resolved by ONE call and travel together -- a caller cannot take the budget
     and forget the settlement.
 
@@ -73,16 +69,6 @@ class RenderAmounts:
     published the resolved map ALONE under the same key, so one row showed two
     figures on two surfaces the same click opened.  Two independently-passed maps
     are the same shape of mistake one map further on.
-
-    **The third map is the developer's 2026-08-17 rule that whatever will be
-    booked against the account is shown wherever the row is shown.**  A row
-    reverted out of the settled band KEEPS what it recorded and a re-settle
-    honours it, so its plan is what the balance counts and its retained figure is
-    what a tick books.  Those are two different numbers about one row, and the
-    second was visible on no surface but the reconcile panel -- the grid and the
-    full-edit popover both showed a ``$500.00`` plan for a row that would book
-    ``$245.32``.  It rides in this dataclass for the same reason the second one
-    does: so no surface can publish two of the three.
 
     **One dataclass for a row and a transfer side** (**ruling#1983**,
     "price the parent, draw the side"): each map is keyed by the item's
@@ -107,18 +93,14 @@ class RenderAmounts:
             ``balance:X-bi-4b-1`` (ruling **R-BAL80**), so such a row is the
             ``$0.00`` record (ruling **R-BAL82**), the box shows ``0.00``, and
             typing the real figure is still the repair.
-        retained: ``{cell_key: what a tick WOULD book}``, ``None`` per item
-            where that is already on screen --
-            :func:`~app.services.transaction_service.retained_amounts_by_key`.
     """
 
     budgets: "dict[int | tuple[int, int], Decimal]"
     settled: "dict[int | tuple[int, int], Decimal | None]"
-    retained: "dict[int | tuple[int, int], Decimal | None]"
 
 
 def fragment_amounts(item: PlanItem) -> RenderAmounts:
-    """Return all three amount maps for ONE fragment's item, a row or a transfer side.
+    """Return both amount maps for ONE fragment's item, a row or a transfer side.
 
     The single-row door onto the amount model (plan step X-au-c2b), for the HTMX
     fragments that re-render one cell or one card.  Every template that shows a
@@ -142,15 +124,14 @@ def fragment_amounts(item: PlanItem) -> RenderAmounts:
     READ PASS's basis instead
     (:meth:`~app.services.balance_at.BalanceContext.amounts`).
 
-    **The SETTLEMENT and RETAINED maps join it at plan step X-au-c3**, and it
-    is the same argument one step on: a row that has settled shows what it
-    RECORDED, and a row that was reverted shows what a re-settle will book, so a
+    **The SETTLEMENT map joins it at plan step X-au-c3**, and it is the same
+    argument one step on: a row that has settled shows what it RECORDED, so a
     surface publishing the budget alone would show the plan for a row whose
-    money has already moved or is about to move at a different figure.  One call
-    answers all three so no surface can take one and forget the others.
+    money has already moved.  One call answers both so no surface can take one
+    and forget the other.
 
     **A transfer side's fragment asks it too** (**ruling#1983**): the
-    same three producers over one item, keyed by the side and valued by its
+    same two producers over one item, keyed by the side and valued by its
     parent, with the read pass opened for the PARENT's owner -- for a row its
     own column (``fk_transactions_owner_account`` holds its owner equal to its
     account's, which this read until then), for a side its transfer's, which is
@@ -165,7 +146,7 @@ def fragment_amounts(item: PlanItem) -> RenderAmounts:
         item: The row or transfer side the fragment renders.
 
     Returns:
-        A :class:`RenderAmounts` whose three maps hold one entry each, keyed
+        A :class:`RenderAmounts` whose two maps hold one entry each, keyed
         by the item's ``cell_key`` for the templates and the entry builders,
         which all index a map.
 
@@ -186,7 +167,7 @@ def fragment_basis(item: PlanItem) -> AmountBasis:
     row is worth, and what its own figure is), so one request derives one
     basis.  A render that reads more than its item opens the pass itself and
     asks :func:`amounts_against` for that pass's basis (the full-edit popover,
-    whose Undo CC line reads the card's balance, task#3095).
+    whose left-in-credit line reads the card's balance, task#3095).
 
     Args:
         item: The row or transfer side the fragment renders.
@@ -224,13 +205,13 @@ def fragment_pass(item: PlanItem) -> BalanceContext:
     Asked on its own by a fragment that draws more than the item's amounts: the
     grid's cell and phone card, whose marker on a card payment is worked out
     from the prices this pass gave it
-    (:func:`~app.services.grid_view_service.redemption_notes_by_key`).
+    (:func:`~app.services.card_payment_notes.payment_notes_by_key`).
     """
     return BalanceContext.build(parent_of(item).user_id)
 
 
 def amounts_against(item: PlanItem, basis: AmountBasis) -> RenderAmounts:
-    """Return :func:`fragment_amounts`' three maps, priced against *basis*.
+    """Return :func:`fragment_amounts`' two maps, priced against *basis*.
 
     Args:
         item: The row or transfer side the fragment renders.
@@ -247,7 +228,6 @@ def amounts_against(item: PlanItem, basis: AmountBasis) -> RenderAmounts:
     return RenderAmounts(
         budgets=amounts_by_key([item], basis),
         settled=settled_amounts_by_key([item]),
-        retained=retained_amounts_by_key([item]),
     )
 
 
@@ -279,17 +259,17 @@ def transfer_budgets(xfer: Transfer) -> "dict[int, Decimal]":
     door -- and the guarantee is that a MISSING map is loud, not that a
     mismatched one is.
 
-    **It is SEPARATE from :func:`transfer_settlement_amounts` rather than a
-    third field on it, and the split is by what each surface renders.**  The
+    **It is SEPARATE from :func:`transfer_settled_amount` rather than one
+    value with it, and the split is by what each surface renders.**  The
     quick edit shows a PLAN and nothing else, while that producer answers
-    the two settlement figures -- so bundling them would hand the quick-edit
-    swap two figures it does not display.  Until plan step
+    what the money DID -- so bundling them would hand the quick-edit
+    swap a figure it does not display.  Until plan step
     ``balance:X-bi-6-4d-2`` that producer also took the legs' records (its
     caller's load of them), a load the quick edit would have paid for too;
-    both figures are the transfer's since, and it takes none.
-    The popover shows all three and calls both; so does the transfers page's
+    the figure is the transfer's since, and it takes none.
+    The popover shows both and calls both; so does the transfers page's
     CELL since leaf ``X-bi-6-1`` closed finding **N-303** (it showed the plan
-    over a figure just corrected, because it was handed neither map).  *A
+    over a figure just corrected, because it was not handed the other map).  *A
     first draft of this paragraph cited finding N-296 for that load's cost and an
     adversarial review opened the row: N-296 is a per-DEFINITION eager load in
     BATCH callers, whose remedy was then `pricing_load_options` and whose step
@@ -354,139 +334,54 @@ def transfer_budgets(xfer: Transfer) -> "dict[int, Decimal]":
     return {xfer.id: budgets[cell_key(item)]}
 
 
-@dataclass(frozen=True)
-class TransferSettlementAmounts:
-    """The TWO settlement maps the transfer full-edit popover must publish.
-
-    The transfer half of :class:`RenderAmounts`, and deliberately only two of
-    its three: the PLAN is :func:`transfer_budgets`, a producer of its own
-    because the fragment that shows a plan and no record (the quick edit)
-    must not pay for a record it does not render.  What a settled transfer's
-    money moved is ONE figure on the transfer itself (plan step
-    ``balance:X-bi-6-4d-2``: :attr:`~app.models.transfer.Transfer.settled_figure`),
-    and both maps below are asked of the transfer, by the one value each the
-    grid's map of a side is built from (:func:`transfer_settlement_amounts`).
-
-    **Both are keyed by the TRANSFER's id, not a side's ``cell_key``.**  The
-    template's subject is the transfer, and a map keyed by something the
-    template does not have would be a second lookup for it to get wrong.
-
-    **They are maps rather than scalars for the reason ``fragment_amounts``
-    states**: a missing scalar renders ``value=""`` in silence while a missing
-    map raises, and this form is a surface where an empty figure would be POSTED
-    BACK as the transfer's settled figure.
-
-    Attributes:
-        settled: ``{transfer_id: what the transfer's money DID}``, ``None``
-            when the transfer has not settled.
-        retained: ``{transfer_id: what a re-settle WOULD re-book}``, ``None``
-            when that is already on screen.
-    """
-
-    settled: "dict[int, Decimal | None]"
-    retained: "dict[int, Decimal | None]"
-
-
-def transfer_settlement_amounts(
+def transfer_settled_amount(
     xfer: Transfer, user_id: int,
-) -> TransferSettlementAmounts:
-    """Return the transfer's recorded and retained figures, keyed by transfer id.
+) -> "dict[int, Decimal | None]":
+    """Return ``{transfer_id: what the transfer's money DID}``, one entry.
 
-    What :func:`fragment_amounts`' second and third maps hold for each of
-    the transfer's sides, asked once of the transfer, for the two surfaces
-    whose subject is the TRANSFER rather than one of its sides: the
-    full-edit popover, which since plan step X-au-c3 carries an Actual box
-    (what the bank took, prefilled from the transfer's settled figure) and
-    the re-book notice (what a re-settle would honour), and the transfers
-    page's cell (:func:`render_transfer_cell`).  Both call
-    this rather than assembling it -- the popover, opened from the transfers
-    page or from a side's grid cell, and that page's cell -- because a rule
-    written at each is how one click shows a different figure from another.
+    What :func:`fragment_amounts`' second map holds for each of the
+    transfer's sides, asked once of the transfer, for the two surfaces whose
+    subject is the TRANSFER rather than one of its sides: the full-edit
+    popover, whose Actual box (what the bank took) it prefills, and the
+    transfers page's cell (:func:`render_transfer_cell`).
 
-    **It asks the seam about the transfer** (**ruling#1983**, "price
-    the parent, draw the side"; rule 14):
-    :func:`~app.services.row_valuation.settled_figure` and
-    :func:`~app.services.transaction_service.retained_amount`, the two
-    values the grid's ``settled`` and ``retained`` maps hold for each of the
-    transfer's sides (:func:`~app.services.cash_ledger.settled_amounts_by_key`
-    and :func:`~app.services.transaction_service.retained_amounts_by_key`
-    are those values mapped over the sides, keyed by ``cell_key``).  So what
-    this popover promises, what the cell beside it shows and what a tick
-    books are one walk.  Until that ruling it built the expense LEG and read
-    both maps back at the leg's key, a second walk to the same parent; and
-    until leaf ``X-bi-6-1`` it loaded the shadow pair and read the expense
-    SHADOW's entries through the row producers, which agreed with the cell's
-    only while Transfer Invariant 3 held, which an adversarial review named.
+    **It asks the transfer** (**ruling#1983**, "price the parent, draw the
+    side"; rule 14): :func:`~app.services.row_valuation.settled_figure`, the
+    value the grid's ``settled`` map holds for each of the transfer's sides
+    (:func:`~app.services.cash_ledger.settled_amounts_by_key` is that value
+    mapped over the sides, keyed by ``cell_key``).  So what this popover
+    corrects and what the cell beside it shows are one walk.  What a settled
+    transfer's money moved is ONE figure on the transfer itself (plan step
+    ``balance:X-bi-6-4d-2``:
+    :attr:`~app.models.transfer.Transfer.settled_figure`), so this takes no
+    records and neither caller loads them for it.  (A DAY is per side since
+    plan step ``balance:X-bi-6-4c-3``; :func:`transfer_side_boxes` draws each.)
 
-    **It takes no records** (plan step ``balance:X-bi-6-4d-2``): neither
-    figure reads a side's record -- both are the transfer's -- and neither
-    caller -- the popover nor the transfers page's cell
-    (:func:`render_transfer_cell`) -- loads the records for it.  The
-    popover's own ONE load of them (ledger row **BAL-530**,
-    ``routes/transfers/forms.render_full_edit``) is read by its day boxes
-    and its withdrawal caption alone.  (A DAY is per side since plan step
-    ``balance:X-bi-6-4c-3``; :func:`transfer_side_boxes` draws each.)
+    **Keyed by the TRANSFER's id, not a side's ``cell_key``**: the template's
+    subject is the transfer.  **A map rather than a scalar for the reason
+    :func:`fragment_amounts` states**: a missing scalar renders ``value=""``
+    in silence while a missing map raises, and this form is a surface where an
+    empty figure would be POSTED BACK as the transfer's settled figure.
 
-    **It answers for a SOFT-DELETED transfer**, where the pair loader it used
-    to call refused one: the transfers page's cell reaches here on the stale
-    response after a rival's delete won (``_stale_transfer_response``), and
-    nothing here refuses one.  The popover door refuses a deleted transfer
-    itself (``transfers.get_full_edit``).
+    **It answers for a SOFT-DELETED transfer**: the transfers page's cell
+    reaches here on the stale response after a rival's delete won
+    (``_stale_transfer_response``), and nothing here refuses one.  The popover
+    door refuses a deleted transfer itself (``transfers.get_full_edit``).
 
     Args:
-        xfer: The transfer the popover is rendering.
-        user_id: The owner, a defense-in-depth ownership check the loader used
-            to make and this keeps: a transfer that is not *user_id*'s is
-            refused as not found.
+        xfer: The transfer the fragment is rendering.
+        user_id: The owner, a defense-in-depth ownership check: a transfer
+            that is not *user_id*'s is refused as not found.
 
     Returns:
-        A :class:`TransferSettlementAmounts` whose two maps hold one entry each.
+        ``{xfer.id: figure}``, ``None`` when the transfer has not settled.
 
     Raises:
         NotFoundError: If *xfer* is not *user_id*'s.
     """
     if xfer.user_id != user_id:
         raise NotFoundError(f"Transfer {xfer.id} not found.")
-    return TransferSettlementAmounts(
-        settled={xfer.id: settled_figure(xfer)},
-        retained={xfer.id: retained_amount(xfer)},
-    )
-
-
-def settles_at_nothing(budget: Decimal, retained: "Decimal | None") -> bool:
-    """Return whether a settle stating no figure would record ``$0.00``.
-
-    Read off the two maps the bill popover already publishes, by the
-    contract :class:`RenderAmounts` states: ``retained`` is what a re-settle
-    would RE-BOOK, ``None`` where the plan on screen is what it books -- the
-    two arms of the settle verb's figure, a retained correction outranking
-    the resolved plan (``transaction_service.settle_amounts_by_key``).  For a
-    row that settles from its PURCHASES neither map is what it books; the
-    popover asks that arm first (``amount_correctable``).
-
-    **Why the popover asks it** (plan step ``credit_card:CC-5-4a-5``): a
-    ``$0.00`` record moves nothing, so the status seam takes the kept
-    payment off the books and withdraws every match naming it.  Paid on such
-    a reverted row -- an estimate set to ``$0.00`` over a kept payment --
-    withdraws exactly as a ``$0.00`` typed in Actual does, and says so first
-    by the same ruling (**R-CC56**); without the caption, a page that named
-    no line would be refused at every press (ruling **R-CC127**).  The
-    transfer popover does not ask: a stated transfer price is positive by its
-    CHECKs, and a derived loan payment is ``$0.00`` only where its level P&I,
-    priced from the loan's original principal, rounds to zero with no escrow
-    or extra (``$1.00`` at 0% over 360 months).  On such a loan whose kept
-    payment was booked above zero and matched, the popover's Paid is refused
-    as out of date and the grid leg's one-click withdraws silently under
-    **R-CC56**.
-
-    Args:
-        budget: The row's PLAN -- ``budgets[id]``.
-        retained: ``retained[id]``.
-
-    Returns:
-        ``True`` when the figure such a settle books is zero.
-    """
-    return (budget if retained is None else retained) == 0
+    return {xfer.id: settled_figure(xfer)}
 
 
 #: How an EVIDENCED side's day is known, in the popover's words (ruling
@@ -657,7 +552,7 @@ def fragment_balance_line() -> Account | None:
     read the page URL, one producer.
 
     **The requester IS the transfer's owner**, which its one caller has
-    established before it asks (:func:`transfer_settlement_amounts` refuses
+    established before it asks (:func:`transfer_settled_amount` refuses
     another owner's transfer), so nothing is tested here.  Until step#6210
     the transaction cell and the phone card asked too, for the badge naming
     an item's other account (ruling#6211 took it off), and a companion's card
@@ -700,13 +595,13 @@ def render_transfer_cell(xfer: Transfer, **extra: Any) -> str:
     resolution is :func:`fragment_balance_line`'s -- the page's own, override
     included -- so the cell cannot name a balance line the page does not.
 
-    **It publishes what the pair RECORDED and what a re-settle would RE-BOOK
-    beside the plan** (leaf ``X-bi-6-1``, closing finding **N-303**): the
-    cell was handed ``budgets`` alone and so painted the plan over a figure
-    the same click's popover had just corrected -- the "one row, two figures
-    on two surfaces" shape :class:`RenderAmounts` exists to prevent.  The
-    two maps come from :func:`transfer_settlement_amounts`, the popover's own
-    producer, so the cell and the popover cannot disagree about the pair.
+    **It publishes what the pair RECORDED beside the plan** (leaf ``X-bi-6-1``,
+    closing finding **N-303**): the cell was handed ``budgets`` alone and so
+    painted the plan over a figure the same click's popover had just corrected
+    -- the "one row, two figures on two surfaces" shape :class:`RenderAmounts`
+    exists to prevent.  The map comes from :func:`transfer_settled_amount`, the
+    popover's own producer, so the cell and the popover cannot disagree about
+    the pair.
 
     Args:
         xfer: The transfer to render.  Owner-established by the caller -- see
@@ -724,14 +619,12 @@ def render_transfer_cell(xfer: Transfer, **extra: Any) -> str:
             rule cannot answer.
         BaselineMissingError: The owner has no baseline scenario (ruling R-BW).
     """
-    amounts = transfer_settlement_amounts(xfer, current_user.id)
     return render_template(
         "transfers/_transfer_cell.html",
         xfer=xfer,
         account=fragment_balance_line(),
         budgets=transfer_budgets(xfer),
-        settled=amounts.settled,
-        retained=amounts.retained,
+        settled=transfer_settled_amount(xfer, current_user.id),
         **extra,
     )
 
@@ -739,7 +632,7 @@ def render_transfer_cell(xfer: Transfer, **extra: Any) -> str:
 def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
     """Render a row's or a transfer side's grid cell with its amount and entry context.
 
-    Wraps render_template so every HTMX cell response includes the three
+    Wraps render_template so every HTMX cell response includes the two
     amount maps the display reads (:class:`RenderAmounts`), the ``entry_sums``
     dict the progress indicator on tracked transactions needs, and the PAYDAY
     the due-date caption is compared against.
@@ -768,7 +661,7 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
     (:func:`~app.services.grid_view_service.due_captions_by_key`), so a row
     cannot caption one way on the grid and another in the fragment the same
     click swaps in -- the rule :class:`RenderAmounts` above states for the
-    three amount maps, applied to the fourth thing a cell draws.
+    two amount maps, applied to the third thing a cell draws.
 
     **The payday it needs is now this function's OWN load, and the count did
     not change** (plan step ``pay_calendar:C13-b``).  This paragraph used to
@@ -822,23 +715,21 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
     """
     read_pass = fragment_pass(item)
     amounts = amounts_against(item, read_pass.amounts())
+    owner = owner_accounts(item.user_id)
     return render_template(
         "grid/_transaction_cell.html",
         txn=item,
         # What the C key and the palette's Credit do on this cell, from the
         # producer the grid page asks (task#3114): read off the
         # OWNER's accounts, the ones ``credit_cards`` takes.
-        credit_opens_popover=credit_opens_the_popover_by_key(
-            [item], owner_accounts(item.user_id),
-        ),
+        credit_opens_popover=credit_opens_the_popover_by_key([item], owner),
         budgets=amounts.budgets,
         settled=amounts.settled,
-        retained=amounts.retained,
-        entry_sums=build_entry_sums_dict([item], amounts.budgets),
+        entry_sums=build_entry_sums_dict([item], amounts.budgets, owner),
         due_captions=due_captions_by_key(
             [item], {item.pay_period_id: item.pay_period.start_date},
         ),
-        redemption_notes=redemption_notes_by_key([item], read_pass),
+        payment_notes=payment_notes_by_key([item], read_pass),
         **extra,
     )
 

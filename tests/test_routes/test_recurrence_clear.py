@@ -53,6 +53,8 @@ retires the ``Once`` pattern.
 
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import AmountSourceEnum
 from app.extensions import db
@@ -82,6 +84,7 @@ from tests._test_helpers import (
     open_books_before_the_first_assertion,
     repriced_by_the_owner,
     state_template_price,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._definition_price import newest_price
@@ -113,6 +116,7 @@ def _recurring_txn_template(seed_user, recurs=True):
         account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=expense.id,
+        leftover_answer_id=leftover_answer_for(),
         name="Streaming",
     )
     db.session.add(template)
@@ -126,7 +130,8 @@ def _recurring_txn_template(seed_user, recurs=True):
         recurrence_engine.generate_for_template(
             template,
             GenerationSchedule.for_period_ids(
-                BalanceContext.build(template.user_id), {p.id for p in all_periods(seed_user["user"].id)},
+                BalanceContext.build(template.user_id),
+                {p.id for p in all_periods(seed_user["user"].id)},
             ),
             seed_user["scenario"].id,
         )
@@ -181,7 +186,8 @@ def _recurring_transfer_template(seed_user, savings, recurs=True):
         transfer_recurrence.generate_for_template(
             template,
             GenerationSchedule.for_period_ids(
-                BalanceContext.build(template.user_id), {p.id for p in all_periods(seed_user["user"].id)},
+                BalanceContext.build(template.user_id),
+                {p.id for p in all_periods(seed_user["user"].id)},
             ),
             seed_user["scenario"].id,
         )
@@ -202,7 +208,7 @@ class TestClearingATransactionTemplatesRecurrence:
     """POST /templates/<id> with an empty recurrence pattern is REFUSED."""
 
     def test_an_empty_cadence_is_refused_and_the_rule_and_every_row_stand(
-        self, app, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """R-BAL23: nothing is deleted, nothing is swept, the sentence names why.
 
@@ -243,8 +249,9 @@ class TestClearingATransactionTemplatesRecurrence:
         ).all()
         assert _period_indices(survivors, seed_periods) == list(range(10))
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_another_users_template_is_not_reachable(
-        self, app, second_auth_client, seed_user, seed_periods,
+        self, second_auth_client, seed_user,
     ):
         """A cross-user clear 404s and leaves the rule row standing.
 
@@ -267,7 +274,7 @@ class TestClearingATransactionTemplatesRecurrence:
         ).recurrence_rule.id == rule_id
 
     def test_an_edit_that_submits_no_pattern_at_all_leaves_the_rule(
-        self, app, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """An absent recurrence key is "unchanged", and is NOT refused.
 
@@ -301,7 +308,7 @@ class TestATemplateThatNeverRecurredIsNotSwept:
     """The sweep is gated on the recurrence having PARTICIPATED in the edit."""
 
     def test_renaming_a_rule_less_template_keeps_its_rows(
-        self, app, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """A row of a template with no rule survives a rename.
 
@@ -388,7 +395,8 @@ class TestARuleLessDefinitionsEditReachesItsRows:
 
             db.session.expire_all()
             row = db.session.get(Transaction, row.id)
-            assert row.name == "Streaming (renamed)"
+            # Pylint: ``shekel-refname-compare`` -- a row's own name, not a reference table's.
+            assert row.name == "Streaming (renamed)"  # pylint: disable=shekel-refname-compare
             assert row.category_id == groceries.id
             assert row.transaction_type_id == income.id
             # The one field the definition does NOT state: the row's own date.
@@ -453,9 +461,10 @@ class TestARuleLessDefinitionsEditReachesItsRows:
             row = db.session.get(Transaction, row.id)
             assert row.account_id == other.id
             assert row.notes == "paid from the old account already"
-            assert row.name == "Streaming (moved)"
+            # Pylint: ``shekel-refname-compare`` -- a row's own name, not a reference table's.
+            assert row.name == "Streaming (moved)"  # pylint: disable=shekel-refname-compare
 
-    def test_an_overridden_row_is_left_alone(
+    def test_an_overridden_row_keeps_its_figure_and_takes_the_category(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """A typed figure (OWN, ``is_override``) is the owner's, not the rule's.
@@ -463,7 +472,9 @@ class TestARuleLessDefinitionsEditReachesItsRows:
         Until ``X-bi-7b`` builds R-BAL21's restate door a typed figure lands
         OWN on the row with the flag beside it (developer 2026-09-13), and
         the flag is what keeps this pass off it: `$99.00` typed survives a
-        category change on the definition.
+        category change on the definition.  The category is the item's and not
+        the row's, so the row follows it (the Decision on step#6229 that
+        departs from one clause of ruling#574).
         """
         with app.app_context():
             template, row = self._rule_less_with_a_row(seed_user, seed_periods)
@@ -481,7 +492,7 @@ class TestARuleLessDefinitionsEditReachesItsRows:
             row = db.session.get(Transaction, row.id)
             assert row.estimated_amount == Decimal("99.00")
             assert row.amount_source_id is None
-            assert row.category_id != groceries.id
+            assert row.category_id == groceries.id
 
 
 # ── Transfer templates ───────────────────────────────────────────────
@@ -497,7 +508,7 @@ class TestClearingATransferTemplatesRecurrence:
     """
 
     def test_the_rule_is_deleted_and_the_future_transfers_are_swept(
-        self, app, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """The rule row is gone and only transfers before the cut survive.
 
@@ -537,7 +548,7 @@ class TestClearingATransferTemplatesRecurrence:
         assert all(xfer.is_deleted is False for xfer in survivors)
 
     def test_a_loan_payment_refuses_to_become_one_time(
-        self, app, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """A loan payment's cadence cannot be cleared, and the reason is money.
 
@@ -591,7 +602,7 @@ class TestClearingATransferTemplatesRecurrence:
         )[1] == Decimal("250.00")
 
     def test_a_rule_less_transfer_templates_single_transfer_survives_a_rename(
-        self, app, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """The one-time transfer shape plan step R2e-3 SHIPPED is safe.
 

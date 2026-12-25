@@ -16,11 +16,11 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import SettledDayBasisEnum
-from app.services.settle_day import SettleDay
 from app.services.statement_match import review_set
 from app.services.transaction_service import settle_transaction
+from tests._events import payment_of
 from tests._cards import add_savings
+from tests._test_helpers import an_entered_day
 
 from ._builders import a_bank_line, a_scope, a_transaction, an_import
 
@@ -36,7 +36,7 @@ def _a_payment_from_checking(db, seed_user, bill_name):
         bill_name: What the bill is called.
 
     Returns:
-        The covering movement, on Checking.
+        The payment, on Checking.
     """
     bill = a_transaction(
         seed_user, name=bill_name, amount="120.00",
@@ -44,13 +44,11 @@ def _a_payment_from_checking(db, seed_user, bill_name):
     )
     settle_transaction(
         bill, tender_account_id=seed_user["account"].id,
-        settle_day=SettleDay(
-            day=seed_user["bootstrap_period"].start_date + timedelta(days=2),
-            basis=SettledDayBasisEnum.ENTERED,
-        ),
+        settle_day=an_entered_day(seed_user["bootstrap_period"].start_date + timedelta(days=2)),
     )
     db.session.commit()
-    (payment,) = bill.covering_movements
+    payment = payment_of(bill)
+    assert payment is not None, "the plant: Paid recorded the money that left Checking"
     return payment
 
 
@@ -86,7 +84,7 @@ class TestADDAsksOnlyWhereTheBillIsNamedForTheMerchant:
                 (row.row_id, row.name, row.label, row.cash_amount)
                 for row in review.held_rows.unexplained
             ] == [(
-                payment.id, "Hotel", "Hotel (budgeted on Amazon Savings)",
+                payment.ref, "Hotel", "Hotel (budgeted on Amazon Savings)",
                 Decimal("-120.00"),
             )]
             assert _the_card_for(review, line).already_held is None
@@ -103,7 +101,7 @@ class TestADDAsksOnlyWhereTheBillIsNamedForTheMerchant:
 
             assert [
                 (row.row_id, row.label) for row in held.named_for_merchant
-            ] == [(payment.id, "Amazon Prime (budgeted on Amazon Savings)")]
+            ] == [(payment.ref, "Amazon Prime (budgeted on Amazon Savings)")]
             assert held.total == Decimal("-120.00")
 
 
@@ -126,4 +124,4 @@ class TestANearMissIsSuggestedOnlyThereToo:
                 for proposal in review_set(a_scope(seed_user)).proposals
             ]
 
-            assert pairs == ([(line.id, payment.id)] if suggested else [])
+            assert pairs == ([(line.id, payment.ref)] if suggested else [])

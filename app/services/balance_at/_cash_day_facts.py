@@ -29,8 +29,13 @@ _ZERO_MONEY = Decimal("0.00")
 
 
 @dataclass(frozen=True)
-class CashDayFacts:
-    """One day's folded balance, and the FIVE things that moved it.
+class CashDayFacts:  # pylint: disable=too-many-instance-attributes
+    """One day's folded balance, and the things that moved it.
+
+    Pylint: ``too-many-instance-attributes`` (9/7) -- the balance, each thing that moved
+    it, and how much of it the bank has yet to post.  The things are parts of one sum
+    (:func:`day_facts`), and a reader comparing the day against an outside record takes
+    each on its own, so grouping some would hide a part of the sum from its neighbours.
 
     **The decomposition lives in the seam, one module from
     :func:`~._cash_steps.running_steps`, because it is that assembly read
@@ -41,20 +46,22 @@ class CashDayFacts:
     steps means a new tier is a change to this class rather than a mislabelled
     number on a report.  *It read THREE until plan step* ``pay_calendar:C9``
     *added* :attr:`estimated`, *which is that sentence's case arriving, and
-    FOUR until ruling#5371 set* :attr:`waiting` *apart from* :attr:`recorded`.
+    FOUR until ruling#5371 set* :attr:`waiting` *apart from* :attr:`recorded`, *and
+    step#6768 added* :attr:`early` *and* :attr:`caught_up`.
 
     Attributes:
         balance: The account's cash-flow balance at the END of the day, cent
             quantized -- the same figure :func:`~._cash_fold.balances_at` samples,
             from the same running total.
         recorded: What the account's OWN settled rows moved that day
-            (:attr:`~app.services.cash_ledger.CashSourceFact.delta`, summed), and
+            (:attr:`app.services.money_moved.Share.amount`, summed), and
             on a card its unmarked rows counted from that date, past or future
             (ruling#2926), all but a card's lines waiting to post
             (:attr:`waiting`).  On a day that has passed, it and
             :attr:`waiting` are the money the app takes to have changed hands
             then, and it alone is what the app takes the bank's own lines to
-            show.
+            show.  Money a typed balance held before the bank took it is here on
+            the bank's day, though the balance counts it from the earlier one.
         waiting: What a card's lines waiting to post moved that day: its
             purchases and refunds the bank has not been seen to take, and the rows
             Credit put on it not ticked (ruling#5060, ruling#5061), each on the day
@@ -62,12 +69,20 @@ class CashDayFacts:
             keeps shows them yet, so a reader setting the books against the bank's
             lines sets these apart (ruling#5371).  ``$0.00`` on every other
             account, where a purchase in flight is :attr:`planned`.
-        waiting_through: What is waiting to post by the END of the day: every
-            waiting line dated on or before it, summed, so the part of
+        early: What a typed balance already held that day and the bank took later
+            (step#6768): $200.00 sent to a card, off the $800.00 typed for Jan 17 and
+            posted Jan 18, is ``$200.00`` of Jan 17's.
+        caught_up: How much of :attr:`recorded` a typed balance had held since an
+            earlier day, so the bank took it that day and :attr:`balance` did not
+            move by it: the ``$200.00``, on Jan 18.
+        waiting_through: What the bank has yet to post by the END of the day: every
+            waiting line dated on or before it, summed, and the money a typed balance
+            held by then that the bank took after it, so the part of
             :attr:`balance` no record the bank keeps shows yet.  A line waits from
             the day it was bought until it posts, so one waiting now waited on
             every day since; one that has posted is no waiting line at all.  The
-            running total of :attr:`waiting` from the first line, never from the
+            running total of :attr:`waiting`, and of :attr:`early` less
+            :attr:`caught_up`, from the first line, never from the
             first day asked about, so a range starting after a purchase still
             carries it.  A reader setting the books' balance against the bank's
             reads their gap less this (ruling#5371).
@@ -98,6 +113,8 @@ class CashDayFacts:
     balance: Decimal
     recorded: Decimal
     waiting: Decimal
+    early: Decimal
+    caught_up: Decimal
     waiting_through: Decimal
     asserted: Decimal
     planned: Decimal
@@ -154,7 +171,7 @@ def _day_sums(
 def day_facts(
     folded: AssembledCashFold, days: list[date],
 ) -> "CashDaySeries":
-    """Return each day's folded balance beside the five tiers that moved it.
+    """Return each day's folded balance beside the tiers that moved it.
 
     The fourth reading of the ONE assembled row set (plan step
     ``bank_import:X-f6e-2``), and a reading rather than a second producer: the
@@ -174,14 +191,17 @@ def day_facts(
         The :class:`CashDaySeries` -- one :class:`CashDayFacts` per distinct
         requested day, and the day the account's books opened.
 
-    **The five components sum to the day's change in the running total**:
+    **The components sum to the day's change in the running total**, ``caught_up``
+    taken off and the rest added:
     ``running_steps`` assembles exactly :func:`~._cash_steps.recorded_steps`
     plus this fold's assertion corrections plus the planned nets, and
     :meth:`~._cash_fold.AssembledCashFold.through` adds the estimated nets it
     returns beside the steps.  ``recorded`` and ``waiting`` split the lines
     :func:`~._assertions.dated_lines` lists, which are the two lists
     ``recorded_steps`` steps on: the walk's movements and what a card counts
-    beside them (:attr:`~._cash_fold.AssembledCashFold.card_lines`).  That the
+    beside them (:attr:`~._cash_fold.AssembledCashFold.card_lines`).  ``early`` less
+    ``caught_up`` moves those a typed balance held before the bank took them onto the
+    day the total steps them.  That the
     two read one pair of lists is the trace of task#5378, not yet one listing;
     step#5394 makes it one.  The opening equity is in the SEED, not in any day's
     steps, so it moves no day (plan step X-f3c-2a; before it a compensator had to
@@ -197,8 +217,15 @@ def day_facts(
     lines = dated_lines(folded.walk, folded.card_lines)
     recorded = _day_sums(lines.recorded)
     waiting = _day_sums(lines.waiting)
+    early = _day_sums(lines.early)
+    caught_up = _day_sums(lines.caught_up)
     waiting_through = sample_cumulative(
-        _ZERO_MONEY, sorted(lines.waiting), list(balances),
+        _ZERO_MONEY,
+        sorted([
+            *lines.waiting, *lines.early,
+            *((day, -amount) for day, amount in lines.caught_up),
+        ]),
+        list(balances),
     )
     # EVERY assertion's correction, the first included (plan step X-f3c-2a).
     # The opening's used to be excluded because the fold swallowed it into its
@@ -209,7 +236,7 @@ def day_facts(
     # precisely the day a reader needs to see it.
     asserted = _day_sums(
         [
-            (correction.observed_on, correction.delta)
+            (correction.observed_on.civil, correction.delta)
             for correction in folded.corrections
         ]
     )
@@ -219,6 +246,8 @@ def day_facts(
                 balance=balance,
                 recorded=recorded.get(day, _ZERO_MONEY),
                 waiting=waiting.get(day, _ZERO_MONEY),
+                early=early.get(day, _ZERO_MONEY),
+                caught_up=caught_up.get(day, _ZERO_MONEY),
                 waiting_through=waiting_through[day],
                 asserted=asserted.get(day, _ZERO_MONEY),
                 planned=folded.day_nets.get(day, _ZERO_MONEY),

@@ -83,7 +83,9 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from app.services.account_projection import is_revolving
+from app.services.bank_line_days import day_made
 from app.services.cash_ledger import movement_figure_for
+from app.services.money_moved import share_of
 from app.services.settle_day import SettleDay
 from app.services.stated_figure import StatedFigure
 from app.utils.log_events import (
@@ -104,18 +106,17 @@ from ._container import (
     ActReads,
 )
 from ._resolve import load_lines
-from ._claims import MatchedSubjects, matched_subjects
 from ._creations import (
     CreatedPurchase,
     PurchaseCreation,
     created_with_its_row,
 )
-from ._offers import as_bank_line, day_made, merchant_label
+from ._offers import as_bank_line, merchant_label
 from ._outcome import FiledMerchant
 from ._naming import name_the_filed_definition
 from ._rules import LinePipeline, is_inflow
 from ._scope import ReviewScope, reject_impossible_days
-from ._valuation import purchase_candidate
+from ._valuation import recorded_row
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.services.pay_calendar import PayCalendar
@@ -125,7 +126,6 @@ _logger = logging.getLogger(__name__)
 
 def _load_line(
     creation: PurchaseCreation,
-    matched: MatchedSubjects,
     scope: ReviewScope,
     answers: MerchantAnswers,
 ) -> BankStatementLine:
@@ -182,8 +182,6 @@ def _load_line(
 
     Args:
         creation: What the owner submitted.
-        matched: What this account's matches have already claimed, as of this
-            act.
         scope: The pass, which is the ONE statement of which account's lines
             may be reached.
         answers: What the owner has said about this account's merchants
@@ -197,8 +195,7 @@ def _load_line(
         ValidationError: On any of the three.
     """
     line = load_lines(
-        scope.account_id, frozenset({creation.line_id}), matched,
-        for_write=True,
+        scope.account_id, frozenset({creation.line_id}), for_write=True,
     )[0]
     # **An inflow is a purchase only where the owner's own rule claims it**
     # (plan step ``bank_import:X-gj-2b-2``, ruling **R-HT(a)**).  A merchant
@@ -355,7 +352,7 @@ def _match_content(
 
     **Two relations, built together because they are decided together** (plan
     step ``bank_import:X-f6f``, ruling **R-GG**), and read from ONE candidate:
-    :func:`~._valuation.purchase_candidate` prices the row this act just made,
+    :func:`~._valuation.recorded_row` describes the purchase this act just made,
     and both the membership and the creation record are that same value rather
     than two derivations of it.
 
@@ -381,7 +378,7 @@ def _match_content(
     Returns:
         The :class:`~._accept.MatchContent`.
     """
-    candidate = purchase_candidate(entry, calendar)
+    candidate = recorded_row(share_of(entry), calendar)
     return MatchContent(
         lines=[line], rows=[candidate],
         created=created_with_its_row(candidate, envelope, created),
@@ -413,7 +410,7 @@ def create_purchase_from_line(
     against one derivation refused **all 91** of these lines as "no longer
     available to match".  A door that created a row does not need to prove that
     row is offerable, so it states the candidate itself, through the same
-    :func:`~._valuation.purchase_candidate` the offer set is built from.
+    :func:`~._valuation.recorded_rows` the offer set is built from.
 
     **The purchase is BORN carrying both of its days** (ruling **R-FW**): the
     day the bank says it was made, and the day the bank took the money.
@@ -451,12 +448,10 @@ def create_purchase_from_line(
     """
     reject_ambiguous_destination(creation)
     reject_incomplete_new_envelope(creation)
-    # ONE read of what this account's matches have claimed, for this act:
-    # the line refusal narrows with it.  The destination refusal re-asks the
-    # row itself (``_destinations.current_destinations``).
+    # The destination refusal re-asks the row itself
+    # (``_destinations.current_destinations``).
     scope, answers = adds.scope, adds.review.answers
-    matched = matched_subjects(scope.account_id)
-    line = _load_line(creation, matched, scope, answers)
+    line = _load_line(creation, scope, answers)
     # **Before anything is staged**, and before the destination is even looked
     # at: for a barred line there is no destination that would make it legal,
     # so resolving one first would answer a request that may not be made with a
@@ -489,7 +484,7 @@ def create_purchase_from_line(
     # through the same view model :func:`~._skipping.skipped_acts` builds.
     reject_impossible_days(as_bank_line(line))
     # The day the bank says it was MADE, by the package's one spelling
-    # (:func:`~._offers.day_made`; this module spelled it a third time until
+    # (:func:`~app.services.bank_line_days.day_made`; this module spelled it a third time until
     # plan step ``bank_import:X-f6b-2``).  SECU states one on 182 of 361
     # lines.
     made_on = day_made(line)
@@ -524,7 +519,7 @@ def create_purchase_from_line(
         creation, period,
         ActReads(
             scope=scope, minted=minted,
-            placeable=frozenset(answers.view.placeable_templates),
+            placeable=frozenset(answers.view.placeable),
             posted_on=line.posted_on,
         ),
     )
@@ -557,15 +552,26 @@ def create_purchase_from_line(
         entry_id=entry.id,
         transaction_id=envelope.id,
         match_id=accepted.match_id,
-        envelope_label=envelope.name,
+        # One of the card's items is called what the owner calls the ITEM: a
+        # row keeps the name it was placed under.
+        envelope_label=(
+            envelope.name if creation.card_item is None
+            else envelope.template.name
+        ),
         envelope_created=created,
         template_id=envelope.template_id,
         # The merchant's NEW-ENVELOPE answer coming to NAME the definition
         # filed into (leaf 7b-3 of balance:X-bi-7b): a rule write in this
         # act's own transaction, ordered after the match only because the
         # purchase and the match are what the rest of this constructor
-        # reads; nothing above reads the rule.
-        answer_named=name_the_filed_definition(line, envelope, answers),
+        # reads; nothing above reads the rule.  Never asked of one of the
+        # card's items: an answer asking for a new envelope called "Interest"
+        # must not come to name the item the owner filed this one line under.
+        answer_named=(
+            None if creation.card_item is not None
+            else name_the_filed_definition(line, envelope, answers)
+        ),
+        card_item=creation.card_item,
         # **From the ROW, not from a second copy of the arithmetic.**
         # :func:`_born_purchase` computed the figure from the line and
         # ``create_entry`` stored it, so reading it back is the one place it is
@@ -605,6 +611,9 @@ def create_purchase_from_line(
         transaction_id=recorded.transaction_id,
         match_id=recorded.match_id,
         envelope_created=created,
+        card_item=(
+            None if creation.card_item is None else creation.card_item.value
+        ),
         amount=str(recorded.amount),
         posts_on=recorded.posts_on.isoformat(),
         made_on=recorded.made_on.isoformat(),

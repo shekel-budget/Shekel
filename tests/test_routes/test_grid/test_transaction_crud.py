@@ -7,21 +7,19 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.models.ref import TransactionType
 from app import ref_cache
-from app.enums import StatusEnum, TxnTypeEnum
-from app.services import status_seam
+from app.enums import TxnTypeEnum
 
+from tests._events import bought, paid
 from tests._test_helpers import (
     field_is_disabled,
-    figure_source_columns,
     generate_row_of,
     make_expense_template,
     one_off_row_of,
     resolved_amount,
-    settlement_if_settling,
+    leftover_answer_for,
 )
 from app.services.row_valuation import settled_figure
 
@@ -35,8 +33,8 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
         self, app, auth_client, seed_user, seed_periods_today
     ):
         """The inline quick-edit disables the amount input on a finalised row
-        and shows the revert hint, so the cell never offers an amount edit the
-        route guard (#26) would reject.  autofocus marks the editable case."""
+        and says where it is corrected or undone, so the cell never offers an
+        amount edit the route guard (#26) would reject.  autofocus marks the editable case."""
         with app.app_context():
             txn = self._create_test_txn(seed_user, seed_periods_today)
             auth_client.post(f"/transactions/{txn.id}/mark-done")
@@ -45,7 +43,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             assert resp.status_code == 200
             html = resp.data.decode()
             assert field_is_disabled(html, "estimated_amount")
-            assert "Finalised" in html
+            assert "to correct or undo it" in html
             assert "autofocus" not in html
 
     def test_quick_edit_amount_editable_on_projected_row(
@@ -60,7 +58,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             assert resp.status_code == 200
             html = resp.data.decode()
             assert not field_is_disabled(html, "estimated_amount")
-            assert "Finalised" not in html
+            assert "to correct or undo it" not in html
             assert "autofocus" in html
 
     def test_full_edit_locks_money_fields_on_finalised_row(
@@ -69,9 +67,10 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
         """The finalised lock covers BUDGET DECISIONS and nothing else.
 
         The estimate, the period and the due date are decisions the user made,
-        locked so a paid movement cannot be retroactively rewritten (#26).  The
-        Status dropdown and Notes stay editable, and so do the two OBSERVED
-        FACTS -- what the bank took and the day it took it -- because a lock
+        locked so a paid movement cannot be retroactively rewritten (#26): they
+        are text, and Undo payment is how they are opened (ruling#6495; they
+        were disabled boxes, and a Status box undid the payment, until then).
+        Notes stay editable, and so do the two OBSERVED FACTS -- what the bank took and the day it took it -- because a lock
         protects a decision and an observation gets corrected when the statement
         disagrees (developer ruling, 2026-08-17).
 
@@ -91,11 +90,11 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             resp = auth_client.get(f"/transactions/{txn.id}/full-edit")
             assert resp.status_code == 200
             html = resp.data.decode()
-            assert "This transaction is finalised" in html
-            # Locked money / period / due-date fields.
-            assert field_is_disabled(html, "estimated_amount")
-            assert field_is_disabled(html, "pay_period_id")
-            assert field_is_disabled(html, "due_date")
+            assert "To change these, undo the payment first." in html
+            for planned in (
+                "estimated_amount", "pay_period_id", "due_date", "status_id",
+            ):
+                assert f'name="{planned}"' not in html, planned
             # ``settled_amount`` IS drawn and is NOT disabled: it is what the
             # bank took, an observation rather than a budget decision, so it is
             # correctable in place.  Both halves are asserted -- a box that is
@@ -103,8 +102,6 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             # same way, and the second is the shape that shipped once already.
             assert 'name="settled_amount"' in html
             assert not field_is_disabled(html, "settled_amount")
-            # The revert path and display fields stay editable.
-            assert not field_is_disabled(html, "status_id")
             assert not field_is_disabled(html, "notes")
 
     def test_full_edit_money_fields_editable_on_projected_row(
@@ -154,12 +151,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             # step **balance:X-am** deleted that status.  The button is gated
             # on ``Status.is_settled``, so the first step was always the one
             # that suppressed it.
-            status_seam.apply_status_change(
-                txn, ref_cache.status_id(StatusEnum.DONE),
-                settlement=settlement_if_settling(
-                    txn, ref_cache.status_id(StatusEnum.DONE),
-                ),
-            )
+            paid(txn)
             db.session.commit()
             settled_html = auth_client.get(
                 f"/transactions/{txn.id}/full-edit"
@@ -178,6 +170,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
                 "scenario_id": seed_user["scenario"].id,
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": str(seed_user["account"].id),
             })
             assert response.status_code == 201
@@ -374,18 +367,12 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
                 category_id=seed_user["categories"]["Groceries"].id,
                 is_envelope=True,
             )
-            db.session.add(TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id,
-                account_id=txn.account_id,
-                owner_id=txn.user_id,
-                user_id=seed_user["user"].id,
-                # A refund larger than the envelope holds, which is the shape
-                # a cross-period merchant credit files (ruling R-II).
-                amount=Decimal("-86.67"),
+            # A refund larger than the envelope holds, which is the shape
+            # a cross-period merchant credit files (ruling R-II).
+            bought(
+                txn, Decimal("-86.67"), seed_periods_today[0].start_date,
                 description="Amazon refund",
-                purchased_on=seed_periods_today[0].start_date,
-            ))
+            )
             db.session.commit()
 
             html = auth_client.get(f"/transactions/{txn.id}/cell").data.decode()
@@ -401,7 +388,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
 
         ``balanceChanged`` refreshes the balance row and the subtotals in
         place; the row itself would stay on screen with an emptied cell.
-        ``gridRefresh`` is what ``cancel_transaction`` and ``unmark_credit``
+        ``gridRefresh`` is what ``cancel_transaction`` and ``undo_payment``
         already return for the same reason -- they add or remove rows -- and
         this route returned ``balanceChanged`` for as long as it had no caller
         to be wrong for (finding **N-344**, plan step ``bank_import:X-gb``).

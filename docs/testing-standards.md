@@ -99,10 +99,10 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   **The cwd locates a peer and the argv does not** -- a lane still before the lock links the main
   checkout's venv, so its command line names the main checkout whatever tree it is testing.
 
-- **A suite runs what its tree's lock names** (ruling#2828). Each lane has its own venv:
-  `tools/quill/lane.py` builds a new lane's, and where the tree holds `uv.lock`, outside CI, the
-  wrapper replaces an older lane's `.venv` link and runs `uv sync --locked` before each run. The uv
-  is the Dockerfile's, as CI's is, never the host's (ruling#4699): the wrapper exports it by
+- **A suite runs what its tree's lock names** (ruling#2828). Each lane has its own venv: `lane`
+  builds it as each session starts, and where the tree holds `uv.lock`, outside CI, the wrapper
+  replaces an older lane's `.venv` link and runs `uv sync --locked` before each run. The uv is the
+  Dockerfile's, as CI's is, never the host's (ruling#4699): the wrapper exports it by
   `scripts/dockerfile_uv.sh`, CI's recipe, into `~/.cache/shekel-uv`, in a directory named by the
   Dockerfile's sha256, and puts it on `PATH` after the venv. So the first run on a Dockerfile asks
   docker for it, and the network where the daemon does not hold its stage; later runs ask for
@@ -110,17 +110,30 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   2026-12-16), or the `new.*` a run killed while it exports leaves inside one, and any of them may
   be deleted: the next run exports it again. Only what the wrapper runs takes that uv. Every other
   run of uv here is the host's: one typed by hand, the tools' own tests (`pytest tools/quill`, the
-  commit hook's too), `tools/quill/lane.py`'s first sync, the rehearsal bench and the image scan
-  (ruling#3877). Measured 2026-11-04, this lock, three runs each: at most 0.04 s when nothing moved
-  and 0.06 s to build one with uv's cache warm, both also with no network; uv writes through a link
-  into its target, `rm` of the link leaves the target whole, a dangling link makes uv refuse
-  (`File exists`), and with `VIRTUAL_ENV` naming another venv uv warns and writes only the
-  project's. The wrapper puts the venv first on `PATH` as well, because it finds `pytest` on `PATH`,
-  and a session an older lane's start began holds the main checkout's venv first there: replacing
-  the link alone left that session's suite stopping at `import valkey`. A lane's commands typed
-  before its first run after merging the lock still run its link. CI's install action builds each
-  job's own set, so the wrapper leaves CI's venv alone, reading `CI` through
-  `scripts/private_cluster.py`.
+  commit hook's too), `lane`'s sync, the rehearsal bench and the image scan (ruling#3877). Measured
+  2026-11-04, this lock, three runs each: at most 0.04 s when nothing moved and 0.06 s to build one
+  with uv's cache warm, both also with no network; uv writes through a link into its target, `rm` of
+  the link leaves the target whole, a dangling link makes uv refuse (`File exists`), and with
+  `VIRTUAL_ENV` naming another venv uv warns and writes only the project's. The wrapper puts the
+  venv first on `PATH` as well, because it finds `pytest` on `PATH`, and a session an older lane's
+  start began holds the main checkout's venv first there: replacing the link alone left that
+  session's suite stopping at `import valkey`. A lane's commands typed before its first run after
+  merging the lock still run its link. CI's install action builds each job's own set, so the wrapper
+  leaves CI's venv alone, reading `CI` through `scripts/private_cluster.py`.
+
+- **A passed test's `tmp_path` folder goes as the test ends; a failed test's stays** (step#6327).
+  The root `conftest.py` sets it, for this suite and for the tools' own, which read no `pytest.ini`.
+  Where: `/tmp/pytest-of-<user>/pytest-<N>/`, under `popen-gw<worker>/` in a run with workers. It
+  goes when any worktree's run ends while a folder numbered `N+3` or higher stands, so copy one you
+  mean to keep; a killed run's stays until its `.lock` is three days old. A run with a failure also
+  keeps the folder of a test skipped in its body or failing as expected, and every
+  `tmp_path_factory` folder; a run that passes keeps none. A test that errors in its setup or
+  teardown loses its folder, because pytest reads only the test's own result; run it again with
+  `-o tmp_path_retention_policy=all`, which keeps everything. Why: `/tmp` may hold 1,048,576 files
+  and every worktree shares it. Measured 2026-12-24, full runs live at the same time: one keeping
+  every folder, pytest's default, held 81,434 files after 23 minutes; one keeping only failed
+  tests', 694 after 53. A file a test makes outside `tmp_path`, by `mktemp` or `tempfile`, is the
+  test's or the script's own to remove.
 
 - **First-time setup: none, and a migration needs no manual rebuild.** The template is baked into a
   tagged image whose cache key is derived from every input the build reads, and the wrapper
@@ -384,8 +397,8 @@ If a test you did not write is failing:
 1. Determine what it tests.
 2. Determine whether your changes caused the failure.
 3. If your changes caused it, fix your code (not the test -- see CLAUDE.md rule 5).
-4. If your changes did not cause it, trace its cause, and fix it or file it as a card with full
-   details (CLAUDE.md rules 4 and 6).
+4. If your changes did not cause it, trace its cause and settle it by CLAUDE.md rule 4. A failing
+   test stops a session, so it is fixed now where that is small, and filed where it is not.
 
 Never assume a failing test is someone else's problem. There is no one else.
 
@@ -542,20 +555,11 @@ pattern.
 You are the only automated safeguard this project has. If you see a problem and say nothing, that
 problem ships to production.
 
-### What Counts as a Problem
+### What to Do With One
 
-A failing test. A linter warning. A logic error noticed while reading code. A function that does not
-handle an edge case. A query missing a `user_id` filter. A Decimal compared to a float. A TODO that
-has been there for months. An unused import. A migration that does not match the model. Any
-discrepancy between what the code does and what it should do.
-
-### Response Protocol
-
-1. **Within scope of the current task:** Fix it. Test the fix. Include it in the commit.
-2. **Outside scope:** File it as a card, and fix it there (CLAUDE.md rule 6). State: what the
-   problem is, where it is (file and function), what the impact could be, and your recommended next
-   step. One that is already mismanaging real money or exposing data is also told to the developer
-   at once. Lead with it -- do not bury it at the end of a long message.
+CLAUDE.md rule 4 says it: trace the problem until one sentence says who meets it, doing what, and
+what they then see, lose or pay, and do what the rule says of that. State it first in a report,
+never at the end of a long message.
 
 ### What You Must Never Do
 

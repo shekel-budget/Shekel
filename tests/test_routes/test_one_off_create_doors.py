@@ -14,8 +14,8 @@ posted -- and read back through the app's own readers:
 * the typed figure is the definition's ONE version, its first price, with no
   date (**R-BAL21**, step#5313); the row states no figure and RESOLVES to it;
 * the row is due on its paycheck's start where the form offers no date
-  (**R-BAL22**) and on the stated day where it does, and ``occurs_on``
-  records it (**R-BAL25**);
+  (**R-BAL22**) and on the stated day where it does, which the row states
+  alone (step#6536) and ``occurs_on`` records (**R-BAL25**);
 * the inline door's defaulted name reaches the definition;
 * the IDOR and loan refusals fire BEFORE anything is minted -- a refused
   create leaves no definition behind;
@@ -32,7 +32,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.template_amount_service import amount_versions
-from tests._test_helpers import resolved_amount
+from tests._test_helpers import resolved_amount, leftover_answer_for, is_an_envelope
 
 
 def _inline_payload(seed_user, seed_periods_today, **overrides):
@@ -43,6 +43,7 @@ def _inline_payload(seed_user, seed_periods_today, **overrides):
         "category_id": seed_user["categories"]["Groceries"].id,
         "pay_period_id": seed_periods_today[4].id,
         "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        "leftover_answer_id": leftover_answer_for(),
         "scenario_id": seed_user["scenario"].id,
     }
     data.update(overrides)
@@ -58,6 +59,7 @@ def _modal_payload(seed_user, seed_periods_today, **overrides):
         "category_id": seed_user["categories"]["Groceries"].id,
         "pay_period_id": seed_periods_today[4].id,
         "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        "leftover_answer_id": leftover_answer_for(),
         "scenario_id": seed_user["scenario"].id,
     }
     data.update(overrides)
@@ -84,7 +86,7 @@ class TestTheInlineDoor:
         with app.app_context():
             resp = auth_client.post("/transactions/inline", data=_inline_payload(
                 seed_user, seed_periods_today,
-                name="Kayla's Kindle", is_envelope="true",
+                name="Kayla's Kindle", leftover_answer_id=leftover_answer_for(is_envelope=True),
                 companion_visible="true",
             ))
             assert resp.status_code == 201, resp.data[:400]
@@ -101,7 +103,7 @@ class TestTheInlineDoor:
             )
             assert definition.account_id == seed_user["account"].id
             assert definition.user_id == seed_user["user"].id
-            assert definition.is_envelope is True
+            assert is_an_envelope(definition) is True
             assert definition.companion_visible is True
             assert row.tracks_purchases is True
             assert row.visible_to_companion is True
@@ -127,7 +129,7 @@ class TestTheInlineDoor:
             assert versions[0].effective_date is None
             assert Decimal(str(versions[0].amount)) == Decimal("162.25")
 
-    def test_the_row_is_due_on_its_paychecks_start_and_answers_it(
+    def test_the_row_is_due_on_its_paychecks_start_and_states_no_day(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """R-BAL22 / R-BAL25: the cell's forms offer no date."""
@@ -139,7 +141,7 @@ class TestTheInlineDoor:
 
             row = _the_row_named("Kayla's Kindle")
             assert row.due_date == seed_periods_today[4].start_date
-            assert row.occurs_on == row.due_date
+            assert (row.stated_due_date, row.occurs_on) == (None, None)
             assert row.pay_period_id == seed_periods_today[4].id
             assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             assert row.is_override is False
@@ -215,7 +217,7 @@ class TestTheModalDoor:
             assert row.template_id is not None
             assert row.recurs is False
             assert row.template.companion_visible is True
-            assert row.template.is_envelope is False
+            assert is_an_envelope(row.template) is False
             assert row.estimated_amount is None
             assert resolved_amount(row) == Decimal("162.25")
             assert len(amount_versions(row.template)) == 1

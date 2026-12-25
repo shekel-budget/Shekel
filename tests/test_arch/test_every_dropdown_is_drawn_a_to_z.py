@@ -50,6 +50,7 @@ _BY_CATEGORY = "a category list, which step#1928 orders"
 
 #: Each loop that draws lines unsorted, as ``(template, loop)``, and why it may.
 UNSORTED = {
+    ("_leftover_macros.html", "start in state.starts"): _BY_DATE,
     ("_recurrence_fields.html", "option in picker.nominal_days"): _BY_DATE,
     ("_recurrence_fields.html", "option in picker.weekday_readings"): _BY_DATE,
     ("_recurrence_fields.html", "p in periods"): _BY_DATE,
@@ -62,13 +63,13 @@ UNSORTED = {
     ("debt_strategy/dashboard.html", "i in range(debt_accounts|length)"): _BY_NUMBER,
     ("grid/_mobile_this_period.html", "p in all_periods"): _BY_DATE,
     ("grid/_transaction_full_edit.html", "p in periods"): _BY_DATE,
-    ("grid/_transaction_full_edit.html", "cat in categories"): _BY_CATEGORY,
+    ("grid/_transaction_item_fields.html", "cat in categories"): _BY_CATEGORY,
     ("grid/grid.html", "p in all_periods"): _BY_DATE,
     ("grid/grid.html", "cat in categories"): _BY_CATEGORY,
     ("settings/_pay_periods_manage.html", "row in pp_periods"): _BY_DATE,
     ("templates/form.html", "cat in categories"): _BY_CATEGORY,
+    ("transfers/_transfer_category_and_notes.html", "cat in categories"): _BY_CATEGORY,
     ("transfers/_transfer_full_edit.html", "p in periods"): _BY_DATE,
-    ("transfers/_transfer_full_edit.html", "cat in categories"): _BY_CATEGORY,
     ("transfers/form.html", "cat in categories"): _BY_CATEGORY,
 }
 
@@ -176,10 +177,16 @@ def _sorted_by(loop: nodes.For) -> "str | None":
 
 
 def _kind(line: Line, first_lines: "set[str]") -> str:
-    """Return ``p`` for a "choose one" line, ``a`` for an action, ``n`` for a name."""
+    """Return ``p`` for a "choose one" line, ``a`` for an action, ``n`` for a name.
+
+    A "+" line is an action whatever it posts: "+ Add new group" posts a blank, the group it asks
+    for being typed in the box beside it (step#4991).  A blank "--" line is a "choose one" line.
+    """
+    if line.text.startswith("+"):
+        return "a"
     if line.attributes.get("value") == "" or line.text in first_lines:
         return "p"
-    return "a" if line.text.startswith(("--", "+")) else "n"
+    return "a" if line.text.startswith("--") else "n"
 
 
 def _loop_fault(flat: _Flat, line: Line, places: "list[int]") -> "str | None":
@@ -341,6 +348,7 @@ class TestTheReader:
          "printed from elsewhere"),
         (_ACCOUNTS + _ACCOUNTS, "two loops draw its names"),
         (_ACCOUNTS + "<option value=''>Pick one</option>", "stands among its names"),
+        (_ACCOUNTS + "<option value=''>-- None --</option>", "stands among its names"),
         ("<option>Boat</option><option>-- a new one --</option><option>Car</option>",
          "stands among its names"),
         ("<option>Name</option><option>Amount</option>", "are not A to Z"),
@@ -361,6 +369,7 @@ class TestTheReader:
         "{% for t in types|sort(attribute='name') %}<option>{{ t.name|replace('_', ' ')|title }} "
         "({{ t.id }})</option>{% endfor %}",
         "<option value=''>Pick one</option>" + _ACCOUNTS + "<option>+ Add one</option>",
+        _ACCOUNTS + "<option value=''>+ Add one</option>",
         "<option>amount</option><option>Name</option>",
         "{% for d in days %}<option>{{ d }}</option>{% endfor %}<option>No days</option>",
         "<optgroup label='Cash'>" + _ACCOUNTS + "</optgroup>"

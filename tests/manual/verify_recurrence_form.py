@@ -74,6 +74,10 @@ forms: which readings each date offers and in which words, a choice kept or
 reset as the date moves, the units that show the control, and the preview's
 request and paychecks (:func:`_drive_weekday_reading`).
 
+**step#4991 set the page from its controls at ``pageshow``**, so the browser's Back
+brings a form back as it was left; ``_recurrence_form_back.py`` types a repeat on
+each form, leaves, presses Back and compares (:func:`_drive_back`).
+
 **By default it writes nothing.**  Every check reads the form's own DOM; the
 crafted POSTs in the refusal pass are all expected to be REFUSED, and the pass
 asserts that no template and no recurrence rule was persisted by any of them.
@@ -102,7 +106,7 @@ Exit code 0 when every check passes, 1 on a failure, 2 when the preconditions
 are not met.  It is paced: the dev app runs the real Valkey limiter (30/minute
 on each page per signed-in browser, prod behaviour), and a burst meets 429s.
 
-**Its drives live in three sibling modules** since task#2680 split this
+**Its drives live in sibling modules** since task#2680 split this
 script at 1,000 lines: ``_recurrence_form_kit.py`` (the shared instrument:
 where the app answers, the check record and the ``FormData`` readers, which
 ``verify_line_cadence_form.py`` reads too), ``_recurrence_form_cadence.py``
@@ -110,13 +114,16 @@ where the app answers, the check record and the ``FormData`` readers, which
 transfer form's loan locks).  ``_recurrence_form_due_date_drive.py`` grades what
 a card does to the transfer form (plan step credit_card:CC-6): the repeat on
 each statement's due date, the extra-payment sentence and the form of the
-card's own payment.  This file runs them, and holds the refusal pass.
+card's own payment.  ``_recurrence_form_leftover.py`` grades the recurring
+form's "Money left over" choice (step#6530).  This file runs them, and holds the
+refusal pass.
 """
 import sys
 import time
 
 from playwright.sync_api import sync_playwright
 
+from _recurrence_form_back import _drive_back
 from _recurrence_form_cadence import (
     _drive_end_bound,
     _drive_month_ceiling,
@@ -133,6 +140,11 @@ from _recurrence_form_kit import (
     _check,
     _failures,
     _sql,
+)
+from _recurrence_form_leftover import (
+    _drive_leftover_back,
+    _drive_leftover_choice,
+    _drive_leftover_start,
 )
 from _recurrence_form_loans import _drive_edit_form_locks, _drive_loan_destination_lock
 from _recurrence_form_weekday import _drive_weekday_reading, _drive_weekday_round_trip
@@ -162,6 +174,9 @@ def _drive_refusals(context, page) -> None:
             "SELECT id FROM budget.accounts WHERE name = 'Checking'")[0],
         "expense": _sql(
             "SELECT id FROM ref.transaction_types WHERE name = 'Expense'")[0],
+        "unpaid": _sql(
+            "SELECT id FROM ref.leftover_answers "
+            "WHERE name = 'Unpaid until paid'")[0],
         "month": _sql(
             "SELECT id FROM ref.recurrence_units WHERE name = 'month'")[0],
         "period": _sql(
@@ -181,6 +196,7 @@ def _drive_refusals(context, page) -> None:
         "name": f"{MARK}-refused", "amount": "10.00",
         "category_id": ids["category"], "account_id": ids["account"],
         "transaction_type_id": ids["expense"],
+        "leftover_answer_id": ids["unpaid"],
         "starts_on": "2026-03-15",
     }
     rules_before = _sql("SELECT count(*) FROM budget.recurrence_rules")[0]
@@ -307,6 +323,11 @@ def main() -> int:
             _drive_weekday_reading(page, kind, url)
             _drive_month_ceiling(page, kind, url)
             _drive_end_bound(page, kind, url)
+            _drive_back(page, kind, url)
+        # Transaction-only: a transfer has no money left over.
+        _drive_leftover_choice(page)
+        _drive_leftover_start(page)
+        _drive_leftover_back(page)
         # Transfer-only: the transaction form has no destination account, so
         # its definition can never be a loan payment.
         _drive_loan_destination_lock(page)

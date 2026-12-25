@@ -17,6 +17,7 @@ from tests._test_helpers import (
     generate_row_of,
     moved_by_the_owner,
     state_template_price,
+    leftover_answer_for,
 )
 
 from ._helpers import (
@@ -103,7 +104,7 @@ class TestPreviewCarryForwardOrdering:
             )
             envelope_source = generate_row_of(envelope_t, seed_periods[0])
             generate_row_of(envelope_t, seed_periods[1])
-            _add_entry(envelope_source, seed_user, "10.00")
+            _add_entry(envelope_source, "10.00")
 
             discrete_t = _create_template(
                 seed_user, name="Rent", amount="1200.00",
@@ -161,7 +162,7 @@ class TestPreviewCarryForwardParityWithMutating:
             template = _create_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
-            _add_entry(source, seed_user, "65.00")
+            _add_entry(source, "65.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -204,7 +205,7 @@ class TestPreviewCarryForwardParityWithMutating:
                 generate_row_of(template, seed_periods[2]),
                 into=seed_periods[1],
             )
-            _add_entry(source, seed_user, "40.00")
+            _add_entry(source, "40.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -238,7 +239,7 @@ class TestPreviewCarryForwardParityWithMutating:
         with app.app_context():
             template = _create_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods[0])
-            _add_entry(source, seed_user, "20.00")
+            _add_entry(source, "20.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -300,7 +301,7 @@ class TestTheGeneratedTargetIsPricedAsItsRow:
                 template, Decimal("150.00"), effective_on=rise_on,
             )
             source = generate_row_of(template, seed_periods[0])
-            _add_entry(source, seed_user, "20.00")
+            _add_entry(source, "20.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -355,7 +356,7 @@ class TestTheGeneratedTargetIsPricedAsItsRow:
                     db.session, seed_user, name="Spending Money",
                 )
             )
-            template.is_envelope = True
+            template.leftover_answer_id = leftover_answer_for(is_envelope=True)
             # The series: the create door's 100 on the owner's today (this
             # package freezes it at 2026-03-20, ``tests/test_services/
             # conftest.py``) and a rise to 150 from 2026-05-15.  The premises
@@ -374,7 +375,7 @@ class TestTheGeneratedTargetIsPricedAsItsRow:
                 Decimal("150.00")
             ), "fixture: the newest stated price is 150"
             source = generate_row_of(template, first_paycheck)
-            _add_entry(source, seed_user, "30.00")
+            _add_entry(source, "30.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(

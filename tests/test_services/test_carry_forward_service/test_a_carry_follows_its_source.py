@@ -25,6 +25,7 @@ from app.services import (
 )
 from app.services.balance_at import BalanceContext
 from app.services.row_valuation import settled_figure
+from tests._events import purchases_of
 from tests._test_helpers import (
     definition_firing_twice_in_a_paycheck,
     generate_row_of,
@@ -32,6 +33,7 @@ from tests._test_helpers import (
     populate_in_a_fresh_pass,
     repriced_by_the_owner,
     typed,
+    leftover_answer_for,
 )
 
 from ._helpers import (
@@ -83,7 +85,7 @@ def _carried(seed_user, seed_periods, *purchases):
     template = _create_envelope_template(seed_user)
     source = generate_row_of(template, seed_periods[0])
     target = generate_row_of(template, seed_periods[1])
-    entries = [_add_entry(source, seed_user, amount) for amount in purchases]
+    entries = [_add_entry(source, amount) for amount in purchases]
     db.session.commit()
     _carry(seed_user, seed_periods[0], seed_periods[1])
     return source, target, entries
@@ -118,7 +120,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             )
             _assert_rolled_into(target, "135.00", source)
 
-            entry_service.delete_entry(errant.id, seed_user["user"].id)
+            entry_service.delete_entry(errant.ref, seed_user["user"].id)
             db.session.commit()
 
             assert settled_figure(source) == Decimal("40.00")
@@ -140,13 +142,13 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             )
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
-            purchase = _add_entry(source, seed_user, "57.96")
+            purchase = _add_entry(source, "57.96")
             db.session.commit()
             _carry(seed_user, seed_periods[0], seed_periods[1])
             _assert_rolled_into(target, "942.04", source)
 
             entry_service.update_entry(
-                purchase.id, seed_user["user"].id,
+                purchase.ref, seed_user["user"].id,
                 figure=typed(Decimal("67.96")),
             )
             db.session.commit()
@@ -168,7 +170,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             )
 
             entry_service.update_entry(
-                purchase.id, seed_user["user"].id,
+                purchase.ref, seed_user["user"].id,
                 figure=observed(Decimal("62.40")),
             )
             db.session.commit()
@@ -218,7 +220,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
         with app.app_context():
             first, second, _ = _carried(seed_user, seed_periods, "65.00")
             third = generate_row_of(first.template, seed_periods[2])
-            _add_entry(second, seed_user, "50.00")
+            _add_entry(second, "50.00")
             db.session.commit()
             _carry(seed_user, seed_periods[1], seed_periods[2])
             _assert_rolled_into(third, "185.00", second)
@@ -252,7 +254,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             db.session.commit()
 
             assert settled_figure(source) == Decimal("20.00")
-            assert source.purchases == []
+            assert not purchases_of(source)
             _assert_rolled_into(target, "180.00", source)
 
 
@@ -269,7 +271,7 @@ class TestAFullySpentEnvelopeIsLinkedToo:
             )
             _assert_rolled_into(target, "100.00", source)
 
-            entry_service.delete_entry(errant.id, seed_user["user"].id)
+            entry_service.delete_entry(errant.ref, seed_user["user"].id)
             db.session.commit()
 
             _assert_rolled_into(target, "140.00", source)
@@ -287,8 +289,8 @@ class TestAFullySpentEnvelopeIsLinkedToo:
             template = _create_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods[0])
             _fires_in_no_seed_paycheck(template)
-            _add_entry(source, seed_user, "60.00")
-            errant = _add_entry(source, seed_user, "40.00")
+            _add_entry(source, "60.00")
+            errant = _add_entry(source, "40.00")
             db.session.commit()
 
             [plan] = _preview(seed_user, seed_periods[0], seed_periods[1]).plans
@@ -301,7 +303,7 @@ class TestAFullySpentEnvelopeIsLinkedToo:
             assert target.pay_period_id == seed_periods[1].id
             _assert_rolled_into(target, "0.00", source, own="0.00")
 
-            entry_service.delete_entry(errant.id, seed_user["user"].id)
+            entry_service.delete_entry(errant.ref, seed_user["user"].id)
             db.session.commit()
 
             _assert_rolled_into(target, "40.00", source, own="0.00")
@@ -321,8 +323,8 @@ class TestAFullySpentEnvelopeIsLinkedToo:
             source = generate_row_of(template, seed_periods[0])
             sibling = generate_row_of(template, seed_periods[1])
             template.recurrence_rule = None
-            _add_entry(source, seed_user, "100.00")
-            _add_entry(sibling, seed_user, "5.00")
+            _add_entry(source, "100.00")
+            _add_entry(sibling, "5.00")
             transaction_service.settle_transaction(sibling)
             db.session.commit()
 
@@ -339,7 +341,7 @@ class TestAFullySpentEnvelopeIsLinkedToo:
             ):
                 _carry(seed_user, seed_periods[0], seed_periods[1])
             db.session.rollback()
-            assert source.settled_on is None
+            assert not source.status.is_settled
 
             transaction_service.settle_transaction(source)
             db.session.commit()
@@ -389,12 +391,12 @@ class TestTwoEnvelopesOfOneDefinitionInOneCarry:
         template, _, source_period = definition_firing_twice_in_a_paycheck(
             db.session, seed_user, name="Spending Money",
         )
-        template.is_envelope = True
+        template.leftover_answer_id = leftover_answer_for(is_envelope=True)
         populate_in_a_fresh_pass(seed_user["user"].id, [source_period.id])
         sources = _rows_in(template, source_period)
         assert len(sources) == 2, "fixture: two envelopes in one paycheck"
         for source, spent in zip(sources, ("30.00", "50.00")):
-            _add_entry(source, seed_user, spent)
+            _add_entry(source, spent)
         db.session.commit()
         target_period = (
             db.session.query(PayPeriod)

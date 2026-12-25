@@ -1,0 +1,23 @@
+{# A transfer's category and notes, the two fields a paid transfer's popover
+   and a planned one's both edit (step#6229).  A paid one's category is open: no
+   balance reads one.  A cancelled one's card draws no box of its plan
+   (ruling#6686). #}
+<div class="mb-2">
+  <label class="form-label mb-0 small" for="xfer-category-{{ xfer.id }}">Category</label>
+  <select name="category_id" id="xfer-category-{{ xfer.id }}"
+          class="form-select form-select-sm">
+    <option value="">-- None --</option>
+    {% for cat in categories %}
+    <option value="{{ cat.id }}" {{ 'selected' if xfer.category_id == cat.id else '' }}>
+      {{ cat.group_name }}: {{ cat.item_name }}
+    </option>
+    {% endfor %}
+  </select>
+</div>
+<div class="mb-2">
+  <label class="form-label mb-0 small" for="xfer-notes-{{ xfer.id }}">Notes</label>
+  <input type="text" name="notes" id="xfer-notes-{{ xfer.id }}"
+         value="{{ xfer.notes or '' }}"
+         class="form-control form-control-sm"
+         placeholder="Notes">
+</div>

@@ -8,7 +8,7 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
-from app.models.ref import TransactionType, Status
+from app.models.ref import TransactionType
 from app import ref_cache
 from app.enums import AmountSourceEnum, TxnTypeEnum
 from app.services import pay_period_write, recurrence_engine, status_seam
@@ -17,6 +17,7 @@ from app.services.recurrence import placed_periods, rule_occurrences
 from app.services.recurrence._months import clamped_day, month_ordinal
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests._events import paid
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, EVERY_N_PERIODS, MONTHLY
 from tests._test_helpers import (
     derived_span,
@@ -24,9 +25,9 @@ from tests._test_helpers import (
     make_cadence_rule,
     resolved_amount,
     rhythm_of,
-    settlement_if_settling,
     start_test_pay_list,
     state_template_price,
+    leftover_answer_for,
 )
 from app.services.amount_ownership import state_own_amount
 
@@ -56,6 +57,7 @@ class TestRecurrenceGeneration:
             account_id=seed_user["account"].id,
             category_id=seed_user["categories"]['Car Payment'].id,
             transaction_type_id=expense_type.id,
+            leftover_answer_id=leftover_answer_for(),
             name='Test Recurring',
         )
         db.session.add(template)
@@ -243,15 +245,8 @@ class TestRecurrenceGeneration:
             )
             db.session.flush()
 
-            # Mark the first one as done, through the real seam: it writes the
-            # whole settlement record in one act (plan step X-au-c3), and a
-            # bare status assign leaves a state the record's own CHECKs refuse.
-            done_status = db.session.query(Status).filter_by(name="Paid").one()
-            status_seam.apply_status_change(
-                created[0], done_status.id,
-                settlement=settlement_if_settling(created[0], done_status.id),
-            )
-            db.session.flush()
+            # Mark the first one as done.
+            paid(created[0])
 
             # Regenerate -- should not delete the done transaction.
             recurrence_engine.regenerate_for_template(
@@ -296,6 +291,7 @@ class TestGenerateForTemplate:
             account_id=seed_user["account"].id,
             category_id=seed_user["categories"]['Car Payment'].id,
             transaction_type_id=expense_type.id,
+            leftover_answer_id=leftover_answer_for(),
             name='Test Recurring',
         )
         db.session.add(template)
@@ -721,6 +717,7 @@ class TestThePlacedPeriodsBound:
             account_id=seed_user["account"].id,
             category_id=seed_user["categories"]["Car Payment"].id,
             transaction_type_id=expense_type.id,
+            leftover_answer_id=leftover_answer_for(),
             name="Bounded Bill",
         )
         db.session.add(template)
@@ -796,6 +793,7 @@ class TestWhatAGeneratedRowsAmountOWNERSHIPIs:
                 account_id=seed_user["account"].id,
                 category_id=next(iter(seed_user["categories"].values())).id,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+                leftover_answer_id=leftover_answer_for(),
                 name="Paycheck",
             )
             db.session.add(template)
@@ -839,6 +837,7 @@ class TestWhatAGeneratedRowsAmountOWNERSHIPIs:
                 account_id=seed_user["account"].id,
                 category_id=next(iter(seed_user["categories"].values())).id,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+                leftover_answer_id=leftover_answer_for(),
                 name="Rent",
             )
             db.session.add(template)

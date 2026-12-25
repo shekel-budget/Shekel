@@ -5,6 +5,8 @@ user's account, and a settled row whose money the cash fold cannot see.
 
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.ref import Status, TransactionType
 from app.models.scenario import Scenario
@@ -13,18 +15,21 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.user import User
 from app.services.auth_service import hash_password
 from app.services import account_service
+from tests._events import paid
 from tests._test_helpers import (
-    cover_bare_settled_row,
+    create_savings_account,
     definition_firing_twice_in_a_paycheck,
     generate_row_of,
+    generate_transfer_of,
     make_expense_template,
+    make_transfer_template,
     moved_by_the_owner,
     one_off_row_of,
     open_books_before_the_first_assertion,
     open_owner_calendar,
     populate_in_a_fresh_pass,
-    settle_day_columns,
     start_test_pay_list,
+    leftover_answer_for,
 )
 from scripts.integrity_check import check_data_consistency
 
@@ -76,13 +81,10 @@ class TestDataConsistency:
         RECORDS what the settle booked, on the ``derived`` basis, and the
         estimate beside it is the plan; since plan step balance:X-bi-4b-2 that
         record IS the covering movement.  The check must pass on that shape,
-        which is what routing the fixture through ``cover_bare_settled_row``
-        builds.
+        which is what paying the bill builds.
         """
-        status_done = db.session.query(Status).filter_by(name="Paid").one()
         txn_type = db.session.query(TransactionType).filter_by(name="Expense").one()
 
-        settled_on = seed_periods[0].start_date
         txn = one_off_row_of(
             seed_periods[0],
             name="Done No Correction",
@@ -92,13 +94,7 @@ class TestDataConsistency:
             scenario_id=seed_user["scenario"].id,
             transaction_type_id=txn_type.id,
         )
-        txn.status_id = status_done.id
-        for _column, _value in settle_day_columns(settled_on).items():
-            setattr(txn, _column, _value)
-        db.session.flush()
-        # The seam's mirror, as every settled row carries it since X-bi-3d:
-        # without it DC-11 names the row, and rightly.
-        cover_bare_settled_row(db.session, txn, Decimal("50.00"))
+        paid(txn, on=seed_periods[0].start_date)
 
         results = check_data_consistency(db.session)
         assert all(r.passed for r in results), (
@@ -168,6 +164,7 @@ class TestDataConsistency:
             account_id=account.id,
             category_id=category.id,
             transaction_type_id=txn_type.id,
+            leftover_answer_id=leftover_answer_for(),
             name="Active Template",
             is_active=True,
         )
@@ -231,8 +228,17 @@ class TestDataConsistency:
         dc06 = next(r for r in results if r.check_id == "DC-06")
         assert dc06.passed
 
-    def test_dc06_detects_true_duplicate(self, app, db, seed_user, seed_periods):
-        """Two undated NON-override rows in one paycheck are flagged.
+    @pytest.mark.parametrize(
+        "undated_too", [False, True],
+        ids=["not overridden", "overridden, given no day"],
+    )
+    def test_dc06_detects_true_duplicate(
+        self, app, db, seed_user, seed_periods, undated_too,
+    ):
+        """Two rows in one paycheck that nothing tells apart are flagged.
+
+        Two NON-override rows, or two given no day at all, which are the item's
+        own there whoever priced them (step#6536).
 
         The rows carry no ``occurs_on``, so the contract that holds them is the
         UNDATED half of plan step R17's split: a row answering no occurrence
@@ -240,9 +246,9 @@ class TestDataConsistency:
         (``idx_transactions_template_scenario_undated``).  The partial unique
         index blocks this at the DB tier, so (like the DC-02 test) the index is
         dropped to stage the corruption the check exists to catch -- a partial
-        restore or manual SQL is the real-world source.  The staged duplicate
-        is removed before the index is recreated (CREATE UNIQUE INDEX validates
-        existing rows).
+        restore or manual SQL is the real-world source.  It is not made again:
+        every case clones its own database, and the statement that made it here
+        was a second spelling of the schema.
 
         Both rows are the engine's, in the legacy undated shape the way
         REC-516's cases model it (generate, then clear the occurrence): the
@@ -255,45 +261,58 @@ class TestDataConsistency:
         )
         generated.occurs_on = None
         duplicate = generate_row_of(template, seed_periods[1])
+        if undated_too:
+            for row in (generated, duplicate):
+                row.stated_due_date = None
+                row.is_override = True
         db.session.flush()
 
         db.session.execute(db.text(
             "DROP INDEX budget.idx_transactions_template_scenario_undated"
         ))
-        try:
-            duplicate.occurs_on = None
-            duplicate.pay_period_id = generated.pay_period_id
-            db.session.flush()
+        duplicate.occurs_on = None
+        duplicate.pay_period_id = generated.pay_period_id
+        db.session.flush()
 
-            results = check_data_consistency(db.session)
-            dc06 = next(r for r in results if r.check_id == "DC-06")
-            assert not dc06.passed
-            assert dc06.detail_count == 1
-            assert dc06.details[0]["cnt"] == 2
-        finally:
-            # Remove the staged duplicate first -- recreating the
-            # unique index validates existing rows.
-            db.session.execute(
-                db.text("DELETE FROM budget.transactions WHERE id = :id"),
-                {"id": duplicate.id},
-            )
-            # **Drain the deferred constraint triggers before the DDL** (plan
-            # step X-f3c-2b).  The engine's INSERTs above queued an event for
-            # ``ck_movement_after_books_open``, and PostgreSQL refuses
-            # ``CREATE INDEX`` on a table that has pending trigger events
-            # ("cannot CREATE INDEX ... because it has pending trigger
-            # events").  Making them immediate runs the check now, inside the
-            # same transaction, which is also the honest thing: the rows this
-            # index is about to validate are the ones the trigger is about.
-            db.session.execute(db.text("SET CONSTRAINTS ALL IMMEDIATE"))
-            db.session.execute(db.text("""
-                CREATE UNIQUE INDEX idx_transactions_template_scenario_undated
-                ON budget.transactions (template_id, scenario_id, pay_period_id)
-                WHERE template_id IS NOT NULL
-                  AND occurs_on IS NULL
-                  AND is_deleted = FALSE
-                  AND is_override = FALSE
-            """))
+        results = check_data_consistency(db.session)
+        dc06 = next(r for r in results if r.check_id == "DC-06")
+        assert not dc06.passed
+        assert dc06.detail_count == 1
+        assert dc06.details[0]["cnt"] == 2
+
+    @pytest.mark.parametrize(
+        "undated_too", [False, True],
+        ids=["not overridden", "overridden, given no day"],
+    )
+    def test_dc06_detects_two_transfers_nothing_tells_apart(
+        self, app, db, seed_user, seed_periods, undated_too,
+    ):
+        """The same pair of ``budget.transfers``, whose index holds it by the same rule."""
+        savings = create_savings_account(
+            seed_user, db.session, "Savings", Decimal("0.00"),
+        )
+        template = make_transfer_template(
+            db.session, seed_user, savings, amount="200.00",
+        )
+        pair = [generate_transfer_of(template, period) for period in seed_periods[:2]]
+        if undated_too:
+            for transfer in pair:
+                transfer.stated_due_date = None
+                transfer.is_override = True
+        db.session.flush()
+
+        db.session.execute(db.text(
+            "DROP INDEX budget.idx_transfers_template_scenario_undated"
+        ))
+        for transfer in pair:
+            transfer.occurs_on = None
+            transfer.pay_period_id = seed_periods[0].id
+        db.session.flush()
+
+        results = check_data_consistency(db.session)
+        dc06 = next(r for r in results if r.check_id == "DC-06")
+        assert not dc06.passed
+        assert [(row["source"], row["cnt"]) for row in dc06.details] == [("transfers", 2)]
 
     def test_dc06_allows_two_rows_answering_different_occurrences(
         self, app, db, seed_user,
@@ -527,22 +546,22 @@ class TestDataConsistency:
     def test_dc11_detects_a_settled_row_the_fold_cannot_see(
         self, app, db, seed_user, seed_periods,
     ):
-        """DC-11 grades both arms of the alarm the cash walk lost at X-bi-4a.
+        """DC-11 grades the alarm the cash walk lost at X-bi-4a.
 
         Ruling **R-BAL80**: the fold reads movements alone, by the MOVEMENT's
-        day, so a settled row with no settle day, or a covering movement with
-        no day, is money the balance silently omits -- the first the state
-        ``balance_predicates.settled_day`` raised on when the fold still read
+        day, so a settled row with no settle day is the state the walk
+        refused when the fold still read
         the row.  Planted around the doors, as the hazard is: a bill settled
-        through the verb passes; the row's day cleared by SQL fires the
-        row-day arm; restored, the MOVEMENT's day pair cleared by SQL fires
-        the movement-day arm -- each arm shown firing and clearing on the one
-        row.  A THIRD arm -- a stored non-zero figure with no covering
-        movement -- graded the row's own ``settled_amount`` against the
-        movement through plan step ``balance:X-bi-4b-1``; that column went at
-        ``X-bi-4b-2``, and a settled row holding no movement IS the ``$0.00``
-        record (ruling **R-BAL82**), so the same plant now PASSES, which is
-        asserted here as the retired arm's negative control.
+        through the verb passes, the row's day cleared by SQL fires it, and
+        restored it clears.  A second arm named a MOVEMENT with no day, until
+        step#6229 made one unstorable
+        (``test_a_payment_stands_only_under_a_paid_item.py``).  A third -- a
+        stored non-zero figure with no covering movement -- graded the row's
+        own ``settled_amount`` against the movement through plan step
+        ``balance:X-bi-4b-1``; that column went at ``X-bi-4b-2``, and a settled
+        row holding no movement IS the ``$0.00`` record (ruling **R-BAL82**),
+        so the same plant now PASSES, which is asserted here as the retired
+        arm's negative control.
         """
         # pylint: disable=import-outside-toplevel  -- the module convention.
         import sqlalchemy
@@ -594,7 +613,7 @@ class TestDataConsistency:
         db.session.flush()
         assert dc11().passed
 
-        # The ROW-DAY arm: a settled status with no settle day (the pairing
+        # A settled status with no settle day (the pairing
         # CHECK takes the basis with it; the record may stand without a day).
         db.session.execute(sqlalchemy.text(
             "UPDATE budget.transactions "
@@ -604,10 +623,9 @@ class TestDataConsistency:
         assert not fired.passed
         assert [row["transaction_id"] for row in fired.details] == [txn.id]
         assert fired.details[0]["settled_on"] is None
-        assert fired.details[0]["undated_covering_movements"] == 0
+        assert fired.details[0]["covering_movements"] == 1
 
-        # Restored; then the MOVEMENT-DAY arm: the row keeps its day while the
-        # mirror -- the fold's real input -- loses its pair.
+        # Restored, it clears.
         db.session.execute(sqlalchemy.text(
             "UPDATE budget.transactions t SET settled_on = e.settled_on, "
             "settled_day_basis_id = e.settled_day_basis_id "
@@ -615,14 +633,3 @@ class TestDataConsistency:
             "WHERE e.transaction_id = t.id AND e.covers_settlement AND t.id = :id"
         ), {"id": txn.id})
         assert dc11().passed
-        db.session.execute(sqlalchemy.text(
-            "UPDATE budget.transaction_entries "
-            "SET settled_on = NULL, settled_day_basis_id = NULL, "
-            "reconciled_by_id = NULL "
-            "WHERE transaction_id = :id AND covers_settlement"
-        ), {"id": txn.id})
-        fired = dc11()
-        assert not fired.passed
-        assert [row["transaction_id"] for row in fired.details] == [txn.id]
-        assert fired.details[0]["settled_on"] is not None
-        assert fired.details[0]["undated_covering_movements"] == 1

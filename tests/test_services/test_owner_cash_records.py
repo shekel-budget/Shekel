@@ -37,6 +37,7 @@ from app.services.cash_ledger import (
     owner_cash_records,
     walk_cash_ledger,
 )
+from tests._events import Kind, all_events
 from tests._test_helpers import (
     account_never_asserted,
     create_account_of_type,
@@ -145,7 +146,7 @@ class TestEachWalkIsItsAccountsOwn:
                 (fact.anchor_balance, fact.is_opening)
                 for fact in savings_walk.anchor_facts
             ] == [(Decimal("100.00"), True), (Decimal("400.00"), False)]
-            assert [fact.delta for fact in savings_walk.source_facts] == [
+            assert [share.amount for share in savings_walk.moved] == [
                 Decimal("250.00"),
             ]
 
@@ -187,9 +188,9 @@ class TestEachWalkIsItsAccountsOwn:
             walk = records.walks[account.id]
             assert walk == walk_cash_ledger(account.id, scenario_id)
             assert walk.opening.opening_equity == Decimal("500.00")
-            assert (walk.anchor_facts, walk.source_facts) == ([], [])
+            assert (walk.anchor_facts, walk.moved) == ([], [])
             assert account.id in {
-                entry.account_id for entry, _parent in records.movements
+                share.side.account_id for share in records.moved
             }
 
     def test_the_movements_are_the_owners_each_once(
@@ -229,16 +230,16 @@ class TestEachWalkIsItsAccountsOwn:
                     TransactionEntry.settled_on.isnot(None),
                 )
             )
-            assert [entry.id for entry, _parent in records.movements] == dated
+            assert [share.side.id for share in records.moved] == dated
             assert loan.id in {
-                entry.account_id for entry, _parent in records.movements
+                share.side.account_id for share in records.moved
             }
             assert set(records.walks) == {checking.id, savings.id}
-            assert _db.session.query(TransactionEntry).filter(
-                TransactionEntry.owner_id == seed_second_user["user"].id,
-                TransactionEntry.settled_on.isnot(None),
-            ).count() == 1
-            assert elsewhere.movements == []
+            assert [
+                one.kind for one in all_events()
+                if one.record.owner_id == seed_second_user["user"].id
+            ] == [Kind.PAYMENT]
+            assert elsewhere.moved == []
 
 
 class TestTheLoadRefusesWhatItCannotWalk:

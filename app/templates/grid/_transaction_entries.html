@@ -5,68 +5,15 @@
 
    Expected context:
      txn               -- parent Transaction object
-     entries           -- list of TransactionEntry objects (in its ``listed_order``)
-     accounts          -- the accounts a NEW purchase may be paid from:
-                          the row's own, then every
-                          account of the owner's that holds cash
-                          (ruling#3227: ``movement_account.paid_from_accounts``,
-                          the purchase door's own predicate).  The add form renders its
-                          Account picker only when there is more than one
-                          (ruling R-CC34); with one, no control and the door
-                          files the purchase on the row's account.
-     tick_cards        -- the cards the CC tick offers
-                          (task#2930, ruling#2888;
-                          ``movement_account.tick_cards``): no tick when
-                          empty, the tick alone for one card, and a "Which
-                          card" pick beside it for two or more.  Ticked, the
-                          purchase goes ON the card;
-                          on the edit form, changing it MOVES the purchase
-                          (task#3142).
-     cards_on          -- {entry id: Account or None}: the card each purchase
-                          is on (``movement_account.purchase_card``), which
-                          the edit form's pick is drawn as and its tick's
-                          title and caption name.
-     on_a_card         -- {entry id: bool}: whether each purchase is on a card
-                          (``movement_account.on_a_card``: a card other than
-                          the row's account; task#3143), the one predicate
-                          the cell's "on CC" sum reads too.  The display
-                          row's CC badge and the
-                          edit form's tick, drawn ticked, read it; the posted
-                          indicator does not (its comment says why).  A map,
-                          so a caller that forgets it raises rather than
-                          drawing False.
-     remaining         -- Decimal remaining budget (negative = overspent)
+     purchase_list     -- the ``entry_service.PurchaseList``: the purchases as
+                          whole lines, what remains, and what the forms may
+                          offer.  Each part is described there, once.
      today             -- the USER's today (display timezone): the add form's
                           default purchased_on AND both pickers' ``max``.
                           Must be the same clock entry_service refuses a future
                           purchase date on (ruling R-M), or the form could
                           offer a value the service rejects.
      editing_id        -- int or None -- entry ID to show inline edit form
-     posted_ids        -- set of entry IDs whose bank posting day is recorded,
-                          so their money has LEFT the account and the envelope
-                          is no longer holding their budget back (ruling
-                          **R-FM**, decided in
-                          ``entry_service.entry_list_view`` from the same fact
-                          the reservation buckets on).  Read-only: the user
-                          changes it by correcting the purchase's POSTING DATE,
-                          which is the fact itself.
-     out_of_period_ids -- set of entry IDs with dates outside the pay period
-     removals          -- {entry id: MatchWithdrawal}: what taking each
-                          purchase out of its matches, by its X or its CC
-                          tick's move, would leave
-                          unexplained on the statement screen (plan step
-                          credit_card:CC-5-4a-5, ruling R-CC80), from the one
-                          producer of this context
-                          (``entry_service.entry_list_view``).
-     owner_viewing     -- bool: whether the session's user owns the row, so
-                          the controls may name the owner's bank lines
-                          (rulings R-CC130 / R-CC132); the same producer.
-     purchases_closed  -- str or None: why the row takes no purchase added
-                          by hand, in the add door's own sentence
-                          (ruling#4901); the same producer.
-     is_cash_back      -- bool: whether the row is one of its card's Cash
-                          back item (step#1038), which budgets nothing, so no
-                          Remaining is drawn; the same producer.
      page_refusal      -- str, optional -- ``PageOutOfDate.facts`` when the
                           last X or edit was refused because this list named
                           other bank lines than the press would free (ruling
@@ -102,8 +49,12 @@
 #}
 {% set entry_list_host_id = entry_list_host_id | default("entry-list-" ~ txn.id) %}
 {% set entry_list_host = entry_list_host | default("") %}
+{% set accounts = purchase_list.accounts %}
+{% set tick_cards = purchase_list.tick_cards %}
+{% set owner_viewing = purchase_list.owner_viewing %}
+{% set card_item = purchase_list.card_item %}
 {#- **Who is looking** (plan step credit_card:CC-5-4a-5, rulings R-CC130 /
-    R-CC132): `owner_viewing`, from the producer, decided from the session's
+    R-CC132): `owner_viewing`, decided by the producer from the session's
     user.  This list renders for the row's OWNER (the grid, the phone card,
     the popover) and for a COMPANION (the companion page, ruling R-CC11).
     Only the owner may be shown the owner's bank lines, so only the owner's
@@ -137,25 +88,25 @@
     <span>{{ cash_back_short }}</span>
   </div>
   {% endif %}
-  {% if entries %}
-  {% for entry in entries %}
-  {% if editing_id == entry.id %}
+  {% if purchase_list.lines %}
+  {% for line in purchase_list.lines %}
+  {% if editing_id == line.id %}
   {# Inline edit form -- replaces the display row for the entry being edited #}
   <div class="py-1 border-bottom">
-    <form hx-patch="{{ url_for('entries.update_entry', txn_id=txn.id, entry_id=entry.id, host=entry_list_host) }}"
+    <form hx-patch="{{ url_for('entries.update_entry', txn_id=txn.id, entry_id=line.id, host=entry_list_host) }}"
           hx-target="#{{ entry_list_host_id }}"
           hx-swap="outerHTML"
           hx-disabled-elt="find button[type=submit]">
       {# Optimistic-locking pin: handler compares against
-         entry.version_id and short-circuits with 409 when the
+         line.version and short-circuits with 409 when the
          form is stale (commit C-18). #}
-      <input type="hidden" name="version_id" value="{{ entry.version_id }}">
+      <input type="hidden" name="version_id" value="{{ line.version }}">
       {#- **The CC tick MOVES a recorded purchase** (task#3142,
           ruling#2888): ticked, onto the owner's card; un-ticked, back to the
           row's account; the "Which card" pick, drawn for two or more cards,
           moves it to another card.  It reads the purchase as the door does
-          (`on_a_card` ticks it, ``movement_account.on_a_card``; `cards_on`
-          picks its card, ``movement_account.purchase_card``), so an
+          (`line.on_a_card` ticks it, and its account is the card picked;
+          both are ``movement_account.purchase_card``'s), so an
           untouched Save posts back what it drew and moves nothing.  Drawn
           where there is a card it could mean and where the purchase is on a
           card already.  It posts as `is_credit`, loaded as `on_card`, as
@@ -163,19 +114,23 @@
 
           **What the save would FREE is named below the button row and posted
           back** (rulings R-CC80 / R-CC127): a move takes the purchase out of
-          every match naming it (`removal`).  The owner's form always posts
+          every match naming it (`line.removal`).  The owner's form always posts
           the field, empty when it names nothing; a companion's names no bank
           line (R-CC132), and its door refuses a save that would free one,
           naming the purchase. -#}
-      {% set removal = removals[entry.id] %}
-      {% set its_card = cards_on[entry.id] %}
-      {% set draws_tick = tick_cards or on_a_card[entry.id] %}
+      {% set removal = line.removal %}
+      {% set draws_tick = tick_cards or line.on_a_card %}
       {% set draws_pick = draws_tick and tick_cards | length > 1 %}
       {% set move_caption = owner_viewing and draws_tick
          and removal.frees_a_line %}
       {% if owner_viewing %}
       <input type="hidden" name="shown_lines" value="{{ shown_line_ids(removal) if move_caption else '' }}">
       {% endif %}
+      {#- The store has a line of its own (ruling#6691): beside the amount and
+          the direction it showed about eight letters in the popover. -#}
+      <input type="text" name="description" aria-label="Store"
+             value="{{ line.name }}"
+             class="form-control form-control-sm mb-1">
       <div class="d-flex gap-1 align-items-end mb-1">
         {# **THE BOUND IS BACK, because the box now holds a MAGNITUDE**
            (developer ruling **bank_import:R-IK**, 2026-09-01, plan step bank_import:X-gj-2b-3).
@@ -192,7 +147,7 @@
            only -- the value the owner reads is what the purchase cost, and
            which way it went is the control's to say. #}
         <input type="number" step="0.01" inputmode="decimal" name="amount"
-               min="0.01" value="{{ entry.amount|abs }}"
+               min="0.01" value="{{ line.amount|abs }}"
                class="form-control form-control-sm mw-px-80">
         {# THE DIRECTION, as a control rather than a sign the owner types
            (developer ruling **bank_import:R-IK**, 2026-09-01, plan step bank_import:X-gj-2b-3).
@@ -202,13 +157,9 @@
            an omitted control must never silently mean the money-moving answer. #}
         <select name="direction" aria-label="Charge or refund"
                 class="form-select form-select-sm mw-px-110">
-          <option value="charge"{% if entry.amount >= 0 %} selected{% endif %}>Charge</option>
-          <option value="refund"{% if entry.amount < 0 %} selected{% endif %}>Refund</option>
+          <option value="charge"{% if line.amount >= 0 %} selected{% endif %}>Charge</option>
+          <option value="refund"{% if line.amount < 0 %} selected{% endif %}>Refund</option>
         </select>
-
-        <input type="text" name="description"
-               value="{{ entry.description }}"
-               class="form-control form-control-sm">
       </div>
       <div class="d-flex gap-1 align-items-center flex-wrap">
         {# The PURCHASE date.  ``max`` is the user's today: an entry records a
@@ -218,10 +169,10 @@
            the service guard is the actual gate, since a hand-built PATCH
            never sees this attribute. #}
         <label class="form-label small text-muted mb-0 me-1"
-               for="purchased-{{ entry_list_host_id }}-{{ entry.id }}">Bought</label>
+               for="purchased-{{ entry_list_host_id }}-{{ line.id }}">Bought</label>
         <input type="date" name="purchased_on"
-               id="purchased-{{ entry_list_host_id }}-{{ entry.id }}"
-               value="{{ entry.purchased_on.isoformat() }}"
+               id="purchased-{{ entry_list_host_id }}-{{ line.id }}"
+               value="{{ line.bought_on.isoformat() }}"
                max="{{ today }}"
                class="form-control form-control-sm mw-px-130">
         {# The POSTING date -- the day the bank actually took the money
@@ -243,26 +194,26 @@
            for an anchor's ``observed_on``.  The unposted state is still
            expressible: leave it EMPTY, which is what it has always meant. #}
         <label class="form-label small text-muted mb-0 me-1"
-               for="settled-{{ entry_list_host_id }}-{{ entry.id }}">Posted</label>
+               for="settled-{{ entry_list_host_id }}-{{ line.id }}">Posted</label>
         <input type="date" name="settled_on"
-               id="settled-{{ entry_list_host_id }}-{{ entry.id }}"
-               value="{{ entry.settled_on.isoformat() if entry.settled_on else '' }}"
-               min="{{ entry.purchased_on.isoformat() }}"
+               id="settled-{{ entry_list_host_id }}-{{ line.id }}"
+               value="{{ line.posted_on.isoformat() if line.posted_on else '' }}"
+               min="{{ line.bought_on.isoformat() }}"
                max="{{ today }}"
                class="form-control form-control-sm mw-px-130"
                title="The day your bank took the money.  Leave blank until you see it on a statement.">
         {% if draws_tick %}
         <div class="form-check form-check-inline mb-0">
           <input type="checkbox" name="is_credit" value="true"
-                 class="form-check-input" id="edit-cc-{{ entry_list_host_id }}-{{ entry.id }}"
-                 {%- if move_caption %} aria-describedby="cc-withdraws-{{ entry_list_host_id }}-{{ entry.id }}"{% endif %}
-                 {{ 'checked' if on_a_card[entry.id] else '' }}>
+                 class="form-check-input" id="edit-cc-{{ entry_list_host_id }}-{{ line.id }}"
+                 {%- if move_caption %} aria-describedby="cc-withdraws-{{ entry_list_host_id }}-{{ line.id }}"{% endif %}
+                 {{ 'checked' if line.on_a_card else '' }}>
           <input type="hidden" name="is_credit" value="false">
           {#- The form's word that the box is drawn as the purchase IS, not as
               the old CC flag alone (the schema's `tick_drawn`). -#}
           <input type="hidden" name="tick_drawn" value="true">
-          <label class="form-check-label small" for="edit-cc-{{ entry_list_host_id }}-{{ entry.id }}"
-                 title="{% if its_card %}On {{ its_card.name }}{% else %}Bought on {{ tick_cards[0].name if tick_cards | length == 1 else 'a credit card' }}{% endif %}">CC</label>
+          <label class="form-check-label small" for="edit-cc-{{ entry_list_host_id }}-{{ line.id }}"
+                 title="{% if line.on_a_card %}On {{ line.account_name }}{% else %}Bought on {{ tick_cards[0].name if tick_cards | length == 1 else 'a credit card' }}{% endif %}">CC</label>
         </div>
         {#- The pick names the card the purchase is on; with none of the
             offered cards its own (an archived card), its prompt stands and
@@ -273,7 +224,7 @@
                 title="The card this purchase went on, when CC is ticked">
           <option value="">Which card</option>
           {% for card in tick_cards|sort(attribute='name') %}
-          <option value="{{ card.id }}"{% if its_card and card.id == its_card.id %} selected{% endif %}>{{ card.name }}</option>
+          <option value="{{ card.id }}"{% if line.on_a_card and card.id == line.account_id %} selected{% endif %}>{{ card.name }}</option>
           {% endfor %}
         </select>
         {% endif %}
@@ -288,134 +239,141 @@
           <i class="bi bi-x"></i>
         </button>
       </div>
-      {%- if move_caption and its_card %}
-      <div class="form-text" id="cc-withdraws-{{ entry_list_host_id }}-{{ entry.id }}">
-        Moving this off {{ its_card.name }}, by un-ticking CC{{ ' or picking another card' if draws_pick }}, {{ frees_lines(removal) }}.
+      {%- if move_caption and line.on_a_card %}
+      <div class="form-text" id="cc-withdraws-{{ entry_list_host_id }}-{{ line.id }}">
+        Moving this off {{ line.account_name }}, by un-ticking CC{{ ' or picking another card' if draws_pick }}, {{ frees_lines(removal) }}.
       </div>
       {%- elif move_caption %}
-      <div class="form-text" id="cc-withdraws-{{ entry_list_host_id }}-{{ entry.id }}">
+      <div class="form-text" id="cc-withdraws-{{ entry_list_host_id }}-{{ line.id }}">
         Ticking CC puts this on {{ tick_cards[0].name if tick_cards | length == 1 else 'the card you pick' }} and {{ frees_lines(removal) }}.
       </div>
       {%- endif %}
     </form>
   </div>
   {% else %}
-  {# Display row #}
-  <div class="d-flex justify-content-between align-items-center py-1 border-bottom small">
-    <div class="text-truncate me-2 mw-px-100">
-      {{ entry.description }}
+  {#- Display row, on two lines (ruling#6691).  The first holds the store and
+      the amount alone, so nothing a purchase carries can take the store's
+      room: the store is what tells one purchase from another, and it wraps
+      rather than being cut.  Everything else is on the second. -#}
+  {% set removal = line.removal %}
+  {% set withheld = not owner_viewing and removal.frees_a_line %}
+  <div class="py-1 border-bottom small">
+    <div class="d-flex justify-content-between align-items-baseline">
+      <div class="text-break me-2">
+        {{ line.name }}
+      </div>
+      <span class="font-mono text-nowrap">{{ money(line.amount) }}</span>
     </div>
-    <div class="d-flex align-items-center gap-1">
-      <span class="text-muted fs-xs">
-        {{ entry.purchased_on.strftime('%m/%d') }}
-      </span>
-      {#- On a card (task#3143): a card other than the row's account,
-          which the marker below names. -#}
-      {% if on_a_card[entry.id] %}
-      <span class="badge bg-warning-subtle text-warning" title="Credit card">CC</span>
-      {% endif %}
-      {#- The account this purchase's money moved through, when it is not the
-          row's own (plan step credit_card:CC-5-2, ruling R-CC15: a card swipe
-          in a checking envelope is a movement ON the card);
-          ``entry.account_id`` is the movement's own column since CC-5-1.
-          Whitespace-controlled so a purchase on its row's account emits no
-          bytes here. -#}
-      {%- if entry.account_id != txn.account_id %}
-      <span class="flag-chip flag-chip--neutral" title="On {{ entry.account.name }}">{{ entry.account.name }}</span>
-      {%- endif %}
-      {% if entry.id in out_of_period_ids %}
-      <span class="badge bg-info-subtle text-info"
-            title="Date outside pay period range">
-        <i class="bi bi-exclamation-circle"></i>
-      </span>
-      {% endif %}
-      <span class="font-mono">{{ money(entry.amount) }}</span>
-      {# Read-only POSTED indicator (ruling **R-FM**).  A purchase whose bank
-         posting day is recorded has left the account and is a cash movement of
-         its own, so it is subtracted from the budget reservation; one that has
-         not is still held back in full.  It reads the SAME fact the reservation
-         buckets on, decided once in ``entry_service.entry_list_view``, so the
-         icon and the number beside it cannot disagree.  Not clickable: the
-         manual toggle it replaced let the indicator and the projection be set
-         against each other, and the fact that is actually wrong when this is
-         wrong is the POSTING DATE -- which the edit form above carries.
-         Drawn for EVERY purchase (it was hidden for an old FLAGGED line, a
-         movement on no account, until step#1034 put each on the card:
-         finding#2975), a purchase on a card included (`on_a_card`, the
-         badge's predicate; the review of task#3143): a purchase the
-         tick or "Paid from" put on a card is a movement ON the card, in flight
-         until its posting day and booked on it after
-         (``cash_ledger._movement_scope``), and the card's reconcile panel
-         offers it until then, so whether it has posted is the card's to show.
-
-         ITS WORDS ON A CARD ARE ITS OWN (ruling#5060): the purchase holds
-         no budget back, it counts on top of the balance typed for the card; it
-         never leaves "your account"; and a tick records the day it was bought,
-         so "Posted <day>" would name a day nobody saw it post. #}
-      {% set has_posted = entry.id in posted_ids %}
-      <span class="{% if has_posted %}text-success{% else %}text-muted{% endif %}"
-            {% if counts_on_a_card[entry.id] -%}
-            title="{% if has_posted %}Marked as posted, so the next balance you type for the card holds it{% else %}Not yet seen to post, so it counts on top of the balance you type for the card.  Tick it on the card's list once it posts.{% endif %}">
-            {%- else -%}
-            title="{% if has_posted %}Posted {{ entry.settled_on.strftime('%b %-d') }} -- this money has left your account, so its budget is not held back again{% else %}Not yet seen on a statement, so the budget is still held back.  Confirm it at your next balance true-up.{% endif %}">
-            {%- endif %}
-        <i class="bi bi-{% if has_posted %}check-circle-fill{% else %}circle{% endif %}"
-           aria-hidden="true"></i>
-        <span class="visually-hidden">
-          {%- if has_posted %}{{ 'Marked as posted' if counts_on_a_card[entry.id] else 'Already left your account' }}{% else %}Still outstanding{% endif -%}
+    <div class="d-flex justify-content-between align-items-center gap-2">
+      <div class="d-flex flex-wrap align-items-center gap-1">
+        <span class="text-muted fs-xs">
+          {{ line.bought_on.strftime('%m/%d') }}
         </span>
-      </span>
-      <button type="button" class="btn btn-link btn-sm p-0 text-primary"
-              hx-get="{{ url_for('entries.list_entries', txn_id=txn.id, editing=entry.id, host=entry_list_host) }}"
-              hx-target="#{{ entry_list_host_id }}"
-              hx-swap="outerHTML"
-              aria-label="Edit entry">
-        <i class="bi bi-pencil"></i>
-      </button>
-      {#- **The X says what it frees first, and sends it back** (plan step
-          credit_card:CC-5-4a-5).  The owner's confirmation names the bank
-          lines deleting this purchase leaves unexplained -- its own -- in
-          ruling R-CC80's words, and the X posts
-          them back for the removal act to compare (R-CC127).  A COMPANION
-          is never shown the owner's lines: over a purchase whose own line
-          the X would free there is no X, and the sentence of ruling R-CC132
-          ("Refuse, shown first") stands under the row instead. -#}
-      {% set removal = removals[entry.id] %}
-      {% set withheld = not owner_viewing and removal.frees_a_line %}
-      {% if withheld %}
-      <i class="bi bi-lock text-muted" aria-hidden="true"></i>
-      {% else %}
-      <button type="button" class="btn btn-link btn-sm p-0 text-danger"
-              hx-delete="{{ url_for('entries.delete_entry', txn_id=txn.id, entry_id=entry.id, host=entry_list_host) }}"
-              hx-target="#{{ entry_list_host_id }}"
-              hx-swap="outerHTML"
-              {%- if owner_viewing %}
-              hx-vals='{"shown_lines": "{{ shown_line_ids(removal) }}"}'
+        {#- The account this purchase's money moved through, when it is not
+            the row's own (plan step credit_card:CC-5-2, ruling R-CC15: a card
+            swipe in a checking envelope is a movement ON the card);
+            ONE mark, whose colour and icon say whether that account is a card
+            (`line.on_a_card`, task#3143): a CC badge beside the account's name said
+            the card twice.  Whitespace-controlled so a purchase on its row's
+            account emits no bytes here. -#}
+        {%- if line.on_a_card %}
+        <span class="badge-credit" title="On {{ line.account_name }}"><i class="bi bi-credit-card" role="img" aria-label="Credit card"></i> {{ line.account_name }}</span>
+        {%- elif line.account_id != txn.account_id %}
+        <span class="flag-chip flag-chip--neutral" title="On {{ line.account_name }}">{{ line.account_name }}</span>
+        {%- endif %}
+        {% if line.out_of_period %}
+        <span class="badge bg-info-subtle text-info"
+              title="Date outside pay period range">
+          <i class="bi bi-exclamation-circle"></i>
+        </span>
+        {% endif %}
+      </div>
+      <div class="d-flex flex-shrink-0 align-items-center gap-2">
+        {# Read-only POSTED indicator (ruling **R-FM**).  A purchase whose bank
+           posting day is recorded has left the account and is a cash movement of
+           its own, so it is subtracted from the budget reservation; one that has
+           not is still held back in full.  It reads the SAME fact the reservation
+           buckets on, `line.posted_on`, so the
+           icon and the number beside it cannot disagree.  Not clickable: the
+           manual toggle it replaced let the indicator and the projection be set
+           against each other, and the fact that is actually wrong when this is
+           wrong is the POSTING DATE -- which the edit form above carries.
+           Drawn for EVERY purchase (it was hidden for an old FLAGGED line, a
+           movement on no account, until step#1034 put each on the card:
+           finding#2975), a purchase on a card included (`line.on_a_card`, the
+           card mark's predicate; the review of task#3143): a purchase the
+           tick or "Paid from" put on a card is a movement ON the card, in flight
+           until its posting day and booked on it after
+           (``money_moved.on_its_way``), and the card's reconcile panel
+           offers it until then, so whether it has posted is the card's to show.
+
+           ITS WORDS ON A CARD ARE ITS OWN (ruling#5060): the purchase holds
+           no budget back, it counts on top of the balance typed for the card; it
+           never leaves "your account"; and a tick records the day it was bought,
+           so "Posted <day>" would name a day nobody saw it post. #}
+        {% set has_posted = line.posted_on is not none %}
+        <span class="{% if has_posted %}text-success{% else %}text-muted{% endif %}"
+              {% if line.account_is_card -%}
+              title="{% if has_posted %}Marked as posted, so the next balance you type for the card holds it{% else %}Not yet seen to post, so it counts on top of the balance you type for the card.  Tick it on the card's list once it posts.{% endif %}">
+              {%- else -%}
+              title="{% if has_posted %}Posted {{ line.posted_on.strftime('%b %-d') }} -- this money has left your account, so its budget is not held back again{% else %}Not yet seen on a statement, so the budget is still held back.  Confirm it at your next balance true-up.{% endif %}">
               {%- endif %}
-              hx-confirm="{% if owner_viewing and removal.frees_a_line %}Delete {{ entry.description }} {{ money(entry.amount) }}? {{ unexplained_again(removal) }}{% else %}Delete this entry?{% endif %}"
-              aria-label="Delete entry">
-        <i class="bi bi-x-circle"></i>
-      </button>
-      {% endif %}
+          <i class="bi bi-{% if has_posted %}check-circle-fill{% else %}circle{% endif %}"
+             aria-hidden="true"></i>
+          <span class="visually-hidden">
+            {%- if has_posted %}{{ 'Marked as posted' if line.account_is_card else 'Already left your account' }}{% else %}Still outstanding{% endif -%}
+          </span>
+        </span>
+        <button type="button" class="btn btn-link btn-sm border-0 p-0 text-primary"
+                hx-get="{{ url_for('entries.list_entries', txn_id=txn.id, editing=line.id, host=entry_list_host) }}"
+                hx-target="#{{ entry_list_host_id }}"
+                hx-swap="outerHTML"
+                aria-label="Edit entry">
+          <i class="bi bi-pencil"></i>
+        </button>
+        {#- **The X says what it frees first, and sends it back** (plan step
+            credit_card:CC-5-4a-5).  The owner's confirmation names the bank
+            lines deleting this purchase leaves unexplained -- its own -- in
+            ruling R-CC80's words, and the X posts
+            them back for the removal act to compare (R-CC127).  A COMPANION
+            is never shown the owner's lines: over a purchase whose own line
+            the X would free there is no X, and the sentence of ruling R-CC132
+            ("Refuse, shown first") is the row's last line. -#}
+        {% if withheld %}
+        <i class="bi bi-lock text-muted" aria-hidden="true"></i>
+        {% else %}
+        <button type="button" class="btn btn-link btn-sm border-0 p-0 text-danger"
+                hx-delete="{{ url_for('entries.delete_entry', txn_id=txn.id, entry_id=line.id, host=entry_list_host) }}"
+                hx-target="#{{ entry_list_host_id }}"
+                hx-swap="outerHTML"
+                {%- if owner_viewing %}
+                hx-vals='{"shown_lines": "{{ shown_line_ids(removal) }}"}'
+                {%- endif %}
+                hx-confirm="{% if owner_viewing and removal.frees_a_line %}Delete {{ line.name }} {{ money(line.amount) }}? {{ unexplained_again(removal) }}{% else %}Delete this entry?{% endif %}"
+                aria-label="Delete entry">
+          <i class="bi bi-x-circle"></i>
+        </button>
+        {% endif %}
+      </div>
     </div>
+    {% if withheld %}
+    <div class="txn-card-meta" id="matched-{{ entry_list_host_id }}-{{ line.id }}">
+      Matched to the bank statement: only the account owner can delete it.
+    </div>
+    {% endif %}
   </div>
-  {% if withheld %}
-  <div class="txn-card-meta pb-1" id="matched-{{ entry_list_host_id }}-{{ entry.id }}">
-    Matched to the bank statement: only the account owner can delete it.
-  </div>
-  {% endif %}
   {% endif %}
   {% endfor %}
   {% else %}
-  <div class="text-muted small py-2 text-center">{{ "No redemptions recorded" if is_cash_back else "No purchases recorded yet" }}</div>
+  <div class="text-muted small py-2 text-center">{{ "No " ~ card_item.entries ~ " recorded" if card_item else "No purchases recorded yet" }}</div>
   {% endif %}
 
   {# Remaining balance #}
-  {% if not is_cash_back %}
+  {% if not card_item %}
   <div class="d-flex justify-content-between py-1 small fw-semibold">
     <span>Remaining</span>
-    <span class="font-mono{% if remaining < 0 %} text-danger{% endif %}">
-      {{ money(remaining) }}
+    <span class="font-mono{% if purchase_list.remaining < 0 %} text-danger{% endif %}">
+      {{ money(purchase_list.remaining) }}
     </span>
   </div>
   {% endif %}
@@ -425,9 +383,9 @@
      that settled at one fixed figure holds no purchase (ruling R-BAL78), and
      a paid envelope whose purchases are its figure is as open as an unpaid
      one. #}
-  {% if purchases_closed %}
+  {% if purchase_list.closed %}
   <div class="txn-card-meta mt-2">
-    <i class="bi bi-lock-fill" aria-hidden="true"></i> {{ purchases_closed }}
+    <i class="bi bi-lock-fill" aria-hidden="true"></i> {{ purchase_list.closed }}
   </div>
   {% else %}
   <form class="mt-2"

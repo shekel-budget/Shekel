@@ -29,18 +29,19 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import cash_ledger, entry_service, transaction_service
+from app.services import entry_service, money_moved, transaction_service
 from app.services.cash_ledger import account_opening_fact
 from app.services.row_valuation import settled_figure
-from app.services.settle_day import SettleDay, record_settle_day
-from app.services.statement_match import accept_match, matched_subjects
+from app.services.statement_match import accept_match
 from tests._cards import add_card
-from tests._test_helpers import create_account_of_type, typed
+from tests._events import event
+from tests._explained import lines_explained_on
+from tests._test_helpers import an_entered_day, create_account_of_type, purchase_row, typed
 from tests.test_routes.test_cc5_4a3_captions import _claimed, _day
 from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import (
     _KROGER_LINE,
@@ -186,7 +187,7 @@ class TestTheTickMovesThePurchase:
             txn = _groceries(seed_user)
             kroger = _purchase(seed_user, txn, "12.34", "Kroger")
             scenario_id = seed_user["scenario"].id
-            assert [m.entry_id for m in cash_ledger.in_flight_movements(
+            assert [m.side.id for m in money_moved.on_its_way(
                 seed_user["account"].id, scenario_id,
             )] == [kroger.id]
 
@@ -195,10 +196,10 @@ class TestTheTickMovesThePurchase:
             assert response.status_code == 200, response.get_data(as_text=True)
             assert _stored(kroger.id) == (visa.id, None)
             assert [
-                (m.entry_id, m.delta, m.purchased_on)
-                for m in cash_ledger.in_flight_movements(visa.id, scenario_id)
+                (m.side.id, m.amount, m.happened.day)
+                for m in money_moved.on_its_way(visa.id, scenario_id)
             ] == [(kroger.id, Decimal("-12.34"), _day(seed_user))]
-            assert cash_ledger.in_flight_movements(
+            assert money_moved.on_its_way(
                 seed_user["account"].id, scenario_id,
             ) == []
 
@@ -363,10 +364,10 @@ class TestTheTickMovesThePurchase:
             assert paid.status_id == ref_cache.status_id(StatusEnum.DONE)
             assert settled_figure(paid) == Decimal("12.34")
             assert [
-                (m.entry_id, m.delta)
-                for m in cash_ledger.in_flight_movements(visa.id, scenario_id)
+                (m.side.id, m.amount)
+                for m in money_moved.on_its_way(visa.id, scenario_id)
             ] == [(kroger.id, Decimal("-12.34"))]
-            assert cash_ledger.in_flight_movements(
+            assert money_moved.on_its_way(
                 seed_user["account"].id, scenario_id,
             ) == []
 
@@ -385,11 +386,10 @@ class TestThePostingDayGoesWithTheOldAccount:
         with app.app_context():
             visa = add_card(seed_user, "Visa")
             txn = _groceries(seed_user)
-            kroger = _purchase(seed_user, txn, "12.34", "Kroger")
-            record_settle_day(kroger, SettleDay(
-                day=_day(seed_user) + timedelta(days=1),
-                basis=SettledDayBasisEnum.ENTERED,
-            ))
+            kroger = purchase_row(
+                txn, Decimal("12.34"), _day(seed_user),
+                bank_day=_day(seed_user) + timedelta(days=1), description="Kroger",
+            )
             db.session.commit()
 
             response = _save(auth_client, txn, kroger, _ticked)
@@ -407,10 +407,7 @@ class TestThePostingDayGoesWithTheOldAccount:
             visa = add_card(seed_user, "Visa")
             txn = _groceries(seed_user)
             kroger = _purchase(seed_user, txn, "12.34", "Kroger")
-            typed_day = SettleDay(
-                day=_day(seed_user) + timedelta(days=1),
-                basis=SettledDayBasisEnum.ENTERED,
-            )
+            typed_day = an_entered_day(_day(seed_user) + timedelta(days=1))
 
             entry_service.update_entry(
                 kroger.id, seed_user["user"].id,
@@ -441,9 +438,7 @@ class TestThePostingDayGoesWithTheOldAccount:
             with pytest.raises(ValidationError, match=r"books open on"):
                 entry_service.update_entry(
                     kroger.id, seed_user["user"].id, on_card=True,
-                    settle_day=SettleDay(
-                        day=cards_opening, basis=SettledDayBasisEnum.ENTERED,
-                    ),
+                    settle_day=an_entered_day(cards_opening),
                 )
             db.session.rollback()
             assert _stored(kroger.id) == (txn.account_id, None)
@@ -551,7 +546,9 @@ class TestAMatchedPurchaseNamesItsLineFirst:
             )
             db.session.commit()
             accept_match(
-                a_submission(a_scope(seed_user, visa), lines=[line], entries=[swipe]),
+                a_submission(
+                    a_scope(seed_user, visa), lines=[line], entries=[event(swipe.id)],
+                ),
                 a_scope(seed_user, visa),
             )
             db.session.commit()
@@ -567,7 +564,7 @@ class TestAMatchedPurchaseNamesItsLineFirst:
 
             assert response.status_code == 200, response.get_data(as_text=True)
             assert _stored(swipe.id)[0] == txn.account_id
-            assert line.id not in matched_subjects(visa.id).lines
+            assert line.id not in lines_explained_on(visa.id)
 
 
 class TestTheMoveIsOneWrite:

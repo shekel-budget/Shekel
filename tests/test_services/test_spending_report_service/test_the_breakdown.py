@@ -5,17 +5,18 @@ of what moved, and a refund that reduces spend rather than adding to it.
 from datetime import date
 from decimal import Decimal
 
-from app import ref_cache
 from app.enums import StatusEnum
 from app.models.category import Category
-from app.services import match_withdrawal, movement_removal, status_seam
-from app.services.row_valuation import settled_contribution
+from app.services import match_withdrawal, movement_removal
+from app.services.money_moved import spent_on
 from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import SpendingWindow, compute_spending_report
 from app.services.spending_report_service._breakdown import _build_breakdown, _totals_by_category
 from app.services.spending_report_service._types import _CategoryTotal
 from app.services.spending_report_service._window import _spent_total
-from tests._test_helpers import add_entry, create_envelope_txn, settlement_if_settling
+from tests._test_helpers import (
+    create_spent_envelope,
+)
 
 from ._helpers import _txn, _pp_window, _group
 
@@ -131,10 +132,10 @@ class TestBreakdown:
             )
 
     def test_window_filters_non_measured_rows(self, app, seed_user, seed_periods, db):
-        """Only settled expenses in the window count.
+        """Only expenses in the window that hold money count.
 
-        Seeds one settled expense (included) plus a projected, a cancelled, a
-        settled income, a deleted expense, and a settled expense in a
+        Seeds one paid expense (included) plus a projected, a cancelled, a
+        received income, a deleted expense, and a paid expense in a
         DIFFERENT period -- all excluded.  Spent total is the one row.  A row
         stored in Credit was excluded beside them until step#1034: no row
         stores Credit since (ruling#5552).
@@ -176,7 +177,7 @@ class TestBreakdown:
         """A month window keeps rows whose COALESCE(due_date, start) is in-month.
 
         seed_periods span Jan-May 2026.  A month=1 window keeps only the
-        January-attributed settled expenses.
+        January-attributed expenses.
         """
         with app.app_context():
             # period[0] starts 2026-01-02 (January); period[4] starts in Feb+.
@@ -248,25 +249,6 @@ class TestARefundReducesSpendRatherThanAddingToIt:
     boundary is pinned rather than a single example.
     """
 
-    def _settled_envelope(self, db, seed_user, period, name, amounts):
-        """Settle an envelope worth exactly the entries handed to it."""
-        txn = create_envelope_txn(
-            seed_user, db.session, period, name, Decimal("0.00"),
-        )
-        for amount in amounts:
-            add_entry(
-                db.session, seed_user, txn, Decimal(amount),
-                period.start_date,
-            )
-        status_seam.apply_status_change(
-            txn, ref_cache.status_id(StatusEnum.DONE),
-            settlement=settlement_if_settling(
-                txn, ref_cache.status_id(StatusEnum.DONE),
-            ),
-        )
-        db.session.flush()
-        return txn
-
     def test_the_three_shapes_carry_their_own_signs(
         self, app, db, seed_user, seed_periods,
     ):
@@ -278,22 +260,22 @@ class TestARefundReducesSpendRatherThanAddingToIt:
         """
         with app.app_context():
             period = seed_periods[0]
-            ordinary = self._settled_envelope(
-                db, seed_user, period, "Ordinary", ["100.00"],
+            ordinary = create_spent_envelope(
+                seed_user, db.session, period, "Ordinary", ["100.00"],
             )
-            partly = self._settled_envelope(
-                db, seed_user, period, "Partly refunded",
+            partly = create_spent_envelope(
+                seed_user, db.session, period, "Partly refunded",
                 ["100.00", "-30.00"],
             )
-            dominated = self._settled_envelope(
-                db, seed_user, period, "Refund dominated", ["-86.67"],
+            dominated = create_spent_envelope(
+                seed_user, db.session, period, "Refund dominated", ["-86.67"],
             )
             db.session.commit()
 
-            assert settled_contribution(ordinary) == Decimal("100.00")
-            assert settled_contribution(partly) == Decimal("70.00")
+            assert spent_on(ordinary) == Decimal("100.00")
+            assert spent_on(partly) == Decimal("70.00")
             # The one the ``abs()`` inverted.
-            assert settled_contribution(dominated) == Decimal("-86.67")
+            assert spent_on(dominated) == Decimal("-86.67")
 
             # 100.00 + 70.00 - 86.67.  Under the defect this read 256.67.
             assert _spent_total(
@@ -311,8 +293,8 @@ class TestARefundReducesSpendRatherThanAddingToIt:
         """
         with app.app_context():
             period = seed_periods[0]
-            dominated = self._settled_envelope(
-                db, seed_user, period, "Refund dominated", ["-86.67"],
+            dominated = create_spent_envelope(
+                seed_user, db.session, period, "Refund dominated", ["-86.67"],
             )
             db.session.commit()
 
@@ -464,9 +446,9 @@ class TestTheShareIsASliceOfWhatMoved:
     def test_a_window_that_moved_nothing_has_no_shares(self):
         """The only base a sum of magnitudes can take that has no shares.
 
-        A category present and worth exactly ``0.00`` -- an envelope settled
-        with no purchases -- is the reachable shape, and the division is
-        skipped rather than raising.
+        A category present and worth exactly ``0.00`` -- a purchase and its
+        whole refund -- is the reachable shape, and the division is skipped
+        rather than raising.
         """
         rows = _build_breakdown(
             self._totals(("Food", "Groceries", "0.00")), {},

@@ -19,8 +19,10 @@ shape was already there --
 * :mod:`._doors` -- what a user may DO to one purchase: the guards a mutation
   must pass, create / update / delete, and the re-derivation every door
   triggers.  It writes;
-* :mod:`._sums` -- what a SET of purchases adds up to, and the contexts a
-  screen renders from those sums.  It does not;
+* :mod:`._sums` -- what a SET of purchases adds up to, for the grid's cell and
+  the phone card.  It does not;
+* :mod:`._lines` -- the purchase list: one whole line per purchase and what
+  stands around them (step#6232).  It does not;
 * :mod:`._removals` -- what removing each purchase would withdraw from the
   statement matches, the purchase list's captions (plan step
   ``credit_card:CC-5-4a-5``).  It reads and never writes;
@@ -29,11 +31,8 @@ shape was already there --
   writes.
 
 -- and the arrow runs ONE way, ``_doors`` reading the reductions in
-:mod:`._sums` and ``_sums`` reading nothing back.  (It named
-``_sums.compute_actual_from_entries`` until plan step X-au-c3, which deleted
-that helper: the sum it computed is now the row's own ``purchases``-basis
-settlement, stated once in
-:func:`app.services.row_valuation.purchases_total`.)
+:mod:`._sums` and ``_sums`` reading nothing back.  What a plan's purchases come
+to in all is :func:`app.services.money_moved.spent_on`'s.
 
 **Every public name is re-exported here**, so the split moved no call site:
 ``entry_service.create_entry`` and ``entry_service.entry_list_view`` resolve
@@ -57,10 +56,17 @@ from ._doors import (
     resolve_owner_id,
     update_entry,
 )
+from ._lines import (
+    PurchaseLine,
+    PurchaseList,
+    build_entry_lists_dict,
+    entry_list_view,
+)
 from ._refusals import (
     closed_purchases_refusal,
     deleted_row_purchase_refusal,
     hand_purchase_refusal,
+    purchases_are_closed,
 )
 from ._removals import (
     PurchaseControls,
@@ -68,15 +74,12 @@ from ._removals import (
     purchase_removals,
 )
 from ._sums import (
-    build_entry_lists_dict,
     build_entry_sums_dict,
-    compute_entry_sums,
     CHARGE,
     REFUND,
-    compute_remaining,
-    entry_list_view,
     pct_complete,
     purchase_amount,
+    spent_on_a_card,
 )
 
 __all__ = [
@@ -84,10 +87,9 @@ __all__ = [
     "build_entry_lists_dict",
     "build_entry_sums_dict",
     "closed_purchases_refusal",
-    "compute_entry_sums",
+    "purchases_are_closed",
     "CHARGE",
     "REFUND",
-    "compute_remaining",
     "create_entry",
     "delete_entry",
     "deleted_row_purchase_refusal",
@@ -97,8 +99,11 @@ __all__ = [
     "pct_complete",
     "purchase_amount",
     "PurchaseControls",
+    "PurchaseLine",
+    "PurchaseList",
     "purchase_controls",
     "purchase_removals",
     "resolve_owner_id",
+    "spent_on_a_card",
     "update_entry",
 ]

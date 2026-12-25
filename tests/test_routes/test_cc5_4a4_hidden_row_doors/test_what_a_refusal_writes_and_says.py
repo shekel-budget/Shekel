@@ -9,6 +9,7 @@ to went at step#1034's task#5585 (ruling#5552).
 from __future__ import annotations
 
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import event
@@ -22,8 +23,9 @@ from app.services.transaction_service import (
     settle_amounts_by_key, settle_from_entries, settle_transaction,
 )
 from app.utils.hidden_row import HiddenRow
+from tests._events import planted
 from tests._test_helpers import amount_basis_for
-from tests.test_services.test_statement_match._builders import a_purchase, a_transaction
+from tests.test_services.test_statement_match._builders import a_transaction
 
 from ._helpers import _occurrence, _settle
 
@@ -170,6 +172,10 @@ class TestARefusedRemovalIsTheListsBanner:
         The close records a fixed figure, so removing the purchase is refused
         (``entry_service.closed_purchases_refusal``).  Before: that ``ValidationError``
         had no arm in the route, a 500.
+
+        **No door puts a purchase beside a payment**: the add door refuses it with
+        this same sentence.  So the builders write the pair, to see that the delete
+        door asks the same rule.
         """
         with app.app_context():
             start = seed_user["bootstrap_period"].start_date
@@ -178,13 +184,13 @@ class TestARefusedRemovalIsTheListsBanner:
                 is_envelope=True, status=StatusEnum.DONE,
                 settled_on=start + timedelta(days=1),
             )
-            purchase = a_purchase(
-                seed_user, envelope, amount="12.34",
-                description="Made-up store", purchased_on=start,
-                settled_on=start + timedelta(days=1),
+            purchase = planted(
+                envelope, Decimal("12.34"), start, bank_day=start + timedelta(days=1),
+                description="Made-up store",
+                reason="the app adds no purchase to a bill paid at a fixed figure",
             )
             db.session.commit()
-            envelope_id, purchase_id = envelope.id, purchase.id
+            envelope_id, purchase_id = envelope.id, purchase.ref
 
             response = auth_client.delete(
                 f"/transactions/{envelope_id}/entries/{purchase_id}",

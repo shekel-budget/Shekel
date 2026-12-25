@@ -31,12 +31,14 @@ from app.services.statement_match._reconcile import SWEEP_LABELS
 from app.services.statement_match._sentence import Ink, for_proposal
 from app.services.statement_match._subjects import CandidateRow, RowKind
 
+from tests._events import event
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_purchase,
     a_scope,
     a_transaction,
     an_import,
+    the_bank_day,
 )
 from tests.test_services.test_statement_match.test_reconcile._helpers import (
     _cards,
@@ -67,7 +69,7 @@ def _purchase(purchased_on, row_id=10, amount="-25.00", period=_PERIOD):
     return CandidateRow(
         version_id=1, kind=RowKind.PURCHASE, row_id=row_id,
         name=f"Groceries: Food Lion {row_id}", cash_amount=Decimal(amount),
-        settled_on=None, is_settled=False,
+        bank_day=None,
         parent_id=900, purchased_on=purchased_on, period=period,
     )
 
@@ -240,7 +242,7 @@ class TestEachRowSaysItWhetherTickedOrNot:
         bill = CandidateRow(
             version_id=1, kind=RowKind.TRANSACTION, row_id=10,
             name="Electricity", cash_amount=Decimal("-25.00"),
-            settled_on=None, is_settled=False,
+            bank_day=None,
             period=_PERIOD,
         )
 
@@ -289,8 +291,8 @@ class TestNoBulkControlMovesADateUnannounced:
         """
         settled = CandidateRow(
             version_id=1, kind=RowKind.PURCHASE, row_id=10, name="Food Lion",
-            cash_amount=Decimal("-25.00"), settled_on=date(2026, 7, 25),
-            is_settled=True, parent_id=900,
+            cash_amount=Decimal("-25.00"), bank_day=the_bank_day(date(2026, 7, 25)),
+            parent_id=900,
             purchased_on=date(2026, 7, 23), period=_PERIOD,
         )
 
@@ -358,7 +360,7 @@ class TestThePageAndTheDoorAgree:
     ):
         """Through the page's producer, then through the accept door."""
         purchase, line = self._staged(seed_user, db, transaction_on)
-        typed = purchase.purchased_on
+        typed = event(purchase.ref).happened_on
         page = _page(seed_user, Tab.TO_EXPLAIN)
         [card] = [
             card for card in _cards(page) if card.line.line_id == line.id
@@ -369,7 +371,7 @@ class TestThePageAndTheDoorAgree:
         accepted = self._accept(seed_user, [row], card.line)
 
         assert accepted.redated_count == 1
-        written = purchase.purchased_on
+        written = event(purchase.ref).happened_on
         assert written == line.posted_on + timedelta(days=transaction_on or 0)
         assert card.sentence[-1].text == f"{typed} to {written}"
         assert in_the_pane == (
@@ -382,7 +384,7 @@ class TestThePageAndTheDoorAgree:
     ):
         """Made a day after it posted: the pane promises no move, and none lands."""
         purchase, line = self._staged(seed_user, db, transaction_on=1)
-        typed = purchase.purchased_on
+        typed = event(purchase.ref).happened_on
         review = statement_match.review_set(a_scope(seed_user))
         [row] = review.held_rows.offered_to(
             review.card_subject(line.id).line,
@@ -394,7 +396,7 @@ class TestThePageAndTheDoorAgree:
             )
         db.session.rollback()
 
-        assert purchase.purchased_on == typed
+        assert event(purchase.ref).happened_on == typed
 
     def test_the_inbox_offers_it_under_its_own_control(
         self, app, db, seed_user,
@@ -422,4 +424,4 @@ class TestThePageAndTheDoorAgree:
         )
         db.session.commit()
 
-        assert purchase.purchased_on == line.posted_on
+        assert event(purchase.ref).happened_on == line.posted_on

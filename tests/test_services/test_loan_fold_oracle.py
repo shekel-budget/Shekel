@@ -68,6 +68,7 @@ from tests._test_helpers import (
     freeze_today,
     insert_tracking_start_event,
     last_covered_day,
+    leftover_answer_for,
 )
 
 # The controlled loan terms, shared with B1's hand-computed suite
@@ -328,11 +329,11 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
             # Prove the payment is genuinely PRE-anchor -- its installment
             # precedes the 2026-03-15 true-up, the boundary this shape names.
             params = loan_loaders.load_loan_params(loan.id)
-            shadows = loan_loaders.settled_income_legs(
+            payments = loan_loaders.settled_payments(
                 loan.id, seed_user["scenario"].id,
             )
             assert loan_loaders.loan_payment_due_date(
-                shadows[0], params.payment_day,
+                payments[0].leg, params.payment_day,
             ) < date(2026, 3, 15)
             end = seed_periods[6].start_date
             freeze_today(monkeypatch, end + timedelta(days=1))
@@ -360,11 +361,11 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
             _settle(seed_user, db, loan, seed_periods[1])
             db.session.commit()
             params = loan_loaders.load_loan_params(loan.id)
-            shadows = loan_loaders.settled_income_legs(
+            payments = loan_loaders.settled_payments(
                 loan.id, seed_user["scenario"].id,
             )
             due = loan_loaders.loan_payment_due_date(
-                shadows[0], params.payment_day,
+                payments[0].leg, params.payment_day,
             )
             period = seed_periods[1]
             # The defining property of the shape, made explicit.
@@ -537,6 +538,7 @@ class TestRawLoanTransactionIsTheOnlyDivergence:
                 "category_id": category.id,
                 "pay_period_id": seed_periods_today[0].id,
                 "transaction_type_id": expense.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "scenario_id": seed_user["scenario"].id,
             })
             assert resp.status_code == 422

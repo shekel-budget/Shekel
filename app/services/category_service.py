@@ -50,13 +50,16 @@ def list_categories_for_edit(
     for a category the owner holds means it is archived.  A ``<select>``
     whose stored value is missing submits its FIRST option, so a form built
     from the active list alone re-files a record whose category was archived
-    under whichever category sorts first on an untouched save.  The archived
+    under whichever category sorts first on an untouched save, or under none
+    where the first option is "None", as a transfer's is.  The archived
     category is offered only to keep: it is not a target a new record can
     pick, so the create forms still read :func:`list_active_categories`.
 
-    One producer for the two edit forms that offer it: the recurring bill's
-    (``templates.edit_template``, task#3267) and a placed row's popover
-    (``transactions.forms.render_full_edit``).
+    One producer for the four edit pages that offer it: the recurring bill's
+    (``templates.edit_template``, task#3267), a placed row's popover
+    (``transactions.forms.render_full_edit``), and, since step#5160 and
+    step#6229, a transfer's popover (``transfers.forms.render_full_edit``) and
+    its recurring form (``transfers.templates.edit_transfer_template``).
 
     Args:
         user_id: ``auth.users.id`` of the owner whose categories to list.

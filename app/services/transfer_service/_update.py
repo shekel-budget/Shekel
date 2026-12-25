@@ -35,7 +35,9 @@ from app.services.transfer_service._amount import (
     grade_amount_ownership,
 )
 from app.services.transfer_service._balance_question import (
-    balance_after_this_save,
+    mark_as_sent,
+    record_yes,
+    said_of_the_card,
 )
 from app.services.transfer_service._endpoints import (
     _apply_endpoint_move,
@@ -43,11 +45,16 @@ from app.services.transfer_service._endpoints import (
 )
 from app.services.transfer_service._placed import (
     re_place_and_grade_the_day,
+    refile_definition,
     restate_definition_price,
 )
 from app.services.transfer_service._ownership import (
     _get_owned_category,
     _get_owned_period,
+)
+from app.services.transfer_service._paying_balance import (
+    paying_answer,
+    record_paying_answer,
 )
 from app.services.transfer_service._payoff_move import put_a_payoff_off
 from app.services.match_press import Press
@@ -135,10 +142,10 @@ def _grade_submitted_figure(
 
     **An ECHO is DROPPED rather than refused, and that is why this mutates
     *updates* instead of only raising.**  Both full-edit forms re-submit the
-    whole row, and the documented way to unlock a finalised transfer is to set
-    Status to Projected in that same form -- so a revert arrives carrying the
-    Actual box's untouched contents.  Refusing that would break the unlock path
-    on every settled transfer, which is the trap ruling **R-EG** removed for the
+    whole row, and a page drawn before step#6229 undid a payment by setting its
+    own Status box to Projected -- so a revert can arrive carrying the amount
+    box's untouched contents.  Refusing that would refuse such a page's undo of
+    every settled transfer, which is the trap ruling **R-EG** removed for the
     settle day.  A figure the user CHANGED is a different thing and is refused.
 
     The record is the transfer's one settled figure, read off the transfer
@@ -168,7 +175,6 @@ def _grade_submitted_figure(
 
 def _dispatch_settle(
     transfer: Transfer, updates: "dict[str, object]", stated: PairDays,
-    press: Press | None,
 ) -> "bool | None":
     """Run the SETTLE when *updates* moves this transfer into the settled band.
 
@@ -199,7 +205,6 @@ def _dispatch_settle(
         updates: The update kwargs as submitted.
         stated: The days stated by side, which a settle entering the band
             admits whole.
-        press: The save's press, or ``None`` (:func:`update_transfer`).
 
     Returns:
         ``None`` when this update does not settle -- so the caller leaves every
@@ -215,13 +220,13 @@ def _dispatch_settle(
         return None
     return _settle.settle(
         transfer, updates["status_id"],
-        submitted=updates.get("figure"), stated=stated, press=press,
+        submitted=updates.get("figure"), stated=stated,
     )
 
 
 def _apply_remaining_fields(
     transfer: Transfer, updates: "dict[str, object]", *,
-    stated: PairDays, date_moves: bool, press: Press | None,
+    stated: PairDays, re_keys: bool, press: Press | None,
 ) -> None:
     """Apply every field a SETTLE does not own.
 
@@ -244,11 +249,9 @@ def _apply_remaining_fields(
         updates: The kwargs left for this function to apply.
         stated: The days by side this change states, as its verb admitted
             them -- empty after a settle, which consumed them.
-        date_moves: Whether this update leaves a PLACED transfer on a
-            different day than it has -- the one predicate under which its
-            occurrence follows its date (**R-BAL94**), decided by the caller
-            before its first write beside the sibling refusal that shares
-            it, so the two cannot part.
+        re_keys: Whether a PLACED transfer's occurrence becomes the day it
+            states (**R-BAL94**), decided before the first write
+            (:attr:`~._placed.DayLeft.re_keys`).
         press: The save's press, or ``None`` (:func:`update_transfer`).
 
     Note:
@@ -294,9 +297,10 @@ def _apply_remaining_fields(
     # was not**, which is the exact asymmetry that ruling objects to: the day
     # travelled through its own correction door and the figure was
     # REFUSED outright, so the only way to restate what the bank took was to
-    # revert the transfer, edit, and settle it again -- and a revert RETAINS
-    # the recorded figure, so the re-settle silently re-booked the old number
-    # over the re-planned one.  The lock produced a wrong figure, not friction.
+    # revert the transfer, edit, and settle it again -- and a revert RETAINED
+    # the recorded figure (until step#6229), so the re-settle silently
+    # re-booked the old number over the re-planned one.  The lock produced a
+    # wrong figure, not friction.
     #
     # ``new_status_id`` defaults to the pair's CURRENT status, so a figure or a
     # day arriving alone reaches the seam as an identity transition, the
@@ -350,37 +354,28 @@ def _apply_remaining_fields(
         transfer.notes = updates["notes"]
 
     # ── due_date ──────────────────────────────────────────────────
-    # **A PLACED transfer's occurrence follows its date** (plan step
-    # ``balance:X-ci-1``, ruling **R-BAL94**: a one-time transfer records its
-    # own due date as the occurrence it answers, the twin of
-    # ``one_off.state_due_date``).  This arm is the ONE writer of a transfer's
-    # date -- every door that moves one calls ``update_transfer`` (Transfer
-    # Invariant 4) -- so writing ``occurs_on`` beside it here is what leaves
-    # a MOVED transfer's two columns equal, whichever door moved the date and
-    # whether it typed the day or the period move re-placed it
-    # (``._placed.re_place_and_grade_the_day``).  Two placed shapes hold them
-    # apart until their date first moves: a cleared cadence's survivor
-    # answers the occurrence its cadence named (below), and a one-time
-    # transfer born before X-ci-1 answers none until ``X-ci-3`` backfills
-    # it.  **Only when the date MOVES**, which
-    # is the twin's guard (``_field_updates._place_the_date``: ``if due ==
-    # txn.due_date: return``) and X-ci-1's adversarial review found it
-    # missing: the full-edit form posts ``due_date`` on EVERY save, so a
-    # notes-only save of a cleared cadence's survivor -- whose occurrence is
-    # the day its cadence named, not its due day (a monthly rule with a due
-    # day; a first-of-month rule due on the payday) -- was silently re-keyed
-    # onto its due date, and a cadence re-added later that names the old
-    # day no longer adopted it.  A GENERATED transfer's ``occurs_on`` is the
+    # **A PLACED transfer's occurrence is the day it states** (plan step
+    # ``balance:X-ci-1``, ruling **R-BAL94**, the twin of
+    # ``one_off.state_dates``), and none where nobody gave it one (step#6536).
+    # This arm is the ONE writer of a transfer's date -- every door that moves
+    # one calls ``update_transfer`` (Transfer Invariant 4) -- so writing
+    # ``occurs_on`` beside it here is what keeps the two equal, whichever door
+    # moved the date and whether it typed the day or a period move did.
+    # **Only where :mod:`._placed` says the occurrence follows**, because a
+    # cleared cadence's survivor answers the occurrence its cadence named and
+    # not its due day (a monthly rule with a due day; a first-of-month rule due
+    # on the payday): re-keyed by a notes-only save, as X-ci-1's adversarial
+    # review found it, a cadence re-added later that names the old day no
+    # longer adopted it.  A GENERATED transfer's ``occurs_on`` is the
     # occurrence its cadence named and a re-dating by the maintain pass does
     # not move it; an ad-hoc transfer answers no occurrence.
     if "due_date" in updates:
-        new_due = updates["due_date"]
-        transfer.due_date = new_due
-        if date_moves:
-            transfer.occurs_on = new_due
+        transfer.stated_due_date = updates["due_date"]
+    if re_keys:
+        transfer.occurs_on = transfer.stated_due_date
 
     # ── on_card_from ───────────────────────────────────────────────
-    # The day a repeating transfer came onto its card, worked out with its date
+    # The day the transfer came onto its card, worked out with its date
     # (ruling#4836).  ``None`` is a value here: it left the card.
     if "on_card_from" in updates:
         transfer.on_card_from = updates["on_card_from"]
@@ -433,7 +428,9 @@ def _reject_unowned_references(
         _get_owned_category(updates["category_id"], user_id)
 
 
-def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False, press):
+def _apply_transfer_updates(
+    transfer_id, user_id, updates, *, settle_only=False, press=None,
+):
     """Apply *kwargs* to a transfer and its sides' records; report the settle's answer.
 
     **The body both public doors share** -- :func:`update_transfer`, which takes
@@ -459,7 +456,8 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
             returning ``False`` to say it had booked nothing.  A caller that
             genuinely means "edit these fields on a settled transfer" says so by
             calling :func:`update_transfer`.
-        press: The save's press, or ``None`` (:func:`update_transfer`).
+        press: The save's press, or ``None`` (:func:`update_transfer`); a
+            settle needs none, since it takes no payment out of a match.
     """
     transfer = _get_transfer_or_raise(transfer_id, user_id)
     # The transfer's SHAPE, read before any write for the reason the
@@ -475,6 +473,9 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     # also what ownership-checks both accounts before any refusal can name one
     # (plan step R10-b).
     endpoints = _resolve_endpoints(transfer, user_id, updates)
+    # A Yes about an unpaid payment IS its Paid, on the day given (ruling#6698), so it
+    # is read before the days and the status are.
+    mark_as_sent(transfer, updates)
     # The days a door STATED, by side, against the endpoints this update leaves
     # (the transfer's own account columns name the OLD accounts until the
     # flush after the move below).  Before any write, like every refusal here.
@@ -486,12 +487,13 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     # The PAYCHECK this update leaves the transfer in, resolved ONCE off the
     # owner's calendar and threaded to every reader below (ruling **R-BAL96**,
     # plan step ``balance:X-ci-1``): the installment guard grades against its
-    # start, a placed transfer's move re-places its date on it, and the
+    # start, a placed transfer's move is dated by it, and the
     # resolution is itself the submitted ``pay_period_id``'s ownership check
     # -- an id another owner holds is absent from the calendar, one answer for
     # "no such period" and "not yours".  Resolved exactly when one of the
-    # three installment-relevant fields is named (which includes every move),
-    # the guard's own trigger; ``None`` otherwise, and read by nothing.  Until
+    # three installment-relevant fields is named (which includes every move);
+    # ``None`` otherwise, and read by nothing, the guard asking only of a
+    # field that changes.  Until
     # this leaf the guard and :func:`_reject_unowned_references` each derived
     # the calendar for it -- the second walk C13-b measured at two statements
     # and left; a third reader is what made one producer worth the change.
@@ -510,14 +512,13 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     # it, after every refusal.  See :mod:`._payoff_move`.
     put_off = put_a_payoff_off(transfer, updates, period_after)
 
-    # A PLACED transfer's move RE-PLACES its date (ruling **R-BAL93**) and the
-    # day it is left with may not be one a sibling of its definition already
-    # answers -- both before any write and before the installment guard, so a
-    # one-time payment into a loan is graded on the installment the move
-    # leaves it with.  The answer, whether the date MOVES, is the one
-    # predicate the due-date arm below keys the occurrence on.  See
-    # :mod:`._placed`.
-    date_moves = re_place_and_grade_the_day(
+    # A PLACED transfer's move leaves it the day somebody gave, or none, and the
+    # day it is due may not be one a sibling of its definition already takes --
+    # both before any write and before the installment guard, so a one-time
+    # payment into a loan is graded on the installment the move leaves it with.
+    # The answer says the day it is due, which *updates* may state as none, and
+    # whether its occurrence follows.  See :mod:`._placed`.
+    day_left = re_place_and_grade_the_day(
         transfer, updates, period_after,
         placed=placed, to_account=endpoints.to_account,
     )
@@ -526,6 +527,7 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     # any field is applied.  See :func:`_reject_installment_move_before_loan`.
     _reject_installment_move_before_loan(
         transfer, updates, endpoints.to_account, period_after,
+        due=day_left.shown,
     )
 
     # The FIGURE's own gate, in the same place and for the same reason: a
@@ -547,9 +549,13 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
         updates.get("status_id", transfer.status_id), stated,
     )
 
-    # Which of its card's typed balances the payment is not in, as this save says it:
-    # an unanswered question is refused here, before the first write.
-    updates["after_balance_id"] = balance_after_this_save(transfer, updates, stated)
+    # What this save says of its card's typed balances, the ones the payment is not in and
+    # the one that had it: an unanswered question is refused here, before the first write.
+    updates["said_of_the_card"] = said_of_the_card(transfer, updates, stated)
+    # And whether the paying account's bank had taken it, which a Yes goes on to say.
+    updates["paying_answer"] = paying_answer(
+        transfer, updates.get("balance_answer"),
+    )
 
     # A PLACED transfer's typed figure RESTATES its definition (ruling
     # **R-BAL92**; **R-BAL96** as amended): the first write of this update,
@@ -557,7 +563,11 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     # dispatch, so a figure typed beside a settling status is the price the
     # legs book.  It writes the ownership and the flag into ``updates`` for
     # the arms below to apply, and does nothing when no figure was typed.
-    restate_definition_price(transfer, updates, placed=placed)
+    restate_definition_price(
+        transfer, updates, placed=placed, due=day_left.shown,
+    )
+    # And its changed category files its definition and every transfer of it.
+    refile_definition(transfer, updates, placed=placed)
 
     # The AMOUNT's own refusal, ahead of the first write
     # (:func:`~._amount.grade_amount_ownership`).
@@ -578,7 +588,7 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
 
     # A caller-stated fact too: the settle below dates the card's side by it.  Before
     # the endpoint move, which lets go of a balance of the card it leaves.
-    transfer.after_balance_id = updates.pop("after_balance_id")
+    transfer.after_balance_id = updates["said_of_the_card"].after_balance_id
 
     # ── from_account_id / to_account_id ────────────────────────────
     # A caller-stated fact like the flag above, and applied with it for the
@@ -605,7 +615,7 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     # own day (a ``$0.00`` close keeps none); the three kwargs it consumes are
     # then dropped so the field application below cannot write any of them a
     # second time.
-    settled = _dispatch_settle(transfer, updates, stated, press)
+    settled = _dispatch_settle(transfer, updates, stated)
     if settled is not None:
         remaining = _fields_the_settle_left(updates)
         stated = NO_DAYS
@@ -628,8 +638,10 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
         remaining = updates
 
     _apply_remaining_fields(
-        transfer, remaining, stated=stated, date_moves=date_moves, press=press,
+        transfer, remaining, stated=stated, re_keys=day_left.re_keys, press=press,
     )
+    record_yes(transfer, updates.pop("said_of_the_card").yes)
+    record_paying_answer(transfer, updates.pop("paying_answer"))
     for row in put_off:
         apply_status_to_all_three(row, updates["status_id"], press=press)
 
@@ -677,7 +689,7 @@ def settle_transfer(
     *,
     submitted: StatedFigure | None = None,
     side_days: "tuple[SideDay, ...]" = (),
-    press: Press | None = None,
+    asks: bool = False,
 ) -> bool:
     """Settle a transfer: both legs and the parent, on the day the money moved.
 
@@ -718,9 +730,9 @@ def settle_transfer(
             leg on the statement's account; the other side borrows it.  Empty
             on a Paid press: both sides borrow the writer's fallback day
             (``_status._fallback_day``: the owner's today, or a due date).
-        press: The save's press, or ``None`` when its door named nothing: a
-            ``$0.00`` settle takes each leg's kept payment off
-            (:func:`update_transfer`).
+        asks: Whether a person pressed Paid with no page to answer on, so a payment
+            into a card that nobody has been asked about is refused
+            (:class:`~._balance_question.AskedBeforePaid`, **ruling#6698**).
 
     Returns:
         Whether the settle booked *submitted* as a human's CORRECTION --
@@ -743,8 +755,10 @@ def settle_transfer(
         updates["figure"] = submitted
     if side_days:
         updates["side_days"] = side_days
+    if asks:
+        updates["balance_answer"] = None
     _, corrected = _apply_transfer_updates(
-        transfer_id, user_id, updates, settle_only=True, press=press,
+        transfer_id, user_id, updates, settle_only=True,
     )
     return corrected
 
@@ -794,14 +808,11 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           transfer into a card is re-dated by
                           **ruling#2991**, its occurrence staying.  On a
                           PLACED transfer (a rule-less definition's one-time
-                          transfer) the move RE-PLACES its due date as well
-                          (ruling **R-BAL93**, plan step X-ci-1): the target
-                          paycheck's start unless the date was not the source
-                          paycheck's start -- an owner-stated day, read by
-                          position -- or a ``due_date`` arrives beside the
-                          move, which is the owner's.  Into a card it follows
-                          its paycheck by **ruling#2976** unless a date
-                          other than its own arrives beside the move.  See
+                          transfer) the move keeps the day somebody gave it,
+                          and one nobody gave a day follows its paycheck
+                          (step#6536); a ``due_date`` beside the move is
+                          the owner's.  Into a card it follows its paycheck
+                          whoever dated it (**ruling#2976**).  See
                           :mod:`._placed`.
         from_account_id -- New SOURCE account for the transfer: its expense
                           side's account, and half of both legs' labels.
@@ -811,7 +822,9 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           account, likewise.  Re-grades the payment
                           against the destination loan's origination (ruling
                           R-C).
-        category_id    -- New category for the transfer.
+        category_id    -- New category for the transfer; a PLACED one's goes
+                          to its definition and every transfer of it
+                          (:func:`._placed.refile_definition`).
         name           -- New display name for the transfer.
         notes          -- New notes for the transfer.
         figure         -- What MOVED and WHO WROTE the figure, as one
@@ -831,15 +844,18 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           disagrees (developer ruling, 2026-08-17).  One
                           arriving on any other status is REFUSED: an amount
                           states what MOVED, and this pair's money has not.
-        due_date       -- Due date for the transfer
-                          (Date or None).  On a PLACED transfer the parent's
-                          ``occurs_on`` follows it (ruling **R-BAL94**), and a
-                          day another transfer of the same definition already
-                          answers is refused (the occurrence index's rule,
-                          as a designed ``ValidationError``).
-        on_card_from   -- The day a repeating transfer came onto the card it
+        due_date       -- The day somebody gives the transfer
+                          (Date or None).  **Stated, never echoed**: a door
+                          whose form posts back the date it was drawn with
+                          drops it, or a day the app worked out would be
+                          stored as one given (step#6536).  On a PLACED
+                          transfer ``occurs_on`` follows it (ruling
+                          **R-BAL94**), and a day another transfer of the same
+                          definition already takes is refused, as a designed
+                          ``ValidationError``.
+        on_card_from   -- The day the transfer came onto the card it
                           pays, or None off one (**ruling#4836**).  The
-                          maintain pass's alone: no form states it.
+                          definition passes' alone: no form states it.
         first_due_on   -- The day a repeating transfer's repeat first gave it
                           (**ruling#5109**).  The maintain pass's alone,
                           and only onto a transfer holding none.
@@ -853,9 +869,11 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
         balance_answer -- What a person said of whether the last balance typed
                           for the card already includes this payment
                           (:class:`~._balance_question.BalanceAnswer`,
-                          **ruling#5127**), or ``None`` for a figure typed over a
-                          payoff with no answer, which is refused where the
-                          question stands.  OMITTED by a door that asks nobody.
+                          **ruling#5127**), or ``None`` for no answer, which is
+                          refused where the question stands and the save types
+                          another amount or marks the payment Paid.  A Yes about an
+                          unpaid payment marks it Paid on the day it gives
+                          (**ruling#6698**).  OMITTED by a door that asks nobody.
                           The card's own list sends it of any payment already paid
                           (**ruling#5128**).
         is_override    -- Override flag on the transfer.  It no

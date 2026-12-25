@@ -6,11 +6,11 @@ from decimal import Decimal
 import pytest
 
 from app.models.statement_import import BankStatementLine
-from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.services import bank_agreement, transaction_service
 from app.services.balance_at import BalanceContext
+from tests._events import bought, event_of, matched, paid, payment_of
 from tests._test_helpers import (
-    add_entry,
+    add_txn,
     an_entered_day,
     generate_row_of,
     make_expense_template,
@@ -40,7 +40,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
             _settled(
-                db, seed_user, seed_periods[4], "Card payback", "100.00",
+                seed_user, seed_periods[4], "Card payback", "100.00",
                 date(2026, 3, 3),
             )
             db.session.commit()
@@ -65,9 +65,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
     ):
         """A line carries its statement line's id and a row its movement's.
 
-        Plan step ``balance:X-bk-2`` (step#1192): the reconcile's act sheet
-        cancels or matches exactly the movement and the line this lists, so
-        each item names its own record -- two lines of one day and figure, or
+        Each item names its own record: two lines of one day and figure, or
         two rows of one name, could not otherwise be told apart.  The second
         line and the second row share the first's day and figure, so an id
         read off the wrong record of a pair cannot pass.
@@ -80,11 +78,11 @@ class TestTheDrillDownNamesWhatMakesUpADay:
                        (date(2026, 3, 3), "-40.00")],
             )
             first = _settled(
-                db, seed_user, seed_periods[4], "Gas", "40.00",
+                seed_user, seed_periods[4], "Gas", "40.00",
                 date(2026, 3, 3),
             )
             second = _settled(
-                db, seed_user, seed_periods[4], "Gas", "40.00",
+                seed_user, seed_periods[4], "Gas", "40.00",
                 date(2026, 3, 3),
             )
             db.session.commit()
@@ -95,11 +93,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
                     BankStatementLine.account_id == seed_user["account"].id,
                 ).order_by(BankStatementLine.id)
             ]
-            entry_ids = {
-                movement.id
-                for txn in (first, second)
-                for movement in txn.covering_movements
-            }
+            entry_ids = {payment_of(txn).ref for txn in (first, second)}
 
             detail = bank_agreement.day_detail(
                 seed_user["account"],
@@ -136,7 +130,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
             for name, amount in (("A", "10.00"), ("B", "25.50"),
                                  ("C", "4.50")):
                 _settled(
-                    db, seed_user, seed_periods[4], name, amount,
+                    seed_user, seed_periods[4], name, amount,
                     date(2026, 3, 3),
                 )
             # Rows on OTHER days, so the day filter is exercised.  Without
@@ -146,11 +140,11 @@ class TestTheDrillDownNamesWhatMakesUpADay:
             # account under every day.  Found by adversarial review
             # 2026-08-24: setup that does not create the condition it names.
             _settled(
-                db, seed_user, seed_periods[4], "Elsewhere", "99.00",
+                seed_user, seed_periods[4], "Elsewhere", "99.00",
                 date(2026, 3, 2),
             )
             _settled(
-                db, seed_user, seed_periods[4], "Later", "77.00",
+                seed_user, seed_periods[4], "Later", "77.00",
                 date(2026, 3, 5),
             )
             db.session.commit()
@@ -198,8 +192,8 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
         """Both flags, against a real accepted match.
 
         A FIRING control: with the flag hardcoded ``False`` the whole
-        ``matched_subjects`` claim read, both template branches and their copy
-        are dead, and the screen tells the owner nothing is explained when
+        read of what a match explains, both template branches and their copy are
+        dead, and the screen tells the owner nothing is explained when
         everything is.  The axis no other test in this package varies.
 
         The app-side member names the row's PAYMENT, its covering movement
@@ -216,28 +210,13 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
             txn = _settled(
-                db, seed_user, seed_periods[4], "Groceries", "40.00",
+                seed_user, seed_periods[4], "Groceries", "40.00",
                 date(2026, 3, 3),
             )
             line = db.session.query(BankStatementLine).filter(
                 BankStatementLine.account_id == seed_user["account"].id,
             ).one()
-            match = StatementMatch(
-                account_id=seed_user["account"].id,
-                user_id=seed_user["user"].id,
-                filed_at_import=False,
-            )
-            db.session.add(match)
-            db.session.flush()
-            db.session.add(StatementMatchMember(
-                match_id=match.id, account_id=seed_user["account"].id,
-                bank_statement_line_id=line.id,
-            ))
-            (payment,) = txn.covering_movements
-            db.session.add(StatementMatchMember(
-                match_id=match.id, account_id=seed_user["account"].id,
-                transaction_entry_id=payment.id,
-            ))
+            matched(line, event_of(txn))
             db.session.commit()
 
             detail = bank_agreement.day_detail(
@@ -287,25 +266,11 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
                 txn, settle_day=an_entered_day(date(2026, 3, 3)),
             )
             db.session.flush()
-            assert len(txn.covering_movements) == 1
+            assert payment_of(txn) is not None
             line = db.session.query(BankStatementLine).filter(
                 BankStatementLine.account_id == seed_user["account"].id,
             ).one()
-            match = StatementMatch(
-                account_id=seed_user["account"].id,
-                user_id=seed_user["user"].id,
-                filed_at_import=False,
-            )
-            db.session.add(match)
-            db.session.flush()
-            db.session.add(StatementMatchMember(
-                match_id=match.id, account_id=seed_user["account"].id,
-                bank_statement_line_id=line.id,
-            ))
-            db.session.add(StatementMatchMember(
-                match_id=match.id, account_id=seed_user["account"].id,
-                transaction_entry_id=txn.covering_movements[0].id,
-            ))
+            matched(line, event_of(txn))
             db.session.commit()
 
             detail = bank_agreement.day_detail(
@@ -323,7 +288,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
         """The two-subject split, which no other test reaches.
 
         A purchase is a cash fact in its own right, carrying an ``entry_id``,
-        so its name comes from ``transaction_entries.description`` and its
+        so its name comes from the purchase's own description and its
         match state from the ENTRY rather than the parent.  With the entry
         branch dead the row renders as ``(unnamed)`` -- and that branch is
         precisely what ``_rows_on``'s docstring names as the reason the lookup
@@ -335,15 +300,15 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
-            envelope = _settled(
-                db, seed_user, seed_periods[4], "Groceries", "100.00",
-                date(2026, 3, 3),
+            envelope = add_txn(
+                db.session, seed_user, seed_periods[4], "Groceries", "100.00",
+                is_envelope=True,
             )
-            add_entry(
-                db.session, seed_user, envelope, Decimal("31.00"),
-                date(2026, 3, 3), settled_on=date(2026, 3, 3),
-                description="Food Lion",
+            bought(
+                envelope, Decimal("31.00"), date(2026, 3, 3),
+                bank_day=date(2026, 3, 3), description="Food Lion",
             )
+            paid(envelope, on=date(2026, 3, 3))
             db.session.commit()
 
             detail = bank_agreement.day_detail(
@@ -374,7 +339,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
             for name, amount in (("Small", "5.00"), ("Biggest", "900.00"),
                                  ("Middle", "50.00")):
                 _settled(
-                    db, seed_user, seed_periods[4], name, amount,
+                    seed_user, seed_periods[4], name, amount,
                     date(2026, 3, 3),
                 )
             db.session.commit()

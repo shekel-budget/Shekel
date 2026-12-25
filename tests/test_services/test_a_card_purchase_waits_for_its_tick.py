@@ -24,7 +24,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import CardPaymentModeEnum, SettledDayBasisEnum
+from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
@@ -38,8 +38,8 @@ from app.services.balance_at import (
     records_balance_at,
 )
 from app.services.card_terms import set_terms
-from app.services.settle_day import SettleDay, recorded_settle_day
-from tests._test_helpers import add_entry, create_account_via_service
+from tests._events import BankDay, HowKnown, bought, event
+from tests._test_helpers import an_entered_day, create_account_via_service
 from tests.test_services.test_card_bill_counts_from_its_date import _envelope, _swipe
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _payoff,
@@ -88,8 +88,8 @@ def _bought(seed_user, seed_periods, card, on, amount="55.00"):
 def _posted(seed_user, purchase, on):
     """Type *on* as the day the bank took *purchase*, as the purchase's edit form does."""
     entry_service.update_entry(
-        purchase.id, seed_user["user"].id,
-        settle_day=SettleDay(day=on, basis=SettledDayBasisEnum.ENTERED),
+        purchase.ref, seed_user["user"].id,
+        settle_day=an_entered_day(on),
     )
     db.session.commit()
 
@@ -160,7 +160,7 @@ class TestItCountsOnTopOfATypedBalance:
         _true_up(card, "250.00", _JAN_20)
         assert _owed(seed_user, card, _JAN_20) == Decimal("195.00")
 
-        assert _tick(_statement(seed_user, card), purchases={refund.id}) == 1
+        assert _tick(_statement(seed_user, card), purchases={refund.ref}) == 1
 
         assert _owed(seed_user, card, _JAN_20) == Decimal("250.00")
 
@@ -202,7 +202,7 @@ class TestATickPutsItInsideThatBalance:
         purchase = _bought(seed_user, seed_periods, card, _JAN_18)
         _true_up(card, typed, _JAN_20)
 
-        assert _tick(_statement(seed_user, card), purchases={purchase.id}) == 1
+        assert _tick(_statement(seed_user, card), purchases={purchase.ref}) == 1
 
         assert _owed(seed_user, card, _JAN_19) == Decimal("55.00")
         assert _owed(seed_user, card, _JAN_20) == Decimal(typed)
@@ -227,7 +227,7 @@ class TestATickPutsItInsideThatBalance:
             Decimal("305.00"), Decimal("305.00"), Decimal("360.00"),
         ]
 
-        assert _tick(_statement(seed_user, card), purchases={purchase.id}) == 1
+        assert _tick(_statement(seed_user, card), purchases={purchase.ref}) == 1
 
         assert [_owed(seed_user, card, day) for day in days] == [Decimal("305.00")] * 3
 
@@ -238,7 +238,7 @@ class TestATickPutsItInsideThatBalance:
         card = _card(seed_user)
         purchase = _bought(seed_user, seed_periods, card, _JAN_20)
         _true_up(card, "305.00", _JAN_20)
-        _tick(_statement(seed_user, card), purchases={purchase.id})
+        _tick(_statement(seed_user, card), purchases={purchase.ref})
         _true_up(card, "300.00", _JAN_22)
 
         assert _owed(seed_user, card, _JAN_20) == Decimal("305.00")
@@ -286,7 +286,7 @@ class TestATickPutsItInsideThatBalance:
             steps = [
                 *((item.day, item.net) for item in books.on_their_dates),
                 *cash_ledger.dated_deltas(walk),
-                *((c.observed_on, c.delta) for c in books.corrections),
+                *((c.observed_on.civil, c.delta) for c in books.corrections),
             ]
             return [
                 walk.opening.opening_equity
@@ -296,7 +296,7 @@ class TestATickPutsItInsideThatBalance:
             ]
 
         assert _adds_up() == [True] * 5
-        _tick(_statement(seed_user, card), purchases={purchase.id})
+        _tick(_statement(seed_user, card), purchases={purchase.ref})
         assert _adds_up() == [True] * 5
 
 
@@ -336,12 +336,10 @@ class TestOffACardNothingMoves:
         """
         checking = seed_user["account"]
         row = _envelope(seed_user, seed_periods[1], "500.00")
-        add_entry(
-            db.session, seed_user, row, Decimal("55.00"), _JAN_18, settled_on=_JAN_18,
-        )
+        bought(row, Decimal("55.00"), _JAN_18, bank_day=_JAN_18)
         _true_up(checking, "-945.00", _JAN_20)
         _true_up(checking, "-945.00", _JAN_22)
-        purchase = _the_swipe(checking)
+        purchase = db.session.get(TransactionEntry, _the_swipe(checking).ref)
         purchase.reconciled_by_id = cash_ledger.governing_anchor(checking.id).anchor_id
         db.session.commit()
         ctx = BalanceContext.build(seed_user["user"].id, as_of=_JAN_23)
@@ -383,11 +381,9 @@ class TestBoughtByTheDayTheCardsBooksOpen:
         purchase = _bought(seed_user, seed_periods, card, _JAN_20)
         _true_up(card, "305.00", _JAN_22)
 
-        assert _tick(_statement(seed_user, card), purchases={purchase.id}) == 1
+        assert _tick(_statement(seed_user, card), purchases={purchase.ref}) == 1
 
-        purchase = db.session.get(TransactionEntry, purchase.id)
-        assert purchase.settled_on == _JAN_21
-        assert recorded_settle_day(purchase).basis is SettledDayBasisEnum.ENTERED
+        assert event(purchase.ref).side.bank_day == BankDay(_JAN_21, HowKnown.BALANCE)
         assert _owed(seed_user, card, _JAN_20) == Decimal("250.00")
         assert _owed(seed_user, card, _JAN_21) == Decimal("305.00")
         assert _owed(seed_user, card, _JAN_22) == Decimal("305.00")
@@ -408,6 +404,6 @@ class TestBoughtByTheDayTheCardsBooksOpen:
         assert _price(template, _JAN_27, _JAN_23) == Decimal("30.00")
 
         _true_up(card, "1500.00", _JAN_20)
-        assert _tick(_statement(seed_user, card), purchases={refund.id}) == 1
+        assert _tick(_statement(seed_user, card), purchases={refund.ref}) == 1
 
         assert _price(template, _JAN_27, _JAN_23) == Decimal("30.00")

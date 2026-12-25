@@ -18,25 +18,22 @@ import pytest
 
 from app import ref_cache
 from app.enums import (
-    MovementFigureSourceEnum,
-    SettledDayBasisEnum,
+    CardItemKindEnum,
     StatementSourceEnum,
     StatusEnum,
     TxnTypeEnum,
 )
 from app.extensions import db
-from app.models.card_cash_back_item import CardCashBackItem
+from app.models.card_item import CardItem
 from app.models.merchant_rule import MerchantRule
-from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import balance_at, statement_match
 from app.services.balance_at import BalanceContext
-from app.services.card_cash_back import CASH_BACK_ITEM_NAME, held_cash_back_item
 from app.services.statement_match import (
     Consent,
     IncomeCreation,
+    PurchaseCreation,
     ReviewedBatch,
     RuleAnswer,
     apply_reviewed,
@@ -48,7 +45,9 @@ from app.services.statement_match._card_sections import to_explain_sections
 from app.services.statement_match._directory import NOT_SAID
 from app.services.statement_match._panel import AddAct
 from app.services.statement_match._rules import LinePipeline
-from tests._test_helpers import create_account_of_type
+from tests._card_items import CASH_BACK_ITEM_NAME, held_cash_back_item
+from tests._events import BankDay, HowKnown, Kind, WhoSaid, event, events_of, match_on, share_for
+from tests._test_helpers import create_account_of_type, is_an_envelope
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_rule,
@@ -121,14 +120,10 @@ def _balance(seed_user, account):
     )
 
 
-def _entry_of(recorded):
-    """Return the entry the act *recorded* names: the redemption it wrote."""
-    match = db.session.get(StatementMatch, recorded.match_id)
-    (named,) = [
-        member.transaction_entry_id for member in match.members
-        if member.transaction_entry_id is not None
-    ]
-    return db.session.get(TransactionEntry, named)
+def _redeemed_by(line):
+    """Return the redemption the act *line* is matched in wrote."""
+    (named,) = match_on(line.id).event_refs
+    return event(named)
 
 
 def _undo(seed_user, card, recorded):
@@ -169,33 +164,23 @@ class TestTheImportRecordsARedemption:
         assert row.transaction_type_id == ref_cache.txn_type_id(
             TxnTypeEnum.EXPENSE,
         )
-        assert item.is_envelope is True
+        assert is_an_envelope(item) is True
         assert row.due_date == seed_user["bootstrap_period"].start_date
         assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
         assert row.settled_on == line.posted_on
         # The redemption: money back, in the bank's figure, on the bank's day.
-        entry = _entry_of(recorded)
-        assert row.entries == [entry]
-        assert entry.amount == Decimal("-15.00")
-        assert entry.account_id == card.id
-        assert entry.covers_settlement is False
-        assert entry.description == name
-        assert entry.figure_source_id == ref_cache.movement_figure_source_id(
-            MovementFigureSourceEnum.OBSERVED,
-        )
-        assert entry.purchased_on == entry.settled_on == line.posted_on
-        assert entry.settled_day_basis_id == ref_cache.settled_day_basis_id(
-            SettledDayBasisEnum.OBSERVED,
-        )
+        redeemed = _redeemed_by(line)
+        assert events_of(row) == (redeemed,)
+        assert redeemed.amount == Decimal("-15.00")
+        assert redeemed.side.account_id == card.id
+        assert redeemed.kind is Kind.PURCHASE
+        assert redeemed.description == name
+        assert share_for(redeemed, row).said_by is WhoSaid.BANK
+        assert redeemed.happened_on == line.posted_on
+        assert redeemed.side.bank_day == BankDay(line.posted_on, HowKnown.BANK)
         # The act reports what came in.
         assert recorded.amount == Decimal("15.00")
-        match = db.session.get(StatementMatch, recorded.match_id)
-        assert [
-            member.bank_statement_line_id for member in match.members
-            if member.bank_statement_line_id is not None
-        ] == [
-            line.id,
-        ]
+        assert match_on(line.id).line_ids == {line.id}
         # The card owes $15.00 less: -800.00 + 15.00 = -785.00.  Checking is
         # untouched: cash back is not money coming into it.
         assert _balance(seed_user, card) == Decimal("-785.00")
@@ -223,12 +208,47 @@ class TestTheImportRecordsARedemption:
 
         assert first.transaction_id == second.transaction_id
         row = db.session.get(Transaction, first.transaction_id)
-        assert [entry.amount for entry in row.entries] == [
+        assert [one.amount for one in events_of(row)] == [
             Decimal("-15.00"), Decimal("-25.00"),
         ]
         assert row.settled_on == _day(seed_user)
-        assert db.session.query(CardCashBackItem).count() == 1
+        assert db.session.query(CardItem).count() == 1
         assert _balance(seed_user, card) == Decimal("-760.00")
+
+    def test_the_card_s_interest_joins_its_own_row_the_same_way(
+        self, app, db, seed_user, card,
+    ):
+        """Two charges of one press (step#1247): the row keeps its first one's day.
+
+        One press is what could part them: its second line finds the row the
+        first one placed, which an envelope's row moves its day for.
+        """
+        first, second = (
+            _money_in(seed_user, card, "INTEREST CHARGE", amount, offset=day)
+            for amount, day in (("-19.94", 5), ("-0.50", 7))
+        )
+
+        scope = a_scope(seed_user, card)
+        outcome = apply_reviewed(
+            ReviewedBatch(
+                skips=(), consent=Consent.TICKED, matches=(), incomes=(),
+                transfers=(), creations=answered(scope, *(
+                    PurchaseCreation(
+                        line_id=line.id, card_item=CardItemKindEnum.INTEREST,
+                    )
+                    for line in (first, second)
+                )),
+            ),
+            scope,
+        )
+        db.session.commit()
+
+        assert (len(outcome.applied), outcome.refused) == (2, ())
+        (row,) = db.session.query(Transaction).all()
+        assert row.settled_on == _day(seed_user)
+        assert [one.side.bank_day.day for one in events_of(row)] == [
+            _day(seed_user), _day(seed_user, 7),
+        ]
 
     def test_its_undo_takes_the_row_and_the_item_with_its_last_row(
         self, app, db, seed_user, card,
@@ -240,7 +260,7 @@ class TestTheImportRecordsARedemption:
 
         assert db.session.query(Transaction).count() == 0
         assert held_cash_back_item(card.id) is None
-        assert db.session.query(CardCashBackItem).count() == 0
+        assert db.session.query(CardItem).count() == 0
         assert _balance(seed_user, card) == _OWED
         assert [one.line_id for one in review_set(
             a_scope(seed_user, card),
@@ -251,17 +271,15 @@ class TestTheImportRecordsARedemption:
         first = _recorded(
             seed_user, card, _money_in(seed_user, card, _CASH_BACK[0], "15.00"),
         )
-        second = _recorded(
-            seed_user, card,
-            _money_in(seed_user, card, _CASH_BACK[1], "25.00", offset=7),
-        )
-        kept = _entry_of(second)
+        line = _money_in(seed_user, card, _CASH_BACK[1], "25.00", offset=7)
+        second = _recorded(seed_user, card, line)
+        kept = _redeemed_by(line)
 
         _undo(seed_user, card, first)
 
         db.session.expire_all()
         row = db.session.get(Transaction, second.transaction_id)
-        assert row.entries == [kept]
+        assert events_of(row) == (kept,)
         assert row.template_id == held_cash_back_item(card.id).id
         # -800.00 + 25.00.
         assert _balance(seed_user, card) == Decimal("-775.00")
@@ -330,7 +348,7 @@ class TestNoAnswerDivertsIt:
         assert row.account_id == checking.id
         assert row.template.name == _CASH_BACK[0]
         assert row.estimated_amount is None
-        assert db.session.query(CardCashBackItem).count() == 0
+        assert db.session.query(CardItem).count() == 0
 
 
 class TestTheRuleDoorTakesOnlyNever:

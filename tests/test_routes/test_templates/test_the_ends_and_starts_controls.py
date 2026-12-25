@@ -22,6 +22,7 @@ from tests._test_helpers import (
     end_bound_payload,
     make_cadence_rule,
     state_template_price,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._definition_price import newest_price
@@ -60,6 +61,7 @@ class TestTheEndsControlIsTheFirstWriterOfMaxOccurrences:
             "amount": "100.00",
             "category_id": seed_user["categories"]["Rent"].id,
             "transaction_type_id": txn_type.id,
+            "leftover_answer_id": leftover_answer_for(),
             "account_id": seed_user["account"].id,
             **cadence_payload(),
             **extra,
@@ -262,6 +264,7 @@ class TestTheEndsControlIsTheFirstWriterOfMaxOccurrences:
                 "amount": "100.00",
                 "category_id": seed_user["categories"]["Rent"].id,
                 "transaction_type_id": template.transaction_type_id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": seed_user["account"].id,
                 "version_id": template.version_id,
                 **cadence_payload(),
@@ -298,6 +301,7 @@ class TestTheEndsControlIsTheFirstWriterOfMaxOccurrences:
                 "amount": "100.00",
                 "category_id": seed_user["categories"]["Rent"].id,
                 "transaction_type_id": template.transaction_type_id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": seed_user["account"].id,
                 "version_id": template.version_id,
                 **cadence_payload(states_a_start=False),
@@ -335,6 +339,7 @@ class TestTheEndsControlIsTheFirstWriterOfMaxOccurrences:
                 "amount": "100.00",
                 "category_id": seed_user["categories"]["Rent"].id,
                 "transaction_type_id": template.transaction_type_id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": seed_user["account"].id,
                 "version_id": template.version_id,
                 **cadence_payload(),
@@ -405,6 +410,7 @@ def _template_with_starts_on(seed_user, txn_type, starts_on):
         account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=txn_type.id,
+        leftover_answer_id=leftover_answer_for(),
         name="Bounded Expense",
     )
     db.session.add(template)
@@ -470,6 +476,7 @@ class TestACreateDoesNotBackfillClosedPayPeriods:
                 "amount": "2000.00",
                 "category_id": seed_user["categories"]["Rent"].id,
                 "transaction_type_id": txn_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": seed_user["account"].id,
                 **cadence_payload(),
                 "start_date": rendered,
@@ -564,6 +571,7 @@ class TestAnEditStatesTheOpeningBoundOrSaysNothing:
                     "amount": "42.00",
                     "category_id": template.category_id,
                     "transaction_type_id": txn_type.id,
+                    "leftover_answer_id": leftover_answer_for(),
                     "account_id": template.account_id,
                     "version_id": template.version_id,
                     **cadence_payload(states_a_start=False),
@@ -610,6 +618,7 @@ class TestAnEditStatesTheOpeningBoundOrSaysNothing:
                     "amount": "42.00",
                     "category_id": template.category_id,
                     "transaction_type_id": txn_type.id,
+                    "leftover_answer_id": leftover_answer_for(),
                     "account_id": template.account_id,
                     "version_id": template.version_id,
                     **cadence_payload(),
@@ -628,13 +637,16 @@ class TestAnEditStatesTheOpeningBoundOrSaysNothing:
 
 
 class TestTheServerRendersTheEndsControlAlreadyCorrect:
-    """The form is right BEFORE any script runs, and disabled means disabled.
+    """The form is right BEFORE any script runs: it opens on the stored shape.
 
     ``recurrence_form.js`` re-links the value inputs on every change, but the
     first render is the server's -- so a page whose script has not executed
-    yet, or has failed, must still post exactly the shape it displays.  The
-    same contract the two interval controls hold, which
-    ``_recurrence_fields.html`` states for both.
+    yet, or has failed, must still save exactly the shape it displays.  The
+    mode select carries that, and the schema reads the one box the mode names
+    (``test_a_recurrence_form_sent_as_drawn.py`` grades the save).  Neither
+    box is drawn ``disabled``, which the server says only of a lock
+    (step#4991): a box disabled when Chromium looks after the browser's Back
+    loses what was typed in it.
 
     What this CANNOT see is what the script does afterwards: a control hidden
     by a class and one disabled by the script look identical in rendered HTML.
@@ -682,26 +694,22 @@ class TestTheServerRendersTheEndsControlAlreadyCorrect:
         start = body.index(f'id="{element_id}"')
         return body[body.rindex("<input", 0, start):body.index(">", start) + 1]
 
-    def test_a_create_form_starts_unbounded_with_both_values_disabled(
+    def test_a_create_form_starts_unbounded_with_neither_value_locked(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """"Never" is selected, so neither value input may submit.
-
-        An enabled box beside a mode that does not read it would post a value
-        the chosen shape ignores -- and the shape a hand-assembled POST then
-        names decides which of them the door believes.
-        """
+        """"Never" is selected, and both boxes are drawn enabled and empty."""
         with app.app_context():
             body = auth_client.get("/templates/new").data.decode()
 
             assert self._selected_mode(body) == NeverEnds.token
-            assert "disabled" in self._input(body, "end_date")
-            assert "disabled" in self._input(body, "max_occurrences")
+            for box in ("end_date", "max_occurrences"):
+                assert "disabled" not in self._input(body, box)
+                assert 'value=""' in self._input(body, box)
 
-    def test_an_edit_form_enables_only_the_stored_shapes_input(
+    def test_an_edit_form_fills_only_the_stored_shapes_input(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A count-bounded rule prefills the count box and disables the date.
+        """A count-bounded rule prefills the count box and leaves the date empty.
 
         The prefill comes from ``edit_form_end``, which reads the two
         columns through the one seam rather than letting the template decide
@@ -716,6 +724,7 @@ class TestTheServerRendersTheEndsControlAlreadyCorrect:
                 "amount": "100.00",
                 "category_id": seed_user["categories"]["Rent"].id,
                 "transaction_type_id": txn_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": seed_user["account"].id,
                 **cadence_payload(),
                 **end_bound_payload(EndsAfterOccurrences(count=7)),
@@ -731,7 +740,8 @@ class TestTheServerRendersTheEndsControlAlreadyCorrect:
             count_input = self._input(body, "max_occurrences")
             assert 'value="7"' in count_input
             assert "disabled" not in count_input
-            assert "disabled" in self._input(body, "end_date")
+            assert 'value=""' in self._input(body, "end_date")
+            assert "disabled" not in self._input(body, "end_date")
             assert self._selected_mode(body) == EndsAfterOccurrences.token
 
 
@@ -765,6 +775,7 @@ class TestTheBoundsRefusalsReachTheUser:
             "amount": "100.00",
             "category_id": seed_user["categories"]["Rent"].id,
             "transaction_type_id": txn_type.id,
+            "leftover_answer_id": leftover_answer_for(),
             "account_id": seed_user["account"].id,
             **cadence_payload(),
             **extra,

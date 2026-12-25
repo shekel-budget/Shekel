@@ -60,6 +60,7 @@ owner typed over is asked about first.
 Boundary discipline: no Flask import; the caller owns the transaction.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from app import ref_cache
@@ -69,7 +70,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.card_payment_settings import CardPaymentSettings
 from app.models.transfer_template import TransferTemplate
-from app.services import transfer_recurrence
+from app.services import transfer_recurrence, transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.card_terms import is_configured_card
 from app.services.generation_schedule import GenerationSchedule
@@ -222,7 +223,7 @@ def card_payment_on(card_id: int) -> CardPaymentSettings | None:
     )
 
 
-def card_ids_with_a_payment(accounts: list[Account]) -> frozenset[int]:
+def card_ids_with_a_payment(accounts: Iterable[Account]) -> frozenset[int]:
     """Return the ids of *accounts* that are cards with a payment of their own.
 
     What the transfer forms say beside a destination (task#4046): a
@@ -461,6 +462,7 @@ def switch_payment(
     spec = _repeat_from_this_paycheck(template.user_id, shape.unit, ctx)
     if rule is None:
         rule = author_rule(spec, ctx.calendar(), template)
+        transfer_service.date_transfers_of_a_new_repeat(template)
     else:
         reauthor_rule(rule, spec, ctx.calendar())
     return RepeatChange(before=before, after=recurrence_spec(rule))

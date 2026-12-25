@@ -63,13 +63,14 @@ class Hero:  # pylint: disable=too-many-instance-attributes
             direction**, which is
             :attr:`~app.services.bank_agreement.AgreementDay.gap`'s own
             convention: positive means the books stand higher.
-        waiting: What the books hold waiting to post by *day*'s end -- a
-            card's purchases the bank has not posted yet, which :attr:`books`
-            holds and :attr:`bank` cannot -- or ``None`` with *day*.  So
+        waiting: What the books hold that the bank had yet to post by *day*'s
+            end -- a card's purchases waiting to post, and a payment a typed
+            balance already had (step#6768) -- which :attr:`books`
+            holds and :attr:`bank` cannot, or ``None`` with *day*.  So
             :attr:`books` less :attr:`bank` is :attr:`off_by` plus this, and the
             page names it beside the off by rather than leaving the two figures
-            above it to be subtracted by eye.  ``0.00`` on every account but a
-            card.
+            above it to be subtracted by eye.  Off a card only such a payment
+            can make it anything but ``0.00``.
         to_explain: How many lines the inbox holds.
         unpriced_after: How many drawn days after :attr:`day` the books state
             a balance for and the bank's own record cannot price -- a later

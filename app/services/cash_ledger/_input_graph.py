@@ -74,6 +74,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import amount_ownership, template_amount_service
+from app.services.money_moved import RECORDED_KEY
 from app.utils.balance_predicates import is_projected, settled_status_ids
 
 from ._amount_rule import AmountRule, transfer_amount_rule
@@ -324,7 +325,7 @@ _TRANSFER_DEFINITION_INPUTS = (
 
 # A row's entries, the record a settled row is worth and the purchases and
 # covering movement a settle books from.
-_ENTRIES = PricingInput(Transaction, "entries")
+_ENTRIES = PricingInput(Transaction, RECORDED_KEY)
 
 #: What pricing a DEFINITION reads, with no row: what its row on a day would
 #: cost or what it states on a day (``cash_ledger.definition_cash_by_row``,
@@ -358,7 +359,7 @@ DEFINITION: Mapping[type, tuple[PricingInput, ...]] = {
 _CARRIED_FROM = PricingInput(
     Transaction, "carried_from",
     (
-        PricingInput(Transaction, "entries"),
+        _ENTRIES,
         PricingInput(
             Transaction, "template", DEFINITION[TransactionTemplate],
             read_when=_names_its_pricing_relation,
@@ -405,7 +406,7 @@ PRICING: Mapping[type, tuple[PricingInput, ...]] = {
 #: more.
 VALUATION: Mapping[type, tuple[PricingInput, ...]] = {
     Transaction: (
-        PricingInput(Transaction, "entries", read_when=_has_settled),
+        PricingInput(Transaction, RECORDED_KEY, read_when=_has_settled),
         *PRICING[Transaction],
     ),
     Transfer: PRICING[Transfer],
@@ -413,9 +414,8 @@ VALUATION: Mapping[type, tuple[PricingInput, ...]] = {
 
 #: What a SETTLE reads to say what it would book
 #: (``transaction_service.settle_amounts_by_key``): every row's entries,
-#: whatever its status -- its purchases decide whether it settles from them
-#: and its covering movement holds a retained correction -- then the
-#: valuation's pricing graph.
+#: whatever its status -- its purchases decide whether it settles from them --
+#: then the valuation's pricing graph.
 SETTLEMENT: Mapping[type, tuple[PricingInput, ...]] = {
     Transaction: (_ENTRIES, *PRICING[Transaction]),
     Transfer: PRICING[Transfer],
@@ -431,7 +431,7 @@ SETTLEMENT: Mapping[type, tuple[PricingInput, ...]] = {
 PROJECTION: Mapping[type, tuple[PricingInput, ...]] = {
     Transaction: (
         PricingInput(
-            Transaction, "entries", read_when=_reserves_its_purchases,
+            Transaction, RECORDED_KEY, read_when=_reserves_its_purchases,
         ),
         *PRICING[Transaction],
     ),

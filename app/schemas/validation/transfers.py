@@ -1,8 +1,10 @@
 """Transfer-template and ad-hoc transfer validation schemas."""
 
+from dataclasses import replace
 
 from marshmallow import (
     fields,
+    post_load,
     pre_load,
     validate,
     validates_schema,
@@ -12,11 +14,14 @@ from marshmallow import (
 from app.schemas.validation._helpers import (
     _EFFECTIVE_DATE_RANGE,
     BaseSchema,
+    PopupAct,
     RowId,
     ShownIds,
     _NON_NEGATIVE_MONETARY,
     _normalize_empty_inputs,
+    _without_the_undone_payment,
     reject_figure_without_its_rendered_companion,
+    reject_undo_without_its_version,
 )
 from app.schemas.validation._recurrence import RecurrenceFormFieldsMixin
 from app.services.transfer_service import BalanceAnswer
@@ -183,12 +188,23 @@ class TransferCreateSchema(BaseSchema):
 class BalanceAnswerField(fields.Field):
     """Whether a typed balance already includes a payment, as its radios post it.
 
-    Loads a :class:`~app.services.transfer_service.BalanceAnswer`, which spells the
-    value for the page too, so the balance asked about and the answer are one posted
-    value and cannot disagree (**ruling#5127**).
+    Loads a :class:`~app.services.transfer_service.BalanceAnswer`, or the balance form's
+    :class:`~app.services.transfer_service.PaymentAnswer`, which spells the value for the
+    page too, so what was asked about and the answer are one posted value and cannot
+    disagree (**ruling#5127**).
     """
 
     default_error_messages = {"invalid": "Say whether the balance already includes it."}
+
+    def __init__(self, loads=BalanceAnswer, **kwargs):
+        """Name the answer the value spells.
+
+        Args:
+            loads: The class whose ``read`` reads it.
+            **kwargs: marshmallow's own.
+        """
+        super().__init__(**kwargs)
+        self._loads = loads
 
     def _deserialize(self, value, attr, data, **kwargs):
         """Return the answer *value* spells.
@@ -200,15 +216,34 @@ class BalanceAnswerField(fields.Field):
             **kwargs: Unused; marshmallow's contract.
 
         Returns:
-            The :class:`~app.services.transfer_service.BalanceAnswer`.
+            The answer.
 
         Raises:
             ValidationError: When it spells none.
         """
-        answer = BalanceAnswer.read(value) if isinstance(value, str) else None
+        answer = self._loads.read(value) if isinstance(value, str) else None
         if answer is None:
             raise self.make_error("invalid")
         return answer
+
+
+class MatchedPaymentAnswerSchema(BaseSchema):
+    """Validates what a MATCH says of one payment into a card (**ruling#6760**).
+
+    Loads the pair ``(transfer id, BalanceAnswer)``.
+    """
+
+    transfer_id = RowId(required=True)
+    balance_answer = BalanceAnswerField(required=True)
+    paying_balance_answer = BalanceAnswerField()
+
+    @post_load
+    def pair(self, data, **kwargs):
+        """Return the payment with its whole answer; only a Yes speaks of the payer."""
+        answer = data["balance_answer"]
+        if answer.already_in:
+            answer = replace(answer, paying=data.get("paying_balance_answer"))
+        return data["transfer_id"], answer
 
 
 class TransferUpdateSchema(BaseSchema):
@@ -220,8 +255,16 @@ class TransferUpdateSchema(BaseSchema):
 
     @pre_load
     def strip_empty_strings(self, data, **kwargs):
-        """Drop empty inputs; map empties on nullable fields to None."""
-        return _normalize_empty_inputs(self, data)
+        """Drop empty inputs, and what is typed over a payment being undone.
+
+        An empty input on a nullable field is None.
+        """
+        return _without_the_undone_payment(_normalize_empty_inputs(self, data))
+
+    @validates_schema
+    def reject_an_undo_that_names_no_version(self, data, **kwargs):
+        """Refuse an undo that does not say which version it was drawn from."""
+        reject_undo_without_its_version(data)
 
     # **Bounded at $0.00 and not above it, because a figure here may be an ECHO**
     # (task#3699, finding#3028).  The popovers post the Amount box on
@@ -280,10 +323,25 @@ class TransferUpdateSchema(BaseSchema):
         in either direction.
         """
         reject_figure_without_its_rendered_companion(data, "amount")
-    # Whether the card's typed balance already includes this payment, asked where
-    # another amount is typed over a payoff (ruling#5127).  Absent where the
-    # popup did not ask or nobody answered; the service refuses the second.
+    # Whether the card's typed balance already includes this payment (ruling#5127),
+    # and for one not paid yet the day a Yes says it was sent (ruling#6698), which
+    # :meth:`complete_the_answer` puts on the answer.  Absent where the popup did not ask
+    # or nobody answered; the service refuses the second.
     balance_answer = BalanceAnswerField()
+    balance_sent_on = fields.Date()
+    # What a Yes goes on to say: whether the payment was already out of the paying
+    # account's typed balance (ruling#6763).
+    paying_balance_answer = BalanceAnswerField()
+
+    @post_load
+    def complete_the_answer(self, data, **kwargs):
+        """Put the day the payment was sent, and the paying account's answer, on a Yes."""
+        sent_on = data.pop("balance_sent_on", None)
+        paying = data.pop("paying_balance_answer", None)
+        answer = data.get("balance_answer")
+        if answer is not None and answer.already_in:
+            data["balance_answer"] = replace(answer, sent_on=sent_on, paying=paying)
+        return data
     status_id = RowId()
     pay_period_id = RowId()
     name = fields.String(validate=validate.Length(max=200))
@@ -323,8 +381,9 @@ class TransferUpdateSchema(BaseSchema):
     # DECISIONS from being rewritten, and what the bank took is an OBSERVED
     # FACT, corrected when the statement disagrees.  Until this field existed a
     # transfer's DAY was correctable in place and its FIGURE was not, so
-    # restating what moved meant reverting -- and a revert RETAINS the recorded
-    # figure, so the re-settle re-booked the old number over the re-planned one.
+    # restating what moved meant reverting -- and a revert RETAINED the recorded
+    # figure (until step#6229), so the re-settle re-booked the old number over
+    # the re-planned one.
     #
     # A figure riding a settling ``status_id`` is the settle's; one on a pair
     # that stays settled is a CORRECTION; one on any other status is refused by
@@ -352,6 +411,14 @@ class TransferUpdateSchema(BaseSchema):
     # Save, empty when they name none.  ``allow_none`` is presence:
     # :class:`~app.schemas.validation._helpers.ShownIds` says why.
     shown_lines = ShownIds(allow_none=True)
+
+    # Which button was pressed (step#5160):
+    # ``TransactionUpdateSchema.act``'s twin.  No Credit: a transfer goes on no
+    # card, so its popover draws none.
+    act = fields.Enum(
+        PopupAct, by_value=True,
+        validate=validate.OneOf((PopupAct.PAID, PopupAct.UNDO)),
+    )
 
     # Optimistic-locking pin (commit C-18).
     version_id = RowId(validate=validate.Range(min=1))

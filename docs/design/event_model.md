@@ -199,13 +199,22 @@ that answers it, and every reader calls that function. Each function returns the
 The first of these that applies:
 
 1. the day the owner said (`occurred_on`);
-2. the transaction day a bank line of its states, where one does;
+2. the transaction day a bank line of its states, where one does and it is not after the day that
+   line posted;
 3. the bank's day of a side that holds evidence (4.2, rows 1 to 3), shown as "on or before" that
    day.
 
 A transfer has two sides, and their lines often give two days. Rules 2 and 3 then take the earlier:
 it happened no later than either bank says. Neither rule asks for a bank day that is itself worked
 out from this one (4.2, row 6), so the two functions never ask each other in a circle.
+
+**A line can state a day after the day it posted**, and two real deposits did
+(`app/models/statement_import.py`). Money is never spent after the bank has taken it, so rule 2 does
+not take such a day, and rule 3 answers instead: on or before the day the line posted (decided on
+step#6233). No screen can then read an impossible day, so nothing has to refuse one, and a line
+whose stated day changes when a file is imported or deleted needs no rule in the database. Until
+step#6237 builds this, a purchase cannot be added from such a line: the match page and the purchase
+form refuse it, and `ck_transaction_entries_settled_not_before_purchase` stands behind them.
 
 `occurred_on` is never filled from a bank line. Many lines state only the day they posted, which is
 often later than the day the money was spent, and once stored it would look like the owner's word.
@@ -251,6 +260,14 @@ a typed balance does to it. They stop storing their answer, and the rule does no
 balances can share a day, and the link says which of them holds the money
 (`app/services/cash_ledger/_clearing.py`).
 
+**Which balance holds a side is asked apart from the bank's day** (step#6768). A bank can post money
+days after a typed balance already had it: $200.00 is sent to a card and $800.00 typed for it on Jan
+17, and the line posts Jan 18. The balance holding a side is the earlier of the one its link names
+and the first typed on or after the bank's day, and never one it was known to come after. For a
+payment into a card, whose website drops as soon as it is sent (ruling#6700), the day its line says
+it was sent stands in for the bank's day. That day is read off the line each time
+(`app/services/bank_line_days.py`) and stored nowhere.
+
 **Worked.** Electric is $120.00 and checking opens at $1,000.00. Paid is pressed on Oct 5 and the
 bank takes it on Oct 6.
 
@@ -279,16 +296,29 @@ refund raises what remains. Paying more than planned is allowed and shows as ove
 
 A plan closed for nothing is a closed plan with no event. There is no $0.00 share.
 
-**Three plan facts hide real money today, and none of them may.** The reader of money that moved
-asks about none of the three:
+**Three plan facts could hide real money, and none of them may.** The reader of money that moved
+(`app/services/money_moved/`) asks about neither of the first two since step#6230, and a loan and an
+investment take their payments from it since step#6231. One thing they still ask of the plan: which
+transfers were closed at $0.00, since those moved no money and the month they answer must not be
+forecast again (`_closed_at_nothing` in `app/services/loan_loaders/_legs.py`):
 
 | plan fact | today | here |
 |---|---|---|
-| cancelled | the purchases of a cancelled envelope stop counting (`app/utils/balance_predicates.py`, `balance_contributing_clause`) | they count. Cancelling a plan that holds money is refused, in words, in the one status door (R-BAL378). No trigger stands behind it: if it were ever passed, the balance would still be right |
-| `is_deleted` | the same clause drops a deleted plan's money. The database refuses that state, so nothing is hidden (`app/deleted_row_infrastructure.py`) | it would count. The database goes on refusing it, by key, because no screen could reach the money (section 6.1) |
-| `scenario_id` | money is read only in the plan's scenario (`app/services/cash_ledger/_movement_scope.py`) | real money belongs to no scenario, so it counts in every one. A scenario says what is planned |
+| cancelled | the purchases count, whatever became of their envelope (step#6230). Cancelling a plan that holds a purchase is refused, in words, in the one status door (R-BAL378), and no trigger stands behind it, since the balance would still be right if it were ever passed | the same |
+| `is_deleted` | the money would count. The database refuses that state, so nothing is hidden (`app/deleted_row_infrastructure.py`) | the same. The database goes on refusing it, by key, because no screen could reach the money (section 6.1) |
+| `scenario_id` | balances, the ledger, loans, and what matching and reconciling offer read money only in its plan's scenario, by one clause (`_in_scenario` in `app/services/money_moved/_read.py`). Whether a bank line is already explained asks no scenario: a line is explained whichever budget holds the record (step#6233). Only a baseline is ever made, so nothing is hidden | the same, until someone designs what a what-if budget copies (decided on step#6231) |
 
 All three still decide what a plan is **expected** to do.
+
+**Why money is not counted in every scenario.** Real money belongs to none, so it should count in
+all of them, and this file said so until step#6231. It cannot while a purchase uses up a budget only
+under its own plan. Take checking at $1,000.00, Groceries at $400.00 holding one
+$40.00 purchase, and a what-if budget that copies the plans alone. The right end is $600.00. Read in
+its plan's scenario, the purchase is not in the copy, and the copy ends at
+$600.00. Read in every scenario, it comes off beside the whole $400.00, and the copy ends at
+$560.00. Counting it everywhere becomes right once a copy holds plans and never money, a copied
+envelope is used up by the original's purchases, and each copied plan names the one it came from.
+The reader then drops one clause.
 
 **A one-off has a definition.** The 2026-10-23 draft let a plan have none. ruling#489 rules that
 every plan item has exactly one definition, a one-off being a definition with no repeat rule, and
@@ -352,7 +382,8 @@ on the plan's category. On a transfer, each side's line is balanced by the money
 Spending counts on the day it happened and cash on the day the bank took it, and the amount waits in
 an "uncleared" line between the two (R-BAL376). Both count in the plan's pay period (R-BAL381).
 
-**A balance** on a day is the account's opening and every side the bank had taken by then. After
+**A balance** on a day is the account's opening and every side the bank had taken by then. A side a
+typed balance had before the bank took it counts from that balance's day instead (4.2). After
 uncleared items, it also counts the sides still waiting.
 
 **A loan** takes each payment on the bank day of the payment's side on the loan (4.2), the day its
@@ -397,6 +428,23 @@ payment under another name.
 
 Of `docs/design/from_scratch_architecture.md`, it overrides the parts of section 3.1 marked there.
 
+**One reader already speaks this model's words over those tables** (step#6231):
+`app/services/money_moved/`. Balances, the worked-out ledger, loans, contributions, matching,
+reconciling and the bank agreement ask it, and none of them can tell which table answered. It
+answers in shares, each holding the side its money moved through and the plan it was for. The day
+the bank took a side's money, and the day the event happened, are each worked out by one function
+(`_days.py`), with how each is known. So step#6237 changes the tables behind this reader and no
+caller of it. step#6232 moves the last readers that still name the columns. In `statement_match/`
+and `reconcile_service/` what still names them is what writes them, which step#6235 puts behind one
+writer, and the match's own record of its act: which lines and which records it joined, which
+`statement_import/` reads as well.
+
+There is no value for the event itself yet, since nothing reads one: its day and its name are on the
+share. And the day money moved and the day a typed balance was true are two types that refuse to be
+compared (`app/utils/kinds_of_day.py`), so balances, the ledger and a card's plan ask the one rule
+which balance holds which money (`StatementCoverage`). Saving a card payment does not yet: it
+compares plain dates itself until step#6237 stops storing guessed days (finding#6793).
+
 ## 10. What is proved, and what step#6237 must prove first
 
 **Proved on 2026-12-23**, on PostgreSQL 18.6 and again on 19.0, each on a private copy of the
@@ -427,9 +475,11 @@ answered as section 6.1 says. Among them:
 - what editing the amount of a matched payment does. Today the match stands and its page says it no
   longer agrees. Rule 1 of section 6.2 refuses that state, so the writer must free the line or
   refuse the edit;
-- what an envelope's own payment record becomes. An envelope can hold one beside its purchases, and
-  production has one that counts. As a share of that envelope it counts the same, on the same day,
-  but nothing then tells it from a purchase;
-- whether the share goes on saying who stated its amount. One thing decides by it today, the figure
-  kept when a paid item is set back to Projected (`app/services/status_seam/_record.py`,
-  `Settlement.stated`), and step#6229 ends that.
+- what an envelope's own payment record becomes. An envelope closed with no purchases holds one, and
+  production has one that counts. It never holds one beside purchases: a row with purchases is paid
+  from them, a figure typed over them is refused, and so is a purchase added to a row that holds a
+  payment. As a share of that envelope the record counts the same, on the same day, but nothing then
+  tells it from a purchase;
+- whether the share goes on saying who stated its amount. Nothing decides by what is stored since
+  step#6229: the one thing that did was the figure kept when a paid item was set back to Projected,
+  and an undo removes the payment now.

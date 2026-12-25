@@ -9,11 +9,12 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.services import transfer_service
 from app.exceptions import ValidationError
-from tests._test_helpers import transfer_side_record, typed
+from tests._events import WhoSaid, event_of, share_for
+from tests._test_helpers import typed
 from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import _reread
@@ -26,8 +27,9 @@ class TestTheFigureCorrectionDoorOnAPair:
     the two halves of one assertion had different rights: a transfer's settle
     DAY was correctable in place (ruling **R-ED**) while its FIGURE was refused
     outright, so restating what the bank moved meant reverting the transfer --
-    and a revert RETAINS the recorded figure, so the re-settle re-booked the old
-    number over the re-planned one (developer ruling, 2026-08-17).
+    and a revert RETAINED the recorded figure until step#6229, so the re-settle
+    re-booked the old number over the re-planned one (developer ruling,
+    2026-08-17).
 
     The route DROPS a figure that arrives with an unsettling status (ruling
     **R-EG**, graded at the route tier); what these grade is the SERVICE, where
@@ -57,22 +59,6 @@ class TestTheFigureCorrectionDoorOnAPair:
         db.session.flush()
         return xfer
 
-    @staticmethod
-    def _records(xfer):
-        """Return the transfer's ``(from-side, to-side)`` payment records.
-
-        What each side RECORDS since plan step ``balance:X-bi-6-4d-2``, read by
-        independent SQL over the side links (ruling R-BAL167 class 4, plan
-        step balance:X-bi-6-4d-2); its two shadow rows held it until then.
-        Each holds its side's day; the figure and who wrote it are the
-        TRANSFER's since that step's 4d-4 half (rulings **R-BAL365**,
-        **R-BAL366**), where each record carried a copy until then.
-        """
-        return tuple(
-            transfer_side_record(db.session, xfer.id, account_id)
-            for account_id in (xfer.from_account_id, xfer.to_account_id)
-        )
-
     def test_a_correction_records_once_on_a_paid_transfer_keeping_it_paid_and_both_sides_days(
         self, app, db, transfer_data,
     ):
@@ -96,22 +82,19 @@ class TestTheFigureCorrectionDoorOnAPair:
         with app.app_context():
             td = transfer_data
             xfer = self._settled_transfer(td)
-            day = self._records(xfer)[0].settled_on
-            assert day is not None, "setup: the settle dated the pair"
-            typed_id = ref_cache.movement_figure_source_id(
-                MovementFigureSourceEnum.TYPED,
-            )
+            day = event_of(xfer).sides[0].bank_day.day
 
             transfer_service.update_transfer(
                 xfer.id, td["user"].id, figure=typed(Decimal("263.11")),
             )
 
             row = _reread(xfer.id)
-            assert (row.settled_figure, row.settled_figure_source_id) == (
-                Decimal("263.11"), typed_id,
+            moved = event_of(row)
+            assert (moved.amount, share_for(moved, row).said_by) == (
+                Decimal("263.11"), WhoSaid.OWNER,
             )
-            for record in self._records(row):
-                assert record.settled_on == day, (
+            for side in moved.sides:
+                assert side.bank_day.day == day, (
                     "a figure correction moved the pair's day"
                 )
             # The PARENT went through the seam too, and came out on its status,
@@ -211,19 +194,14 @@ class TestTheFigureCorrectionDoorOnAPair:
         with app.app_context():
             td = transfer_data
             xfer = self._settled_transfer(td)
-            resolved = ref_cache.movement_figure_source_id(
-                MovementFigureSourceEnum.RESOLVED,
-            )
-            assert None not in self._records(xfer)
-            assert xfer.settled_figure_source_id == resolved
+            assert share_for(event_of(xfer), xfer).said_by is WhoSaid.PLAN
 
             transfer_service.update_transfer(
                 xfer.id, td["user"].id, figure=typed(Decimal("250.00")),
             )
             db.session.flush()
 
-            assert None not in self._records(xfer)
-            assert xfer.settled_figure_source_id == resolved
+            assert share_for(event_of(xfer), xfer).said_by is WhoSaid.PLAN
 
     def test_a_settle_still_owns_a_figure_arriving_with_it(
         self, app, db, transfer_data,
@@ -276,11 +254,9 @@ class TestTheFigureCorrectionDoorOnAPair:
                 "the SETTLE did not book the figure -- the correction arm took "
                 "it, so the freeze was resolved after the status flip"
             )
-            typed_id = ref_cache.movement_figure_source_id(
-                MovementFigureSourceEnum.TYPED,
-            )
-            assert (xfer.settled_figure, xfer.settled_figure_source_id) == (
-                Decimal("241.00"), typed_id,
+            moved = event_of(xfer)
+            assert (moved.amount, share_for(moved, xfer).said_by) == (
+                Decimal("241.00"), WhoSaid.OWNER,
             ), "a figure that differs from the plan IS a correction"
-            for record in self._records(xfer):
-                assert record.settled_on is not None
+            for side in moved.sides:
+                assert side.bank_day is not None

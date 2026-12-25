@@ -15,20 +15,16 @@ from datetime import date
 import pytest
 from sqlalchemy import inspect
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.models.transaction_entry import TransactionEntry
 from app.services.transfer_legs import (
     TransferLeg,
     leg_of,
     movement_parent,
-    planned_transfer_legs,
     preload_side_records,
     recorded_transfer_legs,
     transfer_side_leg,
 )
 from app.services.transfer_legs._leg import side_movements_key
-from app.services.transfer_service import update_transfer
 from tests._test_helpers import (
     capture_sql_statements,
     create_settled_transfer,
@@ -41,43 +37,6 @@ from ._helpers import _AMOUNT, _savings
 
 class TestASideReadsItsRecordOffItsTransfer:
     """No loader can hand a reader a side whose record it never asked for."""
-
-    def test_a_reverted_sides_kept_record_reaches_the_folds_own_loader(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
-        """BAL-649's case: the fold's plan loader never asked, and still reads the kept record.
-
-        A transfer Paid on 02-03 and reverted keeps each side's record,
-        un-dated (ruling **R-BAL61**).  ``planned_transfer_legs`` emits its
-        sides (the transfer is Projected) and pre-loads nothing; its
-        Checking side carried ``None`` until ruling#1984 -- the same
-        value as a side holding no record -- and reads the kept record now,
-        the one the independent SQL finds.
-        """
-        with app.app_context():
-            checking = seed_user["account"]
-            savings = _savings(seed_user)
-            reverted = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
-                amount=_AMOUNT, settled_on=date(2026, 2, 3),
-            )
-            db.session.commit()
-            update_transfer(
-                reverted.id, seed_user["user"].id,
-                status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-            )
-            db.session.commit()
-            db.session.expire_all()
-
-            [leg] = planned_transfer_legs(
-                checking.id, seed_user["scenario"].id, options=(),
-            )
-
-            kept = transfer_side_record(db.session, reverted.id, checking.id)
-            assert kept is not None and kept.settled_on is None
-            assert leg.record is kept
-            assert leg.covering_movements == (kept,)
-            assert leg.settled_on is None
 
     def test_a_side_holding_none_reads_none(
         self, app, db, seed_user, seed_periods,

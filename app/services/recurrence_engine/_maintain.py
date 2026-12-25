@@ -36,7 +36,7 @@ from sqlalchemy import select, union
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
+from app.services.money_moved import holds_money
 from app.services.recurrence_engine._amounts import (
     _derive_row_fields,
     _derive_unruled_fields,
@@ -201,20 +201,11 @@ def _rows_holding_owner_records(existing) -> set[int]:
     path of every template edit.
 
     **The entries are the whole answer for money that MOVED, and that is
-    structural rather than upheld** (plan step ``balance:X-bi-4b-2``, rulings
-    **R-BAL80**, **R-BAL82**).  A row's family of movements is every record
-    of what its money did: a person's purchases, and the settle's own
-    covering movement, which a revert un-dates and KEEPS (plan step
-    X-bi-3e-2) -- so a row the owner settled at a figure and then set back
-    to Projected, mutable to this sweep, still holds that movement, and the
-    retained figure (a number read off a bank statement) is held back as a
-    CONFLICT for the owner to resolve.  A ``$0.00`` close keeps no movement
-    and is retained by nothing across a revert (R-BAL82), so a reverted
-    close of nothing follows its template freely, as a row that never
-    settled does.  The arm read the row's own ``settled_basis_id`` from
-    plan step X-au-c3 until X-bi-4b-2 deleted that column: the same fact in
-    two homes, and this predicate was one of the two readers keeping them
-    in step.
+    structural rather than upheld** (plan step ``balance:X-bi-4b-2``, ruling
+    **R-BAL80**).  Every row this sweep can reach is Projected, and the only
+    entries one holds are its purchases: undoing a payment removes it
+    (step#6229), so a row paid and set back to Projected follows its template
+    freely, as a row that never settled does.
 
     **A STATEMENT LINK counts too, and it needs no condition of its own** --
     which plan step R10-b measured, correcting what R10-a's own adversarial
@@ -240,16 +231,15 @@ def _rows_holding_owner_records(existing) -> set[int]:
         existing: The rows this pass is considering.
 
     Returns:
-        The subset of their ids that hold an entry -- a purchase or a retained
-        covering movement --, an envelope carried into them, or a note of
-        their own.
+        The subset of their ids that hold a purchase, an envelope carried into
+        them, or a note of their own.
     """
     ids = [row.id for row in existing]
     if not ids:
         return set()
     holding = set(db.session.scalars(union(
-        select(TransactionEntry.transaction_id).where(
-            TransactionEntry.transaction_id.in_(ids),
+        select(Transaction.id).where(
+            Transaction.id.in_(ids), holds_money(Transaction),
         ),
         select(Transaction.rolled_into_id).where(
             Transaction.rolled_into_id.in_(ids),
@@ -287,11 +277,7 @@ def _no_row_is_reattributed(existing, template) -> "frozenset[int]":
     LEAVES its purchases where their money moved -- a `$60` card swipe stays
     on the card when its Groceries envelope moves from Checking to Second
     Checking, and each purchase's clearing link is scoped by the purchase's
-    own account, which the move never touches.  The row's kept payment
-    record (a reverted settle's un-dated covering movement) keeps its
-    account when the row is next settled; only a NAMED tender moves it
-    (ruling **R-CC42**, ``status_seam._covering._cover`` / ``_re_point``,
-    which amended this ruling's re-point clause).  Nothing on a
+    own account, which the move never touches.  Nothing on a
     transaction row is re-filed by its account moving, so nothing is held
     back for it; a row holding records still RETAINS on the other shape (the
     rule no longer names its occurrence), which is
@@ -386,14 +372,14 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     # loop sees them, so a figure a human authored is never overwritten here.
     updated = []
     for row in work.update:
-        for field, value in derived.kept[row.id]._asdict().items():
+        for field, value in derived.kept[row.id].columns().items():
             setattr(row, field, value)
         updated.append(row)
 
     created = []
     for create in work.create_in:
         txn = Transaction(
-            **derived.added[create.occurs_on]._asdict(),
+            **derived.added[create.occurs_on].columns(),
             # The OWNER sits here rather than in ``DerivedRowFields``, and the
             # loop above is exactly why (plan step ``pay_calendar:C13-a``): it
             # ``setattr``s every derived field onto an EXISTING row, and a row
@@ -485,7 +471,7 @@ def propagate_to_unruled_definition(template, rows) -> "list[int]":
         reports: EMPTY for a transaction definition since ruling **R-CC36**.
     """
     for row in rows:
-        for field, value in _derive_unruled_fields(template, row)._asdict().items():
+        for field, value in _derive_unruled_fields(template, row).columns().items():
             setattr(row, field, value)
     db.session.flush()
     return []

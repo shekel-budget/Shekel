@@ -9,11 +9,15 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import account_service, reconcile_service, status_seam
 from app.services.pay_calendar import calendar_for
+from app.services.reconcile_service import SettleNoun
+from app.utils.dates import display_today
+from tests._events import payment_of
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import generate_row_of, last_covered_day, make_expense_template
 
 from ._helpers import (
     _make_entry,
+    _numbered_purchase,
     _OBSERVED_ON,
     _statement,
     _reconciled,
@@ -76,9 +80,9 @@ class TestTheSetIsGroupedByItsParent:
         with app.app_context():
             groceries = seed_entry_template["transaction"]
             gas = self._second_envelope(seed_user, seed_periods)
-            _outstanding_debit(groceries, seed_user, amount="40.00")
-            _outstanding_debit(groceries, seed_user, amount="60.00")
-            _outstanding_debit(gas, seed_user, amount="25.00")
+            _outstanding_debit(groceries, amount="40.00")
+            _outstanding_debit(groceries, amount="60.00")
+            _outstanding_debit(gas, amount="25.00")
             db.session.commit()
 
             result = self._resolve(seed_user)
@@ -147,8 +151,8 @@ class TestTheSetIsGroupedByItsParent:
             second = generate_row_of(
                 seed_entry_template["template"], seed_periods[1],
             )
-            _outstanding_debit(first, seed_user, amount="40.00")
-            _outstanding_debit(second, seed_user, amount="60.00")
+            _outstanding_debit(first, amount="40.00")
+            _outstanding_debit(second, amount="60.00")
             db.session.commit()
 
             result = self._resolve(seed_user)
@@ -188,12 +192,8 @@ class TestTheSetIsGroupedByItsParent:
         with app.app_context():
             groceries = seed_entry_template["transaction"]
             gas = self._second_envelope(seed_user, seed_periods)
-            _outstanding_debit(
-                groceries, seed_user, purchased_on=date(2026, 1, 8),
-            )
-            _outstanding_debit(
-                gas, seed_user, purchased_on=date(2026, 1, 2),
-            )
+            _outstanding_debit(groceries, purchased_on=date(2026, 1, 8))
+            _outstanding_debit(gas, purchased_on=date(2026, 1, 2))
             db.session.commit()
             assert gas.id > groceries.id
 
@@ -216,24 +216,17 @@ class TestTheSetIsGroupedByItsParent:
         """
         with app.app_context():
             groceries = seed_entry_template["transaction"]
-            entered_last = _outstanding_debit(
-                groceries, seed_user, amount="20.00",
-                purchased_on=date(2026, 1, 7), entry_id=900_002,
-            )
+            entered_last = _numbered_purchase(groceries, 900_002, "20.00", date(2026, 1, 7))
             first = _outstanding_debit(
-                groceries, seed_user, amount="30.00",
-                purchased_on=date(2026, 1, 3),
+                groceries, amount="30.00", purchased_on=date(2026, 1, 3),
             )
-            entered_first = _outstanding_debit(
-                groceries, seed_user, amount="40.00",
-                purchased_on=date(2026, 1, 7), entry_id=900_001,
-            )
+            entered_first = _numbered_purchase(groceries, 900_001, "40.00", date(2026, 1, 7))
             db.session.commit()
 
             result = self._resolve(seed_user)
 
             assert [p.entry_id for p in result.groups[0].purchases] == [
-                first.id, entered_first.id, entered_last.id,
+                first.ref, entered_first.ref, entered_last.ref,
             ]
 
     def test_an_account_with_nothing_outstanding_reports_itself_empty(
@@ -261,10 +254,7 @@ class TestTheSetIsGroupedByItsParent:
             assert result.groups == ()
             assert result.purchase_count == 0
             assert result.purchase_total == Decimal("0.00")
-            assert result.payment_count == 0
-            assert result.payment_total == Decimal("0.00")
-            assert result.deposit_count == 0
-            assert result.deposit_total == Decimal("0.00")
+            assert result.settles == {}
 
     def test_empty_is_read_off_the_COUNTS_not_off_the_purchase_count(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -281,7 +271,7 @@ class TestTheSetIsGroupedByItsParent:
         empty, count non-zero -- because the producer could not build a
         discriminating state.  It can now: the seed envelope carries no
         purchases and its own close is overdue, so ``purchase_count`` is 0
-        while ``payment_count`` is 1.  Grading the rule on a state the producer
+        while one payment is counted.  Grading the rule on a state the producer
         really produces is strictly stronger than grading it on a hand-built
         one, and the hand-built one is no longer even reachable under ruling
         R-FC (every offer arrives inside a group).
@@ -293,7 +283,7 @@ class TestTheSetIsGroupedByItsParent:
             result = self._resolve(seed_user)
 
             assert result.purchase_count == 0
-            assert result.payment_count == 1
+            assert result.settles[SettleNoun.PAYMENT].count == 1
             assert result.is_empty is False
 
     def test_the_empty_constructor_matches_a_genuinely_empty_read(
@@ -355,7 +345,7 @@ class TestTheTransactionArm:
 
             db.session.expire_all()
             reloaded = db.session.get(Transaction, txn.id)
-            assert reloaded.settled_on == _OBSERVED_ON
+            assert payment_of(reloaded).side.bank_day.day == _OBSERVED_ON
             assert reloaded.status_id == ref_cache.status_id(StatusEnum.DONE)
 
     def test_a_tick_records_WHICH_statement_showed_the_row(
@@ -378,9 +368,9 @@ class TestTheTransactionArm:
             db.session.commit()
             db.session.expire_all()
 
-            reloaded = db.session.get(Transaction, txn.id)
-            assert reloaded.reconciled_by_id == statement.anchor_id
-            assert reloaded.settled_on == statement.observed_on
+            side = payment_of(db.session.get(Transaction, txn.id)).side
+            assert side.in_balance_id == statement.anchor_id
+            assert side.bank_day.day == statement.observed_on
 
     def test_a_row_that_is_not_yet_overdue_is_neither_offered_nor_settled(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -401,7 +391,7 @@ class TestTheTransactionArm:
             assert self._settle(seed_user, [txn.id], observed_on=early) == 0
 
             db.session.expire_all()
-            assert db.session.get(Transaction, txn.id).settled_on is None
+            assert not db.session.get(Transaction, txn.id).status.is_settled
 
     def test_the_bound_is_the_DUE_DATE_when_the_row_carries_one(
         self, app, db, seed_user, seed_periods,
@@ -487,7 +477,7 @@ class TestTheTransactionArm:
             ) == 0
 
             db.session.expire_all()
-            assert db.session.get(Transaction, txn.id).settled_on is None
+            assert not db.session.get(Transaction, txn.id).status.is_settled
 
     def test_another_accounts_row_is_neither_offered_nor_settled(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -510,7 +500,7 @@ class TestTheTransactionArm:
             db.session.commit()
 
             assert outstanding_set_of(
-                _reconciled(seed_user, account_id=other.id),
+                _reconciled(seed_user, account_id=other.id, observed_on=display_today()),
             ).groups == ()
             assert reconcile_service.record_reconciliation(
                 reconcile_service.ReconcileSubmission(
@@ -521,6 +511,7 @@ class TestTheTransactionArm:
                     statement=reconcile_service.Statement(
                         calendar_for(seed_user["user"].id), other.id,
                         _statement(seed_user["account"].id),
+                        seed_user["scenario"].id,
                     ),
                     entry_ids=set(),
                     transaction_ids={txn.id},
@@ -530,7 +521,7 @@ class TestTheTransactionArm:
             ) == 0
 
             db.session.expire_all()
-            assert db.session.get(Transaction, txn.id).settled_on is None
+            assert not db.session.get(Transaction, txn.id).status.is_settled
 
     def test_a_soft_deleted_row_is_neither_offered_nor_settled(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -572,14 +563,8 @@ class TestTheTransactionArm:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            _make_entry(
-                txn, seed_user["user"], amount="40.00",
-                purchased_on=_BEFORE_THE_STATEMENT,
-            )
-            _make_entry(
-                txn, seed_user["user"], amount="60.00",
-                purchased_on=_AFTER_THE_STATEMENT,
-            )
+            _make_entry(txn, amount="40.00", purchased_on=_BEFORE_THE_STATEMENT)
+            _make_entry(txn, amount="60.00", purchased_on=_AFTER_THE_STATEMENT)
             db.session.commit()
 
             assert txn.id not in self._offered(seed_user)
@@ -587,7 +572,7 @@ class TestTheTransactionArm:
 
             db.session.expire_all()
             reloaded = db.session.get(Transaction, txn.id)
-            assert reloaded.settled_on is None
+            assert not reloaded.status.is_settled
             assert status_seam.recorded_settlement(reloaded) is None
 
     def test_an_envelope_spent_only_BEFORE_the_statement_is_still_offered(
@@ -603,14 +588,8 @@ class TestTheTransactionArm:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            _make_entry(
-                txn, seed_user["user"], amount="40.00",
-                purchased_on=_BEFORE_THE_STATEMENT,
-            )
-            _make_entry(
-                txn, seed_user["user"], amount="60.00",
-                purchased_on=_OBSERVED_ON,
-            )
+            _make_entry(txn, amount="40.00", purchased_on=_BEFORE_THE_STATEMENT)
+            _make_entry(txn, amount="60.00", purchased_on=_OBSERVED_ON)
             db.session.commit()
 
             assert self._offered(seed_user)[txn.id].amount == Decimal("100.00")

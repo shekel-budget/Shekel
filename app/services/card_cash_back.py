@@ -8,35 +8,18 @@ imported, hand-entered or automatic redemption stays under it; all cash back
 counts under one category he picks for the item, Uncategorized until he does."
 
 So the item is an EXPENSE ENVELOPE on the card with no repeat
-(:class:`~app.models.transaction_template.TransactionTemplate`), and
-:class:`~app.models.card_cash_back_item.CardCashBackItem` names it, one per
-card.  A redemption is a purchase below zero under one of its rows, exactly
-as a refund is (ruling **bank_import:R-II**): it lowers what the card owes and
-the spending the item's category counts, and it is income nowhere.  It is a
-redemption by the item's id, never by a name, a type or a category, so the
-owner may rename the item or file it under a category of their own and every
-reader still finds it.
+(:class:`~app.models.transaction_template.TransactionTemplate`), one of the
+card's own items (:mod:`app.services.card_item`, which finds it, makes it and
+words it as it does the card's Interest and Fees).  A redemption is a purchase
+below zero under one of its rows, exactly as a refund is (ruling
+**bank_import:R-II**): it lowers what the card owes and the spending the
+item's category counts, and it is income nowhere.  It is a redemption by the
+item's id, never by a name, a type or a category, so the owner may rename the
+item or file it under a category of their own and every reader still finds it.
 
-**The ONE producer of the item, and only a write door calls it**
-(:func:`cash_back_item_for`): it makes the item the first time a redemption
-is recorded on the card, so a page load never writes.  What the item is when
-it is made:
-
-* named :data:`CASH_BACK_ITEM_NAME`, with **no category**: the app does not
-  know which of the owner's categories a redemption belongs under, and saying
-  so is what books it to the per-owner Uncategorized fallback until they give
-  it one (ruling **R-FN**'s rule, which ``statement_match._uncategorized``
-  states for the row a bank line requires);
-* budgeting **$0.00**, its first and only price (:data:`NO_PRICE`), which
-  like every first price has no date (step#5313): nobody plans to be
-  paid back, so its rows cost what their redemptions come to and hold
-  nothing in reserve;
-* **an envelope, and not a companion's**: its entries are its redemptions,
-  and the companion sees what the owner shows them.
-
-**It goes with its last row** (ruling **R-BAL27**: a rule-less definition with
-no row defines nothing), and its link with it (``CASCADE``); the next
-redemption makes it again.
+**The item is made the first time a redemption is recorded on the card**
+(:func:`~app.services.card_item.card_item_for`, which says what it is when it
+is made), so a page load never writes.
 
 **A redemption is an ENTRY under the item's row for its paycheck**
 (:func:`place_redemption`), decided at step#1038 (R-BAL207: card accounts are
@@ -94,21 +77,22 @@ from uuid import UUID
 
 import logging
 
-from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, TxnTypeEnum
+from app.enums import (
+    CardItemKindEnum,
+    MovementFigureSourceEnum,
+    SettledDayBasisEnum,
+)
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
-from app.models.card_cash_back_item import CardCashBackItem
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.models.transaction_template import TransactionTemplate
-from app.services import entry_service, template_amount_service, transaction_service
-from app.services.account_projection import is_revolving
+from app.services import entry_service, transaction_service
 from app.services.balance_at import BalanceContext, CardRewards, card_rewards
+from app.services.card_item import CARD_ITEM_WORDS, held_item
+from app.services.card_item_row import item_row_for
 from app.services.card_statement_payment import DAY_IN_WORDS
 from app.services.cash_ledger import movement_figure_for
-from app.services.one_off import place_row_of
 from app.services.pay_calendar import DerivedPeriod, no_period_refusal
 from app.services.settle_day import SettleDay
 from app.services.stated_figure import StatedFigure
@@ -119,64 +103,9 @@ from app.utils.money import ZERO
 
 _logger = logging.getLogger(__name__)
 
-#: What a card's Cash back item is called when it is made.  The owner may
-#: rename it; nothing reads the name to find it.  Public with :data:`NO_PRICE`
-#: because migration ``d98d419b349b`` makes the item, for a card whose
-#: cash back it re-homes, as this module does.
-CASH_BACK_ITEM_NAME = "Cash back"
-
-#: What a row of the item budgets: nothing, so it costs what its redemptions
-#: come to.  The item's one price.
-NO_PRICE = Decimal("0.00")
-
 #: What an entry the owner records on the card's page is called in the item's
 #: list, where one the statement brought in carries the bank's own words.
 REDEEMED_BY_HAND = "Redeemed by hand"
-
-
-def holds_a_cash_back_item(account_id: int) -> bool:
-    """Return whether the account *account_id* holds a Cash back item.
-
-    Asked by the account re-type door, which refuses to make such an account
-    anything but a credit card (the rule
-    :mod:`app.card_only_infrastructure` backstops).  One indexed read
-    (``uq_card_cash_back_items_card_account_id``).
-
-    Args:
-        account_id: The account, owner-checked by the caller.
-
-    Returns:
-        Whether a Cash back item names it.
-    """
-    return db.session.query(
-        db.session.query(CardCashBackItem.id)
-        .filter(CardCashBackItem.card_account_id == account_id)
-        .exists()
-    ).scalar()
-
-
-def held_cash_back_item(card_id: int) -> "TransactionTemplate | None":
-    """Return the Cash back item the card *card_id* holds, or ``None``.
-
-    The READ half of :func:`cash_back_item_for`, which makes nothing: a page
-    that names the item it would record a redemption under reads it here, so a
-    page load writes nothing.  One indexed read
-    (``uq_card_cash_back_items_card_account_id``) and the definition by its
-    key.
-
-    Args:
-        card_id: The card, owner-checked by the caller.
-
-    Returns:
-        The item, or ``None`` before the card's first redemption made one (or
-        after its last row went, and the item with it).
-    """
-    held = (
-        db.session.query(CardCashBackItem.transaction_template_id)
-        .filter(CardCashBackItem.card_account_id == card_id)
-        .scalar()
-    )
-    return None if held is None else db.session.get(TransactionTemplate, held)
 
 
 @dataclass(frozen=True)
@@ -188,8 +117,8 @@ class RedeemedUnder:
 
     Attributes:
         item: The item's name: the owner's, once a redemption made it and they
-            renamed it, else :data:`CASH_BACK_ITEM_NAME`, the name the first
-            redemption gives it.
+            renamed it, else the name the first redemption gives it
+            (:data:`~app.services.card_item.CARD_ITEM_WORDS`).
         category: What its rows are filed under, the item's category's display
             name, or ``None`` while it has none (and before it is made).
         item_id: The item's definition id, which is what tells one of its
@@ -211,72 +140,17 @@ def redeemed_under(card_id: int) -> RedeemedUnder:
         The :class:`RedeemedUnder`: the held item's name and category, or the
         ones the first redemption makes it with.
     """
-    held = held_cash_back_item(card_id)
+    held = held_item(card_id, CardItemKindEnum.CASH_BACK)
     if held is None:
         return RedeemedUnder(
-            item=CASH_BACK_ITEM_NAME, category=None, item_id=None,
+            item=CARD_ITEM_WORDS[CardItemKindEnum.CASH_BACK].name,
+            category=None, item_id=None,
         )
     return RedeemedUnder(
         item=held.name,
         category=None if held.category is None else held.category.display_name,
         item_id=held.id,
     )
-
-
-def cash_back_item_for(card: Account) -> TransactionTemplate:
-    """Return *card*'s Cash back item, making it the first time a write needs it.
-
-    Write doors only: a page that reads redemptions reads the link and never
-    calls this, so a page load writes nothing.
-
-    **Two requests at once make one item**: every write a signed-in request
-    makes waits for its owner's write lock before it reads any of their data
-    (:mod:`app.db_transaction`), so the second, a press of Redeem or an
-    import alike, finds the item the first committed and records under it.
-    ``uq_card_cash_back_items_card_account_id`` is the backstop for a writer
-    that takes no lock.
-
-    Does NOT commit.  FLUSHES when it makes the item, so the caller reads a
-    definition with an id.
-
-    Args:
-        card: The account the redemption is on, owner-checked by the caller.
-
-    Returns:
-        The card's Cash back item.
-
-    Raises:
-        ValidationError: When *card* is not a credit card, before anything is
-            written: only a card holds cash back, the rule the database also
-            refuses at commit (:mod:`app.card_only_infrastructure`).
-    """
-    if not is_revolving(card):
-        raise ValidationError(
-            f"Only a credit card holds cash back, and {card.name} is not one. "
-            f"Nothing was changed."
-        )
-    held = held_cash_back_item(card.id)
-    if held is not None:
-        return held
-    item = TransactionTemplate(
-        user_id=card.user_id,
-        account_id=card.id,
-        category_id=None,
-        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-        name=CASH_BACK_ITEM_NAME,
-        is_envelope=True,
-        companion_visible=False,
-    )
-    db.session.add(item)
-    db.session.flush()
-    template_amount_service.open_series(item, NO_PRICE)
-    db.session.add(CardCashBackItem(
-        card_account_id=card.id,
-        transaction_template_id=item.id,
-        user_id=card.user_id,
-    ))
-    db.session.flush()
-    return item
 
 
 @dataclass(frozen=True)
@@ -357,15 +231,14 @@ def place_redemption(
 
     Raises:
         ValidationError: When *card* is not a credit card
-            (:func:`cash_back_item_for`), before anything is written; or when
-            the redemption is dated after today, which both callers refuse
-            first.
+            (:func:`~app.services.card_item_row.item_row_for`), before
+            anything is written; or when the redemption is dated after today,
+            which both callers refuse first.
     """
-    item = cash_back_item_for(card)
-    row = _row_in(item, period, scenario_id)
-    row_placed = row is None
-    if row_placed:
-        row = place_row_of(item, period, scenario_id=scenario_id)
+    under = item_row_for(
+        card, CardItemKindEnum.CASH_BACK, period, scenario_id=scenario_id,
+    )
+    row = under.row
     entry = entry_service.create_entry(
         transaction_id=row.id,
         user_id=card.user_id,
@@ -383,7 +256,7 @@ def place_redemption(
         ),
         form_key=form_key,
     )
-    if row_placed:
+    if under.placed:
         transaction_service.settle_from_entries(
             row,
             settle_day=redemption.posted or SettleDay(
@@ -393,32 +266,7 @@ def place_redemption(
         # The close's own revision, which an undo of this act compares the
         # row against, reaches the instance only at a flush.
         db.session.flush()
-    return PlacedRedemption(entry=entry, row=row, row_placed=row_placed)
-
-
-def _row_in(
-    item: TransactionTemplate, period: DerivedPeriod, scenario_id: int,
-) -> "Transaction | None":
-    """Return the item's live row in *period*, or ``None`` before its first redemption there.
-
-    Args:
-        item: The card's Cash back item.
-        period: The paycheck.
-        scenario_id: The scenario.
-
-    Returns:
-        The row: a paycheck holds one (ruling **R-BAL24**).
-    """
-    return (
-        db.session.query(Transaction)
-        .filter(
-            Transaction.template_id == item.id,
-            Transaction.scenario_id == scenario_id,
-            Transaction.pay_period_id == period.period_id,
-            Transaction.is_deleted.is_(False),
-        )
-        .one_or_none()
-    )
+    return PlacedRedemption(entry=entry, row=row, row_placed=under.placed)
 
 
 @dataclass(frozen=True)
@@ -645,16 +493,11 @@ def short_after_the_press(card: Account, ctx: BalanceContext) -> "str | None":
 
 
 __all__ = [
-    "CASH_BACK_ITEM_NAME",
-    "NO_PRICE",
     "REDEEMED_BY_HAND",
     "PlacedRedemption",
     "RedeemedByHand",
     "RedeemedUnder",
     "Redemption",
-    "cash_back_item_for",
-    "held_cash_back_item",
-    "holds_a_cash_back_item",
     "place_redemption",
     "redeem_by_hand",
     "redeemed_under",

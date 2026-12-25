@@ -10,10 +10,10 @@ from decimal import Decimal
 
 from werkzeug.datastructures import MultiDict
 
-from app.enums import SettledDayBasisEnum, StatusEnum
-from app.models.statement_match import StatementMatch
+from app.enums import StatusEnum
 from app.services import pay_calendar
 from app.services.row_valuation import settled_figure
+from tests._events import event, in_balance, matches
 from tests.test_routes._statement_forms import controls_inside_the_trigger, reconcile_form_fields
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -22,6 +22,7 @@ from tests.test_services.test_statement_match._builders import (
     a_sighting,
     a_transaction,
     an_envelope,
+    an_assertion,
     an_import,
     an_unexplained_outflow,
 )
@@ -200,7 +201,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
 
         assert response.status_code == 200
         db.session.expire_all()
-        assert db.session.query(StatementMatch).count() == 1
+        assert len(matches()) == 1
         assert settled_figure(txn) == Decimal("178.29"), (
             "the row must book what the BANK took"
         )
@@ -276,7 +277,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
             f"{line.posted_on - timedelta(days=2)}"
         ) in body
         db.session.expire_all()
-        assert db.session.query(StatementMatch).count() == 0
+        assert not matches()
         assert settled_figure(txn) == Decimal("178.32"), (
             "the refused press re-priced the row"
         )
@@ -445,8 +446,10 @@ class TheMatchPaneShowsTheDatesAHumanVerifiesBy:
         )
         purchase = a_purchase(
             seed_user, envelope, amount="47.61", description="Bjs",
-            purchased_on=made_on, settled_on=asserted_for,
-            settle_day_basis=SettledDayBasisEnum.ASSERTED,
+            purchased_on=made_on,
+        )
+        in_balance(
+            an_assertion(seed_user, observed_on=asserted_for), purchase,
         )
         statement = an_import(seed_user)
         line = a_bank_line(
@@ -474,9 +477,10 @@ class TheMatchPaneShowsTheDatesAHumanVerifiesBy:
         paycheck = pay_calendar.calendar_for(
             seed_user["user"].id,
         ).period_by_id(later.id).label
-        made = purchase.purchased_on.strftime("%m/%d")
-        stamp_iso = purchase.settled_on.isoformat()
-        stamp = purchase.settled_on.strftime("%m/%d")
+        stored = event(purchase.ref)
+        made = stored.happened_on.strftime("%m/%d")
+        stamp_iso = stored.side.bank_day.day.isoformat()
+        stamp = stored.side.bank_day.day.strftime("%m/%d")
 
         pane = self._render(auth_client, seed_user, line)
 
@@ -560,12 +564,12 @@ class TestTheLiveFragmentShowsTheDatesAHumanVerifiesBy(
             purchased_on=line.posted_on,
         )
         db.session.commit()
-        made = other.purchased_on.strftime("%m/%d")
+        made = event(other.ref).happened_on.strftime("%m/%d")
 
         pane = self._render(auth_client, seed_user, line, query="Food")
 
         candidate = re.search(
-            rf'id="row-{line.id}-purchase-{other.id}"(.*?)</label>', pane, re.S,
+            rf'id="row-{line.id}-purchase-{other.ref}"(.*?)</label>', pane, re.S,
         )
         assert candidate is not None, "the search did not offer Food Lion"
         assert re.search(

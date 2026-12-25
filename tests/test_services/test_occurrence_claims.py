@@ -29,17 +29,22 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import text
 
+from app import ref_cache
+from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.scenario import Scenario
 from app.services import recurrence_engine
 from app.services._occurrence_claims import (
     ClaimAsk,
+    OccurrenceClaims,
     occurrences_to_write,
     occurrences_to_write_each,
+    plans_nothing,
     rows_claiming,
     rows_claiming_each,
 )
 from app.services._template_rows import row_selector_for
+from app.services.amount_ownership import state_own_amount
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from tests._test_helpers import (
@@ -49,6 +54,8 @@ from tests._test_helpers import (
     generate_transfer_of,
     make_expense_template,
     make_transfer_template,
+    one_off_row_of,
+    repriced_by_the_owner,
 )
 
 
@@ -155,6 +162,56 @@ class TestEachDefinitionIsAnsweredExactly:
 
         assert _ids(rent_rows) == [rent_3.id]
         assert phone_rows == []
+
+    def test_an_undated_row_that_plans_nothing_holds_no_paycheck(
+        self, seed_user, seed_periods,
+    ):
+        """Money waiting beside a bill never stops the bill (step#6530's Decision).
+
+        Rent's paycheck-3 and paycheck-4 rows each have ``occurs_on`` cleared, the
+        first typed down to $0.00 as the line Carry Forward makes is, the second to
+        $1,200.00.  Asked to write both dates, Rent writes the first: a row that
+        states $0.00 stands in for nothing.  The second still holds its paycheck.
+        """
+        rent = make_expense_template(db.session, seed_user, name="Rent")
+        waiting = generate_row_of(rent, seed_periods[3])
+        planned = generate_row_of(rent, seed_periods[4])
+        asked = [
+            _at(waiting.occurs_on, seed_periods[3].id),
+            _at(planned.occurs_on, seed_periods[4].id),
+        ]
+        for row, figure in ((waiting, "0.00"), (planned, "1200.00")):
+            repriced_by_the_owner(row, Decimal(figure))
+            row.occurs_on = None
+        db.session.flush()
+
+        to_write = occurrences_to_write(
+            row_selector_for(rent, seed_user["scenario"].id), asked,
+        )
+
+        assert [placed.occurrence for placed in to_write] == [asked[0].occurrence]
+
+    def test_a_one_time_items_row_given_no_day_holds_its_paycheck_at_any_figure(
+        self, seed_user, seed_periods,
+    ):
+        """It answers no occurrence and states $0.00, and is still its paycheck's row.
+
+        The shape Carry Forward leaves a one-time envelope's money in (step#6536): what
+        tells it from the line that waits beside a repeating bill is the repeat.
+        """
+        trip = one_off_row_of(
+            seed_periods[3], name="Trip", amount=Decimal("0.00"),
+            user_id=seed_user["user"].id, account_id=seed_user["account"].id,
+            scenario_id=seed_user["scenario"].id,
+            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+            is_envelope=True,
+        )
+        state_own_amount(trip, Decimal("0.00"))
+        db.session.flush()
+
+        assert (trip.stated_due_date, trip.occurs_on) == (None, None)
+        assert plans_nothing(trip) is False
+        assert OccurrenceClaims.over([trip]).held_undated == {seed_periods[3].id}
 
     def test_transactions_and_transfers_are_answered_from_their_own_tables(
         self, seed_user, seed_periods,

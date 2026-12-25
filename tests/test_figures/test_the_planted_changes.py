@@ -20,13 +20,13 @@ from app.models.statement_import import BankStatementLine
 from app.models.statement_match import StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import transaction_service
+from app.services import balance_at, transaction_service
 from app.services.card_terms import set_terms
 from app.services.statement_match import accept_match
 from app.utils.dates import CALENDAR_DATE_MAX, days_in_range, display_today
+from tests._events import bought
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
-    add_entry,
     add_test_pay_stub,
     build_pay_stub_world,
     create_account_of_type,
@@ -47,7 +47,7 @@ from tests.test_services.test_statement_match._builders import a_scope, a_submis
 _DAY = timedelta(days=1)
 _CONTROLS = REPO_ROOT / "tests" / "figures" / "controls"
 #: The families a purchase's bank day moves, ``past`` apart.
-_BY_ITS_DAY = ("balance", "line", "sheet", "bank")
+_BY_ITS_DAY = ("balance", "cash", "line", "sheet", "bank")
 
 
 @dataclass(frozen=True)
@@ -82,11 +82,14 @@ def _plant_and_read(app, db, monkeypatch, tmp_path):
     """Read *families*, make one control's change, and read those it speaks for again.
 
     ``beside`` holds figures of families not read, worked by hand: a change is stated from them
-    as from the rest, so one that speaks for many families is held to them a few at a time.
+    as from the rest, so one that speaks for many families is held to them a few at a time.  A
+    page is always among them, as in the whole reading the runner hands over: no other family has
+    a name as short.
     """
     def planted(control, *families, beside=()):
         """The three readings, the last none where nothing was planted."""
-        before = dict(beside) | read_figures(app, {word: FAMILIES[word] for word in families})
+        before = {} if "page" in families else {"page/grid": "1.00"}
+        before |= dict(beside) | read_figures(app, {word: FAMILIES[word] for word in families})
         reading, written = tmp_path / "reading.json", tmp_path / "must.json"
         reading.write_text(json.dumps(before), encoding="utf-8")
         monkeypatch.setenv(
@@ -156,7 +159,7 @@ def _shop(db, seed_user, periods, world):  # pylint: disable=unused-argument
         db.session, seed_user, amount="20.00", name="Errands", category_key="Groceries",
         is_envelope=True, account=account,
     ), period)
-    add_entry(db.session, seed_user, envelope, Decimal("5.00"), day, settled_on=day)
+    bought(envelope, Decimal("5.00"), day, bank_day=day)
     db.session.refresh(envelope)
     transaction_service.settle_from_entries(envelope)
     _seed_import(
@@ -187,6 +190,7 @@ def test_a_purchase_the_bank_took_a_day_later(plant_and_read, read_near, shop, f
     books = f"line/linked-Asset-{account}", f"line/category-Expense-{shop.category}"
     moves = {
         f"balance/{account}/{day}": ("995.00", "1000.00"),
+        f"cash/{account}/each-day/{day}": ("995.00", "1000.00"),
         f"{books[0]}/{day}/{shop.payday}": ("-5.00", None),
         f"{books[0]}/{later}/{shop.payday}": (None, "-5.00"),
         f"{books[1]}/{day}/{shop.payday}": ("5.00", None),
@@ -247,6 +251,19 @@ def test_a_planned_bill_a_dollar_more(plant_and_read, world):
     assert planted.after == planted.must
 
 
+def test_a_purchase_on_an_account_the_grid_cannot_show_is_passed_over(
+    plant_and_read, read_near, shop, db,
+):
+    """Archived, the shop's money is in no figure of ``cash``, and no other purchase has a bank
+    file to be held to."""
+    db.session.get(Account, shop.account).is_active = False
+    db.session.commit()
+    read_near(shop.day)
+    planted = plant_and_read("purchase_bank_day", *_BY_ITS_DAY)
+    assert f"balance/{shop.account}/{shop.day}" in planted.before
+    assert planted.must is None
+
+
 def _read_today():
     """The figure a reading says its own day by, for a case that reads no balance sheet."""
     return {f"sheet/{display_today()}/assets/total": "0.00"}
@@ -258,6 +275,53 @@ def _an_envelope(db, seed_user, period, category, account=None):
         db.session, seed_user, amount="150.00", name=f"{category} from {period.start_date}",
         category_key=category, is_envelope=True, account=account,
     ), period)
+
+
+class TestABalanceTyped:
+    """A dollar above what is recorded today, for an account that earns interest."""
+
+    def test_its_recorded_money_is_a_dollar_higher_from_today(self, plant_and_read, world, earner):
+        """560.00 becomes 561.00, and the 585.00 it holds from the transfer's day 586.00.
+
+        Every day's close moves so, and what is held at the end of each paycheck and month.
+        Checking and savings, read first, earn nothing and are left.
+        """
+        planted = plant_and_read("typed_balance", "cash", beside=_read_today())
+        moves = {}
+        for day in days_in_range(display_today(), world.last_day + 366 * _DAY):
+            moved = ("585.00", "586.00") if day >= earner.moves_on else ("560.00", "561.00")
+            moves[f"cash/{earner.account}/each-day/{day}"] = moved
+            ends_a_paycheck = day + _DAY in {*world.paydays, world.last_day + _DAY}
+            if ends_a_paycheck:
+                moves[f"cash/{earner.account}/paycheck-end/{day}"] = moved
+            if ends_a_paycheck or (day + _DAY).day == 1:
+                moves[f"cash/{earner.account}/one-day/{day}"] = moved
+        assert planted.moves == moves
+        assert planted.after == planted.must
+
+    def test_a_reader_that_takes_the_balance_with_growth_is_shown(
+        self, plant_and_read, monkeypatch, world, earner,
+    ):
+        """The dollar earns too there, so by the last day it is more than a dollar."""
+        def grown(account, ctx, first, last):
+            """Each day's balance, the interest in it."""
+            return {day: balance_at.balance_at(account, ctx, day)
+                    for day in days_in_range(first, last)}
+        monkeypatch.setattr(balance_at, "cash_daily_balance_series", grown)
+        planted = plant_and_read("typed_balance", "cash", beside=_read_today())
+        by_the_last = f"cash/{earner.account}/each-day/{world.last_day + 366 * _DAY}"
+        assert Decimal(planted.after[by_the_last]) > Decimal(planted.must[by_the_last])
+
+    @pytest.mark.parametrize("left", ["no rate", "archived"])
+    def test_an_account_that_cannot_show_it_is_left(self, plant_and_read, db, earner, left):
+        """Nothing is typed where the one account that earns has a rate of 0, or is archived."""
+        account = db.session.get(Account, earner.account)
+        if left == "archived":
+            account.is_active = False
+        else:
+            account.interest_params.apy = Decimal("0")
+        db.session.commit()
+        assert plant_and_read("typed_balance", "cash", beside=_read_today()).must is None
 
 
 class TestACard:
@@ -274,9 +338,9 @@ class TestACard:
             seed_user, db.session, "Credit Card", "Visa", anchor_balance=Decimal("0.00"),
             observed_on=day,
         )
-        add_entry(
-            db.session, seed_user, _an_envelope(db, seed_user, periods[3], "Rent"),
-            Decimal("100.00"), day, account_id=card.id,
+        bought(
+            _an_envelope(db, seed_user, periods[3], "Rent"), Decimal("100.00"), day,
+            account=card,
         )
         db.session.commit()
         return card
@@ -291,7 +355,8 @@ class TestACard:
 
         It is spent the day the card's balance was typed, not the later one a bank file states.
         That day's month and year held the 100.00 and spend 101.00; the sixth paycheck held
-        nothing and spends 1.00.  The seventh's envelope, and one of the card's own, are left.
+        nothing and spends 1.00.  Where the category had no line it gains one, with its name.  The
+        seventh's envelope, and one of the card's own, are left.
 
         Pylint: ``too-many-arguments`` / ``too-many-positional-arguments`` -- two are the case
         and five the fixtures it is made of.
@@ -309,6 +374,8 @@ class TestACard:
             "card_charge", "income", "outstanding", "card", beside=_read_today())
         listed = f"outstanding/{charged.id}"
         spent = f"category-Expense-{seed_user['categories'][category].id}"
+        called = {"Rent": "Home: Rent", "Groceries": "Family: Groceries"}[category]
+        newly_called = {f"expense/{spent}/called": (None, called)}
         assert planted.moves == {
             f"card/{charged.id}/owed": ("100.00", "101.00"),
             f"{listed}/purchase_count": ("1", "2"),
@@ -322,6 +389,7 @@ class TestACard:
                     "expense/total": ("100.00", "101.00"),
                     "net_income": ("-100.00", "-101.00"),
                     "comprehensive_income": ("-100.00", "-101.00"),
+                    **(newly_called if in_all[0] is None else {}),
                 }.items()
             },
             **{
@@ -331,6 +399,7 @@ class TestACard:
                     "expense/total": ("0.00", "1.00"),
                     "net_income": ("0.00", "-1.00"),
                     "comprehensive_income": ("0.00", "-1.00"),
+                    **newly_called,
                 }.items()
             },
         }
@@ -353,16 +422,11 @@ class TestACard:
         {_TERMS_FROM: "500.00"}, {None: "500.00"},
         {None: "400.00", _TERMS_FROM: "500.00"}, {None: "500.00", CALENDAR_DATE_MAX: "400.00"},
     ], ids=["terms from a day", "starting terms", "changed since", "to change later"])
-    def test_a_limit_a_dollar_more(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        self, plant_and_read, charged, db, seed_user, limits,
-    ):
+    def test_a_limit_a_dollar_more(self, plant_and_read, charged, db, seed_user, limits):
         """100.00 of 500.00 is 20.00%; of 501.00 it is 19.96%, with 401.00 left.
 
         The 500.00 is the limit in force, whether its terms say the day they began or are the
         ones the card started with, which say none.
-
-        Pylint: ``too-many-arguments`` / ``too-many-positional-arguments`` -- one is the case
-        and four the fixtures it is made of.
         """
         for begin, limit in limits.items():
             set_terms(charged.id, seed_user["user"].id, begin, {

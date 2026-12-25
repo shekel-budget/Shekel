@@ -15,19 +15,18 @@ suites.
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
+from app.models.amount_ownership import AmountOwnership
 from app.models.ref import AccountType, Status, TransactionType
-from app.models.settled_figure import SettledFigure
-from app.services import account_service, status_seam, transfer_service
+from app.services import account_service, transfer_service
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER
+from tests._events import paid, transferred
 from tests._test_helpers import (
     one_off_row_of,
     resolved_amount,
-    settlement_if_settling,
     unheld_status_id,
 )
-from app.models.amount_ownership import AmountOwnership
 
 
 def _create_expense(seed_user, seed_periods_today, status_name="Projected"):
@@ -52,7 +51,9 @@ def _create_expense(seed_user, seed_periods_today, status_name="Projected"):
         transaction_type_id=expense_type.id,
         category_id=seed_user["categories"]["Groceries"].id,
     )
-    txn.status_id = status.id
+    # Pylint: ``shekel-transaction-status-bypass`` -- the state the attack starts
+    # from, laid bare.
+    txn.status_id = status.id  # pylint: disable=shekel-transaction-status-bypass
     db.session.commit()
     return txn
 
@@ -60,16 +61,18 @@ def _create_expense(seed_user, seed_periods_today, status_name="Projected"):
 class TestDesktopCellErrorFragment:
     """Cell-targeted rejections return the cell re-rendered + marker."""
 
-    def test_illegal_patch_transition_renders_cell_with_names(
+    def test_illegal_patch_transition_renders_cell_with_the_way_out(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """An illegal PATCH returns the marked cell naming both statuses.
+        """An illegal PATCH returns the marked cell saying what stands in the way.
 
         Paid -> Cancelled is unreachable (money that moved cannot be
-        un-moved by re-labelling; the row must revert first).  The 400 body
+        un-moved by re-labelling; the payment is undone first, the Decision
+        on step#6229 that keeps Cancel off a paid item).  The 400 body
         must be the cell fragment (not a raw string), carry the marker header,
-        and name the two statuses in words -- the id-only message the state
-        machine used to emit reads as noise in a user-facing hint.
+        and say in words that the row is paid and what clears it -- the
+        id-only message the state machine used to emit reads as noise in a
+        user-facing hint.
 
         The specimen was ``Projected -> Settled`` until plan step
         **balance:X-am** deleted the terminal archive -- after which Projected
@@ -81,10 +84,7 @@ class TestDesktopCellErrorFragment:
             txn = _create_expense(seed_user, seed_periods_today)
             paid_id = ref_cache.status_id(StatusEnum.DONE)
             cancelled_id = ref_cache.status_id(StatusEnum.CANCELLED)
-            status_seam.apply_status_change(
-                txn, paid_id,
-                settlement=settlement_if_settling(txn, paid_id),
-            )
+            paid(txn)
             db.session.commit()
 
             resp = auth_client.patch(
@@ -96,9 +96,10 @@ class TestDesktopCellErrorFragment:
             body = resp.data.decode()
             assert "txn-chip" in body
             assert "bi-exclamation-octagon" in body
-            # Status NAMES lead the message; the ids stay in parens.
-            assert "Paid" in body
-            assert "Cancelled" in body
+            assert (
+                "Fragment Test Expense is paid. To give it another status, "
+                "undo the payment first."
+            ) in body
 
             db.session.refresh(txn)
             assert txn.status_id == paid_id
@@ -208,6 +209,7 @@ def _create_transfer(seed_user, seed_periods_today):
             account_type_id=savings_type.id,
             name="Fragment Savings",
             anchor_balance=Decimal("0"),
+            observed_on=seed_periods_today[0].start_date,
         ),
     )
     db.session.add(savings)
@@ -273,25 +275,12 @@ class TestTransferErrorFragment:
         """
         with app.app_context():
             xfer = _create_transfer(seed_user, seed_periods_today)
-            # Walk the parent to Paid, bypassing the route layer; the cancel
-            # below is verified against the PARENT's status before any shadow
-            # is touched.  It walked one step further, to the terminal
-            # ``Settled`` archive, until plan step **balance:X-am** deleted
-            # that status -- and ``done -> cancelled`` is the refusal the
-            # transfer map has always had underneath it.  Laid bare, the
-            # Paid transfer holds no side record, the shape of a ``$0.00``
-            # close, so it stores the figure that close stores, ``0.00`` and
-            # typed (ruling R-BAL365): since plan step balance:X-bi-6-4d-2's
-            # 4d-4b-2 leaf the band trigger's figure arm refuses a settled
-            # transfer storing no figure.
+            # It walked one step further, to the terminal ``Settled`` archive,
+            # until plan step **balance:X-am** deleted that status -- and
+            # ``done -> cancelled`` is the refusal the transfer map has always
+            # had underneath it.
             paid_id = ref_cache.status_id(StatusEnum.DONE)
-            xfer.status_id = paid_id
-            xfer.settled_figure_pair = SettledFigure(
-                Decimal("0.00"),
-                ref_cache.movement_figure_source_id(
-                    MovementFigureSourceEnum.TYPED,
-                ),
-            )
+            transferred(xfer)
             db.session.commit()
 
             resp = auth_client.post(f"/transfers/instance/{xfer.id}/cancel")

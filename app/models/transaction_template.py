@@ -18,6 +18,7 @@ from app.models.mixins import (
     TimestampMixin,
     UserScopedMixin,
 )
+from app.utils.leftover import LeftoverChange, LeftoverSetting
 
 
 class TransactionTemplate(
@@ -54,14 +55,31 @@ class TransactionTemplate(
             "id", "user_id", name="uq_transaction_templates_id_user",
         ),
         # Unique by construction (``id`` is the key): the superkey a composite
-        # foreign key needs as its target, so a card's Cash back item names
-        # the account its definition is on without a second copy of that fact
-        # (``fk_card_cash_back_items_definition``, step#1038).  The
+        # foreign key needs as its target, so a card's own item names the
+        # account its definition is on without a second copy of that fact
+        # (``fk_card_items_definition``, step#1038).  The
         # transfer twin is ``uq_transfer_templates_id_to_account``.
         db.UniqueConstraint(
             "id", "account_id", name="uq_transaction_templates_id_account",
         ),
+        # Unique by construction too: what ``fk_leftover_answer_changes_definition``
+        # targets, so a dated change of the answer is of this definition's type.
+        db.UniqueConstraint(
+            "id", "transaction_type_id", name="uq_transaction_templates_id_type",
+        ),
         db.Index("idx_templates_user_type", "user_id", "transaction_type_id"),
+        # The type and the answer are ONE key onto the pairs the catalogue
+        # allows, so income that carries over is a row the database refuses
+        # (step#6530's Decision).  The forms and services refuse it first.
+        db.ForeignKeyConstraint(
+            ["transaction_type_id", "leftover_answer_id"],
+            [
+                "ref.leftover_answers_by_type.transaction_type_id",
+                "ref.leftover_answers_by_type.leftover_answer_id",
+            ],
+            name="fk_transaction_templates_leftover_answer",
+            ondelete="RESTRICT",
+        ),
         db.CheckConstraint(
             "version_id > 0",
             name="ck_transaction_templates_version_id_positive",
@@ -102,33 +120,23 @@ class TransactionTemplate(
     # (``amount_versions``), or a computation for a salary profile's
     # definition.  ``default_amount`` stored a copy of the newest version
     # until plan step X-bp dropped it (rulings R-IY, R-BAL16).
-    # Whether the rows this definition generates take PURCHASE ENTRIES -- the
-    # "envelope" mode, where a row accumulates per-purchase line items rather
-    # than settling as one figure.  This is the DEFINITION's setting and the
-    # one answer for every row it generates: ``Transaction.tracks_purchases``
-    # reads it here for a template-generated row and never that row's own
-    # cell (ruling **R-JQ**).
+    # WHAT HAPPENS TO MONEY LEFT OVER when a paycheck ends
+    # (:class:`~app.enums.LeftoverAnswerEnum`; step#6530,
+    # ``docs/design/envelopes.md`` section 3).  It took the place of
+    # ``is_envelope``, "Track individual purchases": whether an expense takes
+    # purchases is read off the answer now.
     #
-    # Declared inline rather than through the mixin since plan step
-    # ``balance:X-bi-1``, because the two tables stopped treating the column
-    # alike: here it is public and settable, on ``Transaction`` it is sealed.
-    # The column declaration is identical to the mixin's it replaces, so an
-    # autogenerate diff against a migrated schema stays empty (measured); its
-    # position in ``CREATE TABLE`` moves off the tail, which is load-bearing
-    # nowhere here -- see ``UserScopedMixin`` for the standard.
-    is_envelope = db.Column(
-        db.Boolean, nullable=False, default=False, server_default="false",
-    )
+    # **This is the FIRST answer, true before any change of it** (the rows of
+    # :attr:`leftover_changes`), so no reader takes it as the answer: each asks
+    # :attr:`leftover_setting` for a paycheck.
+    #
+    # NO DEFAULT, in Python or in the database (step#6530's Decision): every
+    # writer of a definition states its answer, so none can be born saying
+    # something nobody chose.
+    leftover_answer_id = db.Column(db.Integer, nullable=False)
     # WHETHER A COMPANION OF THE OWNER MAY SEE the rows this definition
     # generates -- the definition's own setting, read for every one of them
     # by ``Transaction.visible_to_companion`` and never that row's own cell.
-    # Declared inline since plan step ``balance:X-bi-1b`` for the reason
-    # ``is_envelope`` is, one step earlier: the twin cell on ``Transaction``
-    # took the same seal, so the two tables stopped treating the column alike
-    # and the mixin they shared (``CompanionVisibilityMixin``, once
-    # ``TrackingVisibilityMixin``) had one consumer left and dissolved.  The
-    # declaration is identical to the mixin's; only its position in
-    # ``CREATE TABLE`` moves, load-bearing nowhere here.
     companion_visible = db.Column(
         db.Boolean, nullable=False, default=False, server_default="false",
     )
@@ -172,6 +180,19 @@ class TransactionTemplate(
         cascade="all, delete-orphan",
         lazy="select",
     )
+    # Each later answer for money left over, from a paycheck on.
+    # ``lazy="joined"``, as the rule is: whether a row takes purchases is asked
+    # of nearly every row loaded, and a load of definitions brings their changes
+    # in the same statement.  ``select`` would send one a definition, and
+    # ``selectin`` one more a load, pricing's included, which never reads them.
+    # :mod:`app.services.leftover_setting_service` is the only writer.
+    leftover_changes = db.relationship(
+        "LeftoverAnswerChange",
+        back_populates="transaction_template",
+        cascade="all, delete-orphan",
+        lazy="joined",
+        order_by="LeftoverAnswerChange.effective_date",
+    )
 
     @DerivedFlag
     def recurs(self):
@@ -199,6 +220,28 @@ class TransactionTemplate(
         readers load and ask.
         """
         return self.recurrence_rule is not None
+
+    @property
+    def leftover_setting(self) -> LeftoverSetting:
+        """What this definition says happens to money left over, on any paycheck.
+
+        The first answer and each change of it as one value
+        (:class:`~app.utils.leftover.LeftoverSetting`), whose ``answer_on`` and
+        ``is_envelope_on`` a reader asks with the paycheck's first day.  There
+        is no plain "is this an envelope" of a definition: it can be one in
+        Dec 3's paycheck and a bill from Dec 17's on.
+        """
+        return LeftoverSetting(
+            first=self.leftover_answer_id,
+            changes=tuple(
+                LeftoverChange(change.effective_date, change.leftover_answer_id)
+                # A change appended by the save in progress stands last until
+                # the item is loaded again.
+                for change in sorted(
+                    self.leftover_changes, key=lambda each: each.effective_date,
+                )
+            ),
+        )
 
     @property
     def is_income(self):

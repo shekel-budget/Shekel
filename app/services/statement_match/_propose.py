@@ -335,11 +335,11 @@ def _assign(
     """
     # **Ordered by the WINDOW, exactly as the undated arm below is, because
     # that is the position :func:`_least_cost_pairing` pairs against and its
-    # no-crossing argument assumes.**  This sorted on ``settled_on`` while a
+    # no-crossing argument assumes.**  This sorted on the bank's day while a
     # settled row's window WAS that day, which made the two keys the same key.
     # Plan step ``bank_import`` 2026-08-22 broke that equivalence: a purchase
     # ticked on the reconcile panel now opens its window at ``purchased_on``
-    # while ``settled_on`` stays the assertion day -- and every reconciled row
+    # while its bank day stays the assertion day -- and every reconciled row
     # on the developer's account shares ``2026-08-18``, so the key collapsed to
     # ``row_id``, the file order this whole function exists to eliminate.
     # Measured on five identical `$1,910.95` transfers: 3 of 5 lines paired, 1
@@ -348,7 +348,7 @@ def _assign(
     # the duplicate this arc just finished removing 50 of.  Re-keyed: 5 of 5,
     # all correct.  Found by three independent adversarial reviews.
     dated = sorted(
-        (row for row in rows if row.settled_on is not None),
+        (row for row in rows if row.is_settled),
         key=lambda row: (row.expected_window or (), row.row_id),
     )
     # **Rows with no settle day, ordered by their WINDOW**, because that is the
@@ -360,7 +360,7 @@ def _assign(
     # by mutation 2026-08-19: with the filter in place, inverting that rule
     # changed no test.
     undated = sorted(
-        (row for row in rows if row.settled_on is None),
+        (row for row in rows if not row.is_settled),
         key=lambda row: (
             row.expected_window is None, row.expected_window or (), row.row_id,
         ),
@@ -594,7 +594,7 @@ def _day_buckets(
     """
     buckets: "dict[date, list[CandidateRow]]" = {}
     for row in rows:
-        if row.settled_on is None:
+        if row.bank_day is None:
             continue
         window = row.expected_window
         # **A day is a bucket because the app believes money MOVED on it**, and
@@ -609,7 +609,7 @@ def _day_buckets(
         # not a crowded day and is reported by nothing.
         if window is not None and window[0] != window[1]:
             buckets.setdefault(window[0], []).append(row)
-        buckets.setdefault(row.settled_on, []).append(row)
+        buckets.setdefault(row.bank_day.civil, []).append(row)
     for row in rows:
         window = row.expected_window
         # **A row whose window is a POINT at its own settle day is already
@@ -621,7 +621,7 @@ def _day_buckets(
         # function's own docstring says is not a bound.  The skip is now about
         # the WINDOW's shape rather than about the column being populated.
         if (
-            row.settled_on is not None
+            row.is_settled
             and window is not None
             and window[0] == window[1]
         ):
@@ -639,9 +639,7 @@ def _day_buckets(
         slack = timedelta(days=DAY_WINDOW)
         for day, day_rows in buckets.items():
             # The days the loop above already filed it under.
-            if day == row.settled_on or (
-                row.settled_on is not None and day == first
-            ):
+            if row.bank_day is not None and day in (row.bank_day.civil, first):
                 continue
             if first - slack <= day <= last + slack:
                 day_rows.append(row)
@@ -779,10 +777,10 @@ def _groups(
             # row(s) as happened*: the two contradicting captions
             # :attr:`~._offers.MatchProposal.day_gap` was made three-valued to
             # stop.  Where any member IS settled the key is that member's own
-            # ``settled_on``, because a settled row joins only its own bucket.
+            # bank day, because a settled row joins only its own bucket.
             day_gap=(
                 abs((day - line.posted_on).days)
-                if any(row.settled_on is not None for row in combo)
+                if any(row.is_settled for row in combo)
                 else None
             ),
         ))

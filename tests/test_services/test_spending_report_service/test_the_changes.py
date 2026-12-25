@@ -231,11 +231,11 @@ class TestNewMeansTheCategoryWasNotThereBefore:
 
     Plan step ``bank_import:X-gj-2b-3``.  All three ``is_new`` fields read
     ``prior_amount == ZERO``, which is a different question from *the prior
-    window held no row for this*.  Two reachable shapes total zero while being
-    present: an envelope settled with NO purchases contributes ``0`` and is in
-    the window's map, and since ruling **bank_import:R-II** so does one whose
-    refunds exactly cancelled its purchases.  Both rendered the badge on a
-    category that had been there all along.
+    window held no money for this*.  A category whose refunds exactly cancelled
+    its purchases (ruling **bank_import:R-II**) totals zero and is in the
+    window's map, and it rendered the badge on a category that had been there
+    all along.  (An envelope closed with NO purchases was the other such shape;
+    it holds no money, so it is in no map since ruling#6879.)
 
     The maps' KEYS are what record which categories a window held, so absence
     is read off them.

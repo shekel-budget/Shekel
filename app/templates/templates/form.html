@@ -2,6 +2,7 @@
 {% from "_form_macros.html" import form_card %}
 {% from "_amount_macros.html" import amount_field, amount_history with context %}
 {% from "_recurrence_fields.html" import recurrence_cadence_controls, recurrence_end_bound, recurrence_preview, recurrence_starts_on with context %}
+{% from "_leftover_macros.html" import leftover_choices, leftover_history with context %}
 {% from "_nav_macros.html" import back_link %}
 {% block title %}{{ 'Edit' if template else 'New' }} Recurring Transaction -- Shekel{% endblock title %}
 
@@ -98,7 +99,16 @@
 
       <div class="mb-3">
         <label for="category_id" class="form-label">Category</label>
-        <select id="category_id" name="category_id" class="form-select" required>
+        {# An item with NO category yet (one made from a bank line) shows that,
+           and may be saved so: with no option of its own selected, a browser
+           posts the first category as if it were the item's, and a rename
+           would file it, and its paid rows, there (step#6229).  The empty
+           value is the schema's "leave alone". #}
+        {% set unfiled = template and template.category_id is none %}
+        <select id="category_id" name="category_id" class="form-select"{{ '' if unfiled else ' required' }}>
+          {% if unfiled %}
+          <option value="" selected>(no category yet)</option>
+          {% endif %}
           {% for cat in categories %}
           <option value="{{ cat.id }}" {{ 'selected' if template and template.category_id == cat.id else '' }}>
             {{ cat.display_name }}{% if not cat.is_active %} (archived){% endif %}
@@ -107,17 +117,13 @@
         </select>
       </div>
 
-      {# --- Tracking & Visibility --- #}
+      {# --- Money left over (step#6530): an expense's alone, `pays_into` being
+         income. --- #}
+      {{ leftover_choices(leftover, off=pays_into) }}
+
+      {# --- Visibility --- #}
       <div class="form-section">
-        <h6 class="form-section__title">Tracking &amp; Visibility</h6>
-        <div class="form-check mb-3">
-          <input type="checkbox" class="form-check-input" id="is_envelope" name="is_envelope"
-                 {{ 'checked' if template and template.is_envelope else '' }}>
-          <label class="form-check-label" for="is_envelope">Track individual purchases</label>
-          <div class="form-text">
-            Record individual purchases against this budget and see remaining balance each period.
-          </div>
-        </div>
+        <h6 class="form-section__title">Visibility</h6>
         <div class="form-check mb-3">
           <input type="checkbox" class="form-check-input" id="companion_visible" name="companion_visible"
                  {{ 'checked' if template and template.companion_visible else '' }}>
@@ -162,6 +168,7 @@
       </div>
     </form>
     {{ amount_history(amount_history_rows) }}
+    {{ leftover_history(leftover.history) }}
     {% endcall %}
   </div>
 </div>

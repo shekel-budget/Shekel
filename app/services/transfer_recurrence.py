@@ -18,18 +18,9 @@ shadow rows with it through ``transactions.transfer_id``'s CASCADE.
 Measured on a production clone, one routine edit per live recurring template:
 99 transfers and 198 shadow rows destroyed and rebuilt with new ids -- to write
 values IDENTICAL to the ones already there, on every one of them.  What the
-rebuild could not rebuild was the owner's:
-
-  - a transfer's ``notes``, which ``create_transfer`` never receives;
-  - a settlement RECORD retained through a revert.  ``status_seam`` releases the
-    assertion (``settled_on``, ``reconciled_by_id``) and deliberately KEEPS what
-    moved (each leg's covering movement, un-dated; the legs' own
-    ``settled_amount`` / ``settled_basis_id`` until plan step
-    ``balance:X-bi-4b-2`` deleted them), because the full-edit popover tells
-    the owner to revert in order to edit -- so a reverted transfer is
-    Projected, not overridden, and the sweep deleted it.  Reproduced through
-    this code path: a `$321.45` figure read off a bank statement, gone with no
-    prompt.
+rebuild could not rebuild was the owner's: a transfer's ``notes``, which
+``create_transfer`` never receives (and, until step#6229 made undoing a payment
+remove it, the payment a transfer set back to Projected had kept).
 
 That is finding **N-292**'s shape on this table.  It is unreachable now: a row
 the rule still names is never deleted, and a row it stops naming is RETAINED as
@@ -77,7 +68,7 @@ from app.services.recurrence_engine import (
     regenerate_definition,
     resolve_generation_plan,
 )
-from app.services import transfer_legs, transfer_service
+from app.services import transfer_service
 from app.services.use_the_template import restored_by_use
 from app.utils.log_events import (
     BUSINESS,
@@ -141,11 +132,10 @@ class DerivedTransferFields(NamedTuple):
     Attributes:
         from_account_id: The account the money leaves, from the template.
         to_account_id: The account it arrives at.  With *from_account_id* it is
-            the one derived pair whose change is not always applicable: each
-            side's payment record is filed against its endpoint, so
+            the one derived pair whose change is not always applied:
             :func:`_rows_the_definition_reattributes` routes a move on a
-            record-holding row to the owner as a RETAINED conflict instead of
-            applying it.
+            transfer carrying the owner's own records to the owner as a
+            RETAINED conflict instead.
         name: The template's name.  The transfer's only; each leg's label is
             composed from the ENDPOINTS' names when it is drawn
             (``transfer_legs.leg_label``).
@@ -165,11 +155,9 @@ class DerivedTransferFields(NamedTuple):
             answers one (the occurrence for a calendar cadence -- weeks,
             months, years -- funded by the paycheck containing it, the funding
             payday otherwise: plan step R5-a, weeks since R8-b);
-            for a RULE-LESS definition it is the transfer's own
-            (:func:`_derive_unruled_fields`), which is a date too, because
-            ``ck_transfers_template_row_needs_due_date`` refuses a linked
-            transfer without one.  It was ``date | None`` until plan step
-            **X-bv-2** bound that CHECK (ruling **R-BAL17**).  **Into a card
+            for a RULE-LESS definition it is the day the transfer was given
+            (:func:`_derive_unruled_fields`), or ``None`` where nobody gave it
+            one (step#6536).  **Into a card
             it is no earlier than *on_card_from*** (**ruling#4836**).
         on_card_from: The day the transfer came onto the card it pays, or
             ``None`` into any other account
@@ -184,7 +172,7 @@ class DerivedTransferFields(NamedTuple):
     name: str
     category_id: int | None
     amount_ownership: AmountOwnership
-    due_date: date
+    due_date: date | None
     on_card_from: date | None
     first_due_on: date | None
 
@@ -247,6 +235,31 @@ def _derive_unruled_fields(template, xfer) -> DerivedTransferFields:
     )
 
 
+def _what_differs(
+    fields: DerivedTransferFields, xfer: Transfer,
+) -> dict[str, object]:
+    """Return the *fields* that *xfer* does not already hold.
+
+    What both maintain paths send ``transfer_service.update_transfer``, so a
+    transfer equal to its definition is not written at all.  **The due date is
+    compared with the one the transfer STATES**, not the one it shows
+    (:class:`~app.models._due_date.DueDatedMixin`): what is sent is stored.
+
+    Args:
+        fields: What the definition says about the transfer.
+        xfer: The transfer, before any write.
+
+    Returns:
+        ``{update_transfer's name for the field: its value}``.
+    """
+    held = {field: getattr(xfer, field) for field in fields._fields}
+    held["due_date"] = xfer.stated_due_date
+    return {
+        field: value for field, value in fields._asdict().items()
+        if held[field] != value
+    }
+
+
 def propagate_to_unruled_template(template, transfers) -> "list[int]":
     """Apply a RULE-LESS template's definition to the transfers it created.
 
@@ -259,12 +272,11 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
     that deletion unreachable by a second route while the one-time transfer
     was created UNDATED**: it answered no occurrence (``occurs_on`` was
     ``None``), and an undated row is retained rather than retired.  Plan step
-    ``balance:X-ci-1`` (ruling **R-BAL94**) creates it answering the occurrence
-    its ``due_date`` names (``one_off.due_date_for``'s), and a date MOVE since
-    then gives an older one its occurrence too
-    (``transfer_service.update_transfer``), so that second route now covers
-    only rows still undated (one-time transfers born before X-ci-1 and a
-    recurring definition's pre-R17 legacy rows among them, R-BAL94).  A dated
+    ``balance:X-ci-1`` (ruling **R-BAL94**) creates one given a day answering
+    the occurrence that day names, and a day given later does the same
+    (``transfer_service.update_transfer``), so that second route covers only
+    rows still undated: one nobody gave a day (step#6536), one-time transfers
+    born before X-ci-1, and a recurring definition's pre-R17 legacy rows.  A dated
     row is protected by every door that regenerates a definition declining
     one that has no rule: the edit route's gate, which regenerates only when
     the definition has a rule or had one before the edit
@@ -280,7 +292,7 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
     **It exists because that "everything else" was NOT the same rule, and an
     adversarial review of plan step R10-b measured the gap.**  The route applied
     the definition unconditionally, so once the two ACCOUNTS became propagable
-    a non-repeating transfer holding a retained settlement record had its pair
+    a non-repeating transfer holding the owner's records had its pair
     moved in silence -- while the identical edit on a RECURRING template was
     retained and reported.  That is the very inconsistency the step removed,
     re-created in the opposite direction.  Both paths ask
@@ -317,13 +329,7 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
         reattributed=_rows_the_definition_reattributes(transfers, template),
     )
     for xfer in work.update:
-        changed = {
-            field: value
-            for field, value in _derive_unruled_fields(
-                template, xfer,
-            )._asdict().items()
-            if getattr(xfer, field) != value
-        }
+        changed = _what_differs(_derive_unruled_fields(template, xfer), xfer)
         if changed:
             # The DEFINITION is speaking, not a human.  It used to say so with
             # an ``amount_authored=False`` kwarg riding beside a figure; the
@@ -449,16 +455,12 @@ def regenerate_for_template(template, schedule, scenario_id, effective_from=None
       4. the transfer answers NO occurrence at all (``occurs_on`` is NULL) --
          it is left exactly as found and RETAINED as a conflict (finding
          **REC-516**).  This engine is where that matters most: its retire arm
-         hard-deletes the transfer.  The app's last writer of an undated
-         transfer a definition links was
-         ``routes/transfers/_instances._materialize_one_time_transfer``,
-         until plan step ``balance:X-ci-1`` dated its birth (ruling
-         **R-BAL94**); its live writer of an undated row a definition links
-         is a TRANSACTION one, carry-forward's rolled-forward ``is_override``
-         row (``carry_forward_service._execute``).  Undated transfers still
-         stand -- one-time transfers born before X-ci-1 and a recurring
-         definition's pre-R17 legacy rows among them (R-BAL94) -- so the arm
-         is live.
+         hard-deletes the transfer.  A one-time transfer given no date answers
+         none (step#6536) and takes the day it shows when its repeat is added
+         (``transfer_service.date_transfers_of_a_new_repeat``), before this
+         pass reads it; one whose day another transfer of the definition
+         already answers goes on answering none, as a recurring definition's
+         pre-R17 legacy rows do, so the arm is live.
 
     Overridden and soft-deleted rows are conflicts wherever they sit, as
     before; immutable rows are never touched.
@@ -466,14 +468,10 @@ def regenerate_for_template(template, schedule, scenario_id, effective_from=None
     **What the old sweep destroyed, and it was not only churn.**  It hard-deleted
     every non-overridden generated transfer in the window and re-created it.  A
     transfer holds no purchases -- ``entry_service`` refused its shadow rows --
-    which is why this leaf came after the transaction one, but two owner-held
-    facts still went with each deletion: the transfer's ``notes``, which
-    ``create_transfer`` never receives, and a settlement RECORD retained through
-    a revert (each leg's covering movement, kept un-dated by the status seam
-    while the assertion is released, because the full-edit popover tells the
-    owner to revert in order to edit).  Both were reproduced through this code
-    path on a production clone, destroyed by a rename with no prompt and a
-    conflict count of zero.
+    which is why this leaf came after the transaction one, but the transfer's
+    ``notes``, which ``create_transfer`` never receives, still went with each
+    deletion: reproduced through this code path on a production clone, destroyed
+    by a rename with no prompt and a conflict count of zero.
 
     **Maintaining is not a behaviour change for a transfer with nothing on it,
     and that is measured rather than hoped for.**  ``Projected`` is the ONLY
@@ -543,83 +541,30 @@ def preview_regeneration_for_template(
     )
 
 
-
-
 def _rows_holding_owner_records(existing) -> "set[int]":
     """Return the ids of transfers carrying content their template did not put there.
 
-    "The owner's own records" is what finding **N-292** is about, and the
-    transfer table's answer differs from the transaction table's in both
-    directions.  A transfer holds no PURCHASES -- ``entry_service.create_entry``
-    refused its shadow rows outright, and a side link holds only a payment
-    record (``ck_transaction_entries_side_link_is_a_record``) -- which is why
-    this engine was not part of plan step R10-a.  What it does hold is:
-
-      - ``notes`` on the parent: free text the owner typed, which no writer
-        derives and which ``create_transfer`` is never handed, so every
-        delete-and-recreate dropped it silently;
-      - a SETTLEMENT RECORD on either leg.  ``status_seam.apply_status_change``
-        releases the ASSERTION on the way out of the settled band
-        (``settled_on``, ``reconciled_by_id``) and deliberately KEEPS what
-        moved -- the leg's COVERING MOVEMENT, un-dated (plan step X-bi-3e-2)
-        -- because the two are different facts with different lifetimes (plan
-        step X-au-c3).  So a transfer the owner settled and then reverted in
-        order to edit -- which is what the full-edit popover instructs -- is
-        Projected, not overridden, and mutable to this sweep while still
-        recording a figure read off a bank statement.  Reproduced on a
-        production clone: `$321.45` on both legs, destroyed by a rename.  A
-        transfer settled at ``$0.00`` keeps no movement and is retained by
-        nothing across a revert (ruling **R-BAL82**).  The predicate read the
-        legs' own ``settled_basis_id`` from plan step X-au-c3 until
-        ``balance:X-bi-4b-2`` deleted that column (ruling **R-BAL80**): the
-        same fact in two homes, and this was one of the readers keeping them
-        in step.
-    **A STATEMENT LINK is no arm of its own since plan step
-    ``balance:X-bi-6-4d-2``.**  ``reconciled_by_id`` records which statement
-    was seen to show a side's money, and it makes an ACCOUNT move unsafe
-    (``fk_transaction_entries_reconciled_by`` scopes it BY ACCOUNT) -- but a
-    statement links a side's payment RECORD
-    (``transfer_service.record_leg_clearing``), so every linked side holds a
-    record, which the record arm above already keeps, and a ``$0.00`` close
-    holds neither (ruling **R-BAL141**).  The arm plan step
-    ``balance:X-bi-4b-2`` put back read a link on a twin row, which
-    ``X-bi-6-4d-2`` stopped storing; its test went with it (the developer's
-    2026-10-09 rule-5 answer).  The DAY's basis
-    needs no arm of its own: its pairing is a BICONDITIONAL over
-    ``settled_on`` (``ck_transaction_entries_settle_day_basis_pairing``), so any row
-    this predicate can see carries it, and a condition no row can satisfy
-    alone is untestable by construction -- the kind of guard this project
-    has repeatedly found sitting green over nothing.
-
-    **Both legs are asked in ONE query, not one per row.**  A regeneration
-    considers every future transfer of a template -- 62 of them on one live
-    template on a production clone -- so reading each transfer's records in the
-    classifier would issue a query per row on the hot path of every template
-    edit.  The query is :func:`app.services.transfer_legs.transfers_holding_records`
-    since leaf ``balance:X-bi-6-4c-2``, so the one join from a transfer to its
-    sides' records answers it (plan step ``balance:X-bi-6-4d-2`` moved that
-    join onto the side links); a side link holds only a payment record
-    (``ck_transaction_entries_side_link_is_a_record``), so a record is every
-    entry a side can hold.
+    "The owner's own records" is what finding **N-292** is about, and on a
+    transfer it is ``notes`` alone: free text the owner typed, which no writer
+    derives and which ``create_transfer`` is never handed, so the
+    delete-and-recreate sweep dropped it silently until plan step R10-b.  A
+    transfer holds no PURCHASES (a side link holds only a payment record,
+    ``ck_transaction_entries_side_link_is_a_record``), and no PAYMENT where
+    this pass can reach it: only a settled transfer holds one, and undoing it
+    removes it (step#6229).  Until then a transfer set back to Projected kept
+    its payment, and this asked for that too.
 
     Args:
         existing: The transfers this pass is considering.
 
     Returns:
-        The subset of their ids that hold a note, or a payment record on
-        either side (which carries any statement link).
+        The subset of their ids that hold a note.
     """
-    holding = transfer_legs.transfers_holding_records(
+    # A whitespace-only note is not a record worth blocking an edit over.
+    return {
         xfer.id for xfer in existing
-    )
-    for xfer in existing:
-        # ``notes`` is free text the owner typed and no writer derives; a
-        # whitespace-only note is not a record worth blocking an edit over.
-        if xfer.notes is not None and xfer.notes.strip():
-            holding.add(xfer.id)
-    return holding
-
-
+        if xfer.notes is not None and xfer.notes.strip()
+    }
 
 
 def _rows_the_definition_reattributes(existing, template) -> "set[int]":
@@ -634,12 +579,12 @@ def _rows_the_definition_reattributes(existing, template) -> "set[int]":
     The move itself is applicable: ``transfer_service.update_transfer`` carries
     a transfer and both legs between accounts (plan step R10-b), and a transfer
     carrying nothing of the owner's follows its definition freely, which is the
-    ordinary case and the behaviour the old sweep had.  What is NOT applicable
-    is doing it to a row that RECORDS something: a settled leg's figure is what
-    moved between the OLD two accounts, and its statement link is scoped by
-    account (``fk_transaction_entries_reconciled_by``), so re-pointing the pair would
-    re-file both against accounts nobody asserted them on.  Those rows are
-    retained and reported instead.
+    ordinary case and the behaviour the old sweep had.  A transfer that does
+    carry something of the owner's is retained and reported instead.  The
+    reason was its kept payment, whose figure and statement link were filed
+    against the OLD two accounts; no transfer this pass reaches holds a payment
+    since step#6229, which leaves a note as the one thing that holds a transfer
+    back here, and a note is filed against no account (step#6577 owns that).
 
     Args:
         existing: The transfers this pass is considering.
@@ -653,8 +598,6 @@ def _rows_the_definition_reattributes(existing, template) -> "set[int]":
         xfer.id for xfer in existing
         if (xfer.from_account_id, xfer.to_account_id) != endpoints
     }
-
-
 
 
 def _create_from_definition(
@@ -693,8 +636,6 @@ def _create_from_definition(
             **fields._asdict(),
         ),
     )
-
-
 
 
 def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
@@ -759,11 +700,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     """
     updated = []
     for xfer in work.update:
-        changed = {
-            field: value
-            for field, value in derived.kept[xfer.id]._asdict().items()
-            if getattr(xfer, field) != value
-        }
+        changed = _what_differs(derived.kept[xfer.id], xfer)
         if not changed:
             continue
         # The DEFINITION is speaking; see the propagate pass above.  The
@@ -800,8 +737,6 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
 
     db.session.flush()
     return created, updated
-
-
 
 
 #: The acts a regeneration performs that are THIS engine's own -- what

@@ -42,8 +42,8 @@ FormRefusal = Callable[[str], Response]
 
 #: Marshmallow error keys whose messages are flashed VERBATIM.
 #:
-#: * ``is_envelope`` -- ``validate_envelope_only_on_expense``, a cross-field
-#:   rule ("Purchase tracking is only available for expense templates.").
+#: * ``leftover_answer_id`` -- ``validate_leftover_answer``, a cross-field rule
+#:   ("Choose what happens to money left over."), step#6530.
 #: * ``recurrence_unit`` -- ``RecurrenceUnitField``, which refuses a
 #:   well-formed row id naming no cadence unit the application models, AND
 #:   ``validate_authorable_cadence``, the cross-field rule that refuses a
@@ -145,7 +145,7 @@ FormRefusal = Callable[[str], Response]
 #:   mapping), so every message under it is authored.  LAST, so a refusal
 #:   that names its control is the one said when both are present.
 ACTIONABLE_FLASH_FIELDS: tuple[str, ...] = (
-    "is_envelope",
+    "leftover_answer_id",
     "recurrence_unit",
     "recurrence_placement",
     "interval_n",

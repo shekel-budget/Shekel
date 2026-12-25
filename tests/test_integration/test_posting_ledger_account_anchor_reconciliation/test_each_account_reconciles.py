@@ -9,11 +9,10 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import LedgerAccountKindEnum, StatusEnum
+from app.enums import LedgerAccountKindEnum
 from app.extensions import db as _db
-from app.services import status_seam
 from app.services.ledger_lines import account_counter_key
+from tests._events import reopened
 from tests._ledger_reads import (
     account_net,
     ledger_net,
@@ -26,6 +25,7 @@ from tests._records_oracle import posted_purchase_effect, settled_transfer_effec
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
+    freeze_today,
     observed_day_of,
 )
 
@@ -73,7 +73,7 @@ class TestAbsoluteInvariantPerAccount:
 
     @pytest.mark.server_clock
     def test_critical1_absorb_and_ride_reconciles_three_ways(
-        self, app, db, seed_user,
+        self, app, db, seed_user, monkeypatch,
     ):
         """Anchor 500, spend 200 pre-true-up, true-up 350, spend 100 post: 250.00.
 
@@ -103,6 +103,10 @@ class TestAbsoluteInvariantPerAccount:
             )
             db.session.commit()
             origin = _origin_instant(savings)
+            # Today is the last event's day: no settle is dated after today.
+            freeze_today(
+                monkeypatch, observed_day_of(origin + timedelta(days=3)),
+            )
 
             _settle_expense(
                 seed_user, savings, "200.00",
@@ -169,7 +173,9 @@ class TestAbsoluteInvariantPerAccount:
                 anchor_balance=Decimal("500.00"),
             )
             db.session.commit()
-            instant = _origin_instant(savings) + timedelta(hours=2)
+            # Today, the day after the opening's own.  No hours are added: late
+            # in the evening that day is tomorrow, which no door settles on.
+            instant = _origin_instant(savings)
 
             _settle_expense(
                 seed_user, savings, "75.00", observed_day_of(instant),
@@ -273,7 +279,7 @@ class TestLedgerThroughEachAssertionDay:
 
     @pytest.mark.server_clock
     def test_as_of_each_assertion_lands_on_the_asserted_balance(
-        self, app, db, seed_user,
+        self, app, db, seed_user, monkeypatch,
     ):
         """Distinct-day fixture: the as-of ledger lands on each anchor exactly.
 
@@ -304,6 +310,10 @@ class TestLedgerThroughEachAssertionDay:
             )
             db.session.commit()
             origin = _origin_instant(savings)
+            # Today is the last event's day: no settle is dated after today.
+            freeze_today(
+                monkeypatch, observed_day_of(origin + timedelta(days=15)),
+            )
             day0 = observed_day_of(origin)
 
             _settle_expense(
@@ -347,7 +357,9 @@ class TestRevertAfterTrueupSelfHeals:
     """Reverting a pre-true-up settle re-bases the true-up and stays reconciled."""
 
     @pytest.mark.server_clock
-    def test_revert_pre_trueup_settle_reconciles(self, app, db, seed_user):
+    def test_revert_pre_trueup_settle_reconciles(
+        self, app, db, seed_user, monkeypatch,
+    ):
         """The CRITICAL-1 fixture, then revert the pre-true-up spend; sweep ties.
 
         Continuing from anchor 500 / spend 200 (T+1h) / true-up 350 (T+2h) /
@@ -369,6 +381,10 @@ class TestRevertAfterTrueupSelfHeals:
             )
             db.session.commit()
             origin = _origin_instant(savings)
+            # Today is the last event's day: no settle is dated after today.
+            freeze_today(
+                monkeypatch, observed_day_of(origin + timedelta(days=3)),
+            )
 
             spend = _settle_expense(
                 seed_user, savings, "200.00",
@@ -392,11 +408,9 @@ class TestRevertAfterTrueupSelfHeals:
             # A settle now writes a covering MOVEMENT that carries the money
             # (ruling R-BAL39), and a posted purchase is cash that left the
             # bank whatever its parent's status says (ruling R-FM) -- so only
-            # the act that releases the movement, the seam's revert, takes the
+            # the act that releases the movement, the undo, takes the
             # $200.00 back out.  Every figure below is unchanged.
-            status_seam.apply_status_change(
-                spend, ref_cache.status_id(StatusEnum.PROJECTED),
-            )
+            reopened(spend)
             db.session.commit()
 
             assert account_net(

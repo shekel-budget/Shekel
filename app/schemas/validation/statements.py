@@ -28,6 +28,7 @@ from app.schemas.validation._helpers import (
     RowId,
     _normalize_empty_inputs,
 )
+from app.schemas.validation.transfers import MatchedPaymentAnswerSchema
 from app.services.statement_import import supported_sources
 from app.services.statement_match import (
     NEW_ENVELOPE,
@@ -36,6 +37,7 @@ from app.services.statement_match import (
     ReviewedDifference,
     ReviewedLine,
     ReviewedRow,
+    parse_item_token,
     parse_place_token,
 )
 from app.utils.digit_strings import parse_row_id
@@ -144,17 +146,20 @@ class PurchaseDestination(fields.Field):
 
     **One field because the owner makes one choice.**  The review screen's
     destination control is a single ``<select>`` whose options are the pay
-    period's envelopes plus :data:`NEW_ENVELOPE` and, where a standing rule
-    names a one-off envelope's definition with no row in this paycheck, the
-    PLACE option (plan step ``balance:X-bi-7b`` leaf 7b-3, ruling
+    period's envelopes plus :data:`NEW_ENVELOPE`, on a credit card the card's
+    own *Interest* and *Fee* (step#1247, ruling#6720), and, where a standing
+    rule names a one-off envelope's definition with no row in this paycheck,
+    the PLACE option (plan step ``balance:X-bi-7b`` leaf 7b-3, ruling
     **R-BAL24**) -- so the submission carries one value and this reads it
-    into one of three things: an ``int`` naming an envelope, the
-    :data:`NEW_ENVELOPE` string, or a :class:`~app.services.statement_match.PlaceIn`
-    naming the definition to place a row of.  Splitting it into an id plus
+    into one of four things: an ``int`` naming an envelope, the
+    :data:`NEW_ENVELOPE` string, the
+    :class:`~app.enums.CardItemKindEnum` the line is, or a
+    :class:`~app.services.statement_match.PlaceIn` naming the definition to
+    place a row of.  Splitting it into an id plus
     an implied arm is what let a form name both destinations at once.  The
-    PLACE token is spelled once, in the service that produces it
-    (``place_token`` / ``parse_place_token``), so the two directions cannot
-    drift.
+    PLACE token and the item's are each spelled once, in the service that
+    produces them (``place_token`` / ``parse_place_token``, ``item_token`` /
+    ``parse_item_token``), so the two directions cannot drift.
 
     **The id half is exactly as strict as :class:`RowId`**, through the same
     :func:`~app.utils.digit_strings.parse_row_id`: ``'٧'``, ``' 7 '``, ``'+7'``,
@@ -177,17 +182,21 @@ class PurchaseDestination(fields.Field):
             **kwargs: Marshmallow's contract, unused.
 
         Returns:
-            :data:`NEW_ENVELOPE`, a :class:`PlaceIn`, or the ``int`` id of an
+            :data:`NEW_ENVELOPE`, a :class:`PlaceIn`, a
+            :class:`~app.enums.CardItemKindEnum`, or the ``int`` id of an
             existing envelope.
 
         Raises:
-            ValidationError: When *value* is none of the three.
+            ValidationError: When *value* is none of the four.
         """
         if value == NEW_ENVELOPE:
             return NEW_ENVELOPE
         placed = parse_place_token(value)
         if placed is not None:
             return PlaceIn(template_id=placed)
+        card_item = parse_item_token(value)
+        if card_item is not None:
+            return card_item
         row_id = parse_row_id(value) if isinstance(value, str) else None
         if row_id is None:
             raise self.make_error("invalid")
@@ -386,7 +395,7 @@ class StatementMatchSchema(BaseSchema):
     #:
     #: * the DOMAIN bound exists where the offer set does.
     #:   :func:`~app.services.statement_match._resolve.resolve_rows` looks
-    #:   every submitted row up in the pass's own ``unmatched_rows`` and
+    #:   every submitted row up among the pass's own free offers and
     #:   refuses anything else BY NAME, and
     #:   :func:`~app.services.statement_match._resolve.load_lines` does the
     #:   same for lines.  A body cannot reach an account's history at all; it
@@ -451,6 +460,11 @@ class StatementMatchSchema(BaseSchema):
     #: ceiling, for one reason, so they are spelled the same way.
     lines = fields.List(ReviewedLineField(), required=False, load_default=list)
     rows = fields.List(ReviewedRowField(), required=False, load_default=list)
+    #: What was said of each payment into a card among the rows (ruling#6760).
+    answers = fields.List(
+        fields.Nested(MatchedPaymentAnswerSchema),
+        required=False, load_default=list,
+    )
     #: What this match's CONSENT control submitted: the DIFFERENCE it states
     #: it was REVIEWED against, and the member it lands on, as ONE value
     #: (plan steps ``bank_import:X-f6d-4`` and ``X-gp``; rulings **R-FN** and

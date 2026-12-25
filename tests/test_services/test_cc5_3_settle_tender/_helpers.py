@@ -11,8 +11,9 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
-from app.services import transaction_service
-from app.services.cash_ledger import settled_cash_facts
+from app.services import match_press, transaction_service
+from app.services.money_moved import moved_on
+from tests._events import payment_of
 from tests._test_helpers import create_account_of_type, generate_row_of, make_expense_template
 
 
@@ -42,12 +43,11 @@ def _hotel_bill(seed_user, period, *, account=None, is_envelope=False):
     return row
 
 
-def _movement(txn):
-    """Return the row's one covering movement, re-read from the database."""
-    db.session.expire(txn)
-    movements = txn.covering_movements
-    assert len(movements) == 1, f"expected one covering movement, got {len(movements)}"
-    return movements[0]
+def _payment(txn):
+    """Return the row's one payment, as it is stored now."""
+    payment = payment_of(txn)
+    assert payment is not None, "expected one payment, got none"
+    return payment
 
 
 def _revert(txn):
@@ -61,8 +61,9 @@ def _revert(txn):
 def _per_day(account_id, scenario_id):
     """Sum the settled cash facts on *account_id* per settle day."""
     sums = {}
-    for fact in settled_cash_facts(account_id, scenario_id):
-        sums[fact.settled_on] = sums.get(fact.settled_on, Decimal("0")) + fact.delta
+    for share in moved_on(account_id, scenario_id):
+        day = share.side.bank_day.civil
+        sums[day] = sums.get(day, Decimal("0")) + share.amount
     return sums
 
 
@@ -78,9 +79,17 @@ def _latest_anchor(account_id):
     return anchor
 
 
-def _correct_tender(txn, account_id):
-    """The full-edit popover's identity Save naming another 'Paid from' account."""
-    transaction_service.apply_requested_status(
-        txn, txn.status_id, stated=transaction_service.StatedRecord(tender_account_id=account_id),
-    )
+def _correct_tender(txn, account_id, *, frees=()):
+    """The full-edit popover's identity Save naming another 'Paid from' account.
+
+    *frees* are the bank lines the popover's warning named: a payment leaves its
+    match when its account changes.
+    """
+    named = match_press.Shown(frozenset(line.id for line in frees))
+    with match_press.Press(named) as press:
+        transaction_service.apply_requested_status(
+            txn, txn.status_id,
+            stated=transaction_service.StatedRecord(tender_account_id=account_id),
+            press=press,
+        )
     db.session.commit()

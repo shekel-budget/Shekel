@@ -1,9 +1,11 @@
-"""The period move on a rule-less row: is_override is not flipped, the move re-places the row
-(ruling R-BAL33), and a move onto a sibling's paycheck or day is refused.
+"""The period move on a rule-less row: is_override is not flipped, a day given stays and a row
+given none follows its paycheck, and a move onto a sibling's paycheck or day is refused.
 """
 
 from datetime import timedelta
 from decimal import Decimal
+
+import pytest
 
 from app import ref_cache
 from app.enums import AmountSourceEnum
@@ -92,16 +94,16 @@ class TestTheOverrideFlip:
             assert newest_price(row.template) == Decimal("170.00")
 
 
-class TestAPeriodMoveRePlaces:
-    """Ruling **R-BAL33** at the popover's period move (leaf 7b-2)."""
+class TestAPeriodMoveAndTheDate:
+    """What the popover's period move leaves a one-off due (step#6536)."""
 
-    def test_a_default_dated_one_off_takes_the_target_paychecks_start(
+    def test_a_one_off_given_no_day_takes_the_target_paychecks_start(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Born on its paycheck's start, moved: due on the new paycheck's start.
+        """The card posts the day it shows, which is none given: the row states none still.
 
-        ``occurs_on`` follows (R-BAL25), the flag stays off (R-BAL28's move
-        half), and the price is unchanged (a flat series).
+        The flag stays off (R-BAL28's move half), and the price is unchanged (a
+        flat series).
         """
         with app.app_context():
             row = _placed(seed_user, seed_periods_today[0])
@@ -114,17 +116,19 @@ class TestAPeriodMoveRePlaces:
             db.session.refresh(row)
             assert row.pay_period_id == target.id
             assert row.due_date == target_start
-            assert row.occurs_on == target_start
+            assert row.stated_due_date is None
+            assert row.occurs_on is None
             assert row.is_override is False
             assert resolved_amount(row) == Decimal("162.25")
 
+    @pytest.mark.parametrize("days_in", [0, 6])
     def test_an_owner_dated_one_off_keeps_its_day(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today, days_in,
     ):
-        """THE CONTROL: a date other than the source's start is the owner's."""
+        """A day the owner gave stays, a payday or any other."""
         with app.app_context():
             source_start = derived_span(seed_periods_today[0]).start_date
-            stated = source_start + timedelta(days=6)
+            stated = source_start + timedelta(days=days_in)
             row = _placed(seed_user, seed_periods_today[0], due_date=stated)
             target = seed_periods_today[1]
             resp = _submit(auth_client, row, pay_period_id=str(target.id))
@@ -156,10 +160,9 @@ class TestAPeriodMoveRePlaces:
 class TestAMoveOntoASiblingsPaycheckOrDayIsRefused:
     """Leaf 7b-3's two guards at the popover (found by its adversarial review).
 
-    A bank-born envelope holds one row per paycheck (R-BAL24), and every
-    row of a definition answers its own day (R-BAL25) under the occurrence
-    index.  A move onto the sibling's paycheck, or a date onto the
-    sibling's day, met that index as a bare *Invalid reference*; each is
+    A bank-born envelope holds one row per paycheck (R-BAL24), and an item is
+    due once a day.  A move onto the sibling's paycheck, or a date onto the
+    sibling's day, met a unique index as a bare *Invalid reference*; each is
     a designed 400 now, and the row is left where it was.
     """
 
@@ -212,7 +215,7 @@ class TestAMoveOntoASiblingsPaycheckOrDayIsRefused:
             db.session.expire_all()
             row = db.session.get(Transaction, row.id)
             assert row.due_date == was
-            assert row.occurs_on == was
+            assert row.stated_due_date is None
 
     def test_a_move_onto_an_empty_paycheck_beside_a_sibling_still_lands(
         self, app, auth_client, seed_user, seed_periods_today,

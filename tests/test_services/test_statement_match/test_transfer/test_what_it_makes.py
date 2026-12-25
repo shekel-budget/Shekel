@@ -9,19 +9,14 @@ account's line then matches the same transfer's other side.
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import AmountSourceEnum, SettledDayBasisEnum, StatusEnum
-from app.extensions import db
-from app.models.statement_match import (
-    StatementMatchCreation,
-    StatementMatchMember,
-)
+from app.enums import AmountSourceEnum, StatusEnum
 from app.services import statement_match
 from app.services.amount_ownership import derived_ownership
-from app.services.settle_day import SettleDay, recorded_settle_day
 from app.services.template_amount_service import amount_versions
+from tests._events import BankDay, HowKnown, Match, Plan, made_by, matches
 from tests._test_helpers import transfer_amount
 
-from .._builders import a_scope, a_submission, an_assertion
+from .._builders import a_scope, a_submission, accepted_acts, an_assertion
 from ._helpers import (
     MOVED,
     a_card,
@@ -29,10 +24,9 @@ from ._helpers import (
     a_line,
     a_savings,
     balance_of,
+    bank_day_on,
     definitions_of,
     make,
-    matches_of,
-    side_record,
     transfers_of,
 )
 
@@ -185,9 +179,9 @@ class TestItsTwoSides:
         db.session.commit()
 
         (transfer,) = transfers_of(seed_user)
-        assert recorded_settle_day(
-            side_record(transfer, seed_user["account"]),
-        ) == SettleDay(day=line.posted_on, basis=SettledDayBasisEnum.OBSERVED)
+        assert bank_day_on(transfer, seed_user["account"]) == BankDay(
+            line.posted_on, HowKnown.BANK,
+        )
 
     def test_the_other_side_BORROWS_it(self, app, db, seed_user):
         """Nobody has read Savings' statement, so its side borrows Checking's day."""
@@ -198,8 +192,8 @@ class TestItsTwoSides:
         db.session.commit()
 
         (transfer,) = transfers_of(seed_user)
-        assert recorded_settle_day(side_record(transfer, savings)) == SettleDay(
-            day=line.posted_on, basis=SettledDayBasisEnum.BORROWED,
+        assert bank_day_on(transfer, savings) == BankDay(
+            line.posted_on, HowKnown.WORKED_OUT,
         )
 
     def test_the_money_moves_on_BOTH_accounts(self, app, db, seed_user):
@@ -235,22 +229,16 @@ class TestTheMatchAndItsRecord:
         made = make(seed_user, line, savings)
         db.session.commit()
 
-        (match,) = matches_of(seed_user)
-        assert match.id == made.match_id
-        assert match.account_id == seed_user["account"].id
-        assert match.filed_at_import is False
-        members = db.session.query(StatementMatchMember).filter_by(
-            match_id=match.id,
-        ).all()
         (transfer,) = transfers_of(seed_user)
-        assert {
-            (member.bank_statement_line_id, member.transaction_entry_id)
-            for member in members
-        } == {
-            (line.id, None),
-            (None, side_record(transfer, seed_user["account"]).id),
-        }
-        assert len(members) == 2
+        assert matches() == (Match(
+            account_id=seed_user["account"].id,
+            line_ids=frozenset({line.id}),
+            event_refs=frozenset(),
+            transfer_ids=frozenset({transfer.id}),
+            filed_at_import=False,
+        ),)
+        (accepted,) = accepted_acts(seed_user)
+        assert accepted.match_id == made.match_id
 
     def test_the_act_records_the_TRANSFER_at_the_revision_it_left(
         self, app, db, seed_user,
@@ -264,19 +252,14 @@ class TestTheMatchAndItsRecord:
         savings = a_savings(seed_user)
         line = a_line(seed_user)
 
-        made = make(seed_user, line, savings)
+        make(seed_user, line, savings)
         db.session.commit()
         db.session.expire_all()
 
-        (creation,) = db.session.query(StatementMatchCreation).filter_by(
-            match_id=made.match_id,
-        ).all()
+        (record,) = made_by(line.id)
         (transfer,) = transfers_of(seed_user)
-        assert (
-            creation.transfer_id, creation.transaction_id,
-            creation.transaction_entry_id,
-        ) == (transfer.id, None, None)
-        assert creation.created_version_id == transfer.version_id
+        assert record.what == Plan(transfer.id, is_transfer=True)
+        assert record.version == transfer.version_id
 
     def test_the_act_records_its_DEFINITIONS_revision_beside_the_transfers(
         self, app, db, seed_user,
@@ -289,15 +272,15 @@ class TestTheMatchAndItsRecord:
         """
         savings = a_savings(seed_user)
 
-        made = make(seed_user, a_line(seed_user), savings)
+        line = a_line(seed_user)
+
+        make(seed_user, line, savings)
         db.session.commit()
         db.session.expire_all()
 
-        (creation,) = db.session.query(StatementMatchCreation).filter_by(
-            match_id=made.match_id,
-        ).all()
+        (record,) = made_by(line.id)
         (definition,) = definitions_of(seed_user)
-        assert creation.created_definition_version_id == definition.version_id
+        assert record.definition_version == definition.version_id
 
     def test_the_receipt_value_reads_what_was_written(self, app, db, seed_user):
         """The figure is Checking's movement, signed as its bank signs it: -500.00."""
@@ -331,13 +314,9 @@ class TestTheOtherAccountsLine:
 
         assert transfers_of(seed_user) == [transfer]
         assert len(definitions_of(seed_user)) == 1
-        assert recorded_settle_day(side_record(transfer, savings)) == SettleDay(
-            day=arrived, basis=SettledDayBasisEnum.OBSERVED,
-        )
+        assert bank_day_on(transfer, savings) == BankDay(arrived, HowKnown.BANK)
         # Checking's side keeps its own bank day.
-        assert side_record(transfer, seed_user["account"]).settled_on == (
-            a_day(seed_user)
-        )
+        assert bank_day_on(transfer, seed_user["account"]).day == a_day(seed_user)
 
 
 class TestTheBorrowedDayAgainstAStatedBalance:

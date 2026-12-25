@@ -28,16 +28,16 @@ from decimal import Decimal
 
 from app.extensions import db as _db
 from app.services import (
-    anchor_service,
     balance_at,
+    cash_anchor_service,
     cash_ledger,
     reconcile_service,
 )
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today, to_display_date
+from tests._events import bought, purchases_of
 from tests._test_helpers import (
-    add_entry,
     add_txn,
     create_account_of_type,
     create_envelope_txn,
@@ -257,9 +257,9 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
         recorded = reconcile_service.record_settled_days(
             reconcile_service.Statement(
                 calendar_for(seed_user["user"].id), account.id,
-                cash_ledger.governing_anchor(account.id),
+                cash_ledger.governing_anchor(account.id), seed_user["scenario"].id,
             ),
-            {entry.id for entry in envelope.entries},
+            {purchase.ref for purchase in purchases_of(envelope)},
         )
         _db.session.commit()
         return recorded
@@ -307,9 +307,7 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
             before = _projected_end_balance(account, user_id, period)
             assert before == _PROJECTED_END
 
-            add_entry(
-                _db.session, seed_user, envelope, _PURCHASE, display_today(),
-            )
+            bought(envelope, _PURCHASE, display_today())
             _db.session.commit()
 
             assert _projected_end_balance(
@@ -349,18 +347,17 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
                 account, user_id, period,
             ) == _PROJECTED_END
 
-            add_entry(
-                _db.session, seed_user, envelope, _PURCHASE, display_today(),
-            )
+            bought(envelope, _PURCHASE, display_today())
             _db.session.commit()
-            anchor_service.apply_anchor_true_up(
+            cash_anchor_service.apply_anchor_true_up(
                 account=account,
                 new_balance=_ANCHOR_AFTER,
             )
 
             # The true-up alone reconciles NOTHING (ruling R-DH (d)), so the
             # anchor has dropped and the reservation has not.
-            assert envelope.entries[0].settled_on is None
+            [purchase] = purchases_of(envelope)
+            assert purchase.side.bank_day is None
             assert _projected_end_balance(
                 account, user_id, period,
             ) == _PROJECTED_END - _PURCHASE
@@ -370,7 +367,8 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
             # The tick reconciled the purchase, which is what makes the two
             # moves cancel; asserting it here means a regression that stops
             # reconciling reports as itself rather than as a balance drift.
-            assert envelope.entries[0].settled_on is not None
+            [purchase] = purchases_of(envelope)
+            assert purchase.side.bank_day is not None
             assert _projected_end_balance(
                 account, user_id, period,
             ) == _PROJECTED_END
@@ -406,13 +404,11 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
             ) == _PROJECTED_END
 
             # The anchor comes FIRST this time.
-            anchor_service.apply_anchor_true_up(
+            cash_anchor_service.apply_anchor_true_up(
                 account=account,
                 new_balance=_ANCHOR_AFTER,
             )
-            add_entry(
-                _db.session, seed_user, envelope, _PURCHASE, display_today(),
-            )
+            bought(envelope, _PURCHASE, display_today())
             _db.session.commit()
 
             # Before the tick the projection is the OLD defect's figure.

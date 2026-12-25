@@ -53,8 +53,8 @@
                             entries.
      entry_lists         -- (optional) dict from
                             `entry_service.build_entry_lists_dict`
-                            mapping envelope txn_id ->
-                            {entries, remaining, out_of_period_ids}.
+                            mapping envelope txn_id -> its
+                            `entry_service.PurchaseList`.
                             Forwarded to `render_row_card` so the
                             inline `_transaction_entries.html`
                             renders server-side instead of the
@@ -98,9 +98,9 @@
                             ships a headless row.  Companion supplies neither
                             -- and supplies no `columns` either, which is what
                             suppresses the whole summary block.
-     redemption_notes *  -- `{cell_key(item): sentence or None}`, why a card
-                            payment asks for less (ruling#5805), from
-                            `grid_view_service.redemption_notes_by_key`;
+     payment_notes *     -- `{cell_key(item): its notes}`, why a card
+                            payment asks for more or less, from
+                            `card_payment_notes.payment_notes_by_key`;
                             the companion, shown no transfer, passes `{}`.
      can_edit            -- (optional) bool, default True; forwarded
                             to `render_row_card` so companion
@@ -164,8 +164,10 @@
        POST" (this is read-only navigation, no state change).
        Submission is wired in `app/static/js/mobile_grid.js` via a
        delegated `change` listener (CSP-friendly per CLAUDE.md
-       "No inline scripts"). #}
-  <form action="{{ url_for('grid.index') }}" method="get" class="mb-3">
+       "No inline scripts").  A pick leaves for that period's page, so the
+       browser does not put it back after Back (`autocomplete="off"`): the
+       list would name a period this page does not show (step#4991). #}
+  <form action="{{ url_for('grid.index') }}" method="get" class="mb-3" autocomplete="off">
     <input type="hidden" name="periods" value="1">
     <select name="offset"
             class="form-select form-select-sm"
@@ -234,7 +236,7 @@
                 {% endif %}
               {% endif %}
             {% endif %}
-            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, retained, redemption_notes, can_edit, 'tp', entry_lists, today) }}
+            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, payment_notes, can_edit, 'tp', entry_lists, today) }}
           {% endif %}
         {% endfor %}
       </ul>
@@ -289,7 +291,7 @@
                 {% endif %}
               {% endif %}
             {% endif %}
-            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, retained, redemption_notes, can_edit, 'tp', entry_lists, today) }}
+            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, payment_notes, can_edit, 'tp', entry_lists, today) }}
           {% endif %}
         {% endfor %}
       </ul>

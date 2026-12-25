@@ -22,19 +22,17 @@ import re
 
 import pytest
 
-from app import ref_cache
-from app.enums import StatusEnum, TxnTypeEnum
+from app.enums import StatusEnum
+from app.extensions import db as _db
 from app.models.account import Account
 from app.models.ref import AccountType
 from app.models.user import User, UserSettings
 from app.services import auth_service, cash_ledger
 from app.services.scenario_resolver import get_baseline_scenario
 from tests._test_helpers import (
+    add_txn,
     append_balance_assertion,
     create_account_of_type,
-    one_off_row_of,
-    settle_day_columns,
-    cover_bare_settled_row,
 )
 from tests.test_services.test_cash_fold._helpers import _instant
 from tests.test_services.test_outstanding_difference import _settle
@@ -134,26 +132,12 @@ def _bank_balance_cell(row):
     return re.findall(r"<td\b.*?</td>", row, re.S)[-3]
 
 
-def _settled(db, seed_user, period, name, amount, day):
+def _settled(seed_user, period, name, amount, day):
     """Insert one SETTLED expense whose cash moved on *day*."""
-    status_id = ref_cache.status_id(StatusEnum.DONE)
-    txn = one_off_row_of(
-        period,
-        name=name,
-        amount=Decimal(str(amount)),
-        user_id=period.user_id,
-        account_id=seed_user["account"].id,
-        scenario_id=seed_user["scenario"].id,
-        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+    return add_txn(
+        _db.session, seed_user, period, name, amount,
+        status_enum=StatusEnum.DONE, settled_on=day,
     )
-    txn.status_id = status_id
-    # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-    # record is the covering movement written after the flush (X-bi-4b-2).
-    for _column, _value in settle_day_columns(day).items():
-        setattr(txn, _column, _value)
-    db.session.flush()
-    cover_bare_settled_row(db.session, txn, amount, amount)
-    return txn
 
 
 @pytest.fixture()
@@ -170,7 +154,7 @@ def a_disagreement(db, seed_user, seed_periods):
         effective_on=date(2026, 3, 4), proved=True,
         lines=[(date(2026, 3, 2), "50.00"), (date(2026, 3, 4), "-25.00")],
     )
-    _settled(db, seed_user, seed_periods[4], "Card payback", "100.00", day)
+    _settled(seed_user, seed_periods[4], "Card payback", "100.00", day)
     append_balance_assertion(
         db.session, seed_user["account"],
         Decimal("1025.00"), _instant(2026, 3, 3),
@@ -241,7 +225,7 @@ class TestThePageReportsForItsOwner:
             seed_user["account"].id,
             get_baseline_scenario(seed_user["user"].id).id,
         )
-        before = walk.anchor_facts[0].observed_on - timedelta(days=3)
+        before = walk.anchor_facts[0].observed_on.civil - timedelta(days=3)
         _seed_import(
             db, seed_user["account"], stated="1000.00",
             effective_on=before, proved=True,
@@ -461,7 +445,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
             seed_user["account"].id,
             get_baseline_scenario(seed_user["user"].id).id,
         )
-        opening = walk.anchor_facts[0].observed_on
+        opening = walk.anchor_facts[0].observed_on.civil
         first, second = (
             opening + timedelta(days=1), opening + timedelta(days=2),
         )
@@ -470,8 +454,8 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
             effective_on=second,
             lines=[(first, "-40.00"), (second, "-10.00")],
         )
-        _settled(db, seed_user, seed_periods[0], "Groceries", "40.00", first)
-        _settled(db, seed_user, seed_periods[0], "Coffee", "10.00", second)
+        _settled(seed_user, seed_periods[0], "Groceries", "40.00", first)
+        _settled(seed_user, seed_periods[0], "Coffee", "10.00", second)
         db.session.commit()
 
         response = auth_client.get(_url(seed_user["account"].id))

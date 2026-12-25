@@ -10,6 +10,8 @@ from app.services.statement_match._offers import BankLine
 from app.services.statement_match._subjects import CandidateRow, RowKind
 from app.services.statement_match._propose import propose
 
+from .._builders import the_bank_day
+
 
 def _offers(lines, rows):
     """Return just the PROPOSALS of one proposing pass, as a list.
@@ -68,8 +70,7 @@ def _line(line_id, amount, posted_on=_DAY, description="ACH DEBIT",
     )
 
 
-def _row(row_id, amount, settled_on=_DAY, is_settled=True, name=None,
-         period=_PERIOD):
+def _row(row_id, amount, settled_on=_DAY, name=None, period=_PERIOD):
     """Return one SETTLED candidate app row, whose window is that one day.
 
     **It carries a pay period too, because ``_candidates`` fills one on every
@@ -84,7 +85,7 @@ def _row(row_id, amount, settled_on=_DAY, is_settled=True, name=None,
         version_id=1,
         kind=RowKind.TRANSACTION, row_id=row_id,
         name=name or f"row {row_id}", cash_amount=Decimal(amount),
-        settled_on=settled_on, is_settled=is_settled,
+        bank_day=the_bank_day(settled_on),
         period=_period(*period),
     )
 
@@ -101,6 +102,6 @@ def _bill(row_id, amount, period=_PERIOD, name=None):
         version_id=1,
         kind=RowKind.TRANSACTION, row_id=row_id,
         name=name or f"bill {row_id}", cash_amount=Decimal(amount),
-        settled_on=None, is_settled=False,
+        bank_day=None,
         period=_period(*period),
     )

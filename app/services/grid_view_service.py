@@ -36,35 +36,28 @@ Architecture (per CLAUDE.md "Architecture" and
     60 statements with it and without it (measured 2026-11-13,
     task#3698).  The dashboard's due list and the calendar ask it too, and
     leave out what it answers for (ruling#5174).
-  * No monetary arithmetic but one sum for a sentence: what several
-    automatic redemptions come to together (:func:`_redemption_note`,
-    task#5809).  Status / category / income-vs-expense
-    filtering otherwise; every displayed dollar amount still flows through
+  * No monetary arithmetic.  Status / category / income-vs-expense
+    filtering only; every displayed dollar amount still flows through
     ``balance_resolver`` per mobile-first v3 plan Section 1 rule 2.
-  * Cancelled-status filtering is routed through
-    :func:`app.utils.balance_predicates.is_cancelled` so the Python
-    producer and the Jinja templates' Cancelled-status guards share
-    one cached-ID definition (E-15 / MED-02).
+  * **A cancelled item keeps its cell and its row** (ruling#6683,
+    ruling#6684): it counts for nothing, and its cell, or its card on a
+    phone, is where its owner opens it to undo the cancel.  A surface that opens no card
+    leaves cancelled items out of what it hands here
+    (``routes/grid/page._build_plan_view``,
+    ``companion_service.get_visible_transactions``).
 """
 
 from collections import namedtuple
-from collections.abc import Hashable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-
 
 from app.extensions import db
 from app.models.category import Category
 from app.models.ref import Status
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
-from app.services.balance_at import (
-    AutomaticRedemption,
-    BalanceContext,
-    LoweredPayment,
-    payments_lowered_on,
-)
 from app.services.cash_ledger import is_card_payment_definition
 from app.services.pay_calendar import DerivedPeriod
 from app.services.status_seam import settled_on_a_card
@@ -76,11 +69,6 @@ from app.services.transfer_legs import (
     cell_key,
 )
 from app.utils.balance_predicates import is_cancelled, is_projected
-from app.utils.money import ZERO, money_text
-
-#: The most redemptions a payment's marker names one by one; past it, the
-#: sentence gives their sum, their number and their first and last days.
-_MOST_REDEMPTIONS_NAMED = 3
 
 #: A grid item is a :data:`~app.services.transfer_legs.PlanItem`: a plan
 #: row, or one side of a transfer read off its parent.  Named here for the
@@ -198,14 +186,13 @@ class DrawnStatus:
     """What the screen shows of an item's status (:func:`drawn_status`).
 
     Attributes:
-        name: The word its labels, the popover's context line and the
-            dropdown's own option say: the stored status's, or
-            :data:`CREDIT_LABEL` for a row on a card.
+        name: The word its labels and the popover's context line say: the
+            stored status's, or :data:`CREDIT_LABEL` for a row on a card.
         is_settled: Whether it carries the Paid tick.  ``False`` for a row on
             a card, which is stored Paid and draws CC in the tick's place
             (finding#3063).
         on_card: Whether it is a row Paid on a credit card: the CC badge, the
-            credit chip and the popover's Undo CC.
+            credit chip.
     """
 
     name: str
@@ -219,9 +206,8 @@ def drawn_status(item: GridItem) -> DrawnStatus | None:
     **The one answer to "what status does the owner see"** (task#3054), a
     Jinja global of the same name: the cell's chip and badge, the mobile
     card's and the Plan row's badge, the word in their labels and on the
-    popover's context line, the popover's Credit / Undo CC choice and the
-    label of its Status dropdown's own option, and the analytics calendar's
-    entries (:mod:`~app.services.calendar_day_flows`).
+    popover's context line, and the analytics calendar's entries
+    (:mod:`~app.services.calendar_day_flows`).
 
     **Worked out from two stored facts** (ruling#5810): the row is Paid and
     its payment's account is a card (``status_seam.settled_on_a_card``).
@@ -242,7 +228,7 @@ def drawn_status(item: GridItem) -> DrawnStatus | None:
 
     Raises:
         ValueError: From ``status_seam.settled_on_a_card``, on a row holding
-            two covering movements.
+            two payments.
     """
     if isinstance(item, TransferLeg):
         stored = item.status
@@ -264,7 +250,7 @@ def pays_nothing(
 
     :func:`draws_blank`'s question of a payment with no row yet: the calendar's
     estimated occurrences past the last saved paycheck, which are never paid
-    and keep no figure from a close (ruling#5174).
+    (ruling#5174).
 
     Args:
         definition: The definition the payment is an occurrence of, or ``None``.
@@ -276,9 +262,7 @@ def pays_nothing(
     return figure == Decimal("0.00") and is_card_payment_definition(definition)
 
 
-def draws_blank(
-    item: GridItem, shown: Decimal, will_book: Decimal | None,
-) -> bool:
+def draws_blank(item: GridItem, shown: Decimal) -> bool:
     """Return whether *item*'s cell draws no figure: a card's payoff row with nothing to pay.
 
     Every card has one payment, a payoff row each payday made with the card,
@@ -287,7 +271,7 @@ def draws_blank(
     where every paycheck drew one before.  True for a transfer side, Projected,
     whose definition is the card's worked-out payment
     (:func:`~app.services.cash_ledger.is_card_payment_definition`), showing
-    ``$0.00`` with nothing a tick would book instead.  The grid cell, the
+    ``$0.00``.  The grid cell, the
     mobile card and the Plan row ask it, each drawing the figure a screen
     reader still reads and the click the cell still takes.
 
@@ -297,15 +281,12 @@ def draws_blank(
     keeps its cell because the payment's line is there whichever paycheck owes.
 
     False for every other item, a zero included: a ``$0.00`` bill still prints
-    its zero (finding N-344), a ``$0.00`` payoff marked Paid is a record
-    of paying nothing, and one whose tick would book a figure kept from a
-    reverted close (*will_book*) has that figure to show.
+    its zero (finding N-344), and a ``$0.00`` payoff marked Paid is a record
+    of paying nothing.
 
     Args:
         item: A row or a leg.
         shown: The figure the cell shows: what it recorded, else its plan.
-        will_book: What a tick would book where that is neither, else
-            ``None`` (the cell's ``retained`` map).
 
     Returns:
         ``True`` when the cell draws no figure.
@@ -313,7 +294,6 @@ def draws_blank(
     return (
         isinstance(item, TransferLeg)
         and is_projected(item.transfer)
-        and will_book is None
         and pays_nothing(item.transfer.template, shown)
     )
 
@@ -402,12 +382,7 @@ def build_row_keys(
     row_keys: list[RowKey] = []
 
     for txn in transactions:
-        # Skip deleted and cancelled transactions.  Routed through
-        # the centralized ``is_cancelled`` predicate (D6-09 /
-        # MED-02) so the Python row-key collector and the Jinja
-        # ``!= STATUS_CANCELLED`` row guards in ``grid.html`` /
-        # ``_mobile_grid.html`` share one definition of the rule.
-        if txn.is_deleted or is_cancelled(txn):
+        if txn.is_deleted:
             continue
 
         # Filter by income/expense.
@@ -478,6 +453,9 @@ def _match_row_in_period(
     2026-09-12 production restore (``from_scratch_architecture.md`` 10.4,
     trace 5: one-off 2584 Mother's Day against template 24, one-off 2581
     Homeschool Curriculum against template 21).
+
+    **A live item comes before a cancelled one**, because a key pressed on
+    the cell, and the command palette, take the cell's first item.
     """
     matched: list[GridItem] = []
     for txn in txn_by_period.get(period.period_id, []):
@@ -487,7 +465,7 @@ def _match_row_in_period(
             continue
         if not is_income_section and not txn.is_expense:
             continue
-        if txn.is_deleted or is_cancelled(txn):
+        if txn.is_deleted:
             continue
         if rk.template_id is not None:
             if txn.template_id != rk.template_id:
@@ -495,6 +473,8 @@ def _match_row_in_period(
         elif txn.recurs or txn.name != rk.txn_name:
             continue
         matched.append(txn)
+    # A stable sort: each half keeps the order it was loaded in.
+    matched.sort(key=is_cancelled)
     return matched
 
 
@@ -523,11 +503,7 @@ def build_matched_by_row_period(
        income/expense at ``build_row_keys`` time, but this redundant
        per-txn guard preserves the Jinja predicate verbatim.
     3. ``not txn.is_deleted``.
-    4. ``not is_cancelled(txn)`` -- routed through the centralized
-       ``is_cancelled`` helper so the Python producer and the Jinja
-       templates' Cancelled-status guard share the same cached-ID
-       source per E-15 / MED-02.
-    5. A row key carrying a ``template_id`` (a recurring definition's
+    4. A row key carrying a ``template_id`` (a recurring definition's
        row) matches by template id; a name row matches by name among the
        rows that do not recur (ruling **R-BAL34**; see
        :func:`_match_row_in_period`).
@@ -555,8 +531,9 @@ def build_matched_by_row_period(
         ``dict[(category_id, template_id, txn_name, period_id),
         list[GridItem]]``.  Keys are 4-tuples uniquely identifying
         the (row, period) cell; values are non-empty lists of items in
-        insertion order.  Cells with no matched items are omitted (the
-        macro callers default to ``[]`` via ``dict.get``).
+        insertion order, the live ones before the cancelled.  Cells with
+        no matched items are omitted (the macro callers default to ``[]``
+        via ``dict.get``).
     """
     # Group items by pay_period_id once so the inner predicate
     # only iterates the period-relevant subset.  Mirrors the
@@ -608,7 +585,7 @@ def due_captions_by_key(
     in: ``routes/grid/page`` for the grid and
     ``routes/_render_helpers.render_transaction_cell`` for the fragment.  It is
     the rule :class:`~app.routes._render_helpers.RenderAmounts` states for the
-    three amount maps, applied to the fourth thing a cell draws.
+    two amount maps, applied to the third thing a cell draws.
 
     **Keyed by :func:`cell_key` and INDEXED rather than guarded**, on this
     template's standing rule: Jinja's default ``Undefined`` compares unequal to
@@ -652,101 +629,3 @@ def due_captions_by_key(
         )
         for txn in transactions
     }
-
-
-def redemption_notes_by_key(
-    items: "Iterable[GridItem]", ctx: BalanceContext,
-) -> "dict[Hashable, str | None]":
-    """Return ``{cell_key(item): why a card payment asks for less, or None}``.
-
-    **The marker on a card payment an automatic redemption lowers**
-    (ruling#5805, task#5809): the card's cash back is redeemed with no row
-    of its own (ruling#5802), so the payment it lowers says by how much and why.
-    Both sides of the payment carry it, checking's and the card's: it is one
-    payment.  The figures are the pass's own
-    (:func:`~app.services.balance_at.payments_lowered_on`), the ones the cell's
-    amount was priced from.
-
-    **Every surface that draws the payment's cell publishes this map**: the grid
-    page (its cell, its phone card and its Plan row), and the fragment a click
-    swaps in.  A template INDEXES it for a transfer's side, so a surface that
-    forgets it raises rather than drawing no marker (the rule
-    :func:`due_captions_by_key` states).
-
-    Args:
-        items: The items being drawn, rows and transfer sides.
-        ctx: The read pass that prices them.  Only a card's worked-out payment
-            asks it anything, and that card's fold is what priced it.
-
-    Returns:
-        One entry per item: the sentence, or ``None`` for every item but a card
-        payment still planned that its card's automatic redemptions lower.
-
-    Raises:
-        ForeignAccountError: A payment's card belongs to another owner than
-            *ctx*'s.
-    """
-    notes: "dict[Hashable, str | None]" = {}
-    for item in items:
-        lowered = None
-        if isinstance(item, TransferLeg) and is_card_payment_definition(
-            item.transfer.template,
-        ):
-            lowered = payments_lowered_on(item.transfer.to_account, ctx).get(
-                item.transfer.id,
-            )
-        notes[cell_key(item)] = (
-            None if lowered is None else _redemption_note(lowered, ctx.as_of)
-        )
-    return notes
-
-
-def _redemption_note(lowered: LoweredPayment, as_of: date) -> str:
-    """Return the sentence a lowered card payment's marker says.
-
-    ruling#5805's words for one redemption: "$25.00 less: the card redeems
-    $25.00 of cash back by itself on Jan 15."  One the card has already made, whose
-    day is *as_of* or before it, is said in the past: "the card redeemed $25.00 of
-    cash back by itself on Jan 15" (task#6167).  Two or three are each named with
-    their day; more, which a minimum on a carried balance comes to, are given
-    as their sum, their number, and their first and last days, those made and
-    those to come each on their own.
-
-    Args:
-        lowered: The payment.
-        as_of: The read pass's day.
-
-    Returns:
-        The sentence.
-    """
-    def named(day: date) -> str:
-        """*day* as the grid says one, with its year where it is not the payment's."""
-        year = "" if day.year == lowered.dated_on.year else f", {day.year}"
-        return f"{day:%b} {day.day}{year}"
-
-    def said(redemptions: "list[AutomaticRedemption]", what: str) -> str:
-        """*redemptions*, one or more, with *what* after the first figure: named, or summed."""
-        first, *others = redemptions
-        if others and len(lowered.redemptions) > _MOST_REDEMPTIONS_NAMED:
-            together = sum((each.amount for each in redemptions), ZERO)
-            return (
-                f"{money_text(together)}{what} in {len(redemptions)} redemptions "
-                f"from {named(first.on)} to {named(others[-1].on)}"
-            )
-        *middle, last = [
-            f"{money_text(first.amount)}{what} on {named(first.on)}",
-            *(f"{money_text(each.amount)} on {named(each.on)}" for each in others),
-        ]
-        return f"{', '.join(middle)} and {last}" if middle else last
-
-    made = [each for each in lowered.redemptions if each.on <= as_of]
-    to_come = [each for each in lowered.redemptions if each.on > as_of]
-    # What is redeemed is said once, on whichever comes first.
-    clauses = [
-        f"{verb} {said(redemptions, ' of cash back by itself' if opens else '')}"
-        for verb, redemptions, opens in (
-            ("redeemed", made, True), ("redeems", to_come, not made),
-        )
-        if redemptions
-    ]
-    return f"{money_text(lowered.less)} less: the card {' and '.join(clauses)}."

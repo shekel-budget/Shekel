@@ -13,16 +13,12 @@ money is :class:`~decimal.Decimal`.
 """
 
 import enum
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
 from app.enums import CardPaymentModeEnum
-from app.services.liability_sign import owed
 from app.utils.money import ZERO
-
-from ._assertions import CashAnchorCorrection
 
 
 class StatementShortfall(enum.Enum):
@@ -81,13 +77,9 @@ class PaymentsThrough:
     of a day is already net of each payment its running total has taken in by
     then, and the first it takes in after is the one that pays that figure.
     The split is by the day the card takes a payment in, never the day it is
-    dated.  A payment dated the pass's day lands the day after (ruling R-G):
-    read on a paycheck's last day, the end of today is not net of it, so it
-    pays that figure.  And a row typed over and dated by a true-up is inside
-    the true-up's balance from its own day (ruling#2963).  So of two rows dated
-    the pass's day, read on a paycheck's last, one can be off the figure and
-    the other pay it: that day is then on both sides, each at its own rows'
-    money.
+    dated.  A payment dated the pass's day lands the day after (ruling R-G),
+    worked out or typed over: read on a paycheck's last day, the end of today is
+    not net of it, so it pays that figure.
 
     Attributes:
         held: What the card holds by the end of the day of the payments dated
@@ -110,14 +102,14 @@ class TrueUpDrop:
     the balance went down, asking that the payment be recorded if it was one.
     ruling#4178: every true-up since the statement's balance was taken is
     added up, and a drop is named only when together they lowered the card, by
-    the total, as of the latest.  Each figure is a true-up's correction
+    the total, as of the latest (:meth:`~._card_owed._CardOwed.dropped`).  Each
+    figure is a true-up's correction
     (:attr:`~._assertions.CashAnchorCorrection.delta`): what the owner stated
     over what the records, and the card's rows dated by then, already held.  So
-    a payment recorded, or one planned at the owner's own figure and dated by
-    the true-up, is inside it and lowers nothing.  A worked-out payment row is
-    not: the fold keeps a priced row outside its true-up (:mod:`._card_payment`),
-    so money the bank took for one still unmarked is named until the row is
-    marked.
+    a payment recorded is inside it and lowers nothing.  A payment still planned
+    is not, whoever set its figure: the fold keeps it outside every balance typed
+    (:func:`~._cash_plan.own_day_on_a_card`), so money the bank took for one still
+    unmarked is named until the row is marked.
 
     Attributes:
         on: The day of the latest true-up added up.
@@ -126,42 +118,6 @@ class TrueUpDrop:
 
     on: date
     by: Decimal
-
-    @classmethod
-    def between(
-        cls, corrections: "Sequence[CashAnchorCorrection]",
-        valued_on: date, lands_on: date,
-    ) -> "TrueUpDrop | None":
-        """Return what the true-ups the payment rule reads after *valued_on* lowered the card by.
-
-        ruling#4159 and ruling#4178 (:mod:`._card_payment`'s docstring).  The
-        window is the rule's own: after the statement's balance was taken, and
-        by the day before the asked payment lands, the last day the rule reads
-        a true-up for it.  The corrections in it are added up, so a typo a
-        later true-up fixes, or a charge that posts after one, lowers nothing.
-        A correction's delta is in the held sign, so what the card owes moved
-        by ``owed`` of their sum, the one sign flip; together they lowered it
-        when that is negative.
-
-        Args:
-            corrections: The card's true-ups' corrections, the fold's own, in
-                day order (:attr:`~._card_payment.CardPayments.corrections`).
-            valued_on: The day the statement's balance is taken at.
-            lands_on: The day a payment asked of its due date lands (ruling
-                R-G).
-
-        Returns:
-            The drop, dated the latest true-up in the window; ``None`` when
-            there is none, or together they did not lower the card.
-        """
-        window = [
-            correction for correction in corrections
-            if valued_on < correction.observed_on < lands_on
-        ]
-        moved = owed(sum((correction.delta for correction in window), ZERO))
-        if not window or moved >= ZERO:
-            return None
-        return cls(on=window[-1].observed_on, by=-moved)
 
 
 @dataclass(frozen=True)
@@ -175,7 +131,11 @@ class PaidWith:
 
     Attributes:
         payments: The transfers into the card dated after its balance was
-            taken and by its due date.
+            taken and by its due date; once that has passed, those that
+            arrived then (:attr:`~._card_credits._Credit.arrived_on`), as
+            :attr:`next_payment` reads them too, and a worked-out one nobody
+            has marked for what is known to have gone by then
+            (:mod:`._card_rows_known`).
         credits: The other money into the card in that window, a refund or a
             redemption, which lowers what is owed, and so the statement
             balance's and the card's figures, but is no payment toward the
@@ -250,10 +210,18 @@ class StatementToFallDue:  # pylint: disable=too-many-instance-attributes
         left_by_due_date: What was left to pay of it at the end of
             :attr:`due_on`, by amount (ruling#5785): the same rule read on
             the earlier of the pass's day and :attr:`due_on`.  So until then
-            it is :attr:`still_to_pay` itself, and after it a payment,
-            refund or true-up dated by :attr:`due_on` counts and a payment
-            dated later never does.  :attr:`minimum_met`, :attr:`grace_kept`
-            and :attr:`shortfall` read it.
+            it is :attr:`still_to_pay` itself.  After it a true-up dated by
+            :attr:`due_on` counts, and a refund made by then, and a payment that
+            had reached the card by then, whatever day its row is dated
+            (finding#6106, :attr:`~._card_credits._Credit.arrived_on`); one that
+            arrived later never does.  A worked-out payment nobody has marked
+            counts for what is known to have gone by then, a true-up after
+            :attr:`due_on` read for that alone (finding#6531,
+            :mod:`._card_rows_known`).  :attr:`balance` still goes by the row's day, so a
+            payment dated by the close that arrived after :attr:`due_on` is off
+            the balance and leaves the statement unpaid here.
+            :attr:`minimum_met`, :attr:`grace_kept` and :attr:`shortfall` read
+            it.
         lowered_by_true_ups: What the true-ups dated after its balance was
             taken, and by the last day the rule reads one for a payment dated
             :attr:`due_on`, lowered what the card owes by, added up
@@ -280,8 +248,9 @@ class StatementToFallDue:  # pylint: disable=too-many-instance-attributes
         """Whether its minimum was paid by the end of :attr:`due_on` (ruling#5785).
 
         None of the minimum's figure left then (:attr:`left_by_due_date`):
-        payments by then are its X (ruling#4258), and what the card owed then
-        caps it, so a true-up that cleared the card by then meets it, and a
+        payments by then are its X (ruling#4258), and what was left of the
+        statement then caps it, so true-ups that lowered the card by all of it
+        meet it, whatever was bought since its close (step#6524), and a
         payment made after the due date never does.  Before the due date, the
         plan's answer.
         """
@@ -293,10 +262,12 @@ class StatementToFallDue:  # pylint: disable=too-many-instance-attributes
 
         Ruling **R-CC2**'s test, as ruling#5785 reads it: none of the
         statement balance's figure left then (:attr:`left_by_due_date`).
-        Payments, refunds and true-ups dated by then count, as each lowers
-        what is owed, and a payment made late never does.  A true-up that
-        cleared the card keeps it: owing nothing, no interest is charged,
-        whether the drop was a payment or a statement entered too high.
+        Payments in by then and refunds and true-ups dated by then count, as
+        each lowers what is owed, and a payment that arrived late never does,
+        though its row was dated in time (finding#6106).  True-ups
+        that lowered the card by all that was left of it keep it, with purchases
+        made since still owed (step#6524): no interest is charged, whether the
+        drop was a payment or a statement entered too high.
         Before the due date, the plan's answer.  The card's page states it of
         its latest statement (ruling#5543, step#1035).
         """
@@ -332,13 +303,6 @@ class StatementChoices:
             minimum met the minimum is no choice.  None for a statement the
             plan pays in full, though everything on the card can still be
             left to pay: a charge after its close is a later statement's.
-            None either where :attr:`due_date_stated`.
-        due_date_stated: Whether the card's balance is already stated for
-            the due date itself, by a true-up dated that day (the pass's own
-            day, as no true-up is dated later) or the books opening then.  A
-            payment dated that day would be taken to be inside that figure
-            (ruling#2963), so planning one pays none of the statement,
-            and none can be planned toward it.
         above_what_is_left: For each amount offered at more than is left of
             it (:attr:`StatementToFallDue.still_to_pay`), by how much:
             task#4189, from task#4185's review, so the page says why its figure
@@ -361,7 +325,6 @@ class StatementChoices:
     """
 
     offered: "tuple[tuple[CardPaymentModeEnum, Decimal], ...]"
-    due_date_stated: bool
     above_what_is_left: "dict[CardPaymentModeEnum, Decimal]"
     enough_for_the_minimum: "Decimal | None"
 

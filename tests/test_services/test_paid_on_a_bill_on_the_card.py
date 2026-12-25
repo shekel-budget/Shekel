@@ -25,11 +25,11 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import status_seam, transaction_service
+from app.services import transaction_service
 from app.services.cash_ledger import account_opening_fact
 from app.services.grid_view_service import drawn_status
 from app.utils.dates import display_today
@@ -39,6 +39,7 @@ from tests._cards import (
     add_card,
     move_definition_to_checking,
 )
+from tests._events import events_of, payment_of
 from tests._test_helpers import add_txn, generate_row_of, make_expense_template
 from tests.test_services.test_card_payment_follows_what_is_owed import _scheduled
 from tests.test_services.test_card_payment_price import _card, _price
@@ -76,9 +77,9 @@ def _paid(row, **kwargs):
 
 
 def _payment(row):
-    """The row's one covering movement, as ``(account id, amount, settled on)``."""
-    movement = status_seam.covering_movement_of(row)
-    return (movement.account_id, movement.amount, movement.settled_on)
+    """The one payment on *row*, as ``(account id, amount, the day it happened)``."""
+    payment = payment_of(row)
+    return (payment.side.account_id, payment.amount, payment.happened_on)
 
 
 class TestPaidWithItsCardPicked:
@@ -94,10 +95,6 @@ class TestPaidWithItsCardPicked:
         row = _paid(_groceries(seed_user, seed_periods[0], account=card))
 
         assert row.status_id == _status(StatusEnum.DONE)
-        assert row.settled_on == _JAN_3
-        assert row.settled_day_basis_id == ref_cache.settled_day_basis_id(
-            SettledDayBasisEnum.ENTERED,
-        )
         assert _payment(row) == (card.id, _EIGHT_HUNDRED, _JAN_3)
         assert drawn_status(row) == DRAWN_CREDIT
 
@@ -134,7 +131,7 @@ class TestPaidWithItsCardPicked:
         ahead = display_today() + timedelta(days=10)
         row = _paid(_groceries(seed_user, seed_periods[0], account=card, due_date=ahead))
 
-        assert row.settled_on == display_today()
+        assert payment_of(row).happened_on == display_today()
 
     def test_a_bill_inside_the_cards_opening_is_refused(self, seed_user, seed_periods):
         """Dated the day the Visa's books open: inside its opening already, so refused.
@@ -152,14 +149,14 @@ class TestPaidWithItsCardPicked:
         db.session.expire_all()
         row = db.session.get(Transaction, row.id)
         assert row.status_id == _status(StatusEnum.PROJECTED)
-        assert not row.entries
+        assert not events_of(row)
 
-    def test_a_payment_kept_on_a_card_under_a_row_on_checking(self, seed_user, seed_periods):
-        """A Visa bill paid, reopened, moved to Checking: Paid books on the Visa, by its date.
+    def test_a_card_bill_undone_and_moved_to_checking(self, seed_user, seed_periods):
+        """A Visa bill paid, undone, moved to Checking: Paid books on Checking, today.
 
-        The payment kept on the Visa is where a one-click Paid books it
-        (``status_seam.tender_account_id_of``, finding#3105), so it lands
-        on a card and takes the row's own date, not today.
+        The undo takes the Visa payment away (step#6229), so the row is a
+        Checking bill never paid.  Until then the payment stayed on the Visa,
+        where a one-click Paid booked it again, by the row's date.
         """
         card = add_card(seed_user)
         template = make_expense_template(
@@ -173,14 +170,11 @@ class TestPaidWithItsCardPicked:
         db.session.commit()
         move_definition_to_checking(seed_user, row)
         row = db.session.get(Transaction, row.id)
-        assert (row.account_id, _payment(row)[0]) == (seed_user["account"].id, card.id), (
-            "precondition: the row is on Checking, its payment kept on the Visa"
-        )
+        assert row.due_date < display_today(), "precondition: today would differ"
 
         row = _paid(row)
 
-        assert _payment(row) == (card.id, _EIGHT_HUNDRED, row.due_date)
-        assert row.due_date < display_today(), "precondition: today would differ"
+        assert _payment(row) == (seed_user["account"].id, _EIGHT_HUNDRED, display_today())
 
 
     def test_an_envelope_with_no_purchases_keeps_today(self, seed_user, seed_periods):

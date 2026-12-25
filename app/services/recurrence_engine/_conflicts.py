@@ -100,6 +100,7 @@ from app.services.use_the_template import (
     UseRestore,
     restored_by_use,
     sits_off_its_definitions_account,
+    takes_its_definitions_price,
 )
 from app.utils.log_events import (
     BUSINESS,
@@ -207,7 +208,8 @@ def resolve_conflicts(
         transaction_ids: List of Transaction IDs to resolve.
         action:          'update' -- clear override/delete and hand the row
                          back to its definition; a deleted row its books
-                         hold stays deleted, untouched.
+                         hold stays deleted, untouched, and so does the line
+                         where money left over waits beside a bill.
                          'keep' -- leave the transaction unchanged.
                          'move' -- put a live, unpaid row changed by hand on
                          its definition's account, keeping its hand change
@@ -243,6 +245,9 @@ def resolve_conflicts(
 
     if action == "update":
         picked, skipped_count = _owned(transaction_ids, ctx)
+        # **Money waiting beside a bill takes nothing from the bill** (step#6530's
+        # Decision).  The page asks no price of it, so only a crafted answer names it.
+        picked = [txn for txn in picked if takes_its_definitions_price(txn)]
         # **A deleted row brought back returns on its definition's account**
         # (**ruling#3230**): it comes back as the definition's row, and
         # the books question below is asked where it will sit.  Moved and
@@ -364,7 +369,7 @@ def _put_on_its_definitions_account(txn: Transaction) -> None:
     """
     dates = RowDating.of(txn.template).of_a_row_put_here(txn)
     txn.account = db.session.get(Account, txn.template.account_id)
-    txn.due_date = dates.due_date
+    txn.stated_due_date = dates.due_date
     txn.on_card_from = dates.on_card_from
 
 

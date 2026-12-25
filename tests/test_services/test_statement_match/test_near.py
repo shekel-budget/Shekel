@@ -43,6 +43,8 @@ from app.services.statement_match._offers import BankLine
 from app.services.statement_match._subjects import CandidateRow, RowKind
 from app.services.statement_match._propose import propose
 
+from ._builders import the_bank_day
+
 _DAY = date(2026, 7, 2)
 
 #: The pay period every built row is budgeted in, as all 62 of the developer's
@@ -84,8 +86,7 @@ def _row(  # pylint: disable=too-many-arguments
     return CandidateRow(
         version_id=1,
         kind=kind, row_id=row_id, name=name,
-        cash_amount=Decimal(amount), settled_on=settled_on,
-        is_settled=settled_on is not None,
+        cash_amount=Decimal(amount), bank_day=the_bank_day(settled_on),
         transfer_id=transfer_id,
         period=_PERIOD,
         # A purchase's budget clock is its own day; the period start stands
@@ -108,10 +109,10 @@ def _reconciled(row_id, amount, made, asserted):
     return CandidateRow(
         version_id=1,
         kind=RowKind.PURCHASE, row_id=row_id, name="Groceries: Walmart",
-        cash_amount=Decimal(amount), settled_on=asserted, is_settled=True,
+        cash_amount=Decimal(amount),
+        bank_day=the_bank_day(asserted, SettledDayBasisEnum.ASSERTED),
         parent_id=900,
         purchased_on=made, period=_PERIOD,
-        settle_day_basis=SettledDayBasisEnum.ASSERTED,
     )
 
 

@@ -8,13 +8,10 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import MovementFigureSourceEnum
-from app.models.statement_match import StatementMatch
-from app.models.transaction_entry import TransactionEntry
 from app.services import balance_at, statement_match
 from app.services.balance_at import BalanceContext
 
+from tests._events import WhoSaid, event, events_of, match_on, payment_of, share_for
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_scope,
@@ -100,9 +97,7 @@ class TestRecordingALineAddsTheMovement:
             )
             db.session.flush()
 
-            assert db.session.query(StatementMatch).one().filed_at_import is (
-                filed_at_import
-            )
+            assert match_on(line.id).filed_at_import is filed_at_import
 
     def test_the_envelope_s_recorded_cost_grows_by_the_purchase(
         self, app, db, seed_user,
@@ -123,11 +118,11 @@ class TestRecordingALineAddsTheMovement:
             db.session.flush()
             db.session.expire(envelope)
 
-            assert envelope.covering_movements == [], (
+            assert payment_of(envelope) is None, (
                 "a purchases settlement records no figure of its own"
             )
             assert sum(
-                (entry.amount for entry in envelope.entries), Decimal("0"),
+                (one.amount for one in events_of(envelope)), Decimal("0"),
             ) == Decimal("177.96")
 
     def test_the_purchase_carries_BOTH_of_the_banks_days(
@@ -153,9 +148,9 @@ class TestRecordingALineAddsTheMovement:
             recorded = _record(seed_user, line, transaction_id=envelope.id)
             db.session.flush()
 
-            entry = db.session.get(TransactionEntry, recorded.entry_id)
-            assert entry.settled_on == posted
-            assert entry.purchased_on == posted - timedelta(days=3)
+            bought = event(recorded.entry_id)
+            assert bought.side.bank_day.day == posted
+            assert bought.happened_on == posted - timedelta(days=3)
             assert recorded.made_on == posted - timedelta(days=3)
 
     def test_the_purchase_says_the_BANK_wrote_its_figure(
@@ -182,11 +177,9 @@ class TestRecordingALineAddsTheMovement:
             recorded = _record(seed_user, line, transaction_id=envelope.id)
             db.session.flush()
 
-            entry = db.session.get(TransactionEntry, recorded.entry_id)
-            assert entry.amount == Decimal("57.96")
-            assert entry.figure_source_id == ref_cache.movement_figure_source_id(
-                MovementFigureSourceEnum.OBSERVED,
-            )
+            bought = event(recorded.entry_id)
+            assert bought.amount == Decimal("57.96")
+            assert share_for(bought, envelope).said_by is WhoSaid.BANK
 
     def test_a_line_stating_no_made_day_takes_the_posting_day(
         self, app, db, seed_user,
@@ -206,9 +199,9 @@ class TestRecordingALineAddsTheMovement:
             recorded = _record(seed_user, line, transaction_id=envelope.id)
             db.session.flush()
 
-            entry = db.session.get(TransactionEntry, recorded.entry_id)
-            assert entry.purchased_on == posted
-            assert entry.settled_on == posted
+            bought = event(recorded.entry_id)
+            assert bought.happened_on == posted
+            assert bought.side.bank_day.day == posted
 
     def test_the_line_stops_being_unexplained(self, app, db, seed_user):
         """Recorded through the SAME match door as every correspondence.

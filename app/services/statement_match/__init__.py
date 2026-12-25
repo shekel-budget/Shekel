@@ -109,12 +109,10 @@ The public surface, and what each piece is for:
   still carries :func:`release_match`'s one-click undo after a reload.
 * :func:`destinations_for` -- the budget lines that door may write into, which
   is the SAME set the screen offers, and :func:`current_destinations`, which
-  narrows it to the rows that still take a purchase as a pass has left them;
-  :func:`matched_subjects` is the one statement of what an accepted match has
-  already claimed.  **What this exports is what something
-  outside the package imports**: ``AppliedItem``, ``RefusedItem``,
-  ``MatchedSubjects`` and ``unmatched_rows`` were exported for symmetry and had
-  no importer at all, which is a surface nobody asked for.
+  narrows it to the rows that still take a purchase as a pass has left them.
+  **What this exports is what something outside the package imports.**  Whether a
+  bank line already explains a record is not here: ``money_moved`` answers it
+  (:func:`app.services.money_moved.explained`).
 * :func:`reconcile_page` and :class:`Tab` -- everything the RECONCILE screen
   displays, for one of its five tabs (plan step ``bank_import:X-gj-1a``,
   rulings **R-HP** and **R-HW**): one card per bank line carrying the verb it
@@ -219,10 +217,14 @@ from ._removals import (
     ReleasedMatch,
 )
 from ._batch import Consent, ReviewedBatch, apply_reviewed
-from ._came_back import FormEcho, refused_adds, refused_transfers
+from ._came_back import (
+    FormEcho,
+    refused_adds,
+    refused_matches,
+    refused_transfers,
+)
 from ._container import MintedEnvelopes
 from ._candidates import candidates_for
-from ._claims import matched_subjects
 from ._create import create_purchase_from_line
 from ._creations import (
     NEW_ENVELOPE,
@@ -293,13 +295,14 @@ from ._rules import (
     account_merchants,
     pipeline_for,
 )
-from ._stating import (
+from ._item_lines import parse_item_token
+from ._rule_submission import (
     RuleSubmission,
-    StatedRules,
     rule_creating,
     rule_naming,
-    state_rules,
+    rule_recording,
 )
+from ._stating import StatedRules, state_rules
 from ._gaps import BooksBound, ReviewBounds
 from ._reads import (
     ReviewSet,
@@ -444,6 +447,7 @@ __all__ = [
     "apply_reviewed",
     "FormEcho",
     "refused_adds",
+    "refused_matches",
     "refused_transfers",
     "as_reviewed",
     "as_reviewed_line",
@@ -459,10 +463,10 @@ __all__ = [
     "loan_month_question",
     "current_destinations",
     "destinations_for",
+    "parse_item_token",
     "parse_place_token",
     "place_token",
     "file_new_swipes",
-    "matched_subjects",
     "merchant_directory",
     "merchant_label",
     "opened_match",
@@ -482,5 +486,6 @@ __all__ = [
     "import_filed_acts",
     "rule_creating",
     "rule_naming",
+    "rule_recording",
     "state_rules",
 ]

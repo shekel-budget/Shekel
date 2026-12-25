@@ -231,12 +231,12 @@ def cash_balance_without_movement(
 
     :func:`cash_balance_at` with one input more (task#3095,
     ruling#3955): the same fold, over the account's walk less the movement
-    (:func:`~._cash_fold_what_if.fold_without_movement`).  Undo CC's credit line
-    asks it of the card a row's payment is on: what the card holds once the
-    press has moved the payment off it.  It writes nothing, and stores no
-    what-if on *ctx*: the pass keeps *account*'s real fold, which this
-    reads the walk of, so every other reading of *account* on the pass is
-    the account as it is.
+    (:func:`~._cash_fold_what_if.fold_without_movement`).  A paid bill's
+    left-in-credit line asks it of the card the bill's payment is on: what the
+    card holds once the payment is undone or moved to another account.  It
+    writes nothing, and stores no what-if on *ctx*: the pass keeps *account*'s
+    real fold, which this reads the walk of, so every other reading of
+    *account* on the pass is the account as it is.
 
     Args:
         account: The account the movement is on.  Its kind is NOT consulted.
@@ -380,7 +380,7 @@ def cash_daily_facts_series(
     first_day: date,
     last_day: date,
 ) -> "_cash_day_facts.CashDaySeries":
-    """Return each day's cash-flow balance beside the three tiers that moved it.
+    """Return each day's cash-flow balance beside the tiers that moved it.
 
     :func:`cash_daily_balance_series` with the day's MOVEMENT split out, for a
     reader comparing the account against a record kept OUTSIDE the app -- the
@@ -443,14 +443,15 @@ def books_lines_on(
 ) -> "list[BooksLine]":
     """Return the books' lines dated *day*, each saying whether it waits to post.
 
-    What makes up a day's :attr:`~._cash_day_facts.CashDayFacts.recorded` and
-    :attr:`~._cash_day_facts.CashDayFacts.waiting`, read off the one
-    classification those two are split by (:func:`~._assertions.lines_on`), so a
-    reader listing a day lists all of it and marks what waits: the lines not
-    waiting sum to the day's ``recorded``, the rest to its ``waiting``
-    (ruling#5371).  The account's settled movements, and on a card its rows
-    counted from their dates (ruling#2926), its purchases in flight, each
-    under its movement, and the redemptions it makes by itself (task#6167).
+    What makes up a day's :attr:`~._cash_day_facts.CashDayFacts.recorded`,
+    :attr:`~._cash_day_facts.CashDayFacts.waiting` and
+    :attr:`~._cash_day_facts.CashDayFacts.early`, read off the one
+    classification those are split by (:func:`~._assertions.lines_on`), so a
+    reader listing a day lists all of it and marks what waits (ruling#5371) and what a
+    typed balance held before the bank took it (step#6768).  The account's settled
+    movements, and on a card its rows counted from their dates (ruling#2926), its
+    purchases in flight, each under its movement, and the redemptions it makes by
+    itself (task#6167).
 
     Args:
         account: The account to read.  Must be session-attached.
@@ -508,8 +509,8 @@ def cash_last_record_on(
     """
     _require_scenario(ctx)
     walk = _cash_fold.assembled_fold(account, ctx).walk
-    days = [fact.settled_on for fact in walk.source_facts]
-    days.extend(fact.observed_on for fact in walk.anchor_facts)
+    days = [share.side.bank_day.civil for share in walk.moved]
+    days.extend(fact.observed_on.civil for fact in walk.anchor_facts)
     return max((day for day in days if day <= ctx.as_of), default=None)
 
 
@@ -842,7 +843,7 @@ def cash_anchor_history(
     # ``correction=correction.delta`` reads as a self-reference.
     rows = [
         CashAnchorRow(
-            observed_on=booked.observed_on,
+            observed_on=booked.observed_on.civil,
             recorded_at=booked.anchor.asserted_at,
             recorded_on=booked.anchor.recorded_on,
             recorded=booked.anchor.anchor_balance,

@@ -48,10 +48,10 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db as _db
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.ledger_lines import linked_key, transit_key
+from tests._events import events_of
 from tests._ledger_reads import (
     account_net,
     budgeted_nets_by_period,
@@ -60,7 +60,6 @@ from tests._ledger_reads import (
 from tests._records_oracle import settled_transfer_effect
 from tests._test_helpers import (
     create_account_of_type,
-    transfer_side_record,
     typed,
 )
 from app.services import cash_ledger
@@ -207,7 +206,7 @@ class TestSettleBooksBothSides:
 
         Arithmetic: the settle booked +100 to Savings (total 200.00 on the
         $100.00 opening); archiving Done -> Settled keeps both movements
-        dated under contributing parents, so nothing moves: Savings still
+        dated, so nothing moves: Savings still
         nets 200.00 and the ledger still reconciles.
         """
         with app.app_context():
@@ -246,9 +245,8 @@ class TestRevertReverses:
         """done -> projected takes the effect off; Savings is back on its opening.
 
         Arithmetic: the settle booked +100 on Savings and -100 on Checking
-        (each against transit); reverting UN-DATES both covering movements
-        (ruling **R-BAL61**), so neither side books anything.  The reverted
-        transfer's side records are un-dated, so it drops from
+        (each against transit); reverting takes both covering movements away
+        (step#6229), so neither side books anything: the transfer drops from
         settled_transfer_effect, and the Savings total lands back on its
         $100.00 opening.
         """
@@ -361,10 +359,7 @@ class TestDeleteAndRestore:
             transfer_service.restore_transfer(transfer.id, user_id)
             _db.session.commit()
             assert transfer.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert _db.session.query(TransactionEntry).filter(
-                (TransactionEntry.expense_transfer_id == transfer.id)
-                | (TransactionEntry.income_transfer_id == transfer.id),
-            ).count() == 0
+            assert not events_of(transfer)
             assert account_net(
                 _db.session, savings.id, scenario_id,
             ) == Decimal("100.00")
@@ -495,10 +490,7 @@ class TestZeroCorrectionWithdrawsTheLegs:
                 _db.session, checking.id, scenario_id,
             ) == Decimal("1000.00")
             assert ledger_net(_db.session, transit_key(), scenario_id) == 0
-            for account in (checking, savings):
-                assert transfer_side_record(
-                    _db.session, transfer.id, account.id,
-                ) is None
+            assert not events_of(transfer)
             _assert_reconciles(scenario_id, checking, savings)
 
 

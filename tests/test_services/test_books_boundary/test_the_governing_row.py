@@ -7,16 +7,15 @@ import pytest
 import sqlalchemy as sa
 
 from app.models.account_opening import AccountOpening
-from app.models.transaction_entry import TransactionEntry
 from app.services.cash_ledger import account_opening_fact
 from tests._test_helpers import (
+    add_txn,
     append_only_guard_lifted,
     create_account_of_type,
     create_settled_cash_transaction,
-    figure_source_columns,
+    purchase_row,
     refused_by_database_rule,
     restate_account_opening,
-    settle_day_columns,
 )
 
 from ._helpers import (
@@ -296,28 +295,20 @@ class TestTheGoverningRowIsWhatIsGraded:
         with app.app_context():
             account = seed_user["account"]
             opened_on = _books_open_on(account)
-            parent = create_settled_cash_transaction(
-                seed_user, seed_periods[0], Decimal("40.00"),
-                settled_on=opened_on + timedelta(days=5), name="envelope",
+            parent = add_txn(
+                db.session, seed_user, seed_periods[0], "envelope", "40.00",
+                is_envelope=True,
             )
-            entry = TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=parent.id,
-                account_id=account.id,
-                owner_id=parent.user_id,
-                user_id=seed_user["user"].id,
-                amount=Decimal("10.00"),
-                description="purchase",
-                # BEFORE the books, which is legal: a purchase DATE says
-                # when the card was swiped and only ``settled_on`` says when
-                # cash moved.  It also has to precede the settle day the
-                # UPDATE below writes, or
-                # ``ck_transaction_entries_settled_not_before_purchase``
-                # refuses first and this case would grade that instead.
-                purchased_on=opened_on - _ONE_DAY,
-                **settle_day_columns(opened_on + timedelta(days=5)),
+            # The purchase is BEFORE the books, which is legal: a purchase DATE
+            # says when the card was swiped and only ``settled_on`` says when
+            # cash moved.  It also has to precede the settle day the
+            # UPDATE below writes, or
+            # ``ck_transaction_entries_settled_not_before_purchase``
+            # refuses first and this case would grade that instead.
+            entry = purchase_row(
+                parent, Decimal("10.00"), opened_on - _ONE_DAY,
+                bank_day=opened_on + timedelta(days=5), description="purchase",
             )
-            db.session.add(entry)
             db.session.commit()
 
             db.session.execute(

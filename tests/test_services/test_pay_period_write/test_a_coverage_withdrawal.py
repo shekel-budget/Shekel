@@ -6,8 +6,6 @@ the rolling top-up.
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import text
-
 from app import ref_cache
 from app.enums import StatusEnum
 from app.models.transaction import Transaction
@@ -19,6 +17,7 @@ from app.services import (
     pay_schedule_service,
     transfer_service,
 )
+from tests._events import event_of, payment_of, side_on
 from tests._test_helpers import (
     rhythm_of,
     add_txn,
@@ -26,7 +25,6 @@ from tests._test_helpers import (
     create_savings_account,
     freeze_today,
     record_paydays_across_a_hole,
-    transfer_side_settle_day,
 )
 from app.models.amount_ownership import AmountOwnership
 
@@ -79,7 +77,7 @@ class TestACoverageWithdrawalIsAccepted:
         )
 
     def test_an_append_past_a_late_row_is_ACCEPTED(
-        self, app, db, seed_user, seed_periods,
+        self, app, db, seed_user, seed_periods, monkeypatch,
     ):
         """The false refusal R-PC1's first wording would have produced.
 
@@ -93,6 +91,8 @@ class TestACoverageWithdrawalIsAccepted:
         on ``/grid`` and ``/dashboard``, that refusal was a permanent 500 on
         both pages.
         """
+        # The day the late row settles.
+        freeze_today(monkeypatch, date(2026, 5, 30))
         with app.app_context():
             user_id = seed_user["user"].id
             self._settled_row(
@@ -114,7 +114,7 @@ class TestACoverageWithdrawalIsAccepted:
             assert rows[-1] == (date(2026, 5, 22), date(2026, 6, 4), 10)
 
     def test_a_truncate_that_strands_a_settled_row_is_ACCEPTED(
-        self, app, db, seed_user, seed_periods,
+        self, app, db, seed_user, seed_periods, monkeypatch,
     ):
         """The case the deleted rule refused, and it must now go through.
 
@@ -128,6 +128,8 @@ class TestACoverageWithdrawalIsAccepted:
         fact about when the bank moved money, and re-dating it to satisfy a
         calendar edit would falsify the one clock the ledger reads.
         """
+        # The day the row settles, inside the stretched paycheck.
+        freeze_today(monkeypatch, date(2026, 6, 15))
         with app.app_context():
             user_id = seed_user["user"].id
             row = self._settled_row(
@@ -159,10 +161,10 @@ class TestACoverageWithdrawalIsAccepted:
             assert survivor is not None
             assert survivor.pay_period_id == home_period_id
             # The settle day is now outside every paycheck, and untouched.
-            assert survivor.settled_on == date(2026, 6, 15)
+            assert payment_of(survivor).happened_on == date(2026, 6, 15)
 
     def test_a_truncate_that_strands_NOTHING_is_accepted(
-        self, app, db, seed_user, seed_periods,
+        self, app, db, seed_user, seed_periods, monkeypatch,
     ):
         """The control, and the point is that it reads IDENTICALLY to the above.
 
@@ -173,6 +175,8 @@ class TestACoverageWithdrawalIsAccepted:
         merged so a future rule that starts discriminating on that day again
         fails one of the two.
         """
+        # The day the case above runs on.
+        freeze_today(monkeypatch, date(2026, 6, 15))
         with app.app_context():
             user_id = seed_user["user"].id
             self._settled_row(
@@ -198,7 +202,7 @@ class TestACoverageWithdrawalIsAccepted:
             )
 
     def test_a_stranded_TRANSFER_keeps_its_settle_day_on_both_sides(
-        self, app, db, seed_user, seed_periods,
+        self, app, db, seed_user, seed_periods, monkeypatch,
     ):
         """The transfer and its two sides' day survive a truncate that strands them.
 
@@ -211,14 +215,16 @@ class TestACoverageWithdrawalIsAccepted:
         different: a writer that "repaired" a stranded transfer by deleting
         it, or by re-dating or deleting a side's record, would break this
         shape while looking correct on the other.  The writer touches none of
-        them, which is what makes that unreachable.  The day is planted on the
-        two records and read back off each side's own, which fails on a side
-        holding none (ruling **R-BAL167** class 1, where the shadows carried
+        them, which is what makes that unreachable.  The settle dates both
+        records, and the day is read back off each side's own, which fails on a
+        side holding none (ruling **R-BAL167** class 1, where the shadows carried
         it).  The case also counted the shadows and their two types
         (Invariants 1 and 2: exactly two shadows, never orphaned) until plan
         step ``balance:X-bi-6-4d-2`` made a transfer one row (ruling
         **R-BAL258**), so those reads went with them.
         """
+        # The day the transfer settles, inside the stretched paycheck.
+        freeze_today(monkeypatch, date(2026, 6, 15))
         with app.app_context():
             user_id = seed_user["user"].id
             savings = create_savings_account(
@@ -238,13 +244,6 @@ class TestACoverageWithdrawalIsAccepted:
             # Created Projected, then settled: the create makes no settled
             # transfer (ruling R-BAL379).
             transfer_service.settle_transfer(xfer_id, user_id)
-            db.session.execute(
-                text(
-                    "UPDATE budget.transaction_entries SET settled_on = :day "
-                    "WHERE expense_transfer_id = :t OR income_transfer_id = :t"
-                ),
-                {"day": date(2026, 6, 15), "t": xfer_id},
-            )
             # Seven weeks past the 05-08 record: a hole the writer refuses
             # (plan step C17-c-2a, ruling R-PC67), built through the tree's
             # helper because the subject here is the TRUNCATE that follows.
@@ -263,9 +262,10 @@ class TestACoverageWithdrawalIsAccepted:
             assert _paydays(user_id)[-1] == (
                 self._LAST_PAYDAY, self._LAST_COVERED, 9,
             )
-            assert db.session.get(Transfer, xfer_id) is not None
+            stranded = db.session.get(Transfer, xfer_id)
+            assert stranded is not None
             assert {
-                transfer_side_settle_day(db.session, xfer_id, account_id).day
+                side_on(event_of(stranded), account_id).bank_day.day
                 for account_id in (seed_user["account"].id, savings.id)
             } == {date(2026, 6, 15)}
 
@@ -290,8 +290,9 @@ class TestACoverageWithdrawalIsAccepted:
         Today is pinned inside the 2026-03-13 paycheck so that regenerate
         RETAINS it (with the five before it) and rebuilds from 2026-03-27: the
         retained schedule covers only to 2026-03-26 for one statement, and the
-        rebuilt one runs to 2026-07-16 -- past the 2026-06-15 the row settled
-        on.
+        rebuilt one runs to 2026-07-16.  The settled row is dated today: until
+        step#6465 it was dated 2026-06-15, past the retained half, which no door
+        writes, since the paycheck today falls in is always retained.
         """
         freeze_today(monkeypatch, date(2026, 3, 20))
         with app.app_context():
@@ -301,7 +302,7 @@ class TestACoverageWithdrawalIsAccepted:
                 if period.start_date == date(2026, 3, 13)
             )
             self._settled_row(
-                db.session, seed_user, retained, date(2026, 6, 15),
+                db.session, seed_user, retained, date(2026, 3, 20),
             )
             db.session.commit()
 
@@ -316,7 +317,7 @@ class TestACoverageWithdrawalIsAccepted:
 
             rows = _paydays(user_id)
             assert rows[-1] == (date(2026, 7, 3), date(2026, 7, 16), 13)
-            # The day the two-call version refused on is covered by the result.
+            # The rebuilt half is there: a day past what was retained is covered.
             assert any(
                 start <= date(2026, 6, 15) <= end for start, end, _index in rows
             )
@@ -329,7 +330,7 @@ class TestACoverageWithdrawalIsAccepted:
             ] == []
 
     def test_the_rolling_topup_APPENDS_where_it_used_to_decline(
-        self, app, db, seed_user, seed_periods,
+        self, app, db, seed_user, seed_periods, monkeypatch,
     ):
         """The read-path write has nothing left to swallow.
 
@@ -350,6 +351,8 @@ class TestACoverageWithdrawalIsAccepted:
         leaving the row that settled 2026-05-18 outside every paycheck.  The
         row is untouched and the window fills.
         """
+        # The day the row settles.
+        freeze_today(monkeypatch, date(2026, 5, 18))
         with app.app_context():
             user_id = seed_user["user"].id
             row = self._settled_row(
@@ -378,7 +381,7 @@ class TestACoverageWithdrawalIsAccepted:
             # append, so the settle day below is now covered by nothing.
             assert rows[-2] == (self._LAST_PAYDAY, date(2026, 5, 10), 9)
             survivor = db.session.get(Transaction, row_id)
-            assert survivor.settled_on == date(2026, 5, 18)
+            assert payment_of(survivor).happened_on == date(2026, 5, 18)
             assert not any(
                 start <= date(2026, 5, 18) <= end for start, end, _index in rows
             )

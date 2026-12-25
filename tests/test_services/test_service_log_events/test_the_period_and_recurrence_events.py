@@ -32,6 +32,7 @@ from tests._test_helpers import (
     record_paydays_across_a_hole,
     rhythm_of,
     start_test_pay_list,
+    leftover_answer_for,
 )
 
 from ._helpers import _LogCapture
@@ -174,6 +175,7 @@ class TestRecurrenceEngineLogging:
                 account_id=seed_user["account"].id,
                 category_id=next(iter(seed_user["categories"].values())).id,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+                leftover_answer_id=leftover_answer_for(),
                 name="X-au-d logging control",
             )
             db.session.add(template)

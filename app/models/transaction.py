@@ -8,13 +8,16 @@ actual amounts plus a status workflow.
 
 from datetime import date
 
+from sqlalchemy import and_
 from sqlalchemy.ext.hybrid import hybrid_property
+from sqlalchemy.orm import foreign
 
 from app.extensions import db
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.models.amount_ownership import from_columns
 from app.models._derived_flag import DerivedFlag
+from app.models._due_date import DueDatedMixin
 from app.models._transaction_table_args import transaction_table_args
 from app.models.mixins import (
     OptimisticLockMixin,
@@ -22,11 +25,12 @@ from app.models.mixins import (
     SoftDeleteOverridableMixin,
     TimestampMixin,
 )
+from app.models.paycheck_leftover_choice import PaycheckLeftoverChoice
 from app.models.transaction_entry import TransactionEntry
-from app.utils.dates import days_paid_before_due
 
 
 class Transaction(
+    DueDatedMixin,
     OptimisticLockMixin,
     SettleDatedMixin,
     SoftDeleteOverridableMixin,
@@ -97,7 +101,7 @@ class Transaction(
     its own pay period moves the balance in one column while its income /
     expense subtotal sits in another.  The same split is stated on
     ``TransactionEntry`` (``purchased_on`` beside its own ``settled_on``), on
-    ``cash_ledger.CashSourceFact``, and on a loan payment (``due_date`` beside
+    ``money_moved.Share``, and on a loan payment (``due_date`` beside
     its pay period).
 
     **``settled_on`` REPLACED a ``paid_at`` instant at plan step X-f1** (ruling
@@ -370,28 +374,19 @@ class Transaction(
     # (``596408fab6f1``): constitutive on a bare row, dead on a generated one,
     # sealed at X-bi-1 / X-bi-1b so the dead half could not be read.  Every
     # plan row now names a definition, and the definition states both
-    # (:attr:`~app.models.transaction_template.TransactionTemplate.is_envelope`
+    # (:attr:`~app.models.transaction_template.TransactionTemplate.leftover_setting`
     # and ``companion_visible``); :attr:`tracks_purchases` and
     # :attr:`visible_to_companion` read them there.
     # is_override and is_deleted are provided by SoftDeleteOverridableMixin.
     notes = db.Column(db.Text)
-    # EVERY ROW IS DATED, NOT NULL since step#1034.  A row of a definition
-    # always carried this date (plan step **X-bv-2**, rulings **R-BAL6** and
-    # **R-BAL17**, finding **BAL-463**), because amount rule 3 prices it from
-    # its definition's series as of THIS day, ruling **D5** forbids the pay
-    # period's bounds in its place, and an undated one cannot be priced at all.
-    # ``ck_transactions_template_row_needs_due_date`` held that while a row
-    # could name no definition; every row names one now (:attr:`template_id`),
-    # so migration ``b7bf7238c785`` made it this NOT NULL and dropped the CHECK.
-    # A one-off's row is due on its paycheck's start unless the owner states a
-    # day (ruling **R-BAL22**; the cutover at ``X-bi-7d-2`` dated every bare
-    # row so), or on a card today once that paycheck has started
-    # (**ruling#2965**, ``one_off.due_date_for``).
-    due_date = db.Column(db.Date, nullable=False)
+    # The day a row is DUE is ``DueDatedMixin``'s: :attr:`due_date`, which amount rule 3
+    # prices the row on (rulings **R-BAL6** and **R-BAL17**), over ``stated_due_date``,
+    # the day somebody gave it.  A one-off given none stores none (step#6536).
+    _definition_key = "template_id"
     # WHICH OCCURRENCE this row is: a GENERATED row's is the date the
     # template's cadence named when the recurrence engine wrote it (plan step
-    # **R17**, the first leaf of **R5**); a one-off's is its due date (ruling
-    # **R-BAL25**).  It is the row's IDENTITY under its definition, which is why it
+    # **R17**, the first leaf of **R5**); a one-off's is the due date somebody gave
+    # it (ruling **R-BAL25**).  It is the row's IDENTITY under its definition, which is why it
     # sits here beside ``template_id`` / ``pay_period_id`` / ``scenario_id``
     # (what the row IS) and deliberately NOT in
     # ``recurrence_engine._amounts.DerivedRowFields`` (what the definition
@@ -404,22 +399,20 @@ class Transaction(
     # named and the next whole-schedule pass wrote a second one -- measured on
     # a production clone 2026-08-27 at **8 rows / $1,482.93 from ONE pass**,
     # seven of them already Paid.  ``pay_period_id`` is the FUNDING and the
-    # owner may move it; this column is the cadence, and only re-placing a
-    # one-off's date rewrites it (``one_off.state_due_date``, and
-    # carry-forward's ``re_placed`` pass, which states the same rule in
-    # SQL).
+    # owner may move it; this column is the cadence, and only a new date on a
+    # one-off rewrites it (``one_off.state_dates``, and carry-forward's
+    # ``re_placed`` pass, which states the same rule in SQL).
     #
     # **NULL means the row answers no occurrence**, and that is a real state
     # rather than a gap -- so this is nullable where plan step R5's
-    # specification said ``NOT NULL``.  One live writer creates a
-    # template-linked row that answers no occurrence: ``carry_forward_service``
-    # rolls an unspent envelope into a fresh ``is_override`` row where the
-    # next paycheck holds none to take it.  The one-time transfer's producer
-    # (``one_time_transfer.place_one_time_transfer``), named here as a
-    # second, writes a TRANSFER and no row of this table, and that transfer
-    # records its due date as the occurrence it answers (ruling **R-BAL94**,
-    # :attr:`app.models.transfer.Transfer.occurs_on`); a one-off's row does
-    # the same (ruling **R-BAL25**).  **The envelope row is DATED
+    # specification said ``NOT NULL``.  Two live writers create a
+    # template-linked row that answers no occurrence.  ``one_off.place_row_of``
+    # does for a one-off nobody gave a day (step#6536): one given a day answers
+    # that day (ruling **R-BAL25**), as a one-time transfer does (ruling
+    # **R-BAL94**, :attr:`app.models.transfer.Transfer.occurs_on`).  And
+    # ``carry_forward_service`` rolls an unspent envelope into a fresh
+    # ``is_override`` row where the next paycheck holds none to take it.
+    # **That envelope row is DATED
     # since 2026-09-06** (``_execute._leftover_due_date``) and this column is
     # still NULL: a row priced by its definition resolves on its own due date,
     # but no occurrence names it.  On a production clone the backfill
@@ -434,14 +427,17 @@ class Transaction(
     # $26,000 where the correct answer is 11 / $5,500, at the unarchive
     # door on the developer's own data.
     occurs_on = db.Column(db.Date, nullable=True)
-    # The day a REPEATING row came onto the card it is on (**ruling#4836**).  A card
-    # counts a row from its date, so such a row is due the later of this day and the one
-    # its rule gives it (``recurrence.day_on_a_card``), and each regeneration works that
-    # date out again from here.  The recurrence engine writes it
-    # (``card_row_dates.RowDating``, which says which day it is).
+    # The day the row came onto the card it is on (**ruling#4836**).  A card counts a
+    # row from its date, so a repeating row is due the later of this day and the one its
+    # rule gives it (``due_days.day_on_a_card``), and each regeneration works that date
+    # out again from here; the recurrence engine writes it (``card_row_dates.RowDating``,
+    # which says which day it is).  A one-off nobody gave a day is due the later of this
+    # day and its paycheck's first (``due_days.day_a_row_shows``, step#6536): the door
+    # that adds or moves it writes this.
     #
-    # NULL where no card counts the row from a date its rule gives it: off a card, on an
-    # envelope, and on a row no rule dates (a one-off, whose date is its owner's).
+    # NULL where no card has counted the row from its date.  A repeating row off a card,
+    # or an envelope on one, holds none.  A one-off nobody gave a day keeps its own as it
+    # leaves the card or becomes an envelope, since that may be the day it is due.
     on_card_from = db.Column(db.Date, nullable=True)
     # The day the row's repeat gave it when it was WRITTEN (**ruling#5109**), which
     # nothing changes afterwards: not a move, not an edit of the repeat, not a card moving
@@ -583,6 +579,22 @@ class Transaction(
         "Transaction", foreign_keys=[rolled_into_id],
         back_populates="rolled_into", passive_deletes="all",
     )
+    # The choice STORED for this row's item in this row's paycheck, or ``None``
+    # (step#6530); ``leftover_choice_in_force`` says whether it counts.  Joined on
+    # the three facts the choice is keyed by, not on this row: two rows of one item
+    # in one paycheck read the one choice.  Read-only, so no write of a row touches
+    # it: ``paycheck_leftover_service`` is its one writer.
+    leftover_choice = db.relationship(
+        PaycheckLeftoverChoice,
+        primaryjoin=lambda: and_(
+            Transaction.template_id
+            == foreign(PaycheckLeftoverChoice.transaction_template_id),
+            Transaction.scenario_id == foreign(PaycheckLeftoverChoice.scenario_id),
+            Transaction.pay_period_id
+            == foreign(PaycheckLeftoverChoice.pay_period_id),
+        ),
+        uselist=False, viewonly=True,
+    )
     # **A ROW'S DELETE NEVER TAKES ITS MOVEMENTS, at this layer or the
     # database's** (plan step ``credit_card:CC-5-4a-4``, rulings **R-CC54**
     # and **R-CC64**).  A payment or a purchase is money that moved, and a
@@ -619,26 +631,19 @@ class Transaction(
         ``X-bi-3a`` a settle writes one of them itself -- the covering
         movement, the payment row that records a bill's, a paycheck's, a
         transfer leg's or an empty envelope's money the way a purchase
-        records an envelope's (``status_seam._covering``).  Since ``X-bi-3e-2``
-        a revert KEEPS that movement, un-dated, so it sits in ``entries``
-        under a Projected row; every reader that means the purchases -- the
-        fold's reservation, the reconcile panel's offer, carry-forward's
-        leftover, the grid's sums and the settle's own booking -- reads THIS
-        and never the family.  Worked on a `$100.00` envelope reverted after
-        a typed `$120.00` close: over the family the projection would hold
-        `$120.00` where a reverted row is worth its PLAN, the panel would
-        offer a phantom `$120.00` purchase, carry-forward would roll
-        `$0.00` of the `$100.00`, and a re-settle after one real `$30.00`
-        purchase would offer `$150.00`; over the purchases each reads
-        `$100.00` / nothing / `$100.00` / `$30.00`.  Live before that step on
-        8 settled production envelopes (`$794.79`) whose purchase list showed
-        the movement as a purchase.
+        records an envelope's (``status_seam._covering``).  A settled row's
+        ``entries`` hold that movement, so every reader that means the
+        purchases -- the fold's reservation, the reconcile panel's offer,
+        carry-forward's leftover, the grid's sums and the settle's own
+        booking -- reads THIS and never the family.  Live before ``X-bi-3e-2``
+        on 8 settled production envelopes whose purchase list showed the
+        movement as a purchase.  (Until step#6229 a row set back to Projected
+        held one too, un-dated; an undo removes it now.)
 
         A derivation over the loaded collection, never a second relationship
         on the same foreign key (a second write-capable path to one table was
         rejected in the loop) -- so it costs no query where ``entries`` is
-        loaded, and ``status_seam.covering_clause()`` is its query-side twin
-        for a reader that filters in SQL.  A :class:`DerivedFlag` so the
+        loaded.  A :class:`DerivedFlag` so the
         class-level name refuses to key a query rather than silently
         matching nothing.  Order is ``entries``' own
         (``TransactionEntry.listed_order``).
@@ -666,6 +671,23 @@ class Transaction(
             when none.
         """
         return [entry for entry in self.entries if entry.covers_settlement]
+
+    @hybrid_property
+    def closed_on(self):
+        """Return the day this row was closed, or ``None`` while it is open.
+
+        A fact about the PLAN, which its money's day is not (the Decision on step#6232): an
+        envelope whose last purchase cleared on Oct 6 and that was marked paid on Oct 9 was
+        closed on Oct 9, and no money moved that day.  A bill's payment moved the day the
+        bill was closed.  What moved, and when, is :mod:`app.services.money_moved`'s.
+
+        A name over the column until step#6236 decides whether that day is kept.  On the
+        class it is the column, so a query can filter by it.
+
+        Returns:
+            The civil day, or ``None``.
+        """
+        return self.settled_on
 
     @hybrid_property
     def estimated_amount(self):
@@ -774,8 +796,10 @@ class Transaction(
         doors fork on exactly this: the popover
         edits such a row's name, category, flags and price on its
         DEFINITION (**R-BAL23**) and restates its price in place
-        (**R-BAL29**); a period move re-places it (**R-BAL33**), at both
-        doors that move a row; its due date may move but not clear; its
+        (**R-BAL29**); off a card a period move keeps the due date it was
+        given, and one given none follows its paycheck (step#6536), where a
+        card dates it by **ruling#2976**, at both doors that move a row; its
+        due date may move but not clear; its
         delete disposes of the definition it was the last row of
         (**R-BAL27**, ``definition_delete.is_last_row_of_its_definition``).
         Each spelled ``template_id is not None and not recurs`` for itself
@@ -794,9 +818,10 @@ class Transaction(
         **The ONE accessor** for the "is this an envelope / entry-capable
         row?" question across services, routes and templates (ruling
         **R-JQ**, plan step ``balance:X-bi-1``): it DERIVES and is never
-        stored.  The answer is the DEFINITION's ``is_envelope`` -- the
-        definition owns the setting for every row it generates or places,
-        and every row names one (:attr:`recurs` says why).
+        stored.  The definition owns the setting for every row it generates or
+        places, and every row names one (:attr:`recurs` says why); the setting
+        is dated, so the answer is the one in force on THIS row's paycheck
+        (:attr:`payday`, step#6530).
 
         A :class:`DerivedFlag` rather than a hybrid, on purpose: no query
         keys on this predicate and none is planned -- the settle path that
@@ -804,7 +829,45 @@ class Transaction(
         not in a ``WHERE`` -- so a query written over the class-level name
         refuses to build.
         """
-        return self.template.is_envelope
+        return ref_cache.leftover_answer_is_pooled(self.leftover_answer_id)
+
+    @property
+    def leftover_answer_id(self) -> int:
+        """What this row's item says happens to money left over in THIS paycheck.
+
+        The ``ref.leftover_answers`` id in force on :attr:`payday`
+        (:meth:`~app.utils.leftover.LeftoverSetting.answer_on`, step#6530).
+        """
+        setting = self.template.leftover_setting
+        if not setting.changes:
+            # One answer for every paycheck, so which one this row is in, a
+            # load of its own, is not asked.
+            return setting.first
+        return setting.answer_on(self.payday)
+
+    @property
+    def leftover_outcome_id(self) -> int:
+        """What happens to THIS paycheck's money left over, the owner's choice first.
+
+        :attr:`leftover_answer_id` unless the owner chose otherwise for this
+        paycheck (:attr:`leftover_choice_in_force`).
+        """
+        choice = self.leftover_choice_in_force
+        return self.leftover_answer_id if choice is None else choice.leftover_answer_id
+
+    @property
+    def leftover_choice_in_force(self) -> PaycheckLeftoverChoice | None:
+        """The owner's choice for this paycheck's money left over, where one counts.
+
+        :attr:`leftover_choice` while the row is an envelope of an item that
+        repeats, which is where its card shows the choice (step#6530).  Set to
+        "Unpaid until paid" the paycheck is a bill's, and an item that repeats no
+        more has its own answer edited on the card instead: in both, a choice made
+        before is kept and not read, so nothing follows an answer no screen shows.
+        """
+        if not self.recurs or not self.tracks_purchases:
+            return None
+        return self.leftover_choice
 
     @DerivedFlag
     def visible_to_companion(self):
@@ -830,53 +893,12 @@ class Transaction(
 
         Returns a positive integer for future due dates and a negative
         integer for overdue transactions.  Returns None when the transaction
-        is already settled (no action needed).  Every row carries a due date
-        (the column is NOT NULL: :attr:`due_date` says why).
+        is already settled (no action needed).  Every row shows a due date
+        (:attr:`due_date`), whether or not somebody gave it one.
         """
         if self.status is not None and self.status.is_settled:
             return None
         return (self.due_date - date.today()).days
-
-    @property
-    def days_paid_before_due(self):
-        """Days between due date and payment, or None.
-
-        Positive means paid early, negative means paid late, zero means
-        paid on the due date.  Returns None while the row is not settled
-        (:attr:`settled_on` is ``None``), when its timeliness is not yet a
-        question.  The arithmetic is
-        :func:`app.utils.dates.days_paid_before_due` since plan step
-        ``balance:X-bi-6-1b``, where a transfer leg answers the same question
-        off its covering movement's day.
-
-        **Both operands are civil dates, and no timezone enters this.**  It
-        subtracted ``to_display_date(paid_at)`` until plan step X-f1: an instant
-        converted to a day and subtracted from a ``DATE`` column, which was one
-        of the eleven statements of the same "which civil day did this settle
-        on" derivation the seam now makes once at the write door.  The
-        arithmetic is now exact rather than zone-dependent.
-
-        **The behaviour is unchanged for every row that recorded an instant, and
-        CHANGED for eight rows that did not** (finding **N-181**, found by a
-        neutral review).  This gate used to be "was a settle instant recorded";
-        it is now "is the row settled", because the migration backfilled a day
-        onto every settled row -- including 8 legacy transfer shadows whose
-        ``paid_at`` was NULL and which took their pay period's ``start_date``.
-        Those 8 were EXCLUDED from
-        ``spending_analysis.payment_timeliness_from_txns`` and were included
-        from then, dated by a day nothing observed: measured on production, the
-        four expense legs reported 8 days early, on time, on time and 1 day
-        late.  The balance was always computed from that same fallback day, so
-        no balance moved; what moved is a timeliness metric that used the NULL
-        as its "unknown" signal.  Narrowing the backfill instead was REJECTED --
-        it would have left 8 settled rows undated, which the balance walk then
-        refused, trading a soft metric for a 500 on the grid.  The resolution
-        named then was plan step X-f1c's edit door, which let those 8 legacy
-        days be corrected; the 8 rows themselves went at plan step
-        ``balance:X-bi-6-4d-2``, which deleted every shadow (ruling
-        **R-BAL166**).
-        """
-        return days_paid_before_due(self.due_date, self.settled_on)
 
     def __repr__(self):
         return f"<Transaction '{self.name}' ${self.estimated_amount} ({self.id})>"

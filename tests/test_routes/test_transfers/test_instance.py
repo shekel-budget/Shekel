@@ -303,9 +303,10 @@ class TestTransferInstance:
                 data={"amount": "999.99", "amount_as_rendered": rendered_transfer_amount(xfer)},
             )
             assert response.status_code == 400
-            body = response.data.decode()
-            assert "finalised" in body
-            assert "transfer" in body
+            assert (
+                f"{xfer.name} is paid, so its planned amount is locked. To change it, "
+                "undo the payment first."
+            ) in response.data.decode()
 
             db.session.refresh(xfer)
             assert transfer_amount(xfer) == Decimal("200.00")
@@ -388,7 +389,7 @@ class TestTransferInstance:
                 "an echoed amount on a finalised transfer is still a locked "
                 "field edit, and the lock must say so rather than ignore it"
             )
-            assert "finalised" in response.data.decode()
+            assert "so its planned amount is locked" in response.data.decode()
             db.session.refresh(xfer)
             assert transfer_amount(xfer) == Decimal("200.00")
 
@@ -509,7 +510,7 @@ class TestTransferInstance:
             )
             assert response.status_code == 400
             html = response.data.decode()
-            assert "finalised" in html
+            assert "so its planned amount is locked" in html
             assert f'data-leg-account-id="{leg_account_id}"' in html
 
             db.session.expire_all()

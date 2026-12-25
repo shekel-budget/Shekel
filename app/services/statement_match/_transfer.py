@@ -101,6 +101,7 @@ from app.services.pay_calendar import DerivedPeriod
 from app.services.scenario_resolver import require_baseline_scenario
 from app.services.settle_day import SettleDay
 from app.services.status_seam import day_is_in_the_future
+from app.services.transfer_legs import leg_of
 from app.utils.log_events import (
     BUSINESS,
     EVT_STATEMENT_TRANSFER_MADE,
@@ -108,7 +109,6 @@ from app.utils.log_events import (
 )
 
 from ._accept import MatchContent, record_match
-from ._claims import matched_subjects
 from ._card_offers import transfer_waits
 from ._creations import CreatedSubject, MadeTransfer, TransferCreation
 from ._held_transfers import held_for_transfer, reject_unanswered
@@ -120,7 +120,7 @@ from ._rules import is_inflow
 from ._scope import ReviewScope, future_line_refusal
 from ._subjects import CandidateRow, RowKind
 from ._transfer_ends import TRANSFER_SUBJECT, CameBackTransfer
-from ._valuation import recorded_leg_payment
+from ._valuation import payment_row
 from ._verbs import TRANSFER_SHUT_CASH_BACK
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
@@ -511,17 +511,9 @@ def _made(
     # act LEFT (``CreatedSubject``), and the payment the match names needs its
     # id.
     db.session.flush()
-    payment = recorded_leg_payment(
-        transfer.id, scope.calendar, scope.account_id,
+    return transfer, payment_row(
+        leg_of(transfer, scope.account_id), scope.calendar,
     )
-    if payment is None:
-        raise RuntimeError(
-            f"Transfer {transfer.id} was made and settled for bank line "
-            f"{line.id} and holds no payment on account {scope.account_id}: "
-            "the settle writes one on each side, dated, and the transfer is "
-            "in a paycheck this pass's calendar carries."
-        )
-    return transfer, payment
 
 
 def _graded(
@@ -548,8 +540,7 @@ def _graded(
         ValidationError: On any designed refusal.
     """
     line = load_lines(
-        scope.account_id, frozenset({creation.line_id}),
-        matched_subjects(scope.account_id), for_write=True,
+        scope.account_id, frozenset({creation.line_id}), for_write=True,
     )[0]
     if scope.filed.redeems_cash_back(line.merchant_id):
         raise ValidationError(f"{TRANSFER_SHUT_CASH_BACK}  Nothing was changed.")
@@ -578,7 +569,9 @@ def _graded(
     return _Movement(
         line=line, source=source, destination=destination,
         # The day every refusal above was asked of, OBSERVED: the bank
-        # showed it.
+        # showed it.  It leaves the day the line was made unsaid: that is weighed
+        # against the date a payment was planned for, to say which balance it came
+        # after, and this transfer's date is the line's own (step#6768).
         day=SettleDay(day=line.posted_on, basis=SettledDayBasisEnum.OBSERVED),
         period=period, due_on=due_on, scenario_id=scenario_id,
     )

@@ -87,6 +87,7 @@ from app.extensions import db
 from app.models.template_amount_version import TemplateAmountVersion
 from app.models.transaction_template import TransactionTemplate
 from app.utils.dates import display_today, to_display_date
+from app.utils.effective_dated import history_status
 
 
 def is_salary_linked_template(template) -> bool:
@@ -352,17 +353,10 @@ def _series_changed(template) -> None:
     counter its form shipped against ``template.version_id`` -- both edit
     forms, and a placed row's card (``routes/transactions/_gates
     ._stale_form_conflict``, which pins the definition's because a one-off's
-    price lives there) -- and SQLAlchemy bumps the counter only on an UPDATE
-    of the template's own row.  A version appended or corrected changes no
-    column of that row, so a price-only save left the counter where it was
-    and a second stale form saved over the first.  Until plan step X-bp the
-    write also stored the ``default_amount`` copy on the template, and that
-    UPDATE bumped the counter as a side effect; the column went, so the door
-    states the bump itself.  Assigning the next value makes the flush
-    ``UPDATE ... SET version_id = n + 1 WHERE id = ? AND version_id = n``:
-    the mapper takes an assigned counter as the new value and still checks
-    the loaded one, so a concurrent writer still raises ``StaleDataError``
-    and an edit that also writes a column of the row bumps once.
+    price lives there).  Until plan step X-bp the write also stored the
+    ``default_amount`` copy on the template, and that UPDATE bumped the counter
+    as a side effect; the column went, so the door states the bump itself
+    (:meth:`~app.models.mixins.OptimisticLockMixin.bump_for_its_rows`).
 
     **Opening a series bumps nothing** (task#2734).  A form can hold the
     counter only of a price it was shown, and a series with no version in
@@ -382,7 +376,7 @@ def _series_changed(template) -> None:
         template: The transaction or transfer template whose series changed.
     """
     if any(inspect(version).has_identity for version in template.amount_versions):
-        template.version_id = template.version_id + 1
+        template.bump_for_its_rows()
 
 
 def _refuse_a_worked_out_amount(template, amount: Decimal) -> None:
@@ -591,34 +585,6 @@ class AmountVersionRow:
     status_label: str
 
 
-def _version_status(version, is_current: bool, is_earliest: bool,
-                    on_date: date) -> tuple[str, str]:
-    """Classify one amount version for the history display: ``(key, label)``.
-
-    The version in effect on ``on_date`` is ``current``; a future-dated one is
-    ``scheduled`` (a price change already queued); the oldest version, when it
-    is neither, is ``earliest`` -- named because it is the one that answers every
-    date before the first change.  Anything else is a superseded ``past`` version.
-
-    Args:
-        version: The :class:`~app.models.template_amount_version.TemplateAmountVersion`.
-        is_current: Whether this is the version in effect on ``on_date``
-            (:func:`_version_in_effect`).
-        is_earliest: Whether this is the oldest version of the series.
-        on_date: Today (the cutoff the ``scheduled`` classification uses).
-
-    Returns:
-        ``(status_key, status_label)`` for the version.
-    """
-    if is_current:
-        return ("current", "Current")
-    if version.effective_date is not None and version.effective_date > on_date:
-        return ("scheduled", "Scheduled")
-    if is_earliest:
-        return ("earliest", "Earliest")
-    return ("past", "Past")
-
-
 def build_amount_history(template, on_date: date) -> list[AmountVersionRow]:
     """Build a recurring definition's price history for display, NEWEST first.
 
@@ -653,9 +619,9 @@ def build_amount_history(template, on_date: date) -> list[AmountVersionRow]:
     versions = amount_versions(template)
     in_effect = _version_in_effect(template, on_date)
     rows = []
-    for index, version in enumerate(versions):
-        status_key, status_label = _version_status(
-            version, version is in_effect, index == 0, on_date,
+    for version in versions:
+        status_key, status_label = history_status(
+            version, in_effect=in_effect, earliest=versions[0], on_date=on_date,
         )
         rows.append(AmountVersionRow(
             effective_date=version.effective_date,

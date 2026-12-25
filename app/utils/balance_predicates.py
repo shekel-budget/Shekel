@@ -75,6 +75,18 @@ and SQL clause builders the residual sites consume:
   templates) and ``Transfer`` queries (transfer-template archive /
   unarchive / hard-delete) share one definition.
 
+**The contributing question is about a PLAN, never about money that moved**
+(step#6230).  It says whether a plan still stands: neither deleted nor
+Cancelled.  A purchase or a payment recorded under it has already happened, so
+the balance, the ledger, the reconcile list and the statement matcher do not
+ask it of one (``money_moved.moved_on``): while they did,
+cancelling an envelope raised the balance by what had been spent from it.
+Two readers still ask some of it, and hide no money by it: a loan's payments,
+of the transfers closed at ``$0.00``, which moved none
+(``loan_loaders._legs._closed_at_nothing``), and the pay-period gates, of
+``is_deleted`` alone (``pay_period_gates``), under which the database refuses
+money.
+
 Per E-15 / CLAUDE.md rule 4 ("IDs for logic, strings for display only"),
 every predicate in this module is implemented over the semantic boolean
 columns on the status row (``excludes_from_balance``) or over cached
@@ -82,13 +94,10 @@ integer IDs from ``ref_cache``. The status display string is never
 consulted; the C2-8 test asserts this property mechanically against the
 module source.
 """
-from datetime import date
-
 from sqlalchemy import and_
 
 from app import ref_cache
 from app.enums import StatusEnum
-from app.exceptions import UndatedSettleError
 from app.models.account import AccountAnchorHistory
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
@@ -131,8 +140,8 @@ def settled_status_ids() -> frozenset[int]:
     sites that read ``txn.status.is_settled`` (the calendar, variance,
     savings-metric, and balance-calculator Python loops) consult the
     column directly. Both forms resolve to the same two rows by
-    construction, so a "settled spending" total computed via the ID list
-    can never disagree with one gated on the boolean column. The
+    construction, so a list drawn by the ID list can never disagree with
+    one gated on the boolean column. The
     ``TestSettledStatusIds`` parity test derives the expected set from the
     ``is_settled`` column itself, so adding or removing a settled status
     in the seed matrix without updating this accessor fails that test.
@@ -183,12 +192,11 @@ def is_identity_move(row: Transaction | Transfer, new_status_id: int) -> bool:
     (the row's ``settled_basis_id`` then, the movement's ``figure_source_id``
     now; finding **N-241**).
 
-    **That measurement is now closed twice over, and what this UNIQUELY protects
-    is narrower than it was.**  ``Settlement.from_settle`` honours a RETAINED
-    ``corrected`` record, so a replayed MANUAL settle would re-book the same
-    figure on the same basis even without this.  What still needs it is the
-    ENVELOPE replay: ``transaction_service.settle_from_entries`` refuses an
-    immutable row by precondition, so a double-clicked Mark Paid on an
+    **A settle reads nothing an earlier one recorded** (step#6229), so without
+    this a replayed settle would re-price the row from its plan and lose the
+    correction whole.  An ENVELOPE replay needs it too:
+    ``transaction_service.settle_from_entries`` refuses an immutable row by
+    precondition, so a double-clicked Mark Paid on an
     already-Paid envelope would answer 400 where the user has done nothing wrong
     and nothing needs doing.  That is the case
     ``TestAReplayedSettleIsANoOp.test_a_replayed_close_on_an_ENVELOPE_is_a_no_op_not_a_400``
@@ -276,6 +284,27 @@ def enters_settled_band(row: Transaction | Transfer, new_status_id: int) -> bool
     return row.status_id not in settled and new_status_id in settled
 
 
+def enters_cancelled(row: Transaction, new_status_id: int) -> bool:
+    """Return whether moving *row* to *new_status_id* CANCELS it.
+
+    Entering Cancelled from any other status.  A row that is Cancelled already
+    and is saved as it stands is not cancelled again, so what a cancel is
+    refused for (``status_seam._refusals.reject_cancelling_held_purchases``)
+    never stops that save.
+
+    Args:
+        row: The row, read for its CURRENT ``status_id``.
+        new_status_id: The status a door is asking for.
+
+    Returns:
+        True when the move crosses into Cancelled from outside it.
+    """
+    return (
+        new_status_id == ref_cache.status_id(StatusEnum.CANCELLED)
+        and not is_cancelled(row)
+    )
+
+
 def touches_settled_band(row: Transaction | Transfer, new_status_id: int) -> bool:
     """Return whether moving *row* to *new_status_id* starts or ends in the settled band.
 
@@ -335,6 +364,31 @@ def reverts_to_projected(row: Transaction | Transfer, new_status_id: int) -> boo
     )
 
 
+def starts_or_stops_a_cancel(row: Transaction | Transfer, new_status_id: int) -> bool:
+    """Return whether moving *row* to *new_status_id* cancels it, or undoes its cancel.
+
+    **The moves that take an item out of the forecast or put it back** without
+    any money having moved (step#6583).  Asked by a bill's Save
+    (``routes/transactions/mutations._apply_regular_update``), whose answer
+    swaps one cell: a card's worked-out payment is priced from that forecast,
+    so another cell can change with this one.  Polymorphic over both
+    status-bearing models for the reason :func:`enters_settled_band` states.
+
+    Args:
+        row: The :class:`~app.models.transaction.Transaction` or
+            :class:`~app.models.transfer.Transfer`, read for its CURRENT
+            ``status_id``.
+        new_status_id: The status a door is asking for.
+
+    Returns:
+        True when exactly one of *row*'s current status and *new_status_id*
+        is Cancelled.
+    """
+    return is_cancelled(row) != (
+        new_status_id == ref_cache.status_id(StatusEnum.CANCELLED)
+    )
+
+
 def delete_returns_to_plan(row: Transaction | Transfer, *, took_off: bool) -> bool:
     """Return whether the delete that took *row*'s payments off sets it back to Projected.
 
@@ -344,9 +398,8 @@ def delete_returns_to_plan(row: Transaction | Transfer, *, took_off: bool) -> bo
     brings back a plan -- never a ``$0.00`` close, "the bank took nothing",
     which a loan reads as a missed installment and charges its interest.  A
     settled item that held nothing IS a ``$0.00`` close and keeps its
-    status; an unsettled one keeps its status whatever came off -- a
-    Projected item is a plan already, and a Cancelled one stays Cancelled
-    even when kept payment records came off it.  Polymorphic over both
+    status; an unsettled one holds no payment to take off (step#6229) and keeps
+    its status too, a Projected item being a plan already.  Polymorphic over both
     status-bearing models for the reason :func:`enters_settled_band` states:
     the transfer delete asks it
     (``transfer_service._status.return_to_plan``), and the row delete is owed
@@ -363,87 +416,6 @@ def delete_returns_to_plan(row: Transaction | Transfer, *, took_off: bool) -> bo
         True when *row* is settled and the delete took a payment off.
     """
     return took_off and row.status_id in settled_status_ids()
-
-
-def settled_day(transaction_id: int, settled_on: date | None) -> date:
-    """Return the civil day a SETTLED transaction's money moved, or refuse.
-
-    **The ONE accessor for "which day did this cash move", and it replaced
-    ELEVEN derivations** (plan step X-f1, ruling R-EC).  Until then every
-    consumer took ``transactions.paid_at`` -- the instant the user clicked --
-    and converted it to a display-timezone civil day with the row's pay-period
-    start as a fallback: the read fold, the posting walk's two loaders, the
-    posting writer's two entry-date helpers, the loan payment writer, the loan
-    fold's visibility rule, the confirmed-statement reader's two loaders, the
-    loan interest tax-year basis, and ``Transaction.days_paid_before_due``.
-    Fourteen sites over three helper layers, all computing one fact the row now
-    stores.  Callers pass ``(id, row.settled_on)`` and get the day.
-
-    It lives beside :func:`settled_status_ids` because it is that predicate's
-    other half.  A row is settled if and only if it carries a settle day, and
-    both facts are written by ONE statement -- ``status_seam.apply_status_change``
-    is the single door that assigns ``status_id``, and it assigns
-    ``settled_on`` in the same call.  That is why there is no CHECK constraint:
-    the predicate lives in ``ref.statuses`` and a constraint cannot join, so the
-    invariant is held structurally at the write door rather than declared at the
-    storage tier.
-
-    Its companion question -- "had this row's cash moved YET, at date D" -- was
-    ``app.utils.dates.has_settled_by``, which answered ``False`` for a missing
-    day where this refuses one.  Its one caller was the loan resolver's replay,
-    and both went at plan step recurrence:R16-e.
-
-    **A missing day is REFUSED, not defaulted, and that is the point of the
-    function.**  The derivation this replaced fell back to the pay period's
-    ``start_date`` whenever the instant was NULL, which was a guess the reader
-    could not see; the day is now a stored fact, so its absence on a settled row
-    means the invariant above is broken and no fallback is honest.  Silently
-    dating such a row would put real money on a day nothing recorded, and
-    silently DROPPING it would remove money from a balance without saying so.
-    The condition is reachable rather than theoretical: a bulk
-    ``query.update({status_id: paid})`` bypasses the ORM session entirely
-    (finding N-65 measured 41 such sites in the suite), and a fixture that
-    constructs ``Transaction(status_id=<paid>)`` directly never passes the seam.
-    Both produce exactly this row, and both should fail where they are written.
-
-    **It spells its refusal itself again since plan step
-    balance:X-bi-6-5's third leaf.**  From leaf balance:X-bi-6-4d-1 the
-    refusal was ``require_settled_day``'s, a frame shared with the loan
-    walk's refusal of a settled transfer's un-dated loan-side record
-    (``loan_ledger.payment_visible_on``).  The status-band rule refuses that
-    record at commit (:mod:`app.side_band_infrastructure`), so the leaf
-    deleted the walk's refusal, and with one holder left the frame folded
-    back here, its text byte-identical.
-
-    Args:
-        transaction_id: The row's id, named in the refusal so a broken row is
-            identifiable without re-querying.
-        settled_on: The row's stored ``settled_on``, read either off the ORM
-            attribute or out of a batched query tuple -- both shapes occur
-            among the call sites, which is why this takes the VALUE rather than
-            the row.
-
-    Returns:
-        The civil day the row's cash moved.
-
-    Raises:
-        UndatedSettleError: When *settled_on* is ``None``.  The caller is
-            reading a row it believes is settled, so a missing day is a broken
-            invariant rather than an empty value.
-    """
-    if settled_on is None:
-        raise UndatedSettleError(
-            f"Transaction {transaction_id} is in a settled status but carries "
-            "no settled_on, so the day its money moved is unknown.  Every "
-            "settled row is given one by status_seam.apply_status_change (the "
-            "single status write door) and by migration a3f7c8e21b64's "
-            "backfill, so this row was written by neither -- most likely a "
-            "bulk query.update() on status_id, or a fixture constructing the "
-            "row with a settled status directly.  Route the write through the "
-            "seam; there is deliberately no fallback day, because inventing "
-            "one would place real money on a day nothing recorded."
-        )
-    return settled_on
 
 
 def status_contributes_to_balance(txn: Transaction | Transfer) -> bool:
@@ -563,16 +535,16 @@ def is_projected(row: Transaction | Transfer) -> bool:
 def is_cancelled(txn: Transaction) -> bool:
     """Return True iff *txn*'s status is ``Cancelled``.
 
-    Centralizes the inline ``status_id == cancelled_id`` comparisons
-    in ``app/routes/grid/`` (skip-cancelled row-key collection,
-    mirroring the templates' ``!= STATUS_CANCELLED`` guards in
-    ``grid.html``, ``_mobile_grid.html``) and ``entry_service.py``
-    (block entries on cancelled-status transactions). Pure status
-    equality, does not consider ``is_deleted``.
+    What an item IS, not what a door asks it to become
+    (:func:`starts_or_stops_a_cancel`).  The grid asks it to draw a cancelled
+    item after a live one in a shared cell and to leave it off the phone's
+    Plan tab, an item's card to offer Undo cancel, and the purchase door to
+    refuse a purchase.  Pure status equality, does not consider
+    ``is_deleted``: a different question from ``is_balance_contributing``,
+    which leaves out a soft-deleted row too.
 
-    Note that this predicate asks another question than
-    ``is_balance_contributing``, which leaves out a soft-deleted row too:
-    a Cancelled row is the one the grid omits from the row-key set.
+    A transfer or one side of it answers as a row does: only its
+    ``status_id`` is read.
 
     Args:
         txn: a ``Transaction`` instance with ``status_id`` populated.

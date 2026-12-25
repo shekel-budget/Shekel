@@ -11,23 +11,21 @@ from __future__ import annotations
 from datetime import timedelta
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.extensions import db as _db
-from app.models.transaction_entry import TransactionEntry
-from app.services import status_seam
 # The account walk's framing is package-private in the worked-out ledger, the
 # read's own composition over each account's walk (task#3155 deleted
 # its account door); these cases reach it by name, as ``test_the_target_rules.py``
 # reaches the account half's rules, rather than asking for a re-export that would
 # exist only for a test.
 from app.utils.dates import display_today, to_display_date
+from app.services import entry_service
+from tests._events import bought, payment_of, reopened
 from tests._ledger_reads import records_corrections
 from tests._test_helpers import (
     create_envelope_txn,
     create_settled_transfer,
-    figure_source_columns,
-    settle_day_columns,
+    freeze_today,
+    purchase_row,
     settle_instant_on,
     transfer_side_record,
 )
@@ -183,7 +181,7 @@ class TestTheAccountWalk:
             # events.  Without it this grades a different partition entirely,
             # which is the defect being repaired here.
             assert to_display_date(pinned) == _PINNED_OPENING_DAY
-            assert settle.settled_on == _PINNED_OPENING_DAY
+            assert payment_of(settle).happened_on == _PINNED_OPENING_DAY
 
             corrections = records_corrections(account.id, seed_user["scenario"].id)
             assert len(corrections) == 2
@@ -224,15 +222,16 @@ class TestTheAccountWalk:
 
         **task#2525**: the walk reads the RECORDS, where it read the
         account's STORED postings.  This is the state that told the two apart
-        -- a covering movement (plan step **X-bi-3a**) whose day is nulled
-        after it settled, money never seen to move.  The
+        -- a purchase whose day is taken back, money the bank was never seen
+        to take (a bill's payment always has one, step#6229; this case nulled
+        one's until then).  The
         postings walk REFUSED it by name (``_purchase_source_days``, deleted
         with the task); the records value a dayless movement at nothing -- it
         is in flight, ruling **R-BAL77** -- so no correction is built on it.
         It was named ``..._whatever_is_posted`` and checked the stored leg
         was still there until step#2914 deleted the store.
 
-        Hand-computed, Savings opened at $500.00 with a $200.00 expense settled
+        Hand-computed, Savings opened at $500.00 with a $200.00 purchase posted
         on the 2024 bootstrap period's first day, before the origination
         assertion:
 
@@ -242,22 +241,23 @@ class TestTheAccountWalk:
         with app.app_context():
             account = _make_account(seed_user, "500.00")
             scenario_id = seed_user["scenario"].id
-            txn = _settle_expense(
-                seed_user, account, "200.00",
-                seed_user["bootstrap_period"].start_date,
+            posted_on = seed_user["bootstrap_period"].start_date
+            envelope = create_envelope_txn(
+                seed_user, _db.session, seed_user["bootstrap_period"],
+                "Repairs", Decimal("300.00"),
+            )
+            purchase = bought(
+                envelope, Decimal("200.00"), posted_on,
+                account=account, bank_day=posted_on, description="Hardware store",
             )
             _db.session.commit()
-            movement, = txn.covering_movements
             dated = records_corrections(account.id, scenario_id)
             assert dated[1].ledger_before == Decimal("300.00"), (
                 "CONTROL: dated, the movement is inside the assertion"
             )
 
-            _db.session.query(TransactionEntry).filter(
-                TransactionEntry.id == movement.id,
-            ).update(
-                {"settled_on": None, "settled_day_basis_id": None},
-                synchronize_session=False,
+            entry_service.update_entry(
+                purchase.ref, seed_user["user"].id, settle_day=None,
             )
             _db.session.commit()
 
@@ -330,6 +330,7 @@ class TestTheAccountWalk:
             later_savings = _add_assertion(
                 savings, "900.00", _PINNED_OPENING_AT + timedelta(days=50),
             )
+            # Written here: off a card, the list a balance opens offers no side already dated.
             income_record.reconciled_by_id = later_savings.id
             _db.session.commit()
 
@@ -354,7 +355,7 @@ class TestTheAccountWalk:
 
         The shape that discriminates it is the one the reconcile panel writes --
         TWO assertions sharing a civil day, where the link picks between them
-        (``StatementCoverage._recorded_anchor_id``).  A ``$40.00`` purchase the
+        (``StatementCoverage._index_holding``).  A ``$40.00`` purchase the
         bank took before both; the account's opening asserts ``$1,000.00`` and
         the two same-day assertions declare ``$1,000.00`` then ``$2,000.00``.
 
@@ -376,17 +377,10 @@ class TestTheAccountWalk:
             txn = create_envelope_txn(
                 seed_user, _db.session, period, "Groceries", Decimal("500.00"),
             )
-            entry = TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-                user_id=seed_user["user"].id,
-                amount=Decimal("40.00"),
-                description="ticked on the second reading",
-                purchased_on=posted_on,
-                **settle_day_columns(posted_on),
+            entry = purchase_row(
+                txn, Decimal("40.00"), posted_on,
+                bank_day=posted_on, description="ticked on the second reading",
             )
-            _db.session.add(entry)
-            _db.session.flush()
             day_at = _PINNED_OPENING_AT + timedelta(days=40)
             _add_assertion(checking, "1000.00", day_at)
             governing = _add_assertion(
@@ -402,6 +396,7 @@ class TestTheAccountWalk:
                 "FIRST assertion of that day."
             )
 
+            # Written here: off a card, the list a balance opens offers no purchase already dated.
             entry.reconciled_by_id = governing.id
             _db.session.commit()
 
@@ -450,7 +445,7 @@ class TestTheAccountWalk:
             assert corrections[0].ledger_before == Decimal("0.00")
             assert corrections[1].ledger_before == Decimal("550.00")
 
-    def test_trueup_day_partition(self, app, db, seed_user):
+    def test_trueup_day_partition(self, app, db, seed_user, monkeypatch):
         """The CRITICAL-1 case: a true-up absorbs only settles up to its own day.
 
         Savings anchored $500.00 (origination, day T).  A $200.00 expense on
@@ -475,6 +470,8 @@ class TestTheAccountWalk:
         with app.app_context():
             account = _make_account(seed_user, "500.00")
             origin = _origin_day(account)
+            # Today is the last event's day: no settle is dated after today.
+            freeze_today(monkeypatch, origin + timedelta(days=3))
             _settle_expense(
                 seed_user, account, "200.00", origin + timedelta(days=1),
             )
@@ -561,7 +558,7 @@ class TestTheAccountWalk:
             # about their dates.  The ORIGINATION is included now: leaving it
             # out is what let the premise go false unnoticed.
             assert _origin_day(account) == day
-            assert settle.settled_on == day
+            assert payment_of(settle).happened_on == day
             assert to_display_date(trueup_at) == day
 
             corrections = records_corrections(account.id, seed_user["scenario"].id)
@@ -595,12 +592,9 @@ class TestTheAccountWalk:
             txn = _settle_expense(
                 seed_user, account, "200.00", origin + timedelta(days=1),
             )
-            # The revert goes through the ONE status door (plan step X-bi-3a):
-            # the settle wrote a covering movement that carries the money, and
-            # only the seam's revert releases it.
-            status_seam.apply_status_change(
-                txn, ref_cache.status_id(StatusEnum.PROJECTED),
-            )
+            # The settle wrote a movement that carries the money, and only an
+            # undo releases it.
+            reopened(txn)
             _add_assertion(account, "480.00", settle_instant_on(origin + timedelta(days=2)))
             _db.session.commit()
 

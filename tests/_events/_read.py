@@ -1,0 +1,401 @@
+"""Read what moved off the stored rows, and answer in the event model's words.
+
+**The only reading of the money tables a test needs**, so the step that replaces them
+(step#6237) rewrites this module and not its callers.
+
+It is the package's own query and never the app's reader: the tests grade that reader, and a
+producer is never its own oracle (``docs/plans/verification.md``, rule 2).  It selects
+columns, not model objects, because an object already loaded in the session would answer with
+what it held and not with what is stored.
+"""
+
+from collections import defaultdict
+from collections.abc import Iterable
+
+from sqlalchemy import Row, inspect, or_, select
+
+from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
+from app.extensions import db
+from app.models.account import Account
+from app.models.ref import AccountType, MovementFigureSource, SettledDayBasis
+from app.models.statement_match import (
+    StatementMatch,
+    StatementMatchCreation,
+    StatementMatchMember,
+)
+from app.models.transaction import Transaction
+from app.models.transaction_entry import TransactionEntry
+from app.models.transfer import Transfer
+
+from ._values import (
+    BankDay,
+    Event,
+    HowKnown,
+    Kind,
+    Made,
+    Match,
+    NotHeld,
+    Plan,
+    Record,
+    Share,
+    Side,
+    WhoSaid,
+)
+
+#: The ``ref`` names, each to the event model's word for it.
+_KNOWN = {
+    SettledDayBasisEnum.OBSERVED.value: HowKnown.BANK,
+    SettledDayBasisEnum.ASSERTED.value: HowKnown.BALANCE,
+    SettledDayBasisEnum.ENTERED.value: HowKnown.OWNER,
+    SettledDayBasisEnum.BORROWED.value: HowKnown.WORKED_OUT,
+}
+_SAID = {
+    MovementFigureSourceEnum.RESOLVED.value: WhoSaid.PLAN,
+    MovementFigureSourceEnum.TYPED.value: WhoSaid.OWNER,
+    MovementFigureSourceEnum.OBSERVED.value: WhoSaid.BANK,
+}
+
+_PAID_ON = NotHeld(
+    "the day stored for this payment is the one the owner gave it, not one the bank did: "
+    "ask happened_on"
+)
+_BANK_ONLY = NotHeld(
+    "the day stored is the bank's, and no day it happened is kept beside it: "
+    "ask the side's bank_day"
+)
+
+_TRANSFERS = Transfer.__table__.c
+
+#: The stored columns an event is read off.
+_COLUMNS = (
+    "id", "version_id", "description", "owner_id", "user_id", "account_id", "transaction_id",
+    "expense_transfer_id", "income_transfer_id", "covers_settlement", "amount", "purchased_on",
+    "settled_on", "settled_day_basis_id", "figure_source_id", "reconciled_by_id",
+)
+
+
+def _stored(*where) -> list[Row]:
+    """The stored rows *where* admits, oldest id first.
+
+    The select names mapped columns, so the session flushes what it holds first: a row a
+    test staged is read as every query in the test would read it.
+    """
+    return db.session.execute(
+        select(
+            *(getattr(TransactionEntry, name) for name in _COLUMNS),
+            SettledDayBasis.name.label("basis"), MovementFigureSource.name.label("source"),
+            AccountType.has_revolving_credit.label("on_a_card"),
+        )
+        .join(Account, Account.id == TransactionEntry.account_id)
+        .join(AccountType, AccountType.id == Account.account_type_id)
+        .outerjoin(SettledDayBasis, SettledDayBasis.id == TransactionEntry.settled_day_basis_id)
+        .outerjoin(
+            MovementFigureSource, MovementFigureSource.id == TransactionEntry.figure_source_id,
+        )
+        .where(*where)
+        .order_by(TransactionEntry.id)
+    ).all()
+
+
+def _bank_day(row: Row) -> BankDay | None:
+    """The day *row* stores and how it is known, or ``None`` for a purchase that stores none.
+
+    A payment's one day is stored twice (ruling R-BAL39), and no reading says so, so a
+    defect that moved one copy alone is caught here.
+    """
+    if row.settled_on is None:
+        return None
+    assert not row.covers_settlement or row.purchased_on == row.settled_on, (
+        f"payment {row.id} stores two days, {row.purchased_on} and {row.settled_on}, "
+        "where the app writes one"
+    )
+    known = _KNOWN[row.basis]
+    if row.on_a_card and known is HowKnown.OWNER and row.reconciled_by_id is not None:
+        # A tick on a card stores the item's own date as the owner's, beside the balance
+        # that held it, and a Yes that marks a payment Paid stores the day he gave the same
+        # way (step#6768).  Nothing stored tells the two apart, so the balance is how that
+        # day is known (event_model.md 4.2, row 3).  Off a card a tick stores the balance's
+        # own day as the balance's, and a day the owner stated comes before one (row 2).
+        known = HowKnown.BALANCE
+    return BankDay(row.settled_on, known)
+
+
+def _of_one_plan(row: Row) -> Event:
+    """The purchase or the payment *row* stores."""
+    held, happened_on = _bank_day(row), row.purchased_on
+    if row.covers_settlement:
+        if held.known is HowKnown.OWNER:
+            held, happened_on = _PAID_ON, held.day
+        else:
+            happened_on = _BANK_ONLY
+    return Event(
+        record=Record(row.id, row.version_id, row.owner_id, row.user_id),
+        kind=Kind.PAYMENT if row.covers_settlement else Kind.PURCHASE,
+        description=row.description,
+        sides=(Side(row.account_id, row.reconciled_by_id, held),),
+        shares=(Share(Plan(row.transaction_id), row.amount, _SAID[row.source]),),
+        held_happened_on=happened_on,
+    )
+
+
+def _of_a_transfer(transfer_id: int, rows: list[Row]) -> Event:
+    """The transfer *rows* store, one row a side.
+
+    The amount is the transfer's own column (rulings R-BAL365, R-BAL366): its sides' rows
+    state none.
+    """
+    rows = sorted(rows, key=lambda row: row.expense_transfer_id is None)
+    assert [row.expense_transfer_id for row in rows] == [transfer_id, None], (
+        f"transfer {transfer_id} is stored with the sides {rows}, not one on each account"
+    )
+    figure = db.session.execute(
+        select(_TRANSFERS.settled_figure, MovementFigureSource.name)
+        .select_from(Transfer.__table__)
+        .outerjoin(
+            MovementFigureSource,
+            MovementFigureSource.id == _TRANSFERS.settled_figure_source_id,
+        )
+        .where(_TRANSFERS.id == transfer_id)
+    ).one()
+    sides = tuple(Side(row.account_id, row.reconciled_by_id, _bank_day(row)) for row in rows)
+    if all(side.held_bank_day.known is HowKnown.WORKED_OUT for side in sides):
+        # The day the money left, and not a day the two share: a card counts a payment
+        # sent late from its due date (ruling#4906).
+        happened_on = sides[0].held_bank_day.day
+    else:
+        happened_on = _BANK_ONLY
+    return Event(
+        record=Record(None, None, rows[0].owner_id, rows[0].user_id),
+        kind=Kind.TRANSFER,
+        description=rows[0].description,
+        sides=sides,
+        shares=(Share(Plan(transfer_id, is_transfer=True), figure[0], _SAID[figure[1]]),),
+        held_happened_on=happened_on,
+    )
+
+
+def _events(rows: Iterable[Row]) -> tuple[Event, ...]:
+    """The events *rows* store, in the order of each one's first row."""
+    found: dict[tuple[bool, int], list[Row]] = defaultdict(list)
+    for row in rows:
+        transfer_id = row.expense_transfer_id or row.income_transfer_id
+        found[(True, transfer_id) if transfer_id else (False, row.id)].append(row)
+    return tuple(
+        _of_a_transfer(number, held) if is_transfer else _of_one_plan(held[0])
+        for (is_transfer, number), held in found.items()
+    )
+
+
+def _on_plan(plan: Plan):
+    """The clause that picks *plan*'s rows."""
+    if plan.is_transfer:
+        return or_(
+            TransactionEntry.expense_transfer_id == plan.id,
+            TransactionEntry.income_transfer_id == plan.id,
+        )
+    return TransactionEntry.transaction_id == plan.id
+
+
+def _named(plan: Transaction | Transfer | Plan) -> Plan:
+    """*plan* by its id; fails on a row not saved yet, which has none to be found by."""
+    named = (
+        plan if isinstance(plan, Plan)
+        else Plan(plan.id, is_transfer=isinstance(plan, Transfer))
+    )
+    assert named.id is not None, f"{plan} is not saved, so no event can be found by it"
+    return named
+
+
+def _reject_stale_lists(plan: Transaction | Transfer, stored: dict[int, Row]) -> None:
+    """Fail where the session has *plan*'s movements loaded and *stored* says otherwise.
+
+    Which movements there are, and every column an event is read off: the reconcile panel's
+    tick is a bulk update, which a loaded movement knows of only if it is read again.
+
+    A plan no session holds is passed over, since its lists are of an earlier moment by
+    nature, and so is a list not loaded.
+    """
+    state = inspect(plan)
+    if state.session is None:
+        return
+    links = (
+        {"expense_movements": "expense_transfer_id", "income_movements": "income_transfer_id"}
+        if isinstance(plan, Transfer) else {"entries": "transaction_id"}
+    )
+    for name in links.keys() - state.unloaded:
+        loaded = {
+            inspect(movement).identity[0]: inspect(movement).dict
+            for movement in getattr(plan, name)
+        }
+        there = {number for number, row in stored.items() if getattr(row, links[name])}
+        assert loaded.keys() == there, (
+            f"{plan} has movements {sorted(loaded)} loaded in the session and "
+            f"{sorted(there)} stored: whatever wrote them left the plan's list stale"
+        )
+        stale = [
+            f"movement {number}'s {column} is {held[column]} loaded and "
+            f"{getattr(stored[number], column)} stored"
+            for number, held in loaded.items() for column in _COLUMNS
+            if column in held and held[column] != getattr(stored[number], column)
+        ]
+        assert not stale, f"whatever wrote them left {plan}'s list stale: {'; '.join(stale)}"
+
+
+def events_of(plan: Transaction | Transfer | Plan) -> tuple[Event, ...]:
+    """Every event with a share of *plan*, in the order they were recorded.
+
+    **Handed a row or a transfer whose movements the session has loaded, it fails when they
+    and the stored rows disagree.**  A test shares its session with the app, so a door that
+    writes a movement and leaves the plan's list stale shows a page the wrong money in the
+    same request; a check that read only the stored rows would pass over it
+    (``entry_service.create_entry`` expires the list for that reason, and
+    ``reconcile_service.record_settled_days`` reads again what it ticked).
+
+    Args:
+        plan: The row, the transfer, or a :class:`~tests._events.Plan` naming one by id.
+
+    Returns:
+        The events, none where nothing moved.
+    """
+    rows = _stored(_on_plan(_named(plan)))
+    if not isinstance(plan, Plan):
+        _reject_stale_lists(plan, {row.id: row for row in rows})
+    return _events(rows)
+
+
+def event_of(plan: Transaction | Transfer | Plan) -> Event:
+    """The one event with a share of *plan*; fails on none and on several."""
+    events = events_of(plan)
+    assert len(events) == 1, f"expected one event on {plan}, found {len(events)}: {events}"
+    return events[0]
+
+
+def _events_of_a_row(plan: Transaction | Plan) -> tuple[Event, ...]:
+    """The events on *plan*, which holds purchases and a payment as a transfer does not."""
+    assert not _named(plan).is_transfer, (
+        f"{plan} is a transfer, which is one event of its own: read it with event_of"
+    )
+    return events_of(plan)
+
+
+def purchases_of(plan: Transaction | Plan) -> tuple[Event, ...]:
+    """The purchases and refunds recorded under *plan*, less any payment of its own."""
+    return tuple(one for one in _events_of_a_row(plan) if one.kind is Kind.PURCHASE)
+
+
+def payment_of(plan: Transaction | Plan) -> Event | None:
+    """The payment that closed *plan*, or ``None``; fails on several."""
+    payments = [one for one in _events_of_a_row(plan) if one.kind is Kind.PAYMENT]
+    assert len(payments) <= 1, f"expected at most one payment on {plan}, found {payments}"
+    return payments[0] if payments else None
+
+
+def event(ref: int) -> Event | None:
+    """The purchase or payment the app names *ref*, as stored now, or ``None`` if it is gone."""
+    assert ref is not None, "a transfer has no ref: read it with event_of"
+    rows = _stored(TransactionEntry.id == ref)
+    assert all(row.transaction_id is not None for row in rows), (
+        f"{ref} names one side of a transfer: read the transfer with event_of"
+    )
+    return _of_one_plan(rows[0]) if rows else None
+
+
+def all_events() -> tuple[Event, ...]:
+    """Every event stored, whoever's it is, in the order they were recorded."""
+    return _events(_stored())
+
+
+def side_on(moved: Event, account: Account | int) -> Side:
+    """The side of *moved* on *account*; fails where it has none."""
+    account_id = account if isinstance(account, int) else account.id
+    sides = [side for side in moved.sides if side.account_id == account_id]
+    assert len(sides) == 1, f"expected one side on account {account_id}, found {moved.sides}"
+    return sides[0]
+
+
+def share_for(moved: Event, plan: Transaction | Transfer | Plan) -> Share:
+    """The share of *moved* that was for *plan*; fails where it has none."""
+    named = _named(plan)
+    shares = [share for share in moved.shares if share.plan == named]
+    assert len(shares) == 1, f"expected one share for {named}, found {moved.shares}"
+    return shares[0]
+
+
+def matches() -> tuple[Match, ...]:
+    """Every match stored, whoever's it is, oldest first."""
+    rows = db.session.execute(
+        select(
+            StatementMatch.id, StatementMatch.account_id, StatementMatch.filed_at_import,
+            StatementMatchMember.bank_statement_line_id, TransactionEntry.id.label("entry_id"),
+            TransactionEntry.expense_transfer_id, TransactionEntry.income_transfer_id,
+        )
+        .outerjoin(StatementMatchMember, StatementMatchMember.match_id == StatementMatch.id)
+        .outerjoin(
+            TransactionEntry, TransactionEntry.id == StatementMatchMember.transaction_entry_id,
+        )
+        .order_by(StatementMatch.id)
+    ).all()
+    acts: dict[int, list[Row]] = defaultdict(list)
+    for row in rows:
+        acts[row.id].append(row)
+    return tuple(_match(members) for members in acts.values())
+
+
+def _match(members: list[Row]) -> Match:
+    """The match *members* store, one row a member."""
+    transfers = {
+        row.entry_id: row.expense_transfer_id or row.income_transfer_id for row in members
+        if row.entry_id is not None
+    }
+    return Match(
+        account_id=members[0].account_id,
+        line_ids=frozenset(
+            row.bank_statement_line_id for row in members
+            if row.bank_statement_line_id is not None
+        ),
+        event_refs=frozenset(ref for ref, transfer in transfers.items() if transfer is None),
+        transfer_ids=frozenset(filter(None, transfers.values())),
+        filed_at_import=members[0].filed_at_import,
+    )
+
+
+def match_on(line_id: int) -> Match | None:
+    """The match holding the bank line *line_id*, or ``None`` while it is unmatched."""
+    return next((match for match in matches() if line_id in match.line_ids), None)
+
+
+def all_made() -> tuple[Made, ...]:
+    """Every record of what a match created, whoever's it is, oldest first."""
+    lines: dict[int, set[int]] = defaultdict(set)
+    for match_id, line_id in db.session.execute(
+        select(StatementMatchMember.match_id, StatementMatchMember.bank_statement_line_id)
+        .where(StatementMatchMember.bank_statement_line_id.is_not(None))
+    ):
+        lines[match_id].add(line_id)
+    created = StatementMatchCreation.__table__.c
+    return tuple(
+        Made(
+            line_ids=frozenset(lines[row.match_id]),
+            account_id=row.account_id,
+            owner_id=row.user_id,
+            what=_what_was_made(row),
+            version=row.created_version_id,
+            definition_version=row.created_definition_version_id,
+            handed_on=row.inherited,
+        )
+        for row in db.session.execute(select(*created).order_by(created.id))
+    )
+
+
+def _what_was_made(row: Row) -> Plan | int:
+    """What the record *row* names, which is exactly one thing."""
+    if row.transfer_id is not None:
+        return Plan(row.transfer_id, is_transfer=True)
+    if row.transaction_id is not None:
+        return Plan(row.transaction_id)
+    return row.transaction_entry_id
+
+
+def made_by(line_id: int) -> tuple[Made, ...]:
+    """What the match holding the bank line *line_id* has a record of creating, oldest first."""
+    return tuple(made for made in all_made() if line_id in made.line_ids)

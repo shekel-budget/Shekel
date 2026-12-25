@@ -10,14 +10,13 @@ from app.models.transaction_entry import TransactionEntry
 from app.utils.dates import display_today
 
 from tests._cards import add_card
+from tests._events import event, in_balance
 from tests._test_helpers import (
-    an_entered_day,
     append_balance_assertion,
-    figure_source_columns,
+    purchase_row,
     settle_instant_on,
 )
 from tests._two_factor_sign_in import sign_in_seed_companion
-from app.services.settle_day import record_settle_day
 
 from ._helpers import (
     _PURCHASED_ON,
@@ -61,16 +60,12 @@ class TestTheSettledOnEditPath:
         with app.app_context():
             visa = add_card(seed_user, "Visa")
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(
-                txn, seed_user, "50.00", "Kroger",
-                purchased_on=_PURCHASED_ON,
-            )
-            record_settle_day(entry, an_entered_day(_PURCHASED_ON))
+            entry = _add_entry(txn, "50.00", "Kroger", purchased_on=_PURCHASED_ON)
             statement = append_balance_assertion(
                 db.session, seed_user["account"],
                 Decimal("1000.00"), settle_instant_on(_ASSERTED_ON),
             )
-            entry.reconciled_by_id = statement.id
+            in_balance(statement, event(entry.id))
             db.session.commit()
             entry_id = entry.id
 
@@ -91,7 +86,7 @@ class TestTheSettledOnEditPath:
             assert (moved.settled_on, moved.settled_day_basis_id) == (None, None)
 
     def test_the_edit_form_records_a_posting_day(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """PATCHing ``settled_on`` stores it and fires ``balanceChanged``.
@@ -103,10 +98,7 @@ class TestTheSettledOnEditPath:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(
-                txn, seed_user, "50.00", "Kroger",
-                purchased_on=date(2026, 1, 5),
-            )
+            entry = _add_entry(txn, "50.00", "Kroger", purchased_on=date(2026, 1, 5))
             assert entry.settled_on is None
 
             resp = auth_client.patch(
@@ -122,7 +114,7 @@ class TestTheSettledOnEditPath:
             ).settled_on == date(2026, 1, 7)
 
     def test_an_empty_value_CLEARS_the_posting_day(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """An emptied date input puts the purchase back among the outstanding.
@@ -136,11 +128,9 @@ class TestTheSettledOnEditPath:
         with app.app_context():
             txn = seed_entry_template["transaction"]
             entry = _add_entry(
-                txn, seed_user, "50.00", "Kroger",
-                purchased_on=date(2026, 1, 5),
+                txn, "50.00", "Kroger", purchased_on=date(2026, 1, 5),
+                bank_day=date(2026, 1, 7),
             )
-            record_settle_day(entry, an_entered_day(date(2026, 1, 7)))
-            db.session.commit()
 
             resp = auth_client.patch(
                 f"/transactions/{txn.id}/entries/{entry.id}",
@@ -154,7 +144,7 @@ class TestTheSettledOnEditPath:
             ).settled_on is None
 
     def test_a_posting_day_before_the_purchase_is_refused(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """Money cannot leave the account before it was spent.
@@ -170,10 +160,7 @@ class TestTheSettledOnEditPath:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(
-                txn, seed_user, "50.00", "Kroger",
-                purchased_on=date(2026, 1, 5),
-            )
+            entry = _add_entry(txn, "50.00", "Kroger", purchased_on=date(2026, 1, 5))
 
             resp = auth_client.patch(
                 f"/transactions/{txn.id}/entries/{entry.id}",
@@ -188,7 +175,7 @@ class TestTheSettledOnEditPath:
             ).settled_on is None
 
     def test_a_posting_day_after_today_is_REFUSED(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """The upper bound plan step X-f3b added, and why it inverted.
@@ -213,10 +200,7 @@ class TestTheSettledOnEditPath:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(
-                txn, seed_user, "50.00", "Kroger",
-                purchased_on=date(2026, 1, 5),
-            )
+            entry = _add_entry(txn, "50.00", "Kroger", purchased_on=date(2026, 1, 5))
             forward = display_today() + timedelta(days=3)
 
             resp = auth_client.patch(
@@ -243,17 +227,9 @@ class TestTheSettledOnEditPath:
         """
         with app.app_context():
             other = _create_other_user_txn()
-            other_entry = TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=other["transaction"].id,
-                account_id=other["transaction"].account_id,
-                owner_id=other["transaction"].user_id,
-                user_id=other["user"].id,
-                amount=Decimal("50.00"),
-                description="Other",
-                purchased_on=date(2026, 1, 5),
+            other_entry = purchase_row(
+                other["transaction"], Decimal("50.00"), date(2026, 1, 5), description="Other",
             )
-            db.session.add(other_entry)
             db.session.commit()
 
             resp = auth_client.patch(
@@ -280,7 +256,7 @@ class TestTheSettledOnEditPath:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(txn, seed_user, "50.00", "Kroger")
+            entry = _add_entry(txn, "50.00", "Kroger")
             other_txn = _create_visible_tracked_txn(
                 seed_user, seed_periods,
             )["transaction"]
@@ -354,7 +330,7 @@ class TestEntryMutationSurfaces:
             assert "$50 / $500" in html
 
     def test_update_carries_oob_cell(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """A popover-surface amount update returns the OOB cell.
@@ -366,7 +342,7 @@ class TestEntryMutationSurfaces:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(txn, seed_user, "50.00", "Kroger")
+            entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
                 f"/transactions/{txn.id}/entries/{entry.id}",
@@ -378,7 +354,7 @@ class TestEntryMutationSurfaces:
             assert "$75 / $500" in html
 
     def test_delete_carries_oob_cell(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """A popover-surface delete returns the OOB cell.
@@ -389,7 +365,7 @@ class TestEntryMutationSurfaces:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(txn, seed_user, "50.00", "Kroger")
+            entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.delete(
                 f"/transactions/{txn.id}/entries/{entry.id}",
@@ -400,7 +376,7 @@ class TestEntryMutationSurfaces:
             assert "50 / 500" not in html
 
     def test_recording_a_posting_day_carries_oob_cell(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """A popover-surface posting-day edit returns the OOB cell.
@@ -414,10 +390,7 @@ class TestEntryMutationSurfaces:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(
-                txn, seed_user, "50.00", "Kroger",
-                purchased_on=date(2026, 1, 5),
-            )
+            entry = _add_entry(txn, "50.00", "Kroger", purchased_on=date(2026, 1, 5))
 
             resp = auth_client.patch(
                 f"/transactions/{txn.id}/entries/{entry.id}",

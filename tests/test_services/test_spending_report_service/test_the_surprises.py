@@ -1,30 +1,25 @@
-"""Estimate surprises: which rows surface, the cap and the net, and a row whose plan the amount
-model derives, settled or not.
+"""Estimate surprises: which rows surface, the cap and the net, an open plan, which is none, and a
+closed one whose plan the amount model derives.
 """
 
 from datetime import timedelta
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import StatusEnum
-from app.services import spending_analysis, status_seam, template_amount_service
 from app.utils.dates import display_today
-from app.services.cash_ledger import amounts_by_key, derived_amount_basis
+from app.services.cash_ledger import derived_amount_basis
 from app.services.transfer_legs import leg_of
 from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import compute_spending_report
 from app.services.spending_report_service._surprises import _MAX_SURPRISES, _build_surprises
 from tests._test_helpers import (
-    cover_bare_settled_row,
     create_savings_account,
     create_settled_transfer,
     generate_row_of,
     make_expense_template,
-    priced_alone,
-    settle_day_columns,
     state_template_price,
 )
 from tests._definition_price import newest_price
+from tests._events import bought, paid
 
 from ._helpers import _txn, _pp_window
 
@@ -90,154 +85,60 @@ class TestSurprises:
             assert report.surprises.net == Decimal("210.00")
 
 
-class TestTheActualHalfAsksTheAmountModel:
-    """`resolved_actual_amount`'s fall-through, which had NO test at all.
+class TestAnOpenPlanIsNoSurprise:
+    """Estimate Surprises waits for a plan to be closed (**ruling#6876**).
 
-    **The kernel was public, documented as the shared "what did this row
-    actually cost" rule, and reached by exactly one settled-only caller** -- so
-    every case in this package drove it through the arm that returns a settlement,
-    and the arm below ran nowhere in the suite.  Two neutral adversarial reviews
-    of plan step X-bu found what was hiding there: it read the row's own
-    ``estimated_amount`` column and REFUSED a row carrying none, which is
-    finding **BAL-462**'s failure mode on the UNSETTLED population instead of
-    the settled one -- the same exception, the same page, the same class of row,
-    held off only by a caller convention.  X-bu re-pointed it at the amount
-    model (developer ruling 2026-09-05, superseding BAL-462's "is correct and
-    stays" clause) and this class is the arm's first coverage.
-
-    **Its fixture is an engine-generated row since plan step
-    balance:X-bi-6-4d-2**, which made a transfer one row (ruling R-BAL258).
-    It was a projected transfer's expense shadow until then: the twin was the
-    class's FIXTURE for an unsettled derived row, replaced by another member
-    of that population (an engine-generated row), assertions unchanged (the
-    coordinator's ruling, 10-15; not an R-BAL167 class).  A transfer LEG
-    takes the fall-through's other arm --
-    :func:`~app.services.cash_ledger._amount_source._resolve_amount` prices it off its
-    parent -- and ``test_the_scope_and_the_cash_flow_set.py``'s
-    :meth:`TestATransferIsALegOfItsParent.test_a_leg_reads_its_record_when_settled_else_its_plan`
-    grades that arm (an unsettled leg's actual is its plan, ``$75.00``).
-
-    **Since step#4093 the kernel reads the plan its caller priced**
-    (ruling#4123: pricing one row is private to the amount model), so
-    each case hands it the set door's answer for the row, a set of one, as
-    ``_build_surprises`` hands it its one map's entry.
+    The report hands the list its CLOSED plans, and until step#6232 it loaded no other
+    kind: an open one could reach the list only by a caller's mistake, where its "actual"
+    read back its own plan and so its variance was zero.  The report loads open envelopes
+    now, for where the money went, so what keeps them off this list is graded through it.
     """
 
-    @staticmethod
-    def _unsettled_derived_row(db, seed_user, period):
-        """Generate a definition's row in *period*: unsettled, priced $321.00 on its own date.
-
-        The definition states TWO prices, so the cases grade which one the
-        fall-through reads: ``$321.00`` to start with, the price the row's DATE
-        selects, and ``$200.00`` from thirty days after it, the NEWEST price and
-        so the one ``default_amount`` held.  A fall-through that answered the
-        definition's newest price rather than its price on the row's own due
-        date would read ``$200.00``.  Both prices were ``$321.00`` when plan
-        step ``balance:X-bi-6-4d-2`` first built this helper, and a fall-through
-        reading ``default_amount`` passed both cases (measured by that step's
-        delta review).  The guards below assert the two facts, so a fixture that
-        loses one fails its guard by name rather than the figure.
-        """
-        template = make_expense_template(
-            db.session, seed_user, amount="321.00", name="Derived Bill",
-        )
-        db.session.flush()
-        state_template_price(
-            template, Decimal("200.00"),
-            effective_on=period.start_date + timedelta(days=30),
-        )
-        db.session.flush()
-        row = generate_row_of(template, period)
-        db.session.commit()
-        assert newest_price(template) == Decimal("200.00"), (
-            "the newest price must differ from the one the row's date "
-            "selects, or a fall-through reading the newest price passes"
-        )
-        assert template_amount_service.amount_as_of(
-            template, row.due_date,
-        ) == Decimal("321.00"), (
-            "the row's due date must select the first price, $321.00"
-        )
-        return row
-
-    def test_an_unsettled_derived_row_is_PRICED_not_refused(
+    def test_an_open_envelope_priced_by_its_definition(
         self, app, db, seed_user, seed_periods,
     ):
-        """An unsettled row of a definition: no figure of its own, and a plan anyway.
+        """Planned at $321.00 with $40.00 bought: $40.00 spent, and no surprise until closed.
 
-        The fixture is a production shape rather than a contrivance: a row
-        the recurrence engine generates from a recurring definition is
-        DERIVED -- it stores no plan, and its definition's price series
-        answers for it on its own due date -- which is exactly what the old
-        column read could not answer.
-
-        It asserts the FIGURE, not the absence of an exception: a test that only
-        proved this returns would pass against a fix that priced the row from
-        its settlement or from zero, and `$0.00` is precisely the answer that
-        never looks wrong on a page.
+        Closed, it is 40 - 321 = -$281.00.  Its definition states TWO prices: $321.00, the
+        one its own date selects, and $200.00 from thirty days later, the newest.  A plan
+        read off the newest would make it 40 - 200 = -$160.00.  The row stores no figure of
+        its own, the shape finding **BAL-462** met as a 500 here.
         """
         with app.app_context():
-            row = self._unsettled_derived_row(db, seed_user, seed_periods[0])
-            assert row.estimated_amount is None, (
-                "the precondition: a generated row stores no plan of its "
-                "own, so the column read this arm used to make cannot answer it"
+            period = seed_periods[0]
+            template = make_expense_template(
+                db.session, seed_user, amount="321.00", name="Derived Envelope",
+                is_envelope=True,
             )
-            assert status_seam.recorded_settlement(row) is None, (
-                "and it has recorded nothing, so this row reaches the "
-                "fall-through rather than the settlement arm"
+            db.session.flush()
+            state_template_price(
+                template, Decimal("200.00"),
+                effective_on=period.start_date + timedelta(days=30),
             )
+            db.session.flush()
+            row = generate_row_of(template, period)
+            assert row.estimated_amount is None
+            assert newest_price(template) == Decimal("200.00")
+            bought(row, Decimal("40.00"), period.start_date)
+            db.session.commit()
 
-            basis = derived_amount_basis(
-                seed_user["user"].id, seed_user["scenario"].id,
-            )
+            def _asked():
+                return compute_spending_report(
+                    BalanceContext.build(seed_user["user"].id), _pp_window(period),
+                    user_settings=None,
+                )
 
-            assert spending_analysis.resolved_actual_amount(
-                row, priced_alone(amounts_by_key, row, basis),
-            ) == Decimal("321.00"), (
-                "an unsettled row's actual is what the amount model says its "
-                "plan is -- its definition's price on its own due date"
-            )
+            still_open = _asked()
+            assert still_open.hero.spent_total == Decimal("40.00")
+            assert still_open.surprises.rows == []
+            assert still_open.surprises.net == Decimal("0")
 
-    def test_an_unsettled_rows_variance_is_zero_BY_CONSTRUCTION(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """Both halves are the same figure, so there is nothing to disagree.
-
-        The property the re-point buys, and the reason it is worth more than a
-        second producer that happens to agree: the surprises list's two terms
-        for an unsettled row are one entry of the map the amount model's set
-        door answers for the window's items (step#4093), read as the
-        estimate and handed to ``resolved_actual_amount`` as the plan, so the
-        delta cannot be non-zero.  From X-bu until then they were
-        ``resolved_actual_amount`` and ``resolve_transaction_amount`` over the
-        SAME row and the SAME basis.  Before X-bu the two were different
-        producers over different sources -- the column and the amount model --
-        and on a derived row they did not merely differ, one of them RAISED.
-
-        The same two preconditions as the case above, so this cannot pass
-        through the settlement arm: a row that had recorded its plan would
-        also read a zero variance.
-        """
-        with app.app_context():
-            row = self._unsettled_derived_row(db, seed_user, seed_periods[0])
-            assert row.estimated_amount is None, (
-                "the precondition: a generated row stores no plan of its own"
+            paid(row)
+            db.session.commit()
+            [surprise] = _asked().surprises.rows
+            assert (surprise.estimated, surprise.actual, surprise.delta) == (
+                Decimal("321.00"), Decimal("40.00"), Decimal("-281.00"),
             )
-            assert status_seam.recorded_settlement(row) is None, (
-                "and it has recorded nothing, so both halves reach the "
-                "amount model rather than the settlement arm"
-            )
-            basis = derived_amount_basis(
-                seed_user["user"].id, seed_user["scenario"].id,
-            )
-
-            surprises = _build_surprises([row], basis)
-
-            assert surprises.rows == [], (
-                "an unsettled row is not a surprise: its actual and its "
-                "estimate are one call on one row against one basis"
-            )
-            assert surprises.net == Decimal("0")
 
 
 class TestASettledRowWhosePlanIsDerivedIsPriced:
@@ -259,9 +160,7 @@ class TestASettledRowWhosePlanIsDerivedIsPriced:
         candidate, across 323 routes the only regression.  *That accessor no
         longer exists: plan step X-bu deleted it and folded its body into the
         resolver's own OWN arm, so the one-token answer this list reached for is
-        gone.  X-bu also took the ACTUAL half's fall-through onto the same
-        resolver, which is the sibling case ``TestTheActualHalfAsksTheAmountModel``
-        above pins.*
+        gone.*
 
         **It asserts the FIGURE, not the absence of an exception.**  A test that
         only proved this returns at all would pass against a fix that priced the
@@ -271,7 +170,7 @@ class TestASettledRowWhosePlanIsDerivedIsPriced:
         delta to the ``$79.00`` the settlement actually recorded.
 
         The reducer is handed the transfer's expense LEG -- what
-        ``query_settled_expenses`` loads for a transfer -- where it was handed
+        ``query_expenses`` loads for a transfer -- where it was handed
         the expense twin row, which records nothing since plan step
         ``balance:X-bi-6-4d-2`` (the side's record hangs off the transfer and
         the transfer's status is the one status; ruling R-BAL167 class 1).
@@ -406,16 +305,11 @@ class TestASettledRowWhosePlanIsDerivedIsPriced:
 
             # The engine's row, due on the paycheck's own start (what
             # ``compute_due_date`` derives for an every-paycheck definition),
-            # then SETTLED on that day at $125.00 -- the record laid on bare,
-            # through the one door a bare-built settlement goes through.
+            # then paid on that day at $125.00.
             txn = generate_row_of(template, period)
             due = txn.due_date
             assert due == period.start_date
-            txn.status_id = ref_cache.status_id(StatusEnum.DONE)
-            for column, value in settle_day_columns(due).items():
-                setattr(txn, column, value)
-            db.session.flush()
-            cover_bare_settled_row(db.session, txn, "125.00")
+            paid(txn, on=due, amount=Decimal("125.00"))
             db.session.commit()
 
             surprises = _build_surprises(

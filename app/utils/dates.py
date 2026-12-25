@@ -127,37 +127,6 @@ def display_today() -> date:
     return to_display_tz(datetime.now(timezone.utc)).date()
 
 
-def days_paid_before_due(
-    due_date: date | None, settled_on: date | None,
-) -> int | None:
-    """Return how many days before its due date a settled item's money moved.
-
-    Positive means paid early, negative paid late, zero paid on the day;
-    ``None`` when either day is missing -- and for *settled_on* a missing day
-    means the item has not settled, so its timeliness is not yet a question.
-    **Both operands are civil dates, and no timezone enters this** (ruling
-    **R-EC**, plan step X-f1).
-
-    **ONE arithmetic for two shapes** (plan step ``balance:X-bi-6-1b``).  It
-    was the body of ``Transaction.days_paid_before_due`` alone; a transfer's
-    LEG answers the same question off its covering movement's day
-    (``TransferLeg.days_paid_before_due``), and two properties each spelling
-    ``(due_date - settled_on).days`` would be rule 14's two spellings, so
-    both call this.  It lives in this stdlib-only module because it is two
-    ``date`` values and a subtraction: no status, no row, no reference cache.
-
-    Args:
-        due_date: The item's due date, or ``None`` for an undated one.
-        settled_on: The civil day its money moved, or ``None``.
-
-    Returns:
-        ``(due_date - settled_on).days``, or ``None``.
-    """
-    if due_date is None or settled_on is None:
-        return None
-    return (due_date - settled_on).days
-
-
 class DatedAssertion(Protocol):
     """The three fields a loan anchor's chronological position is built from.
 
@@ -260,7 +229,7 @@ def utc_instant(instant: datetime) -> datetime:
     on a single day and ``$40,554.34`` gross across four months, and the day
     rule books a SMALLER correction at that very assertion ($39.27 against
     $68.88).  The question is now answered by comparing two civil days --
-    ``CashSourceFact.settled_on`` against ``CashAnchorFact.observed_on``, both
+    a side's bank day (``money_moved.Side``) against ``CashAnchorFact.observed_on``, both
     stored or resolved once -- and the instants this helper normalizes only
     break a tie between two assertions about the SAME day.  Leaving the old
     argument here is how the old rule gets reintroduced, which is why the
@@ -801,6 +770,24 @@ def day_label(value: date) -> str:
     return value.strftime("%m/%d")
 
 
+def day_with_year_if_not_this(value: date) -> str:
+    """Return *value* in words, its year only where it is not this year (``"Dec 17"``).
+
+    How a sentence or a list of paychecks names one: ``Dec 17``, and
+    ``Jan 14, 2027`` while it is still 2026.
+
+    Args:
+        value: Any date.
+
+    Returns:
+        ``Mon D``, or ``Mon D, YYYY``.
+    """
+    in_words = f"{value:%b} {value.day}"
+    if value.year == display_today().year:
+        return in_words
+    return f"{in_words}, {value.year}"
+
+
 def day_pair_labels(first: date, second: date) -> tuple[str, str]:
     """Return two days' NARROW labels, with their years where the years differ.
 
@@ -949,3 +936,19 @@ def pay_period_range_label(start_date: date, end_date: date) -> str:
         f"{start_date.strftime('%b %d')} - "
         f"{end_date.strftime('%b %d')}, {end_date.year}"
     )
+
+
+def day_in_words(day: date, beside: date) -> str:
+    """Return *day* as a sentence says one, its year only where it is not *beside*'s.
+
+    "Feb 5" read beside a day of the same year, "Dec 24, 2026" beside one of the next.
+
+    Args:
+        day: The day to say.
+        beside: The day the reader has in mind: the page's, or the row's it is about.
+
+    Returns:
+        The day, in English, its number unpadded.
+    """
+    year = "" if day.year == beside.year else f", {day.year}"
+    return f"{day:%b} {day.day}{year}"

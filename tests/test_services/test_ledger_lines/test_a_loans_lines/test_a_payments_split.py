@@ -19,6 +19,7 @@ from app.services import (
 )
 from app.services.ledger_lines import linked_key
 from app.utils.dates import display_today
+from tests._events import events_of
 from tests._ledger_reads import (
     account_net,
     budgeted_lines,
@@ -33,7 +34,6 @@ from tests._test_helpers import (
     freeze_today,
     insert_trueup_event,
     read_pass,
-    transfer_side_record,
     typed,
 )
 
@@ -48,7 +48,7 @@ from ._helpers import (
     _interest_net,
     _ledger_net,
     _loan_params,
-    _loan_side_movement,
+    _loan_side_day,
     _make_loan,
     _settle_payment,
     _split_lines,
@@ -231,7 +231,7 @@ class TestAPaymentBooksItsSplit:
                 seed_user, loan, seed_periods[_P1], Decimal("1000.00"),
             )
             db.session.commit()
-            settled_on = _loan_side_movement(xfer, loan).settled_on
+            settled_on = _loan_side_day(xfer, loan)
 
             assert Counter(
                 (line.budgeted_period_id, line.entry_date, line.amount)
@@ -328,7 +328,7 @@ class TestAPaymentBooksItsSplit:
             row = create_settled_cash_transaction(
                 seed_user, seed_periods[_P1], Decimal("25.00"),
                 account=loan,
-                settled_on=_loan_side_movement(xfer, loan).settled_on,
+                settled_on=_loan_side_day(xfer, loan),
             )
             db.session.commit()
             # The row's own -25.00 is a credit on the loan's line at the same
@@ -469,7 +469,7 @@ class TestTheSplitIsADateKeyedCorrection:
             )
             db.session.commit()
 
-            assert transfer_side_record(db.session, xfer.id, loan.id) is None
+            assert not events_of(xfer)
             assert _split_lines_at(
                 loan, scenario_id, seed_periods[_P1].id, pressed_on,
             ) == {}
@@ -514,10 +514,10 @@ class TestTheSplitIsADateKeyedCorrection:
             # until plan step balance:X-bi-6-4d-2 (ruling R-BAL167 class 1).
             assert (
                 first_xfer.pay_period_id,
-                _loan_side_movement(first_xfer, loan).settled_on,
+                _loan_side_day(first_xfer, loan),
             ) == (
                 second_xfer.pay_period_id,
-                _loan_side_movement(second_xfer, loan).settled_on,
+                _loan_side_day(second_xfer, loan),
             )
 
             assert Counter(
@@ -570,14 +570,14 @@ class TestTheSplitIsADateKeyedCorrection:
             # carries the day is withdrawn by it.  The day and the record are
             # the loan SIDE's, off the transfer, since plan step
             # balance:X-bi-6-4d-2 (ruling R-BAL167 class 1).
-            settle_day = _loan_side_movement(xfer, loan).settled_on
+            settle_day = _loan_side_day(xfer, loan)
 
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id, figure=typed(Decimal("0.00")),
             )
             db.session.commit()
 
-            assert transfer_side_record(db.session, xfer.id, loan.id) is None
+            assert not events_of(xfer)
             assert _split_lines_at(
                 loan, scenario_id, seed_periods[_P1].id, settle_day,
             ) == {}

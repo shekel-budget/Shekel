@@ -313,7 +313,7 @@ class TestTheEditPathIsGuardedToo:
                 amount=Decimal("1200.00"), due_date=date(2026, 5, 1),
             )
             db.session.commit()
-            xfer.due_date = date(2026, 2, 1)
+            xfer.stated_due_date = date(2026, 2, 1)
             db.session.commit()
 
             # An edit that does not move the installment is unaffected.
@@ -321,6 +321,40 @@ class TestTheEditPathIsGuardedToo:
                 xfer.id, seed_user["user"].id, name="Renamed",
             )
             assert xfer.name == "Renamed"
+            assert xfer.due_date == date(2026, 2, 1)
+
+    def test_a_legacy_rows_own_paycheck_and_dates_posted_back_are_no_move(
+        self, app, db, seed_user, seed_periods, loan_and_checking,
+    ):
+        """The popup posts every box it draws, so an untouched one is not a move.
+
+        Refused at step#5160's 3bf27b283, where naming a field was enough: Save and Paid
+        on such a row each answered that it was due before its loan.  A day that DOES
+        change is still refused, the row's own being before the loan already or not.
+        """
+        acct, checking = loan_and_checking
+        with app.app_context():
+            xfer = create_transfer(
+                seed_user, checking, acct, seed_periods[8],
+                amount=Decimal("1200.00"), due_date=date(2026, 5, 1),
+            )
+            xfer.stated_due_date = date(2026, 2, 1)
+            db.session.commit()
+
+            transfer_service.update_transfer(
+                xfer.id, seed_user["user"].id, notes="kept",
+                pay_period_id=seed_periods[8].id, due_date=date(2026, 2, 1),
+                to_account_id=acct.id,
+            )
+            db.session.commit()
+            assert (xfer.notes, xfer.due_date) == ("kept", date(2026, 2, 1))
+
+            with pytest.raises(ValidationError, match="before it originates"):
+                transfer_service.update_transfer(
+                    xfer.id, seed_user["user"].id,
+                    pay_period_id=seed_periods[8].id, due_date=date(2026, 2, 2),
+                )
+            db.session.rollback()
             assert xfer.due_date == date(2026, 2, 1)
 
 
@@ -424,7 +458,7 @@ class TestTheMoneyItProtects:
             db.session.commit()
             # Plant the pre-origination installment underneath the guard, which
             # is the only way this state can still arise (legacy data).
-            xfer.due_date = date(2026, 2, 1)
+            xfer.stated_due_date = date(2026, 2, 1)
             db.session.commit()
 
             bctx = BalanceContext.build(seed_user["user"].id)

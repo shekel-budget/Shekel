@@ -26,19 +26,24 @@ from app.enums import StatementSourceEnum, StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from tests._test_helpers import create_account_of_type
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_rule,
-    an_import,
-)
-from tests.test_services.test_statement_match.test_income._helpers import _record
+from tests._events import events_of
+from tests._test_helpers import create_account_of_type, leftover_answer_for
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _balances,
     _payoff,
     _true_up,
 )
 from tests.test_services.test_card_payment_price import _card, _price
+
+# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
+# line and records income from it (``test_an_undo_names_the_line_it_frees``'s).
+# pylint: disable=shekel-private-module-import
+from tests.test_services.test_statement_match._builders import (
+    a_bank_line,
+    a_rule,
+    an_import,
+)
+from tests.test_services.test_statement_match.test_income._helpers import _record
 
 _ZERO = Decimal("0.00")
 _JAN_10 = date(2026, 1, 10)
@@ -108,10 +113,14 @@ def _on_feb_13():
         yield
 
 
-def _add_bill(
+def _add_bill(  # pylint: disable=too-many-arguments
     client, seed_user, account, period, *, door=_THE_CELL, typed=None, envelope=False,
 ):
-    """Add a $100.00 bill to *period* on *account* through *door*, and return its row."""
+    """Add a $100.00 bill to *period* on *account* through *door*, and return its row.
+
+    Pylint: ``too-many-arguments`` (7/5) -- the client, the bill's place and the three ways
+    a case varies it, each by name.
+    """
     form = {
         "name": "Groceries",
         "estimated_amount": "100.00",
@@ -119,12 +128,11 @@ def _add_bill(
         "category_id": seed_user["categories"]["Groceries"].id,
         "pay_period_id": period.id,
         "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        "leftover_answer_id": leftover_answer_for(is_envelope=envelope),
         "scenario_id": seed_user["scenario"].id,
     }
     if typed is not None:
         form["due_date"] = typed.isoformat()
-    if envelope:
-        form["is_envelope"] = "on"
     response = client.post(door, data=form)
     assert response.status_code == 201, response.data[:400]
     return db.session.query(Transaction).filter_by(name="Groceries").one()
@@ -166,7 +174,7 @@ class TestABillOnTheCard:
         row = _add_bill(auth_client, seed_user, card, seed_periods[1], door=door)
 
         assert row.due_date == _JAN_22
-        assert row.occurs_on == _JAN_22
+        assert row.occurs_on is None
         assert _price(template, _JAN_30, _JAN_22) == Decimal("100.00")
         assert _balances(seed_user, card, _JAN_22, _JAN_29) == (
             Decimal("1000.00"), Decimal("-100.00"),
@@ -191,7 +199,7 @@ class TestABillOnTheCard:
         row = _add_bill(auth_client, seed_user, card, seed_periods[1], door=door)
 
         assert row.due_date == _JAN_16
-        assert row.occurs_on == _JAN_16
+        assert row.occurs_on is None
         assert _price(template, _JAN_16, _JAN_10) == _ZERO
         assert _price(template, _JAN_30, _JAN_10) == Decimal("100.00")
 
@@ -278,7 +286,7 @@ class TestABillOnTheCard:
         """Trued up to $0 on Jan 22 and added Jan 22: the card $0.00, Jan 30 $0.00.
 
         A true-up closes its own day (the ruling's "on or before it"), so checking
-        stays $1,000.00.  This is the rule's stated cost, in ``due_date_for``.
+        stays $1,000.00.  This is the rule's stated cost, in ``due_days.day_on_a_card``.
         """
         card = _card(seed_user)
         template = _payoff(seed_user, card)
@@ -338,8 +346,9 @@ class TestABankLinesRow:
         on a card that is a row of its own there (ruling R-HT(a)): a refund goes back
         into its envelope (ruling#5048) and cash back goes under the card's Cash back
         item (ruling#5812), each as an entry.  Recorded, the card owes
-        500 - 100 = $400.00 and Jan 30 pays $400.00.  Undone to Projected the row
-        still counts from Jan 22 (ruling#2926), so nothing moves and checking ends
+        500 - 100 = $400.00 and Jan 30 pays $400.00.  Undone to Projected, the bank
+        line the page named free again (step#6229), the row still counts from Jan 22
+        (ruling#2926), so nothing moves and checking ends
         1,000 - 400 = $600.00.  Dated its paycheck's first day, Jan 16, the true-up
         would hold the undone row: Jan 30 $500.00, checking $500.00.
         """
@@ -367,11 +376,13 @@ class TestABankLinesRow:
         response = auth_client.patch(f"/transactions/{row.id}", data={
             "status_id": ref_cache.status_id(StatusEnum.PROJECTED),
             "version_id": row.version_id,
+            "shown_lines": str(line.id),
         })
 
         assert response.status_code == 200, response.data[:400]
         db.session.refresh(row)
         assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
+        assert not events_of(row)
         assert row.due_date == _JAN_22
         assert _price(template, _JAN_30, _JAN_25) == Decimal("400.00")
         assert _balances(seed_user, card, _JAN_25, _JAN_30) == (
@@ -430,7 +441,7 @@ class TestABillOnChecking:
         )
 
         assert row.due_date == _JAN_16
-        assert row.occurs_on == _JAN_16
+        assert row.occurs_on is None
         assert _balances(seed_user, card, _JAN_22, _JAN_22)[0] == Decimal("1000.00")
         assert _balances(seed_user, card, _JAN_22, _JAN_23)[0] == Decimal("900.00")
 
@@ -457,7 +468,7 @@ class TestAnExtraPayment:
         row = _add_extra_payment(auth_client, seed_user, card, seed_periods[1])
 
         assert row.due_date == _JAN_22
-        assert row.occurs_on == _JAN_22
+        assert row.occurs_on is None
         assert _price(template, _JAN_30, _JAN_22) == Decimal("600.00")
         assert _balances(seed_user, card, _JAN_22, _JAN_29) == (
             Decimal("800.00"), Decimal("-600.00"),
@@ -476,7 +487,7 @@ class TestAnExtraPayment:
         row = _add_extra_payment(auth_client, seed_user, card, seed_periods[1])
 
         assert row.due_date == _JAN_16
-        assert row.occurs_on == _JAN_16
+        assert row.occurs_on is None
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_to_an_account_that_is_no_card_it_keeps_the_first_day(
@@ -492,7 +503,7 @@ class TestAnExtraPayment:
         row = _add_extra_payment(auth_client, seed_user, savings, seed_periods[1])
 
         assert row.due_date == _JAN_16
-        assert row.occurs_on == _JAN_16
+        assert row.occurs_on is None
 
 
 class TestARowMovedBetweenPaychecks:

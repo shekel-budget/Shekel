@@ -13,7 +13,10 @@ from app.services import (
     status_seam,
     transfer_service,
 )
+from app.services.reconcile_service import SettleNoun, Tally
+from app.utils.dates import display_today
 from app.utils.log_events import EVT_TRANSFERS_RECONCILED
+from tests._events import WhoSaid, event_of, events_of, share_for, side_on
 from tests._ledger_reads import (
     linked_key_of,
     linked_net_by_date,
@@ -22,11 +25,13 @@ from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
     open_books_before_the_first_assertion,
     resolved_amount,
-    transfer_side_figure,
-    transfer_side_record,
 )
 from tests._test_helpers import create_transfer
 from app.services.row_valuation import settled_contribution, settled_figure
+# Pylint: ``shekel-private-module-import`` -- the one way a test types a balance for a day
+# (``tests/_matched_payment.py`` imports it so too).
+# pylint: disable-next=shekel-private-module-import
+from tests.test_services.test_statement_match._builders import an_assertion
 
 from ._helpers import (
     _make_entry,
@@ -99,37 +104,17 @@ class TestTheTransferArm:
         return transfer
 
     @staticmethod
-    def _side_records(transfer):
-        """Return ``{account id: payment record}`` for each side that holds one.
-
-        What a tick records on each side since plan step
-        ``balance:X-bi-6-4d-2`` -- the day and the statement link -- hung off
-        the TRANSFER by a side link, read by independent SQL (ruling R-BAL167
-        class 4, plan step balance:X-bi-6-4d-2); the shadows carried it until
-        then.  The figure and its source each record carried beside them are
-        stored once on the transfer since that step's 4d-4 half.
-        """
-        records = {}
-        for account_id in (transfer.from_account_id, transfer.to_account_id):
-            record = transfer_side_record(db.session, transfer.id, account_id)
-            if record is not None:
-                records[account_id] = record
-        return records
-
-    @staticmethod
     def _assert_unsettled(transfer):
         """Assert a refused tick settled nothing: still Projected, and no side records a payment.
 
         A settle writes both halves -- the transfer's one status and each
-        side's payment record -- so a refusal is graded on both, and on both
-        sides, re-read after the caller's ``expire_all``.  It read the seed
-        account's expense shadow's ``settled_on`` until plan step
+        side's payment record -- so a refusal is graded on both, re-read after
+        the caller's ``expire_all``.  It read the seed account's expense
+        shadow's ``settled_on`` until plan step
         ``balance:X-bi-6-4d-2`` (ruling R-BAL167 class 1).
         """
-        for account_id in (transfer.from_account_id, transfer.to_account_id):
-            assert transfer_side_record(db.session, transfer.id, account_id) is None, (
-                f"the refused tick recorded a payment on account {account_id}"
-            )
+        moved = events_of(transfer)
+        assert not moved, f"the refused tick recorded a payment: {moved}"
         assert db.session.get(type(transfer), transfer.id).status_id == (
             ref_cache.status_id(StatusEnum.PROJECTED)
         )
@@ -171,18 +156,11 @@ class TestTheTransferArm:
             db.session.commit()
             db.session.expire_all()
 
-            records = self._side_records(transfer)
-            assert len(records) == 2
-            recorded = {
-                account_id: record.reconciled_by_id
-                for account_id, record in records.items()
-            }
-            assert recorded[seed_user["account"].id] == statement.anchor_id
-            other = next(
-                account_id for account_id in recorded
-                if account_id != seed_user["account"].id
-            )
-            assert recorded[other] is None, (
+            moved = event_of(transfer)
+            assert side_on(
+                moved, seed_user["account"],
+            ).in_balance_id == statement.anchor_id
+            assert side_on(moved, transfer.to_account_id).in_balance_id is None, (
                 "The other account's leg named a statement nobody read."
             )
 
@@ -196,8 +174,9 @@ class TestTheTransferArm:
         asserted day rather than the seam's default of the user's today.  A
         settle that recorded ONE side only does not reach these reads: the
         database's deferred trigger refuses it at commit.  One that recorded
-        NEITHER commits (the trigger reads it as a `$0.00` close), and the
-        two-record count below is what catches it.
+        NEITHER commits (the trigger reads it as a `$0.00` close), and
+        ``event_of`` below, which fails where nothing moved, is what catches
+        it.
 
         The transfer's status is the one status and each side's day is its
         payment RECORD's since plan step ``balance:X-bi-6-4d-2``; each shadow
@@ -211,12 +190,10 @@ class TestTheTransferArm:
             db.session.commit()
 
             db.session.expire_all()
-            records = self._side_records(transfer)
-            assert len(records) == 2
             settled = ref_cache.status_id(StatusEnum.DONE)
-            assert {
-                record.settled_on for record in records.values()
-            } == {_OBSERVED_ON}
+            assert [side.bank_day.day for side in event_of(transfer).sides] == [
+                _OBSERVED_ON, _OBSERVED_ON,
+            ]
             assert db.session.get(
                 type(transfer), transfer.id,
             ).status_id == settled
@@ -270,15 +247,17 @@ class TestTheTransferArm:
             db.session.commit()
 
             outgoing = outstanding_set_of(_reconciled(seed_user))
-            assert outgoing.payment_total >= Decimal("75.00")
-            assert outgoing.deposit_count == 0
+            assert outgoing.settles[SettleNoun.PAYMENT].total >= Decimal("75.00")
+            assert SettleNoun.DEPOSIT not in outgoing.settles
 
             incoming = outstanding_set_of(
-                _reconciled(seed_user, account_id=savings.id),
+                _reconciled(
+                    seed_user, account_id=savings.id, observed_on=display_today(),
+                ),
             )
-            assert incoming.deposit_count == 1
-            assert incoming.deposit_total == Decimal("75.00")
-            assert incoming.payment_count == 0
+            assert incoming.settles == {
+                SettleNoun.DEPOSIT: Tally(count=1, total=Decimal("75.00")),
+            }
             assert transfer.id  # the same transfer, offered on both panels
 
     def test_a_row_that_is_not_yet_overdue_is_neither_offered_nor_settled(
@@ -388,11 +367,9 @@ class TestTheTransferArm:
             ) == 0
 
             db.session.expire_all()
-            records = self._side_records(transfer)
-            assert len(records) == 2
-            assert {
-                record.settled_on for record in records.values()
-            } == {_OBSERVED_ON}
+            assert [side.bank_day.day for side in event_of(transfer).sides] == [
+                _OBSERVED_ON, _OBSERVED_ON,
+            ]
 
     def test_a_correction_books_on_both_legs_and_counts_as_one(
         self, app, db, seed_user, seed_periods, seed_entry_template, caplog,
@@ -406,13 +383,15 @@ class TestTheTransferArm:
         figure must reach BOTH legs or the two accounts disagree about how much
         money moved between them.  The figure is the TRANSFER's own since plan
         step ``balance:X-bi-6-4d-2``'s 4d-4 half (rulings **R-BAL365**,
-        **R-BAL366**), so the read below asks that one figure once per side;
-        each side's payment RECORD held it from that step until then, and the
+        **R-BAL366**), so the first read below asks that one figure; each
+        side's payment RECORD held it from that step until then, and the
         shadows before it (ruling R-BAL167 class 1, plan step
         balance:X-bi-6-4d-2).
         """
         with app.app_context():
             transfer = self._transfer_out(seed_user, seed_periods)
+            # What Checking's bank showed once it had taken the $74.11: 1,000.00 - 74.11.
+            an_assertion(seed_user, observed_on=_OBSERVED_ON, balance="925.89")
             assert self._offered(seed_user)[(transfer.id, seed_user["account"].id)].is_correctable is True
 
             with caplog.at_level("INFO"):
@@ -423,20 +402,16 @@ class TestTheTransferArm:
             db.session.commit()
 
             db.session.expire_all()
-            assert {
-                transfer_side_figure(db.session, transfer.id, account_id)
-                for account_id in (
-                    transfer.from_account_id, transfer.to_account_id,
-                )
-            } == {Decimal("74.11")}
+            assert event_of(transfer).amount == Decimal("74.11")
             # Each LEG on its own account's ledger, signed as the ledger signs
             # it (out of Checking negative, into Savings positive).  The read
-            # above asks the transfer's one figure twice, so a leg that booked
+            # above asks the transfer's one figure, so a leg that booked
             # the $75.00 plan instead still reads $74.11 there.  Hand
             # arithmetic on the statement day, where the tick dates both
             # sides: the correction books $74.11 in place of the $75.00 plan
             # (75.00 - 0.89 = 74.11), so Checking nets -74.11 and Savings
-            # +74.11.  No other posting on either ledger is dated that day:
+            # +74.11.  The $925.89 typed for that day holds the payment, so it
+            # corrects nothing.  No other posting on either ledger is dated that day:
             # Checking's opening and origination are dated in 2024 (the
             # seed's bootstrap) and the seed's envelope row is Projected;
             # Savings' opening is dated on its books' day, 2026-01-01 (the day
@@ -499,22 +474,9 @@ class TestTheTransferArm:
             # step X-au-c3 "not a correction" is the figure's SOURCE rather
             # than a NULL figure, stored on each record's TRANSFER since plan
             # step balance:X-bi-6-4d-2's 4d-4 half.
-            records = self._side_records(transfer)
-            assert len(records) == 2
-            assert {
-                (
-                    record.expense_transfer or record.income_transfer
-                ).settled_figure_source_id
-                for record in records.values()
-            } == {
-                ref_cache.movement_figure_source_id(
-                    MovementFigureSourceEnum.RESOLVED,
-                ),
-            }
-            assert {
-                transfer_side_figure(db.session, transfer.id, account_id)
-                for account_id in records
-            } == {Decimal("75.00")}
+            moved = event_of(transfer)
+            assert share_for(moved, transfer).said_by is WhoSaid.PLAN
+            assert moved.amount == Decimal("75.00")
 
             events = [
                 record for record in caplog.records
@@ -546,8 +508,8 @@ class TestWhatATickBooks:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            _make_entry(txn, seed_user["user"], amount="40.00")
-            _make_entry(txn, seed_user["user"], amount="60.00")
+            _make_entry(txn, amount="40.00")
+            _make_entry(txn, amount="60.00")
             db.session.commit()
 
             offer = self._offered(seed_user)[txn.id]
@@ -654,7 +616,7 @@ class TestWhatATickBooks:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            _make_entry(txn, seed_user["user"], amount="40.00")
+            _make_entry(txn, amount="40.00")
             db.session.commit()
 
             assert self._settle(
@@ -684,9 +646,9 @@ class TestWhatATickBooks:
             db.session.commit()
 
             result = outstanding_set_of(_reconciled(seed_user))
-            assert result.deposit_count == 1
-            assert result.deposit_total == Decimal("1958.87")
-            assert result.payment_count == 0
+            assert result.settles == {
+                SettleNoun.DEPOSIT: Tally(count=1, total=Decimal("1958.87")),
+            }
             assert self._offered(seed_user)[deposit.id].is_income is True
 
             assert self._settle(seed_user, [deposit.id]) == 1
@@ -707,15 +669,16 @@ class TestWhatATickBooks:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            _make_entry(txn, seed_user["user"], amount="40.00")
-            _make_entry(txn, seed_user["user"], amount="60.00")
+            _make_entry(txn, amount="40.00")
+            _make_entry(txn, amount="60.00")
             db.session.commit()
 
             result = outstanding_set_of(_reconciled(seed_user))
             assert result.purchase_count == 2
             assert result.purchase_total == Decimal("100.00")
-            assert result.payment_count == 1
-            assert result.payment_total == Decimal("100.00")
+            assert result.settles == {
+                SettleNoun.PAYMENT: Tally(count=1, total=Decimal("100.00")),
+            }
             # Asserted by NAMING the fields, not by ``hasattr``: a probe on a
             # dataclass passes for any typo (``status_seam``'s own X-aa
             # lesson), so it would report "there is no combined total" about a
@@ -723,6 +686,5 @@ class TestWhatATickBooks:
             assert {field.name for field in fields(result)} == {
                 "groups",
                 "purchase_count", "purchase_total",
-                "payment_count", "payment_total",
-                "deposit_count", "deposit_total",
+                "settles",
             }

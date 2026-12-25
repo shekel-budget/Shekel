@@ -251,6 +251,21 @@ thead .sticky-col {
   padding: 0;
 }
 
+/* A cancelled item's one word, in its cell and on its phone card
+   (ruling#6683): grey, since it counts for nothing.  Hover outlines it,
+   as it does a projected amount, since it opens a card too. */
+.cancelled-word {
+  color: var(--shekel-text-muted);
+  font-size: 0.75rem;
+}
+
+.grid-table td:hover .txn-chip.st-cancelled,
+.grid-table td:focus-within .txn-chip.st-cancelled,
+.grid-table td.cell-focused .txn-chip.st-cancelled {
+  border-color: var(--shekel-border-strong);
+  border-style: dashed;
+}
+
 /* One-click mark-paid: hidden at rest, revealed on the hovered (or
    keyboard-focused) cell only.  The dashed outline previews the chip
    the click will complete. */
@@ -677,6 +692,18 @@ thead .sticky-col {
   height: 28px;
 }
 
+/* The small box's "Money left over" (step#6530).  Its longest answer,
+   "Unpaid until paid", is read whole in a column of the six-month view
+   (110px).  The one- and two-year views' columns (80px) clip it to its first
+   words, which no two answers share, and the opened list shows each whole. */
+.txn-quick-edit .form-select {
+  font-size: 10px;
+  padding: 2px 11px 2px 3px;
+  height: 28px;
+  background-position: right 2px center;
+  background-size: 8px;
+}
+
 .txn-expand-btn {
   color: var(--shekel-text-muted);
   font-size: 14px;
@@ -696,11 +723,12 @@ thead .sticky-col {
    ============================================= */
 .txn-full-edit-popover {
   width: 300px;
-  /* Cap height to the viewport so a very tall popover (e.g., a transaction
-     with many individual-purchase entries) cannot overflow off the top or
-     bottom of the window.  grid_edit.js's positioner also clamps, and this
-     keeps the content scrollable internally in the worst case. */
-  max-height: calc(100vh - 16px);
+  /* Cap height to what is left under the top bar, so a very tall popover
+     (e.g., a transaction with many individual-purchase entries) cannot run
+     behind the bar or off the bottom of the window.  grid_edit.js's
+     positioner states the limit and clamps to it, and this keeps the content
+     scrollable internally in the worst case. */
+  max-height: calc(100vh - var(--popover-top-limit, 8px) - 8px);
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--shekel-surface);
@@ -712,9 +740,12 @@ thead .sticky-col {
   padding: 12px;
   /* Fixed positioning escapes the grid-scroll-wrapper's overflow:auto
      clipping.  The popover is now a sibling of the wrapper, not a child,
-     so it cannot be obscured by the sticky tfoot. */
+     so it cannot be obscured by the sticky tfoot.  Its place is clamped to the
+     window, not to the page under the header, so it is drawn over the sticky
+     header too (Bootstrap's 1020; 1030 is its layer for fixed elements): under
+     it, a tall card lost its title and what a refusal said (step#6528). */
   position: fixed;
-  z-index: 100;
+  z-index: 1030;
 }
 
 /* Card context line under the transaction name. */

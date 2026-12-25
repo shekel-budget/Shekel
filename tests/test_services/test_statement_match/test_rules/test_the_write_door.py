@@ -7,7 +7,6 @@ import pytest
 from app.exceptions import ValidationError
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services.statement_match import (
     account_merchants,
@@ -17,9 +16,11 @@ from app.services.statement_match import (
     RuleSubmission,
     state_rules,
 )
-from app.services.statement_match._rules import offerable_templates, rules_for
+from app.services.statement_match._offerable import offerable_templates
+from app.services.statement_match._rules import rules_for
 from app.services.statement_match._stating import _refuse_unknown_merchants
 
+from tests._events import all_events
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_merchant,
@@ -50,7 +51,7 @@ class TestStatingARuleMovesNoMoney:
         statement = an_import(seed_user)
         a_bank_line(seed_user, statement, amount="-25.00", merchant="Amazon")
         db.session.flush()
-        before_entries = db.session.query(TransactionEntry).count()
+        before_events = all_events()
         before_txns = db.session.query(Transaction).count()
 
         state_rules(
@@ -62,7 +63,7 @@ class TestStatingARuleMovesNoMoney:
         )
         db.session.flush()
 
-        assert db.session.query(TransactionEntry).count() == before_entries
+        assert all_events() == before_events
         assert db.session.query(Transaction).count() == before_txns
         assert db.session.query(MerchantRule).count() == 1
 
@@ -97,7 +98,7 @@ class TestStatingARuleMovesNoMoney:
         assert len(placed) == 1
         assert placed[0].placement.kind is PlacementKind.RECORD_IN
         # ...and the account still holds no purchase at all.
-        assert db.session.query(TransactionEntry).count() == 0
+        assert not all_events()
 
 
 class TestStatingAndRestatingARule:
@@ -156,7 +157,7 @@ class TestStatingAndRestatingARule:
         assert by_name["Amazon"].answer is RuleAnswer.TEMPLATE
         assert by_name["Amazon"].template_id == envelope.template_id
         assert by_name["Lowe's"].answer is RuleAnswer.NEW_ENVELOPE
-        assert by_name["Lowe's"].envelope_name == "Lowe's"
+        assert by_name["Lowe's"].new_envelope.name == "Lowe's"
         assert by_name["Capital One Credit Card"].answer is RuleAnswer.NEVER
 
     def test_restating_the_SAME_answer_writes_nothing_and_says_so(
@@ -398,9 +399,7 @@ class TestWhatTheWriteDoorRefuses:
         offering one here would be the offer-versus-accept drift this arc keeps
         closing.
         """
-        income = a_transaction(
-            seed_user, name="Paycheck", income=True, is_envelope=True,
-        )
+        income = a_transaction(seed_user, name="Paycheck", income=True)
 
         recorded = self._state(
             db, seed_user,
@@ -580,9 +579,7 @@ class TestWhatARuleMayNAME:
             seed_user, name="Groceries", is_envelope=True,
         )
         a_transaction(seed_user, name="Electricity", is_envelope=False)
-        a_transaction(
-            seed_user, name="Paycheck", income=True, is_envelope=True,
-        )
+        a_transaction(seed_user, name="Paycheck", income=True)
 
         offered = offerable_templates((seed_user["account"].id,))
 
@@ -632,7 +629,7 @@ class TestRestatingOneCOLUMNIsStillAChange:
         assert len(recorded.stated) == 1
         assert rules_for(
             seed_user["user"].id, seed_user["account"].id,
-        )[a_merchant(seed_user, "Lowe's").id].envelope_name == "Yard & Garden"
+        )[a_merchant(seed_user, "Lowe's").id].new_envelope.name == "Yard & Garden"
 
     def test_changing_only_the_CATEGORY_is_written(self, app, db, seed_user):
         """Delete the ``category_id`` term and this restatement is dropped.
@@ -656,7 +653,7 @@ class TestRestatingOneCOLUMNIsStillAChange:
         assert len(recorded.stated) == 1
         assert rules_for(
             seed_user["user"].id, seed_user["account"].id,
-        )[a_merchant(seed_user, "Lowe's").id].category_id == now.id
+        )[a_merchant(seed_user, "Lowe's").id].new_envelope.category_id == now.id
 
     def test_a_NEW_answer_is_stored_TRIMMED(self, app, db, seed_user):
         """The write-path trim, which the no-op case above cannot observe.
@@ -682,7 +679,7 @@ class TestRestatingOneCOLUMNIsStillAChange:
 
         assert rules_for(
             seed_user["user"].id, seed_user["account"].id,
-        )[a_merchant(seed_user, "Lowe's").id].envelope_name == "Lowe's"
+        )[a_merchant(seed_user, "Lowe's").id].new_envelope.name == "Lowe's"
 
     def test_a_name_differing_only_by_WHITESPACE_is_not_a_change(
         self, app, db, seed_user,

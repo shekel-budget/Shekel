@@ -16,19 +16,19 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.services import transaction_service
 from app.services.statement_match import RowKind, accept_match, review_set
 from app.services.transaction_service import settle_transaction
+from tests._events import payment_of
 from tests._cards import add_card, add_savings
 from tests._test_helpers import (
     capture_sql_statements,
     create_account_of_type,
     create_settled_transfer,
     create_transfer,
+    undo_payment,
 )
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -75,18 +75,15 @@ def _statement_covering(seed_user, account, *days):
     ]
 
 
-def _reopened(seed_user, *, planned_on, paid_from, period=None, name="Hotel"):
-    """A $120.00 bill planned on one account, paid from another, set back to Projected."""
+def _undone(seed_user, *, planned_on, paid_from, period=None, name="Hotel"):
+    """A $120.00 bill planned on one account, paid from another, then undone."""
     bill = a_transaction(
         seed_user, name=name, amount="120.00", account=planned_on,
         period=period,
     )
     settle_transaction(bill, tender_account_id=paid_from.id)
     db.session.commit()
-    transaction_service.apply_requested_status(
-        bill, ref_cache.status_id(StatusEnum.PROJECTED),
-    )
-    db.session.commit()
+    undo_payment(bill)
     return bill
 
 
@@ -96,12 +93,6 @@ def _held(scope):
         (one.row.kind, one.row.row_id): (one.row.cash_amount, one.account_name)
         for one in scope.other_accounts.rows
     }
-
-
-def _payment_of(txn):
-    """Return the one movement holding *txn*'s money."""
-    (payment,) = txn.covering_movements
-    return payment
 
 
 class TestEachKindOfRowIsRead:
@@ -152,50 +143,53 @@ class TestEachKindOfRowIsRead:
             db.session.commit()
 
             assert _held(a_scope(seed_user, own)) == {
-                (RowKind.PURCHASE, shop.id): (Decimal("-50.00"), other.name),
-                (RowKind.PURCHASE, refund.id): (Decimal("12.00"), other.name),
-                (RowKind.SETTLEMENT, _payment_of(paid).id):
+                (RowKind.PURCHASE, shop.ref): (Decimal("-50.00"), other.name),
+                (RowKind.PURCHASE, refund.ref): (Decimal("12.00"), other.name),
+                (RowKind.SETTLEMENT, payment_of(paid).ref):
                     (Decimal("-80.00"), other.name),
-                (RowKind.SETTLEMENT, _payment_of(received).id):
+                (RowKind.SETTLEMENT, payment_of(received).ref):
                     (Decimal("300.00"), other.name),
                 (RowKind.TRANSACTION, planned.id):
                     (Decimal("-95.00"), other.name),
             }
 
-    def test_a_reopened_bills_kept_payment_is_read_where_its_money_moved(
+    def test_an_undone_bill_is_read_on_the_account_it_is_planned_on(
         self, app, db, seed_user,
     ):
-        """Hotel, planned on Savings and paid from Checking, is Checking's to the card.
+        """Hotel, planned on Savings, paid from Checking and undone, is Savings' to the card.
 
-        One row and one account: the payment, not the plan beside it.
+        The undo removes the payment, so the plan is the one thing to read;
+        a revert kept it on Checking until step#6229, and it was read there.
         """
         with app.app_context():
             card, savings = add_card(seed_user), add_savings(seed_user)
             _statement_covering(seed_user, card, _INSIDE)
-            hotel = _reopened(
+            hotel = _undone(
                 seed_user, planned_on=savings, paid_from=seed_user["account"],
             )
 
             assert _held(a_scope(seed_user, card)) == {
-                (RowKind.SETTLEMENT, _payment_of(hotel).id):
-                    (Decimal("-120.00"), seed_user["account"].name),
+                (RowKind.TRANSACTION, hotel.id):
+                    (Decimal("-120.00"), savings.name),
             }
 
-    def test_it_is_not_read_on_the_statement_its_money_is_on(
+    def test_a_payment_is_not_read_on_the_statement_its_money_is_on(
         self, app, db, seed_user,
     ):
-        """On Checking's own statement that payment is a candidate and no other account's."""
+        """A Savings bill paid from Checking: on Checking's statement, a candidate and no other's."""
         with app.app_context():
             savings = add_savings(seed_user)
             _statement_covering(seed_user, seed_user["account"], _INSIDE)
-            hotel = _reopened(
-                seed_user, planned_on=savings, paid_from=seed_user["account"],
+            hotel = a_transaction(
+                seed_user, name="Hotel", amount="120.00", account=savings,
             )
+            settle_transaction(hotel, tender_account_id=seed_user["account"].id)
+            db.session.commit()
 
             scope = a_scope(seed_user)
 
             assert _held(scope) == {}
-            assert (RowKind.SETTLEMENT, _payment_of(hotel).id) in {
+            assert (RowKind.SETTLEMENT, payment_of(hotel).ref) in {
                 (row.kind, row.row_id) for row in scope.candidates.rows
             }
 
@@ -289,7 +283,7 @@ class TestAnAcceptedMatchTakesARowOut:
             )
             db.session.commit()
 
-            assert suggested.id in {
+            assert suggested.ref in {
                 row.row_id for proposal in review_set(a_scope(seed_user)).proposals
                 for row in proposal.rows
             }, "precondition: Checking's page suggests the second shop"
@@ -297,7 +291,7 @@ class TestAnAcceptedMatchTakesARowOut:
                 row_id for kind, row_id in _held(a_scope(seed_user, card))
                 if kind is RowKind.PURCHASE
             }
-            assert purchases == {suggested.id}
+            assert purchases == {suggested.ref}
 
     def test_a_matched_bill_is_out(self, app, db, seed_user):
         """Water, paid from Checking and matched to Checking's line."""
@@ -313,7 +307,7 @@ class TestAnAcceptedMatchTakesARowOut:
                 posted_on=_INSIDE, description="WATER",
             )
             db.session.commit()
-            assert (RowKind.SETTLEMENT, _payment_of(water).id) in _held(
+            assert (RowKind.SETTLEMENT, payment_of(water).ref) in _held(
                 a_scope(seed_user, card),
             )
             scope = a_scope(seed_user)
@@ -324,24 +318,18 @@ class TestAnAcceptedMatchTakesARowOut:
 
             assert _held(a_scope(seed_user, card)) == {}
 
-    def test_a_matched_bill_set_back_to_Projected_is_still_out(
-        self, app, db, seed_user,
-    ):
-        """Water again: its match stands, so the plan it became is that line's money.
+    def test_a_matched_bill_undone_is_read_again(self, app, db, seed_user):
+        """Water again: the undo takes the match with the payment, so it is a plan to read.
 
-        Read by the bill's own id, where the paid bill above is read by its
-        payment's.  The other bill set back the same day was matched to
-        nothing, and is read.
+        Its match stood while a revert kept the payment, and it stayed out,
+        until step#6229.
         """
         with app.app_context():
             card = add_card(seed_user)
             _statement_covering(seed_user, card, _INSIDE)
-            water, power = (
-                a_transaction(
-                    seed_user, name=name, amount=amount,
-                    status=StatusEnum.DONE, settled_on=_INSIDE,
-                )
-                for name, amount in (("Water", "80.00"), ("Power", "95.00"))
+            water = a_transaction(
+                seed_user, name="Water", amount="80.00",
+                status=StatusEnum.DONE, settled_on=_INSIDE,
             )
             line = a_bank_line(
                 seed_user, an_import(seed_user), amount="-80.00",
@@ -353,15 +341,12 @@ class TestAnAcceptedMatchTakesARowOut:
                 a_submission(scope, lines=[line], transactions=[water]), scope,
             )
             db.session.commit()
-            for bill in (water, power):
-                transaction_service.apply_requested_status(
-                    bill, ref_cache.status_id(StatusEnum.PROJECTED),
-                )
-            db.session.commit()
+
+            undo_payment(water)
 
             assert _held(a_scope(seed_user, card)) == {
-                (RowKind.TRANSACTION, power.id): (
-                    Decimal("-95.00"), seed_user["account"].name,
+                (RowKind.TRANSACTION, water.id): (
+                    Decimal("-80.00"), seed_user["account"].name,
                 ),
             }
 
@@ -408,15 +393,15 @@ class TestThePlansAreTheOnesTheStatementCovers:
                 (RowKind.TRANSACTION, row.id) for row in rows
             }
 
-    def test_a_reopened_bill_is_a_plan_and_recorded_money_is_not(
+    def test_an_undone_bill_is_a_plan_and_recorded_money_is_not(
         self, app, db, seed_user,
     ):
-        """In the paycheck past the span: the reopened bill out, a purchase and a payment in."""
+        """In the paycheck past the span: the undone bill out, a purchase and a payment in."""
         with app.app_context():
             card, savings = add_card(seed_user), add_savings(seed_user)
             later = a_later_period(seed_user)
             _statement_covering(seed_user, card, _INSIDE)
-            _reopened(
+            _undone(
                 seed_user, planned_on=savings, paid_from=seed_user["account"],
                 period=later,
             )
@@ -432,8 +417,8 @@ class TestThePlansAreTheOnesTheStatementCovers:
             db.session.commit()
 
             assert set(_held(a_scope(seed_user, card))) == {
-                (RowKind.PURCHASE, shop.id),
-                (RowKind.SETTLEMENT, _payment_of(water).id),
+                (RowKind.PURCHASE, shop.ref),
+                (RowKind.SETTLEMENT, payment_of(water).ref),
             }
 
     def test_with_no_line_recorded_no_plan_is_read(self, app, db, seed_user):
@@ -448,7 +433,7 @@ class TestThePlansAreTheOnesTheStatementCovers:
             db.session.commit()
 
             assert set(_held(a_scope(seed_user, card))) == {
-                (RowKind.PURCHASE, shop.id),
+                (RowKind.PURCHASE, shop.ref),
             }
 
     def test_a_plan_nothing_can_price_is_counted_inside_the_span_alone(
@@ -505,7 +490,7 @@ class TestItAgreesWithEachAccountsOwnPage:
                     seed_user, name=f"Paid {account.name}", account=account,
                     status=StatusEnum.DONE, settled_on=_INSIDE,
                 )
-            _reopened(seed_user, planned_on=savings, paid_from=checking)
+            _undone(seed_user, planned_on=savings, paid_from=checking)
             create_transfer(
                 seed_user, checking, savings, seed_user["bootstrap_period"],
             )
@@ -605,14 +590,14 @@ class TestNothingALineMayMatchHoldsOne:
             scope = a_scope(seed_user, card)
             review = review_set(scope)
 
-            assert (RowKind.PURCHASE, shop.id) in _held(scope)
+            assert (RowKind.PURCHASE, shop.ref) in _held(scope)
             assert scope.candidates.rows == []
             assert review.proposals == ()
             assert [one.line_id for one in review.unmatched] == [line.id]
             assert review.held_rows.rows == ()
             (suggested,) = review_set(a_scope(seed_user)).proposals
             assert suggested.lines[0].line_id == on_checking.id
-            assert [row.row_id for row in suggested.rows] == [shop.id]
+            assert [row.row_id for row in suggested.rows] == [shop.ref]
 
     def test_the_accept_door_refuses_one(self, app, db, seed_user):
         """A crafted match of the card's line to Checking's shop changes nothing."""
@@ -622,7 +607,7 @@ class TestNothingALineMayMatchHoldsOne:
             line = _its_line(seed_user, card)
             db.session.commit()
             scope = a_scope(seed_user, card)
-            assert (RowKind.PURCHASE, shop.id) in _held(scope)
+            assert (RowKind.PURCHASE, shop.ref) in _held(scope)
 
             with pytest.raises(ValidationError, match="no longer available to match"):
                 accept_match(

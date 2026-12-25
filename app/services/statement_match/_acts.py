@@ -1,22 +1,20 @@
 """How an accepted act is READ whole, and the two questions asked of one.
 
-Split out of :mod:`._release` at plan step ``credit_card:CC-5-4a-1`` when
-that module crossed the 1,000-line bound (ruling **balance:R-IR**: the
-session that breaks a module splits it, by SUBJECT).  The seam is the one
-:func:`acts_of`'s own docstring drew at plan step ``bank_import:X-f6f``: an
-act is only readable with BOTH its relations and the row each of them names,
-and TWO readers need exactly that -- the register's accepted list
-(:mod:`._accepted_view`) and the undo (:mod:`._release`).  What lives here is
-what both share: the loader (:func:`acts_of`, :data:`_WHOLE_ACT`), the
-invariant it narrows on (:data:`NAMES_A_BANK_LINE`), and the one derivation
-both ask of a loaded act -- which rows it NAMES (:func:`named_rows`).
-Nothing here writes.
+An act is only readable with BOTH its relations and what each of them names, and
+two readers need exactly that: the register's accepted list
+(:mod:`._accepted_view`) and the undo (:mod:`._release`).  What both share is
+here: the loader (:func:`acts_of`, :data:`_WHOLE_ACT`), the invariant it narrows
+on (:data:`NAMES_A_BANK_LINE`), and what an act NAMES, first as the records
+themselves (:func:`shares_named`, step#6233) and then as the plan items and
+purchases they are (:func:`named_rows`).  Nothing here writes.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): reads only, ORM
 rows out for the two folds that hold them, no Flask import.
 """
 
 from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
 
 from sqlalchemy.orm import selectinload
 
@@ -26,10 +24,10 @@ from app.models.statement_match import (
     StatementMatchCreation,
     StatementMatchMember,
 )
-from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import transfer_legs
+from app.services.money_moved import Share, recorded_load, shares_in_hand
 
 #: How to load an act WHOLE -- its two relations and the row each of them
 #: names -- in one option list both readers of :func:`acts_of` share.
@@ -50,43 +48,29 @@ from app.services import transfer_legs
 #: identity map being weak.  A relationship loaded here is held by the act, so
 #: neither step is a discipline a future caller can forget.
 #:
-#: The chains are exactly what the two folds then read: an entry's parent (for
-#: its label, its balance contribution and ``entry_service``'s refusal) and a
-#: transaction's own purchases (for what a container still holds, and for the
-#: settled figure the amount model derives from them).
+#: The chains are exactly what the two folds then read: a record's own plan, for
+#: its name and its direction, and what a plan the act MADE holds, for what its
+#: undo would take back.  What the plan of a record the act merely NAMES holds is
+#: loaded for no reader: a record is worth its own amount (step#6233), where each
+#: was priced until then by everything paid on its bill.
 _WHOLE_ACT = (
     selectinload(StatementMatch.members).selectinload(
         StatementMatchMember.line,
     ),
-    # An entry member's parent and ITS entries: a payment member is valued
-    # as its row's payment on the act's account (``covered_cash_leg`` walks
-    # the row's covering movements, plan step ``credit_card:CC-5-4a-1``),
-    # and a fold over 221 acts must not lazy-load one row's entries per
-    # member -- the shape the creations' transaction chain below takes.
-    selectinload(StatementMatch.members).selectinload(
-        StatementMatchMember.entry,
-    ).joinedload(TransactionEntry.transaction).selectinload(
-        Transaction.entries,
-    ),
-    # And what ``transfer_legs.movement_parent`` reads to resolve a payment
-    # member's parent -- a transfer movement's transfer (leaf
-    # ``balance:X-bi-6-4c-1``: the register values a transfer's payment
-    # through its LEG, and :func:`named_rows` names it by that leg) --
-    # published by ``transfer_legs`` because the chain walks the movement's
-    # side links (plan step ``balance:X-bi-6-4d-2``; its shadow row until
-    # then), which are that package's to name.  For a side's record the
-    # transaction chain above loads nothing: it is filed under no row.
+    # What ``shares_in_hand`` reads to say what a record was for, published by
+    # ``transfer_legs`` because which links a record's plan is found by is that
+    # package's to name.
     selectinload(StatementMatch.members).selectinload(
         StatementMatchMember.entry,
     ).options(*transfer_legs.movement_parent_loads()),
     selectinload(StatementMatch.creations).selectinload(
         StatementMatchCreation.transaction,
-    ).selectinload(Transaction.entries),
+    ).options(recorded_load()),
+    # A purchase the act made, and what its envelope holds: whether the envelope
+    # still lets a purchase go turns on it (``entry_service``'s refusal).
     selectinload(StatementMatch.creations).selectinload(
         StatementMatchCreation.entry,
-    ).joinedload(TransactionEntry.transaction).selectinload(
-        Transaction.entries,
-    ),
+    ).joinedload(TransactionEntry.transaction).options(recorded_load()),
     # A transfer the act made (task#5267): the register keys it by its two
     # legs (``_accepted_view._made_by``), which read its endpoints.  And each
     # side's record with the act naming it (task#5270): the undo asks whether
@@ -127,7 +111,7 @@ _WHOLE_ACT = (
 #:
 #: **Reaching one is still an ALARM rather than a silence**, and skipping
 #: silently was the original defect (two adversarial reviews, 2026-08-20): the
-#: act goes on claiming its transactions in ``matched_subjects``, so those rows
+#: act goes on explaining its records (``money_moved.explained``), so those
 #: can never be matched again and no release control exists to free them.
 #: :func:`~._accepted_view.accepted_counts` counts the acts this clause
 #: EXCLUDES in the same aggregate it counts the ones it admits, and logs them
@@ -138,73 +122,71 @@ NAMES_A_BANK_LINE = StatementMatch.members.any(
 
 
 
+def shares_named(matches: Sequence[StatementMatch]) -> dict[int, list[Share]]:
+    """Return the records each of *matches* names, as the one reader answers them.
 
-def named_rows(
-    match: StatementMatch,
-) -> "tuple[set[int | tuple[int, int]], set[int]]":
-    """Return the plan items and purchase ids this act NAMES.
-
-    A creation in one of these sets is a SUBJECT -- what the act is about --
-    and one in neither is a CONTAINER.  Derived from the members rather than
-    stored, because they are the one statement of what an act names and a
-    second copy could disagree with them.
-
-    **A row is named through its PAYMENT** (plan steps
-    ``credit_card:CC-5-4a-1`` / ``CC-5-4a-2``, rulings **R-CC43**,
-    **R-CC45**): every member on the app's side names a movement, and a
-    member naming a row's covering movement -- the residual a group minted,
-    the bill the owner ticked -- names the row it is the payment OF, so the
-    creation record for a minted residual still meets its member.  A
-    PURCHASE member names the purchase and not its envelope (the envelope is
-    a container, ruling **R-GG**); the ``covers_settlement`` mark is what
-    tells the two entry members apart, read off the entry the loader joined
-    (:data:`_WHOLE_ACT`), so a payment member is a row named and never a
-    purchase named.  The same rule :func:`~._claims.matched_subjects`
-    applies in SQL to an owner's claims.  Public because
-    :mod:`._accepted_view` asks the same question of the same act.
-
-    **A payment names its PARENT by** ``transfer_legs.cell_key`` (plan step
-    ``balance:X-bi-6-4d-2``, ruling **R-BAL87**'s one identity for a row and a
-    leg): a row's payment names the row's ``id``, and a transfer side's
-    record names its LEG, the ``(transfer id, account id)`` pair, resolved by
-    ``transfer_legs.movement_parent`` off the side links :data:`_WHOLE_ACT`
-    loads.  An ``int`` and a pair cannot collide, so its two readers need no
-    branch.  The undo (``_release.planned_removals``) probes the set with a
-    created row's id, which a leg's pair never equals.  The register
-    (``_accepted_view``) compares the WHOLE set with what the act created
-    (``AcceptedGroup.verb``), and there a leg is what makes the answer
-    right: an act naming a transfer's payment created everything it names
-    only where its record names that transfer, which the Transfer button's
-    act's does (task#5267), and an act matching a transfer the books already
-    held did not.  **Until that step a transfer's
-    payment added its movement's ``transaction_id``** -- its shadow row's id,
-    and from the step ``None``, which both readers happened to answer right
-    with as a member of a set of row ids.  The register names and values a
-    transfer member through its LEG (``_accepted_view._accepted_row``), never
-    through this set.
+    What each is worth, when the bank took it and what it was for, for every
+    question asked of an act: whether it still holds, what to call its rows, and
+    which of what it made it is about.  **Asked of every act at once**: the reader
+    asks one query for the days of a card's payments (step#6768), and a page of acts
+    asking it act by act would send one for each.
 
     Args:
-        match: The act, with its members, their subjects and the members'
-            parents (:data:`_WHOLE_ACT`) loaded.
+        matches: The acts, their members and the members' records loaded
+            (:data:`_WHOLE_ACT`).
 
     Returns:
-        ``(items, purchase_ids)``: the plan items the act is about -- a row's
-        ``id`` or a transfer leg's ``(transfer id, account id)``, named
-        through their payment -- and the purchases it names.
+        ``{act id: its records' shares}``, each list in its act's own order and
+        empty for an act naming none.
+    """
+    named = [
+        (match.id, member.entry) for match in matches for member in match.members
+        if member.transaction_entry_id is not None
+    ]
+    of: dict[int, list[Share]] = {match.id: [] for match in matches}
+    for (match_id, _), share in zip(
+        named, shares_in_hand([entry for _, entry in named]), strict=True,
+    ):
+        of[match_id].append(share)
+    return of
+
+
+def named_rows(
+    shares: Iterable[Share],
+) -> "tuple[set[int | tuple[int, int]], set[int]]":
+    """Return the plan items and purchase ids an act NAMES by its records.
+
+    A row the act made that is in one of these sets is a SUBJECT, what the act is
+    about, and one in neither is a CONTAINER.  Derived from the act's members
+    rather than stored, because they are the one statement of what it names.
+
+    **A plan is named through its PAYMENT** (rulings **R-CC43**, **R-CC45**): the
+    residual a group made and the bill the owner ticked are named by the payment
+    each holds, so the record of a residual's making meets its member.  A PURCHASE
+    names itself and not its envelope, which is a container (ruling **R-GG**).
+
+    **A plan is named by** ``transfer_legs.cell_key`` (ruling **R-BAL87**): a
+    row's ``id``, or for a transfer's side its LEG, the ``(transfer id, account
+    id)`` pair.  The two cannot collide, so neither reader needs a branch: the
+    undo asks the set for the id of a row the act made, which a pair never equals,
+    and the register compares the whole set with everything the act made, where the
+    pair is what tells a transfer the act made from one it matched
+    (``AcceptedGroup.verb``).
+
+    Args:
+        shares: The act's records (:func:`shares_named`).
+
+    Returns:
+        ``(items, purchase_ids)``.
     """
     items = set()
     purchases = set()
-    for member in match.members:
-        if member.transaction_entry_id is None:
-            continue
-        if member.entry.covers_settlement:
-            items.add(transfer_legs.cell_key(
-                transfer_legs.movement_parent(member.entry),
-            ))
+    for share in shares:
+        if share.is_purchase:
+            purchases.add(share.side.id)
         else:
-            purchases.add(member.transaction_entry_id)
+            items.add(transfer_legs.cell_key(share.plan))
     return items, purchases
-
 
 
 def acts_of(

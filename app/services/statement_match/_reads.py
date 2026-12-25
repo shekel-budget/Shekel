@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from ._claims import matched_subjects, unclaimed, unmatched_rows
+from ._claims import unexplained
 from ._destinations import current_destinations
 from ._offers import (
     BankLine,
@@ -480,15 +480,21 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
     ) -> "dict[int, str]":
         """Return the envelope the owner picked for one line, as a home names it.
 
+        One of the card's own items is such a home too (step#1247): a charge
+        the owner wrote down by hand is under it.
+
         Args:
             item: The line.
             creation: Where the owner would put it.
 
         Returns:
-            ``{definition id: its name}``.  Empty for a new envelope, which
-            holds nothing yet, and for one this pass does not offer, which the
-            door refuses by name.
+            ``{definition id: its name}``.  Empty for a new envelope and for an
+            item no charge has made, which hold nothing yet, and for one this
+            pass does not offer, which the door refuses by name.
         """
+        if creation.card_item is not None:
+            choice = self.answers.view.item_choices.get(creation.card_item)
+            return {} if choice is None else choice.as_home
         if creation.template_id is not None:
             return {
                 template_id: name for template_id, name in self.merchants.templates
@@ -761,12 +767,11 @@ def review_set(
     # hands them in, for the same reason (step#1038).
     if answers is None:
         answers = MerchantAnswers.build(scope.accounts, scope.filed)
-    # **What is already CLAIMED is read HERE, not carried in the scope.**  The
-    # doors re-read it per act, and this screen is rendered after them inside
+    # **What a line already EXPLAINS is read HERE, not carried in the scope.**
+    # The doors re-read it per act, and this screen is rendered after them inside
     # the same request, so a reader taking it off the scope would list rows the
     # batch had just matched.
-    matched = matched_subjects(account_id)
-    candidates = scope.candidates
+    offerable = unexplained(scope.candidates.rows)
     # **ONE statement of what the inbox IS**, which the grid's badge counts and
     # this pass is built from (:func:`~._undisposed.inbox_partition`).  It
     # applies both day bounds and proposes each holding state its side of a
@@ -777,9 +782,8 @@ def review_set(
     lines = inbox_partition(
         account_id, opens, scope.books_start,
         HoldingTest(rules=answers.view.rules, bars=answers.bars),
-        lambda: unclaimed(candidates.transfer_sides, matched),
+        lambda: [row for row in offerable if row.transfer_id is not None],
     )
-    offerable = unmatched_rows(candidates, matched)
     bank_lines = [as_bank_line(line) for line in lines.asking]
     page = propose_for_the_page(
         lines.suggestions, bank_lines, offerable, scope,
@@ -816,7 +820,7 @@ def review_set(
         # one-to-one proposal claimed -- a superset, so the screen could name a
         # day too crowded to search that had been searched.
         crowded_days=page.matches.crowded_days,
-        unpriceable_count=len(candidates.unpriceable),
+        unpriceable_count=len(scope.candidates.unpriceable),
         unpriceable_elsewhere_count=scope.other_accounts.unpriceable_count,
         books=lines.books,
     )

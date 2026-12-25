@@ -169,9 +169,11 @@ class CashOutstandingDifference:
         on_top: The purchases on a card nobody had seen post by that day, which
             the declared balance leaves out and :attr:`books` therefore does too
             (ruling#5060): negative for purchases, ``0.00`` off a card.
-        paid_since: The payments into a card dated by that day and known to have
-            come after the declared balance (task#5093), left out of
-            :attr:`books` for the same reason: ``0.00`` off a card.
+        paid_since: The payments dated by that day and known not to be in the
+            declared balance, left out of :attr:`books` for the same reason and
+            signed into the account: positive into a card, for one that came after
+            its balance (task#5093), and negative out of the account that paid it,
+            for one its bank had yet to take (step#6528).
     """
 
     opened_on: date
@@ -273,7 +275,7 @@ def cash_outstanding_difference(
     samples the leaf's :func:`~app.services.cash_ledger.dated_deltas` through
     the shared :func:`~._fold.sample_cumulative` -- the same re-key the posting
     writer consumed until task#3133 and the same sampling core every
-    other balance in this package is read off.  Summing ``walk.source_facts``
+    other balance in this package is read off.  Summing ``walk.moved``
     here instead would be a third statement of "which day does this event count
     from, and for how much", which is precisely how two balances drift apart.
 
@@ -343,16 +345,16 @@ def cash_outstanding_difference(
     # this reads that order rather than restating it (see above).
     governing = folded.walk.anchor_facts[-1]
     on_top = on_top_by(
-        folded.walk, folded.card_lines, governing.observed_on,
+        folded.walk, folded.card_lines, governing.observed_on.civil,
     )
     purchases, payments = round_money(on_top.purchases), round_money(on_top.payments)
     return CashOutstandingDifference(
         opened_on=folded.walk.opening.opened_on,
         opening_equity=round_money(folded.walk.opening.opening_equity),
-        asserted_on=governing.observed_on,
+        asserted_on=governing.observed_on.civil,
         asserted=round_money(governing.anchor_balance),
         books=(
-            _books_balance_at(folded, governing.observed_on) - purchases - payments
+            _books_balance_at(folded, governing.observed_on.civil) - purchases - payments
         ),
         on_top=purchases,
         paid_since=payments,
@@ -381,8 +383,10 @@ def _books_balance_at(
     (ruling#2926): nothing further need be recorded for that bill, so a
     declared balance holding it is no difference.  **So is a redemption the card
     made by itself** (task#6167): the balance declared off its site is net of it, so
-    $1,250.00 bought, $25.00 redeemed and $1,225.00 declared is no difference.  A
-    purchase nobody has seen post
+    $1,250.00 bought, $25.00 redeemed and $1,225.00 declared is no difference.  **And
+    the interest worked out for its closes** (step#1247), which that balance holds
+    from the closing day: $800.00 bought, $19.94 charged and $819.94 declared is none
+    either.  A purchase nobody has seen post
     is in them too, and in no declared balance (ruling#5060), so the caller
     takes it back out before comparing: $250.00 declared over $250.00 of posted
     records and a $55.00 purchase not ticked is no difference, where this alone

@@ -9,22 +9,23 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import (
     entry_service,
     statement_match,
     status_seam,
     transaction_service,
 )
-from app.services.cash_ledger import in_flight_movements
+from app.services.money_moved import on_its_way
 from app.models.statement_match import StatementMatch, StatementMatchCreation
+from app.services.statement_match._acts import shares_named
 from app.services.statement_match._release import planned_removals
 
+from tests._events import event, planted, reopened
+from tests._paid_on import paid_on
 from tests.test_services.test_statement_match._builders import (
     a_purchase,
     a_transaction,
@@ -86,14 +87,14 @@ class TestTheSettledParentRuleIsTheArithmetic:
         pass created in error had no door at all.
         """
         envelope, doomed = self._closed_holding(seed_user)
-        assert status_seam.covered_cash_leg(envelope, envelope.account_id) == Decimal("0.00")
+        assert paid_on(envelope, envelope.account_id) == Decimal("0.00")
         assert _posted_total(seed_user) == Decimal("822.04")
 
-        entry_service.delete_entry(doomed.id, seed_user["user"].id)
+        entry_service.delete_entry(doomed.ref, seed_user["user"].id)
         db.session.flush()
         db.session.expire(envelope)
 
-        assert status_seam.covered_cash_leg(envelope, envelope.account_id) == Decimal("0.00")
+        assert paid_on(envelope, envelope.account_id) == Decimal("0.00")
         assert _posted_total(seed_user) == Decimal("880.00")
 
     def test_an_UNPOSTED_purchase_is_admitted_since_the_row_books_nothing(
@@ -115,19 +116,19 @@ class TestTheSettledParentRuleIsTheArithmetic:
         """
         envelope, doomed = self._closed_holding(seed_user, posted=False)
         account_id, scenario_id = envelope.account_id, envelope.scenario_id
-        assert status_seam.covered_cash_leg(envelope, envelope.account_id) == Decimal("0.00")
+        assert paid_on(envelope, envelope.account_id) == Decimal("0.00")
         assert [
-            (flight.entry_id, flight.delta)
-            for flight in in_flight_movements(account_id, scenario_id)
-        ] == [(doomed.id, Decimal("-57.96"))]
+            (flight.side.id, flight.amount)
+            for flight in on_its_way(account_id, scenario_id)
+        ] == [(doomed.ref, Decimal("-57.96"))]
 
-        entry_service.delete_entry(doomed.id, seed_user["user"].id)
+        entry_service.delete_entry(doomed.ref, seed_user["user"].id)
         db.session.flush()
 
-        assert db.session.get(TransactionEntry, doomed.id) is None
+        assert event(doomed.ref) is None
         db.session.expire(envelope)
-        assert status_seam.covered_cash_leg(envelope, envelope.account_id) == Decimal("0.00")
-        assert in_flight_movements(account_id, scenario_id) == []
+        assert paid_on(envelope, envelope.account_id) == Decimal("0.00")
+        assert on_its_way(account_id, scenario_id) == []
 
     def test_a_STORED_figure_settlement_is_still_refused(
         self, app, db, seed_user,
@@ -136,7 +137,9 @@ class TestTheSettledParentRuleIsTheArithmetic:
 
         Its cost cannot fall by the purchase, whose own movement would
         otherwise be counted beside the covering movement that already
-        carries the whole close (ruling **R-BAL80**).
+        carries the whole close (ruling **R-BAL80**).  No door puts a purchase
+        beside a payment, so this one is written past them, to see that the
+        delete door refuses it as the add door does.
 
         **A fourth case stood beside this one until plan step balance:X-am**:
         an ARCHIVED parent, refused whatever its basis and carrying its own
@@ -151,9 +154,10 @@ class TestTheSettledParentRuleIsTheArithmetic:
             seed_user, name="Groceries", amount="500.00", is_envelope=True,
             status=StatusEnum.DONE, settled_on=start + timedelta(days=1),
         )
-        doomed = a_purchase(
-            seed_user, envelope, amount="57.96", description="Walmart",
-            purchased_on=start, settled_on=start + timedelta(days=1),
+        doomed = planted(
+            envelope, Decimal("57.96"), start, bank_day=start + timedelta(days=1),
+            description="Walmart",
+            reason="the app adds no purchase to a bill paid at a fixed figure",
         )
         db.session.flush()
         assert status_seam.recorded_settlement(envelope).source is (
@@ -161,9 +165,9 @@ class TestTheSettledParentRuleIsTheArithmetic:
         )
 
         with pytest.raises(ValidationError, match="records a fixed figure"):
-            entry_service.delete_entry(doomed.id, seed_user["user"].id)
+            entry_service.delete_entry(doomed.ref, seed_user["user"].id)
 
-        assert db.session.get(TransactionEntry, doomed.id) is not None
+        assert event(doomed.ref) is not None
 
     def test_a_PROJECTED_parent_is_unaffected(self, app, db, seed_user):
         """The rule speaks only about a settled row; an open one is untouched."""
@@ -173,10 +177,10 @@ class TestTheSettledParentRuleIsTheArithmetic:
         doomed = a_purchase(seed_user, envelope, amount="57.96")
         db.session.flush()
 
-        entry_service.delete_entry(doomed.id, seed_user["user"].id)
+        entry_service.delete_entry(doomed.ref, seed_user["user"].id)
         db.session.flush()
 
-        assert db.session.get(TransactionEntry, doomed.id) is None
+        assert event(doomed.ref) is None
 
 
 class TestTheDeleteRemovesTheRowItWasHANDED:
@@ -232,7 +236,7 @@ class TestTheDeleteRemovesTheRowItWasHANDED:
         match_id = self._an_act_that_created_an_envelope(seed_user)
         match = db.session.get(StatementMatch, match_id)
 
-        planned = planned_removals(match)
+        planned = planned_removals(match, shares_named((match,))[match.id])
 
         container = next(
             row for row in planned.rows if row.is_container
@@ -348,8 +352,8 @@ class TestARevertedSubjectIsRefusedAsAnEdit:
 
     **Since ruling R-BAL81 (plan step balance:X-bi-4a) nothing here can fail
     to price.**  A row is worth what its covering movement moves, a stored
-    figure: a REVERTED subject's kept movement is un-dated, so it is worth
-    ``0.00`` (``status_seam.covered_cash_leg``), and the version test refuses
+    figure: a REVERTED subject holds no movement (step#6229), so it is worth
+    ``0.00`` (it holds no payment), and the version test refuses
     the undo as the edit it is -- the same row and the same sentence the
     catching arm produced.  The catches and the second sentence ("the app
     can no longer work out what that row is worth", for a refusal with no
@@ -359,8 +363,8 @@ class TestARevertedSubjectIsRefusedAsAnEdit:
 
     The reachable shape is an ordinary REVERT.  A subject a match minted is
     settled when the act records it, so reverting that row to Projected both
-    bumps ``version_id`` (the owner has edited it) and un-dates its covering
-    movement (it is worth nothing to the undo).
+    bumps ``version_id`` (the owner has edited it) and takes its covering
+    movement away (it is worth nothing to the undo).
     """
 
     def test_a_REVERTED_subject_is_refused_for_the_EDIT_not_for_the_price(
@@ -375,7 +379,7 @@ class TestARevertedSubjectIsRefusedAsAnEdit:
         repair, which was false here -- the row was reverted, and the edit
         sentence names that and tells them what to do about it.
 
-        ``_subject_removal`` priced BEFORE it compared revisions, so once the
+        The undo priced BEFORE it compared revisions, so once the
         price started refusing, the price sentence won a race the edit
         sentence used to win; the fix stated the revision test in the refusal
         path too.  Under ruling **R-BAL81** the price cannot refuse -- the
@@ -396,18 +400,15 @@ class TestARevertedSubjectIsRefusedAsAnEdit:
         )
 
         # The owner REVERTS it: out of the settled band, and a revision later.
-        status_seam.apply_status_change(
-            subject, ref_cache.status_id(StatusEnum.PROJECTED),
-        )
-        db.session.flush()
+        reopened(subject)
         assert subject.version_id != creation.created_version_id
         # The precondition the case rests on: the reverted row is worth
-        # nothing (its kept movement is un-dated, ruling R-BAL81), and
-        # nothing refuses to say so.
-        assert status_seam.covered_cash_leg(subject, subject.account_id) == Decimal("0.00")
+        # nothing (the revert took its movement away), and nothing refuses to
+        # say so.
+        assert paid_on(subject, subject.account_id) == Decimal("0.00")
 
-        row, refusal = statement_match._release._subject_removal(  # pylint: disable=protected-access
-            creation, subject, subject.account_id,
+        row, refusal = statement_match._release._row_removal(  # pylint: disable=protected-access
+            creation, subject,
         )
 
         assert refusal is not None

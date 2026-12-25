@@ -37,37 +37,6 @@ class ConflictError(ShekelError):
     """Operation would create a conflicting state (e.g. duplicate)."""
 
 
-class UndatedSettleError(ShekelError, ValueError):
-    """A settled transaction was read for its settle day and carries none.
-
-    A row is settled if and only if it records the civil day its money moved.
-    Both facts are written by one statement -- ``status_seam.apply_status_change``
-    assigns ``status_id`` and ``settled_on`` together -- so a row that breaks the
-    pairing was written around that seam (a bulk ``query.update()``, or a
-    fixture constructing the row directly).
-
-    Raised by ``app.utils.balance_predicates.settled_day``, the one refusal of
-    a missing settle day (plan step X-f1, ruling R-EC) and the accessor the
-    row readers ask the question through.  A settled TRANSFER's loan-side
-    payment was its second holder, through
-    ``app.services.loan_ledger.payment_visible_on`` (leaf balance:X-bi-6-4d-1;
-    it named the shadow row the record hung off until then), until plan step
-    balance:X-bi-6-5's third leaf: the status-band rule
-    (:mod:`app.side_band_infrastructure`) refuses a settled transfer's
-    un-dated record at commit.  It is a REFUSAL rather than a
-    fallback on purpose: the
-    day is a stored fact now, so inventing one would put real money on a day
-    nothing recorded, and skipping the row would remove money from a balance
-    without saying so.
-
-    A ``ValueError`` as well as a ``ShekelError``, mirroring
-    :class:`BaselineMissingError` below: the condition is a broken invariant in
-    stored data rather than a user input error, and no route translates it --
-    reaching a user as a 500 is the correct disposition, because the request
-    cannot be answered correctly and answering it wrongly is worse.
-    """
-
-
 class RequiredRecordMissing(ShekelError, ValueError):
     """A record a live invariant says must exist does not.
 
@@ -84,8 +53,7 @@ class RequiredRecordMissing(ShekelError, ValueError):
     account's kind, which is what
     :mod:`app.services.account_params` now states once for all of them.
 
-    A ``ValueError`` as well as a ``ShekelError``, on
-    :class:`UndatedSettleError`'s reasoning exactly: the condition is a broken
+    A ``ValueError`` as well as a ``ShekelError``: the condition is a broken
     invariant in stored data rather than a user input error, and no route
     translates it -- reaching a user as a 500 is the correct disposition,
     because a manufactured zero-rate row renders on screen exactly like a rate
@@ -122,7 +90,7 @@ class AmountUnresolvable(ShekelError, ValueError):
     conditions is repairable data rather than a transient.
 
     A ``ValueError`` as well as a ``ShekelError``, mirroring
-    :class:`UndatedSettleError` above and for the same reason: the condition is
+    :class:`RequiredRecordMissing` above and for the same reason: the condition is
     a broken invariant in stored data rather than user input, and no route
     translates it -- reaching a user as a 500 is the correct disposition,
     because the request cannot be answered correctly and answering it wrongly is
@@ -160,7 +128,7 @@ class ForeignAccountError(ShekelError, ValueError):
     like a right one, plus a cross-tenant disclosure.
 
     **Not translated by any route**, which is the same disposition
-    :class:`UndatedSettleError` and :class:`RequiredRecordMissing` carry and for
+    :class:`RequiredRecordMissing` carries and for
     the same reason: it names a state no door can legitimately produce, so
     reaching a user as a 500 is correct.  Answering it as a 404 would make a
     code defect read as an ordinary missing page -- which is exactly how a
@@ -495,7 +463,7 @@ class PayPeriodResetBlocked(ShekelError):
     rebuilds only the unlocked future tail) so settled money is never
     rewritten under a new schedule.  The operation changes nothing.
 
-    **Or when a row or transfer holds a payment or a purchase**, whatever its
+    **Or when a row holds a payment or a purchase**, whatever its
     status (plan step ``credit_card:CC-5-4a-4``, ruling **R-CC65**): the
     reset deletes every row and transfer, and a movement is money that moved.
     Its sentence names what is held (ruling **R-CC66**).  Asked only once no
@@ -505,8 +473,8 @@ class PayPeriodResetBlocked(ShekelError):
     Attributes:
         settled_count: The settled rows and transfers blocking the reset,
             a transfer once (**R-BAL126**); 0 when a held movement blocks.
-        holding_count: The rows and transfers holding a payment or purchase
-            blocking the reset, a transfer once; 0 when a settled one blocks.
+        holding_count: The rows holding a payment or purchase blocking the
+            reset; 0 when a settled item blocks.
     """
 
     def __init__(self, settled_count=0, holding_count=0):

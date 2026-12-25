@@ -13,7 +13,6 @@ import pytest
 from app.extensions import db
 from app.models.ref import Status, TransactionType
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services.balance_at import BalanceContext
 from app.services import (
     carry_forward_service,
@@ -21,13 +20,12 @@ from app.services import (
     transaction_service,
 )
 from app.exceptions import NotFoundError, ValidationError
+from tests._events import events_of, paid
 from tests._test_helpers import (
-    cover_bare_settled_row,
     generate_row_of,
     make_expense_template,
     one_off_row_of,
     rhythm_of,
-    settle_day_columns,
 )
 
 
@@ -37,8 +35,8 @@ class TestCreditWorkflow:
     The old Undo CC's tests (``credit_workflow.unmark_credit``: the payback it
     deleted, a soft-deleted payback it kept, its owner and missing-row
     refusals) went with it at step#1034, which left no row in Credit
-    (ruling#5552).  Undo CC's refusal of a row not on a card is graded in
-    ``tests/test_services/test_undo_cc_takes_the_row_off_the_card.py``.
+    (ruling#5552).  What undoing a row on a card does is graded in
+    ``tests/test_services/test_undo_payment_takes_the_row_off_the_card.py``.
     """
 
     def test_cannot_credit_income(self, app, db, seed_user, seed_periods):
@@ -126,7 +124,6 @@ class TestCarryForward:
     def test_carry_forward_skips_done_items(self, app, db, seed_user, seed_periods):
         """Carry forward does NOT move done/received items."""
         with app.app_context():
-            done = db.session.query(Status).filter_by(name="Paid").one()
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
 
             # One projected, one done.
@@ -150,14 +147,8 @@ class TestCarryForward:
                 transaction_type_id=expense_type.id,
                 category_id=seed_user["categories"]["Rent"].id,
             )
-            t2.status_id = done.id
-            # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-            # record is the covering movement written after the flush (X-bi-4b-2).
-            for _column, _value in settle_day_columns(seed_periods[0].start_date).items():
-                setattr(t2, _column, _value)
             db.session.add_all([t1, t2])
-            db.session.flush()
-            cover_bare_settled_row(db.session, t2, Decimal("500.00"))
+            paid(t2, on=seed_periods[0].start_date, amount=Decimal("500.00"))
 
             count = carry_forward_service.carry_forward_unpaid(
                 seed_periods[0].id, seed_periods[1].id, seed_user["scenario"].id,
@@ -252,7 +243,6 @@ class TestCarryForward:
     def test_carry_forward_skips_received_items(self, app, db, seed_user, seed_periods):
         """Received income items stay in the source period and are not carried forward."""
         with app.app_context():
-            received = db.session.query(Status).filter_by(name="Received").one()
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
             income_type = db.session.query(TransactionType).filter_by(name="Income").one()
 
@@ -277,14 +267,8 @@ class TestCarryForward:
                 transaction_type_id=income_type.id,
                 category_id=seed_user["categories"]["Salary"].id,
             )
-            t2.status_id = received.id
-            # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-            # record is the covering movement written after the flush (X-bi-4b-2).
-            for _column, _value in settle_day_columns(seed_periods[0].start_date).items():
-                setattr(t2, _column, _value)
             db.session.add_all([t1, t2])
-            db.session.flush()
-            cover_bare_settled_row(db.session, t2, Decimal("2000.00"))
+            paid(t2, on=seed_periods[0].start_date, amount=Decimal("2000.00"))
 
             count = carry_forward_service.carry_forward_unpaid(
                 seed_periods[0].id, seed_periods[1].id, seed_user["scenario"].id,
@@ -475,7 +459,11 @@ class TestNegativePaths:
 
     def _create_expense(self, seed_user, seed_periods, amount="100.00",
                         status_name="Projected"):
-        """Helper: create an expense in the first period with the given status."""
+        """Helper: create an expense in the first period with the given status.
+
+        The status is laid by hand, a Paid one with no payment under it: the case that asks for
+        one counts that the refused door wrote no movement, and a payment is one.
+        """
         status = db.session.query(Status).filter_by(name=status_name).one()
         expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
 
@@ -548,7 +536,7 @@ class TestNegativePaths:
         Only projected transactions can be marked as credit. A done
         transaction (already paid) must not be retroactively put on credit,
         which would move money already spent onto the card (a phantom payback
-        until task#2929): refused, the row holds no movement.
+        until task#2929): refused, and no money moved on the row.
         """
         with app.app_context():
             txn = self._create_expense(
@@ -562,10 +550,8 @@ class TestNegativePaths:
             db.session.refresh(txn)
             assert txn.status.name == "Paid"
 
-            # No movement was written.
-            assert db.session.query(TransactionEntry).filter_by(
-                transaction_id=txn.id,
-            ).count() == 0
+            # No money moved.
+            assert not events_of(txn)
 
     def test_mark_credit_on_cancelled_transaction(self, app, db, seed_user, seed_periods):
         """Marking a 'cancelled' transaction as credit raises ValidationError.

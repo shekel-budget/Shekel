@@ -19,7 +19,6 @@ from app.enums import (
     TxnTypeEnum,
 )
 from app.exceptions import ValidationError
-from app.models.statement_match import StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import statement_match
@@ -27,6 +26,7 @@ from app.services.row_valuation import settled_figure
 from app.services.statement_match._sides import MatchSides
 
 from app.services.ledger_lines import linked_key, owner_bucket_key
+from tests._events import BankDay, HowKnown, match_on, payment_of
 from tests._ledger_reads import budgeted_lines
 from tests.test_services.test_statement_match._builders import (
     accepted_acts,
@@ -56,8 +56,8 @@ class TestTheDifferenceBecomesARowTheOwnerAccepts:
         )
 
         assert accepted.residual == Decimal("0.05")
-        assert salary.settled_on == line.posted_on
-        assert allowance.settled_on == line.posted_on
+        assert payment_of(salary).side.bank_day.day == line.posted_on
+        assert payment_of(allowance).side.bank_day.day == line.posted_on
         rows = _minted(seed_user)
         assert len(rows) == 1
         assert resolved_amount(rows[0]) == Decimal("0.05")
@@ -82,6 +82,9 @@ class TestTheDifferenceBecomesARowTheOwnerAccepts:
         assert row.settled_on == line.posted_on
         assert row.settled_day_basis_id == ref_cache.settled_day_basis_id(
             SettledDayBasisEnum.OBSERVED,
+        )
+        assert payment_of(row).side.bank_day == BankDay(
+            line.posted_on, HowKnown.BANK,
         )
         assert settled_figure(row) == Decimal("0.05")
         assert row.tracks_purchases is False
@@ -195,7 +198,7 @@ class TestTheDifferenceBecomesARowTheOwnerAccepts:
 
         row = _minted(seed_user)[0]
         assert accepted.posts_on == later.posted_on
-        assert row.settled_on == later.posted_on
+        assert payment_of(row).side.bank_day.day == later.posted_on
         assert row.name == "Statement difference: Walmart"
 
     def test_it_lands_in_the_period_holding_the_banks_day(
@@ -366,19 +369,15 @@ class TestTheMintedRowIsAMemberOfTheMatch:
         """
         line, salary, allowance = _payroll(seed_user)
 
-        accepted = _submit(
+        _submit(
             seed_user, lines=[line], transactions=[salary, allowance],
             residual="0.05",
         )
 
         row = _minted(seed_user)[0]
-        (movement,) = row.covering_movements
-        member = (
-            db.session.query(StatementMatchMember)
-            .filter(StatementMatchMember.transaction_entry_id == movement.id)
-            .one()
-        )
-        assert member.match_id == accepted.match_id
+        assert match_on(line.id).event_refs == {
+            payment_of(one).ref for one in (salary, allowance, row)
+        }
 
     def test_the_accepted_group_AGREES(self, app, db, seed_user):
         """The panel's own re-derivation of the balance this door checked.

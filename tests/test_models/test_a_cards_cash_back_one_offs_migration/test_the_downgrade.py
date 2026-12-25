@@ -11,13 +11,13 @@ import sqlalchemy
 
 from app import ref_cache
 from app.enums import StatementSourceEnum, StatusEnum, TxnTypeEnum
-from app.models.card_cash_back_item import CardCashBackItem
+from app.models.card_item import CardItem
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import statement_match
-from app.services.card_cash_back import held_cash_back_item
-from tests._test_helpers import resolved_amount, run_migration_callable
+from tests._card_items import held_cash_back_item
+from tests._test_helpers import is_an_envelope, resolved_amount
 from tests.test_services.test_statement_match._builders import (
     a_sighting,
     an_import,
@@ -35,6 +35,7 @@ from ._helpers import (
     _match_of,
     _one_off_of,
     _redeemed,
+    _run,
     _versions,
     _whole,
     _written,
@@ -52,8 +53,8 @@ class TestTheDowngrade:
             before = [_written(entry_id) for entry_id in books["payments"]]
             kept = [_kept(entry_id) for entry_id in books["payments"]]
 
-            run_migration_callable(_MIGRATION.upgrade, db.session)
-            run_migration_callable(_MIGRATION.downgrade, db.session)
+            _run(_MIGRATION.upgrade)
+            _run(_MIGRATION.downgrade)
 
             assert [_written(entry_id) for entry_id in books["payments"]] == before
             assert [_kept(entry_id) for entry_id in books["payments"]] == kept
@@ -70,7 +71,7 @@ class TestTheDowngrade:
                 for name, amount in zip(_CASH_BACK, ("15.00", "25.00"))
             ]
 
-            run_migration_callable(_MIGRATION.downgrade, db.session)
+            _run(_MIGRATION.downgrade)
 
             db.session.expire_all()
             for entry_id, name, figure in zip(
@@ -83,7 +84,7 @@ class TestTheDowngrade:
                 assert definition.transaction_type_id == ref_cache.txn_type_id(
                     TxnTypeEnum.INCOME,
                 )
-                assert definition.is_envelope is False
+                assert is_an_envelope(definition) is False
                 assert _versions(definition.id) == [(None, figure)]
                 assert resolved_amount(row) == figure
                 assert row.status_id == ref_cache.status_id(StatusEnum.RECEIVED)
@@ -95,8 +96,8 @@ class TestTheDowngrade:
     ):
         """Up and down, the first act still removes its row: -800.00 + 25.00 + 40.00."""
         with app.app_context():
-            run_migration_callable(_MIGRATION.upgrade, db.session)
-            run_migration_callable(_MIGRATION.downgrade, db.session)
+            _run(_MIGRATION.upgrade)
+            _run(_MIGRATION.downgrade)
             first = books["payments"][0]
 
             statement_match.release_match(
@@ -113,14 +114,14 @@ class TestTheDowngrade:
     ):
         """No item, so the revision below may drop its table."""
         with app.app_context():
-            run_migration_callable(_MIGRATION.upgrade, db.session)
+            _run(_MIGRATION.upgrade)
             item = held_cash_back_item(card.id)
             item_id, (row_id,) = item.id, [row.id for row in item.transactions]
 
-            run_migration_callable(_MIGRATION.downgrade, db.session)
+            _run(_MIGRATION.downgrade)
 
             db.session.expire_all()
-            assert db.session.query(CardCashBackItem).count() == 0
+            assert db.session.query(CardItem).count() == 0
             assert db.session.get(TransactionTemplate, item_id) is None
             assert db.session.get(Transaction, row_id) is None
             assert _versions(item_id) == []
@@ -134,8 +135,8 @@ class TestTheDowngrade:
             checking = seed_user["account"]
             held = (_balance(seed_user, card), _balance(seed_user, checking))
 
-            run_migration_callable(_MIGRATION.upgrade, db.session)
-            run_migration_callable(_MIGRATION.downgrade, db.session)
+            _run(_MIGRATION.upgrade)
+            _run(_MIGRATION.downgrade)
 
             db.session.expire_all()
             assert (
@@ -158,7 +159,7 @@ class TestTheDowngrade:
             entry.transaction.template.category_id = category
             db.session.commit()
 
-            run_migration_callable(_MIGRATION.downgrade, db.session)
+            _run(_MIGRATION.downgrade)
 
             db.session.expire_all()
             row = db.session.get(TransactionEntry, entry.id).transaction
@@ -177,7 +178,7 @@ class TestTheDowngrade:
             entry.amount = Decimal("-20.00")
             db.session.commit()
 
-            run_migration_callable(_MIGRATION.downgrade, db.session)
+            _run(_MIGRATION.downgrade)
 
             db.session.expire_all()
             row = db.session.get(TransactionEntry, entry.id).transaction
@@ -201,7 +202,7 @@ class TestTheDowngrade:
             entry.purchased_on = _day(seed_user, 3)
             db.session.commit()
 
-            run_migration_callable(_MIGRATION.downgrade, db.session)
+            _run(_MIGRATION.downgrade)
 
             db.session.expire_all()
             entry = db.session.get(TransactionEntry, entry.id)
@@ -221,7 +222,7 @@ class TestTheDowngrade:
                 entry.id, _line(seed_user, card, _CASH_BACK[1], "1.00", 3),
             )
 
-            run_migration_callable(_MIGRATION.downgrade, db.session)
+            _run(_MIGRATION.downgrade)
 
             db.session.expire_all()
             row = db.session.get(TransactionEntry, entry.id).transaction
@@ -254,7 +255,7 @@ class TestTheDowngrade:
             ), {"line": line.id})
             db.session.commit()
 
-            run_migration_callable(_MIGRATION.downgrade, db.session)
+            _run(_MIGRATION.downgrade)
 
             db.session.expire_all()
             row = db.session.get(TransactionEntry, entry.id).transaction
@@ -280,11 +281,11 @@ class TestTheDowngradeRefuses:
                     rf"{card.id} matches no bank line"
                 ),
             ):
-                run_migration_callable(_MIGRATION.downgrade, db.session)
+                _run(_MIGRATION.downgrade)
             db.session.rollback()
 
             assert _whole(entry.transaction_id) == before
-            assert db.session.query(CardCashBackItem).count() == 1
+            assert db.session.query(CardItem).count() == 1
 
     @pytest.mark.parametrize(
         ("column", "value", "why"),
@@ -310,7 +311,7 @@ class TestTheDowngradeRefuses:
             with pytest.raises(
                 RuntimeError, match=rf"entry {entry.id} of .* {why}",
             ):
-                run_migration_callable(_MIGRATION.downgrade, db.session)
+                _run(_MIGRATION.downgrade)
             db.session.rollback()
 
             assert held_cash_back_item(card.id) is not None

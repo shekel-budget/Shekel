@@ -23,7 +23,7 @@ import pytest
 from marshmallow import ValidationError as MarshmallowValidationError
 
 from app import ref_cache
-from app.enums import StatusEnum
+from app.enums import StatusEnum, TxnTypeEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.merchant_rule import MerchantRule
@@ -31,6 +31,8 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.schemas.validation.statements import PurchaseDestination
 from app.services import status_seam
+from app.services.leftover_setting_service import AnswerSave, save_answer
+from app.services.pay_calendar import calendar_for
 from app.services.statement_match import (
     NEW_ENVELOPE,
     MintedEnvelopes,
@@ -47,7 +49,12 @@ from app.services.statement_match import (
 from app.services.statement_match._placement import placements_for
 # pylint: disable-next=shekel-private-module-import
 from app.services.statement_match._sentence import for_placement
-from tests._test_helpers import resolved_amount
+from tests._events import events_of
+from tests._test_helpers import (
+    is_an_envelope,
+    leftover_answer_for,
+    resolved_amount,
+)
 
 from ._builders import (
     add_purchase,
@@ -70,6 +77,11 @@ def _swipe(seed_user, statement, *, day, amount="-31.56", merchant="Amazon"):
         description=f"POINT OF SALE DEBIT L340 ({merchant}) {day}",
         merchant=merchant,
     )
+
+
+def _paycheck(seed_user, period_id):
+    """Return the owner's paycheck *period_id*, as the pass reads it off their calendar."""
+    return calendar_for(seed_user["user"].id).period_by_id(period_id)
 
 
 def _rows_of(template_id):
@@ -118,12 +130,12 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
             )
             assert len(definitions) == 1
             definition = definitions[0]
-            assert definition.recurs is False and definition.is_envelope is True
+            assert definition.recurs is False and is_an_envelope(definition) is True
             rows = _rows_of(definition.id)
             assert [row.pay_period_id for row in rows] == sorted(
                 {row.pay_period_id for row in rows},
             ) and len(rows) == 2
-            assert [len(row.entries) for row in rows] == [1, 1]
+            assert [len(events_of(row)) for row in rows] == [1, 1]
             stored = db.session.query(MerchantRule).one()
             assert stored.template_id == definition.id
             assert stored.envelope_name is None and stored.category_id is None
@@ -172,8 +184,9 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
             assert len(rows) == 2
             placed = rows[1]
             assert placed.is_placed is True
-            assert placed.due_date == placed.occurs_on
-            assert [entry.amount for entry in placed.entries] == [Decimal("8.40")]
+            assert (placed.stated_due_date, placed.occurs_on) == (None, None)
+            assert placed.due_date == placed.pay_period.start_date
+            assert [one.amount for one in events_of(placed)] == [Decimal("8.40")]
             assert placed.status.is_settled is True
 
     def test_a_first_firing_converges_on_a_placed_envelope_of_that_name(
@@ -198,7 +211,7 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
 
             assert filing.outcome.envelopes_created == 0
             db.session.refresh(existing)
-            assert [entry.amount for entry in existing.entries] == [Decimal("31.56")]
+            assert [one.amount for one in events_of(existing)] == [Decimal("31.56")]
             stored = db.session.query(MerchantRule).one()
             assert stored.template_id == existing.template_id
             assert stored.envelope_name is None
@@ -239,7 +252,7 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
             ).count() == 1
             rows = _rows_of(existing.template_id)
             assert len(rows) == 2 and rows[0].id == existing.id
-            assert [len(row.entries) for row in rows] == [1, 1]
+            assert [len(events_of(row)) for row in rows] == [1, 1]
             assert db.session.query(MerchantRule).one().template_id == (
                 existing.template_id
             )
@@ -316,7 +329,7 @@ class TestThePlaceArmAtTheCreateDoor:
     def test_a_place_creation_places_the_definitions_row_in_the_lines_paycheck(
         self, app, db, seed_user,
     ):
-        """Dated at the paycheck's start, answering it, priced by the definition."""
+        """Given no day, so due on the paycheck's start, and priced by the definition."""
         with app.app_context():
             existing = a_one_off_envelope(seed_user, name="Amazon")
             definition_id = existing.template_id
@@ -339,7 +352,7 @@ class TestThePlaceArmAtTheCreateDoor:
             assert placed.template_id == definition_id
             assert placed.pay_period_id == later.id
             assert placed.due_date == later.start_date
-            assert placed.occurs_on == later.start_date
+            assert (placed.stated_due_date, placed.occurs_on) == (None, None)
             assert placed.estimated_amount is None
             assert resolved_amount(placed) == Decimal("0.00")
 
@@ -384,7 +397,7 @@ class TestThePlaceArmAtTheCreateDoor:
     def test_a_paycheck_already_holding_a_row_of_it_refuses_a_second(
         self, app, db, seed_user,
     ):
-        """The crafted request behind the view's ``placed_periods`` read.
+        """The crafted request behind the definition's ``held_in`` read.
 
         The screen never offers PLACE where the paycheck holds a row of the
         definition; a submission naming it anyway meets the door's own
@@ -478,7 +491,7 @@ class TestThePlaceArmAtTheCreateDoor:
 
 
 class TestTheTemplatePlacement:
-    """``_template_placement``: PLACE for a rule-less definition, UNRESOLVED for a recurring one."""
+    """``_template_placement``: PLACE for a rule-less definition, UNRESOLVED if it repeats."""
 
     def test_a_rule_less_definition_with_no_row_here_is_PLACED(
         self, app, db, seed_user,
@@ -490,10 +503,11 @@ class TestTheTemplatePlacement:
             db.session.commit()
             merchant_id = the_merchant_id(seed_user, "Amazon")
             view = RuleView.build(the_accounts(seed_user))
-            assert existing.template_id in view.placeable_templates
+            assert existing.template_id in view.placeable
 
             placement = placements_for(
-                merchant_id, view, [], period_id=a_later_period(seed_user).id,
+                merchant_id, view, [],
+                period=_paycheck(seed_user, a_later_period(seed_user).id),
             )
 
             assert placement.kind is PlacementKind.PLACE
@@ -524,10 +538,11 @@ class TestTheTemplatePlacement:
             db.session.commit()
             merchant_id = the_merchant_id(seed_user, "Amazon")
             view = RuleView.build(the_accounts(seed_user))
-            assert template.id not in view.placeable_templates
+            assert template.id not in view.placeable
 
             placement = placements_for(
-                merchant_id, view, [], period_id=a_later_period(seed_user).id,
+                merchant_id, view, [],
+                period=_paycheck(seed_user, a_later_period(seed_user).id),
             )
 
             assert placement.kind is PlacementKind.UNRESOLVED
@@ -541,7 +556,7 @@ class TestTheTemplatePlacement:
 
         A cancelled row takes no purchase, so it is not offered -- but it is
         still the paycheck's one row of the definition, and a second placed
-        beside it met the occurrence index.  The view's ``placed_periods``
+        beside it met the occurrence index.  The definition's ``held_in``
         is what the arm reads.
         """
         with app.app_context():
@@ -553,16 +568,61 @@ class TestTheTemplatePlacement:
             db.session.commit()
             merchant_id = the_merchant_id(seed_user, "Amazon")
             view = RuleView.build(the_accounts(seed_user))
-            assert view.placed_periods[existing.template_id] == frozenset(
+            assert view.placeable[existing.template_id].held_in == frozenset(
                 {existing.pay_period_id},
             )
 
             placement = placements_for(
-                merchant_id, view, [], period_id=existing.pay_period_id,
+                merchant_id, view, [],
+                period=_paycheck(seed_user, existing.pay_period_id),
             )
 
             assert placement.kind is PlacementKind.UNRESOLVED
             assert "closed at a fixed figure" in placement.unresolved_reason
+
+    def test_a_paycheck_where_its_item_is_a_bill_is_not_PLACED_in(
+        self, app, db, seed_user,
+    ):
+        """Unpaid until paid in the later paycheck alone (step#6530): no purchase there.
+
+        The item is still offered, since it takes purchases now, so the line's own
+        paycheck decides: the answer places nothing there, and a page drawn before the
+        change is refused at the save.
+        """
+        with app.app_context():
+            existing = a_one_off_envelope(seed_user, name="Amazon")
+            a_rule(seed_user, "Amazon", template_id=existing.template_id)
+            later = a_later_period(seed_user)
+            for is_envelope, payday in (
+                (False, later.start_date), (True, later.start_date + timedelta(days=14)),
+            ):
+                save_answer(existing.template, AnswerSave(
+                    answer_id=leftover_answer_for(is_envelope=is_envelope),
+                    type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+                    payday=payday,
+                ))
+                db.session.flush()
+            statement = an_import(seed_user)
+            line = _swipe(seed_user, statement, day=later.start_date)
+            db.session.commit()
+            view = RuleView.build(the_accounts(seed_user))
+            assert existing.template_id in view.placeable
+
+            placement = placements_for(
+                the_merchant_id(seed_user, "Amazon"), view, [],
+                period=_paycheck(seed_user, later.id),
+            )
+
+            assert placement.kind is PlacementKind.UNRESOLVED
+            assert placement.select_value is None
+            with pytest.raises(
+                ValidationError, match="Amazon takes no purchases in this pay period",
+            ):
+                add_purchase(
+                    seed_user,
+                    PurchaseCreation(line_id=line.id, template_id=existing.template_id),
+                )
+            assert len(_rows_of(existing.template_id)) == 1
 
     def test_a_line_with_no_paycheck_places_nothing(self, app, db, seed_user):
         """A day before the books opened has no paycheck to place a row in."""
@@ -573,7 +633,7 @@ class TestTheTemplatePlacement:
             merchant_id = the_merchant_id(seed_user, "Amazon")
             view = RuleView.build(the_accounts(seed_user))
 
-            placement = placements_for(merchant_id, view, [], period_id=None)
+            placement = placements_for(merchant_id, view, [], period=None)
 
             assert placement.kind is PlacementKind.UNRESOLVED
 

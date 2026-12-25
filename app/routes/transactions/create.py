@@ -18,6 +18,7 @@ from flask import request, jsonify
 from flask_login import current_user
 from sqlalchemy.exc import IntegrityError
 
+from app import ref_cache
 from app.extensions import db
 from app.models.account import Account
 from app.models.category import Category
@@ -27,7 +28,7 @@ from app.services.account_projection import (
     classify_account,
 )
 from app.services.card_today import today_on_a_card
-from app.services.one_off import OneOffToPlace, due_date_for, place_one_off
+from app.services.one_off import OneOffToPlace, place_one_off
 from app.utils.auth_helpers import require_owner
 from app.routes._render_helpers import render_transaction_cell
 from app.routes.transactions._bp import transactions_bp
@@ -100,13 +101,13 @@ def _place_submitted_one_off(data, period, account):
     priced by its definition** (**R-BAL21**): the submitted figure is the
     definition's first price, which has no date, and
     the row states no figure of its own -- where the routes used to write
-    ``AmountOwnership.own(...)`` onto the row.  The flags the form posts are
-    the definition's, not the row's (**R-BAL20**).
+    ``AmountOwnership.own(...)`` onto the row.  What the form says of money left
+    over and of the companion is the definition's, not the row's (**R-BAL20**).
 
-    **Neither form offers a due date**, so a row these doors add carries the day
-    :func:`~app.services.one_off.due_date_for` gives one with none stated, which
-    on a card is today once its paycheck has started (**ruling#2965**), but
-    for an envelope, whose date no card counts from.
+    **Neither form offers a due date**, so a row these doors add states none and is
+    due on its paycheck's first day (step#6536).  On a card it came on today, and is
+    due today once its paycheck has started (**ruling#2965**), but for an
+    envelope, whose date no card counts from.
 
     Args:
         data: The schema-loaded POST payload.  ``name`` is present -- the
@@ -127,15 +128,17 @@ def _place_submitted_one_off(data, period, account):
             name=data["name"],
             amount=data["estimated_amount"],
             category_id=data["category_id"],
-            is_envelope=data["is_envelope"],
+            leftover_answer_id=data["leftover_answer_id"],
             companion_visible=data["companion_visible"],
         ),
         period,
         scenario_id=data["scenario_id"],
-        due_date=due_date_for(
-            data.get("due_date"),
-            period,
-            card_today=today_on_a_card(account, is_envelope=data["is_envelope"]),
+        due_date=data.get("due_date"),
+        on_card_from=today_on_a_card(
+            account,
+            is_envelope=ref_cache.leftover_answer_is_pooled(
+                data["leftover_answer_id"],
+            ),
         ),
     )
     # A note is the ROW's -- the popover edits it there -- and the one field

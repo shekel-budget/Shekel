@@ -1,6 +1,6 @@
-"""A row's covering movement through its settle and revert: the write, the balance it is, the
-un-date and re-date, the seam's own guarantee, the move that reads no record, the row's counter
-and the zero settlement.
+"""A row's covering movement through its settle and undo: the write, the balance it is, the undo
+that takes it away and the settle after it, the seam's own guarantee, the move that reads no
+record, the row's counter and the zero settlement.
 """
 
 from datetime import timedelta
@@ -13,22 +13,29 @@ from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, row_valuation, status_seam, transaction_service
-from app.services.cash_ledger import settled_cash_facts
+from app.services.money_moved import DayKnown, HappenedDay, moved_on, share_of
 from app.services.cash_ledger._amounts import _entry_aware_amount
 from app.services.entry_service import EntryDetails
-from app.services.settle_day import SettleDay
 from app.services.transaction_service._row_rules import settles_from_entries
 from app.services.transaction_service import settle_from_entries
+from tests._events import in_balance
 from tests._ledger_reads import (
     ledger_net,
     linked_key_of,
 )
+from tests._paid_on import paid_on
 from tests._test_helpers import (
+    an_entered_day,
+    capture_sql_statements,
     create_savings_account,
     planted_basis,
     state_template_price,
     typed,
 )
+# Pylint: ``shekel-private-module-import`` -- the one way a test types a balance for a day
+# (``tests/_matched_payment.py`` imports it so too).
+# pylint: disable-next=shekel-private-module-import
+from tests.test_services.test_statement_match._builders import an_assertion
 
 from ._helpers import _source, _bill, _settle, _revert, _only_movement, _per_day, _latest_anchor
 
@@ -61,6 +68,26 @@ class TestASettleWritesTheMovementItRecords:
                 Decimal("148.32"), MovementFigureSourceEnum.RESOLVED,
             )
 
+    def test_where_its_two_days_part_it_happened_on_the_banks(
+        self, app, seed_user, seed_periods,
+    ):
+        """A bill the bank took on day 5 whose own column says day 2 happened on day 5.
+
+        The database takes the pair and no door writes it, so nothing the app makes tells
+        the two columns apart: a card's interest and cash back read the bank's day of a
+        payment (the Decision on step#6231) until step#6238 gives it a day of its own.
+        """
+        with app.app_context():
+            opened = seed_periods[0].start_date
+            bank_day = opened + timedelta(days=5)
+            txn = _bill(seed_user, seed_periods[0])
+            _settle(txn, settle_day=an_entered_day(bank_day))
+            movement = _only_movement(txn)
+            movement.purchased_on = opened + timedelta(days=2)
+            db.session.commit()
+
+            assert share_of(movement).happened == HappenedDay(bank_day, DayKnown.BY_THE_BANK)
+
     def test_a_typed_correction_is_a_typed_movement(
         self, app, seed_user, seed_periods,
     ):
@@ -78,15 +105,12 @@ class TestASettleWritesTheMovementItRecords:
     def test_a_callers_settle_day_is_the_movements_day(
         self, app, seed_user, seed_periods,
     ):
-        """The reconcile panel's shape: an asserted day, stated by the caller."""
+        """The reconcile panel's tick: an asserted day, stated by the caller."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
-            day = SettleDay(
-                day=seed_periods[0].start_date,
-                basis=SettledDayBasisEnum.ASSERTED,
+            in_balance(
+                an_assertion(seed_user, observed_on=seed_periods[0].start_date), txn,
             )
-            _settle(txn, settle_day=day)
-            db.session.flush()
 
             movement = _only_movement(txn)
             assert movement.settled_on == seed_periods[0].start_date
@@ -104,7 +128,7 @@ class TestTheMovementIsTheBalance:
     because the row's own leg booked whatever the movement did not.  Since
     ``balance:X-bi-4a`` the row's leg is not a fact, and under ruling
     **R-BAL81** it is not a price either: the row is WORTH what its covering
-    movement moves (``status_seam.covered_cash_leg``, the matcher's one
+    movement moves (``money_moved.payment_of``, the matcher's one
     valuation of a settled row).  Delete the movement around the seam and
     the fold reads NOTHING for the row and the matcher prices it at
     nothing -- the same answer from both readers, stated by the movement.
@@ -125,8 +149,8 @@ class TestTheMovementIsTheBalance:
 
             # The row is worth its covering movement (R-BAL81) and the fold
             # reads that movement.
-            assert status_seam.covered_cash_leg(txn, txn.account_id) == Decimal("-148.32")
-            with_movement = _per_day(settled_cash_facts(account_id, scenario_id))
+            assert paid_on(txn, txn.account_id) == Decimal("-148.32")
+            with_movement = _per_day(moved_on(account_id, scenario_id))
             assert with_movement[txn.settled_on] == Decimal("-148.32")
 
             # The CONTROL: delete the movement around the seam.  The row is
@@ -138,8 +162,8 @@ class TestTheMovementIsTheBalance:
             txn.entries.remove(movement)
             db.session.flush()
             db.session.expire(txn)
-            assert status_seam.covered_cash_leg(txn, txn.account_id) == Decimal("0")
-            without = _per_day(settled_cash_facts(account_id, scenario_id))
+            assert paid_on(txn, txn.account_id) == Decimal("0")
+            without = _per_day(moved_on(account_id, scenario_id))
             assert txn.settled_on not in without
             assert without == {}
 
@@ -161,52 +185,43 @@ class TestTheMovementIsTheBalance:
             assert after - before == Decimal("-148.32")
 
 
-class TestARevertUnDatesAndAReSettleReDates:
-    """The movement mirrors the row's record: un-dated with the band, re-dated from it.
+class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
+    """Leaving the settled band removes the payment; the next settle prices from the plan.
 
-    Plan step **X-bi-3e-2**, ruling **R-BAL61**: a revert releases the row's
-    assertion and KEEPS what moved, and the movement -- the record's mirror
-    and the only home of who wrote the figure -- follows the record rather
-    than the band.  Every revert here goes through the door production uses
-    (``transaction_service.apply_requested_status``), which ran the family
-    reconcile after the seam until task#3097; the seam's own half is
-    graded alone in :class:`TestTheBareSeamUnDatesAndKeeps`.
+    step#6229's first Decision, under ruling#2030 ("Undo payment" removes that
+    payment and its figure and reopens the bill): a payment is stored only
+    while its row is paid.  From plan step **X-bi-3e-2** until then a revert
+    un-dated the movement and kept it, and a re-settle re-dated the same one
+    (ruling **R-BAL61**); each case below whose expected value changed says what
+    it was.  Every undo here goes through the door production uses
+    (``transaction_service.apply_requested_status``); the seam's own half is
+    graded alone in :class:`TestTheBareSeamTakesThePaymentAway`.
     """
 
-    def test_a_revert_un_dates_a_resolved_movement_and_its_lines_go(
+    def test_an_undo_removes_a_resolved_payment_and_its_lines_go(
         self, app, seed_user, seed_periods,
     ):
+        """``$148.32`` paid and undone: no movement is left, and the ledger is as before."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             cash = linked_key_of(db.session, txn.account_id)
             before = ledger_net(db.session, cash, txn.scenario_id)
             _settle(txn)
             db.session.flush()
-            movement = _only_movement(txn)
-            movement_id = movement.id
-            assert movement.reconciled_by_id is None
+            movement_id = _only_movement(txn).id
             assert ledger_net(db.session, cash, txn.scenario_id) - before == Decimal("-148.32")
 
             _revert(txn)
             db.session.flush()
 
-            survivor = _only_movement(txn)
-            assert survivor.id == movement_id
-            assert db.session.get(TransactionEntry, movement_id) is survivor
-            assert survivor.settled_on is None
-            assert survivor.settled_day_basis_id is None
-            assert survivor.reconciled_by_id is None
-            assert survivor.amount == Decimal("148.32")
-            assert survivor.figure_source_id == _source(MovementFigureSourceEnum.RESOLVED)
-            assert txn.purchases == []
-            # An un-dated movement books no line, so the ledger is back to
-            # before.
+            assert txn.entries == []
+            assert db.session.get(TransactionEntry, movement_id) is None
             assert ledger_net(db.session, cash, txn.scenario_id) == before
 
-    def test_a_revert_un_dates_a_typed_movement_and_both_homes_retain_the_figure(
+    def test_an_undo_removes_a_typed_figure_with_its_payment(
         self, app, seed_user, seed_periods,
     ):
-        """The movement stays; what moved stays where X-au-c3 keeps it, on both."""
+        """A typed ``$150.00`` goes with the payment it recorded: the row records nothing."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             _settle(txn, submitted=typed(Decimal("150.00")))
@@ -216,20 +231,13 @@ class TestARevertUnDatesAndAReSettleReDates:
             _revert(txn)
             db.session.flush()
 
-            survivor = _only_movement(txn)
-            assert survivor.id == movement_id
-            assert survivor.settled_on is None
-            assert survivor.amount == Decimal("150.00")
-            assert survivor.figure_source_id == _source(MovementFigureSourceEnum.TYPED)
-            # The retained read takes the figure and the source off the survivor.
-            retained = status_seam.recorded_settlement(txn)
-            assert retained.amount == Decimal("150.00")
-            assert retained.source is MovementFigureSourceEnum.TYPED
+            assert db.session.get(TransactionEntry, movement_id) is None
+            assert status_seam.recorded_settlement(txn) is None
 
-    def test_a_revert_releases_the_movements_clearing_link_with_the_rows(
+    def test_an_undo_removes_a_payment_a_statement_was_linked_to(
         self, app, seed_user, seed_periods,
     ):
-        """A link says a statement showed money that moved; un-dated, it cannot stand."""
+        """The link goes with the payment, on the row and on the movement alike."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             _settle(txn)
@@ -243,12 +251,12 @@ class TestARevertUnDatesAndAReSettleReDates:
             db.session.flush()
 
             assert txn.reconciled_by_id is None
-            assert _only_movement(txn).reconciled_by_id is None
+            assert txn.entries == []
 
-    def test_a_reverted_bill_is_worth_its_estimate_as_before(
+    def test_an_undone_bill_is_worth_its_estimate(
         self, app, seed_user, seed_periods,
     ):
-        """The projection reads the plan again: the survivor is no purchase, no split."""
+        """The projection reads the plan again, ``$148.32``, whatever was typed as paid."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             _settle(txn, submitted=typed(Decimal("150.00")))
@@ -256,13 +264,17 @@ class TestARevertUnDatesAndAReSettleReDates:
             _revert(txn)
             db.session.flush()
             db.session.expire(txn)
-            assert len(txn.entries) == 1, "the survivor is on the row"
+            assert txn.entries == []
             assert _entry_aware_amount(txn, planted_basis(txn)) == Decimal("148.32")
 
-    def test_a_re_settle_re_dates_the_same_typed_movement_from_the_retained_record(
+    def test_a_settle_after_an_undo_books_the_plan_on_a_new_movement(
         self, app, seed_user, seed_periods,
     ):
-        """Revert, re-settle with nothing typed: the honoured figure, on the same row."""
+        """Typed ``$150.00``, undone, paid with nothing typed: the plan's ``$148.32``.
+
+        It booked the typed ``$150.00`` again, on the same movement, while a
+        revert kept the payment (R-BAL61).
+        """
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             _settle(txn, submitted=typed(Decimal("150.00")))
@@ -275,62 +287,33 @@ class TestARevertUnDatesAndAReSettleReDates:
             db.session.flush()
 
             movement = _only_movement(txn)
-            assert movement.id == first_id
-            assert movement.amount == Decimal("150.00")
-            assert movement.figure_source_id == _source(MovementFigureSourceEnum.TYPED)
+            assert movement.id != first_id
+            assert movement.amount == Decimal("148.32")
+            assert movement.figure_source_id == _source(MovementFigureSourceEnum.RESOLVED)
             assert movement.settled_on == txn.settled_on
             assert movement.settled_on is not None
             assert movement.purchased_on == txn.settled_on
             assert movement.settled_day_basis_id == txn.settled_day_basis_id
             assert booked_a_human_figure is False
 
-    def test_a_re_settle_keeps_the_kept_movement_where_the_money_moved(
+    def test_a_settle_after_an_undo_books_on_the_rows_own_account(
         self, app, seed_user, seed_periods,
     ):
-        """Revert, move the row's account, re-settle: the record stays where it was.
+        """Paid, undone, the row moved to Second Checking, paid: ``-148.32`` there alone.
 
-        Plan step ``credit_card:CC-5-3``, ruling **R-CC42** (developer
-        2026-09-21), which AMENDS ruling **R-CC36**'s re-point clause -- and
-        this test, which pinned that clause as
-        ``test_a_re_settle_re_points_the_kept_movement_onto_the_rows_account``
-        under CC-5-2, is RE-EXPRESSED under CLAUDE.md rule 5 with the
-        developer's confirmation, his option text as picked: *"Retained across
-        a revert (Recommended)": "From scratch: where the money moved is part
-        of the record and survives a revert exactly as a stated figure does.
-        A re-settle that names no account keeps the kept payment's account;
-        naming one re-points it; every door reads the record: the popover's
-        'Paid from' shows the kept account selected, and the one-click
-        checkmark and mobile Mark Paid pass nothing, so the seam keeps it.
-        One default, spelled once in the seam. AMENDS R-CC36's re-point
-        clause: a Projected row whose definition moved keeps its kept record
-        where the money moved, and only a named tender moves it (that test is
-        re-expressed to say so)."*
-
-        The maintain pass no longer retains a row holding a kept payment
-        record when its definition's account moves (R-CC36's clause that
-        STANDS), so the row can sit on Second Checking while its un-dated
-        record still names Checking.  Under R-CC42 the same columns cannot
-        tell that row from a bill the owner paid from another account and
-        reverted to edit, and the one-click re-settle of the latter must not
-        move its money back onto its own account -- so a re-settle naming no
-        tender keeps the
-        SAME movement (its id survives, as ``X-bi-3e-2`` pinned) on Checking,
-        and the fold reads `-148.32` there and nothing on Second Checking;
-        a re-settle NAMING Second Checking is what moves it.  The row's
-        account is moved directly here: the maintain pass is the door that
-        moves it in production, and its own suite pins that it now does.
+        The row's account is where it is expected to be paid from (R-CC16), and
+        nothing of the undone payment is left to say otherwise.  Under ruling
+        **R-CC42** the payment was kept on Checking and the settle booked it
+        there, ``-148.32`` on Checking and nothing on Second Checking.  Naming
+        Checking as the account it was paid from still books it on Checking.
         """
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             _settle(txn)
             db.session.flush()
-            first_id = _only_movement(txn).id
             old_account_id, scenario_id = txn.account_id, txn.scenario_id
             _revert(txn)
             db.session.flush()
-            kept = _only_movement(txn)
-            assert kept.settled_on is None
-            assert kept.account_id == old_account_id
 
             moved_to = create_savings_account(
                 seed_user, db.session, "Second Checking", Decimal("0.00"),
@@ -342,40 +325,32 @@ class TestARevertUnDatesAndAReSettleReDates:
             _settle(txn)
             db.session.flush()
 
-            movement = _only_movement(txn)
-            assert movement.id == first_id
-            assert movement.account_id == old_account_id
-            assert movement.settled_on == txn.settled_on
-            on_the_new = _per_day(settled_cash_facts(moved_to.id, scenario_id))
-            on_the_old = _per_day(settled_cash_facts(old_account_id, scenario_id))
-            assert on_the_old[txn.settled_on] == Decimal("-148.32")
-            assert txn.settled_on not in on_the_new
-
-            # Only a NAMED tender moves it: revert and re-settle naming the
-            # row's new account, and the same movement books there.
-            _revert(txn)
-            db.session.flush()
-            transaction_service.settle_transaction(
-                txn, tender_account_id=moved_to.id,
-            )
-            db.session.flush()
-            movement = _only_movement(txn)
-            assert movement.id == first_id
-            assert movement.account_id == moved_to.id
-            on_the_new = _per_day(settled_cash_facts(moved_to.id, scenario_id))
-            on_the_old = _per_day(settled_cash_facts(old_account_id, scenario_id))
+            assert _only_movement(txn).account_id == moved_to.id
+            on_the_new = _per_day(moved_on(moved_to.id, scenario_id))
+            on_the_old = _per_day(moved_on(old_account_id, scenario_id))
             assert on_the_new[txn.settled_on] == Decimal("-148.32")
             assert txn.settled_on not in on_the_old
 
-    def test_a_re_settle_after_a_resolved_revert_re_prices_the_same_movement(
+            _revert(txn)
+            db.session.flush()
+            transaction_service.settle_transaction(
+                txn, tender_account_id=old_account_id,
+            )
+            db.session.flush()
+            assert _only_movement(txn).account_id == old_account_id
+            on_the_new = _per_day(moved_on(moved_to.id, scenario_id))
+            on_the_old = _per_day(moved_on(old_account_id, scenario_id))
+            assert on_the_old[txn.settled_on] == Decimal("-148.32")
+            assert txn.settled_on not in on_the_new
+
+    def test_a_settle_after_an_undo_takes_the_plans_new_price(
         self, app, seed_user, seed_periods,
     ):
-        """The plan moved meanwhile: the survivor takes the new price, keeps its id."""
+        """The definition is re-priced to ``$160.00`` meanwhile, and that is what is booked."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             _settle(txn)
             db.session.flush()
-            first_id = _only_movement(txn).id
             _revert(txn)
             db.session.flush()
             # The definition is re-priced; a derived row is worth its plan.
@@ -386,7 +361,6 @@ class TestARevertUnDatesAndAReSettleReDates:
             db.session.flush()
 
             movement = _only_movement(txn)
-            assert movement.id == first_id
             assert movement.amount == Decimal("160.00")
             assert row_valuation.settled_figure(txn) == Decimal("160.00")
             assert movement.figure_source_id == _source(
@@ -394,38 +368,57 @@ class TestARevertUnDatesAndAReSettleReDates:
             )
             assert movement.settled_on == txn.settled_on
 
-    def test_a_re_settle_on_a_later_day_moves_the_survivors_purchase_day(
+    def test_a_settle_after_an_undo_is_dated_on_its_own_day(
         self, app, seed_user, seed_periods,
     ):
-        """A covering movement's purchase day IS its settle day (R-BAL39), re-dated too."""
+        """Paid on the first day, undone, paid three days later: dated three days later."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             first_day = seed_periods[0].start_date
-            _settle(txn, settle_day=SettleDay(
-                day=first_day, basis=SettledDayBasisEnum.ENTERED,
-            ))
+            _settle(txn, settle_day=an_entered_day(first_day))
             db.session.flush()
             assert _only_movement(txn).purchased_on == first_day
             _revert(txn)
             db.session.flush()
-            assert _only_movement(txn).purchased_on == first_day, (
-                "un-dated, the survivor keeps the day of the close it recorded"
-            )
 
             later = first_day + timedelta(days=3)
-            _settle(txn, settle_day=SettleDay(
-                day=later, basis=SettledDayBasisEnum.ENTERED,
-            ))
+            _settle(txn, settle_day=an_entered_day(later))
             db.session.flush()
 
             movement = _only_movement(txn)
             assert movement.purchased_on == later
             assert movement.settled_on == later
 
+    def test_an_envelope_paid_with_no_purchases_is_undone_and_paid_again(
+        self, app, seed_user, seed_periods,
+    ):
+        """What it HOLDS picks the act, never its tracking box: its payment goes.
+
+        A ``$100.00`` envelope marked paid with nothing spent holds a payment
+        and no purchase.  Undone, it holds neither; paid again, the plan's
+        ``$100.00``.
+        """
+        with app.app_context():
+            envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
+            _settle(envelope)
+            db.session.flush()
+            first_id = _only_movement(envelope).id
+            assert envelope.purchases == []
+
+            _revert(envelope)
+            db.session.flush()
+            assert envelope.entries == []
+
+            _settle(envelope)
+            db.session.flush()
+            movement = _only_movement(envelope)
+            assert movement.id != first_id
+            assert movement.amount == Decimal("100.00")
+
     def test_an_envelope_closed_empty_then_given_purchases_sums_the_purchases(
         self, app, seed_user, seed_periods,
     ):
-        """The stale-close control: the survivor is no purchase, and the purchases record withdraws it."""
+        """Closed at ``$100.00``, nothing spent, undone, ``$60.00`` bought: closes at $60.00."""
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
             _settle(envelope)
@@ -438,8 +431,7 @@ class TestARevertUnDatesAndAReSettleReDates:
 
             _revert(envelope)
             db.session.flush()
-            assert [entry.id for entry in envelope.entries] == [close.id]
-            assert envelope.purchases == []
+            assert envelope.entries == []
             assert settles_from_entries(envelope) is False
 
             entry_service.create_entry(
@@ -460,7 +452,39 @@ class TestARevertUnDatesAndAReSettleReDates:
             )
             assert sum(e.amount for e in envelope.entries) == Decimal("60.00")
             assert envelope.covering_movements == []
-            assert db.session.get(TransactionEntry, close.id) is None
+
+    def test_an_envelope_closed_from_its_purchases_reopens_with_them(
+        self, app, seed_user, seed_periods,
+    ):
+        """An undo takes the payment, and purchases are none: both stay (ruling R-BAL375).
+
+        ``$40.00`` and ``$20.00`` bought, closed at ``$60.00``, undone: the two
+        purchases stand, and it closes at ``$60.00`` again.
+        """
+        with app.app_context():
+            envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
+            for amount, shop in (("40.00", "Kroger"), ("20.00", "Aldi")):
+                entry_service.create_entry(
+                    envelope.id, seed_user["user"].id,
+                    EntryDetails(
+                        figure=typed(Decimal(amount)), description=shop,
+                        purchased_on=seed_periods[0].start_date,
+                    ),
+                )
+            db.session.flush()
+            _settle(envelope)
+            db.session.flush()
+            bought = sorted(entry.id for entry in envelope.entries)
+            assert envelope.covering_movements == []
+
+            _revert(envelope)
+            db.session.flush()
+            assert sorted(entry.id for entry in envelope.entries) == bought
+
+            _settle(envelope)
+            db.session.flush()
+            assert row_valuation.settled_figure(envelope) == Decimal("60.00")
+            assert envelope.covering_movements == []
 
     def test_an_envelope_with_purchases_holds_no_covering_movement(
         self, app, seed_user, seed_periods,
@@ -481,20 +505,17 @@ class TestARevertUnDatesAndAReSettleReDates:
             assert envelope.covering_movements == []
 
 
-class TestTheBareSeamUnDatesAndKeeps:
-    """What the SEAM alone guarantees on a revert, apart from any door.
+class TestTheBareSeamTakesThePaymentAway:
+    """What the SEAM alone guarantees on an undo, apart from any door.
 
-    ``status_seam.apply_status_change`` un-dates the movement and keeps it,
-    so this class asserts nothing about postings: the ledger every reader
-    reads is worked out from the movements, where an un-dated one books
-    nothing (``cash_ledger.load_dated_movements``).  Integrity check DC-10 graded
-    the stored legs a caller of the bare seam could leave until
-    task#3077 deleted it with the deploy's ledger hooks.
+    ``status_seam.apply_status_change`` takes the movement off the books, so
+    no door that moves a status can leave a payment under an unpaid row.
     """
 
-    def test_the_seam_alone_un_dates_the_movement_and_keeps_it(
+    def test_the_seam_alone_removes_the_movement(
         self, app, seed_user, seed_periods,
     ):
+        """A typed ``$150.00`` payment, the bare seam: the row holds nothing after it."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             _settle(txn, submitted=typed(Decimal("150.00")))
@@ -506,13 +527,8 @@ class TestTheBareSeamUnDatesAndKeeps:
             )
             db.session.flush()
 
-            survivor = _only_movement(txn)
-            assert survivor.id == movement_id
-            assert survivor.settled_on is None
-            assert survivor.settled_day_basis_id is None
-            assert survivor.reconciled_by_id is None
-            assert survivor.amount == Decimal("150.00")
-            assert survivor.figure_source_id == _source(MovementFigureSourceEnum.TYPED)
+            assert txn.entries == []
+            assert db.session.get(TransactionEntry, movement_id) is None
 
 
 class TestAMoveOutsideTheBandReadsNoRecord:
@@ -523,17 +539,22 @@ class TestAMoveOutsideTheBandReadsNoRecord:
     assigns the status and calls the covering arm only for a move it answers
     True for, as the transfer's status writer asks it before it loads the
     sides' records (``test_no_path_reads_a_sides_record_alone``'s cancel
-    case, task#2138).  Each case holds a bill a revert left a kept movement
-    under, so the arm would have a record to read.  Graded at the bare seam,
+    case, task#2138).  The restore case holds a bill paid and undone, whose
+    family a call of the arm would load.  Graded at the bare seam,
     chosen while a transaction's door loaded the row's entries for its ledger
-    reconcile whatever the seam read (until task#3097).  Measured at task#2139: calling the
-    arm for every move fails both cases, and the predicate answering True
-    for a cancel fails the cancel case and the transfer's together.
+    reconcile whatever the seam read (until task#3097).  Measured at step#6230: calling the
+    arm for every move fails the restore case, and the predicate answering True
+    for a cancel fails the transfer's.
+
+    **A row's cancel reads the family once, and could not tell since
+    step#6230**: ruling#2033 refuses the cancel of a plan that holds a
+    purchase, which the row's own list says.  Its case pinned no read at all
+    until then, and pins the one that refusal costs now.
     """
 
     @staticmethod
-    def _reverted_bill(seed_user, period):
-        """A bill settled at a typed ``$150.00`` and reverted: un-dated, kept, unloaded."""
+    def _undone_bill(seed_user, period):
+        """A bill settled at a typed ``$150.00`` and undone: no payment, its family unloaded."""
         txn = _bill(seed_user, period)
         _settle(txn, submitted=typed(Decimal("150.00")))
         db.session.flush()
@@ -542,37 +563,32 @@ class TestAMoveOutsideTheBandReadsNoRecord:
         db.session.expire_all()
         return txn
 
-    @staticmethod
-    def _assert_kept_as_it_was(row):
-        """The movement the revert kept: un-dated, its typed figure standing."""
-        kept = _only_movement(row)
-        assert kept.settled_on is None
-        assert kept.settled_day_basis_id is None
-        assert kept.amount == Decimal("150.00")
-        assert kept.figure_source_id == _source(MovementFigureSourceEnum.TYPED)
-
-    def test_a_cancel_reads_none_of_the_rows_entries(
+    def test_a_cancel_reads_the_rows_entries_once(
         self, app, seed_user, seed_periods,
     ):
-        """Projected -> Cancelled leaves the row's entries unloaded and its kept movement as it was."""
+        """Projected -> Cancelled asks for the row's purchases, in one statement."""
         with app.app_context():
-            row = self._reverted_bill(seed_user, seed_periods[0])
+            row = self._undone_bill(seed_user, seed_periods[0])
 
-            status_seam.apply_status_change(
-                row, ref_cache.status_id(StatusEnum.CANCELLED),
+            _, statements = capture_sql_statements(
+                lambda: status_seam.apply_status_change(
+                    row, ref_cache.status_id(StatusEnum.CANCELLED),
+                ),
             )
 
             assert row.status_id == ref_cache.status_id(StatusEnum.CANCELLED)
-            assert "entries" in inspect(row).unloaded
-            db.session.flush()
-            self._assert_kept_as_it_was(row)
+            assert len([
+                sql for sql, _ in statements
+                if "FROM budget.transaction_entries" in sql
+            ]) == 1
+            assert row.entries == []
 
     def test_a_restore_reads_none_of_the_rows_entries(
         self, app, seed_user, seed_periods,
     ):
-        """Cancelled -> Projected leaves the row's entries unloaded and its kept movement as it was."""
+        """Cancelled -> Projected leaves the row's entries unloaded, and the row holds none."""
         with app.app_context():
-            row = self._reverted_bill(seed_user, seed_periods[0])
+            row = self._undone_bill(seed_user, seed_periods[0])
             status_seam.apply_status_change(
                 row, ref_cache.status_id(StatusEnum.CANCELLED),
             )
@@ -586,7 +602,7 @@ class TestAMoveOutsideTheBandReadsNoRecord:
             assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             assert "entries" in inspect(row).unloaded
             db.session.flush()
-            self._assert_kept_as_it_was(row)
+            assert row.entries == []
 
 
 class TestARecordThatMovesMarksItsRow:

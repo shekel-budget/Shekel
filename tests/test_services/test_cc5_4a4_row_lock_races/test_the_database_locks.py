@@ -9,22 +9,26 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import Callable
 
+import pytest
 from sqlalchemy import event, text
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
+from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
 from app.extensions import db as _db
+from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import entry_service
-from app.services.settle_day import SettleDay
+from app.services import entry_service, transaction_service
+from app.utils.dates import display_today
 from tests._request_race import signed_in_clients
 from tests._test_helpers import (
     advisory_lock_keys,
+    an_entered_day,
     create_account_of_type,
     create_transfer,
     generate_row_of,
     make_expense_template,
     owner_lock_key,
+    settled_day_basis_id,
     typed,
 )
 
@@ -168,7 +172,7 @@ def _posted_groceries(seed_user):
         entry_service.EntryDetails(
             figure=typed(Decimal("40.00")), description="KROGER",
             purchased_on=day,
-            settle_day=SettleDay(day=day, basis=SettledDayBasisEnum.OBSERVED),
+            settle_day=an_entered_day(day),
         ),
     )
     _db.session.commit()
@@ -179,7 +183,7 @@ class TestTheDatabaseLocksTheRow:
     """The arrival arm's lock, raced with raw statements: the writer nobody enumerated."""
 
     @staticmethod
-    def _raw_insert(row_id, source_row_id):
+    def raw_insert(row_id, source_row_id):
         """Return a click copying *source_row_id*'s movement under *row_id*, raw."""
         copied = ", ".join(
             column.name for column in TransactionEntry.__table__.columns
@@ -236,7 +240,7 @@ class TestTheDatabaseLocksTheRow:
         with app.app_context():
             row_id, source_id = self._two_rows(seed_user)
             hide, insert = _race_statements(
-                app, self._raw_hide(row_id), self._raw_insert(row_id, source_id),
+                app, self._raw_hide(row_id), self.raw_insert(row_id, source_id),
             )
             assert hide.committed
             assert insert.waited, "the arrival did not wait for the open hide"
@@ -248,7 +252,7 @@ class TestTheDatabaseLocksTheRow:
         with app.app_context():
             row_id, source_id = self._two_rows(seed_user)
             insert, hide = _race_statements(
-                app, self._raw_insert(row_id, source_id), self._raw_hide(row_id),
+                app, self.raw_insert(row_id, source_id), self._raw_hide(row_id),
             )
             assert insert.committed
             assert hide.waited
@@ -256,6 +260,123 @@ class TestTheDatabaseLocksTheRow:
                 str(hide.result)
             )
             assert _state(row_id) == (False, 1)
+
+
+class TestTheDatabaseLocksTheRowForItsPayment:
+    """The payment rule (step#6229): a payment and an undo at once cannot both land.
+
+    :mod:`app.side_band_infrastructure`'s row arm asks at COMMIT whether the
+    row a payment is under is paid, and reads committed data only.  A payment
+    arrives under a row two ways, and a different lock makes each wait:
+
+    * **inserted**: the deleted-row rule's arrival arm locks the row at the
+      ``INSERT`` (the class above), and that lock alone serialises the two;
+    * **flipped**, a purchase already under the row made its payment by a raw
+      ``UPDATE``: that arm lets it pass unlocked, since it arrives under no
+      new row, so the row arm's own lock is what these cases grade.  Without it
+      neither waits, and a payment checked over an open undo commits with it:
+      a payment under a row that is not paid (measured 2026-12-23, the two
+      flipped cases failing and the inserted ones not).
+
+    The payment's click fires its own deferred check (``SET CONSTRAINTS ALL
+    IMMEDIATE``) where its commit would, so the check runs while the other
+    click is still open.
+    """
+
+    @staticmethod
+    def _inserted(seed_user):
+        """A Groceries row closed at $0.00, and a write copying a paid Hotel's payment onto it."""
+        _template, row_id = _groceries(seed_user)
+        transaction_service.settle_transaction(
+            _db.session.get(Transaction, row_id), submitted=typed(Decimal("0.00")),
+        )
+        _db.session.commit()
+        return row_id, TestTheDatabaseLocksTheRow.raw_insert(
+            row_id, _paid_hotel(seed_user),
+        )
+
+    @staticmethod
+    def _flipped(seed_user):
+        """A Groceries row closed from its one purchase, and a write making that its payment."""
+        row_id = _posted_groceries(seed_user)
+        transaction_service.settle_transaction(_db.session.get(Transaction, row_id))
+        _db.session.commit()
+
+        def flip():
+            _db.session.execute(
+                text("UPDATE budget.transaction_entries SET covers_settlement = TRUE "
+                     "WHERE transaction_id = :i"),
+                {"i": row_id},
+            )
+        return row_id, flip
+
+    @staticmethod
+    def _checked(write):
+        """Return a click making the payment's *write*, then firing its deferred check."""
+        def click():
+            write()
+            _db.session.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+        return click
+
+    @staticmethod
+    def _raw_set_back(row_id):
+        """Return a click setting *row_id* back to Projected with a raw ``UPDATE``.
+
+        The day goes with the status, as the app's undo takes it: an open plan has none.
+        """
+        projected = ref_cache.status_id(StatusEnum.PROJECTED)
+
+        def click():
+            _db.session.execute(
+                text("UPDATE budget.transactions SET status_id = :s, settled_on = NULL, "
+                     "settled_day_basis_id = NULL WHERE id = :i"),
+                {"s": projected, "i": row_id},
+            )
+        return click
+
+    @staticmethod
+    def _paid_and_payments(row_id):
+        """Return ``(is the row paid, how many payments it holds)`` as stored."""
+        return tuple(_db.session.execute(
+            text("SELECT s.is_settled, (SELECT count(*) "
+                 "  FROM budget.transaction_entries e "
+                 "  WHERE e.transaction_id = t.id AND e.covers_settlement) "
+                 "FROM budget.transactions t JOIN ref.statuses s ON s.id = t.status_id "
+                 "WHERE t.id = :i"),
+            {"i": row_id},
+        ).one())
+
+    @pytest.mark.parametrize("arrival", ["_inserted", "_flipped"])
+    def test_set_back_first_the_payment_waits_and_is_refused(
+        self, app, db, seed_user, arrival,
+    ):
+        """The payment waits for the open set-back, then its check reads Projected."""
+        del db
+        row_id, write = getattr(self, arrival)(seed_user)
+        assert self._paid_and_payments(row_id) == (True, 0)
+        first, second = _race_statements(
+            app, self._raw_set_back(row_id), self._checked(write),
+        )
+        assert first.committed
+        assert second.waited
+        assert "is not settled but holds a payment record" in str(second.result)
+        assert self._paid_and_payments(row_id) == (False, 0)
+
+    @pytest.mark.parametrize("arrival", ["_inserted", "_flipped"])
+    def test_payment_first_the_set_back_waits_and_is_refused(
+        self, app, db, seed_user, arrival,
+    ):
+        """The set-back waits for the checked payment to commit, then its own check sees it."""
+        del db
+        row_id, write = getattr(self, arrival)(seed_user)
+        assert self._paid_and_payments(row_id) == (True, 0)
+        first, second = _race_statements(
+            app, self._checked(write), self._raw_set_back(row_id),
+        )
+        assert first.committed
+        assert second.waited
+        assert "is not settled but holds a payment record" in str(second.result)
+        assert self._paid_and_payments(row_id) == (True, 1)
 
 
 class TestTheDatabaseLocksTheTransfer:
@@ -284,37 +405,42 @@ class TestTheDatabaseLocksTheTransfer:
 
     @staticmethod
     def _raw_insert(transfer_id, from_account_id, to_account_id, owner_id):
-        """Return the record click's first half: both sides' kept records, raw, in one statement.
+        """Return the record click's first half: both sides' records, raw, in one statement.
 
-        A revert's kept pair (ruling R-BAL61), whose figure the second half
-        stores (:meth:`_raw_figure`): a transfer holds a record on both sides
-        or on neither, and a figure above zero exactly when it holds both
-        (the band's figure arm, graded at COMMIT), so a save that records a
-        payment writes all three.  Each record states no figure and no
-        figure source: a side's record holds neither since plan step
-        ``balance:X-bi-6-4d-2``'s 4d-4 half
+        A settle's pair, dated today with neither bank's word, whose figure and
+        Paid status the second half stores (:meth:`_raw_figure`): a transfer holds a record on both
+        sides exactly while it is paid at a figure above zero (the band, graded
+        at COMMIT), so a save that records a payment writes all four.  Each
+        record states no figure and no figure source: a side's record holds
+        neither since plan step ``balance:X-bi-6-4d-2``'s 4d-4 half
         (``ck_transaction_entries_side_record_states_no_figure``,
         ``ck_transaction_entries_side_record_names_no_figure_source``).
         """
+        day = display_today()
+
         def click():
             _db.session.execute(
                 text(
                     "INSERT INTO budget.transaction_entries (expense_transfer_id, "
                     "income_transfer_id, account_id, owner_id, user_id, "
-                    "description, covers_settlement) "
-                    "VALUES (:t, NULL, :f, :o, :o, 'Race record', TRUE), "
-                    "(NULL, :t, :to, :o, :o, 'Race record', TRUE)"
+                    "description, covers_settlement, purchased_on, "
+                    "settled_on, settled_day_basis_id) "
+                    "VALUES (:t, NULL, :f, :o, :o, 'Race record', TRUE, "
+                    ":day, :day, :basis), "
+                    "(NULL, :t, :to, :o, :o, 'Race record', TRUE, "
+                    ":day, :day, :basis)"
                 ),
                 {
                     "t": transfer_id, "f": from_account_id,
-                    "to": to_account_id, "o": owner_id,
+                    "to": to_account_id, "o": owner_id, "day": day,
+                    "basis": settled_day_basis_id(SettledDayBasisEnum.BORROWED),
                 },
             )
         return click
 
     @staticmethod
     def _raw_figure(transfer_id):
-        """Return the record click's second half: the transfer stores its pair's $500.00, raw.
+        """Return the record click's second half: the transfer Paid at its pair's $500.00, raw.
 
         An ``UPDATE`` of the transfer, so it takes the transfer's row lock
         itself: run after the hide is seen waiting (``_race_statements``'
@@ -323,9 +449,11 @@ class TestTheDatabaseLocksTheTransfer:
         def click():
             _db.session.execute(
                 text("UPDATE budget.transfers SET settled_figure = 500.00, "
-                     "settled_figure_source_id = :s WHERE id = :t"),
+                     "settled_figure_source_id = :s, status_id = :paid "
+                     "WHERE id = :t"),
                 {
                     "t": transfer_id,
+                    "paid": ref_cache.status_id(StatusEnum.DONE),
                     "s": ref_cache.movement_figure_source_id(
                         MovementFigureSourceEnum.RESOLVED,
                     ),

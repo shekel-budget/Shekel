@@ -25,7 +25,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.transfer import Transfer
@@ -37,9 +37,9 @@ from app.services.balance_at import (
     cash_outstanding_difference,
     records_balance_at,
 )
-from app.services.settle_day import SettleDay
 from app.services.transfer_service import SideDay
-from tests._test_helpers import create_account_via_service
+from tests._events import shown
+from tests._test_helpers import an_entered_day, create_account_via_service, typed
 from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of, _save
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_services.test_card_payment_follows_what_is_owed import (
@@ -143,11 +143,10 @@ def _balance_typed(card, owed, on=_JAN_17):
     return cash_ledger.governing_anchor(card.id).anchor_id
 
 
-def _state(transfer, account_id, day, basis):
-    """Record *day* for *transfer*'s side on *account_id*, as a door that knows it does."""
+def _type_its_day(transfer, account_id, day):
+    """Type *day* in *transfer*'s box for its side on *account_id*, and save."""
     transfer_service.update_transfer(
-        transfer.id, transfer.user_id,
-        side_days=(SideDay(account_id, SettleDay(day, basis)),),
+        transfer.id, transfer.user_id, side_days=(SideDay(account_id, an_entered_day(day)),),
     )
     db.session.commit()
 
@@ -209,7 +208,7 @@ class TestThePayoffStaysPaid:
         steps = [
             *((item.day, item.net) for item in books.on_their_dates),
             *cash_ledger.dated_deltas(walk),
-            *((c.observed_on, c.delta) for c in books.corrections),
+            *((c.observed_on.civil, c.delta) for c in books.corrections),
         ]
         for day, owed in ((_JAN_16, "800.00"), (_JAN_17, "0.00")):
             held = walk.opening.opening_equity + sum(
@@ -237,10 +236,13 @@ class TestALaterChangeKeepsIt:
         )
         assert row.after_balance_id == balance
 
-    def test_a_revert_and_paid_again(self, client, seed_user, card, payoff):
-        """$790.00 typed, back to Projected, Paid again: still $790.00, still $10.00 owed.
+    def test_undone_and_paid_again(self, client, seed_user, card, payoff):
+        """$790.00 typed, back to Projected, Paid again: the $800.00 asked, nothing owed.
 
         In between the payoff is worked out again: $800.00 asked, $800.00 owed.
+        The $790.00 went with the undo (step#6229, ruling#2030), so Paid books
+        what the payoff asks: 800 - 800 = $0.00, and checking 1,000 - 800 =
+        $200.00.  Until then it booked $790.00 again and left $10.00 owed.
         """
         row, balance = _marked(client, card, payoff)
         _saved(client, row, settled_amount="790.00")
@@ -251,9 +253,7 @@ class TestALaterChangeKeepsIt:
         assert _reads(row, _JAN_17) == Decimal("800.00")
 
         _paid(client, row)
-        assert _ends_at(seed_user, card, payoff) == (
-            Decimal("200.00"), Decimal("10.00"), Decimal("10.00"),
-        )
+        assert _ends_at(seed_user, card, payoff) == _CLEARED
         assert row.after_balance_id == balance
 
     def test_reverted_and_typed_over_the_plan_reads_it_too(
@@ -275,25 +275,27 @@ class TestALaterChangeKeepsIt:
             Decimal("200.00"), Decimal("300.00"), Decimal("300.00"),
         )
 
-    def test_unmarked_a_later_balance_holds_it(self, client, seed_user, card, payoff):
-        """The same row, still unmarked, and $300.00 typed Jan 24: that balance holds it.
+    def test_unmarked_no_later_balance_holds_it(self, client, seed_user, card, payoff):
+        """The same row, still unmarked, and $300.00 typed Jan 24: the $500.00 is still to come.
 
-        The card owes $300.00 from Jan 24 and Jan 30 asks $300.00; from Jan 17, the day of
-        the balance it came after, to Jan 23 it reads 800 - 500 = $300.00 too.
+        Nothing says the $300.00 holds it (ruling#6516), so the card reads $800.00 to Jan
+        23 and $300.00 on Jan 24, and the $500.00 leaves tomorrow: Jan 30 asks nothing, as
+        300 - 500 is below zero, and checking reads 1,000 - 500 = $500.00.  The save that
+        types the $300.00 asks.
         """
         row, _ = _marked(client, card, payoff)
         _saved(client, row, status_id=_status(StatusEnum.PROJECTED))
         _saved(client, row, amount="500.00")
         with _held_at(_JAN_24):
             _true_up(card, "300.00", _JAN_24)
-            assert _ends_at(seed_user, card, payoff, as_of=_JAN_24)[1:] == (
-                Decimal("300.00"), Decimal("300.00"),
+            assert _ends_at(seed_user, card, payoff, as_of=_JAN_24) == (
+                Decimal("500.00"), Decimal("300.00"), _ZERO,
             )
             days = [
                 -_balances(seed_user, card, _JAN_24, day)[1]
                 for day in (_JAN_16, _JAN_17, _JAN_20)
             ]
-        assert days == [Decimal("800.00"), Decimal("300.00"), Decimal("300.00")]
+        assert days == [Decimal("800.00")] * 3
 
     def test_marked_after_that_later_balance_it_stays_in_it(
         self, client, seed_user, card, payoff,
@@ -318,25 +320,39 @@ class TestALaterChangeKeepsIt:
             )
         assert _sides(row)[card.id][0] == _JAN_17
 
+    @pytest.mark.parametrize("figure, left", [
+        ("300.00", (Decimal("200.00"), Decimal("500.00"), Decimal("500.00"))),
+        (None, (Decimal("500.00"), _ZERO, _ZERO)),
+    ])
     def test_set_back_and_paid_again_after_a_later_balance(
-        self, client, seed_user, card, payoff,
+        self, client, seed_user, card, payoff, figure, left,
     ):
-        """Paid $300.00, $500.00 typed Jan 24, set back and Paid again Jan 27: $500.00 owed.
+        """Paid $300.00, $500.00 typed Jan 24, set back and Paid again Jan 27.
 
-        The $500.00 already held the $300.00.  Checking: 1,000 - 300 - 500 = $200.00 on Jan
-        30.  The control, measured at 1acc8d187: $200.00 owed, and checking $500.00.
+        The $300.00 typed again: the $500.00 already held it, so $500.00 is owed
+        and checking ends 1,000 - 300 - 500 = $200.00 on Jan 30.  (The control,
+        measured at 1acc8d187: $200.00 owed, and checking $500.00.)
+
+        Nothing typed: the $300.00 went with the undo (step#6229, ruling#2030),
+        so Paid books the $500.00 the payoff asks on Jan 27, sent after the
+        balance it was worked out from (ruling#4906).  500 - 500 = $0.00 owed,
+        and checking ends 1,000 - 500 = $500.00.  Until then Paid booked the
+        $300.00 again with nothing typed.
         """
         row, _ = _marked(client, card, payoff)
         _saved(client, row, settled_amount="300.00")
         with _held_at(_JAN_24):
             _true_up(card, "500.00", _JAN_24)
         _saved(client, row, status_id=_status(StatusEnum.PROJECTED))
-        _paid_on(_JAN_27, row)
-
+        assert _reads(row, _JAN_27) == Decimal("500.00")
         with _held_at(_JAN_27):
-            assert _ends_at(seed_user, card, payoff, as_of=_JAN_27) == (
-                Decimal("200.00"), Decimal("500.00"), Decimal("500.00"),
+            transfer_service.settle_transfer(
+                row.id, row.user_id,
+                submitted=None if figure is None else typed(Decimal(figure)),
             )
+            db.session.commit()
+            db.session.refresh(row)
+            assert _ends_at(seed_user, card, payoff, as_of=_JAN_27) == left
 
     @pytest.mark.parametrize("days", [(_JAN_16, _JAN_17), (_JAN_19, _JAN_19)])
     def test_a_bank_line_on_checking(self, client, seed_user, card, payoff, days):
@@ -344,7 +360,8 @@ class TestALaterChangeKeepsIt:
         bank_day, counted = days
         row, balance = _marked(client, card, payoff)
         with _held_at(_JAN_20):
-            _state(row, row.from_account_id, bank_day, SettledDayBasisEnum.OBSERVED)
+            shown(row, Decimal("-800.00"), bank_day, account=seed_user["account"])
+            db.session.commit()
             assert _ends_at(seed_user, card, payoff, as_of=_JAN_20) == _CLEARED
         db.session.refresh(row)
         assert row.after_balance_id == balance
@@ -353,13 +370,13 @@ class TestALaterChangeKeepsIt:
     def test_a_day_typed_before_the_balance_puts_it_inside(
         self, client, seed_user, card, payoff,
     ):
-        """He types that the money left Jan 16: the Jan 17 balance held it (ruling#2963).
+        """He types that the money left Jan 16: the Jan 17 balance held it (ruling#6700).
 
         The card owes the $800.00 he typed and Jan 30 asks it, as for any payment made
         before a balance was typed.
         """
         row, _ = _marked(client, card, payoff)
-        _state(row, row.from_account_id, _JAN_16, SettledDayBasisEnum.ENTERED)
+        _type_its_day(row, row.from_account_id, _JAN_16)
         db.session.refresh(row)
 
         assert row.after_balance_id is None
@@ -393,12 +410,19 @@ class TestThePlanSaysWhichPaymentsComeAfter:
         assert extra.after_balance_id == balance
 
     def test_one_dated_the_balances_day_is_inside_it(
-        self, client, seed_user, seed_periods, card,
+        self, seed_user, seed_periods, card,
     ):
-        """$200.00 dated Jan 17: the $800.00 typed that day holds it (rulings 2963, 4906)."""
+        """$200.00 dated Jan 17, matched to checking's line and in it: that day's $800.00.
+
+        The match asks (``test_a_match_asks_about_a_payment.py``), as Paid pressed does
+        (``test_an_unpaid_payment_asks_before_paid.py``).
+        """
         extra = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_17)
         _true_up(card, "800.00", _JAN_17)
-        _paid(client, extra)
+        shown(
+            extra, Decimal("-200.00"), _JAN_17, account=seed_user["account"], already_in=True,
+        )
+        db.session.commit()
 
         checking, held = _balances(seed_user, card, _JAN_17, _JAN_17)
         assert (checking, -held) == (Decimal("800.00"), Decimal("800.00"))
@@ -447,11 +471,7 @@ class TestThePlanSaysWhichPaymentsComeAfter:
         """
         row = _row_of(payoff, _JAN_16)
         balance = _balance_typed(card, "800.00")
-        transfer_service.settle_transfer(
-            row.id, row.user_id, side_days=(
-                SideDay(card.id, SettleDay(_JAN_17, SettledDayBasisEnum.OBSERVED)),
-            ),
-        )
+        shown(row, Decimal("800.00"), _JAN_17, account=card)
         db.session.commit()
         db.session.refresh(row)
 

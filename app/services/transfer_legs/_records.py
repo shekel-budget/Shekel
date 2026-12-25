@@ -6,26 +6,30 @@ the payment a transfer side holds, filed under the TRANSFER by one of the
 entry's two side links since plan step ``balance:X-bi-6-4d-2`` (ruling
 **R-BAL88**).  :func:`_side_records` is the ONE join's root,
 :func:`_movement_link` its correlated link, :func:`_links_any` the same link
-over transfer ids, and :func:`_leg_transfer_id` and :func:`_leg_is_income` say
-which transfer and which side.  Every loader in this package that asks the
-join lives here -- the settled half's
+over transfer ids, and :func:`_leg_is_income` says which side.  Every loader in
+this package that asks the join lives here -- the settled half's
 :func:`transfer_movement_rows` / :func:`recorded_transfer_legs`, the pre-load
 of many sides' records (:func:`preload_side_records`, which
-:func:`transfer_sides` calls for one transfer's two), the recurrence
-engine's :func:`transfers_holding_records`, and every door's
-"this transfer holds a payment" (:func:`transfer_holds_a_movement` /
-:func:`held_transfer_entries`) -- beside :func:`movement_parent`, the join's
-Python twin over one loaded movement, and :func:`parent_entries`, the list
-that movement's parent loaded it into.  A leg's record is READ off its
-transfer's list for its side (:attr:`~TransferLeg.record`,
-**ruling#1984**), which these loaders fill; one side's lazy read goes through
-the list's relationship, whose join is the same side link.  Plan step ``balance:X-bi-6-4d-2``
-moved the join off the shadows HERE, once, for every reader built on it.
-The plan half's :func:`planned_transfer_legs` and the reconcile panel's
-:func:`offerable_transfer_legs` live here too, beside the join they asked
-until plan step ``balance:X-bi-6-5``'s third leaf: a still-Projected
-transfer's side holds no dated record (the status-band rule,
-:mod:`app.side_band_infrastructure`), so they read the transfer alone.
+:func:`transfer_sides` calls for one transfer's two) and what a transfer's
+delete takes off with it (:func:`held_transfer_entries`) -- beside
+:func:`movement_parent`, the join's Python twin over one loaded movement, and
+:func:`parent_entries`, the list that movement's parent loaded it into.  A
+leg's record is READ off its transfer's list for its side
+(:attr:`~TransferLeg.record`, **ruling#1984**), which these loaders fill; one
+side's lazy read goes through the list's relationship, whose join is the same
+side link.  Plan step ``balance:X-bi-6-4d-2`` moved the join off the shadows
+HERE, once, for every reader built on it. The plan half's
+:func:`planned_transfer_legs` and the reconcile panel's
+:func:`offerable_transfer_legs` live here too, beside the join they asked until
+plan step ``balance:X-bi-6-5``'s third leaf: a still-Projected transfer's side
+holds no record (the status-band rule, :mod:`app.side_band_infrastructure`), so
+they read the transfer alone.
+
+**This module names the movement table's columns because it stands below the one
+reader of money that moved** (:mod:`app.services.money_moved`, step#6231), which
+loads a transfer's sides through :func:`recorded_transfer_legs`, and below the doors
+that write a side's record.  What a balance, the ledger or a loan asks of that money
+it asks the reader.
 
 **"The module docstring" in the definitions below means the PACKAGE's**
 (:mod:`app.services.transfer_legs`): they were written when this was one
@@ -36,10 +40,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from sqlalchemy import func, inspect, or_
+from sqlalchemy import inspect, or_
 from sqlalchemy.orm import Query, joinedload
 from sqlalchemy.orm.attributes import set_committed_value
-from sqlalchemy.sql.expression import ColumnElement, Exists
+from sqlalchemy.sql.expression import ColumnElement
 
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
@@ -106,9 +110,9 @@ def planned_transfer_legs(
 def offerable_transfer_legs(
     account_id: int,
     owner_id: int,
+    scenario_id: int,
     period_ids: Iterable[int],
     *,
-    options: tuple,
     transfer_ids: Iterable[int] | None = None,
 ) -> list[TransferLeg]:
     """Return the still-planned legs on *account_id* a statement could settle.
@@ -122,9 +126,8 @@ def offerable_transfer_legs(
     loader rather than that one with an argument, because its contract is a
     different one: an offer screen's WINDOW is its contract (the periods that
     had started by the statement's day), where a fold over a windowed plan is
-    a fold over a different account; and it is scoped by OWNER and not by
-    SCENARIO, because the panel deliberately takes no scenario
-    (``reconcile_service._rows.outstanding_scope`` carries the deferral).
+    a fold over a different account; and it is scoped by OWNER too, because the
+    ids that narrow it are ones a form posted.
 
     The PARENT decides (ruling **R-JM**, a transfer leg reads its parent): a
     parent that is not Projected is not emitted, and a Projected parent's
@@ -140,12 +143,10 @@ def offerable_transfer_legs(
     Args:
         account_id: The account the statement is for -- either side.
         owner_id: The owner whose transfers may be offered.
+        scenario_id: The budget they are in: a page offers what is in the
+            owner's real one (a Decision on step#6233).
         period_ids: The pay-period ids an offer may be filed in; an empty set
             admits nothing.
-        options: The loader options for every relationship the caller will
-            traverse on the parents, rooted at
-            :class:`~app.models.transfer.Transfer` -- required for
-            :func:`planned_transfer_legs`' reason.
         transfer_ids: The writer's narrowing -- the transfer ids a form
             posted.  ``None`` (the reader) means every transfer in scope; an id
             outside the scope simply does not come back.
@@ -156,11 +157,13 @@ def offerable_transfer_legs(
     """
     filters = [
         Transfer.user_id == owner_id,
+        Transfer.scenario_id == scenario_id,
         Transfer.pay_period_id.in_(period_ids),
     ]
     if transfer_ids is not None:
         filters.append(Transfer.id.in_(transfer_ids))
-    return _still_planned_legs(account_id, options, *filters)
+    # A leg's name reads both endpoints, which ride the transfer's own row.
+    return _still_planned_legs(account_id, (), *filters)
 
 
 def _still_planned_legs(
@@ -222,8 +225,7 @@ def _side_records() -> Query:
     (``ck_transaction_entries_one_parent``).  Every loader of legs' records
     narrows this -- the pre-load (:func:`preload_side_records`), every
     settled-half reader through
-    :func:`transfer_movement_rows`, and every door's "this transfer holds a
-    payment" through :func:`transfer_holds_a_movement` /
+    :func:`transfer_movement_rows`, and the transfer's delete through
     :func:`held_transfer_entries` -- so the join is stated once, here.
 
     **There is no record test and no covering test, because the schema
@@ -233,7 +235,7 @@ def _side_records() -> Query:
     soft-deleted around the service left its movement no leg's), and which
     transfer.  A side link is a record by
     ``ck_transaction_entries_side_link_is_a_record`` (so ``_is_covering``,
-    finding **BAL-551**'s second spelling of ``status_seam.covering_clause``,
+    finding **BAL-551**'s second spelling of the seam's mark,
     is deleted), and a linked record under a hidden transfer is unstorable by
     the deleted-row rule's transfer arm (``app/deleted_row_infrastructure``:
     one cannot arrive under a hidden transfer, and a transfer holding one
@@ -276,19 +278,6 @@ def _links_any(transfer_ids) -> ColumnElement:
     )
 
 
-def _leg_transfer_id():
-    """Return the column naming a side record's TRANSFER.
-
-    Whichever of the movement's two side links is set
-    (``ck_transaction_entries_one_parent`` sets at most one), ``NULL`` for a
-    movement filed under a plan row.
-    """
-    return func.coalesce(
-        TransactionEntry.expense_transfer_id,
-        TransactionEntry.income_transfer_id,
-    )
-
-
 def _leg_is_income():
     """Return the SQL truth of "this side record is its transfer's to-side".
 
@@ -302,9 +291,10 @@ def _leg_is_income():
 def _side_of(movement: TransactionEntry) -> "tuple[Transfer, bool] | None":
     """Return ``(transfer, is_income)`` for a loaded side record, else ``None``.
 
-    The Python twin of :func:`_leg_transfer_id` and :func:`_leg_is_income` over
-    one loaded movement, for :func:`movement_parent` and :func:`parent_entries`.
-    Read off the link COLUMNS, which the status seam sets at construction
+    The Python twin of the side links (:func:`_movement_link`) and of
+    :func:`_leg_is_income` over one loaded movement, for
+    :func:`movement_parent` and :func:`parent_entries`. Read off the link
+    COLUMNS, which the status seam sets at construction
     (``status_seam._side``), and the relationship beside each for the row.
     """
     if movement.income_transfer_id is not None:
@@ -350,7 +340,7 @@ def transfer_movement_rows(*filters):
     )
 
 
-def recorded_transfer_legs(*filters) -> list[TransferLeg]:
+def recorded_transfer_legs(*filters, options=()) -> list[TransferLeg]:
     """Return a :class:`TransferLeg` per matching covering movement, its record held.
 
     :func:`transfer_movement_rows` as legs: the value the grid and the plan
@@ -362,6 +352,7 @@ def recorded_transfer_legs(*filters) -> list[TransferLeg]:
 
     Args:
         *filters: As :func:`transfer_movement_rows`.
+        options: Loads the caller's own reads of the transfers cost.
 
     Each side's list is marked loaded with the movement the row carries
     (:func:`_hold_side_record`), so a reader of :attr:`~TransferLeg.record`
@@ -371,7 +362,9 @@ def recorded_transfer_legs(*filters) -> list[TransferLeg]:
         The legs in movement-id order; ``[]`` when none match.
     """
     legs = []
-    for movement, transfer, is_income in transfer_movement_rows(*filters):
+    for movement, transfer, is_income in (
+        transfer_movement_rows(*filters).options(*options)
+    ):
         _hold_side_record(transfer, is_income=is_income, movement=movement)
         legs.append(transfer_side_leg(transfer, is_income=is_income))
     return legs
@@ -417,19 +410,18 @@ def preload_side_records(transfers: Iterable[Transfer]) -> None:
     What a reader of many legs' records calls before it reads them
     (**ruling#1984**: loaders that read records pre-load them, as row loaders
     pre-load ``entries``): one statement over :func:`_side_records` narrowed
-    to the transfers named, each record dated or kept un-dated, and every
-    list found unloaded filled with what it holds (``set_committed_value``,
-    an empty list for a side holding none) -- the batch form of the lazy load
-    one :attr:`~TransferLeg.record` read runs, so a page that draws many legs
-    reads their records in one round trip rather than one per side.  A list
-    already loaded is left as it is, for :func:`_hold_side_record`'s reason.
+    to the transfers named, and every list found unloaded filled with what it
+    holds (``set_committed_value``, an empty list for a side holding none) --
+    the batch form of the lazy load one :attr:`~TransferLeg.record` read runs,
+    so a page that draws many legs reads their records in one round trip rather
+    than one per side.  A list already loaded is left as it is, for
+    :func:`_hold_side_record`'s reason.
 
     ONE statement where SQLAlchemy's ``selectinload`` over the two
     relationships is two, and it takes transfers the caller has ALREADY
-    loaded, which a loader option cannot: the Spending report's settled items
+    loaded, which a loader option cannot: the Spending report's items
     are loaded by the plan-item loader's query
-    (``cash_flow_set.load_plan_items``) and the loan's settled payments by
-    their reader's own.
+    (``cash_flow_set.load_plan_items``).
     It replaced ``covering_movements_by_leg``, a ``{(transfer id, account
     id): record}`` map built beside the transfer's own lists, statement for
     statement.
@@ -437,10 +429,7 @@ def preload_side_records(transfers: Iterable[Transfer]) -> None:
     **Called by a reader that READS records, and by no other**
     (**ruling#2136**): the plan-item loader for a screen that asks
     (``cash_flow_set.load_plan_items``' ``side_records``, which the Spending
-    report's settled items in ``spending_analysis`` ask for), the loan's
-    settled payments
-    (``loan_loaders.settled_income_legs``), statement match's still-planned
-    offers (``statement_match._leg_valuation.offered_legs``), the reconcile
+    report's items in ``spending_analysis`` ask for), the reconcile
     writer's ticked transfers, whose settles read them
     (``reconcile_service._transfers``), the transfer popover and its PATCH
     (``routes/transfers``) and, for one transfer's two sides,
@@ -482,51 +471,15 @@ def preload_side_records(transfers: Iterable[Transfer]) -> None:
         set_committed_value(transfer, key, held[side])
 
 
-def transfer_holds_a_movement() -> Exists:
-    """Return the SQL truth of "this transfer holds a payment or purchase".
-
-    **The ONE spelling of the question for a TRANSFER** (leaf
-    ``X-bi-6-4a-3``, rulings **R-BAL125** and **R-BAL157**): every door
-    that must not remove a transfer holding money asks it -- the pay-period
-    lock and the reset gate (``pay_period_locks.items_holding_a_movement``),
-    "Remove earlier paychecks" through the same items, and the transfer
-    archive and the recurring transfer's delete (``archive_helpers``, whose
-    aggregate reads :func:`held_transfer_entries`, the same join).  Until
-    that leaf each of those five doors walked the shadows itself, and so did
-    the account's delete, which asks no such question since plan step
-    ``X-bi-6-4d-2`` (``archive_helpers.account_has_history`` counts every
-    live transfer from or to the account, holding money or not).  So
-    ``X-bi-6-4d-2``, which moved a transfer's movements off the shadows
-    onto the transfer, had one module to change, this one -- the join
-    (:func:`_side_records`) and its link (:func:`_movement_link`).
-
-    **Any record on either side, dated or kept un-dated**: the scope of the
-    side keys it pre-empts, which refuse the transfer's delete for any
-    record (``NO ACTION``, ruling **R-CC64**).
-
-    Returns:
-        A SQLAlchemy ``EXISTS`` clause, correlated to ``Transfer``.
-    """
-    return (
-        _side_records()
-        .filter(_movement_link())
-        .with_entities(TransactionEntry.id)
-        .correlate(Transfer)
-        .exists()
-    )
-
-
 def held_transfer_entries(*filters: ColumnElement) -> Query:
     """Return every entry the transfers matching *filters* hold, each with its transfer.
 
-    :func:`transfer_holds_a_movement` as rows rather than a test: the
-    archive aggregate (``archive_helpers.transfers_holding_movements``)
-    reads WHICH kind each held entry is and counts the transfers holding
-    them, over the same scope -- any record on either side -- and since
-    leaf ``X-bi-6-4d-1`` the transfer's delete (``transfer_service._delete``)
-    hands the one removal act every record its transfer holds, the scope the
-    side keys would refuse the delete for.  Unordered: the aggregate needs no
-    order and the delete states its own.
+    The transfer's delete (``transfer_service._delete``) hands the one removal
+    act every record its transfer holds: any record on either side, the scope
+    the side keys (NO ACTION, ruling **R-CC64**) would refuse the delete for.
+    The doors that asked whether a transfer holds one at all read its status
+    instead since step#6229: only a settled transfer does.  Unordered: the
+    delete states its own order.
 
     Args:
         *filters: Clauses over ``Transfer``.
@@ -555,7 +508,7 @@ def movement_parent(movement: TransactionEntry) -> PlanItem:
     withdrawal, the entry refusals and the statement matcher ask it now.
 
     **Read off the movement's side links** (plan step ``balance:X-bi-6-4d-2``,
-    :func:`_side_of`), the Python twin of :func:`_leg_transfer_id` and
+    :func:`_side_of`), the Python twin of :func:`_movement_link` and
     :func:`_leg_is_income`: a side record is its leg's record, always (the
     schema's two rules :func:`_side_records` names), so its leg reads it --
     its side's list marked loaded with it (:func:`_hold_side_record`,
@@ -693,12 +646,11 @@ def grid_transfer_legs(
     and a leg's fragments draw a leg off its transfer, and the only records
     they meet are the cash fold's, which fills its own
     (:func:`recorded_transfer_legs`).  It pre-loaded every side's list until
-    that ruling, one statement per render that nothing read.  The two readers
-    that DO read a record have theirs pre-loaded by the loader they reach
-    this through: the Spending report's settled items by
+    that ruling, one statement per render that nothing read.  The one reader
+    that DOES read a record has it pre-loaded by the loader it reaches this
+    through: the Spending report's items by
     ``cash_flow_set.load_plan_items``' ``side_records``, which
-    ``spending_analysis`` asks for, and the loan's settled payments by
-    ``loan_loaders.settled_income_legs``.
+    ``spending_analysis`` asks for.
 
     Args:
         transfers: The parents in the window, loaded by the caller with the
@@ -714,38 +666,3 @@ def grid_transfer_legs(
         for transfer in transfers
         for account_id in shown_accounts(transfer)
     ]
-
-
-def transfers_holding_records(transfer_ids: Iterable[int]) -> set[int]:
-    """Return which of *transfer_ids* hold a payment record on either side.
-
-    The recurrence engine's question about a transfer's LEGS (leaf
-    ``X-bi-6-4c-2``; ``transfer_recurrence._rows_holding_owner_records``
-    carries why each arm is the owner's record): on either side, a record --
-    dated or kept un-dated across a revert (ruling **R-BAL61**) -- which
-    carries the statement link too when one stands.  Asked of every transfer
-    in ONE statement, because a regeneration considers a template's whole
-    future.
-
-    **The shadow's own statement link is not asked since plan step
-    ``balance:X-bi-6-4d-2``**: a statement links the side's RECORD
-    (``transfer_service.record_leg_clearing``), and a side holding none -- a
-    ``$0.00`` close -- keeps no link (ruling **R-BAL141**).
-
-    Args:
-        transfer_ids: The transfers to ask about.  Empty answers ``set()``
-            without a query.
-
-    Returns:
-        The subset of *transfer_ids* holding a record on either side.
-    """
-    ids = list(transfer_ids)
-    if not ids:
-        return set()
-    return {
-        transfer_id
-        for (transfer_id,) in _side_records()
-        .with_entities(_leg_transfer_id())
-        .filter(_links_any(ids))
-        .distinct()
-    }

@@ -76,7 +76,8 @@ same pairing ``ck_transaction_entries_positive_amount`` has with
 Each opening-side predicate has to refuse exactly what its trigger refuses, or a
 submission passes here and aborts at COMMIT with a message no surface can
 render -- and the trigger's row set is deliberately WIDER than the balance
-fold's: it counts SOFT-DELETED rows and Cancelled ones, so a
+fold's: it counts a row's own settled day beside its movements', and a
+SOFT-DELETED row keeps that day once its payment is taken off, so a
 row the owner cannot see still bounds how far back their books may be restated
 (see :data:`app.opening_infrastructure.SETTLED_MOVEMENTS_SQL` for why narrowing
 it opens a hole on RESTORE).  Interpolating that one SQL statement is what
@@ -148,7 +149,7 @@ def reject_movement_before_books_open(
     reports ``$850.00`` of unrealized change against a real ``$150.00``.
 
     It is asked by the TWO writers of a settle day -- the ORM one
-    (:func:`app.services.settle_day.record_settle_day`, which every door for
+    (:func:`app.services.settle_day_writer.record_settle_day`, which every door for
     both ``budget.transactions`` and ``budget.transaction_entries`` goes
     through) and the bulk one (``reconcile_service.record_settled_days``, a
     ``query.update()`` with no ORM instance to hand that function).  Two
@@ -168,9 +169,9 @@ def reject_movement_before_books_open(
             scoped to the acting user by the caller.
         day: The civil day the movement's cash moved.
         remedy: What the act's own door offers beside restating the opening, a
-            sentence said last: a Credit press's, on a card
-            (``transaction_service._credit._past_the_opening``).  Empty where the
-            door has none.
+            sentence said last: a payment's, on a card
+            (``transaction_service._card_day.past_the_opening``).  Empty where
+            the door has none.
 
     Raises:
         ValidationError: When *day* is on or before the day the account's
@@ -187,7 +188,7 @@ def reject_movement_before_books_open(
     # write path, and SQLAlchemy autoflushes pending mutations before a query:
     # the caller has already assigned part of the row it is midway through
     # writing -- ``apply_status_change`` sets ``status_id`` before it reaches
-    # :func:`app.services.settle_day.record_settle_day` -- so the flush lands a
+    # :func:`app.services.settle_day_writer.record_settle_day` -- so the flush lands a
     # half-written row against constraints that describe the finished one.
     # Measured (while the row still carried its figure columns, through plan
     # step ``balance:X-bi-4b-1``): a row already carrying a settle day and no
@@ -372,16 +373,19 @@ def earliest_recorded_movement_day(account_id: int) -> date | None:
     trigger refuses, instead of two authors agreeing to keep two queries in
     step.
 
-    **The row set is deliberately WIDER than the balance fold's**, so this
-    answers a day the fold ignores.  ``balance_contributing_clause`` excludes
-    ``is_deleted`` rows and Cancelled ones; this counts them,
-    because un-deleting a row is an ``UPDATE`` of ``is_deleted`` alone and the
-    movement trigger fires ``UPDATE OF settled_on, account_id`` -- so a
-    restored pre-books row would pass every tier untouched.  The cost is
-    over-refusal, which is the safe direction: it refuses a legal act loudly
-    rather than admitting an illegal one silently.
+    **It asks nothing of the parent's state, and neither does the balance
+    fold** (step#6230, ``money_moved.moved_on``): a movement under a
+    Cancelled or soft-deleted plan bounds the books because the balance counts
+    it.  The set is wider than one fold's in two ways.  It asks no SCENARIO,
+    since the books open once for them all.  And it counts a row's own settled
+    day, which a soft-deleted row keeps with no movement left under it, for a
+    RESTORE's sake: un-deleting a row is an ``UPDATE`` of ``is_deleted``
+    alone, which the movement trigger (``UPDATE OF settled_on, account_id``)
+    never sees.
 
-    **Raw SQL rather than a two-model union, deliberately.**  The point of the
+    **Raw SQL rather than a two-model union, deliberately, and not the one reader
+    of money that moved** (:mod:`app.services.money_moved`), whose answer is
+    narrower in those two ways.  The point of the
     function is to ask the constraint's own question, and the constraint's
     question exists as a SQL string; rebuilding it out of
     :class:`~app.models.transaction.Transaction` and

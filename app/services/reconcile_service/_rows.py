@@ -2,8 +2,8 @@
 Shekel Budget App -- The shape a SETTLE arm of the outstanding set has
 
 What the two arms whose tick SETTLES something share: the transaction arm (an
-envelope's own close, and a bill -- on this account, or planned on another with
-its payment here) and the transfer arm (a transfer's leg on this account).
+envelope's own close, and a bill) and the transfer arm (a transfer's leg on
+this account).
 Both ask *which of these had the bank not yet taken from this account by the
 statement's day*, bound it by the same landing day, and settle what was ticked
 through a per-item service verb -- and differ in WHICH items are theirs, how
@@ -13,9 +13,9 @@ they are loaded, and what a tick MEANS for one.
 X-f2-c2's own adversarial design review, which measured the package's stated
 cut: :mod:`app.services.reconcile_service` says it has "three row kinds whose
 settle verbs are genuinely different", and only ONE of the three is different
-in shape.  A PURCHASE settles by stamping one column, so its arm's scope is
-over :class:`~app.models.transaction_entry.TransactionEntry` and its writer is
-a bulk ``UPDATE`` (:mod:`._purchases`).  The other two are both "load what is
+in shape.  A PURCHASE has already happened, so its arm reads what is recorded
+and its writer is a bulk ``UPDATE`` (:mod:`._purchases`).
+The other two are both "load what is
 in scope, narrow in Python by attribution date, loop dispatching to a per-item
 service verb" -- so building the transfer arm by copying the transaction arm
 would have put ~250 lines of one scope into two files that can then drift
@@ -46,9 +46,7 @@ the day bound (:func:`attributed_on` / :func:`lands_on_or_before`, over a
 row or a leg, which is filed by its transfer), the writer, and the value naming
 the statement.  The ROW scope and loader (:func:`outstanding_scope`,
 :func:`outstanding_rows`, :func:`wholly_spent_by`) stay here beside them as
-the transaction arm's, which since plan step ``credit_card:CC-5-4b`` asks them
-for TWO scopes: the rows on this account, and the rows planned on another
-whose kept payment is on this one (the panel's "Paid from this account").
+the transaction arm's.
 
 Architecture (``CLAUDE.md``):
   - No Flask imports.  Plain data in, ORM rows out.
@@ -63,17 +61,16 @@ from datetime import date
 from decimal import Decimal
 from functools import cached_property
 
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import joinedload
 
 from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services.balance_at import card_books_open_on, tick_day_on_a_card
 from app.services.cash_ledger import AnchorPoint
-from app.services.match_press import Press
+from app.services.money_moved import Share, purchases_of, recorded_load
 from app.services.stated_figure import StatedFigure
 from app.services.pay_calendar import DerivedPeriod, FiledRow, PayCalendar
 from app.services.reconcile_service._zero_payment import (
@@ -90,7 +87,7 @@ from app.utils.log_events import BUSINESS, log_event
 
 logger = logging.getLogger(__name__)
 
-_Ticked = Transaction | TransactionEntry | TransferLeg  # what a tick can date
+_Ticked = Transaction | Share | TransferLeg  # what a tick can date
 
 
 @dataclass(frozen=True)
@@ -136,11 +133,15 @@ class Statement:
             says (plan step **X-az**) -- but on a card, where a tick records the
             item's own day (:meth:`settle_day_of`; task#2958, and
             ruling#3046 for a payment into the card).
+        scenario_id: The budget the list is drawn for, the owner's real one
+            (a Decision on step#6233): what is offered is that budget's plans
+            and the money recorded for them.
     """
 
     calendar: PayCalendar
     account_id: int
     anchor: AnchorPoint
+    scenario_id: int
 
     @property
     def owner_id(self) -> int:
@@ -202,7 +203,7 @@ class Statement:
         ``require_period``'s own docstring states: *where the precondition is
         carried by the QUERY, the total form is honest; where it rests on two
         reads agreeing, it is not.*  It is also the shape
-        ``statement_match._candidates._transaction_candidates`` already has,
+        ``statement_match._candidates.planned_rows`` already has,
         for the same reason and at the same scale.
 
         **The state it makes inexpressible is REACHABLE, which is why this is
@@ -238,7 +239,7 @@ class Statement:
         starts after the statement can hold nothing they may offer -- but a
         card's row or payment dated before its paycheck (:meth:`own_day`), which
         this set leaves out until that paycheck starts (finding#3042).  The
-        purchase arm bounds the ENTRY's ``purchased_on`` instead and its
+        purchase arm bounds the day each was MADE instead and its
         parent's period is unbounded -- a purchase made today against next
         period's envelope is a state the app can express, and it is the
         purchase-date warning ``pay_calendar:C4-a-3`` owns -- so that arm takes
@@ -344,21 +345,21 @@ class Statement:
         one it carries, as every other row's is (ruling#4823).  A row
         dated before a paycheck that has not started is not offered yet
         (:attr:`offerable_period_ids`, finding#3042).
-        ``None`` off a card, for a row planned on another account (the "Paid
-        from this account" list), for an item with no date of its own (an
+        ``None`` off a card, for an item with no date of its own (an
         envelope's unspent budget, an undated transfer), which the card holds forward
         by ruling R-G, and for a row or a payment dated by the card's books'
         opening, which already holds it.  A purchase dated by then has the day
         after, the first the card counts it from (ruling#5060).
 
         Args:
-            item: A row, a purchase, or a leg on this account.
+            item: A row, a purchase, or a leg, on this account as all this list
+                offers is.
 
         Returns:
             That day, or ``None``.
         """
         opened_on = self.card_books_open_on
-        if opened_on is None or item.account_id != self.account_id:
+        if opened_on is None:
             return None
         return tick_day_on_a_card(item, opened_on=opened_on)
 
@@ -418,16 +419,12 @@ class Arm:
             **Keyed by the id a tick posts**, so the id a form narrowed by and
             the id its amount box is read under are one value by construction:
             a row's own id, a leg's transfer id.
-        settle: ``(item, submitted, statement, press) -> bool`` -- settles one
+        settle: ``(item, submitted, statement) -> bool`` -- settles one
             item through the arm's own service verb, *submitted* being the
             panel's figure and who wrote it
             (:class:`~app.services.stated_figure.StatedFigure`, always
-            ``typed``: the amount boxes are a person's word) or ``None``, and
-            *press* the panel save's one
-            :class:`~app.services.match_press.Press` (plan step
-            ``credit_card:CC-5-4a-5``, rulings **R-CC76**, **R-CC127**,
-            **R-CC135**), which the verb hands to the act that takes a
-            payment out of its matches.  Returns whether a HUMAN's figure was booked.  The bool is
+            ``typed``: the amount boxes are a person's word) or ``None``.
+            Returns whether a HUMAN's figure was booked.  The bool is
             asked of the verb's own published
             predicate rather than read off the column afterwards, which is
             finding **N-231**: an envelope's close always writes
@@ -444,7 +441,7 @@ class Arm:
     event: str
 
 
-def outstanding_scope(statement: Statement, scope_clauses: tuple) -> list:
+def outstanding_scope(statement: Statement) -> list:
     """Return the SQL half of "this row is still waiting on the bank".
 
     A SUPERSET, by construction: the day bound below is on the pay period's
@@ -466,17 +463,21 @@ def outstanding_scope(statement: Statement, scope_clauses: tuple) -> list:
 
     **It is the TRANSACTION arm's scope since leaf ``balance:X-bi-6-4c-2``**,
     where the transfer arm stopped reading this table (the module docstring).
-    Each of that arm's two scopes passed ``transfer_id IS NULL`` among its
-    *scope_clauses*, which kept a transfer's shadow out while one was stored,
-    because a transfer is offered as its LEG; the clause went with the column
-    at plan step ``balance:X-bi-6-5``, since no transaction row names a
+    A ``transfer_id IS NULL`` clause kept a transfer's shadow out while one was
+    stored, because a transfer is offered as its LEG; the clause went with the
+    column at plan step ``balance:X-bi-6-5``, since no transaction row names a
     transfer after ``balance:X-bi-6-4d-2``.
 
-    Three clauses, each load-bearing, plus the scope's own:
+    Four clauses, each load-bearing:
 
+    * the row is on THIS account -- a balance assertion declares the real
+      balance of one account, and a user may hold more than one checking
+      account, so a tick must book only money this account's statement could
+      show; the row's own account is where the seam books it.
     * PROJECTED -- a settled row has already been recorded, and a
       Cancelled row is not money this account owes.
     * contributing and not soft-deleted -- the shared gate above.
+    * it is in the statement's budget (:attr:`Statement.scenario_id`);
     * the parent period is one of :attr:`Statement.offerable_period_ids` --
       ownership, and the SQL superset of the landing-day bound, as ONE clause.
       **It was a correlated subquery on ``pay_periods.user_id`` and
@@ -484,41 +485,17 @@ def outstanding_scope(statement: Statement, scope_clauses: tuple) -> list:
       the calendar now, which is what makes :func:`attributed_on`'s span
       lookup total rather than merely unlikely to refuse.  That property, and
       the reachable state it closes, are on :attr:`Statement.owned_period_ids`.
-    * *scope_clauses* -- which rows are this scope's, and the ACCOUNT clause
-      among them.
-
-    **The account clause is each scope's own since plan step
-    ``credit_card:CC-5-4b``** (ruling **R-CC44**), where it was the first
-    clause here, "the row is on THIS account".  What it protects is
-    unchanged: a balance assertion declares the real balance of one account,
-    and a user may hold more than one checking account, so a tick must book
-    only money this account's statement could show.  The two scopes tie that
-    money to this account two ways -- the row's own account for a row on it
-    (the tick books its payment here, the row's own account being where the
-    seam books it), the kept PAYMENT's account for a row planned on another (a bill
-    paid from this card and reopened) -- and one clause here could state only
-    the first.  They partition on the row's account (``=`` against ``<>``),
-    which is what lets both read one form field (ruling **R-CC116**).
-
-    Not scoped by ``scenario_id``, for the same reason
-    :func:`app.services.reconcile_service._purchases._outstanding_scope` is
-    not: Phase 1 is baseline-only, so ``account_id`` fully isolates the set
-    today, and when what-if scenarios land the callers must thread an
-    operating-scenario context into EVERY arm.  One deferral, stated once per
-    scope rather than differently per arm -- the transfer arm's loader takes
-    no scenario for the same reason (``transfer_legs.offerable_transfer_legs``).
 
     Args:
         statement: The statement being reconciled.
-        scope_clauses: The scope's membership clauses, its account clause
-            among them.
 
     Returns:
         A list of SQLAlchemy filter clauses to apply to a
         :class:`~app.models.transaction.Transaction` query.
     """
     return [
-        *scope_clauses,
+        Transaction.account_id == statement.account_id,
+        Transaction.scenario_id == statement.scenario_id,
         is_projected_clause(Transaction),
         balance_contributing_clause(),
         Transaction.pay_period_id.in_(statement.offerable_period_ids),
@@ -679,8 +656,8 @@ def wholly_spent_by(statement: Statement, txn: Transaction) -> bool:
     row is not correctable (ruling **R-FF**).
 
     **This is the bound the purchase arm has always had, applied to the
-    aggregate.**  ``_purchases._outstanding_scope`` refuses an entry with
-    ``purchased_on > observed_on`` and says why: a statement cannot show a
+    aggregate.**  ``_purchases._waiting`` leaves out a purchase
+    made after ``observed_on`` and says why: a statement cannot show a
     purchase made after the day it covers.  Without this the two arms disagree
     about the same dollars -- the sibling arm refuses a purchase and this one
     re-admits it inside its parent's total.
@@ -700,15 +677,9 @@ def wholly_spent_by(statement: Statement, txn: Transaction) -> bool:
 
     A row with no purchases answers True over an empty sequence, so a bill and
     a deposit are unaffected: they carry a single amount, and
-    :func:`lands_on_or_before` is the whole bound for them.  The one entry a
-    bill or a paycheck does hold since plan step ``balance:X-bi-3c`` is the
-    status seam's covering movement, written when the row SETTLES and, since
-    plan step ``balance:X-bi-3e-2``, KEPT un-dated when it leaves the band --
-    so a row this OUTSTANDING scope offers may carry one, dated on the day of a
-    close the owner has since withdrawn.  That is why the bound is over
-    :attr:`~app.models.transaction.Transaction.purchases` and not the family
-    (ruling **R-BAL68**): a reverted row's withdrawn close postdating the
-    statement is no reason to hold the row back.
+    :func:`lands_on_or_before` is the whole bound for them.  The row's own
+    payment is no entry here: it exists only while the row is paid
+    (step#6229), and this scope offers unpaid rows.
 
     **The transfer arm does not ask it, because its answer there is a
     constant**: a transfer's leg is not purchase-tracked
@@ -728,33 +699,32 @@ def wholly_spent_by(statement: Statement, txn: Transaction) -> bool:
     Args:
         statement: The statement being reconciled -- its ``observed_on`` is the
             bound.
-        txn: A row from the SQL superset, with ``entries`` loaded.
+        txn: A row from the SQL superset, what was recorded for it loaded
+            (``money_moved.recorded_load``).
 
     Returns:
         True when no purchase against *txn* postdates the statement.
     """
     return all(
-        entry.purchased_on <= statement.observed_on for entry in txn.purchases
+        purchase.happened.day <= statement.observed_on
+        for purchase in purchases_of(txn)
     )
 
 
 def outstanding_rows(
     statement: Statement,
     *,
-    scope_clauses: tuple,
     load_options: tuple = (),
     transaction_ids: "set[int] | None" = None,
 ) -> "list[Transaction]":
-    """Return the ROWS one transaction-arm scope offers, both halves applied.
+    """Return the ROWS the transaction arm offers, both halves of its scope applied.
 
-    **The ONE place that arm's scopes are expressed**, so each scope's reader
-    and its writer cannot come to disagree about what "outstanding" means --
+    **The ONE place that arm's scope is expressed**, so its reader and its
+    writer cannot come to disagree about what "outstanding" means --
     the property the purchase arm gets by sharing a clause list, expressed as a
     shared loader here because the arm's writer needs the ROWS (its settle is a
-    per-row service verb, not a bulk ``UPDATE``).  Each scope reaches it
-    through its :attr:`Arm.load` with its own *scope_clauses* -- the rows on
-    this account, or (plan step ``credit_card:CC-5-4b``) the rows planned on
-    another whose kept payment is here.  **Both source-row arms read it until
+    per-row service verb, not a bulk ``UPDATE``).  Both reach it through the
+    arm's :attr:`Arm.load`.  **Both source-row arms read it until
     leaf ``balance:X-bi-6-4c-2``**, where the transfer arm moved onto its leg
     loader (the module docstring).
 
@@ -792,8 +762,6 @@ def outstanding_rows(
 
     Args:
         statement: The statement being reconciled.
-        scope_clauses: The scope's membership clauses, its account clause
-            among them (:func:`outstanding_scope`).
         load_options: Eager loads beyond the two above -- the transaction arm
             loads ``template`` because it reads ``tracks_purchases``, which
             lazy-loads a template per row otherwise.
@@ -810,10 +778,10 @@ def outstanding_rows(
         db.session.query(Transaction)
         .options(
             joinedload(Transaction.pay_period),
-            selectinload(Transaction.entries),
+            recorded_load(),
             *load_options,
         )
-        .filter(*outstanding_scope(statement, scope_clauses))
+        .filter(*outstanding_scope(statement))
     )
     if transaction_ids is not None:
         query = query.filter(Transaction.id.in_(transaction_ids))
@@ -831,8 +799,6 @@ def record_settled(
     statement: Statement,
     tick_ids: "set[int]",
     corrections: "dict[int, Decimal]",
-    *,
-    press: Press,
 ) -> int:
     """Settle every item of *arm* the form ticked, and report what landed.
 
@@ -843,25 +809,11 @@ def record_settled(
     of this arm's ticked items before it settles any: a ticked ``$0.00`` box
     (:func:`~._zero_payment.refuse_a_zero_payment`, ruling **R-CC125**).
 
-    **The panel's save is ONE press** (plan step ``credit_card:CC-5-4a-5``,
-    rulings **R-CC76** / **R-CC127** / **R-CC135**): the caller opens it over
-    what the page named for the rows the owner TICKED
-    (``_assemble.record_reconciliation``, :meth:`~._named.NamedLines.for_ticks`)
-    -- every bank line captioned under a ticked row, and every line of a
-    SHARED match (one naming the kept payments of several rows) only when ALL
-    of that match's rows were ticked -- and each item's settle hands it to the
-    act that takes a payment out of its matches.  Each such call refuses at
-    once a line that graded set does not hold, so a shared line printed under
-    a ticked row is refused there unless every one of its rows was ticked; and
-    the press's close refuses a save whose freed lines differ from the set --
-    PROMISED, so it compares a save that reached no match step too: a ticked
-    row whose caption named a line and whose settle went another way, its
-    purchase deleted in another tab so it now settles from its figure,
-    refuses the save (ledger row **BAL-597**).  It was a set PER TICK until
-    leaf 5c-2b, compared per ACCOUNT, which refused two rows matched to one
-    bank line ticked together on every try; the one press (5c-2b) and the
-    shared match named under each of its rows (leaf 5c-2c-1) are finding
-    **CC-384**'s remedy.
+    **No settle here frees a bank line** (step#6229): an item it settles is
+    unpaid, so it holds no payment for a match to name.  The panel captioned
+    the lines a KEPT payment's match would free, and compared them with what
+    the save did, until then (plan step ``credit_card:CC-5-4a-5``, rulings
+    **R-CC76** and **R-CC135**).
 
     **Recording WHICH statement showed the item is the ARM's** (ruling
     **R-FL**), and that is not a preference: for the transfer arm the item is
@@ -882,8 +834,8 @@ def record_settled(
 
     **The ids are re-derived through the arm's own loader rather than
     trusted.**  An id belonging to another user, outside the arm's scope (on
-    another account, for the scopes that offer this account's own rows), a
-    settled item or one this arm does not own simply does not come back from
+    another account), a settled item or one this arm does not own simply does
+    not come back from
     :attr:`Arm.load` and is silently skipped -- the set-operation form of the
     project's "404 for both not-found and not-yours" rule.  **Each arm is
     handed its OWN TABLE's form field** since leaf ``balance:X-bi-6-4c-2``
@@ -892,12 +844,7 @@ def record_settled(
     one number naming two tables is what one field could not carry.  Until
     then both arms took the one ``transaction_ids`` set and their
     complementary scopes kept an id from settling twice; the two fields keep it
-    so by construction.  **The transaction arm's two scopes share the ROW
-    field** (ruling **R-CC116**, plan step ``credit_card:CC-5-4b``), because
-    there the number names one table in both: they partition on the row's
-    account, so an id loads in at most one, and a row the first settles has
-    left every settle scope (they admit only Projected rows) before the
-    second loads.
+    so by construction.
 
     **The count is the VERB's answer, not the column's** (finding **N-231**).
     Reading ``actual_amount`` before and after counted every envelope close as
@@ -913,15 +860,9 @@ def record_settled(
         arm: What the caller loads, and what a tick does to one.
         statement: The statement being reconciled.
         tick_ids: The ids the user ticked under the arm's form field.  An
-            empty set is a no-op that issues no query.  The transaction arm's
-            two scopes are each handed the ROW field's whole set (ruling
-            **R-CC116**), so for them this is every row tick, not only the
-            scope's own -- which is what the logged ``requested_count`` below
-            then counts.
+            empty set is a no-op that issues no query.
         corrections: ``{tick id: amount}`` from the arm's amount boxes.  An id
             with no entry settles at the item's own figure.
-        press: The panel save's ONE press (``_assemble.record_reconciliation``,
-            ruling **R-CC135**), threaded to every item's settle.
 
     Returns:
         How many items settled -- what actually CHANGED, never what was asked
@@ -931,10 +872,7 @@ def record_settled(
     Raises:
         ValidationError: A ticked ``$0.00`` box (ruling **R-CC125**), or
             propagated from the arm's settle verb -- an illegal transition a
-            stale panel can still submit, or a tick freeing a bank line the
-            page did not name for the rows ticked (``PageOutOfDate``, rulings
-            **R-CC127** / **R-CC135**; :meth:`~._named.NamedLines.for_ticks`).
-            A 400 at the route.
+            stale panel can still submit.  A 400 at the route.
     """
     if not tick_ids:
         return 0
@@ -952,7 +890,7 @@ def record_settled(
             None if amount is None
             else StatedFigure(amount=amount, source=MovementFigureSourceEnum.TYPED)
         )
-        if arm.settle(item, submitted, statement, press):
+        if arm.settle(item, submitted, statement):
             corrected += 1
 
     if items:
@@ -964,11 +902,6 @@ def record_settled(
             account_id=statement.account_id,
             observed_on=statement.observed_on.isoformat(),
             settled_count=len(items),
-            # The ids posted under the arm's FORM FIELD.  The two row scopes
-            # share one field (ruling R-CC116), so each that settles anything
-            # logs every row tick, and a scope's settled below requested is not
-            # by itself a tick that failed to land -- the route compares the
-            # whole submission with what landed and says so to the owner.
             requested_count=len(tick_ids),
             corrected_count=corrected,
         )

@@ -11,6 +11,7 @@ from sqlalchemy.ext.hybrid import hybrid_property
 
 from app.extensions import db
 from app.models._derived_flag import DerivedFlag
+from app.models._due_date import DueDatedMixin
 from app.models.amount_ownership import from_columns
 from app.models.settled_figure import settled_figure_from_columns
 from app.models.mixins import (
@@ -22,8 +23,8 @@ from app.models.mixins import (
 
 
 class Transfer(
-    UserScopedMixin, OptimisticLockMixin, SoftDeleteOverridableMixin,
-    TimestampMixin, db.Model,
+    DueDatedMixin, UserScopedMixin, OptimisticLockMixin,
+    SoftDeleteOverridableMixin, TimestampMixin, db.Model,
 ):
     """A transfer between two accounts within a pay period.
 
@@ -111,33 +112,6 @@ class Transfer(
             "(settled_figure IS NULL) = (settled_figure_source_id IS NULL)",
             name="ck_transfers_settled_figure_source_pairing",
         ),
-        # A TRANSFER OF A DEFINITION IS DATED (plan step **X-bv-2**, ruling
-        # **R-BAL17**, finding **BAL-463**): what ``Transaction.due_date``'s
-        # NOT NULL says of a row, every one of which names a definition where a
-        # transfer need not.  Amount rule 3 prices a derived transfer from its
-        # definition's series *as of its own due date*, and ruling **D5**
-        # forbids the pay period's bounds as a substitute -- so a linked
-        # transfer with no date is unpriceable, and the arm of
-        # ``cash_ledger._definition_cash._stated_amount`` that refused one is
-        # deleted with this constraint rather than kept as a fence.  Every
-        # constructor that sets ``transfer_template_id`` dates the row: the
-        # recurrence engine splats ``DerivedTransferFields`` (whose date is
-        # ``compute_due_date``'s answer, never ``None``) and the one-time
-        # transfer's producer (``one_time_transfer.place_one_time_transfer``)
-        # writes the day its caller states or its paycheck's start.  The one
-        # PATCH door left that could clear the date on a linked transfer
-        # refuses it first
-        # (``routes/transfers/_gates._reject_generated_due_date_edit``,
-        # reading ``recurs`` and ``is_placed`` since plan step X-ci-1); this is
-        # its backstop for a writer that is not the application.
-        # An AD-HOC transfer is untouched: it owns its figure, nothing prices
-        # it by its date, and the form still offers the field.  Measured
-        # before binding: 0 of 177 linked transfers undated on production,
-        # 2026-09-12.  Migration ``4d7123cd9803``.
-        db.CheckConstraint(
-            "transfer_template_id IS NULL OR due_date IS NOT NULL",
-            name="ck_transfers_template_row_needs_due_date",
-        ),
         # WHAT A GENERATED ROW IS, stated as storage (plan step **R17**).  A
         # row answers ONE occurrence of its template's cadence; the pay period
         # is where that occurrence's money lands, which is a DERIVED placement
@@ -186,7 +160,7 @@ class Transfer(
                 "transfer_template_id IS NOT NULL "
                 "AND occurs_on IS NULL "
                 "AND is_deleted = FALSE "
-                "AND is_override = FALSE"
+                "AND (is_override = FALSE OR due_date IS NULL)"
             ),
         ),
         # The SUPERKEYS a transfer side's payment names to prove its account is
@@ -388,13 +362,11 @@ class Transfer(
     # WHAT THIS TRANSFER'S MONEY MOVED once it settled, and who wrote the
     # figure (plan step ``balance:X-bi-6-4d-2``, rulings **R-BAL365**,
     # **R-BAL366**): ONE figure for the transfer, where until this step each
-    # side's payment record carried a copy.  NULLABLE: NULL is "no figure
-    # stored" -- a transfer that has never settled, or whose revert of a
-    # ``$0.00`` close cleared it.  KEPT across a revert of a close that moved
-    # money, as the records are (ruling **R-BAL61**), so a re-settle honours
-    # a figure somebody stated; released when the delete takes the records
-    # off.  Written by the status seam's Transfer arm alone
-    # (:mod:`app.services.status_seam._side`).
+    # side's payment record carried a copy.  NULLABLE: NULL is "not paid",
+    # and a transfer that is not settled always holds it (step#6229: an undo
+    # clears the figure with the two records, and the band rule refuses one,
+    # :mod:`app.side_band_infrastructure`).  Written by the status seam's
+    # Transfer arm alone (:mod:`app.services.status_seam._side`).
     #
     # PRIVATE and double-underscored, for the seal ``__amount`` states: read
     # through :attr:`settled_figure`, write through
@@ -427,14 +399,12 @@ class Transfer(
         db.Integer, db.ForeignKey("budget.categories.id", ondelete="SET NULL"),
     )
     notes = db.Column(db.Text)
-    # Calendar date the transfer is due.  Nullable, where ``Transaction.due_date``
-    # is not, because an ad-hoc transfer names no definition and may omit it; a
-    # generated transfer's is ``recurrence.compute_due_date``'s answer, until a
-    # move into a card re-dates it (ruling#2991).  Each side's leg reads
-    # it here (``TransferLeg.due_date``, :mod:`app.services.transfer_legs`).
-    # Until plan step ``balance:X-bi-6-4d-2`` deleted the shadows, the
-    # transfer service mirrored it to both shadow transactions, and the
-    # consumers of a due date read the shadow ``Transaction.due_date``.
+    # The day a transfer is DUE is ``DueDatedMixin``'s: :attr:`due_date`, over
+    # ``stated_due_date``, the day somebody gave it.  A generated transfer's is
+    # ``recurrence.compute_due_date``'s answer, until a move into a card re-dates it
+    # (ruling#2991); a one-time transfer given none stores none (step#6536), and so does
+    # an ad-hoc one, which names no definition and shows none either.  Each side's leg
+    # reads it here (``TransferLeg.due_date``, :mod:`app.services.transfer_legs`).
     #
     # On a LOAN PAYMENT the ``due_date`` is a POSTING INPUT, not
     # display metadata: it is the INSTALLMENT the payment satisfies (the loan
@@ -447,7 +417,7 @@ class Transfer(
     # was in ``transfer_service._POSTING_RELEVANT_FIELDS``, and a writer had to
     # follow it with a posting reconcile, until task#3075 deleted
     # the stored ledger's transfer doors.)
-    due_date = db.Column(db.Date, nullable=True)
+    _definition_key = "transfer_template_id"
     # WHICH OCCURRENCE this transfer is.  A GENERATED transfer's is the date
     # its template's cadence named when the transfer recurrence engine wrote
     # it: the parallel of ``Transaction.occurs_on``, which carries the full
@@ -455,15 +425,14 @@ class Transfer(
     # ``PlannedOccurrence.occurrence`` and the shared skip predicate reads it
     # identically, so a divergence here would be the drift
     # ``_recurrence_common`` exists to prevent (plan step **R17**).  A transfer
-    # the one-time transfer's producer (``one_time_transfer``) PLACES answers its
-    # own due date: it writes the two equal at birth, and ``transfer_service``
-    # writes ``occurs_on`` beside a placed transfer's due date whenever that
-    # date moves (ruling **R-BAL94**).  Two placed shapes differ until their
-    # date first moves: a cleared cadence's survivor keeps the occurrence its
-    # cadence named (``transfer_service/_update.py``'s due-date arm), and the
-    # two one-time transfers born before plan step ``balance:X-ci-1`` answer
-    # none until ``X-ci-3``'s backfill.  An ad-hoc transfer answers no
-    # occurrence (NULL).
+    # the one-time transfer's producer (``one_time_transfer``) PLACES answers the
+    # due date somebody gave it, and none where nobody did (step#6536): it
+    # writes the two equal at birth, and ``transfer_service`` writes
+    # ``occurs_on`` beside a placed transfer's due date whenever that date
+    # moves (ruling **R-BAL94**).  One placed shape differs until its date
+    # first moves: a cleared cadence's survivor keeps the occurrence its
+    # cadence named (``transfer_service/_update.py``'s due-date arm).  An
+    # ad-hoc transfer answers no occurrence (NULL).
     #
     # **It was never mirrored onto the two shadow transactions** plan step
     # ``balance:X-bi-6-4d-2`` deleted: a shadow was not the rule's own row
@@ -484,12 +453,13 @@ class Transfer(
     # (task#5093): the mirror of a record's ``reconciled_by_id``, which names one
     # that showed it.  A balance closes its own day, so a day cannot say that a
     # payment was made after the balance typed that same day; this does, and only
-    # a later balance can then hold the payment (``StatementCoverage.first_after``).
+    # a later balance can then hold the payment (``StatementCoverage.anchor_holding``).
     # Written as a payment into a card is marked paid
-    # (``transfer_service._card_dates``), or as its owner says so
-    # (``transfer_service._balance_question``), and kept across a correction and a
-    # revert, as the settled figure is.  NULL is every other transfer, and a
-    # payment whose dates alone say which balance holds it.
+    # (``transfer_service._card_dates``), as the card's own line is matched to one
+    # already paid, or as its owner says so (``transfer_service._balance_question``),
+    # and kept across a correction, a revert and an undone match.  NULL is every other
+    # transfer, a payment whose dates say which balance holds it, and one nobody has
+    # been asked about: unpaid, it is in none.
     after_balance_id = db.Column(db.Integer, nullable=True)
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
@@ -511,8 +481,8 @@ class Transfer(
     # (``uq_transaction_entries_one_expense_side_record`` /
     # ``..._one_income_side_record``): where and when the from-side's money
     # left and the to-side's arrived -- never how much, which the transfer
-    # stores once (:attr:`settled_figure`) -- dated while the transfer is
-    # settled and kept un-dated across a revert (ruling **R-BAL61**).  No
+    # stores once (:attr:`settled_figure`) -- always dated, and held only while
+    # the transfer is settled (step#6229: an undo removes both).  No
     # ``delete`` cascade and ``passive_deletes="all"``: the side keys are
     # ``NO ACTION``, so deleting a
     # transfer still holding a record is REFUSED at flush, and the one act that
@@ -577,8 +547,8 @@ class Transfer(
         """Return what this transfer's money moved once it settled, or ``None``.
 
         The read-only projection of :attr:`settled_figure_pair`, a hybrid for
-        the reason :attr:`amount` is one: a query selects it by the class
-        name (``pay_period_locks._movement_arms``).
+        the reason :attr:`amount` is one: a query filters by it by the class
+        name (``money_moved.holds_money``).
 
         Returns:
             The stored figure (``0.00`` for a close of nothing, ruling
@@ -660,7 +630,7 @@ class Transfer(
         ``balance:X-ci-1``, the twin of :attr:`Transaction.is_placed`): a
         definition with no recurrence rule PLACES its one transfer
         (``one_time_transfer.place_one_time_transfer``, in the paycheck its
-        caller chose, due on its start unless the caller states a day) where a definition
+        caller chose, holding the day the caller gives or none) where a definition
         with a rule GENERATES them, and an ad-hoc transfer names no
         definition at all.  Three doors fork on exactly this until ``X-ci-3``
         deletes the ad-hoc shape: the PATCH's due-date gate lets such a
@@ -669,8 +639,9 @@ class Transfer(
         goes), the same PATCH restates its definition's price on a typed
         figure (**R-BAL92**) where an ad-hoc transfer takes the figure as its
         own, and the full-edit form renders its date input ``required``.
-        The service door re-places its date on a period move (**R-BAL93**)
-        and keeps ``occurs_on`` equal to it (**R-BAL94**) by asking this.
+        The service door says what a period move leaves its date
+        (``transfer_service._placed``) and keeps ``occurs_on`` equal to the
+        day it was given (**R-BAL94**) by asking this.
 
         Once ``transfer_template_id`` is NOT NULL (``X-ci-3``) this is
         ``not recurs`` for every row; it stays named because the doors ask

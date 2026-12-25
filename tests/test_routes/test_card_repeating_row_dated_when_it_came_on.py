@@ -4,8 +4,8 @@ Shekel Budget App -- a repeating row is dated no earlier than the day it came on
 Plan step **credit_card:CC-6**, its task#4810 (finding#2970 and finding#2971;
 **ruling#4836** and **ruling#4837**, over ruling#2965 and ruling#4598).  A bill set up on
 the card, or moved onto it, was dated by its repeat alone: the paycheck's first day, or a
-day of the month already past.  A true-up made since then holds what is dated on or before
-it (ruling#2963), so the card read too little and the payoff row paid nothing for it.
+day of the month already past.  A true-up made since then holds a bill dated on or before
+it (ruling#2926), so the card read too little and the payoff row paid nothing for it.
 Each row now saves the day it came onto the card and is due the later of that day and its
 repeat's.  Unchanged: off a card, an envelope, and the card's own worked-out payment.
 
@@ -38,11 +38,13 @@ from app.models.transfer_template import TransferTemplate
 from app.services import recurrence_engine, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from app.services.leftover_setting_service import AnswerSave, save_answer
 from tests._seed_owner_fixtures import log_in_seed_user
 from tests._test_helpers import (
     create_account_of_type,
     create_savings_account,
     restate_account_opening,
+    leftover_answer_for,
 )
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_row_with_no_date import _held_at
@@ -135,7 +137,10 @@ def _set_up(client, seed_user, account, unit, **typed):
         client, "/templates/new", "/templates",
         name="Streaming", amount="100.00", account_id=str(account.id),
         category_id=str(seed_user["categories"]["Rent"].id),
-        **{**_repeating(unit), **typed},
+        **{
+            "leftover_answer_id": str(leftover_answer_for()),
+            **_repeating(unit), **typed,
+        },
     )
     assert response.status_code == 302, response.data[:600]
     return db.session.query(TransactionTemplate).filter_by(name="Streaming").one()
@@ -276,7 +281,8 @@ class TestABillSetUpOnTheCard:
         """No card counts an envelope from its date, so it saves no day either."""
         card, _ = the_card
         bill = _set_up(
-            auth_client, seed_user, card, _EVERY_PAYCHECK, is_envelope="on",
+            auth_client, seed_user, card, _EVERY_PAYCHECK,
+            leftover_answer_id=leftover_answer_for(is_envelope=True),
         )
 
         assert _dates(bill)[:2] == [(_JAN_16, None), (_JAN_30, None)]
@@ -424,16 +430,17 @@ class TestABillMovedOntoTheCard:
             _edit(auth_client, bill, account_id=str(card.id))
         assert _dates(bill)[0] == (_JAN_25, _JAN_25)
 
-    def test_an_envelope_box_unticked_dates_it_that_day(
+    def test_an_envelope_made_a_bill_is_dated_that_day(
         self, the_card, auth_client, seed_user,
     ):
         """On the card all along, but counted from its date only from Jan 25 on."""
         card, _ = the_card
         bill = _set_up(
-            auth_client, seed_user, card, _EVERY_PAYCHECK, is_envelope="on",
+            auth_client, seed_user, card, _EVERY_PAYCHECK,
+            leftover_answer_id=leftover_answer_for(is_envelope=True),
         )
         with _later(auth_client, _JAN_25):
-            _edit(auth_client, bill, is_envelope=None)
+            _edit(auth_client, bill, leftover_answer_id=leftover_answer_for())
 
         assert _dates(bill)[:2] == [(_JAN_25, _JAN_25), (_JAN_30, _JAN_25)]
 
@@ -536,6 +543,74 @@ class TestABillMovedOntoTheCard:
         row = _first_row(bill)
         assert row.account_id == second.id
         assert (row.due_date, row.on_card_from) == (_JAN_28, _JAN_28)
+
+
+class TestAnItemThatIsBothInTurn:
+    """An envelope in one paycheck and a bill in the next, on the card (step#6530)."""
+
+    @pytest.mark.parametrize("was_envelope, expected", [
+        # Jan 16's stays the envelope it was, on its rule's day and with no day it came
+        # on.  From Jan 30 it is a bill, which the card counts from its date: it came
+        # on the day of the save, Jan 25.
+        (True, [(_JAN_16, None), (_JAN_30, _JAN_25), (_FEB_13, _JAN_25)]),
+        # And the other way: Jan 16's stays the bill set up on Jan 22, and from Jan 30
+        # its rows are envelopes.
+        (False, [(_JAN_22, _JAN_22), (_JAN_30, None), (_FEB_13, None)]),
+    ])
+    def test_each_row_is_dated_as_what_it_is_in_its_own_paycheck(  # pylint: disable=too-many-arguments
+        self, the_card, auth_client, seed_user, seed_periods, *, was_envelope, expected,
+    ):
+        """Set up on Jan 22, changed on Jan 25 starting with Jan 30's paycheck."""
+        card, _ = the_card
+        item = _set_up(
+            auth_client, seed_user, card, _EVERY_PAYCHECK,
+            leftover_answer_id=leftover_answer_for(is_envelope=was_envelope),
+        )
+
+        with _later(auth_client, _JAN_25):
+            _edit(
+                auth_client, item,
+                leftover_answer_id=leftover_answer_for(is_envelope=not was_envelope),
+                leftover_start_period_id=seed_periods[2].id,
+            )
+
+        assert _dates(item)[:3] == expected
+
+    @pytest.mark.parametrize("was_envelope, expected", [
+        (True, [(_JAN_16, None), (_JAN_30, _JAN_25)]),
+        # Filled late, the bill of Jan 16 is due on its rule's day, not on Jan 25.
+        (False, [(_JAN_16, _JAN_16), (_JAN_30, None)]),
+    ])
+    def test_a_row_a_pass_adds_is_dated_the_same_way(  # pylint: disable=too-many-arguments
+        self, the_card, auth_client, seed_user, seed_periods, *, was_envelope, expected,
+    ):
+        """Both paychecks' rows gone and filled again on Jan 25, by a pass that is no save."""
+        card, _ = the_card
+        item = _set_up(
+            auth_client, seed_user, card, _EVERY_PAYCHECK,
+            leftover_answer_id=leftover_answer_for(is_envelope=was_envelope),
+        )
+        save_answer(item, AnswerSave(
+            answer_id=leftover_answer_for(is_envelope=not was_envelope),
+            type_id=item.transaction_type_id, payday=_JAN_30,
+        ))
+        gone = (seed_periods[1].id, seed_periods[2].id)
+        db.session.query(Transaction).filter(
+            Transaction.template_id == item.id, Transaction.pay_period_id.in_(gone),
+        ).delete(synchronize_session=False)
+        db.session.commit()
+
+        with _held_at(_JAN_25):
+            filled = recurrence_engine.generate_for_template(
+                item,
+                GenerationSchedule.for_period_ids(
+                    BalanceContext.build(item.user_id), gone,
+                ),
+                seed_user["scenario"].id,
+            )
+            db.session.commit()
+
+        assert [(row.due_date, row.on_card_from) for row in filled] == expected
 
 
 class TestAStandingTransferIntoTheCard:

@@ -17,6 +17,7 @@ from tests._test_helpers import (
     generate_row_of,
     load_migration_module,
     make_expense_template,
+    settle_day_columns,
 )
 
 
@@ -206,8 +207,8 @@ def _an_entry(db, seed_user, transaction, amount="25.00", *, covers_settlement=F
         transaction: The parent budget row.
         amount: Its figure, as a string.
         covers_settlement: Stage the row's covering movement -- its PAYMENT,
-            the member shape a matched settled row takes -- rather than a
-            purchase.
+            the member shape a matched settled row takes, dated as every
+            payment is (step#6229) -- rather than a purchase.
 
     Returns:
         The staged
@@ -215,15 +216,17 @@ def _an_entry(db, seed_user, transaction, amount="25.00", *, covers_settlement=F
         fixture: it exists so a creation record has a second KIND of subject
         to name, not to be worth anything.
     """
+    day = seed_user["bootstrap_period"].start_date
     entry = TransactionEntry(
         **figure_source_columns(),
+        **settle_day_columns(day if covers_settlement else None),
         transaction_id=transaction.id,
         account_id=transaction.account_id,
         owner_id=transaction.user_id,
         user_id=seed_user["user"].id,
         amount=Decimal(amount),
         description="Kroger",
-        purchased_on=seed_user["bootstrap_period"].start_date,
+        purchased_on=day,
         covers_settlement=covers_settlement,
     )
     db.session.add(entry)

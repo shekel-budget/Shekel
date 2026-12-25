@@ -20,11 +20,10 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
-from app.services.entry_service import compute_remaining
+from app.services.planned_and_spent import planned_and_spent
 from app.services.statement_match import (
     NewEnvelope,
     PurchaseCreation,
@@ -34,6 +33,7 @@ from app.services.statement_match import (
     state_rules,
 )
 from app.services.statement_match._rules import RuleView
+from tests._events import Plan, all_events, event, purchases_of
 from tests._test_helpers import create_account_of_type, restate_account_opening
 from tests.test_services.test_statement_match._builders import (
     add_purchase,
@@ -122,12 +122,18 @@ def _balance(seed_user, account):
     )
 
 
+def _planned_on(bought):
+    """Return the account the envelope of the purchase *bought* is planned on."""
+    (share,) = bought.shares
+    return db.session.get(Transaction, share.plan.id).account_id
+
+
 def _left_in(envelope_id):
     """Return what the Groceries envelope has left, off the stored purchases."""
     db.session.expire_all()
-    return compute_remaining(
-        _BUDGET, db.session.get(Transaction, envelope_id).purchases,
-    )
+    return planned_and_spent(
+        db.session.get(Transaction, envelope_id), _BUDGET,
+    ).left
 
 
 class TestWhichAccountsAStatementBudgetsOn:
@@ -200,9 +206,9 @@ class TestAChargeIsFiledIntoAnEnvelopeOnChecking:
         created = _file(seed_user, card, line, transaction_id=envelope_id)
 
         assert three() == (Decimal("160.00"), Decimal("-540.00"), held)
-        entry = db.session.get(TransactionEntry, created.entry_id)
-        assert entry.account_id == card.id
-        assert entry.transaction.account_id == checking.id
+        bought = event(created.entry_id)
+        assert bought.side.account_id == card.id
+        assert _planned_on(bought) == checking.id
 
         released = release_match(
             created.match_id, seed_user["user"].id, card.id,
@@ -226,9 +232,9 @@ class TestAChargeIsFiledIntoAnEnvelopeOnChecking:
             seed_user, seed_user["account"], line, transaction_id=envelope.id,
         )
 
-        entry = db.session.get(TransactionEntry, created.entry_id)
-        assert entry.account_id == seed_user["account"].id
-        assert entry.transaction.account_id == card.id
+        bought = event(created.entry_id)
+        assert bought.side.account_id == seed_user["account"].id
+        assert _planned_on(bought) == card.id
 
     def test_a_SAVINGS_envelope_is_not_offered_to_the_card(
         self, app, db, seed_user, card, savings,
@@ -240,7 +246,7 @@ class TestAChargeIsFiledIntoAnEnvelopeOnChecking:
         assert a_scope(seed_user, card).destinations == ()
         with pytest.raises(ValidationError, match="not one this purchase can"):
             _file(seed_user, card, line, transaction_id=elsewhere.id)
-        assert db.session.query(TransactionEntry).count() == 0
+        assert not all_events()
 
 
 class TestANewEnvelopeGoesOnChecking:
@@ -270,7 +276,7 @@ class TestANewEnvelopeGoesOnChecking:
         assert created.envelope_created is True
         assert envelope.account_id == seed_user["account"].id
         assert envelope.template.account_id == seed_user["account"].id
-        assert [entry.account_id for entry in envelope.purchases] == [card.id]
+        assert [one.side.account_id for one in purchases_of(envelope)] == [card.id]
         assert _balance(seed_user, card) == Decimal("-540.00")
         template_id = envelope.template_id
 
@@ -312,7 +318,7 @@ class TestCheckingOpensItsBooksAfterTheCharge:
         # Read with NO rollback: nothing was written for one to take back.
         assert db.session.query(Transaction).count() == rows
         assert db.session.query(TransactionTemplate).count() == definitions
-        assert db.session.query(TransactionEntry).count() == 0
+        assert not all_events()
         return str(caught.value)
 
     def test_a_NEW_envelope_is_refused_naming_checking(
@@ -386,9 +392,9 @@ class TestACardsMerchantNamesAnEnvelopeOnChecking:
         db.session.commit()
 
         assert filing.filed_count == 1
-        entry = db.session.query(TransactionEntry).one()
-        assert entry.transaction_id == envelope.id
-        assert entry.account_id == card.id
+        (bought,) = all_events()
+        assert [share.plan for share in bought.shares] == [Plan(envelope.id)]
+        assert bought.side.account_id == card.id
 
     def test_a_SAVINGS_envelope_is_refused_as_an_answer(
         self, app, db, seed_user, card, savings,

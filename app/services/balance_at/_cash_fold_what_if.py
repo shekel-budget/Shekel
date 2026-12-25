@@ -1,6 +1,6 @@
 """Balance-at-T seam -- a cash fold as if one of its movements were not on it.
 
-task#3095, ruling#3955: the what-if read Undo CC's credit line asks.  **A module
+task#3095, ruling#3955: the what-if read a paid bill's left-in-credit line asks.  **A module
 of its own since task#5579**, its code moved unchanged: :mod:`._cash_fold`
 stood at 991 lines against the 1,000-line ceiling, and a card's cash back
 joining its running total needed the room.  The dependency runs one way: this imports the
@@ -29,16 +29,18 @@ def fold_without_movement(
 ) -> AssembledCashFold:
     """Return *account*'s fold as if one of its movements were not on it.
 
-    **The what-if read Undo CC's credit line asks** (task#3095,
-    ruling#3955): Undo CC moves a row's payment off the card it was put
-    on (``status_seam._covering._move_home``), so what the card holds after
-    the press is this fold with that movement left out of the card's walk.
+    **The what-if read a paid bill's left-in-credit line asks** (task#3095,
+    ruling#3955): undoing the payment takes it off the card it is on
+    (``status_seam._covering._undo_payment``), and so does moving it to another
+    account, so what the card holds after either is this fold with that
+    movement left out of the card's walk.
     The same fold the card's balance always is
     (:func:`~._cash_fold._fold_walk`), so the card's worked-out payments
     re-price without the movement, a true-up after it absorbs it, and a
-    payment already marked stays on the card; the row's own plan item is the
-    row's account's after the move, never the card's, so the card's plan does
-    not change.  The plan and the ESTIMATED tier are the real fold's own
+    payment already marked stays on the card.  It adds no plan: a bill that
+    lives on the card is planned there again once undone, which this does not
+    read, so its undo is not asked (``transaction_service.LeftInCredit``).
+    The plan and the ESTIMATED tier are the real fold's own
     (:attr:`~._cash_fold.AssembledCashFold.plan`,
     :attr:`~._cash_fold.AssembledCashFold.estimate`): a plan reads only the
     walk's true-ups and the day its books opened, and the estimate the
@@ -77,15 +79,15 @@ def fold_without_movement(
     """
     real = assembled_fold(account, ctx)
     walk = real.walk
-    kept = [fact for fact in walk.source_facts if fact.entry_id != movement_id]
-    if len(kept) == len(walk.source_facts):
+    kept = [share for share in walk.moved if share.side.id != movement_id]
+    if len(kept) == len(walk.moved):
         raise ValueError(
             f"account {account.id}'s walk holds no dated movement "
             f"{movement_id}, so leaving it out changes nothing: ask with the "
             f"account the movement is on"
         )
     return _fold_walk(
-        account, replace(walk, source_facts=kept), real.plan, real.calendar,
+        account, replace(walk, moved=kept), real.plan, real.calendar,
         real.estimate,
     )
 

@@ -46,7 +46,7 @@ tick will book (:func:`settle_amounts_by_key` since step#4093), so
 the panel and the verb cannot show and book two different numbers
 (**N-231**) -- so it makes the shape rather than shaving prose a fifth time.
 
-EIGHT leaves, cut by what each DECIDES rather than by size:
+NINE leaves, cut by what each DECIDES rather than by size:
 
 * :mod:`._status_rules` -- which settled status a row's TYPE takes, what a
   dropdown may therefore offer, and what a status it posts back means;
@@ -69,9 +69,9 @@ EIGHT leaves, cut by what each DECIDES rather than by size:
   tender, on the row's own day or the one its page typed, on the card it
   names or the one card it could mean (task#2929, task#3056); which
   rows offer it, and whether the C key and the palette press it at once or
-  open the popover (task#3114); and Undo CC, the revert
-  that takes it off the card (task#3055), and what it leaves the
-  card in credit (task#3095);
+  open the popover (task#3114);
+* :mod:`._undo` -- what taking a paid row BACK means, a row on a card among
+  them, and what that leaves the card in credit (step#6229, task#3095);
 * :mod:`._card_day` -- the day money put on a CARD is dated, by Credit or by
   a Paid whose payment lands on the card (task#3234,
   ruling#3225): one leaf both read, since ``._credit`` enters the settle verb;
@@ -84,14 +84,9 @@ EIGHT leaves, cut by what each DECIDES rather than by size:
 
 from app.services.transaction_service._card_day import credit_day
 from app.services.transaction_service._credit import (
-    credit_frees_a_line,
-    credit_moves_payment,
     credit_offered,
     credit_opens_the_popover_by_key,
-    credit_returns_it,
     mark_as_credit,
-    undo_credit,
-    undo_credit_leaves_in_credit,
 )
 from app.services.transaction_service._delete import (
     RowDeletion,
@@ -112,8 +107,6 @@ from app.services.transaction_service._row_rules import (
 from app.services.transaction_service._settle import (
     fixed_settle_amount,
     is_correction,
-    retained_amount,
-    retained_amounts_by_key,
     settle_amounts_by_key,
     settle_amounts_by_key_or_none,
     settle_transaction,
@@ -125,18 +118,21 @@ from app.services.transaction_service._status_rules import (
     settled_status_member,
     verify_requested_status,
 )
+from app.services.transaction_service._undo import (
+    LeftInCredit,
+    payment_leaves_in_credit,
+    undo_payment,
+)
 
 __all__ = [
+    "LeftInCredit",
     "NOTHING_STATED",
     "RowDeletion",
     "StatedRecord",
     "apply_requested_status",
     "credit_day",
-    "credit_frees_a_line",
-    "credit_moves_payment",
     "credit_offered",
     "credit_opens_the_popover_by_key",
-    "credit_returns_it",
     "delete_transaction",
     "deletion_refusal",
     "preview_deletion",
@@ -144,10 +140,9 @@ __all__ = [
     "is_correction",
     "mark_as_credit",
     "offerable_status_ids",
+    "payment_leaves_in_credit",
     "reject_mismatched_settled_status",
     "reject_unsettleable",
-    "retained_amount",
-    "retained_amounts_by_key",
     "settle_amounts_by_key",
     "settle_amounts_by_key_or_none",
     "settle_from_entries",
@@ -155,7 +150,6 @@ __all__ = [
     "settled_status_id",
     "settled_status_member",
     "settles_from_entries",
-    "undo_credit",
-    "undo_credit_leaves_in_credit",
+    "undo_payment",
     "verify_requested_status",
 ]

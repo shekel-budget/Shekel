@@ -29,6 +29,7 @@ tests over it read one place.
 from __future__ import annotations
 
 from ._fence_rulings_cash_ledger import CASH_LEDGER_NON_PRODUCERS
+from ._fence_rulings_money_moved import MONEY_MOVED_NON_PRODUCERS
 
 # ── Fail-closed completeness (W9909) ────────────────────────────────
 #
@@ -217,6 +218,18 @@ _KIND_CLASSIFIER_MODULES = frozenset({
 _ROW_VALUATION_MODULES = frozenset({
     "app.services.row_valuation",
 })
+# The reader of money that moved (step#6231), taken out of ``cash_ledger`` so the
+# loan packages, which that package imports, can ask it.  Scoped the day it moved,
+# for the reason ``row_valuation`` was.
+_MONEY_MOVED_MODULES = frozenset({
+    "app.services.money_moved",
+})
+# One plan's figure against what was spent on it (step#6232), taken out of
+# ``cash_ledger`` (``unspent_budget``) and ``entry_service`` so every reader asks one
+# value.  Scoped the day it moved, for the reason ``row_valuation`` was.
+_PLANNED_AND_SPENT_MODULES = frozenset({
+    "app.services.planned_and_spent",
+})
 # The recurring DEFINITION reader (plan step R7d-a).  It held one loan figure
 # already -- the standing overpayment threaded into every payoff projection --
 # and that step moved the loan-payment SETTINGS reads here off
@@ -286,9 +299,9 @@ _FENCED_MODULE_RULINGS = {
         # same ground: each answers about ONE ROW, from that row's own columns
         # and children, and none folds, dates, sums or reads an anchor.
         # ``settled_figure`` is what the row RECORDED as having moved -- a
-        # stored fact, not a projection of one -- ``purchases_total`` is the
-        # reduction an envelope's record defers to (it takes entries, not even a
-        # row), and ``settled_amounts_by_key`` is ``settled_figure`` mapped over
+        # stored fact, not a projection of one (its reduction is
+        # ``money_moved.spent_on`` since step#6232, ruled there) -- and
+        # ``settled_amounts_by_key`` is ``settled_figure`` mapped over
         # a render's rows and legs, each valued by its parent and keyed by
         # ``cell_key`` (ruling#1983), which is a LOOP over a non-producer
         # and not a fold toward a balance: it dates nothing and sums nothing.
@@ -314,7 +327,6 @@ _FENCED_MODULE_RULINGS = {
         # ``cell_key``, so a leg is valued by its transfer through the same
         # names.  Dropped here, as was ``settled_amounts_by_id``, renamed to
         # ``settled_amounts_by_key``, for the reason the paragraph above gives.
-        "purchases_total",
         "settled_amounts_by_key",
         "settled_figure",
     })),
@@ -325,6 +337,18 @@ _FENCED_MODULE_RULINGS = {
     # EMPTY producer set is the D3 invariant stated as data; that module
     # carries the why.
     "app.services.cash_ledger": (frozenset(), CASH_LEDGER_NON_PRODUCERS),
+    # The reader of money that moved: its ruling lives whole in
+    # :mod:`._fence_rulings_money_moved`.
+    "app.services.money_moved": (frozenset(), MONEY_MOVED_NON_PRODUCERS),
+    # One plan's planned against spent: two figures of ONE plan and their
+    # difference.  It reads no anchor, date or account, so it is never what an
+    # account holds.
+    "app.services.planned_and_spent": (frozenset(), frozenset({
+        "planned_and_spent",
+        "variance",
+        "left",
+        "over",
+    })),
     # The worked-out ledger -- why it is scoped is recorded once, at
     # :data:`_LEDGER_LINES_MODULES`.  EMPTY producer set: every name below
     # names a chart line or answers one record's legs, and none sums a
@@ -384,7 +408,7 @@ _FENCED_MODULE_RULINGS = {
         # owner's ledger -- each amount on a chart account, the paycheck its
         # record names and its day, built by the rules above -- and never a
         # sum of them.  The
-        # ground ``cash_ledger.settled_cash_facts`` and
+        # ground ``money_moved.moved_on`` and
         # ``loan_ledger.walk_loan_ledger`` are ruled on: a loader of facts,
         # where folding them to a balance at T is a reader's step, and a
         # reader that folds them to an account's balance belongs in

@@ -10,19 +10,26 @@ import pytest
 from app.exceptions import ValidationError
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
-from app.services import entry_service, statement_match
-from app.models.statement_match import StatementMatchCreation
+from app.services import (
+    entry_service,
+    match_press,
+    statement_match,
+    transaction_service,
+)
 from app.services.statement_match import PurchaseCreation, Consent, ReviewedBatch
 from app.services.statement_match import _create
 
+from tests._cards import add_savings
+from tests._events import Plan, all_events, all_made, event, events_of
+from tests._paid_on import paid_on
 from tests.test_services.test_statement_match._builders import (
     answered,
     a_bank_line,
     a_purchase,
     a_rule,
     a_scope,
+    a_submission,
     a_transaction,
     accepted_acts,
     an_import,
@@ -69,7 +76,7 @@ class TestTheCreateArmHasAnInverse:
         released = _release(seed_user, created.match_id)
         db.session.flush()
 
-        assert db.session.get(TransactionEntry, created.entry_id) is None
+        assert event(created.entry_id) is None
         assert _balance_on(seed_user, read_on) == before
         assert _posted_total(seed_user) == Decimal("1000.00")
         assert released.removed_rows == 2
@@ -169,9 +176,9 @@ class TestTheCreateArmHasAnInverse:
         db.session.flush()
 
         assert _balance_on(seed_user, read_on) == before - Decimal("57.96")
-        assert db.session.query(TransactionEntry).filter(
-            TransactionEntry.description == "POINT OF SALE DEBIT L340 WAL-MART",
-        ).count() == 1
+        assert [one.description for one in all_events()].count(
+            "POINT OF SALE DEBIT L340 WAL-MART",
+        ) == 1
         assert db.session.query(Transaction).filter(
             Transaction.name == "Walmart",
         ).count() == 1
@@ -200,7 +207,7 @@ class TestTheCreateArmHasAnInverse:
             _release(seed_user, created.match_id)
 
         assert "you have edited that row since" in str(caught.value)
-        assert db.session.get(TransactionEntry, created.entry_id) is not None
+        assert event(created.entry_id) is not None
         assert db.session.get(Transaction, created.transaction_id) is not None
         assert accepted_acts(seed_user)
 
@@ -260,14 +267,8 @@ class TestOnePressRecordsONEContainer:
         db.session.flush()
 
         assert not outcome.refused, [item.reason for item in outcome.refused]
-        creations = db.session.query(StatementMatchCreation).all()
-        assert len([
-            row for row in creations
-            if row.transaction_entry_id is not None
-        ]) == 2
-        containers = [
-            row for row in creations if row.transaction_id is not None
-        ]
+        containers = [made for made in all_made() if isinstance(made.what, Plan)]
+        assert len(all_made()) - len(containers) == 2, "the two purchases"
         assert len(containers) == 1
         assert db.session.query(Transaction).filter(
             Transaction.name == "Walmart",
@@ -308,7 +309,7 @@ class TestWhatTheUndoLEAVESStanding:
         db.session.flush()
 
         assert db.session.get(Transaction, first.transaction_id) is not None
-        assert db.session.get(TransactionEntry, second.entry_id) is not None
+        assert event(second.entry_id) is not None
         assert released.removed_rows == 1
         assert released.kept_containers == 1
 
@@ -334,7 +335,7 @@ class TestWhatTheUndoLEAVESStanding:
         released = _release(seed_user, created.match_id)
         db.session.flush()
 
-        assert db.session.get(TransactionEntry, created.entry_id) is None
+        assert event(created.entry_id) is None
         assert db.session.get(Transaction, created.transaction_id) is not None
         assert released.kept_containers == 1
 
@@ -358,7 +359,7 @@ class TestWhatTheUndoLEAVESStanding:
         created = _record(seed_user, line, transaction_id=envelope.id)
         db.session.flush()
         assert sum(
-            (entry.amount for entry in envelope.entries), Decimal("0"),
+            (one.amount for one in events_of(envelope)), Decimal("0"),
         ) == Decimal("177.96")
 
         released = _release(seed_user, created.match_id)
@@ -367,7 +368,7 @@ class TestWhatTheUndoLEAVESStanding:
 
         assert db.session.get(Transaction, envelope.id) is not None
         assert sum(
-            (entry.amount for entry in envelope.entries), Decimal("0"),
+            (one.amount for one in events_of(envelope)), Decimal("0"),
         ) == Decimal("120.00")
         assert released.removed_rows == 1
         assert released.kept_containers == 0
@@ -376,6 +377,60 @@ class TestWhatTheUndoLEAVESStanding:
         # box this arc refuses one door over.
         assert released.removed_cash == Decimal("-57.96")
         assert _balance_on(seed_user, read_on) == before
+
+    def test_a_leftover_whose_payment_the_owner_moved_away_stays(
+        self, app, db, seed_user,
+    ):
+        """The undo asks no account, and this is what makes that safe (step#6233).
+
+        Two bills of $100.00 and $80.00 against one line of -$190.00 leave
+        $10.00, which the match records as a row of its own: undone now, it would
+        take that -$10.00 back.  The owner says it was paid from Savings.  Its
+        payment leaves the match and the row is one they have changed, so the
+        undo keeps it and takes nothing off either account.
+        """
+        opened = seed_user["bootstrap_period"].start_date
+        savings = add_savings(seed_user, observed_on=opened)
+        line = a_bank_line(
+            seed_user, an_import(seed_user), amount="-190.00",
+            posted_on=opened + timedelta(days=5),
+        )
+        bills = [
+            a_transaction(seed_user, name="Power", amount="100.00"),
+            a_transaction(seed_user, name="Water", amount="80.00"),
+        ]
+        scope = a_scope(seed_user)
+        accepted = statement_match.accept_match(
+            a_submission(
+                scope, lines=[line], transactions=bills, residual="-10.00",
+            ),
+            scope,
+        )
+        db.session.commit()
+        (act,) = accepted_acts(seed_user)
+        assert act.removes.cash_amount == Decimal("-10.00")
+        leftover = db.session.query(Transaction).filter(
+            Transaction.category_id.is_(None),
+        ).one()
+
+        with match_press.Press(match_press.Shown(frozenset())) as press:
+            transaction_service.apply_requested_status(
+                leftover, leftover.status_id,
+                stated=transaction_service.StatedRecord(
+                    tender_account_id=savings.id,
+                ),
+                press=press,
+            )
+        db.session.commit()
+        released = _release(seed_user, accepted.match_id)
+        db.session.commit()
+
+        assert (released.removed_rows, released.removed_cash) == (
+            0, Decimal("0.00"),
+        )
+        assert db.session.get(Transaction, leftover.id) is not None
+        assert paid_on(leftover, savings.id) == Decimal("-10.00")
+        assert paid_on(leftover, seed_user["account"].id) == Decimal("0.00")
 
     def test_a_match_between_EXISTING_rows_removes_nothing(
         self, app, db, seed_user,

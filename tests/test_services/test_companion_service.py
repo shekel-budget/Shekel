@@ -24,14 +24,14 @@ from app import ref_cache
 from app.enums import RoleEnum, TxnTypeEnum
 from app.exceptions import NotFoundError
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.models.user import User, UserSettings
 from app.services import companion_service
 from app.services.auth_service import hash_password
 from app.services.pay_calendar import PayCalendarError, calendar_for
+from app.services.planned_and_spent import planned_and_spent
+from tests._events import bought
 from tests._test_helpers import (
     capture_sql_statements,
-    figure_source_columns,
     generate_row_of,
     make_expense_template,
     moved_by_the_owner,
@@ -567,15 +567,7 @@ class TestEntryEagerLoading:
             seed_user, companion_visible=True, track=True, name="Groceries",
         )
         txn = _make_txn(seed_periods_today[0], template)
-        entry = TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-            user_id=seed_user["user"].id,
-            amount=Decimal("42.50"),
-            description="Kroger",
-            purchased_on=date(2026, 1, 5),
-        )
-        db.session.add(entry)
+        bought(txn, Decimal("42.50"), date(2026, 1, 5), description="Kroger")
         db.session.commit()
 
         companion = seed_companion["user"]
@@ -612,18 +604,8 @@ class TestEntryDataComputation:
             amount="500.00",
         )
         txn = _make_txn(seed_periods_today[0], template)
-        db.session.add(TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id, user_id=seed_user["user"].id,
-            amount=Decimal("100.00"), description="Kroger",
-            purchased_on=date(2026, 1, 5),
-        ))
-        db.session.add(TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id, user_id=seed_user["user"].id,
-            amount=Decimal("50.00"), description="Walmart",
-            purchased_on=date(2026, 1, 6),
-        ))
+        bought(txn, Decimal("100.00"), date(2026, 1, 5), description="Kroger")
+        bought(txn, Decimal("50.00"), date(2026, 1, 6), description="Walmart")
         db.session.commit()
 
         companion = seed_companion["user"]
@@ -634,50 +616,36 @@ class TestEntryDataComputation:
         assert len(txns[0].entries) == 2
 
         # Verify the service functions produce correct values.
-        from app.services.entry_service import compute_entry_sums, compute_remaining
-        sum_debit, sum_credit = compute_entry_sums(txns[0].entries)
-        total = sum_debit + sum_credit
         # The row is DERIVED: its budget is what the amount model says, which
         # is what the companion route hands ``build_entry_sums_dict``.
-        remaining = compute_remaining(resolved_amount(txns[0]), txns[0].entries)
+        money = planned_and_spent(txns[0], resolved_amount(txns[0]))
 
-        assert total == Decimal("150.00")
-        assert remaining == Decimal("350.00")
+        assert money.spent == Decimal("150.00")
+        assert money.left == Decimal("350.00")
 
-    def test_over_budget_remaining_negative(
+    def test_over_budget(
         self, app, db, seed_user, seed_periods_today, seed_companion,
     ):
-        """Over-budget scenario: remaining is negative.
+        """Over-budget scenario: $20.00 over, and nothing left.
 
         Arithmetic: estimated=$100, entries=$70+$50=$120.
-        remaining = $100 - $120 = -$20.
+        over = $120 - $100 = $20.
         """
         template = _make_template(
             seed_user, companion_visible=True, track=True, name="Gas",
             amount="100.00",
         )
         txn = _make_txn(seed_periods_today[0], template)
-        db.session.add(TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id, user_id=seed_user["user"].id,
-            amount=Decimal("70.00"), description="Shell",
-            purchased_on=date(2026, 1, 5),
-        ))
-        db.session.add(TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id, user_id=seed_user["user"].id,
-            amount=Decimal("50.00"), description="BP",
-            purchased_on=date(2026, 1, 6),
-        ))
+        bought(txn, Decimal("70.00"), date(2026, 1, 5), description="Shell")
+        bought(txn, Decimal("50.00"), date(2026, 1, 6), description="BP")
         db.session.commit()
 
         companion = seed_companion["user"]
         txns = companion_service.get_visible_transactions(
             companion.id, period_id=seed_periods_today[0].id,
         ).transactions
-        from app.services.entry_service import compute_remaining
-        remaining = compute_remaining(resolved_amount(txns[0]), txns[0].entries)
-        assert remaining == Decimal("-20.00")
+        money = planned_and_spent(txns[0], resolved_amount(txns[0]))
+        assert (money.left, money.over) == (Decimal("0"), Decimal("20.00"))
 
 
 # ── period navigation ────────────────────────────────────────────────

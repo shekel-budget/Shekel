@@ -422,7 +422,7 @@ class TestTheAllowlistNamesRealFields:
             "reading the schema package"
         )
         assert "recurrence_unit" in declared
-        assert "is_envelope" in declared
+        assert "leftover_answer_id" in declared
 
     def test_every_allowlisted_key_is_a_declared_field(self):
         """A key no schema declares can never match, so its slot is dead.

@@ -5,10 +5,11 @@ confirmation of a day the panel only bounded writes the basis, not the day.
 from datetime import timedelta
 from decimal import Decimal
 
-from app.enums import SettledDayBasisEnum
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
+from app.services.statement_match import release_match
 
+from tests._events import BankDay, HowKnown, event, in_balance, payment_of
 from tests._test_helpers import create_settled_cash_transaction
 
 from tests.test_services.test_statement_match._builders import (
@@ -18,7 +19,6 @@ from tests.test_services.test_statement_match._builders import (
     an_assertion,
     an_import,
 )
-from app.services.settle_day import SettleDay, recorded_settle_day
 
 from ._helpers import _posted_cash_by_day, _submit
 
@@ -46,30 +46,26 @@ def _balance_on(seed_user, day):
 class TestARedatedSettleLeavesNoMovementBehind:
     """Finding **N-324**: every day assertion here had nothing on the OLD day.
 
-    ``_builders.a_transaction`` writes ``status_id`` and ``settled_on``
-    straight through the ORM and the covering movement through the seam's
-    own writer, and that route is DELIBERATE -- a broken settle verb must not
-    also break the fixture that would have caught it (the builders' own module
-    docstring).  **What nobody stated was the consequence.**  Those rows held
+    ``_builders.a_transaction`` wrote ``status_id`` and ``settled_on``
+    straight through the ORM until step#6466, and those rows held
     no ledger postings while the stored ledger lived, so a defect that left
     the OLD day's posting behind on a re-dated settle, the classic
     double-count, was invisible to every case in this package.  X-f6a-3c-2's
     batch-versus-per-act control compares the two paths' ledgers, so it cannot
     see an error common to both.
 
-    **The remedy is a fixture built through the REAL settle door**
-    (``tests._test_helpers.create_settled_cash_transaction``, which drives
-    ``status_seam.apply_status_change`` as the mark-done route does), and an
-    assertion about the OLD day rather than only the new one.  It sits beside
-    the ORM-built cases rather than replacing them, because the two grade
-    different things.
+    **The remedy was a fixture built through the REAL settle door**
+    (``tests._test_helpers.create_settled_cash_transaction``), and an
+    assertion about the OLD day rather than only the new one.  Every row the
+    builders pay goes through that door now, so the question about the OLD day
+    is what these cases add.
 
     **BOTH CASES BELOW CATCH the defect ruling R-FA exists to prevent**: a
     matcher that stamps the row's ``settled_on`` itself instead of going
     through the status door, so the row's covering movement keeps the old day
     (``status_seam._covering._mirror_assertion`` is what moves it).  The
     balance walk and the ledger read both read that MOVEMENT's day
-    (:class:`app.services.cash_ledger.CashSourceFact`), never the row's.
+    (:attr:`app.services.money_moved.Side.bank_day`), never the row's.
     Planted 2026-11-10, it failed each: the old day's balance read
     ``Decimal('820.00')`` where ``820.00 + 180.00`` was due, and the ledger
     still netted ``-180.00`` on the old day and nothing on the bank's.  Until
@@ -111,7 +107,7 @@ class TestARedatedSettleLeavesNoMovementBehind:
         db.session.flush()
 
         db.session.refresh(txn)
-        assert txn.settled_on == bank_day
+        assert payment_of(txn).side.bank_day.day == bank_day
         # The old day RELEASES it...
         assert _balance_on(seed_user, guessed) == (
             before_at_guessed + Decimal("180.00")
@@ -178,11 +174,12 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
         envelope = a_transaction(
             seed_user, name="Groceries", amount="100.00", is_envelope=True,
         )
-        return a_purchase(
+        purchase = a_purchase(
             seed_user, envelope, amount="18.64", purchased_on=made_on,
-            settled_on=asserted_for, reconciled_by=assertion,
-            settle_day_basis=SettledDayBasisEnum.ASSERTED,
         )
+        ticked = in_balance(assertion, purchase)
+        assert ticked.side.in_balance_id == assertion.id, "the plant: ticked on that balance"
+        return ticked
 
     def test_a_line_on_the_bound_itself_raises_the_basis_to_observed(
         self, app, db, seed_user,
@@ -203,8 +200,8 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
             accepted = _submit(seed_user, lines=[line], entries=[purchase])
             db.session.flush()
 
-            assert recorded_settle_day(purchase) == SettleDay(
-                day=asserted_for, basis=SettledDayBasisEnum.OBSERVED,
+            assert event(purchase.ref).side.bank_day == BankDay(
+                asserted_for, HowKnown.BANK,
             )
             # The DAY did not move, so neither tally counts it.
             assert accepted.settled_count == 0
@@ -226,7 +223,7 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
             purchase = self._reconciled_purchase(
                 seed_user, made_on, asserted_for,
             )
-            linked_to = purchase.reconciled_by_id
+            linked_to = purchase.side.in_balance_id
             statement = an_import(seed_user)
             line = a_bank_line(
                 seed_user, statement, amount="-18.64", posted_on=asserted_for,
@@ -236,7 +233,7 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
             _submit(seed_user, lines=[line], entries=[purchase])
             db.session.flush()
 
-            assert purchase.reconciled_by_id == linked_to
+            assert event(purchase.ref).side.in_balance_id == linked_to
 
     def test_a_row_already_OBSERVED_is_left_entirely_alone(
         self, app, db, seed_user,
@@ -247,6 +244,9 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
         already-correct row of every accept -- an
         optimistic-lock bump apiece (and a posting reconcile until
         task#3097), for a column that is already right.
+
+        The purchase holds the bank's day from a first match since undone,
+        which leaves the day where it was.
         """
         with app.app_context():
             made_on = seed_user["bootstrap_period"].start_date
@@ -256,22 +256,26 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
             )
             purchase = a_purchase(
                 seed_user, envelope, amount="18.64", purchased_on=made_on,
-                settled_on=bank_day,
-                settle_day_basis=SettledDayBasisEnum.OBSERVED,
             )
             statement = an_import(seed_user)
             line = a_bank_line(
                 seed_user, statement, amount="-18.64", posted_on=bank_day,
             )
             db.session.flush()
-            before = purchase.version_id
+            first = _submit(seed_user, lines=[line], entries=[purchase])
+            release_match(
+                first.match_id, seed_user["user"].id, seed_user["account"].id,
+            )
+            db.session.flush()
+            assert event(purchase.ref).side.bank_day == BankDay(
+                bank_day, HowKnown.BANK,
+            )
+            before = event(purchase.ref).record.version
 
             _submit(seed_user, lines=[line], entries=[purchase])
             db.session.flush()
 
-            assert purchase.version_id == before, (
+            assert event(purchase.ref).record.version == before, (
                 "an already-observed row was written for nothing"
             )
-            assert recorded_settle_day(purchase).basis is (
-                SettledDayBasisEnum.OBSERVED
-            )
+            assert event(purchase.ref).side.bank_day.known is HowKnown.BANK

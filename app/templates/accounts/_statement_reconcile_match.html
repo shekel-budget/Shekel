@@ -1,4 +1,37 @@
 {% from "_money_macros.html" import money %}
+{% from "_balance_question.html" import balance_answers %}
+
+{% macro payment_question(opened, ask, option_id=none) %}
+{#- WHETHER THE CARD'S BALANCE ALREADY HAD THIS PAYMENT (ruling#6760), the same Yes or No
+    as the payment's popup, in the row it is about.  Matching marks the payment Paid on the
+    bank's day, so no answer has a day to give.
+
+    It is drawn for a TICKED row alone, by the redraw the tick makes, and an answer redraws
+    nothing: it is not one of the pane's `data-reprices` controls.  No answer is
+    `required`, since the Apply it would hold is every card's: the door refuses this match
+    alone, and its card comes back asking.
+
+    `option_id` is the act that writes the bank's amount over one the card works out, under
+    which the question waits until that act is picked. -#}
+{% set about = ask.asks.about %}
+{% set names = opened.line.line_id ~ '-' ~ ask.asks.transfer.id %}
+<fieldset class="rec-row-asks"
+          {%- if option_id is not none %} data-shown-by="{{ option_id }}"{% if not ask.is_open(opened.consent) %} hidden disabled{% endif %}{% endif %}>
+  <legend class="form-label mb-1">
+    Is this payment already in the {{ money(about.owed) }} you typed for
+    {{ about.balance.observed_on.civil.strftime('%b %-d') }}?
+  </legend>
+  {{ balance_answers(
+       about, 'balance_answer-' ~ names, 'balance-answer-' ~ names, ask.chosen,
+       paying=none if ask.asks.paying is none else {
+         'question': ask.asks.paying,
+         'field': 'paying_balance_answer-' ~ names,
+         'chosen': ask.paying_chosen,
+       },
+       holds_the_save=false,
+     ) }}
+</fieldset>
+{%- endmacro %}
 
 {% macro pick(opened, row, prefix) %}
 {#- ONE row the owner can tick, in EITHER list below.  ONE macro since plan
@@ -30,6 +63,7 @@
 <div class="rec-row-pick">
   <input class="form-check-input" type="checkbox"
          id="{{ prefix }}-{{ opened.line.line_id }}-{{ row.kind.value }}-{{ row.row_id }}"
+         data-reprices
          name="rows-{{ opened.line.line_id }}" value="{{ row | reviewed_token }}"
          {% if (row.kind, row.row_id) in opened.ticked %}checked{% endif %}>
   <label class="rec-row-label"
@@ -47,6 +81,9 @@
     </span>
   </label>
   <span class="rec-row-figure font-mono">{{ money(row.cash_amount) }}</span>
+  {% for ask in opened.asks if ask.row.transfer_id == row.transfer_id %}
+  {{ payment_question(opened, ask) }}
+  {% endfor %}
 </div>
 {%- endmacro %}
 
@@ -148,18 +185,24 @@
      re-render too when the search changes.
 
      A change from the search box or any row checkbox bubbles to this element
-     and fires; a change from the consent control below bubbles to .rec-match,
-     which listens for nothing.  So ticking the consent re-renders nothing,
-     and ticking a row re-renders the control -- which comes back PICKED only
-     where the act it consented to is still one on offer (R-BI3): a row tick
-     that moves the difference leaves no option carrying the old value, and
-     the pick clears because the figure it agreed to no longer exists. #}
+     and fires, those being what `data-reprices` marks: an answer about a
+     payment sits in its row and re-prices nothing, so the redraw it would
+     fire could only race the next one.  A change from the consent control
+     below bubbles to .rec-match, which listens for nothing.  So ticking the
+     consent re-renders nothing, and ticking a row re-renders the control --
+     which comes back PICKED only where the act it consented to is still one
+     on offer (R-BI3): a row tick that moves the difference leaves no option
+     carrying the old value, and the pick clears because the figure it agreed
+     to no longer exists.
+
+     `focus-scroll` brings the row just ticked back into view, with what it
+     asks: the list is drawn again from its top. #}
   <div class="rec-match-picks"
        hx-post="{{ url_for('accounts.statement_reconcile_match', account_id=account.id, line_id=opened.line.line_id) }}"
-       hx-trigger="change, keyup changed delay:400ms"
+       hx-trigger="change target:[data-reprices], keyup changed delay:400ms target:[data-reprices]"
        hx-include="closest .rec-card"
        hx-target="closest .rec-match"
-       hx-swap="outerHTML"
+       hx-swap="outerHTML focus-scroll:true"
        hx-disabled-elt="unset">
 
     {% if opened.is_cash_back %}
@@ -208,7 +251,7 @@
     </label>
     <input class="form-control form-control-sm mb-2" type="search"
            id="q-{{ opened.line.line_id }}" name="q-{{ opened.line.line_id }}"
-           value="{{ opened.query }}" autocomplete="off"
+           value="{{ opened.query }}" data-reprices
            placeholder="name or figure -- searches every {% if opened.is_cash_back %}one with no bank line{% else %}unexplained row{% endif %}">
     {% endif %}
 
@@ -358,6 +401,7 @@
     </legend>
     {% endif %}
     {% for option in opened.totals.options %}
+    {% set consent_loop = loop %}
     <div class="form-check">
       <input class="form-check-input"
              type="{% if opened.totals.offers_a_choice %}radio{% else %}checkbox{% endif %}"
@@ -387,6 +431,9 @@
         <span class="d-block text-body-secondary">{{ option.refusal }}</span>
         {% endif %}
       </label>
+      {% for ask in opened.asks_under(option) %}
+      {{ payment_question(opened, ask, 'consent-' ~ opened.line.line_id ~ '-' ~ consent_loop.index) }}
+      {% endfor %}
     </div>
     {% endfor %}
   </fieldset>

@@ -63,10 +63,8 @@ class AmountSourceEnum(enum.Enum):
     fact: the row says *my definition prices me*, and the definition says how.
     ``credit_card:CC4b``'s card payment needs no new value here -- it prices
     through its transfer template's satellite, the same shape as a loan payment
-    -- and neither does ``CC5a``'s rewards accrual.  **``CC4c``'s projected
-    finance charge DOES**, and a first draft of this paragraph claimed the card
-    arc needed none: that row carries no pricing link at all and its producer is
-    reached from the row's ACCOUNT, which is finding **N-264**.
+    -- and neither does a card's cash back or its interest, which are worked out
+    and are no row (step#1247's Decision, which answers finding#1436).
 
     Application code resolves these via ``ref_cache.amount_source_id`` and
     compares against the integer ID -- never the string ``name`` -- matching the
@@ -228,14 +226,11 @@ class MovementFigureSourceEnum(enum.Enum):
         resolved  -- the settle priced it from the PLAN at the moment of the
                      settle (the definition's price series, the salary
                      profile, the loan's schedule).  Not repeatable, which is
-                     why it is RECORDED: a re-settle re-prices it, because the
-                     app's own inference about a moment that has passed is
-                     worth less than a fresh one.
+                     why it is RECORDED.
         typed     -- a person stated it: a hand-typed purchase, or a figure
                      read off a statement and typed over the plan's.  A fact
-                     somebody stands behind; a re-settle HONOURS it, exactly as
-                     ``status_seam.Settlement.from_settle`` honours a retained
-                     ``corrected`` record.
+                     somebody stands behind, so a save that restates nothing
+                     leaves it as it is.
         observed  -- the bank's own line stated it: a purchase born from a
                      statement line, or a figure the statement matcher took
                      from a line onto a matched row.  A match that confirms a
@@ -247,14 +242,14 @@ class MovementFigureSourceEnum(enum.Enum):
                      bank-observed day ever written onto a settled row was a
                      day-only confirmation).
 
-    **A reader needs it, which is why it is a column and not a label.**
-    ``Settlement.from_settle`` re-prices a ``resolved`` record and honours a
-    stated one (``Settlement.stated``); a bill's figure lives on its covering
-    movement and nowhere else since plan step ``balance:X-bi-4b-2`` deleted
-    ``transactions.settled_basis_id`` (migration ``45f10b870c8b``), so that
-    distinction has no other home.  The catalogue was NEW rather than a
-    reuse of that column's ``SettlementBasisEnum`` (``derived`` /
-    ``corrected`` / ``purchases``, retired with it) because its ``purchases``
+    **It has no other home, which is why it is a column.**  A bill's figure
+    lives on its covering movement and nowhere else since plan step
+    ``balance:X-bi-4b-2`` deleted ``transactions.settled_basis_id`` (migration
+    ``45f10b870c8b``).  No settle reads it back: until step#6229 a re-settle
+    honoured a stated figure a revert had kept, and an undo keeps none.  The
+    catalogue was NEW rather than a reuse of that column's
+    ``SettlementBasisEnum`` (``derived`` / ``corrected`` / ``purchases``,
+    retired with it) because its ``purchases``
     member meant nothing on a movement (a movement IS a purchase) and its
     ``corrected`` member was defined as *a human typed it*, which a bank-born
     purchase would have to claim falsely.

@@ -14,10 +14,11 @@ from app.extensions import db
 from app.models.settled_figure import SettledFigure
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
-from app.services import loan_loaders, transfer_service
+from app.services import transfer_service
 from app.services.balance_at._recorded_transfers import recorded_transfers_in
 from app.services.loan_ledger import walk_loan_ledger
 from app.services.ledger_lines import linked_key
+from tests._events import Plan, event_of, events_of, side_on
 from tests._ledger_reads import budgeted_lines
 from tests._test_helpers import (
     basis_for,
@@ -26,16 +27,14 @@ from tests._test_helpers import (
     create_transfer,
     refused_by_database_rule,
     settle_day_columns,
-    transfer_side_record,
 )
 
 from ._helpers import (
     _DUE,
     _PERIOD,
     _CLOSED_ON,
+    _halves,
     _loan,
-    _SETTLED_UNDATED,
-    _stage_an_undated_loan_side,
 )
 
 
@@ -86,13 +85,10 @@ class TestTheSettledHalfComplementsThePlanHalf:
         * Projected, nothing moved                    -> planned;
         * Paid with its movements                     -> settled;
         * a $0.00 close (Paid, no movement)           -> settled;
-        * Paid, then reverted to Projected through the
-          door, its records kept un-dated             -> planned;
+        * Paid, then undone through the door, its
+          records gone                                -> planned;
         * Cancelled                                   -> neither;
-        * Cancelled over its kept un-dated records    -> neither (excluded);
-        * Paid, its loan side's record staged
-          un-dated                                    -> refused at commit
-          (rolled back: Paid and dated, settled).
+        * Paid, undone, then Cancelled                -> neither (excluded).
 
         **A soft-deleted transfer is in NEITHER half, by design**, whatever
         its status: each half filters ``Transfer.is_deleted``.  It is no
@@ -112,29 +108,22 @@ class TestTheSettledHalfComplementsThePlanHalf:
         its own figure because ``uq_transfers_adhoc_dedupe`` refuses two
         identical ad-hoc transfers in one period.
 
-        **The reverted member is the boundary of "its money moved"** (ruling
-        **R-BAL140**): the revert KEEPS its records and releases their days
-        (ruling **R-BAL61**), so records EXIST and none is DATED; the plan
-        emits a leg for it because its transfer is Projected (the status
-        alone since plan step ``balance:X-bi-6-5``'s third leaf; ruling
-        **R-BAL79** also asked for a side with no dated movement until
-        then), and the settled half, the plan half's complement, does not
-        hold it.
-        It is a NEW member at plan step ``balance:X-bi-6-4d-2``: no member
-        stood in that state before.
+        **The undone member** is planned because its transfer is Projected
+        (the status alone since plan step ``balance:X-bi-6-5``'s third leaf),
+        and the settled half, the plan half's complement, does not hold it.
+        Its two records went with the undo (step#6229); they stayed, un-dated,
+        until then, the boundary of "its money moved" (ruling **R-BAL140**).
 
         **Since plan step ``balance:X-bi-6-4d-2``** each side's record hangs
         off the transfer (ruling **R-BAL88**) and no reader reads a twin
-        (ruling **R-BAL167**).  Two plants are REFUSED at commit (class 2)
+        (ruling **R-BAL167**).  One plant is REFUSED at commit (class 2)
         and asserted so: Cancelling the Cancelled-over-records member over
         its two DATED records (the status-band rule; it was "Cancelled over a
-        dated movement", and its storable neighbour -- Paid, reverted and
-        Cancelled through the door, its records kept un-dated -- is what
-        stands, excluded as before); and un-dating the last member's loan
-        side under its Paid parent (the band again; rolled back, Paid and
-        dated, settled as it was -- the walk's refusal of it was graded
-        beside this file until plan step ``balance:X-bi-6-5``'s third leaf
-        deleted that refusal).
+        dated movement", and its storable neighbour -- Paid, undone and
+        Cancelled through the door -- is what
+        stands, excluded as before).  A last member, Paid with its loan side's
+        record un-dated, went at step#6229, which made that record unstorable
+        (``test_a_payment_stands_only_under_a_paid_item.py``).
 
         **Four members left at plan step ``balance:X-bi-6-4d-2``**, where a
         transfer became one row (ruling **R-BAL258**).  Three planted the
@@ -191,12 +180,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
                 status_id=ref_cache.status_id(StatusEnum.PROJECTED),
             )
             db.session.commit()
-            assert [
-                transfer_side_record(
-                    db.session, reverted.id, account.id,
-                ).settled_on
-                for account in (checking, loan)
-            ] == [None, None], "the member: Projected over its two kept records"
+            assert not events_of(reverted), "the member: Projected, its two records gone"
             cancelled = projected("1006.00")
             db.session.get(Transfer, cancelled.id).status_id = (
                 ref_cache.status_id(StatusEnum.CANCELLED)
@@ -221,31 +205,15 @@ class TestTheSettledHalfComplementsThePlanHalf:
                     status_id=ref_cache.status_id(status),
                 )
             db.session.commit()
-            assert [
-                transfer_side_record(
-                    db.session, cancelled_moved.id, account.id,
-                ).settled_on
-                for account in (checking, loan)
-            ] == [None, None], "the plant: Cancelled over its two kept records"
-            paid_loan_side_undated = create_settled_transfer(
-                seed_user, db.session, checking, loan, period,
-                amount=Decimal("1009.00"), settled_on=_CLOSED_ON, due_date=_DUE,
+            assert not events_of(cancelled_moved), (
+                "the member: Cancelled, its two records gone"
             )
-            db.session.commit()
-            _stage_an_undated_loan_side(paid_loan_side_undated, loan)
-            with refused_by_database_rule(_SETTLED_UNDATED):
-                db.session.commit()
-            db.session.rollback()
 
-            halves = loan_loaders.income_legs(
-                loan.id, seed_user["scenario"].id,
+            settled, planned = map(
+                sorted, _halves(loan, seed_user["scenario"].id),
             )
-            settled = sorted(leg.transfer.id for leg in halves.settled)
-            planned = sorted(leg.transfer.id for leg in halves.projected)
 
-            assert settled == sorted([
-                paid.id, zero.id, paid_loan_side_undated.id,
-            ])
+            assert settled == sorted([paid.id, zero.id])
             assert planned == sorted([plain.id, reverted.id])
             assert cancelled.id not in settled + planned
             assert cancelled_moved.id not in settled + planned
@@ -266,7 +234,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
         (:func:`~app.utils.balance_predicates.delete_returns_to_plan`), and
         only the SETTLED half's own ``Transfer.is_deleted`` filter drops it.
         That half is the view the loan walk and the escrow guard read
-        (:func:`~app.services.loan_loaders.income_legs` names them), so a
+        (:func:`~app.services.loan_loaders.settled_payments` names them), so a
         deleted close it kept would still book the 03-01 installment's whole
         charge as unpaid -- the split
         :class:`TestAZeroDollarCloseIsDatedByTheInstallmentItSkips` reads on
@@ -289,7 +257,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
         was deleted while it still holds a recorded payment: take it off the
         books first".
 
-        **The plan-half read is DOMINATED** (``after.projected == []``).  The
+        **The plan-half read is DOMINATED** (its empty list).  The
         deleted close is hidden AND Paid, so either of the plan half's two
         clauses drops it alone: it survived each dropped by itself, and
         failed first with both dropped at once (measured 2026-10-15).  Each
@@ -319,14 +287,8 @@ class TestTheSettledHalfComplementsThePlanHalf:
             )
             db.session.commit()
             transfer_id = close.id
-            assert [
-                transfer_side_record(db.session, transfer_id, account.id)
-                for account in (checking, loan)
-            ] == [None, None], "the guard: a $0.00 close holds no side record"
-            before = loan_loaders.income_legs(
-                loan.id, scenario_id,
-            )
-            assert [leg.transfer.id for leg in before.settled] == [transfer_id]
+            assert not events_of(close), "the guard: a $0.00 close holds no side record"
+            assert _halves(loan, scenario_id) == ([transfer_id], [])
             assert [
                 outcome.due_date
                 for outcome in walk_loan_ledger(loan.id, scenario_id).settled_splits
@@ -344,11 +306,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
                 "the settled half's filter can drop it"
             )
 
-            after = loan_loaders.income_legs(
-                loan.id, scenario_id,
-            )
-            assert [leg.transfer.id for leg in after.settled] == []
-            assert [leg.transfer.id for leg in after.projected] == []
+            assert _halves(loan, scenario_id) == ([], [])
             assert walk_loan_ledger(loan.id, scenario_id).settled_splits == []
 
     def test_a_drifted_payment_whose_money_moved_is_counted_once_by_its_money(
@@ -389,9 +347,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
             db.session.rollback()
 
             assert f"transfer {transfer_id} " in str(caught.value)
-            assert transfer_side_record(
-                db.session, transfer_id, loan.id,
-            ) is None
+            assert not events_of(Plan(transfer_id, is_transfer=True))
 
 
 class TestTheContributionFeedCountsADriftOnce:
@@ -469,9 +425,7 @@ class TestTheContributionFeedCountsADriftOnce:
             db.session.rollback()
 
             assert f"transfer {transfer_id} " in str(caught.value)
-            assert transfer_side_record(
-                db.session, transfer_id, savings.id,
-            ) is None
+            assert not events_of(Plan(transfer_id, is_transfer=True))
 
 
 class TestTheLoanSidesMovementIsItsRecord:
@@ -521,9 +475,7 @@ class TestTheLoanSidesMovementIsItsRecord:
                 settled_on=_CLOSED_ON, due_date=_DUE,
             )
             db.session.commit()
-            assert transfer_side_record(
-                db.session, transfer.id, loan.id,
-            ).settled_on == _CLOSED_ON
+            assert side_on(event_of(transfer), loan).bank_day.day == _CLOSED_ON
             # The cash arrives as a debit; the payment's split books its
             # interest off the same line as a credit, and is not this case's.
             assert [

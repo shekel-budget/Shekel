@@ -38,8 +38,7 @@ TRANSFER's soft delete withdraws too since plan step ``balance:X-bi-6-4d-2``
 (finding **BAL-532**): ``transfer_service.delete_transfer`` takes its sides'
 records off through the same act on either arm, because the database refuses
 to hide a transfer still holding one (:mod:`app.deleted_row_infrastructure`'s
-transfer arm).  Until then it withdrew nothing, and a reverted leg's kept
-payment stayed under a soft-deleted shadow.
+transfer arm).  Until then it withdrew nothing.
 
 **What it does NOT do is remove rows the withdrawn act CREATED**, and the
 asymmetry is deliberate.  ``release_match`` is the owner's UNDO -- *withdraw
@@ -79,8 +78,8 @@ app row -- before that act deletes them (it reversed their ledger first
 until task#3097).
 The doors that remove a movement call THAT act rather than this module: the
 transaction delete verb, the purchase delete, the
-transfer delete, and the status seam's ``$0.00`` / ``purchases`` record
-(finding **CC-358**: until this step the seam deleted the payment itself and
+transfer delete, and the status seam's undo of a payment and its ``$0.00``
+record (finding **CC-358**: until this step the seam deleted the payment itself and
 withdrew nothing, so the act kept its line alone and a re-match raised on
 ``uq_statement_match_members_line``).  The member of an act that KEEPS
 another app row is taken out explicitly, as the move always did: the act is
@@ -105,11 +104,10 @@ delete (ruling **R-CC75**) and the two popovers (**R-CC56**, **R-CC59**).
 
 **And the act ASKS what the owner was shown, ONCE PER SAVE** (plan step
 ``credit_card:CC-5-4a-5``, rulings **R-CC81**, **R-CC127** and **R-CC135**).
-Every door whose page names lines, or that stays silent by a ruling, opens ONE
+Every door whose page names lines opens ONE
 :class:`~app.services.match_press.Press` around its unit of work over the
-bank lines its page named (:class:`~app.services.match_press.Shown`) or what
-lets it stay silent (:class:`~app.services.match_press.Silent`), and threads
-it to every call of :func:`take_out_of_matches` the save makes: a call
+bank lines its page named (:class:`~app.services.match_press.Shown`), and
+threads it to every call of :func:`take_out_of_matches` the save makes: a call
 freeing a line the page did not name is refused at once, and before the door
 commits, what the whole save freed must equal what the page named -- a page
 drawn before a match existed or after another tab freed one, or a door that
@@ -121,30 +119,19 @@ Ruling **R-CC135** (developer 2026-10-04, "One check per save"): *"Every
 button that can undo a match checks once per save: undoing one the page did
 not name stops it at once, and before saving, what it undid must equal what
 the page named for what you ticked, or nothing saves and the page
-redraws"*.  The owner's one-click Mark Paid is silent by ruling (**R-CC56**),
-and a companion's is refused whenever it would free a line, because no page
-may show a companion the owner's statement
-(:class:`~app.services.match_press.OwnerOnly`, ruling
-**R-CC130**) -- as is its purchase X and CC un-tick (ruling **R-CC132**).
-The purchase X, the CC un-tick, Undo CC and Status leaving Credit name their
-lines first since plan step ``credit_card:CC-5-4a-5b`` (ruling **R-CC80**,
-finding **CC-367** closed), and the reconcile panel since ``CC-5-4a-5c-1``:
-the tick it captions -- a row settling from its purchases over a kept
-payment -- names its lines under the row, a typed ``$0.00`` box is refused
-(ruling **R-CC125**), and neither list offers a tick that would move a
-payment between accounts (ruling **R-CC126**; finding **CC-378** closes at
-that leaf's tick).  An act naming the payments of SEVERAL rows is named
-under each of them with the rows that must all close
-(:func:`pending_alone_and_together`, leaf ``5c-2c-1``, ruling **R-CC135**,
-finding **CC-384**), and its lines count as named only when all of those
-rows are ticked.  Every other panel tick names nothing, so one that would
-free a line is refused; one can still take a payment off uncaptioned -- a
-``$0.00``-figure row ticked with its box cleared, saved when its payment is
-unmatched (ledger row **BAL-596**).  Carry-forward's confirmation names what
-each envelope's close frees since leaf ``5c-2c-2`` (ruling **R-CC76**,
-finding **CC-364** closed), a match only several closes empty together once
-for the batch (ruling **R-CC135**), and its Confirm posts every line named
-for the batch's one press (``carry_forward_service.carry_forward_unpaid``).
+redraws"*.  A companion's purchase X and CC un-tick are refused whenever they
+would free a line, because no page may show a companion the owner's statement
+(:class:`~app.services.match_press.OwnerOnly`, rulings **R-CC130** and
+**R-CC132**).
+The purchase X, the CC un-tick and Undo name their lines first since plan step
+``credit_card:CC-5-4a-5b`` (ruling **R-CC80**, finding **CC-367** closed).
+
+**Nothing that marks an item Paid frees a line** (step#6229): an undo takes the
+payment away, so an unpaid item holds none for a settle to take out of a
+match.  The grid's Mark Paid, the reconcile panel's ticks and carry-forward's
+Confirm each named, or stayed silent about, the lines a KEPT payment's match
+would free until then (rulings **R-CC56**, **R-CC76**, **R-CC126** and
+**R-CC135**, findings **CC-364**, **CC-378** and **CC-384**).
 The declarations and the press live in :mod:`app.services.match_press`,
 split from here by subject at leaf 5c-2b.
 
@@ -153,13 +140,16 @@ That package imports ``entry_service`` and ``transaction_service`` -- two of
 the doors whose act calls this (``credit_workflow`` was a third until
 step#1034 deleted it) -- so a rule
 living there could not be reached from any of them.  It imports the two match
-MODELS and, of ``app.services``, only :mod:`app.services.transfer_legs` -- the
-leaf below every service, which names a movement's parent for the event
-(plan step ``balance:X-bi-6-4c-4``) -- and :mod:`app.services.match_press`,
-which imports no service at run time; that is what lets the act and the
-seam's move above it call one rule instead of a spelling each.
+MODELS and, of ``app.services``, only :mod:`app.services.money_moved`, the one
+reader below every service, and :mod:`app.services.match_press`, which imports
+no service at run time; that is what lets the act and the seam's move above it
+call one rule instead of a spelling each.
 
-Services-boundary discipline (``CLAUDE.md`` Architecture): ORM rows in, a
+**It is handed records by their ids** (step#6233), which is what a match names
+them by, so it asks nothing of the table they are stored in: what each was for,
+which only the event says, is the reader's answer.
+
+Services-boundary discipline (``CLAUDE.md`` Architecture): ids and plan rows in, a
 frozen dataclass out, no Flask import.  It MUTATES and does NOT commit -- the
 caller owns the unit of work.
 """
@@ -167,7 +157,7 @@ caller owns the unit of work.
 from __future__ import annotations
 
 import logging
-from collections.abc import Hashable, Iterable
+from collections.abc import Collection, Hashable, Iterable
 from dataclasses import dataclass
 from functools import partial
 from datetime import date
@@ -178,10 +168,10 @@ from sqlalchemy.orm import selectinload
 from app.extensions import db
 from app.models.statement_import import BankStatementLine
 from app.models.statement_match import StatementMatch, StatementMatchMember
+from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services import transfer_legs
-from app.services.match_press import NOTHING_SHOWN, Press, Silent
-from app.services.transfer_legs import TransferLeg
+from app.services.match_press import NOTHING_SHOWN, Press
+from app.services.money_moved import recorded_for, shares_of
 from app.utils.log_events import (
     BUSINESS,
     EVT_STATEMENT_MATCH_WITHDRAWN,
@@ -191,10 +181,9 @@ from app.utils.log_events import (
 logger = logging.getLogger(__name__)
 
 
-
 @dataclass(frozen=True)
-class FreedLine:
-    """One bank line a withdrawal puts back among the unexplained.
+class NamedLine:
+    """One bank line a match names, in the facts a page says it by.
 
     Attributes:
         line_id: The line's primary key.
@@ -214,6 +203,25 @@ class FreedLine:
     posted_on: date
     amount: Decimal
     description: str
+
+
+@dataclass(frozen=True)
+class StandingMatch:
+    """An accepted act a removal takes a movement out of and leaves standing.
+
+    A payment can share its match with others: one bank line that paid two
+    bills.  Taking one out leaves the act on the rest (:func:`_loses_every_row`)
+    and its line explained by less than it was, so a paid item's page and its
+    Undo question say so before the press (step#6229).
+
+    Attributes:
+        lines: The bank lines the act names, which stay explained.
+        others: How many app-side items it keeps: at least one, or the act
+            would be withdrawn.
+    """
+
+    lines: "tuple[NamedLine, ...]"
+    others: int
 
 
 @dataclass(frozen=True)
@@ -239,11 +247,16 @@ class MatchWithdrawal:
             kept while both it and its purchase went.  ``0`` for every act on
             the developer's database, which carry no creation records at all
             (the relation postdates them).
+        standing: The acts that lose a movement and keep another
+            (:class:`StandingMatch`).  They free no line, so no page posts
+            one back for them and :class:`~app.services.match_press.Press`
+            compares none.
     """
 
     matches: int
-    lines: "tuple[FreedLine, ...]"
+    lines: "tuple[NamedLine, ...]"
     kept_rows: int
+    standing: "tuple[StandingMatch, ...]"
 
     @property
     def frees_a_line(self) -> bool:
@@ -253,6 +266,11 @@ class MatchWithdrawal:
         ``length`` test in a Jinja condition.
         """
         return bool(self.lines)
+
+    @property
+    def names_a_line(self) -> bool:
+        """Return whether any bank line is matched here, freed or left standing."""
+        return self.frees_a_line or bool(self.standing)
 
     @property
     def line_ids(self) -> "frozenset[int]":
@@ -266,25 +284,6 @@ class MatchWithdrawal:
         return frozenset(line.line_id for line in self.lines)
 
 
-def _acts_emptied_by(entry_ids: "set[int]") -> "list[StatementMatch]":
-    """Return the acts these movements are the LAST app rows of -- the READ.
-
-    The first half of :func:`_partition` over :func:`_acts_naming`, the same
-    call :func:`take_out_of_matches` makes, so what a dialog promises and
-    what the press withdraws are one derivation.
-
-    Args:
-        entry_ids: Entry ids about to leave -- a purchase's, or a row's
-            payment record, which goes with its row.
-
-    Returns:
-        The acts to withdraw, each with ``members`` and ``creations`` loaded.
-        Empty for an ordinary delete, which is nearly every delete.
-    """
-    emptied, _surviving = _partition(_acts_naming(entry_ids), entry_ids)
-    return emptied
-
-
 def _partition(
     acts: "list[StatementMatch]", entry_ids: "set[int]",
 ) -> "tuple[list[StatementMatch], list[StatementMatch]]":
@@ -293,18 +292,26 @@ def _partition(
     An act is emptied when every app-side member it holds is in the going set
     (:func:`_loses_every_row`) -- so a group that keeps a row keeps its act,
     and the ``agrees`` flag is what re-reviews it.  ONE spelling of the split
-    for the read (:func:`_acts_emptied_by`) and the write
-    (:func:`take_out_of_matches`).
+    for the reads (:func:`pending_for_rows`, :func:`pending_for_each`) and the
+    write (:func:`take_out_of_matches`), so what a dialog promises and what
+    the press withdraws are one derivation.
 
     Args:
-        acts: The acts naming any of the movements, ``members`` loaded.
+        acts: The acts naming any of the movements, ``members`` loaded, or a
+            superset of them: one removal of the many
+            :func:`pending_for_each` reads together.
         entry_ids: The movements leaving their matches.
 
     Returns:
-        ``(emptied, surviving)``, each in *acts*' order.
+        ``(emptied, surviving)``, each in *acts*' order.  An act naming none
+        of the movements is in neither.
     """
-    emptied = [act for act in acts if _loses_every_row(act, entry_ids)]
-    surviving = [act for act in acts if not _loses_every_row(act, entry_ids)]
+    touched = [
+        act for act in acts
+        if any(member.transaction_entry_id in entry_ids for member in act.members)
+    ]
+    emptied = [act for act in touched if _loses_every_row(act, entry_ids)]
+    surviving = [act for act in touched if not _loses_every_row(act, entry_ids)]
     return emptied, surviving
 
 
@@ -406,24 +413,24 @@ def _line_ids_of(acts: "list[StatementMatch]") -> "set[int]":
     }
 
 
-def _freed_lines(acts: "list[StatementMatch]") -> "dict[int, FreedLine]":
+def _named_lines(acts: "list[StatementMatch]") -> "dict[int, NamedLine]":
     """Return the bank lines *acts* name, as facts, keyed by id -- ONE query.
 
     Read once for however many withdrawals *acts* make up between them
-    (:func:`pending_alone_and_together`), and for the one a press makes.  No query
+    (:func:`pending_for_each`), and for the one a press makes.  No query
     at all when no act names a line.
 
     Args:
         acts: The acts, with ``members`` loaded.
 
     Returns:
-        ``{line id: FreedLine}``.
+        ``{line id: NamedLine}``.
     """
     line_ids = _line_ids_of(acts)
     if not line_ids:
         return {}
     return {
-        line.id: FreedLine(
+        line.id: NamedLine(
             line_id=line.id,
             posted_on=line.posted_on,
             amount=line.amount,
@@ -435,42 +442,72 @@ def _freed_lines(acts: "list[StatementMatch]") -> "dict[int, FreedLine]":
     }
 
 
-def _summarise(
-    acts: "list[StatementMatch]",
-    transaction_ids: "set[int]",
-    entry_ids: "set[int]",
-    lines: "dict[int, FreedLine]",
-    transfer_ids: "set[int] | frozenset[int]" = frozenset(),
-) -> MatchWithdrawal:
-    """Return what withdrawing *acts* comes to, WITHOUT withdrawing them.
+def _lines_in_order(
+    acts: "list[StatementMatch]", lines: "dict[int, NamedLine]",
+) -> "tuple[NamedLine, ...]":
+    """Return the lines *acts* name, by the day the bank posted them.
 
     Args:
-        acts: The acts, with ``members`` and ``creations`` loaded.
+        acts: The acts, with ``members`` loaded.
+        lines: :func:`_named_lines` over *acts* or over a superset of them.
+
+    Returns:
+        Their lines, a day's in the order they were imported.
+    """
+    return tuple(
+        sorted(
+            (lines[line_id] for line_id in _line_ids_of(acts)),
+            key=lambda line: (line.posted_on, line.line_id),
+        )
+    )
+
+
+def _summarise(
+    split: "tuple[list[StatementMatch], list[StatementMatch]]",
+    transaction_ids: "set[int]",
+    entry_ids: "set[int]",
+    lines: "dict[int, NamedLine]",
+    transfer_ids: "set[int] | frozenset[int]" = frozenset(),
+) -> MatchWithdrawal:
+    """Return what a removal comes to for the acts it touches, WITHOUT making it.
+
+    Args:
+        split: :func:`_partition`'s ``(emptied, surviving)``: the acts to
+            withdraw and the acts that lose a member, each with ``members``
+            and ``creations`` loaded.
         transaction_ids: Row ids the press takes from the owner -- deleted,
             or a recurring occurrence it empties and hides (ruling
             **R-CC84**) -- so a creation that names one is not reported as
             staying.
         entry_ids: Purchase ids about to leave the table, likewise.
-        lines: :func:`_freed_lines` over *acts* or over a superset of them,
-            so many withdrawals read their lines in one query.
+        lines: :func:`_named_lines` over both halves of *split* or over a
+            superset of them, so many withdrawals read their lines in one
+            query.
         transfer_ids: Transfer ids the press deletes, likewise (task#5267):
             only a transfer's delete hands one over, and no page captions it.
 
     Returns:
         Their :class:`MatchWithdrawal`, its lines ordered by the day the
-        bank posted them.
+        bank posted them, and the matches it leaves standing by their id.
     """
+    emptied, surviving = split
     return MatchWithdrawal(
-        matches=len(acts),
-        lines=tuple(
-            sorted(
-                (lines[line_id] for line_id in _line_ids_of(acts)),
-                key=lambda line: (line.posted_on, line.line_id),
+        matches=len(emptied),
+        lines=_lines_in_order(emptied, lines),
+        standing=tuple(
+            StandingMatch(
+                lines=_lines_in_order([act], lines),
+                others=sum(
+                    1 for member in act.members
+                    if member.bank_statement_line_id is None
+                    and member.transaction_entry_id not in entry_ids
+                ),
             )
+            for act in sorted(surviving, key=lambda act: act.id)
         ),
         kept_rows=sum(
             1
-            for act in acts
+            for act in emptied
             for creation in act.creations
             if creation.transaction_id not in transaction_ids
             and creation.transaction_entry_id not in entry_ids
@@ -479,36 +516,31 @@ def _summarise(
     )
 
 
-def _subject_ids(rows) -> "tuple[set[int], set[int]]":
-    """Return the ids of *rows* and of every movement they hold.
+def _subject_ids(
+    rows: "Iterable[Transaction]",
+) -> "tuple[set[int], set[int]]":
+    """Return the ids of *rows* and of every record they hold.
 
-    **Its purchases leave the books, and so does its PAYMENT**: a delete
-    takes every entry under the row, on either arm (ruling **R-CC75**) --
-    through the act that takes a movement off the books
-    (:mod:`app.services.movement_removal`, plan step
-    ``credit_card:CC-5-4a-3``) before the row itself goes -- and a match
-    naming one loses that member -- a purchase's member, or the covering
-    movement's that every act names for a settled row (ruling **R-CC43**:
-    every act since plan step ``credit_card:CC-5-4a-1``, and every older one
-    since migration ``2eabfa596ee0`` re-keyed it, ruling **R-CC45**);
-    ``row.entries`` holds both.  The ROW ids are returned too, for
+    **Its purchases leave the books, and so does its PAYMENT**: a delete takes
+    everything recorded for the row, on either arm (ruling **R-CC75**), through
+    the act that takes a record off the books
+    (:mod:`app.services.movement_removal`) before the row itself goes, and a match
+    naming one loses that member.  The ROW ids are returned too, for
     :func:`_summarise`: an act's creations may name a row.
 
     Args:
-        rows: The transactions whose movements the press takes off, each with
-            ``entries`` accessible: every row that goes down in the one
-            commit, because a dialog that named fewer would understate the
-            press.  A recurring row is
-            among them though it stays in the table as an emptied tombstone
-            (ruling **R-CC75**): the owner deleted it, so it counts as
-            leaving (ruling **R-CC84**).
+        rows: The transactions whose records the press takes off: every row that
+            goes down in the one commit, because a dialog that named fewer would
+            understate the press.  A recurring row is among them though it stays in
+            the table as an emptied tombstone (ruling **R-CC75**): the owner
+            deleted it, so it counts as leaving (ruling **R-CC84**).
 
     Returns:
-        ``(transaction_ids, entry_ids)``.
+        ``(transaction_ids, side_ids)``.
     """
     return (
         {row.id for row in rows},
-        {entry.id for row in rows for entry in row.entries},
+        {share.side.id for row in rows for share in recorded_for(row)},
     )
 
 
@@ -527,14 +559,21 @@ MOVED_ACCOUNTS = (
     "matches naming it; those bank lines are unexplained again."
 )
 
-#: What the status seam's event says when a settle's own record withdraws its
-#: payment -- a ``$0.00`` figure, or the row's purchases becoming its record
-#: (plan step ``credit_card:CC-5-4a-3``, finding **CC-358**).  Its own
-#: sentence because the ROW stays and only its payment went.
+#: What the status seam's event says when a paid item is corrected to
+#: ``$0.00``, which withdraws its payment (plan step
+#: ``credit_card:CC-5-4a-3``, finding **CC-358**).  Its own sentence because
+#: the ROW stays paid and only its payment went.
 RE_RECORDED = (
-    "A payment was re-recorded as nothing, or as its row's purchases, and "
-    "took the last app row of the matches naming it; those bank lines are "
-    "unexplained again."
+    "A payment was re-recorded as nothing and took the last app row of the "
+    "matches naming it; those bank lines are unexplained again."
+)
+
+
+#: What the status seam's event says when a payment is UNDONE: its row or
+#: transfer left the settled band, so nothing moved (step#6229).
+UNDONE = (
+    "A payment was undone and took the last app row of the matches naming "
+    "it; those bank lines are unexplained again."
 )
 
 
@@ -561,8 +600,7 @@ def _withdraw(
             log is read.
         **fields: Subject coordinates for the event (``transaction_ids``,
             ``transfer_ids``, ``transaction_entry_ids`` and
-            ``freed_line_ids``), and ``silent_by``: the ruling or finding a
-            no-caption door named (:class:`Silent`), else ``None``.
+            ``freed_line_ids``).
     """
     for act in acts:
         db.session.delete(act)
@@ -578,7 +616,7 @@ def _withdraw(
     ))
 
 
-def pending_for_rows(rows) -> MatchWithdrawal:
+def pending_for_rows(rows: "Collection[Transaction]") -> MatchWithdrawal:
     """Return what deleting *rows* would withdraw, WITHOUT withdrawing it.
 
     The read half, for the confirm dialog on a delete control: what
@@ -594,236 +632,108 @@ def pending_for_rows(rows) -> MatchWithdrawal:
             owner pressed AND everything that goes down with it.
 
     Returns:
-        Its :class:`MatchWithdrawal`.  All zeroes when no act would be emptied,
-        which is every row on a book nobody has matched.
+        Its :class:`MatchWithdrawal`.  All zeroes when no act names one of
+        their movements, which is every row on a book nobody has matched.
     """
     transaction_ids, entry_ids = _subject_ids(rows)
-    emptied = _acts_emptied_by(entry_ids)
+    acts = _acts_naming(entry_ids)
     return _summarise(
-        emptied, transaction_ids, entry_ids, _freed_lines(emptied),
+        _partition(acts, entry_ids), transaction_ids, entry_ids,
+        _named_lines(acts),
     )
 
 
-def pending_for_movements(entries) -> MatchWithdrawal:
-    """Return what taking *entries* out of their matches would withdraw, without doing it.
+def pending_for_movements(side_ids: "Iterable[int]") -> MatchWithdrawal:
+    """Return what taking these records out of their matches would withdraw, without doing it.
 
     **ONE read for every door that takes a single movement out** (plan step
-    ``credit_card:CC-5-4a-3``): a purchase the owner deletes, a payment a
-    settle's record withdraws (``$0.00``, or the row's purchases), and a
-    payment re-pointed onto another account (ruling **R-CC46**) all leave
-    the same acts, because an act names the MOVEMENT and none of the three
-    keeps it named.  It was two functions until then --
+    ``credit_card:CC-5-4a-3``): a purchase the owner deletes, a payment that
+    is undone or corrected to ``$0.00``, and a payment re-pointed onto another
+    account (ruling **R-CC46**) all leave the same acts, because an act names
+    the MOVEMENT and none of the three keeps it named.  It was two functions until then --
     ``pending_for_purchase`` and ``pending_for_moved_movement``, the second
     returning the first -- which is one read with two names.  The screens
-    that offer those acts read it: the bill popover's three captions (the
-    "Paid from" pick, the Actual box's ``$0.00``, and Paid on a row whose
-    purchases would replace its payment, ruling **R-CC56**), and the
-    transfer popover's ``$0.00``, which takes BOTH legs' payments off at once
-    -- the reason it takes a set.
+    that offer those acts read it: the bill popover's captions (ruling
+    **R-CC56**) through ``status_seam.pending_payment_withdrawal``, and the
+    transfer popover's, which takes BOTH legs' payments off at once -- the
+    reason it takes a set.
 
     Like the delete dialog it names the ACTS the removal empties and the
-    lines those free; a GROUP act that keeps another row is not named here,
-    and the act still takes this member out of it and turns its ``agrees``
-    flag amber on the register, stated so it reads as a choice and not a fact.
+    lines those free, and apart from them each GROUP act that keeps another
+    row (:attr:`MatchWithdrawal.standing`): the act takes this member out of
+    it and its ``agrees`` flag turns amber on the register.  A paid item's
+    page says both (step#6229); the purchase list and the delete dialog say
+    the freed lines alone (step#6620).
     The purchase list reads the same derivation for many purchases at once
     (:func:`pending_for_each`, plan step ``credit_card:CC-5-4a-5``, ruling
     **R-CC80**).
 
     Args:
-        entries: The movements a screen is offering to remove or re-point.
+        side_ids: The records a screen is offering to remove or re-point, by
+            the ids a match names them by (``money_moved.Side.id``).
 
     Returns:
         Their :class:`MatchWithdrawal`.
     """
-    return pending_for_each({None: entries})[None]
-
-
-@dataclass(frozen=True)
-class SharedWithdrawal:
-    """ONE accepted act that only SEVERAL removals made together withdraw.
-
-    Plan step ``credit_card:CC-5-4a-5`` (leaf 5c-2c-1), ruling **R-CC135**
-    (developer 2026-10-04, "One check per save"): *"Warnings name each match
-    under every row it names, saying which rows must all close"*.  An act
-    naming the payments of two rows is left naming no app row only when both
-    rows' removals are made, so neither removal frees its lines alone
-    (:attr:`RemovalWithdrawals.alone`); the reconcile panel read each row
-    alone until this leaf, named the line under neither, and refused the two
-    ticked together (finding **CC-384**).
-
-    Attributes:
-        withdrawal: What withdrawing this one act frees (``matches`` is 1).
-        keys: Every removal whose movements the act names, withdrawn when
-            all are made in one save (or fewer, where keys' movements overlap).
-    """
-
-    withdrawal: MatchWithdrawal
-    keys: "frozenset[Hashable]"
-
-
-@dataclass(frozen=True)
-class RemovalWithdrawals:
-    """What one removal withdraws by itself, and what it withdraws only with others.
-
-    Attributes:
-        alone: The acts this removal empties by itself, as
-            :func:`take_out_of_matches` would answer it alone -- what
-            :func:`pending_for_each` returns for it.
-        shared: The acts it empties only together with other removals given
-            beside it, one :class:`SharedWithdrawal` per act, in the order the
-            acts load.
-    """
-
-    alone: MatchWithdrawal
-    shared: "tuple[SharedWithdrawal, ...]"
-
-
-def _classified(groups: "dict[Hashable, set[int]]") -> "tuple[dict, dict]":
-    """Class every act naming *groups*' movements ONCE: per key, ``(alone, shared)``.
-
-    The one walk :func:`pending_alone_and_together` and
-    :func:`pending_for_each` share; each then reads the lines of only the acts
-    it reports.  *groups* is ``{key: movement ids}``.
-    """
-    alone: "dict[Hashable, list[StatementMatch]]" = {key: [] for key in groups}
-    shared: "dict[Hashable, list[tuple[StatementMatch, frozenset[Hashable]]]]" = {
-        key: [] for key in groups
-    }
-    for act in _acts_naming(set().union(*groups.values())):
-        keys = frozenset(
-            key for key, ids in groups.items()
-            if any(member.transaction_entry_id in ids for member in act.members)
-        )
-        singles = [key for key in keys if _loses_every_row(act, groups[key])]
-        for key in singles:
-            alone[key].append(act)
-        if not singles and len(keys) > 1 and _loses_every_row(
-            act, set().union(*(groups[key] for key in keys)),
-        ):
-            for key in keys:
-                shared[key].append((act, keys))
-    return alone, shared
-
-
-def pending_alone_and_together(
-    removals: "dict[Hashable, Iterable]",
-) -> "dict[Hashable, RemovalWithdrawals]":
-    """Return what each removal withdraws alone, and with the others given, in ONE read.
-
-    The read a screen offering MANY removals at once asks: one member query,
-    one act load and one line query however many it offers, and no query at
-    all when none of their movements is named by an act.  Each act naming any
-    of the movements is classed ONCE (plan step ``credit_card:CC-5-4a-5``,
-    leaf 5c-2c-1, ruling **R-CC135**):
-
-    * emptied by ONE removal's movements (:func:`_loses_every_row`) -- that
-      removal's :attr:`~RemovalWithdrawals.alone`, exactly as
-      :func:`take_out_of_matches` withdraws it when that removal is made;
-    * emptied only by the removals naming it, made together, and by no one
-      of them -- a :class:`SharedWithdrawal` under each of those removals;
-    * naming a movement none of *removals* takes -- neither: no save of these
-      removals empties it, and making some of them only takes their members
-      out of it, as :func:`take_out_of_matches` does.
-
-    Args:
-        removals: ``{key: movements}`` -- each value one removal's movements
-            (a reconcile panel tick's, a purchase X's), under whatever key the
-            caller reads its answer back by.  Each takes movements alone and
-            no row, so a creation naming a row is counted as kept.
-
-    Returns:
-        ``{key: RemovalWithdrawals}``, one per key given.  All zeroes and no
-        shared act for a removal no act names, which is nearly every one.
-    """
-    groups = {
-        key: {entry.id for entry in entries}
-        for key, entries in removals.items()
-    }
-    alone, shared = _classified(groups)
-    lines = _freed_lines(
-        [act for each in alone.values() for act in each]
-        + [act for each in shared.values() for act, _keys in each]
-    )
-    return {
-        key: RemovalWithdrawals(
-            alone=_summarise(alone[key], set(), groups[key], lines),
-            shared=tuple(
-                SharedWithdrawal(
-                    withdrawal=_summarise(
-                        [act],
-                        set(),
-                        set().union(*(groups[each] for each in keys)),
-                        lines,
-                    ),
-                    keys=keys,
-                )
-                for act, keys in shared[key]
-            ),
-        )
-        for key in groups
-    }
+    return pending_for_each({None: side_ids})[None]
 
 
 def pending_for_each(
-    removals: "dict[Hashable, Iterable]",
+    removals: "dict[Hashable, Iterable[int]]",
 ) -> "dict[Hashable, MatchWithdrawal]":
     """Return what each of several removals would withdraw ALONE, in ONE read.
 
     :func:`pending_for_movements` for a screen offering MANY removals, each
     its own press -- the purchase list's X on each of an envelope's
     purchases, drawn for every envelope on the grid (plan step
-    ``credit_card:CC-5-4a-5``, ruling **R-CC80**).  Each removal is answered
-    exactly as :func:`take_out_of_matches` would answer it alone: the
-    :attr:`~RemovalWithdrawals.alone` half of
-    :func:`pending_alone_and_together` over the same walk
-    (:func:`_classified`), reading the lines of those acts only.
+    ``credit_card:CC-5-4a-5``, ruling **R-CC80**).  One member query, one act
+    load and one line query however many it offers, and no query at all when
+    no act names one of their movements.  Each removal is answered exactly as
+    :func:`take_out_of_matches` would answer it alone, by the same split
+    (:func:`_partition`).
 
     Args:
-        removals: ``{key: movements}`` -- each value one press's movements,
+        removals: ``{key: record ids}`` -- each value one press's records,
             under whatever key the caller reads its answer back by.  Each
-            takes movements alone, as :func:`pending_alone_and_together`'s do.
+            takes records alone and no row, so a creation naming a row is
+            counted as kept.
 
     Returns:
         ``{key: MatchWithdrawal}``, one per key given.  All zeroes for a
         removal no act names, which is nearly every one.
     """
-    groups = {key: {entry.id for entry in each} for key, each in removals.items()}
-    alone, _shared = _classified(groups)
-    lines = _freed_lines([act for each in alone.values() for act in each])
+    groups = {key: set(side_ids) for key, side_ids in removals.items()}
+    acts = _acts_naming(set().union(*groups.values()))
+    lines = _named_lines(acts)
     return {
-        key: _summarise(alone[key], set(), groups[key], lines)
-        for key in groups
+        key: _summarise(_partition(acts, ids), set(), ids, lines)
+        for key, ids in groups.items()
     }
 
 
-def _parent_ids(entries, leaving_ids: "set[int]") -> "dict[str, list[int]]":
-    """Return the withdrawal event's parent coordinates for *entries*.
+def _parent_ids(
+    side_ids: "set[int]", leaving_ids: "set[int]",
+) -> "dict[str, list[int]]":
+    """Return the withdrawal event's coordinates: what each record was recorded FOR.
 
-    What each movement was recorded FOR, asked of the one resolution of a
-    movement's parent (:func:`app.services.transfer_legs.movement_parent`,
-    plan step ``balance:X-bi-6-4c-4``, ruling **R-BAL160**) and split in one
-    pass: a plan row under ``transaction_ids``, with the rows the press
-    deletes beside it, and a transfer's payment under ``transfer_ids``.  It
-    read the shadow row's id off a transfer's payment until that step -- an
-    id ``X-bi-6-4d`` leaves unset, and one ``sorted`` could not have ordered
-    beside the others.  The rows a transfer delete handed over as leaving
-    were its shadows until plan step ``balance:X-bi-6-4d-2`` deleted them;
-    it hands over none.
+    Read again by id, while the records still stand, and only where an act is
+    withdrawn, which is the one case that logs an event.
 
     Args:
-        entries: The movements leaving their matches.
+        side_ids: The records leaving their matches.
         leaving_ids: The ids of the rows the press deletes, soft or hard.
 
     Returns:
-        ``{"transaction_ids": [...], "transfer_ids": [...]}``, each sorted.
+        ``{"transaction_ids": [...], "transfer_ids": [...]}``, each sorted: a plan
+        row under the first, with the rows the press deletes beside it, and a
+        transfer under the second.
     """
     row_ids, transfer_ids = set(leaving_ids), set()
-    for entry in entries:
-        parent = transfer_legs.movement_parent(entry)
-        if isinstance(parent, TransferLeg):
-            transfer_ids.add(parent.transfer.id)
+    for share in shares_of(side_ids).values():
+        if isinstance(share.plan, Transaction):
+            row_ids.add(share.plan.id)
         else:
-            row_ids.add(parent.id)
+            transfer_ids.add(share.plan.transfer.id)
     return {
         "transaction_ids": sorted(row_ids),
         "transfer_ids": sorted(transfer_ids),
@@ -831,10 +741,11 @@ def _parent_ids(entries, leaving_ids: "set[int]") -> "dict[str, list[int]]":
 
 
 def take_out_of_matches(
-    entries, owner_id: int, *, because: str, press: "Press | None",
-    rows_leaving=(),
+    side_ids: "Iterable[int]", owner_id: int, *, because: str,
+    press: "Press | None",
+    rows_leaving: "Iterable[Transaction | Transfer]" = (),
 ) -> MatchWithdrawal:
-    """Take *entries* out of every act naming them; withdraw the acts that empties.
+    """Take these records out of every act naming them; withdraw the acts that empties.
 
     The MATCH STEP of the one act that takes a movement off the books
     (:func:`app.services.movement_removal.remove_movements`, plan step
@@ -873,12 +784,13 @@ def take_out_of_matches(
     Does NOT commit -- the caller owns the session boundary.
 
     Args:
-        entries: The movements leaving their matches -- the whole set one
-            press removes, so a group act naming two of them is withdrawn
-            once and a creation naming one is not reported as kept.
+        side_ids: The records leaving their matches, by the ids a match names
+            them by (``money_moved.Side.id``) -- the whole set one press
+            removes, so a group act naming two of them is withdrawn once and a
+            creation naming one is not reported as kept.
         owner_id: The owner under whose books the acts are filed.
         because: The event's sentence (:data:`LEFT_THE_BOOKS`,
-            :data:`RE_RECORDED`, :data:`MOVED_ACCOUNTS`).
+            :data:`RE_RECORDED`, :data:`UNDONE`, :data:`MOVED_ACCOUNTS`).
         press: The door's open :class:`Press`, or ``None`` for a door that
             named nothing.
         rows_leaving: The plan parents going in the same press, soft or hard
@@ -897,43 +809,42 @@ def take_out_of_matches(
     """
     if press is None:
         with Press(NOTHING_SHOWN) as one_call:
-            return _take_out(entries, owner_id, because, one_call, rows_leaving)
-    return _take_out(entries, owner_id, because, press, rows_leaving)
+            return _take_out(
+                set(side_ids), owner_id, because, one_call, rows_leaving,
+            )
+    return _take_out(set(side_ids), owner_id, because, press, rows_leaving)
 
 
 def _take_out(
-    entries, owner_id: int, because: str, press: Press, rows_leaving,
+    entry_ids: "set[int]", owner_id: int, because: str, press: Press,
+    rows_leaving: "Iterable[Transaction | Transfer]",
 ) -> MatchWithdrawal:
-    """Take *entries* out of their matches as one call of *press*'s save.
+    """Take these records out of their matches as one call of *press*'s save.
 
     The body of :func:`take_out_of_matches`, which states the contract.
 
     Returns:
         What was withdrawn.
     """
-    entry_ids = {entry.id for entry in entries}
+    rows_leaving = list(rows_leaving)
     # Each parent table's ids apart: a row and a transfer may share one.
     leaving_ids = {p.id for p in rows_leaving if not isinstance(p, Transfer)}
     transfer_ids = {p.id for p in rows_leaving if isinstance(p, Transfer)}
-    emptied, surviving = _partition(_acts_naming(entry_ids), entry_ids)
+    acts = _acts_naming(entry_ids)
+    emptied, surviving = _partition(acts, entry_ids)
     planned = _summarise(
-        emptied, leaving_ids, entry_ids, _freed_lines(emptied), transfer_ids,
+        (emptied, surviving), leaving_ids, entry_ids, _named_lines(acts),
+        transfer_ids,
     )
     press.take(planned)
     if emptied:
         _withdraw(
             emptied, planned, owner_id, press=press, because=because,
             # The PARENTS the movements were under, whether or not they leave
-            # too -- a re-record's row stays, and the event is the only record
-            # of which row a no-caption door (the grid's Mark Paid) touched.
-            **_parent_ids(entries, leaving_ids),
+            # too: an undone payment's row stays.
+            **_parent_ids(entry_ids, leaving_ids),
             transaction_entry_ids=sorted(entry_ids),
             freed_line_ids=[line.line_id for line in planned.lines],
-            # What let a no-caption door withdraw (ruling **R-CC81**).
-            silent_by=(
-                press.shown.because if isinstance(press.shown, Silent)
-                else None
-            ),
         )
     taken = [
         (act, member) for act in surviving for member in act.members
@@ -947,9 +858,9 @@ def _take_out(
 
 
 def withdraw_for_moved_movement(
-    entry, owner_id: int, *, press: "Press | None",
+    side_id: int, owner_id: int, *, press: "Press | None",
 ) -> MatchWithdrawal:
-    """Take *entry* out of every act naming it; withdraw the acts that empties.
+    """Take one record out of every act naming it; withdraw the acts that empties.
 
     The door a movement's ACCOUNT change calls BEFORE the account is
     assigned (``status_seam._covering._re_point``; module docstring, ruling
@@ -963,7 +874,7 @@ def withdraw_for_moved_movement(
     Does NOT commit -- the caller owns the session boundary.
 
     Args:
-        entry: The covering movement about to be re-pointed.
+        side_id: The record about to be re-pointed (``money_moved.Side.id``).
         owner_id: The row's owner, under whose books the act is filed.
         press: The door's open :class:`Press`, or ``None`` for a door that
             named nothing (:func:`take_out_of_matches`).
@@ -977,5 +888,5 @@ def withdraw_for_moved_movement(
             would free a line (ruling **R-CC130**).
     """
     return take_out_of_matches(
-        [entry], owner_id, because=MOVED_ACCOUNTS, press=press,
+        [side_id], owner_id, because=MOVED_ACCOUNTS, press=press,
     )

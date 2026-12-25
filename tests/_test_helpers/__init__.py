@@ -13,6 +13,7 @@ define but the four globals the database clock rebinds as it runs, so
 from ._html_and_paths import APP_PACKAGE_DIR, select_option_values, field_is_disabled
 from ._clock import (
     freeze_today,
+    today_is,
     _DB_CLOCK_INSERT_ATTRS,
     _DB_CLOCK_BOUND_ENGINES,
     _DB_CLOCK_CALL_RX,
@@ -67,11 +68,17 @@ from ._migrations import (
     restore_pay_period_derived_columns,
     relax_pay_schedule_shift_not_null,
     run_migration_callable,
+    bring_the_leftover_setting_up,
+    put_the_envelope_flag_back,
+    with_the_envelope_flag_back,
     RAISE_EXCEPTION_SQLSTATE,
     refused_by_database_rule,
     constraint_name_from,
     load_migration_module,
+    let_a_due_date_be_empty,
+    require_a_due_date_again,
     step_down_through_the_old_credit_drop,
+    step_down_through_the_payment_rule,
     step_down_through_the_transfer_column_drop,
     load_init_database_module,
 )
@@ -97,8 +104,8 @@ from ._transfers import (
     seam_cash_balance_at,
     create_transfer,
     create_settled_transfer,
+    press_paid_on_transfer,
     create_settled_cash_transaction,
-    settle_cash_row,
     set_default_grid_account,
 )
 from ._salary_and_entries import (
@@ -106,11 +113,10 @@ from ._salary_and_entries import (
     DEFAULT_TEST_PAY,
     make_salary_profile,
     make_recurring_raise,
-    add_entry,
     mark_purchase_settled,
+    purchase_row,
 )
 from ._settle_days_and_sides import (
-    _UNSET_SETTLED_ON,
     settle_instant_on,
     default_settle_day,
     typed,
@@ -127,11 +133,14 @@ from ._settle_days_and_sides import (
     side_records_by_key,
     transfer_side_figure,
     transfer_side_settle_day,
+    press_undo,
+    undo_payment,
+    leave_a_kept_payment,
     purchases_of,
 )
 from ._rows import (
     add_txn,
-    cover_bare_settled_row,
+    cancelled_by_hand,
     generate_row_of,
     one_off_row_of,
     generate_transfer_of,
@@ -164,6 +173,8 @@ from ._prices_and_rules import (
     priced_alone,
     resolved_amount,
     state_template_price,
+    leftover_answer_for,
+    is_an_envelope,
     bare_expense_template,
     sole_rule_owned_by,
     make_every_period_rule,
@@ -173,11 +184,13 @@ from ._prices_and_rules import (
     transient_cadence_rule,
     _cadence_spec,
     make_cadence_rule,
+    walked_phase,
     rows_by_paycheck,
     WEEKLY_FIRST_ON_SEED_PERIODS,
 )
 from ._templates import (
     create_envelope_txn,
+    create_spent_envelope,
     make_expense_template,
     make_income_template,
     make_projected_envelope_expense,
@@ -194,6 +207,8 @@ from ._loan_templates_and_assets import (
 )
 from ._sql_and_locks import (
     capture_sql_statements,
+    table_read,
+    without_parentheses,
     took_advisory_lock,
     advisory_lock_keys,
     OWNER_LOCK_BLOCK_TIMEOUT_MS,

@@ -46,9 +46,12 @@ from app.exceptions import (
 from app.extensions import db
 from app.models.account import Account
 from app.models.transfer import Transfer
-from app.services import one_time_transfer, transfer_recurrence
+from app.services import (
+    one_time_transfer,
+    transfer_recurrence,
+    transfer_service,
+)
 from app.services.card_today import today_on_a_card
-from app.services.one_off import due_date_for
 from app.services.scenario_resolver import require_baseline_scenario
 from app.utils.balance_predicates import is_projected_clause
 from app.routes._retained_notice import flash_retained_notice
@@ -119,10 +122,10 @@ def create_one_time_transfer(data, amount, start_period):
     own tier's question (``_ownership._get_owned_period``), which is the
     guarantee a caller that skips this route cannot escape.
 
-    **Any transfer but an extra payment to a card is due on the CHOSEN
-    period's start** (ruling **R-BAL22**, ``one_off.due_date_for``): the
-    period *start_period* names, which is not necessarily the one the
-    transfer sits in later.  Before plan step R2e-3
+    **This form offers no due date, so the transfer is given none**
+    (step#6536) and is due on the first day of the paycheck it is in.  Until
+    then it stored the CHOSEN period's start, as if the owner had given it.
+    Before plan step R2e-3
     this ran ``compute_due_date`` against the template's ``Once`` RULE,
     which returned exactly that: a form-authored ``Once`` rule carries no
     ``day_of_month`` (verified: all four live ``Once`` rules had it NULL),
@@ -139,10 +142,9 @@ def create_one_time_transfer(data, amount, start_period):
     read it from.
 
     **An extra payment to a card is due today once the CHOSEN period has
-    started** (**ruling#2965**, :func:`~app.services.one_off.due_date_for`),
-    because a true-up includes a transfer dated on or before it
-    (**ruling#2963**): this form offers no date, and dated the period's start
-    a true-up since then would hold money the owner has only now added.
+    started** (**ruling#2965**):
+    this form offers no date, and marked paid on the period's start, a payment
+    the owner has only now added would be inside every balance typed since.
     This door resolves that day and states it to the producer, as the
     budget-line twin's door states its own
     (``routes/transactions/create``); only the destination is asked, since
@@ -194,17 +196,12 @@ def create_one_time_transfer(data, amount, start_period):
     # Only the destination is asked: a card is refused as a source
     # (``transfer_service._validation._reject_unmodeled_source``), the
     # account ``_settle_create_references`` has proved the owner's.
-    due = due_date_for(
-        None, start_period,
-        card_today=today_on_a_card(
-            db.session.get(Account, data["to_account_id"]),
-        ),
-    )
+    came_on = today_on_a_card(db.session.get(Account, data["to_account_id"]))
 
     # The one producer every door making a one-time transfer calls
     # (task#5266): it writes the definition and its price and places the
-    # transfer, answering its due date's occurrence (``one_time_transfer``'s
-    # docstring states each rule).
+    # transfer (``one_time_transfer``'s docstring states each rule).  The form
+    # offers no due date, so it is given none.
     try:
         one_time_transfer.place_one_time_transfer(
             one_time_transfer.OneTimeTransferToPlace(
@@ -217,7 +214,7 @@ def create_one_time_transfer(data, amount, start_period):
             ),
             start_period,
             scenario_id=scenario.id,
-            due_date=due,
+            on_card_from=came_on,
         )
     except ConflictError:
         db.session.rollback()
@@ -312,7 +309,7 @@ def non_repeating_live_transfers(template):
     )
 
 
-def propagate_to_non_repeating_transfers(template):
+def propagate_to_non_repeating_transfers(template, *, refiled: bool):
     """Push a NON-REPEATING template's edited definition onto its Transfers.
 
     The counterpart of regeneration for the one shape that does not
@@ -349,7 +346,7 @@ def propagate_to_non_repeating_transfers(template):
     **WHAT to write is the engine's decision, not this route's**, and an
     adversarial review of R10-b is why it says so: this door applied the
     definition unconditionally, so the moment the accounts became propagable a
-    non-repeating transfer holding a retained settlement record had its pair
+    non-repeating transfer holding the owner's records had its pair
     moved in SILENCE -- while the identical edit on a recurring template was
     retained and reported.  One rule, asked in one place
     (``transfer_recurrence.propagate_to_unruled_template``); what stays here is
@@ -358,6 +355,9 @@ def propagate_to_non_repeating_transfers(template):
     Args:
         template: The updated ``TransferTemplate``, its new field values
             already applied and flushed.
+        refiled: Whether the edit changed its category, which then reaches
+            every transfer it holds, paid ones too
+            (``transfer_service.file_every_transfer``).
 
     Returns:
         ``None`` on success -- flashing the retained notice when the pass left
@@ -374,6 +374,8 @@ def propagate_to_non_repeating_transfers(template):
         return redirect(url_for(
             "transfers.edit_transfer_template", template_id=template.id,
         ))
+    if refiled:
+        transfer_service.file_every_transfer(template)
     flash_retained_notice(retained)
     return None
 

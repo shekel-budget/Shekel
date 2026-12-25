@@ -32,7 +32,8 @@ from app.extensions import db
 from app.models.ref import Status
 from app.models.transfer import Transfer
 from app.services.card_today import a_save_may_date
-from app.services.state_machine import finalised_edit_rejection
+from app.services.state_machine import PlanFact
+from app.services.status_seam import locked_edit_refusal
 from app.utils.error_fragments import flatten_schema_errors
 from app.routes.transfers._helpers import _error_transfer_response
 
@@ -47,8 +48,10 @@ TYPED_AMOUNT_MUST_BE_ABOVE_ZERO = flatten_schema_errors(
 
 
 # The BUDGET DECISIONS the finalised-row edit lock (#26) protects: the
-# amount, the category, the period and the due date.  Names match
-# :class:`TransferUpdateSchema` (the route's loaded ``data`` dict).
+# amount, the category, the period and the due date, each with the plan's fact
+# it writes, in the order a refusal says them; which of them a status locks is
+# ``state_machine.edit_is_locked``'s (a paid transfer's category is open).
+# Names match :class:`TransferUpdateSchema` (the route's loaded ``data`` dict).
 #
 # **The OBSERVED FACTS are deliberately absent** (developer ruling,
 # 2026-08-17): each side's day the bank moved the money (``settled_on_from`` /
@@ -57,14 +60,17 @@ TYPED_AMOUNT_MUST_BE_ABOVE_ZERO = flatten_schema_errors(
 # rewritten; an observation gets corrected when the statement disagrees, and
 # neither correction requires reverting the transfer.  That matters beyond
 # convenience for the figure: revert-then-re-settle was the only path, and a
-# revert RETAINS the recorded figure, so the re-settle silently re-booked the
-# old number over the re-planned one.
+# revert RETAINED the recorded figure (until step#6229), so the re-settle
+# silently re-booked the old number over the re-planned one.
 #
 # ``name`` / ``notes`` stay editable; the ``status_id`` transition is guarded
 # by the service's :func:`verify_transition` call.
-_LOCKED_EDIT_FIELDS = frozenset({
-    "amount", "category_id", "pay_period_id", "due_date",
-})
+_LOCKED_EDIT_FIELDS = {
+    "amount": PlanFact.AMOUNT,
+    "category_id": PlanFact.CATEGORY,
+    "pay_period_id": PlanFact.PAYCHECK,
+    "due_date": PlanFact.DUE_DATE,
+}
 
 
 def _reject_generated_due_date_edit(xfer, data):
@@ -80,17 +86,8 @@ def _reject_generated_due_date_edit(xfer, data):
     edit here never survived a later template save on a row carrying no hold.
     What X-au-f added is that the same date now resolves the transfer's PRICE
     through amount rule 3, so the field has gone from an edit that did not last
-    to one that re-prices the transfer, and that could leave one no rule was
-    able to price until ``ck_transfers_template_row_needs_due_date`` refused a
-    transfer of a definition with no date.
-
-    **The transaction side MEASURED what that costs**, and the measurement is
-    the reason this exists rather than a symmetry argument:
-    ``routes/transactions/_gates`` records one dateless derived row taking out
-    the grid, the dashboard and the companion on a production clone, because
-    ``AmountUnresolvable`` has no handler on those paths.  A transfer reaches
-    nine render sites through ``_render_helpers.render_transfer_cell`` with the
-    same absence of handlers.
+    to one that re-prices the transfer, and a clear would lose the day the rule
+    gave it.
 
     **Three shapes get three answers, keyed on ``recurs`` and ``is_placed``
     since plan step ``balance:X-ci-1``** -- the twin's three arms.  It read
@@ -109,15 +106,13 @@ def _reject_generated_due_date_edit(xfer, data):
     (**ruling#4910**), so a date on one is refused with the rest.  A ONE-TIME
     transfer -- a rule-less definition's placed
     transfer, or a cleared cadence's survivor: the date is the OWNER's to
-    state (ruling **R-BAL93**: due on its placed paycheck's start, or into a
-    card today once that paycheck has started, **ruling#2965**, unless the
-    owner says otherwise, re-placed by a period move), no cadence derives it
-    and no pass rewrites it, so MOVING it is allowed and the price follows
-    the date (amount rule 3 reads the definition's series as of the new
-    day); CLEARING it is not, because that same rule needs the day, which
-    ``ck_transfers_template_row_needs_due_date`` says in storage -- this arm
-    exists so the owner reads *why* rather than the generic invalid-reference
-    sentence a constraint hit renders.  The form renders the input
+    state, no cadence derives it and no pass rewrites it, so MOVING it is
+    allowed and the price follows the date (amount rule 3 reads the
+    definition's series as of the new day).  One nobody gave a day shows its
+    paycheck's first day, or into a card the day it was added once that
+    paycheck has started (**ruling#2965**).  CLEARING it is not allowed: the
+    date box shows that day too, so an empty box cannot yet say *no date*
+    (step#6885 makes it so; ruling#6884).  The form renders the input
     ``required`` for such a transfer, so this is the crafted-request and
     stale-form backstop.  An AD-HOC transfer (no definition, the shape
     ``X-ci-3`` deletes): untouched, clearable, as the developer ratified for
@@ -170,8 +165,8 @@ def _reject_finalised_transfer_edit(xfer, data):
     ``transfer_service.update_transfer`` so the recurrence
     conflict-resolution and carry-forward paths -- which legitimately
     update finalised-aware transfers -- are unaffected.  Defers the
-    status policy and the message to
-    :func:`finalised_edit_rejection`.
+    status policy and its words to
+    :func:`~app.services.status_seam.locked_edit_refusal`.
 
     Args:
         xfer: The owned Transfer being edited.
@@ -182,15 +177,13 @@ def _reject_finalised_transfer_edit(xfer, data):
         edited on a finalised transfer not being reverted to a mutable
         status, or ``None`` when the edit may proceed.
     """
-    if not _LOCKED_EDIT_FIELDS & data.keys():
-        return None
     new_status = (
         db.session.get(Status, data["status_id"])
         if "status_id" in data else None
     )
-    message = finalised_edit_rejection(
-        db.session.get(Status, xfer.status_id), new_status,
-        context="transfer",
+    message = locked_edit_refusal(
+        xfer, new_status,
+        [fact for field, fact in _LOCKED_EDIT_FIELDS.items() if field in data],
     )
     if message is None:
         return None

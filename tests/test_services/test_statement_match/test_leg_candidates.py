@@ -11,8 +11,7 @@ left offering nothing.
 
 Each class pins one fact of the new shape: what is offered and how it is
 priced, labelled and dated; how an accepted leg is recorded and claimed;
-how the PARENT decides a side (ruling **R-JM**, R-BAL79) in two drifted
-states the status-band rule refuses at commit and in the ``$0.00`` close;
+how a transfer closed at ``$0.00`` offers nothing (ruling **R-JM**);
 and the re-price a stale form meets.  The before/after
 grade over the 2026-09-30 00:11 production dump lives with the leaf's
 handoff, not here.
@@ -27,13 +26,13 @@ case still read on a plain transfer is read by another passing case (the
 bill beside one, by ``test_candidates``).
 """
 
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 
 import pytest
 from sqlalchemy import or_
 
-from app import ref_cache
 from app.enums import SettledDayBasisEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
@@ -44,9 +43,10 @@ from app.services import (
     statement_match,
     transfer_service,
 )
+from app.services.bank_line_days import day_made
+from app.services.money_moved import explained
 from app.services.statement_match import (
     CandidateRow,
-    Candidates,
     MatchSubmission,
     ReviewedLine,
     ReviewedRow,
@@ -54,21 +54,18 @@ from app.services.statement_match import (
     accepted_register,
     as_reviewed,
     candidates_for,
-    matched_subjects,
 )
-from app.services.statement_match._acts import acts_of, named_rows
-from app.services.statement_match._offers import day_made
-from app.services.statement_match._claims import (
-    MatchedSubjects,
-    unmatched_rows,
-)
+from app.services.statement_match._acts import acts_of, named_rows, shares_named
+from app.services.statement_match._claims import unexplained
 from app.services.statement_match._valuation import repriced
+from tests._events import event_of, events_of, payment_of, side_on
 from tests._test_helpers import (
     an_entered_day,
     create_transfer,
     on_both_sides,
     open_books_before_the_first_assertion,
     typed,
+    undo_payment,
 )
 
 from ._builders import (
@@ -161,15 +158,6 @@ def _settle(seed_user, transfer, days_in=3):
     db.session.flush()
 
 
-def _revert(seed_user, transfer):
-    """Revert *transfer* to Projected through its own door (its sides' movements are kept un-dated, R-BAL61)."""
-    transfer_service.update_transfer(
-        transfer.id, seed_user["user"].id,
-        status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-    )
-    db.session.flush()
-
-
 class TestAStillPlannedTransferIsOfferedAsItsLeg:
     """A Projected transfer is the TRANSFER on each account, never its shadow row."""
 
@@ -199,7 +187,7 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
             assert leg.transfer_id == transfer.id
             assert leg.parent_id is None
             assert leg.transaction_id is None
-            assert leg.settled_on is None and not leg.is_settled
+            assert leg.bank_day is None and not leg.is_settled
             assert leg.version_id == transfer.version_id
             assert leg.period.period_id == transfer.pay_period_id
             # ruling#5258: no other statement has shown it, so the bank's
@@ -251,33 +239,32 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
             (first.id, Decimal("-400.00")), (second.id, -_AMOUNT),
         ]
 
-    def test_a_leg_is_not_claimed_by_an_entry_sharing_its_id(self):
+    def test_a_leg_is_not_claimed_by_an_entry_sharing_its_id(
+        self, app, db, seed_user,
+    ):
         """A transfer's id and a movement's are separate sequences, so N names both.
 
-        An act on this account naming entry 7 claims entry 7 -- never transfer
-        7's leg, which only :attr:`MatchedSubjects.legs` claims.
+        A match naming record N takes record N off the offers, and never transfer
+        N's planned side.
         """
+        transfer = _a_transfer(seed_user)
+        line = a_bank_line(
+            seed_user, an_import(seed_user), amount="-250.00",
+            posted_on=seed_user["bootstrap_period"].start_date,
+        )
+        scope = a_scope(seed_user)
+        statement_match.accept_match(
+            a_submission(scope, lines=[line], transfers=[transfer]), scope,
+        )
+        (payment,) = _side_records(transfer, seed_user["account"].id)
         leg = CandidateRow(
-            kind=RowKind.LEG, row_id=7, name="Transfer to Savings",
-            cash_amount=-_AMOUNT, settled_on=None, is_settled=False,
-            version_id=1, transfer_id=7,
+            kind=RowKind.LEG, row_id=payment.id, name="Transfer to Savings",
+            cash_amount=-_AMOUNT, bank_day=None, version_id=1,
+            transfer_id=payment.id,
         )
-        offered = Candidates(
-            rows=[leg], unpriceable=(), held_elsewhere=(),
-            transfer_sides=(leg,),
-        )
+        record = replace(leg, kind=RowKind.SETTLEMENT)
 
-        entry_seven = MatchedSubjects(
-            lines=frozenset(), transactions=frozenset(),
-            entries=frozenset({7}), legs=frozenset(),
-        )
-        leg_seven = MatchedSubjects(
-            lines=frozenset(), transactions=frozenset(),
-            entries=frozenset(), legs=frozenset({7}),
-        )
-
-        assert unmatched_rows(offered, entry_seven) == [leg]
-        assert unmatched_rows(offered, leg_seven) == []
+        assert unexplained([leg, record]) == [leg]
 
     def test_a_deleted_transfer_is_not_offered(self, app, db, seed_user):
         """The parent's soft delete takes both sides off every screen."""
@@ -328,6 +315,7 @@ class TestAPaidSideIsItsLegsRecord:
         (out,) = _of_transfer(_offered(seed_user, checking.id).rows, transfer)
         (into,) = _of_transfer(_offered(seed_user, savings.id).rows, transfer)
 
+        moved = event_of(transfer)
         out_movement = _side_records(transfer, checking.id)[0]
         into_movement = _side_records(transfer, savings.id)[0]
         assert (out.kind, out.row_id) == (RowKind.SETTLEMENT, out_movement.id)
@@ -336,12 +324,14 @@ class TestAPaidSideIsItsLegsRecord:
         )
         assert out.cash_amount == -_AMOUNT
         assert into.cash_amount == _AMOUNT
-        for side, movement in ((out, out_movement), (into, into_movement)):
+        for side, account, movement in (
+            (out, checking, out_movement), (into, savings, into_movement),
+        ):
             assert side.transfer_id == transfer.id
             assert side.parent_id is None
             assert side.transaction_id is None
-            assert side.settled_on == movement.settled_on
-            assert side.settle_day_basis is SettledDayBasisEnum.ENTERED
+            assert side.bank_day.civil == side_on(moved, account).bank_day.day
+            assert side.bank_day.basis is SettledDayBasisEnum.ENTERED
             assert side.is_settled
             assert side.version_id == movement.version_id + transfer.version_id
 
@@ -362,30 +352,29 @@ class TestAPaidSideIsItsLegsRecord:
         db.session.flush()
 
         payments = [
-            (row.transfer_id, row.settled_on) for row in
+            (row.transfer_id, row.bank_day.civil) for row in
             _offered(seed_user, seed_user["account"].id).rows
             if row.kind is RowKind.SETTLEMENT
         ]
 
         assert payments == [
             (early.id, start + timedelta(days=2)),
-            (None, bill.settled_on),
+            (None, payment_of(bill).happened_on),
             (late.id, start + timedelta(days=7)),
         ]
 
-    def test_a_reverted_transfer_is_a_leg_again_and_its_kept_movement_is_not_offered(
+    def test_an_undone_transfer_is_a_leg_again(
         self, app, db, seed_user,
     ):
-        """One subject per side per screen: the LEG, not the un-dated movement a revert kept.
+        """One subject per side per screen: the LEG, its payment removed by the undo.
 
         And the leg is counted nowhere among the legs that could not be
         priced: not in checking's offer set, nor in its review's bound.
         """
         transfer = _a_transfer(seed_user)
         _settle(seed_user, transfer)
-        _revert(seed_user, transfer)
-        kept = _side_records(transfer, seed_user["account"].id)
-        assert len(kept) == 1 and kept[0].settled_on is None
+        undo_payment(transfer)
+        assert not events_of(transfer)
 
         offered = _offered(seed_user, seed_user["account"].id)
         (only,) = _of_transfer(offered.rows, transfer)
@@ -456,17 +445,13 @@ class TestAcceptingALeg:
 
         assert accepted.settled_count == 1
         assert transfer.status.is_settled
+        moved = event_of(transfer)
+        assert side_on(moved, seed_user["account"]).bank_day.day == bank_day
+        assert side_on(moved, savings).bank_day.day == bank_day
+        assert moved.amount == _AMOUNT
         out = _side_records(transfer, seed_user["account"].id)[0]
         into = _side_records(transfer, savings.id)[0]
-        assert out.settled_on == bank_day
-        assert into.settled_on == bank_day
-        assert (
-            (out.expense_transfer or out.income_transfer).settled_figure
-            == _AMOUNT
-            and (into.expense_transfer or into.income_transfer).settled_figure
-            == _AMOUNT
-        )
-        assert matched_subjects(seed_user["account"].id).entries == {out.id}
+        assert explained({out.id, into.id}) == {out.id}
 
     def test_one_of_several_legs_is_accepted_alone(self, app, db, seed_user):
         """The re-price narrows to the named transfer: its sibling stays planned."""
@@ -539,36 +524,14 @@ class TestAcceptingALeg:
         db.session.flush()
         (act,) = acts_of(seed_user["user"].id, checking.id)
 
-        assert named_rows(act) == ({(transfer.id, checking.id)}, set())
+        assert named_rows(shares_named((act,))[act.id]) == ({(transfer.id, checking.id)}, set())
         (group,) = accepted_register(
             seed_user["user"].id, checking.id, limit=None,
         ).shown
         assert not group.created_every_row
         assert group.removes.rows == ()
 
-    def test_a_reverted_members_kept_movement_is_worth_nothing_in_the_register(
-        self, app, db, seed_user,
-    ):
-        """The leg's record is un-dated after a revert, so the act stops holding by arithmetic."""
-        transfer = _a_transfer(seed_user)
-        line = a_bank_line(
-            seed_user, an_import(seed_user), amount="-250.00",
-            posted_on=seed_user["bootstrap_period"].start_date,
-        )
-        scope = a_scope(seed_user)
-        statement_match.accept_match(
-            a_submission(scope, lines=[line], transfers=[transfer]), scope,
-        )
-        _revert(seed_user, transfer)
-
-        (group,) = accepted_register(
-            seed_user["user"].id, seed_user["account"].id, limit=None,
-        ).shown
-
-        assert group.rows[0].cash_amount == Decimal("0")
-        assert not group.agrees
-
-    def test_the_leg_is_claimed_through_its_kept_movement_and_the_other_side_is_not(
+    def test_the_leg_is_claimed_through_its_payment_and_the_other_side_is_not(
         self, app, db, seed_user,
     ):
         """Checking's act claims Checking's side alone; Savings' side stays on offer."""
@@ -582,55 +545,26 @@ class TestAcceptingALeg:
         statement_match.accept_match(
             a_submission(scope, lines=[line], transfers=[transfer]), scope,
         )
-        _revert(seed_user, transfer)
         checking_id = seed_user["account"].id
 
-        claims = matched_subjects(checking_id)
-        still = unmatched_rows(_offered(seed_user, checking_id), claims)
-        on_savings = unmatched_rows(
-            _offered(seed_user, savings.id), matched_subjects(savings.id),
-        )
+        still = unexplained(_offered(seed_user, checking_id).rows)
+        on_savings = unexplained(_offered(seed_user, savings.id).rows)
 
-        assert claims.legs == {transfer.id}
         assert _of_transfer(still, transfer) == []
+        (payment,) = _side_records(transfer, savings.id)
         assert [(r.kind, r.row_id) for r in _of_transfer(on_savings, transfer)] == [
-            (RowKind.LEG, transfer.id),
+            (RowKind.SETTLEMENT, payment.id),
         ]
 
 
-class TestASettledTransferHoldingNoDatedRecordOffersNothing:
-    """The PARENT decides a side (ruling **R-JM**; R-BAL80).
+class TestASettledTransferHoldingNoRecordOffersNothing:
+    """The PARENT decides a side (ruling **R-JM**; R-BAL80): the ``$0.00`` close.
 
-    The first state is DECLARED: the status-band rule refuses it at commit
-    (``side_band_infrastructure``: a settled transfer over an un-dated
-    record), so it is built around the service and only flushed.  The second
-    is the ``$0.00`` close, which the settle door writes.  A case between
-    them planted a dated record under a Projected transfer and graded that
-    the leg arm offered the side once, as its movement (ruling **R-BAL79**,
-    per side); it went with that per-side test at plan step
-    ``balance:X-bi-6-5``'s third leaf (developer answer 2026-10-27, "Delete
-    all 6"), the band rule's own case refusing the state.
+    Two drifted states were graded beside it.  A dated record under a
+    Projected transfer went at plan step ``balance:X-bi-6-5``'s third leaf
+    (developer answer 2026-10-27, "Delete all 6"), and an un-dated record
+    under a settled one at step#6229, whose CHECK refuses one anywhere.
     """
-
-    def test_a_settled_transfer_over_an_undated_kept_record_offers_nothing(
-        self, app, db, seed_user,
-    ):
-        """No LEG (not Projected) and no payment (its record is not dated).
-
-        Through leaf ``X-bi-6-4c-2`` the Projected shadow was offered as a row,
-        and an Apply of it dated the kept record on the owner's TODAY rather
-        than the bank's day: the settle door keeps a settled parent's status
-        and drops the day it was given (measured 2026-09-30).
-        """
-        transfer = _a_transfer(seed_user)
-        _settle(seed_user, transfer)
-        _revert(seed_user, transfer)
-        transfer.status_id = ref_cache.status_id(StatusEnum.DONE)
-        db.session.flush()
-
-        rows = _offered(seed_user, seed_user["account"].id).rows
-
-        assert _of_transfer(rows, transfer) == []
 
     def test_a_transfer_closed_at_zero_offers_nothing(
         self, app, db, seed_user,
@@ -654,10 +588,9 @@ class TestASettledTransferHoldingNoDatedRecordOffersNothing:
             transfer.id, seed_user["user"].id, submitted=typed(Decimal("0.00")),
         )
         db.session.flush()
-        assert transfer.status.is_settled and [
-            _side_records(transfer, account_id)
-            for account_id in (transfer.from_account_id, transfer.to_account_id)
-        ] == [[], []], "the plant: a Paid transfer holding no record on either side"
+        assert transfer.status.is_settled and not events_of(transfer), (
+            "the plant: a Paid transfer holding no record on either side"
+        )
 
         for account_id in (transfer.from_account_id, transfer.to_account_id):
             rows = _offered(seed_user, account_id).rows
@@ -692,21 +625,20 @@ class TestAStaleFormIsRefused:
         with pytest.raises(ValidationError, match="no longer available"):
             statement_match.accept_match(submission, scope)
 
-    def test_a_paid_side_reverted_since_the_screen_was_drawn_re_prices_to_nothing(
+    def test_a_paid_side_undone_since_the_screen_was_drawn_re_prices_to_nothing(
         self, app, db, seed_user,
     ):
-        """The leg-payment arm re-asks the partition: a reverted side is the LEG's again.
+        """The leg-payment arm re-reads the payment, and the undo removed it.
 
-        ``repriced`` is asked directly because the Apply door's review-version
-        check would refuse the act first (both counters rise on a revert), and
-        a partition graded only behind that check is graded by nothing.
+        ``repriced`` is asked directly, so the re-read is graded without the
+        door's own refusals before it.
         """
         transfer = _a_transfer(seed_user)
         _settle(seed_user, transfer)
         scope = a_scope(seed_user)
         (paid,) = _of_transfer(scope.candidates.rows, transfer)
         assert paid.kind is RowKind.SETTLEMENT
-        _revert(seed_user, transfer)
+        undo_payment(transfer)
 
         assert repriced(
             paid, scope.calendar, scope.basis, seed_user["account"].id,

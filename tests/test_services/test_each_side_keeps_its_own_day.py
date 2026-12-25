@@ -16,12 +16,11 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
-from app.models.account import AccountAnchorHistory
-from app.services import transfer_legs, transfer_service
-from app.services.settle_day import SettleDay, record_settle_day
+from app.services import transfer_service
 from app.utils.dates import display_today
+from tests._events import BankDay, HowKnown, event_of, events_of, in_balance, reopened, shown
 from tests._ledger_reads import (
     net_booked_by_day,
 )
@@ -31,18 +30,27 @@ from tests._test_helpers import (
     create_savings_account,
     create_transfer,
     open_books_before_the_first_assertion,
-    refused_by_database_rule,
-    transfer_side_record,
-    transfer_side_settle_day,
     typed,
 )
-
-BORROWED = SettledDayBasisEnum.BORROWED
+# Pylint: ``shekel-private-module-import`` -- the one way a test types a balance for a day
+# (``tests/_matched_payment.py`` imports it so too).
+# pylint: disable-next=shekel-private-module-import
+from tests.test_services.test_statement_match._builders import an_assertion
 
 
 def _borrowed(day):
-    """Return *day* as a side holding no evidence of its own records it."""
-    return SettleDay(day=day, basis=BORROWED)
+    """Return *day* as a side holding no evidence of its own has it: worked out."""
+    return BankDay(day, HowKnown.WORKED_OUT)
+
+
+def _typed(day):
+    """Return *day* as a side has it whose day the owner typed."""
+    return BankDay(day, HowKnown.OWNER)
+
+
+def _posted(day):
+    """Return *day* as a side has it whose bank line shows it."""
+    return BankDay(day, HowKnown.BANK)
 
 
 def _transfer(seed_user, period):
@@ -59,30 +67,10 @@ def _transfer(seed_user, period):
     return xfer
 
 
-def _records(xfer):
-    """Return each side's payment record: ``(expense, income)``, freshly read.
-
-    Off the TRANSFER by its side links (ruling R-BAL167 class 4, plan step
-    balance:X-bi-6-4d-2); each record hung off its side's shadow until then.
-    """
-    db.session.expire_all()
-    return (
-        transfer_side_record(db.session, xfer.id, xfer.from_account_id),
-        transfer_side_record(db.session, xfer.id, xfer.to_account_id),
-    )
-
-
 def _days(xfer):
-    """Return each side's recorded day: ``(expense, income)``, off its record.
-
-    A side's day is its record's since plan step balance:X-bi-6-4d-2 (ruling
-    R-BAL167 class 4); it was read off each side's shadow until then.
-    """
-    db.session.expire_all()
-    return (
-        transfer_side_settle_day(db.session, xfer.id, xfer.from_account_id),
-        transfer_side_settle_day(db.session, xfer.id, xfer.to_account_id),
-    )
+    """Return each side's bank day: the paying account's, then the receiving one's."""
+    paying, receiving = event_of(xfer).sides
+    return paying.bank_day, receiving.bank_day
 
 
 class TestAPaidPress:
@@ -91,12 +79,7 @@ class TestAPaidPress:
     def test_both_sides_borrow_the_day_paid_was_pressed(
         self, app, seed_user, seed_periods_today,
     ):
-        """Both sides' records ``borrowed`` on the owner's today.
-
-        The shadows' days were asserted beside their movements' until plan
-        step balance:X-bi-6-4d-2; a side's day is its record's alone now
-        (ruling R-BAL167 class 1), which is what ``_days`` reads.
-        """
+        """Both sides' days are the owner's today, worked out and shown by nothing."""
         with app.app_context():
             xfer = _transfer(seed_user, seed_periods_today[3])
 
@@ -117,20 +100,12 @@ class TestAPaidPress:
             xfer = _transfer(seed_user, seed_periods_today[3])
             owner = seed_user["user"].id
             day = display_today() - timedelta(days=5)
-            transfer_service.settle_transfer(
-                xfer.id, owner,
-                side_days=(transfer_service.SideDay(
-                    xfer.from_account_id, an_observed_day(day),
-                ),),
-            )
+            shown(xfer, Decimal("-300.00"), day, account=seed_user["account"])
             db.session.commit()
 
-            transfer_service.update_transfer(
-                xfer.id, owner,
-                status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-            )
+            reopened(xfer)
             db.session.commit()
-            assert _days(xfer) == (None, None)
+            assert not events_of(xfer)
 
             transfer_service.settle_transfer(xfer.id, owner)
             db.session.commit()
@@ -160,7 +135,7 @@ class TestACorrection:
             )
             db.session.commit()
 
-            assert _days(xfer) == (an_entered_day(corrected), _borrowed(corrected))
+            assert _days(xfer) == (_typed(corrected), _borrowed(corrected))
             assert net_booked_by_day(db.session, xfer.scenario_id) == {
                 corrected: Decimal("300.00"),
             }
@@ -179,20 +154,16 @@ class TestACorrection:
             left = display_today() - timedelta(days=6)
             arrived = display_today() - timedelta(days=4)
 
-            transfer_service.settle_transfer(
+            shown(xfer, Decimal("-300.00"), left, account=seed_user["account"])
+            transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id,
-                side_days=(
-                    transfer_service.SideDay(
-                        xfer.from_account_id, an_observed_day(left),
-                    ),
-                    transfer_service.SideDay(
-                        xfer.to_account_id, an_entered_day(arrived),
-                    ),
-                ),
+                side_days=(transfer_service.SideDay(
+                    xfer.to_account_id, an_entered_day(arrived),
+                ),),
             )
             db.session.commit()
 
-            assert _days(xfer) == (an_observed_day(left), an_entered_day(arrived))
+            assert _days(xfer) == (_posted(left), _typed(arrived))
             assert net_booked_by_day(db.session, xfer.scenario_id) == {
                 left: Decimal("300.00"), arrived: Decimal("300.00"),
             }
@@ -214,12 +185,7 @@ class TestACorrection:
             xfer = _transfer(seed_user, seed_periods_today[3])
             owner = seed_user["user"].id
             day = display_today() - timedelta(days=3)
-            transfer_service.settle_transfer(
-                xfer.id, owner,
-                side_days=(transfer_service.SideDay(
-                    xfer.from_account_id, an_observed_day(day),
-                ),),
-            )
+            shown(xfer, Decimal("-300.00"), day, account=seed_user["account"])
             db.session.commit()
             assert _days(xfer)[1] == _borrowed(day)
 
@@ -231,7 +197,7 @@ class TestACorrection:
             )
             db.session.commit()
 
-            assert _days(xfer)[1] == an_entered_day(day)
+            assert _days(xfer)[1] == _typed(day)
 
 
 class TestAFigureCorrection:
@@ -254,115 +220,35 @@ class TestAFigureCorrection:
             owner = seed_user["user"].id
             left = display_today() - timedelta(days=6)
             arrived = display_today() - timedelta(days=4)
-            transfer_service.settle_transfer(
+            # Ticked on a balance typed that day, and then the bank showed it.
+            anchor = an_assertion(seed_user, observed_on=left, balance="700.00")
+            in_balance(anchor, xfer)
+            shown(xfer, Decimal("-300.00"), left, account=seed_user["account"])
+            transfer_service.update_transfer(
                 xfer.id, owner,
-                side_days=(
-                    transfer_service.SideDay(
-                        xfer.from_account_id, an_observed_day(left),
-                    ),
-                    transfer_service.SideDay(
-                        xfer.to_account_id, an_entered_day(arrived),
-                    ),
-                ),
-            )
-            anchor = (
-                db.session.query(AccountAnchorHistory)
-                .filter_by(account_id=xfer.from_account_id)
-                .order_by(AccountAnchorHistory.id.desc())
-                .first()
-            )
-            transfer_service.record_leg_clearing(
-                transfer_legs.leg_of(xfer, xfer.from_account_id),
-                anchor.id,
+                side_days=(transfer_service.SideDay(
+                    xfer.to_account_id, an_entered_day(arrived),
+                ),),
             )
             db.session.commit()
-            assert _records(xfer)[0].reconciled_by_id == anchor.id
+            assert event_of(xfer).sides[0].in_balance_id == anchor.id
 
             transfer_service.update_transfer(
                 xfer.id, owner, figure=typed(Decimal("310.00")),
             )
             db.session.commit()
 
-            assert _days(xfer) == (an_observed_day(left), an_entered_day(arrived))
-            assert _records(xfer)[0].reconciled_by_id == anchor.id
+            assert _days(xfer) == (_posted(left), _typed(arrived))
+            assert event_of(xfer).sides[0].in_balance_id == anchor.id
 
 
-class TestASettleOverADriftedSide:
-    """Ledger row BAL-578: a settle over a settled parent dates a drifted side on ITS day.
+class TestASettleOverASettledTransfer:
+    """A settle pressed again over money already recorded moves no day.
 
-    The day stated for that side, not the owner's today -- until plan step
-    ``balance:X-bi-6-4d-2``, when the drift became unstorable (the band rule)
-    and the repair went with it; the first case says what still holds.
+    A side of a paid transfer that had lost its day was repaired here (ledger
+    row BAL-578) until the database refused the state: at commit from plan step
+    ``balance:X-bi-6-4d-2``, and in any write since step#6229.
     """
-
-    def test_a_drifted_side_is_refused_and_a_settle_in_its_save_keeps_the_others_day(
-        self, app, seed_user, seed_periods_today,
-    ):
-        """A drifted side is refused at commit; a settle inside the save keeps the other's day.
-
-        The drift is the RETAINED shape (the Savings side reverted alone, its
-        record kept and un-dated), planted behind the seam's back because no
-        door writes it.  Until plan step ``balance:X-bi-6-4c-3`` the settle
-        kept only its status over an already-settled parent, so the stated day
-        was dropped and the repair dated the side on today.
-
-        **The drift is refused at COMMIT since plan step
-        ``balance:X-bi-6-4d-2``** (ruling **R-BAL167** class 2): the side's
-        day is its RECORD's, off the transfer, and a settled transfer holding
-        an un-dated record breaks the band rule.  So the drift is planted and
-        its commit refused, then planted again and the settle run inside the
-        save, which is all the state can ever exist in.  The transfer still
-        says Paid (the shadow's status was asserted until then, class 1) and
-        the Checking side keeps its own day.  DROPPED: the Savings side on
-        ``an_observed_day(savings_day)``.  The repair that honoured a day
-        stated for a drifted side (ledger row BAL-578) went at that step with
-        the state, and inside the save the side borrows the Checking side's
-        day instead (measured).  The plant also wrote the Savings shadow's
-        status and day, which no reader read (class 3), until plan step
-        ``balance:X-bi-6-4d-2`` made a transfer one row (ruling
-        **R-BAL258**); the record is the whole plant now.
-        """
-        with app.app_context():
-            xfer = _transfer(seed_user, seed_periods_today[3])
-            owner = seed_user["user"].id
-            checking_day = display_today() - timedelta(days=6)
-            transfer_service.settle_transfer(
-                xfer.id, owner,
-                side_days=(transfer_service.SideDay(
-                    xfer.from_account_id, an_observed_day(checking_day),
-                ),),
-            )
-            db.session.commit()
-
-            def _drift():
-                """Plant the drift, staged: the Savings side's record un-dated."""
-                record_settle_day(
-                    transfer_side_record(db.session, xfer.id, xfer.to_account_id),
-                    None,
-                )
-                db.session.flush()
-
-            _drift()
-            with refused_by_database_rule(
-                "is settled but its sides hold 1 dated and 1 un-dated",
-            ) as caught:
-                db.session.commit()
-            db.session.rollback()
-            assert f"transfer {xfer.id} " in str(caught.value)
-
-            _drift()
-            savings_day = display_today() - timedelta(days=2)
-
-            transfer_service.settle_transfer(
-                xfer.id, owner,
-                side_days=(transfer_service.SideDay(
-                    xfer.to_account_id, an_observed_day(savings_day),
-                ),),
-            )
-
-            assert xfer.status.is_settled
-            assert _days(xfer)[0] == an_observed_day(checking_day)
-            db.session.rollback()
 
     def test_an_in_band_side_ignores_a_stated_day(
         self, app, seed_user, seed_periods_today,
@@ -372,12 +258,7 @@ class TestASettleOverADriftedSide:
             xfer = _transfer(seed_user, seed_periods_today[3])
             owner = seed_user["user"].id
             day = display_today() - timedelta(days=6)
-            transfer_service.settle_transfer(
-                xfer.id, owner,
-                side_days=(transfer_service.SideDay(
-                    xfer.from_account_id, an_observed_day(day),
-                ),),
-            )
+            shown(xfer, Decimal("-300.00"), day, account=seed_user["account"])
             db.session.commit()
 
             assert transfer_service.settle_transfer(
@@ -389,4 +270,4 @@ class TestASettleOverADriftedSide:
             ) is False
             db.session.commit()
 
-            assert _days(xfer) == (an_observed_day(day), _borrowed(day))
+            assert _days(xfer) == (_posted(day), _borrowed(day))

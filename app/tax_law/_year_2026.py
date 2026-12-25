@@ -25,28 +25,19 @@ from decimal import Decimal
 
 from app.enums import FilingStatusEnum
 from app.tax_law import _north_carolina
-from app.tax_law._types import (
-    FederalCredits,
-    FederalRules,
-    FicaRules,
-    TaxYearLaw,
-    ladder,
-)
+from app.tax_law._assembly import ChildCredit, PublishedYear
+from app.tax_law._types import FederalRules, ladder
 
 SOURCES = (
     "IRS Rev. Proc. 2025-32, sec. 4.01 (tax rate tables), sec. 4.05 (child "
     "tax credit $2,200; refundable $1,700 per child) and sec. 4.14 (standard "
     "deduction)",
-    "IRC sec. 24(h)(4) (credit for other dependents $500)",
     "IRS Pub 15-T (2026), Worksheet 1A line 1g and the Annual Percentage "
     "Method tables' STANDARD Withholding Rate Schedules (the withholding "
     "standard deduction, the return's)",
     "Form W-4 (2026), Step 3 (the withholding child credit, the return's "
     "$2,200)",
     "SSA 2026 COLA fact sheet (Social Security wage base $184,500)",
-    "IRC sec. 3101(a) and (b)(1) (Social Security 6.2%, Medicare 1.45%); "
-    "sec. 3101(b)(2) (Additional Medicare 0.9%) and sec. 3102(f) (withheld "
-    "on wages over $200,000)",
     "N.C.G.S. 105-153.7(a) as rewritten by S.L. 2026-41 sec. 44.1(a) (North "
     "Carolina flat rate 3.99% in 2026)",
     "N.C.G.S. 105-153.5(a)(1) and (a1) (North Carolina standard and child "
@@ -107,25 +98,16 @@ _FEDERAL = {
     ),
 }
 
-_CREDITS = FederalCredits(
-    child_credit_amount=Decimal("2200.00"),
-    other_dependent_credit_amount=Decimal("500.00"),
-    child_credit_refundable_cap=Decimal("1700.00"),
+_CHILD_CREDIT = ChildCredit(
+    amount=Decimal("2200.00"),
+    refundable_cap=Decimal("1700.00"),
 )
 
-_FICA = FicaRules(
-    ss_rate=Decimal("0.0620"),
-    ss_wage_base=Decimal("184500.00"),
-    medicare_rate=Decimal("0.0145"),
-    medicare_surtax_rate=Decimal("0.0090"),
-    medicare_surtax_threshold=Decimal("200000.00"),
-)
-
-YEAR_2026 = TaxYearLaw(
+YEAR_2026 = PublishedYear(
     tax_year=2026,
     sources=SOURCES,
     federal=_FEDERAL,
-    federal_credits=_CREDITS,
-    fica=_FICA,
+    child_credit=_CHILD_CREDIT,
+    ss_wage_base=Decimal("184500.00"),
     states={"NC": _north_carolina.state_year("0.0399")},
 )

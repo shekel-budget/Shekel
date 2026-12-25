@@ -20,23 +20,26 @@ raise or ``None`` out; no Flask import, no writes.
 from datetime import date
 from decimal import Decimal
 
+from app.enums import CardItemKindEnum
 from app.exceptions import ValidationError
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import transfer_legs
+from app.services.status_seam import undo_act, undo_refusal
+from app.utils.balance_predicates import is_cancelled
 from app.utils.dates import display_today
 from app.utils.hidden_row import HiddenRow
 
 
-def closed_purchases_refusal(txn: Transaction) -> "str | None":
-    """Return why *txn*'s purchases may not change, or ``None`` where they may.
+def purchases_are_closed(txn: Transaction) -> bool:
+    """Return whether *txn*'s purchases may not change.
 
     **One rule for every act and every reader** (**ruling#4901**): the
     purchase doors refuse an add, an edit and a delete on it, the purchase list
-    prints its sentence where the add form would stand
-    (:class:`~app.services.entry_service._removals.PurchaseControls`), and the
-    statement matcher asks it before it offers a row a purchase or promises to
-    take one back.
+    prints :func:`closed_purchases_refusal`'s sentence where the add form would
+    stand (:class:`~app.services.entry_service._removals.PurchaseControls`),
+    and the statement matcher asks it before it offers a row a purchase or
+    promises to take one back.
 
     **What decides it is what the row RECORDS, never that it has settled.**  A
     settled row records what moved in one of two ways:
@@ -65,8 +68,28 @@ def closed_purchases_refusal(txn: Transaction) -> "str | None":
     and mark it paid again, lost what a carried envelope had carried: setting
     it back undoes the carry (**ruling#3977**), and Mark Paid makes none.
 
-    So the remedy named here is the one that keeps the money: an envelope that
-    was carried is carried forward again, any other is marked paid again.
+    Args:
+        txn: The purchase's row.  Its ``status`` is read, and the ``entries``
+            of a settled one.
+
+    Returns:
+        ``True`` when no purchase of it may be added, changed or removed.
+    """
+    return (
+        txn.status is not None
+        and txn.status.is_settled
+        and bool(txn.covering_movements)
+    )
+
+
+def closed_purchases_refusal(txn: Transaction) -> "str | None":
+    """Return why *txn*'s purchases may not change, or ``None`` where they may.
+
+    The words of :func:`purchases_are_closed`, with the remedy that keeps the
+    money: undo the payment, make the change, and mark it paid again, or carry
+    it forward again where it was carried.  Where the undo itself is refused,
+    that refusal is said instead (``status_seam.undo_refusal``, step#6229), so
+    the remedy is named only where it works.
 
     It answers where a door raises, because two readers need the answer before
     anything is written: the purchase list, and the matcher's undo, which must
@@ -78,20 +101,21 @@ def closed_purchases_refusal(txn: Transaction) -> "str | None":
 
     Returns:
         The refusal, naming the row, or ``None``.
+
+    Raises:
+        AmountUnresolvable: From ``status_seam.undo_refusal``.
+        UnsupportedStateError: From ``status_seam.undo_refusal``.
     """
-    if (
-        txn.status is None
-        or not txn.status.is_settled
-        or not txn.covering_movements
-    ):
+    if not purchases_are_closed(txn):
         return None
-    remedy = (
-        "Set the row back to Projected, make the change, and mark it paid "
-        "again: it then records what its purchases add up to."
+    undo = undo_act(txn).capitalize()
+    remedy = undo_refusal(txn) or (
+        f"{undo}, make the change, and mark it paid again: it then records "
+        "what its purchases add up to."
         if txn.rolled_into_id is None else
-        "Set the row back to Projected, make the change, and carry it forward "
-        "again. Setting it back takes what it carried out of the next "
-        "paycheck, and marking it paid does not put that back."
+        f"{undo}, make the change, and carry it forward again. The undo takes "
+        "what it carried out of the next paycheck, and marking it paid does "
+        "not put that back."
     )
     return (
         f"{txn.name} has settled and records a fixed figure, so no purchase "
@@ -100,7 +124,30 @@ def closed_purchases_refusal(txn: Transaction) -> "str | None":
     )
 
 
-def hand_purchase_refusal(txn: Transaction, *, is_cash_back: bool) -> "str | None":
+def cancelled_purchase_refusal(txn: Transaction) -> "str | None":
+    """Return why a cancelled *txn* takes no new purchase, or ``None`` where it is not one.
+
+    It expects no spending, so a purchase belongs under a live item.  An add's
+    alone: a purchase already there counts whatever became of its item
+    (step#6230), and may be corrected or removed.
+
+    Args:
+        txn: The row a purchase would be added to.
+
+    Returns:
+        The refusal, naming the row and what to do first, or ``None``.
+    """
+    if not is_cancelled(txn):
+        return None
+    return (
+        f"{txn.name} is cancelled, so it takes no new purchase. Undo the "
+        "cancel first."
+    )
+
+
+def hand_purchase_refusal(
+    txn: Transaction, *, item: "CardItemKindEnum | None",
+) -> "str | None":
     """Return why the owner may add no purchase to *txn* by hand, or ``None``.
 
     What the purchase list prints where its Add form would stand and the add
@@ -114,22 +161,31 @@ def hand_purchase_refusal(txn: Transaction, *, is_cash_back: bool) -> "str | Non
     redemption (``card_cash_back.place_redemption``) adds through the same
     door and is not refused.
 
+    **A card's Interest or Fees row takes one** (step#1247's decision): no
+    other door records by hand a charge no statement shows.
+
+    Then a cancelled row (:func:`cancelled_purchase_refusal`, step#6583),
+    last, because its sentence sends the owner to undo the cancel, and a
+    Cash back row takes no purchase by hand once that is done.
+
     Args:
         txn: The row a purchase would be added to.
-        is_cash_back: Whether it is a row of its card's Cash back item
-            (``card_cash_back_item``), asked by the caller because a screen
-            asks it of every row it draws at once.
+        item: Which of its card's own items it is a row of, or ``None``
+            (``card_item.item_kinds_of_rows``), asked by the caller because a
+            screen asks it of every row it draws at once.
 
     Returns:
         The refusal, naming the row, or ``None``.
     """
     closed = closed_purchases_refusal(txn)
-    if closed is not None or not is_cash_back:
+    if closed is not None:
         return closed
-    return (
-        f"{txn.name} lists the cash back your card has redeemed.  Record a "
-        f"redemption with Redeem on the card's page."
-    )
+    if item is CardItemKindEnum.CASH_BACK:
+        return (
+            f"{txn.name} lists the cash back your card has redeemed.  Record a "
+            f"redemption with Redeem on the card's page."
+        )
+    return cancelled_purchase_refusal(txn)
 
 
 def _reject_closed_purchases(txn: Transaction) -> None:
@@ -400,10 +456,9 @@ def _reject_settlement_record(entry: TransactionEntry) -> None:
     Plan step **X-bi-3a**, ruling **R-BAL39**: a bill (or an envelope closed
     empty) settling on the MANUAL branch has its figure mirrored as ONE
     covering movement, written and kept in step by the status seam alone --
-    the settle re-prices it, a revert un-dates it and keeps it (plan step
-    **X-bi-3e-2**, ruling **R-BAL61**), a day correction on the row re-dates
-    it, and only a ``$0.00`` or a ``purchases`` record withdraws it.  Since
-    that step no purchase list renders it (every purchase-meaning reader
+    the settle writes it, a day or figure correction on the row moves it, and
+    an undo or a ``$0.00`` correction takes it off the books (step#6229).
+    Since plan step **X-bi-3e-2** no purchase list renders it (every purchase-meaning reader
     asks ``Transaction.purchases``, ruling **R-BAL68**), so a door reaches it
     by a crafted id alone; an edit or delete would still move the row's
     money out from under its own record: the day the money moved is the
@@ -423,7 +478,7 @@ def _reject_settlement_record(entry: TransactionEntry) -> None:
 
     **The advice is the PARENT's too since leaf ``X-bi-6-4d-1``**: a
     transfer's payment is corrected on the TRANSFER -- its "Money moved on"
-    box for that side's account and its Actual, the labels its popover shows
+    box for that side's account and its "Amount moved", the labels its page shows
     while the transfer is marked paid -- and a transfer has no purchases to
     be closed from, so the row's advice ("edit the row's settle day ...
     closing the row from its own purchases") named acts no transfer has.  It
@@ -446,15 +501,12 @@ def _reject_settlement_record(entry: TransactionEntry) -> None:
             f"This is the payment record of {parent.name}, written when "
             "that transfer was marked paid. It is not a purchase: change it "
             "on the transfer itself, through its \"Money moved on\" day "
-            f"for {parent.account.name} and its Actual, which the transfer "
-            "shows while it is marked paid."
+            f"for {parent.account.name} and its \"Amount moved\", which the "
+            "transfer shows while it is marked paid."
         )
     raise ValidationError(
         f"This is the payment record of {parent.name}, "
         "written when that row was marked paid. "
-        "It is not a purchase: to change the day its money moved, edit "
-        "the row's settle day; to change the figure, correct the row's "
-        "actual or revert it and mark it paid again. It is withdrawn "
-        "only by a $0.00 actual, or by closing the row from its own "
-        "purchases."
+        "It is not a purchase: change its day, its amount or its account on "
+        "the row itself, which shows them while it is marked paid."
     )

@@ -34,8 +34,8 @@ from app.routes.grid._items import load_grid_items
 from app.services import cash_flow_set, transfer_service
 from app.services.cash_flow_set import CashFlowSet, load_plan_items
 from app.utils.dates import display_today
+from tests._events import bought, paid
 from tests._test_helpers import (
-    add_entry,
     capture_sql_statements,
     create_savings_account,
     generate_row_of,
@@ -43,7 +43,6 @@ from tests._test_helpers import (
     make_every_period_rule,
     make_expense_template,
     read_pass,
-    settle_cash_row,
     state_template_price,
 )
 
@@ -61,7 +60,8 @@ def _add_kinds(seed_user, periods, savings, first, count):
     """Add *count* of each kind of plan item, numbered from *first*.
 
     Committed, so every instance is expired and the next render loads it
-    afresh.
+    afresh.  An envelope's purchase is made on its paycheck's first day, or
+    today in a paycheck still to come.
 
     Args:
         seed_user: The ``seed_user`` fixture's dict.
@@ -72,6 +72,7 @@ def _add_kinds(seed_user, periods, savings, first, count):
         count: How many of each kind to add.
     """
     user_id = seed_user["user"].id
+    today = display_today()
     for number in range(first, first + count):
         envelope = make_expense_template(
             db.session, seed_user, amount="100.00", name=f"Envelope {number}",
@@ -91,14 +92,13 @@ def _add_kinds(seed_user, periods, savings, first, count):
         state_template_price(transfer_template, Decimal("50.00"))
         make_every_period_rule(db.session, transfer_template)
         for index, period in enumerate(periods):
-            add_entry(
-                db.session, seed_user, generate_row_of(envelope, period),
-                Decimal("10.00"), period.start_date,
+            bought(
+                generate_row_of(envelope, period), Decimal("10.00"), min(period.start_date, today),
             )
             row = generate_row_of(bill, period)
             transfer = generate_transfer_of(transfer_template, period)
             if index in _SETTLED_PERIODS:
-                settle_cash_row(row, settled_on=period.start_date)
+                paid(row, on=period.start_date)
                 transfer_service.update_transfer(
                     transfer.id, user_id,
                     status_id=ref_cache.status_id(StatusEnum.DONE),
@@ -212,14 +212,15 @@ def test_the_grids_items_load_what_the_page_reads_and_nothing_pricing_reads(
 ):
     """A grid row comes back with its definition and entries; pricing's inputs stay unloaded.
 
-    The grid's own reads off a row are its definition (the row keys) and its
+    The grid's own reads off a row are its definition (the row keys), its
     entries (the settled and retained maps, the purchase sums, the account
-    chips), and it reads nothing off a transfer but the transfer's columns
-    and joined relationships.  What pricing reads beneath them -- a
-    definition's price series and salary link, a transfer's definition and
-    period -- is the amount model's door's to load, and a row's period is
-    read by nothing on the page (finding BAL-477's census).  The session is
-    expired before the load, so nothing loaded by building the items counts.
+    chips) and its paycheck's first day (which answer for money left over its item
+    reads there, a Decision on step#6530), which is read in the row's own SELECT so
+    that no paycheck is (a Decision on step#6536).  It reads nothing off a transfer but
+    the transfer's columns and joined relationships.  What pricing reads
+    beneath them -- a definition's price series and salary link, a transfer's
+    definition and period -- is the amount model's door's to load.  The session
+    is expired before the load, so nothing loaded by building the items counts.
     """
     with app.app_context():
         savings = create_savings_account(
@@ -239,7 +240,8 @@ def test_the_grids_items_load_what_the_page_reads_and_nothing_pricing_reads(
         for row in rows:
             unloaded = inspect(row).unloaded
             assert "template" not in unloaded and "entries" not in unloaded
-            assert "pay_period" in unloaded
+            assert row.payday == seed_periods_today[4].start_date
+            assert "pay_period" in inspect(row).unloaded
             assert {"amount_versions", "salary_profiles"} <= (
                 inspect(row.template).unloaded
             )

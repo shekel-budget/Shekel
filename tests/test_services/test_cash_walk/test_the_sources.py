@@ -5,26 +5,24 @@ from decimal import Decimal
 
 import pytest
 
-from app.services.cash_ledger import settled_cash_facts, walk_cash_ledger
-from app.services import transaction_service
-from app.services.row_valuation import purchases_total, settled_figure
+from app import ref_cache
+from app.services.cash_ledger import walk_cash_ledger
+from app.services.money_moved import moved_on, spent_on
+from app.services.row_valuation import settled_figure
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.services.ledger_lines import linked_key
 from app.utils.dates import display_today
+from tests._events import bought, paid, payment_of
 from tests._ledger_reads import budgeted_nets_by_day
 from tests._test_helpers import (
     add_txn,
-    an_entered_day,
     create_savings_account,
     create_settled_cash_transaction,
     create_settled_transfer,
-    figure_source_columns,
     freeze_today,
     one_off_row_of,
-    settle_day_columns,
 )
-from app.services.settle_day import record_settle_day
 
 from ._helpers import _instant, _opened_at, _money_facts, _running_balance
 
@@ -81,7 +79,6 @@ class TestSourceFactValuation:
         leaf's output a function of the wall clock -- the corruption shape plan
         step A3 removed from the loan walk.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
         from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
 
         account, scenario = seed_user["account"], seed_user["scenario"]
@@ -98,7 +95,7 @@ class TestSourceFactValuation:
         )
         db.session.commit()
 
-        assert settled_cash_facts(account.id, scenario.id) == []
+        assert moved_on(account.id, scenario.id) == []
         assert _running_balance(account, scenario) == Decimal("1000.00")
 
     def test_a_credit_card_entry_never_leaves_checking(
@@ -131,7 +128,6 @@ class TestSourceFactValuation:
         owner finished the envelope to the day the money actually left, which
         is the whole point of the step.
         """
-        from app.models.transaction_entry import TransactionEntry  # pylint: disable=import-outside-toplevel
         from tests._test_helpers import create_account_of_type, create_envelope_txn  # pylint: disable=import-outside-toplevel
 
         account, scenario = seed_user["account"], seed_user["scenario"]
@@ -144,20 +140,13 @@ class TestSourceFactValuation:
         txn = create_envelope_txn(
             seed_user, db.session, period, "Groceries", Decimal("200.00"),
         )
-        for amount, account_id, day in (
-            (Decimal("120.00"), txn.account_id, date(2026, 1, 5)),
-            (Decimal("80.00"), card.id, date(2026, 1, 6)),
+        for amount, paid_from, day in (
+            (Decimal("120.00"), account, date(2026, 1, 5)),
+            (Decimal("80.00"), card, date(2026, 1, 6)),
         ):
-            db.session.add(TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id, account_id=account_id, owner_id=txn.user_id,
-                user_id=seed_user["user"].id,
-                amount=amount,
-                description="purchase",
-                purchased_on=day,
-                **settle_day_columns(day),
-            ))
-        db.session.flush()
+            bought(
+                txn, amount, day, account=paid_from, bank_day=day, description="purchase",
+            )
         # Settled through PRODUCTION's own verb rather than hand-set: the
         # ``recorded - credit`` formula collapses to the debit-only outflow
         # ONLY because a settled envelope is worth ALL of its entries, so a
@@ -166,17 +155,16 @@ class TestSourceFactValuation:
         # the ``purchases`` basis, which stores no figure at all (plan step
         # X-au-c3) -- the row's own entries state it, and the accessor is what
         # reads it back.
-        transaction_service.settle_transaction(txn)
+        paid(txn, on=date(2026, 2, 1))
         assert settled_figure(txn) == Decimal("200.00")
-        assert purchases_total(list(txn.entries)) == Decimal("200.00")
-        record_settle_day(txn, an_entered_day(date(2026, 2, 1)))
+        assert spent_on(txn) == Decimal("200.00")
         db.session.commit()
 
-        [purchase_fact] = settled_cash_facts(account.id, scenario.id)
-        assert (purchase_fact.settled_on, purchase_fact.delta) == (
+        [purchase_fact] = moved_on(account.id, scenario.id)
+        assert (purchase_fact.side.bank_day.civil, purchase_fact.amount) == (
             date(2026, 1, 5), Decimal("-120.00"),
         )
-        assert purchase_fact.entry_id is not None
+        assert purchase_fact.side.id is not None
         assert _running_balance(account, scenario) == Decimal("880.00")
         # The claim the row-leg move to ``cash_ledger`` rested on (plan step
         # X-a), and the movement's fact inherits it: the walk's delta IS the
@@ -185,7 +173,7 @@ class TestSourceFactValuation:
         # nothing else would catch it.
         assert budgeted_nets_by_day(
             db.session, linked_key(account), scenario.id,
-        ) == {purchase_fact.settled_on: purchase_fact.delta}
+        ) == {purchase_fact.side.bank_day.civil: purchase_fact.amount}
 
     def test_a_settled_transfer_out_reduces_the_walk_like_any_other_row(
         self, db, seed_user, seed_periods,
@@ -194,7 +182,7 @@ class TestSourceFactValuation:
 
         A $300.00 transfer out of Checking is one dated fact on Checking: its
         from-side's record, valued at the transfer's figure
-        (:func:`~app.services.cash_ledger.settled_cash_facts`), exactly as a
+        (:func:`app.services.money_moved.moved_on`), exactly as a
         settled expense's movement is.  Hand-computed: 1000 - 300 = 700.00.
         It said the walk read the transfer's shadow rows and never queried
         ``Transfer``, which leaf ``balance:X-bi-6-4a`` made false.
@@ -233,7 +221,7 @@ class TestAttributionIsOneKey:
 
         Since plan step ``balance:X-bi-4a`` the walk reads MOVEMENTS and no
         row (ruling **R-BAL80**), so it has nothing to refuse: a settled row
-        with no day, built bare with ``settled_on=None`` (the only way to
+        with no day, its status written by hand (the only way to
         construct the state -- every write door refuses it), carries no
         dated movement and is simply absent from the stream.  That absence
         is the "silently dropping it" the old refusal forbade, and the alarm
@@ -249,12 +237,12 @@ class TestAttributionIsOneKey:
         _opened_at(account, _instant(2026, 1, 1))
         txn = add_txn(
             db.session, seed_user, period, "legacy settle", "12.34",
-            status_enum=StatusEnum.DONE, settled_on=None,
         )
+        txn.status_id = ref_cache.status_id(StatusEnum.DONE)
         db.session.commit()
 
-        facts = settled_cash_facts(account.id, scenario.id)
-        assert [fact for fact in facts if fact.transaction_id == txn.id] == []
+        facts = moved_on(account.id, scenario.id)
+        assert [share for share in facts if share.plan is txn] == []
         dc11 = next(
             r for r in check_data_consistency(db.session) if r.check_id == "DC-11"
         )
@@ -297,26 +285,27 @@ class TestAttributionIsOneKey:
         )
         db.session.commit()
 
-        assert txn.settled_on == date(2026, 3, 3)
-        fact, = _money_facts(settled_cash_facts(account.id, scenario.id))
-        assert fact.settled_on == date(2026, 3, 3)
+        assert payment_of(txn).happened_on == date(2026, 3, 3)
+        share, = _money_facts(moved_on(account.id, scenario.id))
+        assert share.side.bank_day.civil == date(2026, 3, 3)
 
 
 class TestTheWalkSeesOnlyItsOwnRows:
-    """Scope: this account, this scenario, contributing rows only."""
+    """Scope: this account and this scenario, whatever state the plan is in."""
 
-    def test_a_non_contributing_row_is_excluded_whatever_it_carries(
+    def test_a_hidden_transfers_payment_counts_until_its_save_is_refused(
         self, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """A soft-deleted transfer's settled leg must move nothing on the walk.
+        """Hiding a transfer changes nothing about the $80.00 that left checking.
 
-        The guard that matters most for money: every valuation is TOTAL over
-        the contributing gate -- a movement under a non-contributing parent
-        moves nothing (``movement_cash_leg``, ruling **R-FM**) and the row is
-        worth nothing (``covered_cash_leg``, ruling **R-BAL81**) -- but without
-        the SQL exclusion the row would still enter the stream.  Both defences
-        were pinned until plan step ``balance:X-bi-6-4d-2`` (the row absent,
-        AND every valuation of it zero); the second is pinned since (below).
+        The walk, ``movement_cash_leg`` and the one reader ask nothing of
+        a movement's parent (step#6230), so inside the save that hides the
+        transfer its payment is still worth ``-$80.00`` and checking reads
+        ``1,000.00 - 80.00 = $920.00``, as it did before.  Every one of them
+        read ``0.00``, and checking its $1,000.00 opening, until that step: a
+        hidden plan's money counted for nothing.  Its first Decision rules the
+        change.  What keeps the state out of the books is the database, which
+        refuses the commit.
 
         **The hidden row is a transfer's leg because no other can hold a
         movement** (ruling **R-CC92**, plan step ``credit_card:CC-5-4a-4``):
@@ -337,23 +326,15 @@ class TestTheWalkSeesOnlyItsOwnRows:
         refuses a transfer hidden holding one.  The transfer is hidden by
         SQL with the payments left on, the Checking leg -- its transfer and
         its side's record -- is valued inside the save, and the commit is
-        then refused.  It also hid the transfer's two twin rows by SQL; from
-        plan step ``balance:X-bi-6-4d-2``'s create door on there are none, so
-        that statement touched no row (measured at that step's
-        vacuous-residue checkpoint), and it is dropped.
-        DROPPED: ``settled_cash_facts(...) == []``.  Inside the save the walk
-        lists the hidden transfer's record as a fact at ``0.00``: finding
-        **BAL-534** deleted the walk's hidden-transfer filter, because the
-        state cannot be committed.  Every valuation is still zero and the
-        balance is unmoved.
+        then refused.
         """
         # pylint: disable=import-outside-toplevel
         from sqlalchemy import text
 
         from app.models.transaction_entry import TransactionEntry
         from app.services.cash_ledger import movement_cash_leg
-        from app.services.status_seam import covered_cash_leg
         from app.services.transfer_legs import TransferLeg
+        from tests._paid_on import paid_on
         from tests._test_helpers import refused_by_database_rule
 
         account, scenario = seed_user["account"], seed_user["scenario"]
@@ -367,9 +348,9 @@ class TestTheWalkSeesOnlyItsOwnRows:
             amount=Decimal("80.00"), settled_on=date(2026, 2, 1),
         )
         db.session.commit()
-        assert [fact.delta for fact in settled_cash_facts(
+        assert [share.amount for share in moved_on(
             account.id, scenario.id,
-        )] == [Decimal("-80.00")], "the leg must reach the walk while it counts"
+        )] == [Decimal("-80.00")], "the leg must reach the walk before it is hidden"
 
         # Hidden the way the soft delete left it until the step, less the
         # twins it also flagged (none exist since plan step
@@ -390,14 +371,14 @@ class TestTheWalkSeesOnlyItsOwnRows:
         ).one()
 
         assert leg.is_deleted is True
-        assert covered_cash_leg(leg, leg.account_id) == Decimal("0.00")
+        assert paid_on(leg, leg.account_id) == Decimal("-80.00")
         assert leg.covering_movements, (
             "the leg must carry its payment or this grades nothing"
         )
         assert {
             movement_cash_leg(leg, entry) for entry in leg.covering_movements
-        } == {Decimal("0.00")}
-        assert _running_balance(account, scenario) == Decimal("1000.00")
+        } == {Decimal("-80.00")}
+        assert _running_balance(account, scenario) == Decimal("920.00")
 
         with refused_by_database_rule(
             "was deleted while it still holds a recorded payment",
@@ -431,7 +412,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
         )
         db.session.commit()
 
-        assert settled_cash_facts(account.id, scenario.id) == []
+        assert moved_on(account.id, scenario.id) == []
         assert _running_balance(account, scenario) == Decimal("1000.00")
         # ...and the SAME assertions replay in the other scenario, against its
         # own row.
@@ -453,7 +434,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
         )
         db.session.commit()
 
-        assert settled_cash_facts(account.id, scenario.id) == []
+        assert moved_on(account.id, scenario.id) == []
         assert _running_balance(account, scenario) == Decimal("1000.00")
 
     def test_a_liability_accounts_negative_anchor_walks_ledger_native(
@@ -581,7 +562,7 @@ class TestASourceCannotPredateTheBooks:
         walk = walk_cash_ledger(account.id, scenario.id)
         assert walk.opening.opened_on == date(2026, 1, 31)
         assert sorted(
-            (fact.settled_on, fact.delta) for fact in _money_facts(walk.source_facts)
+            (share.side.bank_day.civil, share.amount) for share in _money_facts(walk.moved)
         ) == [
             (date(2026, 2, 5), Decimal("-500.00")),
             (date(2026, 2, 20), Decimal("-120.00")),

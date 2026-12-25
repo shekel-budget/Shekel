@@ -13,18 +13,19 @@ from datetime import date
 import pytest
 
 from app import ref_cache
-from app.enums import AmountSourceEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import AmountSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.statement_match import StatementMatchCreation
 from app.services import pay_calendar, statement_match, transfer_service
 from app.services.amount_ownership import derived_ownership
 from app.services.one_time_transfer import (
     OneTimeTransferToPlace,
     place_one_time_transfer,
 )
-from app.services.settle_day import SettleDay, recorded_settle_day
 from app.utils.dates import display_today
+
+from tests._events import BankDay, HowKnown, all_made, matches, shown
+from tests._test_helpers import an_entered_day, undo_payment
 
 from .._builders import a_scope, a_submission
 from ._helpers import (
@@ -32,9 +33,8 @@ from ._helpers import (
     a_card,
     a_line,
     a_savings,
+    bank_day_on,
     make,
-    matches_of,
-    side_record,
     transfers_of,
 )
 
@@ -139,17 +139,18 @@ class TestMatchingThePayingLineMovesIt:
         _, transfer = _pressed_on_the_cards_line(seed_user)
         moved_from = transfer.version_id
         definition_at = transfer.template.version_id
-        (record,) = db.session.query(StatementMatchCreation).all()
-        assert record.created_definition_version_id == definition_at
+        (record,) = all_made()
+        assert record.definition_version == definition_at
 
         _match_checking_line(seed_user, transfer)
 
         assert _placed(transfer) == (seed_periods[1].id, EVE, EVE)
         assert transfer.version_id != moved_from
         assert transfer.template.version_id == definition_at
-        assert (
-            record.created_version_id, record.created_definition_version_id,
-        ) == (transfer.version_id, definition_at)
+        (record,) = all_made()
+        assert (record.version, record.definition_version) == (
+            transfer.version_id, definition_at,
+        )
 
     @pytest.mark.usefixtures("seed_periods")
     def test_each_side_keeps_its_own_banks_day(self, app, db, seed_user):
@@ -158,12 +159,8 @@ class TestMatchingThePayingLineMovesIt:
 
         _match_checking_line(seed_user, transfer)
 
-        assert recorded_settle_day(
-            side_record(transfer, seed_user["account"]),
-        ) == SettleDay(day=EVE, basis=SettledDayBasisEnum.OBSERVED)
-        assert recorded_settle_day(side_record(transfer, card)) == SettleDay(
-            day=PAYDAY, basis=SettledDayBasisEnum.OBSERVED,
-        )
+        assert bank_day_on(transfer, seed_user["account"]) == BankDay(EVE, HowKnown.BANK)
+        assert bank_day_on(transfer, card) == BankDay(PAYDAY, HowKnown.BANK)
         assert transfer.status_id == ref_cache.status_id(StatusEnum.DONE)
 
     def test_in_ONE_paycheck_only_its_due_day_moves(
@@ -221,7 +218,7 @@ class TestMatchingThePayingLineMovesIt:
             transfer.id, seed_user["user"].id,
             side_days=(transfer_service.SideDay(
                 seed_user["account"].id,
-                SettleDay(day=date(2026, 1, 28), basis=SettledDayBasisEnum.ENTERED),
+                an_entered_day(date(2026, 1, 28)),
             ),),
         )
         db.session.commit()
@@ -230,35 +227,6 @@ class TestMatchingThePayingLineMovesIt:
         _match_checking_line(seed_user, transfer)
 
         assert _placed(transfer) == (seed_periods[1].id, EVE, EVE)
-
-    def test_one_set_back_to_PROJECTED_is_settled_and_moved(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """Setting it back keeps the act that made it, so matching Checking's line moves it.
-
-        Its Checking side is offered as a planned leg then, so the match
-        settles it, stating the move in the same call.
-        """
-        card, transfer = _pressed_on_the_cards_line(seed_user)
-        transfer_service.update_transfer(
-            transfer.id, seed_user["user"].id,
-            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-        )
-        db.session.commit()
-        assert len(matches_of(seed_user)) == 1
-
-        _match_checking_line(seed_user, transfer)
-
-        assert transfer.status_id == ref_cache.status_id(StatusEnum.DONE)
-        assert _placed(transfer) == (seed_periods[1].id, EVE, EVE)
-        assert recorded_settle_day(
-            side_record(transfer, seed_user["account"]),
-        ) == SettleDay(day=EVE, basis=SettledDayBasisEnum.OBSERVED)
-        # The card's kept record lost its day at the revert, so it borrows
-        # Checking's now.
-        assert recorded_settle_day(side_record(transfer, card)) == SettleDay(
-            day=EVE, basis=SettledDayBasisEnum.BORROWED,
-        )
 
 
 class TestWhatAMatchLeavesWhereItIs:
@@ -279,7 +247,10 @@ class TestWhatAMatchLeavesWhereItIs:
         assert _placed(transfer) == (seed_periods[1].id, EVE, EVE)
 
     def test_one_the_owner_MOVED_stays(self, app, db, seed_user, seed_periods):
-        """Moved to the 02-13 paycheck by hand, it stays there, due on the day of the move."""
+        """Moved to the 02-13 paycheck by hand, it stays there, due on the day of the move.
+
+        The move gave it no day of its own (step#6536), so it answers none.
+        """
         _, transfer = _pressed_on_the_cards_line(seed_user)
         transfer_service.update_transfer(
             transfer.id, seed_user["user"].id, pay_period_id=seed_periods[3].id,
@@ -289,19 +260,19 @@ class TestWhatAMatchLeavesWhereItIs:
         # today (ruling#2991, dev's since step#1033; ruling#5706 set this
         # case to it), and these tests' today is 03-20, after 02-13.
         moved_to = display_today()
-        assert _placed(transfer) == (seed_periods[3].id, moved_to, moved_to)
+        assert _placed(transfer) == (seed_periods[3].id, moved_to, None)
 
         _match_checking_line(seed_user, transfer)
 
-        assert _placed(transfer) == (seed_periods[3].id, moved_to, moved_to)
+        assert _placed(transfer) == (seed_periods[3].id, moved_to, None)
 
     def test_one_the_owner_moved_KEEPING_its_day_stays(
         self, app, db, seed_user, seed_periods,
     ):
         """Pressed on Savings' 02-03 line, moved to the 02-13 paycheck still due 02-03: it stays.
 
-        02-03 is not its old paycheck's start, so the move kept the day
-        (ruling R-BAL93), and only the paycheck says the owner moved it.  Off
+        The bank gave it 02-03, so the move kept the day (step#6536), and only
+        the paycheck says the owner moved it.  Off
         a card, since a move into a card dates the payment today (ruling#2991),
         so on a card no move keeps its day (ruling#5706 put this case on
         Savings).
@@ -354,6 +325,25 @@ class TestWhatAMatchLeavesWhereItIs:
         assert _placed(transfer) == (
             seed_periods[2].id, date(2026, 2, 2), date(2026, 2, 2),
         )
+
+    def test_one_UNDONE_stays(self, app, db, seed_user, seed_periods):
+        """Set back to Projected, it is the owner's plan: Checking's line pays it where it is.
+
+        The undo takes the press's act away with the payment (step#6229), so
+        nothing says the button made it.  While a revert kept the act, the
+        match moved it to 01-29.  The card's side has no day of its own left,
+        so it borrows Checking's.
+        """
+        card, transfer = _pressed_on_the_cards_line(seed_user)
+        undo_payment(transfer)
+        assert not matches()
+
+        _match_checking_line(seed_user, transfer)
+
+        assert transfer.status_id == ref_cache.status_id(StatusEnum.DONE)
+        assert _placed(transfer) == (seed_periods[2].id, PAYDAY, PAYDAY)
+        assert bank_day_on(transfer, seed_user["account"]) == BankDay(EVE, HowKnown.BANK)
+        assert bank_day_on(transfer, card) == BankDay(EVE, HowKnown.WORKED_OUT)
 
     def test_one_the_owner_REDATED_stays(self, app, db, seed_user, seed_periods):
         """Re-dated to 02-02 in its own paycheck by hand, it stays due 02-02."""
@@ -411,13 +401,7 @@ class TestWhatAMatchLeavesWhereItIs:
             ),
             scenario_id=seed_user["scenario"].id, due_date=PAYDAY,
         )
-        transfer_service.settle_transfer(
-            transfer.id, seed_user["user"].id,
-            side_days=(transfer_service.SideDay(
-                card.id,
-                SettleDay(day=PAYDAY, basis=SettledDayBasisEnum.OBSERVED),
-            ),),
-        )
+        shown(transfer, MOVED, PAYDAY, account=card)
         db.session.commit()
         assert transfer.amount_ownership == derived_ownership(
             AmountSourceEnum.TEMPLATE,
@@ -426,7 +410,7 @@ class TestWhatAMatchLeavesWhereItIs:
         _match_checking_line(seed_user, transfer)
 
         assert _placed(transfer) == (seed_periods[2].id, PAYDAY, PAYDAY)
-        assert side_record(transfer, seed_user["account"]).settled_on == EVE
+        assert bank_day_on(transfer, seed_user["account"]).day == EVE
 
 
 class TestNoPaycheckHoldsThePayingDay:
@@ -451,7 +435,7 @@ class TestNoPaycheckHoldsThePayingDay:
             )
 
         assert _placed(transfer) == (seed_periods[0].id, first, first)
-        assert recorded_settle_day(
-            side_record(transfer, seed_user["account"]),
-        ) == SettleDay(day=first, basis=SettledDayBasisEnum.BORROWED)
-        assert len(matches_of(seed_user)) == 1
+        assert bank_day_on(transfer, seed_user["account"]) == BankDay(
+            first, HowKnown.WORKED_OUT,
+        )
+        assert len(matches()) == 1

@@ -12,9 +12,18 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import status_seam
 from app.services.row_valuation import settled_figure
-from app.services.settle_day import record_settle_day, recorded_settle_day
+from app.services.settle_day import recorded_settle_day
+from app.utils.dates import display_today
 from tests._ledger_reads import net_booked_by_day
-from tests._test_helpers import an_asserted_day, an_entered_day, create_envelope_txn
+from tests._events import in_balance
+from tests._test_helpers import (
+    an_asserted_day,
+    an_entered_day,
+    append_balance_assertion,
+    create_envelope_txn,
+    leftover_answer_for,
+    settle_instant_on,
+)
 
 from ._helpers import _gas_envelope, _full_edit_save
 
@@ -50,7 +59,7 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
                 seed_user, db.session, seed_periods_today[3],
                 "Electricity", Decimal("500.00"),
             )
-            txn.template.is_envelope = False
+            txn.template.leftover_answer_id = leftover_answer_for()
             db.session.commit()
             txn_id = txn.id
 
@@ -104,7 +113,7 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
                 seed_user, db.session, seed_periods_today[3],
                 "Electricity", Decimal("500.00"),
             )
-            txn.template.is_envelope = False
+            txn.template.leftover_answer_id = leftover_answer_for()
             db.session.commit()
             txn_id = txn.id
             assert auth_client.post(
@@ -153,7 +162,7 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
                 seed_user, db.session, seed_periods_today[3],
                 "Electricity", Decimal("500.00"),
             )
-            txn.template.is_envelope = False
+            txn.template.leftover_answer_id = leftover_answer_for()
             db.session.commit()
             txn_id = txn.id
             assert auth_client.post(
@@ -202,7 +211,7 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
                 seed_user, db.session, seed_periods_today[3],
                 "Electricity", Decimal("200.00"),
             )
-            txn.template.is_envelope = False
+            txn.template.leftover_answer_id = leftover_answer_for()
             db.session.commit()
             txn_id = txn.id
             assert auth_client.post(
@@ -262,7 +271,7 @@ class TestAChangedFigureBesideARevert:
         txn = create_envelope_txn(
             seed_user, session, period, "Electricity", Decimal("500.00"),
         )
-        txn.template.is_envelope = False
+        txn.template.leftover_answer_id = leftover_answer_for()
         session.commit()
         txn_id = txn.id
         assert auth_client.post(
@@ -340,10 +349,10 @@ class TestAChangedFigureBesideARevert:
             db.session.expire_all()
             after = db.session.get(Transaction, txn_id)
             assert after.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            # The ASSERTION is withdrawn and WHAT MOVED is kept, so the
-            # revert / edit / re-settle round trip stays lossless.
+            # The echoed figure asserted nothing: the payment went (step#6229).
             assert after.settled_on is None
-            assert status_seam.recorded_settlement(after).amount == Decimal("245.32")
+            assert after.entries == []
+            assert status_seam.recorded_settlement(after) is None
 
 
 class TestAReSubmittedDayDoesNotRestateItsBASIS:
@@ -366,18 +375,16 @@ class TestAReSubmittedDayDoesNotRestateItsBASIS:
     """
 
     @staticmethod
-    def _settled_on_a_bound(auth_client, seed_user, period):
+    def _settled_on_a_bound(seed_user, period):
         """Return a Paid row whose day is an ``asserted`` BOUND, as the panel leaves it."""
         txn = _gas_envelope(seed_user, period)
-        txn_id = txn.id
-        assert auth_client.post(
-            f"/transactions/{txn_id}/mark-done",
-        ).status_code == 200
-        db.session.expire_all()
-        paid = db.session.get(Transaction, txn_id)
-        record_settle_day(paid, an_asserted_day(paid.settled_on))
+        balance = append_balance_assertion(
+            db.session, seed_user["account"], Decimal("1000.00"),
+            settle_instant_on(display_today()),
+        )
+        in_balance(balance, txn)
         db.session.commit()
-        return db.session.get(Transaction, txn_id)
+        return txn
 
     def test_an_untouched_save_keeps_the_asserted_basis(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -390,9 +397,7 @@ class TestAReSubmittedDayDoesNotRestateItsBASIS:
         is reported as a day the owner typed.
         """
         with app.app_context():
-            paid = self._settled_on_a_bound(
-                auth_client, seed_user, seed_periods_today[3],
-            )
+            paid = self._settled_on_a_bound(seed_user, seed_periods_today[3])
             txn_id, day = paid.id, paid.settled_on
 
             resp = _full_edit_save(
@@ -416,9 +421,7 @@ class TestAReSubmittedDayDoesNotRestateItsBASIS:
         the same laundering in the other direction.
         """
         with app.app_context():
-            paid = self._settled_on_a_bound(
-                auth_client, seed_user, seed_periods_today[3],
-            )
+            paid = self._settled_on_a_bound(seed_user, seed_periods_today[3])
             txn_id = paid.id
             corrected = paid.settled_on - timedelta(days=2)
 

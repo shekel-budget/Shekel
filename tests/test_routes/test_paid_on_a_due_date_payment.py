@@ -37,10 +37,10 @@ from app import ref_cache
 from app.enums import CardPaymentModeEnum, SettledDayBasisEnum, StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
-from app.services import transfer_service
 from app.services.balance_at import BalanceContext, balance_at
 from app.services.settle_day import SettleDay, recorded_settle_day
 from app.services.transfer_legs import transfer_sides
+from tests._events import shown
 from tests._test_helpers import freeze_today
 from tests.test_routes._statement_forms import form_fields
 from tests.test_services.test_card_payment_price import (
@@ -238,12 +238,8 @@ class TestThePopoverSaysWhichDayTheCardHolds:
             template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
             _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
             row = _row(template, _JAN_16)
-            transfer_service.settle_transfer(
-                row.id, row.user_id,
-                side_days=(transfer_service.SideDay(
-                    row.from_account_id,
-                    SettleDay(date(2026, 1, 20), SettledDayBasisEnum.OBSERVED),
-                ),),
+            shown(
+                row, Decimal("-800.00"), date(2026, 1, 20), account=seed_user["account"],
             )
             db.session.commit()
 

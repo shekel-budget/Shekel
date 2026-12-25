@@ -26,9 +26,7 @@ from app.routes._mobile_card import RenderTarget, render_mobile_card
 from app.routes._render_helpers import render_transaction_cell
 from app.routes.transactions._bp import transactions_bp
 from app.schemas.validation import (
-    CreditPressSchema,
     MarkDoneSchema,
-    ShownLinesSchema,
     TransactionDeleteSchema,
     TransactionItemUpdateSchema,
     TransactionUpdateSchema,
@@ -36,8 +34,8 @@ from app.schemas.validation import (
     InlineTransactionCreateSchema,
 )
 from app.services import grid_view_service
-from app.services.card_cash_back_item import holds_cash_back
-from app.services.state_machine import finalised_edit_rejection
+from app.services.state_machine import PlanFact
+from app.services.status_seam import locked_edit_refusal
 from app.services.pay_calendar import calendar_for
 from app.utils.auth_helpers import (
     get_accessible_transaction,
@@ -56,7 +54,10 @@ from app.utils.error_fragments import (
 _INVALID_REFERENCE_MSG = INVALID_REFERENCE_MSG
 
 # Money / period / category / due-date fields that the finalised-row edit
-# lock (#26) protects.  Names match :class:`TransactionUpdateSchema` (the
+# lock (#26) protects, each with the plan's fact it writes, in the order a
+# refusal says them; which of them a status locks is
+# ``state_machine.edit_is_locked``'s (a paid row's category is open).  Names
+# match :class:`TransactionUpdateSchema` (the
 # loaded ``data`` dict for both the regular and the transfer-shadow PATCH
 # paths).  Display fields (``notes``, ``name``) and the ad-hoc visibility
 # flags stay editable on a finalised row; the ``status_id`` transition is
@@ -66,9 +67,9 @@ _INVALID_REFERENCE_MSG = INVALID_REFERENCE_MSG
 # Every member below is a BUDGET DECISION the user made, locked so a paid
 # movement cannot be retroactively rewritten; the settle day is an OBSERVED
 # FACT about their bank, and an observed fact gets corrected when the statement
-# says otherwise.  Locking it would make the correction UNREACHABLE -- reverting
-# to Projected and re-settling stamps TODAY, so "this actually cleared last
-# Tuesday" would be inexpressible.  It is the same line ``TransactionEntry``
+# says otherwise.  Locking it would make the correction UNREACHABLE -- undoing
+# the payment and marking it paid again stamps TODAY, so "this actually cleared
+# last Tuesday" would be inexpressible.  It is the same line ``TransactionEntry``
 # draws one table over (``purchased_on`` guarded, ``settled_on`` freely
 # editable on the inline form).
 #
@@ -80,12 +81,14 @@ _INVALID_REFERENCE_MSG = INVALID_REFERENCE_MSG
 # other split a pair that belongs together.  The estimate and the actual are
 # different facts and get different boxes: the estimate is the budget decision
 # the lock protects, and the actual is what the statement says.  Locking it made
-# the only correction path revert-and-re-settle, which silently re-booked a
-# retained figure over a re-planned amount -- so the lock did not merely
-# inconvenience, it produced a wrong number.
-_LOCKED_EDIT_FIELDS = frozenset({
-    "estimated_amount", "category_id", "pay_period_id", "due_date",
-})
+# the only correction path undo-and-pay-again, which takes the whole payment
+# away to change one number in it.
+_LOCKED_EDIT_FIELDS = {
+    "estimated_amount": PlanFact.AMOUNT,
+    "category_id": PlanFact.CATEGORY,
+    "pay_period_id": PlanFact.PAYCHECK,
+    "due_date": PlanFact.DUE_DATE,
+}
 
 logger = logging.getLogger(__name__)
 
@@ -109,15 +112,6 @@ _mark_done_schema = MarkDoneSchema()
 # **R-CC127** / **R-CC131**).
 _delete_dialog_schema = TransactionDeleteSchema()
 
-# The Credit press's form (task#3056): the day and the card the
-# popover shows, and the bank lines its caption named for a kept payment the
-# press puts on the card (ruling **R-CC127**).
-_credit_press_schema = CreditPressSchema()
-
-# Undo CC's: the bank lines the page named for what it frees, the payment it
-# takes off the card -- a DELETE's query string (plan step
-# ``credit_card:CC-5-4a-5``, ruling **R-CC80**; task#3055).
-_undo_credit_schema = ShownLinesSchema()
 
 
 def _mark_done_success_response(txn, target):
@@ -144,9 +138,9 @@ def _mark_done_success_response(txn, target):
         (``routes/transfers/_helpers._render_post_mutation_cell``), which
         keeps ``gridRefresh`` because the far leg's cell may change too and
         only a full reload re-renders it today;
-        ``mark_credit`` / ``cancel_transaction`` / ``unmark_credit``
-        likewise keep ``gridRefresh`` because they add or remove grid
-        rows, which an in-place cell swap cannot express.
+        ``mark_credit`` / ``cancel_transaction`` / the paid page's Undo
+        likewise keep ``gridRefresh`` because each can change another
+        cell, which an in-place cell swap cannot express.
 
     Args:
         txn: The settled Transaction.
@@ -325,6 +319,29 @@ def _row_gone_is_not_found(_exc):
     return "Not found", 404
 
 
+def _changed_day_records_nothing(txn):
+    """Return the sentence for a day changed beside Credit that no payment takes.
+
+    step#5160's Decision: a day changed under "Money moved on" is the
+    payment's, and a Save that leaves the bill unpaid records none.  Said in
+    two places from here, so they cannot come to differ: on the popup's day
+    box, where ``static/js/grid_edit.js`` holds the press with the popup open,
+    and in the door's refusal of one that was sent all the same
+    (:func:`._gates._place_a_day_changed_beside_credit`).
+
+    Args:
+        txn: The bill the popup is open on.
+
+    Returns:
+        The sentence, naming the bill and what to press.
+    """
+    return (
+        f'{txn.name} is not being marked paid, so the new day under "Money '
+        'moved on" has nothing to record. Press Paid or Credit to record the '
+        "payment on that day, or put the day back as it was and press Save."
+    )
+
+
 def _deleted_row_change_refusal(gone):
     """Return the sentence a Save on a hidden row is refused with.
 
@@ -360,9 +377,8 @@ def _gone_transaction_response(gone, refusal, txn_id, target=None):
     of a one-off row its delete removed.  The desktop cell becomes the red
     "Deleted" of ruling **R-CC102** (``grid/_transaction_cell_gone.html``) --
     "Archived" for a row whose recurring item is archived, so the word agrees
-    with the sentence behind it (ruling **R-CC108**) -- and the phone card the
-    banner-only card the cancelled-row refusal already uses
-    (``grid/_mobile_card_error.html``), each carrying the sentence
+    with the sentence behind it (ruling **R-CC108**) -- and the phone card a
+    card holding the banner alone (``grid/_mobile_card_error.html``), each carrying the sentence
     :func:`~app.utils.error_fragments.refusal_for_a_gone_row` chooses (plan
     step ``credit_card:CC-5-4a-4``, rulings **R-CC101**, **R-CC104**,
     **R-CC107**).  Designed and a 404: the door answers the row "not found"
@@ -454,11 +470,11 @@ def _door_naming_a_gone_row(refusal):
 def _finalised_edit_response(txn, data):
     """Reject locked-field edits on a finalised (is_immutable) transaction.
 
-    Looks up the current and (if the PATCH transitions status) the new
-    :class:`Status` BEFORE the caller's ``setattr`` loop dirties the
+    Looks up the new :class:`Status` (if the PATCH transitions status)
+    BEFORE the caller's ``setattr`` loop dirties the
     session -- matching ``_resolve_status_change``'s autoflush-safe
-    ordering -- and defers the policy decision to
-    :func:`finalised_edit_rejection`.  Applies to the edit path
+    ordering -- and defers the policy and its words to
+    :func:`~app.services.status_seam.locked_edit_refusal`.  Applies to the edit path
     (``mutations._apply_regular_update``), the one user edit entry point
     since leaf ``balance:X-bi-6-1`` (the transfer-shadow path it shared
     the guard with is gone; a transfer's PATCH has its own,
@@ -471,14 +487,6 @@ def _finalised_edit_response(txn, data):
     both mutation modules need is exactly this module's purpose -- the
     alternative is one module importing the other, which closes a cycle.
 
-    **The category of a card's Cash back row is open though the row is Paid**
-    (step#1038, ruling#5812: "all cash back counts under one category he picks
-    for the item").  Every row of that item is Paid from birth and may not be
-    set back, so the lock's own way round, revert and correct, does not exist
-    there; and the category is the item's rather than this row's, so filing it
-    re-files every redemption alike (``definition_edit``) and rewrites no
-    figure.
-
     Args:
         txn: The Transaction (or transfer shadow) being edited.
         data: The schema-loaded PATCH payload (``version_id`` already
@@ -489,16 +497,13 @@ def _finalised_edit_response(txn, data):
         edited on a finalised row not being reverted to a mutable
         status, or ``None`` when the edit may proceed.
     """
-    locked = _LOCKED_EDIT_FIELDS & data.keys()
-    if not locked or (locked == {"category_id"} and holds_cash_back(txn)):
-        return None
-    current_status = db.session.get(Status, txn.status_id)
     new_status = (
         db.session.get(Status, data["status_id"])
         if "status_id" in data else None
     )
-    message = finalised_edit_rejection(
-        current_status, new_status, context="transaction",
+    message = locked_edit_refusal(
+        txn, new_status,
+        [fact for field, fact in _LOCKED_EDIT_FIELDS.items() if field in data],
     )
     if message is None:
         return None
@@ -708,8 +713,8 @@ def _verify_owned_fks_in_update(data):
     "404 for both not found and not yours").
 
     **It hands the TARGET paycheck back since plan step ``balance:X-bi-7b``**
-    rather than discarding it: a period move re-places a one-off on that
-    paycheck's start (ruling **R-BAL33**), and the calendar has already
+    rather than discarding it: a one-off given no day is due on that
+    paycheck's start once moved there, and the calendar has already
     answered which paycheck that is.  Deriving it again at the field write
     would be the second derivation of one owner's calendar in one request
     that ledger row **P68** measured and C2-f3c closed.

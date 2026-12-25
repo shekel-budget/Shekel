@@ -1,8 +1,10 @@
 """The helpers and constants every part of this package shares: the module-level helpers of
-``tests/test_routes/test_statement_reconcile.py``, moved verbatim by ``tools/split``.
+``tests/test_routes/test_statement_reconcile.py``, moved verbatim by ``tools/split``, and the
+reader of where a card's MATCH pane stands in a page (:class:`PaneSpan`).
 """
 
 import re
+from html.parser import HTMLParser
 
 from werkzeug.datastructures import MultiDict
 
@@ -460,3 +462,61 @@ def _card_markup(page, line_id):
     opened = page.index(f'id="rec-card-{line_id}"')
     nxt = page.find('id="rec-card-', opened + 1)
     return page[opened:] if nxt == -1 else page[opened:nxt]
+
+
+class PaneSpan(HTMLParser):
+    """Find where one card's MATCH pane stands in a page.
+
+    **The pane is what htmx swaps, start tag to end tag**: the card's one
+    element of class ``rec-match``, which is first the placeholder the page
+    renders (``verb_pane`` in ``accounts/_statement_reconcile_macros.html``)
+    and then each pane that replaces it (``accounts/_statement_reconcile_match
+    .html``), every one swapped ``outerHTML``.
+
+    Attributes:
+        line_id: The bank line the card is about.
+        span: ``(start, end)`` of the pane in the page's text, ``end`` ``None``
+            until its end tag is read; ``None`` while no pane is found.
+    """
+
+    def __init__(self, line_id: int, html: str):
+        super().__init__(convert_charrefs=True)
+        self.line_id = line_id
+        self.span: "tuple[int, int | None] | None" = None
+        self._html = html
+        # Lines counted as the parser counts them, at each "\n" only
+        # (``_markupbase.ParserBase.updatepos``): ``splitlines`` also breaks at
+        # "\r", "\f", "\u2028" and others, which a row's name can carry, and
+        # would put every offset after one a line early.
+        self._lines = [0]
+        for line in html.split("\n")[:-1]:
+            self._lines.append(self._lines[-1] + len(line) + 1)
+        self._in_card = False
+        self._divs = 0
+        self.feed(html)
+        self.close()
+
+    def _at(self) -> int:
+        """Return where the tag being read starts, in the page's text."""
+        line, column = self.getpos()
+        return self._lines[line - 1] + column
+
+    def handle_starttag(self, tag, attrs):
+        """Enter the card, start its pane, or count a div inside it."""
+        attr = dict(attrs)
+        if tag == "details":
+            self._in_card = attr.get("id") == f"rec-card-{self.line_id}"
+        elif tag == "div" and self._divs:
+            self._divs += 1
+        elif tag == "div" and self._in_card and self.span is None \
+                and "rec-match" in (attr.get("class") or "").split():
+            self.span, self._divs = (self._at(), None), 1
+
+    def handle_endtag(self, tag):
+        """Leave the card, or close a div of the pane and, with its last, the pane."""
+        if tag == "details":
+            self._in_card = False
+        elif tag == "div" and self._divs:
+            self._divs -= 1
+            if not self._divs:
+                self.span = (self.span[0], self._html.index(">", self._at()) + 1)

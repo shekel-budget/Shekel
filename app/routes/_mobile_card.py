@@ -29,6 +29,7 @@ from app.routes._render_helpers import (
     render_transaction_cell,
 )
 from app.services import grid_view_service
+from app.services.card_payment_notes import payment_notes_by_key
 from app.services.entry_service import (
     build_entry_lists_dict,
     build_entry_sums_dict,
@@ -128,9 +129,9 @@ def render_mobile_card(
     implementation of the rule this arc exists to state once.
 
     **And that owner's accounts, since plan step ``credit_card:CC-5-2``**,
-    for the envelope's add-purchase account picker and CC tick -- the
-    owner's, whatever page the card is on, the purchase door's own predicate
-    (``movement_account.owner_accounts``, task#3232).
+    for the envelope's add-purchase account picker and CC tick, and for what is
+    on a card -- the owner's, whatever page the card is on, the purchase door's
+    own predicate (``movement_account.owner_accounts``, task#3232).
 
     Args:
         item: The row or transfer side just acted on, with a row's
@@ -167,26 +168,21 @@ def render_mobile_card(
     row_keys = grid_view_service.build_row_keys(
         [item], categories, is_income_section=item.is_income,
     )
-    # A just-settled item is neither cancelled nor deleted, so the SUCCESS
-    # path yields a row key -- except in finding BAL-565's race: the answer
-    # is drawn in a transaction of its own after Mark Paid's commit, a
-    # Delete queued behind it can hide a recurring row first, and
-    # ``build_row_keys`` skips a deleted row, so the phone card can receive
-    # the desktop cell below (plan step ``balance:X-dc`` owns it).  The
-    # guard degrades to that cell rather than raising IndexError.  The
-    # ERROR path can genuinely land here: the card lists filter cancelled
-    # items out, so a stale card's rejected action (e.g. Mark Paid after
-    # another device cancelled) has no card to re-render -- swap in a
-    # banner-only wrapper that keeps the requesting card's id and says
-    # why the action was refused.
+    # ``build_row_keys`` skips a deleted row and no other, so a row key is
+    # missing only in finding BAL-565's race: the answer is drawn in a
+    # transaction of its own after Mark Paid's commit or rollback, and a
+    # Delete queued behind it can hide a recurring row first (plan step
+    # ``balance:X-dc`` owns it).  The guard degrades rather than raising
+    # IndexError: a refusal swaps in a banner-only wrapper that keeps the
+    # requesting card's id and says why the action was refused, and a
+    # success the item's desktop cell.
+    #
+    # A card gone stale because another device CANCELLED the item was the
+    # refusal's ordinary case until ruling#6683; that item has a card now,
+    # drawn with the refusal's banner on it.
     #
     # **Both shapes take this rule** (ruling#1983, decided by the lane
-    # under R-BAL207 and reported in its pull request).  The transfer twin
-    # drew the banner-only wrapper with NO message for a side yielding no
-    # row key on any path, so a stale card of a cancelled transfer's side
-    # (a refused PATCH's 409, which names no error) swapped in an empty
-    # banner where a row's card swaps in its desktop cell.  The cell is the
-    # rule written once; the race moves no money.
+    # under R-BAL207 and reported in its pull request).
     if not row_keys:
         if error is not None:
             return render_template(
@@ -234,17 +230,17 @@ def render_mobile_card(
     # transaction.  *Until plan step ``balance:X-bn`` this said such a door
     # could land between the two reads under ``READ COMMITTED`` (balance
     # finding **N-358**), a render-after-commit path with no snapshot.*
+    #
+    # The accounts (plan step credit_card:CC-5-2; task#3232) are the OWNER's too,
+    # because the purchase door admits the row's own account plus every account
+    # of the owner's that holds cash whatever page the card is on (ruling#3227).
+    accounts = owner_accounts(owner_id)
     entry_lists = {}
     if item.tracks_purchases:
         period = calendar_for(owner_id).require_period(FiledRow.for_row(item))
         entry_lists = build_entry_lists_dict(
             [item], budgets, {period.period_id: period},
-            # The add-purchase picker's accounts (plan step
-            # credit_card:CC-5-2; task#3232): the OWNER's, because the
-            # purchase door admits the row's own account plus every account
-            # of the owner's that holds cash whatever page the card is on
-            # (ruling#3227).
-            owner_accounts(owner_id),
+            accounts,
             # The SESSION's user decides whether the card's purchase list may
             # name the owner's bank lines, never ``can_edit`` below, which the
             # browser posts back (plan step ``credit_card:CC-5-4a-5``).
@@ -256,11 +252,8 @@ def render_mobile_card(
         txn=item,
         budgets=budgets,
         settled=amounts.settled,
-        retained=amounts.retained,
-        redemption_notes=grid_view_service.redemption_notes_by_key(
-            [item], read_pass,
-        ),
-        entry_sums=build_entry_sums_dict([item], budgets),
+        payment_notes=payment_notes_by_key([item], read_pass),
+        entry_sums=build_entry_sums_dict([item], budgets, accounts),
         entry_lists=entry_lists,
         can_edit=can_edit,
         id_prefix=card_prefix,

@@ -2,10 +2,11 @@
 Shekel Budget App -- a card works out its payment inside its own balance
 
 Plan step **credit_card:CC-6**, its task#2677 (ruling **R-CC22**; design
-3.5): ``price = max(0, min(A - X, B - Y))``, its ``A - X`` half here, one case per
-the ruling's sentences, each figure computed by hand in the test that asserts it.
-The ceiling above that figure, ``B - Y``, is
-:mod:`tests.test_services.test_card_payment_follows_what_is_owed`.
+3.5): ``price = max(0, min(A - X, what is left now))``, its ``A - X`` half here, one
+case per the ruling's sentences, each figure computed by hand in the test that
+asserts it.  The ceiling above that figure is
+:mod:`tests.test_services.test_card_payment_follows_what_is_owed`, and for a
+statement :mod:`tests.test_services.test_card_statement_left_after_an_update` too.
 
 **The calendar** is ``seed_periods``': paydays Jan 2, Jan 16, Jan 30, Feb 13 and
 Feb 27 2026 onward.  **The card closes on the 5th and falls due on the 27th**
@@ -23,7 +24,6 @@ import pytest
 from app import ref_cache
 from app.enums import (
     CardPaymentModeEnum,
-    SettledDayBasisEnum,
     StatusEnum,
 )
 from app.exceptions import AmountUnresolvable
@@ -51,10 +51,11 @@ from app.services.generation_schedule import GenerationSchedule
 from app.services.obligations_aggregator import template_monthly_or_none, todays_price
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import author_rule
-from app.services.settle_day import SettleDay
 from app.services.transfer_legs import side_legs
+from tests._events import event_of
 from tests._test_helpers import (
     add_txn,
+    an_entered_day,
     create_account_of_type,
     make_every_period_rule,
     on_both_sides,
@@ -220,7 +221,7 @@ def _settle(row, on):
         row.id, row.user_id,
         side_days=on_both_sides(
             row.from_account_id, row.to_account_id,
-            SettleDay(day=on, basis=SettledDayBasisEnum.ENTERED),
+            an_entered_day(on),
         ),
     )
     db.session.commit()
@@ -347,7 +348,7 @@ class TestEverythingOnTheCard:
         first = _row(template, date(2026, 1, 16))
         second = _row(template, date(2026, 1, 30))
         second.pay_period_id = seed_periods[1].id
-        second.due_date = date(2026, 1, 16)
+        second.stated_due_date = date(2026, 1, 16)
         db.session.commit()
         ctx = BalanceContext.build(template.user_id, as_of=_JAN_1)
 
@@ -610,7 +611,7 @@ class TestARowOutsideThePlanStillAnswers:
         row = _row(template, date(2026, 1, 16))
         _settle(row, date(2026, 1, 10))
         assert transfer_amount_rule(row) is AmountRule.CARD_PAYMENT
-        assert row.settled_figure == Decimal("500.00")
+        assert event_of(row).amount == Decimal("500.00")
 
         assert _price(template, date(2026, 1, 16), date(2026, 1, 12)) == (
             Decimal("500.00")

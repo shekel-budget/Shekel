@@ -58,7 +58,6 @@ from app.extensions import db
 from app.models.account import Account
 from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts._cash_page import load_cash_account_or_404
-from app.schemas.validation import ShownLinesSchema
 from app.schemas.validation.transactions import MarkDoneSchema
 from app.services import (
     cash_ledger,
@@ -69,7 +68,6 @@ from app.services import (
 from app.services.account_projection import is_revolving
 from app.services.account_resolver import holds_anchored_cash
 from app.services.balance_at import BalanceContext
-from app.services.pay_calendar import PayCalendar, calendar_for
 from app.utils.auth_helpers import require_owner
 from app.utils.digit_strings import parse_row_id, parse_row_ids
 from app.utils.error_fragments import flatten_schema_errors
@@ -169,10 +167,10 @@ def _submitted_balance_answers(
     """Return ``{transfer id: answer}`` for the answers the panel posted.
 
     Whether the balance typed for a card already includes a payment: on the paying
-    account's list one whose amount the owner typed over (**ruling#5127**), on the
-    card's each it shows already marked paid (**ruling#5128**).  A value that spells
-    no answer is dropped, and the save is then refused as unanswered where the question
-    stands.
+    account's list one whose amount the card does not work out (**ruling#5127**,
+    **ruling#6698**), on the card's each it shows already marked paid (**ruling#5128**).
+    A value that spells no answer is dropped, and the save is then refused as unanswered
+    where the question stands.
 
     **The last value posted under a name is the answer.**  A payment shown ticked posts
     "not in it" from a hidden field and "in it" from the box after it, which a browser
@@ -194,110 +192,6 @@ def _submitted_balance_answers(
         if transfer_id is not None and answer is not None:
             answers[transfer_id] = answer
     return answers
-
-
-def _submitted_shown_lines(form) -> "dict[int, frozenset[int]]":
-    """Return ``{row id: bank line ids}`` -- what each row's caption NAMED.
-
-    Plan step ``credit_card:CC-5-4a-5``, rulings **R-CC76** / **R-CC127**: a
-    row whose tick would take a matched payment out of its matches prints a
-    caption naming the bank lines it frees, and posts those ids back under
-    its own hidden field (:attr:`~app.services.reconcile_service.TickForm.shown_prefix`
-    plus the row's id).  PER ROW, because what the save named is the lines
-    under the rows TICKED, and the save's one press compares their union with
-    what the whole save frees (``reconcile_service.record_reconciliation``,
-    ruling **R-CC135**).  Each value is read by the schema every other caption-bearing
-    door loads (``ShownLinesSchema``, over ``ShownIds``), so a posted id means
-    here what it means there; an empty value is a caption that named nothing.
-
-    Args:
-        form: The submitted ``request.form``.
-
-    Returns:
-        The named lines, keyed by row id; a row that posted no field is absent,
-        which the writer reads as having named nothing.
-
-    Raises:
-        ValidationError: On a value that is not a comma-joined list of ids,
-            flattened to this app's own exception as
-            :func:`_submitted_corrections` does.
-    """
-    shown: dict[int, frozenset[int]] = {}
-    schema = ShownLinesSchema()
-    prefix = reconcile_service.TickForm.ROW.shown_prefix
-    for field, raw in form.items():
-        if not field.startswith(prefix):
-            continue
-        row_id = parse_row_id(field[len(prefix):])
-        if row_id is None:
-            continue
-        shown[row_id] = _posted_ids(schema, raw)
-    return shown
-
-
-def _posted_ids(schema: ShownLinesSchema, raw: str) -> "frozenset[int]":
-    """Return the ids one posted comma-joined value names; empty for an empty value.
-
-    The one reading of a caption's posted ids for both of this panel's fields
-    (:func:`_submitted_shown_lines`, :func:`_submitted_shared_lines`), through
-    the schema every caption-bearing door loads.
-
-    Raises:
-        ValidationError: On a value that is not a comma-joined list of ids,
-            flattened to this app's own exception.
-    """
-    errors = schema.validate({"shown_lines": raw})
-    if errors:
-        raise ValidationError(flatten_schema_errors(errors))
-    return schema.load({"shown_lines": raw}).get("shown_lines") or frozenset()
-
-
-#: Why a shared match's posted value is refused when it is not two non-empty
-#: id lists joined by the separator -- a value no page posts (a shared match
-#: always frees a line and always names two rows or more).
-_MALFORMED_SHARED = "A shared match's warning came back without its lines and rows."
-
-
-def _submitted_shared_lines(form) -> "tuple[reconcile_service.SharedShown, ...]":
-    """Return what each shared match's warning NAMED: its lines, and the rows they need.
-
-    Plan step ``credit_card:CC-5-4a-5`` (leaf 5c-2c-1), ruling **R-CC135**: a
-    match naming the payments of several rows is warned under each of them,
-    saying which rows must all close, and each warning posts
-    ``"<line ids>;<row ids>"`` under
-    :attr:`~app.services.reconcile_service.SharedMatch.FIELD`.  The save counts
-    the lines as named only when every one of the rows is ticked
-    (``reconcile_service.record_reconciliation``).  A match warned under two
-    rows posts the same value twice and is read once.  Each half is read by
-    the schema every caption-bearing door loads (``ShownLinesSchema``), so a
-    posted id means here what it means there.
-
-    Args:
-        form: The submitted ``request.form``.
-
-    Returns:
-        One :class:`~app.services.reconcile_service.SharedShown` per distinct
-        value posted; empty when none was.
-
-    Raises:
-        ValidationError: On a value that is not two NON-EMPTY comma-joined
-            lists of ids joined by
-            :attr:`~app.services.reconcile_service.SharedMatch.SEPARATOR` --
-            an empty row half would name the lines whatever was ticked.
-    """
-    schema = ShownLinesSchema()
-    shown = []
-    for raw in dict.fromkeys(form.getlist(reconcile_service.SharedMatch.FIELD)):
-        lines, separator, rows = raw.partition(
-            reconcile_service.SharedMatch.SEPARATOR,
-        )
-        line_ids, row_ids = _posted_ids(schema, lines), _posted_ids(schema, rows)
-        if not separator or not line_ids or not row_ids:
-            raise ValidationError(_MALFORMED_SHARED)
-        shown.append(reconcile_service.SharedShown(
-            line_ids=line_ids, row_ids=row_ids,
-        ))
-    return tuple(shown)
 
 
 #: What the panel says after it is drawn again from CURRENT state, so the
@@ -427,13 +321,13 @@ def governing_statement(account: Account) -> "cash_ledger.AnchorPoint | None":
     # declared" is a legitimate empty state for this panel where it is a broken
     # invariant for a reader.  Nothing here asks whether a movement is inside a
     # balance -- that question has one implementation
-    # (``StatementCoverage.clearing_anchor_id``) and none of these is a second
+    # (``StatementCoverage.anchor_holding``) and none of these is a second
     # one.
     return cash_ledger.governing_anchor(account.id)
 
 
 def reconcile_statement(
-    account: Account, calendar: PayCalendar,
+    account: Account, ctx: BalanceContext,
 ) -> "reconcile_service.Statement | None":
     """Return the STATEMENT this account is being reconciled against.
 
@@ -444,25 +338,20 @@ def reconcile_statement(
     reported and builds its own from it (ruling R-CC79).  It pairs the
     governing assertion with the requester's pay calendar, which is what makes
     every row the panel offers datable and is the OWNERSHIP scope every arm
-    narrows by.
+    narrows by, and with the budget the pass is drawn for.
 
-    **The calendar comes from the caller and is not resolved here**, for
-    :func:`governing_statement`'s reason: the cash detail page already holds one
-    on its read pass (``ctx.calendar()``), and a second derivation inside one
-    render is two answers to "what are this owner's paydays".  That package
-    builds no read pass, so the HTTP tier is where that read belongs
-    (``pay_calendar:C11``).
+    **Both come off the caller's read pass and are not resolved here**, for
+    :func:`governing_statement`'s reason: the page already holds one, and a
+    second derivation inside one render is two answers to "what are this owner's
+    paydays".  That package builds no read pass, so the HTTP tier is where that
+    read belongs (``pay_calendar:C11``).
 
     An account carrying NO assertion answers ``None`` -- there is nothing for an
     offer to be inside of -- and its caller renders the panel's empty state.
-    On that path the caller has already paid for a calendar it does not use;
-    the state is fixture-only in production (``cash_ledger.governing_anchor``),
-    and resolving the calendar lazily would mean this value could not be built
-    in one expression.
 
     Args:
         account: The account to reconcile.  Caller owns the ownership check.
-        calendar: The requester's pay calendar.
+        ctx: The requester's read pass.
 
     Returns:
         The :class:`~app.services.reconcile_service.Statement`, or ``None`` for
@@ -471,7 +360,9 @@ def reconcile_statement(
     anchor = governing_statement(account)
     if anchor is None:
         return None
-    return reconcile_service.Statement(calendar, account.id, anchor)
+    return reconcile_service.Statement(
+        ctx.calendar(), account.id, anchor, ctx.scenario_id,
+    )
 
 
 def reconcile_context(
@@ -515,7 +406,9 @@ def reconcile_context(
         itself empty (the partial says so) for an account with nothing to
         reconcile or no assertion at all.  ``marked`` is the payments into a card
         already marked paid (:class:`~app.services.reconcile_service.MarkedPayments`,
-        **ruling#5128**), none off a card.  ``on_a_card`` and ``ticks_open_on``
+        **ruling#5128**), none off a card.  ``not_in_it`` is the unpaid ones he said
+        are not in the balance (:class:`~app.services.reconcile_service.NotInIt`),
+        which a card's list leaves out and names.  ``on_a_card`` and ``ticks_open_on``
         choose the partial's words on a card (ruling#5060): an unticked
         purchase counts on top of the balance, and nothing can be ticked on one
         dated by the day the card's books open
@@ -537,6 +430,10 @@ def reconcile_context(
             reconcile_service.MarkedPayments()
             if statement is None
             else reconcile_service.marked_payments(statement)
+        ),
+        "not_in_it": (
+            () if statement is None
+            else reconcile_service.said_not_in_it(statement, ctx.amounts())
         ),
         "reconciled_through": (
             None if statement is None else statement.observed_on
@@ -569,7 +466,7 @@ def prompt_fragment(
     """Return the out-of-band reconcile prompt, or ``""`` when there is none.
 
     Appended to a successful true-up's body so the modal lands in
-    ``#modal-mount`` (``base.html``) whichever of the five surfaces opened the
+    ``#modal-mount`` (``base.html``) whichever of the six surfaces opened the
     editor.  It is empty whenever the account has nothing outstanding.
 
     **It reconciles against the assertion its caller HOLDS, and reads none**
@@ -636,7 +533,7 @@ def prompt_fragment(
     context = reconcile_context(
         account, panel="reconcile-panel-modal",
         statement=reconcile_service.Statement(
-            ctx.calendar(), account.id, governing,
+            ctx.calendar(), account.id, governing, ctx.scenario_id,
         ),
         ctx=ctx,
     )
@@ -675,7 +572,7 @@ def reconcile_panel(account_id):
         "accounts/_reconcile_panel.html",
         **reconcile_context(
             account, panel=panel_id(account.id),
-            statement=reconcile_statement(account, ctx.calendar()),
+            statement=reconcile_statement(account, ctx),
             ctx=ctx,
         ),
     )
@@ -751,7 +648,9 @@ def record_reconciliation(account_id):
     # across the commit would be two answers to one question with a write
     # between them.  Nothing on this path creates or retires a payday, so the
     # one answer stays true for the whole request.
-    statement = reconcile_statement(account, calendar_for(current_user.id))
+    statement = reconcile_statement(
+        account, BalanceContext.build(current_user.id),
+    )
     if statement is None:
         # No balance has ever been asserted for this account, so there is
         # nothing for an offer to be inside of.  Unreachable through the UI
@@ -778,22 +677,15 @@ def record_reconciliation(account_id):
                 transfer_corrections=_submitted_corrections(
                     request.form, legs,
                 ),
-                named=reconcile_service.NamedLines(
-                    under_rows=_submitted_shown_lines(request.form),
-                    shared=_submitted_shared_lines(request.form),
-                ),
             ),
             balance_answers=_submitted_balance_answers(request.form),
         )
         db.session.commit()
     except PageOutOfDate as exc:
-        # A save that frees other bank lines than the panel named for the
-        # rows ticked (ruling R-CC127: "on the reconcile panel, one
-        # out-of-date row means nothing on it saves"; ruling R-CC135: compared
-        # once, for the whole save, so a ticked row whose caption named a line
-        # its save does not free refuses it too, ledger row BAL-597, and a
-        # shared match's lines count only when all its rows are ticked,
-        # ``NamedLines.for_ticks``).  The panel is drawn again from
+        # What the page showed about a card's balance has changed: a payment
+        # unticked that the list no longer shows, or a payment ticked with
+        # nobody saying whether the balance includes it
+        # (**ruling#5127**, **ruling#5128**).  The panel is drawn again from
         # current state below, so the refusal's facts are followed by the
         # panel's own remedy rather than the reload a plain surface needs --
         # the shape a popover's redraw has (ruling R-CC128).

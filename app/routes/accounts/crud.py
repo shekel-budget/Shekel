@@ -26,7 +26,9 @@ in this file call those helpers rather than inlining the guard.
 import logging
 from decimal import Decimal
 
-from flask import abort, flash, redirect, render_template, request, url_for
+from flask import (
+    Response, abort, flash, redirect, render_template, request, url_for,
+)
 from flask_login import current_user
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -533,7 +535,7 @@ def update_account(account_id):
         deleted, a type change was the only thing here that could move a
         posted correction, so the whole body was one condition.  A balance
         assertion goes through its own door
-        (``anchor_service.apply_anchor_true_up``), which is where the assertion
+        (``cash_anchor_service.apply_anchor_true_up``), which is where the assertion
         is now written.
 
         **It stopped touching entries at plan step S1-c** (ruling R-DH (d)).  An
@@ -613,7 +615,7 @@ def update_account(account_id):
     else:
         # The act commits the re-type with the payment's archive.
         archived = archive_transfer_definition(made, ctx)
-        if not isinstance(archived, tuple):
+        if isinstance(archived, Response):
             return archived
 
     logger.info("Updated account: %s (id=%d)", account.name, account.id)

@@ -63,6 +63,7 @@ Flask-isolated; the writes flush and never commit (the door owns the
 transaction).
 """
 
+from collections.abc import Iterable
 from datetime import date
 from decimal import Decimal
 
@@ -139,7 +140,7 @@ def is_configured_card(account: Account) -> bool:
     return is_revolving(account) and bool(load_card_term_versions(account.id))
 
 
-def configured_card_ids(accounts: list[Account]) -> frozenset[int]:
+def configured_card_ids(accounts: Iterable[Account]) -> frozenset[int]:
     """Return the ids of *accounts* that are configured cards.
 
     One terms read per revolving account, none for any other: the owner's

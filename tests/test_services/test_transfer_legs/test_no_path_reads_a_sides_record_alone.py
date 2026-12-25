@@ -58,7 +58,7 @@ from app.services import (
     statement_match,
     transfer_service,
 )
-from app.services.cash_ledger import settled_cash_facts
+from app.services.money_moved import moved_on
 from app.services.statement_match import RowKind, accepted_register
 from app.services.statement_match._valuation import repriced
 from app.services.transfer_legs import preload_side_records, transfer_side_leg
@@ -363,11 +363,11 @@ class TestNoPageReadsASideAlone:
         Two transfers out of Checking, each due and Paid on the same day, so
         both fall in that day's month (a transfer is attributed to its due
         day).  The report's timeliness metric reads each expense leg's
-        record, which ``spending_analysis.query_settled_expenses`` asks the
+        record, which ``spending_analysis.query_expenses`` asks the
         one plan-item loader to pre-load (``side_records``); without that
         pre-load it reads them alone.  Two more due that day are still
-        planned, which the report does not draw today (it loads settled
-        money only, ``settled_status_ids``); they stand in the fixture so a
+        planned, which the report does not draw (they hold no money and are
+        not closed); they stand in the fixture so a
         read of a planned side's record, whose list nothing fills, would be
         seen here as on every other page (finding M2).
         """
@@ -403,9 +403,9 @@ class TestNoPageReadsASideAlone:
         """The loan page reads each settled payment's record, loaded in one statement.
 
         Three payments into the loan, each Paid on its period's first day.
-        The page's settled payments are ``loan_loaders.settled_income_legs``,
-        which pre-loads their records; without that pre-load the page reads
-        the loan side of each alone.  Two later payments are still planned,
+        The page's settled payments are ``loan_loaders.settled_payments``,
+        whose one statement of the money that arrived holds each record;
+        without it the page would read the loan side of each alone.  Two later payments are still planned,
         whose lists nothing fills, so a read of a planned side's record is
         seen too (finding M2).
         """
@@ -441,7 +441,7 @@ class TestNoReaderReadsASideAlone:
         """The cash fold's settled half fills each side's list with the record it was built from.
 
         Two transfers Paid out of Checking: the fold over Checking
-        (``cash_ledger.settled_cash_facts``) reads each side's record off the
+        (``money_moved.moved_on``) reads each side's record off the
         list ``recorded_transfer_legs`` filled; without the fill it reads
         both alone.
         """
@@ -454,7 +454,7 @@ class TestNoReaderReadsASideAlone:
             db.session.expire_all()
 
             with _sides_read_alone() as alone:
-                facts = settled_cash_facts(checking.id, seed_user["scenario"].id)
+                facts = moved_on(checking.id, seed_user["scenario"].id)
 
             assert facts
             assert alone == []
@@ -465,11 +465,10 @@ class TestNoReaderReadsASideAlone:
         """The match candidates read offered and settled legs' records without a load per side.
 
         Two transfers out of Checking still planned in started periods (the
-        offers, whose records ``statement_match._leg_valuation.offered_legs``
-        pre-loads) and two Paid (the settlement candidates, each side built
-        from its record by ``recorded_transfer_legs``, which fills its list).
-        Without the pre-load the candidates read the two offers' Checking
-        sides alone; without the fill, the two Paid ones'.
+        offers, which hold no record since step#6229 and must ask for none)
+        and two Paid (the settlement candidates, each side built from its
+        record by ``recorded_transfer_legs``, which fills its list).  Without
+        the fill the candidates read the two Paid ones' Checking sides alone.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -501,9 +500,10 @@ class TestNoReaderReadsASideAlone:
         The candidates' fixture.  ``statement_match``'s re-price
         (``_valuation.repriced``, which the accept and the resolve call on
         every ticked row) re-reads each row: an offered leg through
-        ``offered_legs``, whose pre-load it shares, and a settled one through
-        ``recorded_transfer_legs``, whose fill it shares.  Without the one or
-        the other, each re-price of that kind reads its side alone.
+        ``offered_legs``, which holds no record to ask for (step#6229), and a
+        settled one through ``recorded_transfer_legs``, whose fill it shares.
+        An offered leg that asked, or a settled one without the fill, would
+        read its side alone.
         """
         with app.app_context():
             checking = seed_user["account"]

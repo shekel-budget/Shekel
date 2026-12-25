@@ -20,7 +20,13 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.models.user import User
 from app.services.auth_service import hash_password
-from tests._test_helpers import figure_source_columns, load_migration_module, one_off_row_of
+from tests._test_helpers import (
+    figure_source_columns,
+    load_migration_module,
+    one_off_row_of,
+    leftover_answer_for,
+    is_an_envelope,
+)
 
 _REFUND_MIGRATION = load_migration_module(
     "b8e4c1f7a903_a_refund_is_a_negative_purchase.py",
@@ -269,6 +275,7 @@ class TestTemplateFlagsDefault:
                 account_id=seed_user["account"].id,
                 category_id=seed_user["categories"]["Rent"].id,
                 transaction_type_id=expense_type.id,
+                leftover_answer_id=leftover_answer_for(),
                 name="Default Template",
             )
             db.session.add(template)
@@ -276,7 +283,7 @@ class TestTemplateFlagsDefault:
 
             # Re-read from database to verify server_default took effect.
             db.session.expire(template)
-            assert template.is_envelope is False
+            assert is_an_envelope(template) is False
             assert template.companion_visible is False
 
     def test_template_flags_explicit_true(self, app, db, seed_user):
@@ -292,14 +299,14 @@ class TestTemplateFlagsDefault:
                 category_id=seed_user["categories"]["Rent"].id,
                 transaction_type_id=expense_type.id,
                 name="Tracking Template",
-                is_envelope=True,
+                leftover_answer_id=leftover_answer_for(is_envelope=True),
                 companion_visible=True,
             )
             db.session.add(template)
             db.session.commit()
 
             db.session.expire(template)
-            assert template.is_envelope is True
+            assert is_an_envelope(template) is True
             assert template.companion_visible is True
 
 

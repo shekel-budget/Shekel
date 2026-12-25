@@ -87,29 +87,37 @@ from collections.abc import Mapping
 from dataclasses import replace
 from functools import partial
 
-from sqlalchemy.orm import selectinload
-
 from app.exceptions import PageOutOfDate
-from app.models.transfer import Transfer
 from app.services import transaction_service, transfer_legs, transfer_service
 from app.services.cash_ledger import AmountBasis
-from app.services.match_press import Press
 from app.services.reconcile_service import _rows
 from app.services.reconcile_service._offers import (
+    NotInIt,
     OfferKind,
     OutstandingGroup,
     OutstandingTransaction,
 )
 from app.services.stated_figure import StatedFigure
 from app.services.transfer_legs import TransferLeg
+from app.services.transfer_service import (
+    AnswerRefused,
+    BalanceAnswer,
+    BalanceQuestion,
+    SideDay,
+)
 from app.utils.log_events import EVT_TRANSFERS_RECONCILED
+
+#: What a save ticking a payment its owner has said is not in this balance is told.
+_SAID_NOT_IN_IT = (
+    "Nothing was saved: this page was out of date. You have since said that a payment "
+    "you ticked is not in this balance."
+)
 
 
 def _settle_one(
     leg: TransferLeg,
     submitted: StatedFigure | None,
     statement: _rows.Statement,
-    press: Press,
     answers: Mapping[int, transfer_service.BalanceAnswer] | None = None,
 ) -> bool:
     """Settle one leg's transfer through the service; say if a human's figure won.
@@ -125,6 +133,12 @@ def _settle_one(
     what a tick BOOKS, whether the figure is written at all, and which status
     the transfer takes are the transfer service's rules and are not restated
     here.
+
+    **A tick on a ``$0.00`` figure is refused** either way it is posted: a
+    typed one before this runs (ruling **R-CC125**), and one a leg's own price
+    resolved to, ticked with its box CLEARED, by ruling **R-BAL230**, which
+    refuses a stated day on a ``$0.00`` close
+    (``transfer_service._status.reject_stated_day_on_a_zero_close``).
 
     Args:
         leg: The leg on this account, its transfer still Projected.
@@ -148,35 +162,16 @@ def _settle_one(
             already hold that date (:meth:`~._rows.Statement.settle_day_of`).
             It recorded the statement's day on both accounts until task#3041,
             which put the card owing $200 more Jan 5-19 once ticked.
-        press: The panel save's press (``_assemble.record_reconciliation``,
-            ruling **R-CC135**), over the lines named under the ROWS ticked:
-            the panel captions no leg (plan step ``credit_card:CC-5-4a-5``).
-            A ``$0.00`` figure is the one
-            transfer settle that takes a kept payment out of its matches, a
-            transfer holding no purchase to settle from; ruling **R-CC125**
-            refuses a typed one before this runs, and any other figure books
-            each side's payment where it already is.  A leg whose own price
-            resolved to ``$0.00`` ticked with its box CLEARED is refused
-            too, since plan step ``balance:X-bi-6-4d-2``: the tick states the
-            statement's day for a settle that records no money, and ruling
-            **R-BAL230** refuses a day on a ``$0.00`` close
-            (``transfer_service._status.reject_stated_day_on_a_zero_close``)
-            -- a plain transfer's amount is positive
-            (``ck_transfers_positive_amount``) and so is a recurring
-            series' (``ck_template_amount_versions_transfer_positive_amount``);
-            whether a derive-mode loan payment's price can reach ``$0.00`` is
-            not established -- which is ledger row **BAL-596**'s hole,
-            balance:X-db's.  A leg's tick that would free a line no row's
-            caption named is refused rather than freeing it unannounced, so
-            the arm needs no caption and no named silence.
         answers: As :func:`arm_hearing`.  An answer is stored before the settle,
             which dates the card's side by it.  Whether one was OWED is asked after:
-            only the verb says whether the figure it booked was a person's.
+            only the verb says whether the figure it booked was a person's.  **A tick
+            on the card's own list is itself a Yes**: its balance showed the payment.
 
     Raises:
-        PageOutOfDate: A person's amount was booked over a payoff whose card had a
-            balance typed since, and nobody said whether that balance includes it
-            (**ruling#5127**), or the answer is about another balance.
+        AnswerRefused: Nobody said whether the card's last typed balance includes a
+            payment it could hold, whose amount the card does not work out or a person
+            typed here (**ruling#5127**, **ruling#6698**).
+        PageOutOfDate: The answer is about another balance.
 
     Returns:
         Whether the verb booked *submitted* as a human's correction -- the
@@ -186,25 +181,23 @@ def _settle_one(
         predicate asked beforehand is also what stops the loan freeze being
         resolved twice for one tick.
     """
-    question = None
-    if answers is not None and not leg.is_income:
-        answer = answers.get(leg.transfer.id)
-        if answer is None:
-            question = transfer_service.balance_question(leg.transfer)
-        else:
-            transfer_service.record_balance_answer(leg.transfer, answer)
+    question = transfer_service.balance_question(leg.transfer, statement.calendar)
+    answer = (answers or {}).get(leg.transfer.id)
+    if leg.is_income and question is not None:
+        answer = question.answer(already_in=True)
+    if answer is not None:
+        transfer_service.record_balance_answer(leg.transfer, question, answer)
+    unanswered = (
+        answers is not None and answer is None
+        and question is not None and question.already_in is None
+    )
     corrected = transfer_service.settle_transfer(
         leg.transfer.id, statement.owner_id,
         submitted=submitted,
-        side_days=(
-            transfer_service.SideDay(
-                leg.account_id, statement.settle_day_of(leg),
-            ),
-        ),
-        press=press,
+        side_days=_days_of(leg, statement, question, answer),
     )
-    if corrected and question is not None and question.already_in is None:
-        raise PageOutOfDate(question.unanswered)
+    if unanswered and (corrected or question.decides):
+        raise AnswerRefused(question.unanswered)
     # WHICH statement showed THIS LEG (ruling **R-FL**), through the transfer
     # service, the one door onto a side's payment record (``CLAUDE.md``'s
     # transfer invariant 4).  Only this leg takes it, even though the settle
@@ -212,13 +205,79 @@ def _settle_one(
     # statement nobody read in this act.  ``status_seam.record_side_clearing``
     # carries why that asymmetry is correct.
     transfer_service.record_leg_clearing(leg, statement.anchor.anchor_id)
+    # And the balance of the CARD's he says had it, where the tick is on the paying
+    # account's list: his own word about the other side, not this statement's.
+    transfer_service.record_yes(leg.transfer, answer)
     return corrected
+
+
+def _days_of(
+    leg: TransferLeg,
+    statement: _rows.Statement,
+    question: BalanceQuestion | None,
+    answer: BalanceAnswer | None,
+) -> "tuple[SideDay, ...]":
+    """Return the days a tick on *leg* states: its own account's, and rarely the card's.
+
+    **On the card's own list** the payment's own date, and never before a balance he
+    said it was not in (``transfer_service.day_after_its_balance``).  Elsewhere the
+    statement's, and the card's beside it where a Yes needs one
+    (``transfer_service.days_a_statement_shows``, which a matched bank line reads too).
+
+    Args:
+        leg: The leg ticked.
+        statement: The statement being reconciled.
+        question: What the payment raises, or ``None``.
+        answer: What the owner said, or ``None``.
+
+    Returns:
+        The stated days.
+    """
+    day = statement.settle_day_of(leg)
+    if leg.is_income:
+        day = transfer_service.day_after_its_balance(leg.transfer, day)
+    return transfer_service.days_a_statement_shows(
+        leg.transfer, SideDay(leg.account_id, day), question, answer,
+    )
 
 
 def _load(
     statement: _rows.Statement, transfer_ids: "set[int] | None",
 ) -> "dict[int, TransferLeg]":
-    """Return this arm's legs, ``{transfer id: leg}``, for :data:`ARM`'s ``load``.
+    """Return the legs a tick may settle, ``{transfer id: leg}``, for :data:`ARM`'s ``load``.
+
+    Those in scope (:func:`_in_scope`) but the payments into this card their owner said
+    are not in this balance: a tick is itself a Yes, so one from a page drawn before he
+    said so is refused rather than taken as his changing his mind.
+
+    Args:
+        statement: The statement being reconciled.
+        transfer_ids: The writer's narrowing, or ``None`` for the reader.
+
+    Raises:
+        PageOutOfDate: One of *transfer_ids* is such a payment.
+    """
+    legs = _in_scope(statement, transfer_ids)
+    offered = {
+        leg.transfer.id: leg for leg in legs if not _is_said_not_in(statement, leg)
+    }
+    if transfer_ids is not None and len(offered) < len(legs):
+        raise PageOutOfDate(_SAID_NOT_IN_IT)
+    return offered
+
+
+def _is_said_not_in(statement: _rows.Statement, leg: TransferLeg) -> bool:
+    """Return whether the owner said this balance does not hold *leg*'s payment.
+
+    Only ever of the card's own list: the transfer names a balance of the card's.
+    """
+    return leg.transfer.after_balance_id == statement.anchor.anchor_id
+
+
+def _in_scope(
+    statement: _rows.Statement, transfer_ids: "set[int] | None",
+) -> "list[TransferLeg]":
+    """Return every unpaid leg on this account the statement's day has reached.
 
     The owner's live, still-Projected transfers with a leg on this account in
     a period that had started by the statement's day
@@ -226,9 +285,8 @@ def _load(
     :attr:`~._rows.Statement.offerable_period_ids` -- the scope the
     transaction arm's rows take), narrowed by the shared landing-day bound
     over each leg (:func:`~._rows.lands_on_or_before`: a leg is filed by its
-    parent, and on a card is dated by its own date, ruling#3046).  Keyed by
-    the id a transfer's tick posts -- its own -- and ordered by landing day,
-    then transfer id.
+    parent, and on a card is dated by its own date, ruling#3046).  Ordered by
+    landing day, then transfer id.
 
     **The owner and the parent's soft-delete are the LOADER's clauses**, where
     they were a semi-join this arm added over its shadows: a leg whose parent
@@ -237,9 +295,7 @@ def _load(
     ``NotFoundError`` this route has no handler for, i.e. a 500 on a money
     door.
 
-    The loads are what the arm reads beside pricing: both endpoints, which
-    :attr:`~app.services.transfer_legs.TransferLeg.name` composes the block's
-    heading from.  What pricing a leg reads is the settle composition's to
+    What pricing a leg reads is the settle composition's to
     load (``transaction_service.settle_amounts_by_key``, step#4093,
     ruling#4121): the reader's one set ask loads it for every offered
     leg, and each settle the writer runs loads its own transfer's.  This
@@ -257,19 +313,16 @@ def _load(
         transfer_ids: The writer's narrowing, or ``None`` for the reader.
 
     Returns:
-        The legs, keyed by transfer id.  One per transfer: a transfer's two
-        endpoints differ (``ck_transfers_different_accounts``), so at most one
-        of its legs is on this account.
+        The legs.  One per transfer: a transfer's two endpoints differ
+        (``ck_transfers_different_accounts``), so at most one of its legs is on
+        this account.
     """
     legs = [
         leg for leg in transfer_legs.offerable_transfer_legs(
             statement.account_id,
             statement.owner_id,
+            statement.scenario_id,
             statement.offerable_period_ids,
-            options=(
-                selectinload(Transfer.from_account),
-                selectinload(Transfer.to_account),
-            ),
             transfer_ids=transfer_ids,
         )
         if _rows.lands_on_or_before(statement, leg)
@@ -279,7 +332,7 @@ def _load(
     ))
     if transfer_ids is not None:
         transfer_legs.preload_side_records(leg.transfer for leg in legs)
-    return {leg.transfer.id: leg for leg in legs}
+    return legs
 
 
 #: What this arm IS (:class:`app.services.reconcile_service._rows.Arm`): what it
@@ -345,7 +398,8 @@ def outstanding_transfers(
 
     **The tally follows the LEG and the section follows the ACT.**
     ``is_income`` puts the from-side among the payments and the to-side among
-    the deposits, because that is what a statement shows; ``kind`` is
+    the deposits, or on a card among the payments that pay it (ruling#6568,
+    :class:`~._offers.SettleNoun`), because that is what a statement shows; ``kind`` is
     ``TRANSFER`` for both, because a transfer is one act and reads as one
     section (ruling **R-FC**).
 
@@ -400,25 +454,18 @@ def outstanding_transfers(
             key=leg.cell_key,
             attributed_on=_rows.attributed_on(statement, leg),
             amount=amount,
-            # Always the whole figure: a leg can hold no PURCHASE (its one
-            # possible entry is the seam's covering movement, written when it
-            # settles and kept un-dated across a revert), so there is no card
-            # half for the statement to disagree with (N-226).
+            # Always the whole figure: a leg can hold no PURCHASE, so there
+            # is no card half for the statement to disagree with (N-226).
             cash_amount=None,
             is_correctable=True,
             is_income=leg.is_income,
             kind=OfferKind.TRANSFER,
-            # A leg is never purchase-tracked, so no tick of one closes an
-            # envelope.
-            closes_envelope=False,
-            # No transfer tick takes a payment out of its matches once a
-            # ``$0.00`` box is refused (ruling R-CC125; ``_settle_one``), so
-            # the offer keeps its default, naming no line.
-            #
-            # Not on the card's own list: its balance showed the payment.
+            # Not on the card's own list, where the tick is itself the answer.
             balance_question=(
                 None if leg.is_income
-                else transfer_service.balance_question(leg.transfer)
+                else transfer_service.balance_question(
+                    leg.transfer, statement.calendar,
+                )
             ),
         )
         groups.append(OutstandingGroup(
@@ -431,3 +478,36 @@ def outstanding_transfers(
             section=None,
         ))
     return groups
+
+
+def said_not_in_it(
+    statement: _rows.Statement, basis: "AmountBasis",
+) -> "tuple[NotInIt, ...]":
+    """Return the unpaid payments into this card its owner said are not in this balance.
+
+    What the card's list leaves out, for it to say so (**ruling#6697**).  Beside the
+    offers and never among them: the statement has nothing of theirs to settle.
+
+    Args:
+        statement: The statement being reconciled.
+        basis: As :func:`outstanding_transfers`.
+
+    Returns:
+        One :class:`~._offers.NotInIt` a payment, oldest first; none off a card, and
+        none for one worth ``$0.00``, which :func:`outstanding_transfers` offers none of.
+    """
+    if statement.card_books_open_on is None:
+        return ()
+    legs = [
+        leg for leg in _in_scope(statement, None) if _is_said_not_in(statement, leg)
+    ]
+    booked = transaction_service.settle_amounts_by_key(legs, basis)
+    return tuple(
+        NotInIt(
+            amount=booked[leg.cell_key],
+            paid_from=leg.transfer.from_account.name,
+            dated=transfer_service.dated_from(leg.transfer),
+        )
+        for leg in legs
+        if booked[leg.cell_key] != 0
+    )

@@ -22,10 +22,12 @@ from app.extensions import db
 from app.services import entry_service, transaction_service
 from app.services.statement_match import accept_match
 from tests._cards import add_card
+from tests._events import event
 from tests._legacy_credit import flag_old_purchase, plant_old_credit
 from tests._test_helpers import (
     an_entered_day,
     create_account_via_service,
+    leave_a_kept_payment,
     run_migration_callable,
     typed,
 )
@@ -53,7 +55,6 @@ from ._helpers import (
     old_flagged_purchase,
     movements_of,
     purchase_details,
-    ref_id,
     refused,
     row_exists,
     row_record,
@@ -192,7 +193,7 @@ class TestThePayback:
             row, submitted=typed(Decimal("795.50")), settle_day=an_entered_day(JAN_3),
         )
         db.session.commit()
-        transaction_service.apply_requested_status(row, ref_id("statuses", "Projected"))
+        leave_a_kept_payment(row)
         db.session.commit()
         assert [m["amount"] for m in movements_of(row.id)] == [Decimal("795.50")]
         plant_old_credit(row)
@@ -350,7 +351,7 @@ def _accept(seed_user, line, *, entries=(), transactions=()):
     scope = a_scope(seed_user)
     accept_match(
         a_submission(
-            scope, lines=[line], entries=list(entries),
+            scope, lines=[line], entries=[event(entry.id) for entry in entries],
             transactions=list(transactions),
         ),
         scope,
@@ -404,7 +405,8 @@ class TestTheStatementMatches:
         is the app's own settle's, as :mod:`.test_the_conversion` settles one.
         """
         add_card(seed_user)
-        row = groceries(seed_user, seed_user["bootstrap_period"], due_date=None)
+        paycheck = seed_user["bootstrap_period"]
+        row = groceries(seed_user, paycheck, due_date=paycheck.start_date)
         a_later_period(seed_user)
         payback = plant_old_credit(row)
         line = a_bank_line(

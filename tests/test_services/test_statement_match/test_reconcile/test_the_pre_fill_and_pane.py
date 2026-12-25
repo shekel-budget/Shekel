@@ -147,8 +147,9 @@ class TestTheOpenedPaneIsPricedFromTheAsk:
         page = reconcile_page(
             a_scope(seed_user), None, Tab.TRANSFERS, echo=FormEcho(opened=ask),
         )
-        assert page.opened is not None, "the card did not open at all"
-        return page.opened
+        opened = page.opened.of(ask.line_id)
+        assert opened is not None, "the card did not open at all"
+        return opened
 
     def test_no_form_prices_the_proposal_which_for_a_parked_card_is_nothing(
         self, app, db, seed_user,

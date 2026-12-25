@@ -61,15 +61,15 @@ in a basis one screen away.
 from datetime import date
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import StatusEnum
-from app.services import status_seam, transaction_service
-from app.services.cash_ledger import in_flight_movements, planned_deltas
+from app.services import transaction_service
+from app.services.cash_ledger import planned_deltas
+from app.services.money_moved import on_its_way
 from app.services.transfer_legs import planned_transfer_legs
 from tests._cards import add_card
+from tests._events import bought, planted
 from tests._test_helpers import (
-    add_entry,
     add_txn,
+    cancelled_by_hand,
     create_envelope_txn,
     create_savings_account,
     create_transfer,
@@ -99,20 +99,7 @@ def _unreconciled(*rows):
     return planted_basis(*rows)
 
 
-def _set_status(txn, status_enum):
-    """Move *txn* to *status_enum* through the status seam, as every door does.
-
-    Written against the enum rather than a ``Status`` row queried by NAME,
-    which is the project's reference-table rule: ids drive logic, name strings
-    are display only.  The suites this moved from queried
-    ``Status.filter_by(name=...)`` directly, and this assigned ``status_id``
-    past the seam; :func:`~app.services.status_seam.apply_status_change`
-    reaches the status the cases below need (Cancelled).
-    """
-    status_seam.apply_status_change(txn, ref_cache.status_id(status_enum))
-
-
-def _add_outstanding_purchases(db_session, seed_user, txn, entries):
+def _add_outstanding_purchases(seed_user, txn, entries):
     """Add *entries* to the envelope *txn*, each a purchase no statement has seen.
 
     Args:
@@ -130,10 +117,7 @@ def _add_outstanding_purchases(db_session, seed_user, txn, entries):
     """
     card = add_card(seed_user) if any(on_card for _, on_card in entries) else None
     for amount, on_card in entries:
-        add_entry(
-            db_session, seed_user, txn, Decimal(amount), _PURCHASED_ON,
-            account_id=card.id if on_card else None,
-        )
+        bought(txn, Decimal(amount), _PURCHASED_ON, account=card if on_card else None)
 
 
 class TestOnlyProjectedRowsContribute:
@@ -177,7 +161,7 @@ class TestOnlyProjectedRowsContribute:
             txn = create_envelope_txn(
                 seed_user, db.session, seed_periods[1], "Groceries", Decimal("500.00"),
             )
-            _add_outstanding_purchases(db.session, seed_user, txn, [("450.00", False)])
+            _add_outstanding_purchases(seed_user, txn, [("450.00", False)])
             # Through the real verb, which picks the entries branch itself and
             # records the ``purchases`` basis -- whose figure IS those entries
             # (plan step X-au-c3), so nothing is hand-written here.
@@ -191,15 +175,17 @@ class TestOnlyProjectedRowsContribute:
     ):
         """A Cancelled row with entries is excluded.
 
+        Written by hand: no door cancels an envelope that holds a purchase
+        (ruling#2033, step#6230).
         Figure: 0.00 (reduction: (0.00, 0.00)).  (Was: the balance stayed at 5000.00.)
         """
         with app.app_context():
             txn = create_envelope_txn(
                 seed_user, db.session, seed_periods[1], "Groceries", Decimal("500.00"),
             )
-            _add_outstanding_purchases(db.session, seed_user, txn, [("200.00", False)])
-            _set_status(txn, StatusEnum.CANCELLED)
+            _add_outstanding_purchases(seed_user, txn, [("200.00", False)])
             db.session.commit()
+            txn = cancelled_by_hand(db.session, txn)
 
             assert planned_deltas([txn], _unreconciled(txn)) == {txn: _ZERO}
 
@@ -237,8 +223,9 @@ class TestTheTwoLegs:
                 db.session, seed_user, seed_periods[1], "Paycheck", "2000.00",
                 is_income=True, category_key="Salary",
             )
-            add_entry(
-                db.session, seed_user, txn, Decimal("500.00"), _PURCHASED_ON,
+            planted(
+                txn, Decimal("500.00"), _PURCHASED_ON,
+                reason="only a purchase on income tells the income rule from the expense one",
             )
             db.session.commit()
 
@@ -275,10 +262,7 @@ class TestTheTwoLegs:
                 Decimal("500.00"),
             )
             for amount, day in (("200.00", 5), ("250.00", 20)):
-                add_entry(
-                    db.session, seed_user, txn, Decimal(amount),
-                    date(2026, 1, day), settled_on=date(2026, 1, day),
-                )
+                bought(txn, Decimal(amount), date(2026, 1, day), bank_day=date(2026, 1, day))
             db.session.commit()
             assert planned_deltas([txn], _unreconciled(txn)) == {
                 txn: Decimal("-50.00"),
@@ -308,7 +292,7 @@ class TestEachItemIsPricedByItsOwnRule:
     @staticmethod
     def _in_flight(seed_user):
         """Return the account's movements in flight, as the plan loads them (entry order)."""
-        return in_flight_movements(
+        return on_its_way(
             seed_user["account"].id, seed_user["scenario"].id,
         )
 
@@ -331,12 +315,12 @@ class TestEachItemIsPricedByItsOwnRule:
                 seed_user, db.session, seed_periods[1], "Groceries", Decimal("500.00"),
             )
             _add_outstanding_purchases(
-                db.session, seed_user, groceries, [("200.00", False), ("100.00", True)],
+                seed_user, groceries, [("200.00", False), ("100.00", True)],
             )
             gas = create_envelope_txn(
                 seed_user, db.session, seed_periods[1], "Gas", Decimal("80.00"),
             )
-            _add_outstanding_purchases(db.session, seed_user, gas, [("60.00", False)])
+            _add_outstanding_purchases(seed_user, gas, [("60.00", False)])
             db.session.commit()
             grocery_debit, gas_debit = self._in_flight(seed_user)
 
@@ -371,7 +355,7 @@ class TestEachItemIsPricedByItsOwnRule:
                 seed_user, db.session, seed_periods[1], "Groceries", Decimal("500.00"),
             )
             _add_outstanding_purchases(
-                db.session, seed_user, groceries, [("300.00", False), ("100.00", True)],
+                seed_user, groceries, [("300.00", False), ("100.00", True)],
             )
             rent = add_txn(
                 db.session, seed_user, seed_periods[1], "Rent", "1200.00",
@@ -422,7 +406,7 @@ class TestEachItemIsPricedByItsOwnRule:
             groceries = create_envelope_txn(
                 seed_user, db.session, seed_periods[1], "Groceries", Decimal("500.00"),
             )
-            _add_outstanding_purchases(db.session, seed_user, groceries, [("300.00", False)])
+            _add_outstanding_purchases(seed_user, groceries, [("300.00", False)])
             savings = create_savings_account(
                 seed_user, db.session, "Savings", Decimal("0.00"),
             )

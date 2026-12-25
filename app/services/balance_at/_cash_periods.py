@@ -24,8 +24,9 @@ The identity every column satisfies, in terms of
 (the boundary form, so the FIRST period is covered too -- it has no predecessor
 column to subtract).  A modelled account adds two more terms above this layer;
 see :mod:`._grid`.  **The one account it does not hold for is a card that
-redeems its cash back by itself**: its balance moves by each redemption too,
-which no figure here names (ruling#5802, :class:`CashPeriodFigures`).
+redeems its cash back by itself, or is charged interest the app works out**: its
+balance moves by each of those too, which no figure here names (ruling#5802,
+step#1247, :class:`CashPeriodFigures`).
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
@@ -74,8 +75,11 @@ class CashPeriodFigures:
     plus every automatic redemption dated in the period
     (:attr:`~._cash_fold.AssembledCashFold.redemptions`): $1,100.00 bought and
     $25.00 redeemed read a :attr:`net` of -$1,100.00, a :attr:`period_timing` of
-    $0.00 and a balance $1,075.00 lower.  Every other account, and a card
-    redeemed by hand, has none, and the identity is exact.
+    $0.00 and a balance $1,075.00 lower.  **So is the interest worked out for its
+    closes** (step#1247, :attr:`~._card_payment.CardPayments.charges`), no row either:
+    each charge dated in the period takes the balance that much lower.  Every other
+    account, and a card redeemed by hand that is charged none, has neither, and the
+    identity is exact.
 
     An INTEREST account's modelled accrual is NOT in :attr:`balance` (this is
     the kind-blind CASH-FLOW view), so a grid layering it back on adds R-K's
@@ -376,14 +380,14 @@ def _budget_legs(
     **A partially-spent envelope counts at its whole cost here** (ruling
     **R-FM**, plan step X-f3b).  Its posted purchases are settled facts, at
     the parent's own budget column; the reservation
-    (:func:`~app.services.cash_ledger.unspent_budget`) holds
+    (what it has left, :mod:`app.services.planned_and_spent`) holds
     the rest.  Before X-f3b a purchase was no fact at all, so an envelope
     budgeted ``$100.00`` with ``$45.85`` already taken by the bank contributed
     only its ``$54.15`` reservation to this column -- the spend was inside the
     owner's asserted balance and nowhere in these subtotals.
 
     The income / expense split follows the transaction TYPE
-    (:attr:`~app.services.cash_ledger.CashSourceFact.is_income`), never the sign
+    (its plan's ``is_income``), never the sign
     of the row's value, and the difference is observable: a settled envelope
     its refunds carried below zero (ruling **bank_import:R-II**) has a POSITIVE
     cash leg and still belongs on the expense row, as a negative expense.  An
@@ -426,10 +430,10 @@ def _cash_sums(
     ``paid_at``'s display-timezone day under ruling R-DH), a card's row on its own
     date (ruling#2926), and a planned row on the day ruling R-G lands it.
     Assertions are NOT here -- they are :func:`_assertion_sums`, because an
-    assertion is not a row.  Nor are a card's automatic redemptions, which are
-    no row either (ruling#5802): the books hold them and
-    :attr:`~._cash_fold.AssembledCashFold.row_steps` leaves them out, so none
-    reads as money budgeted to another paycheck.
+    assertion is not a row.  Nor are a card's automatic redemptions (ruling#5802)
+    and its worked-out interest (step#1247), which are no row either: the books hold
+    them and :attr:`~._cash_fold.AssembledCashFold.row_steps` leaves them out, so
+    none reads as money budgeted to another paycheck.
 
     Args:
         folded: The account's assembled fold.
@@ -485,7 +489,7 @@ def _assertion_sums(
     """
     asserted = _zeroed(window)
     for correction in corrections:
-        period_id = _column_for(window, correction.observed_on)
+        period_id = _column_for(window, correction.observed_on.civil)
         if period_id is not None:
             asserted[period_id] += correction.delta
     return asserted

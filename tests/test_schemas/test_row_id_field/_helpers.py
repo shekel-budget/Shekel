@@ -239,8 +239,10 @@ _NON_INTEGER_FIELD_FACTORIES = frozenset({
 #: strictness on the id directly.
 #: **``UUID`` holds a form's one-time KEY, never an id** (step#1038, task#6169):
 #: no row of this app is keyed by one, and the field refuses what is not a UUID.
+#: **``Enum`` holds a WORD** (step#5160): the full-edit popups' ``act``, which
+#: button was pressed, read by the member's own string value, never an id.
 _NON_INTEGER_FIELD_SPELLINGS = frozenset({
-    "BalanceAnswerField", "Boolean", "Date", "Decimal", "Dict", "LoanMonthField",
+    "BalanceAnswerField", "Boolean", "Date", "Decimal", "Dict", "Enum", "LoanMonthField",
     "Nested", "RuleAnswerField", "PurchaseDestination", "RepeatsOnField",
     "ReviewedDifferenceField", "ReviewedLineField", "ReviewedRowField",
     "ShownIds", "String", "UUID",
@@ -257,7 +259,9 @@ _NON_INTEGER_FIELD_SPELLINGS = frozenset({
 #: below, because the form stopped posting a closed-set pattern id and started
 #: authoring the two axes that pattern encoded.  Each layers "and the id must
 #: name a value this application MODELS" on ``RowId``'s parsing rules, through
-#: the shared ``_RefEnumField`` base.
+#: the shared ``_RefEnumField`` base.  ``LeftoverAnswerField`` (step#6530)
+#: layers the same on ``RowId`` itself, since it hands back the id, and
+#: ``PaycheckAnswerField`` narrows it to the answers one paycheck may give.
 #:
 #: **The base itself is deliberately absent.**  No schema declares a field as
 #: ``_RefEnumField`` -- it has no ``_member_for`` -- so listing it would
@@ -270,6 +274,7 @@ _NON_INTEGER_FIELD_SPELLINGS = frozenset({
 #: be a way to smuggle a lax field past the gate.
 _STRICT_ROW_ID_SPELLINGS = frozenset({
     "RowId", "RecurrenceUnitField", "PeriodPlacementField",
+    "LeftoverAnswerField", "PaycheckAnswerField",
 })
 
 

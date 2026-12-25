@@ -20,6 +20,7 @@ from tests._test_helpers import (
     create_envelope_txn,
     generate_row_of,
     priced_alone,
+    leftover_answer_for,
 )
 
 from ._helpers import _plan_worth, _gas_envelope, _full_edit_save, _cash_leg
@@ -369,38 +370,22 @@ class TestARevertTakesBackWhatTheSettleDerived:
             # The settle's money leaves with it: nothing is left booked.
             assert _cash_leg(txn_id, seed_user["account"].id) == Decimal("0.00")
 
-    def test_a_BILLs_hand_typed_figure_SURVIVES_the_revert_round_trip(
+    def test_a_bills_hand_typed_figure_goes_with_the_undo(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A human's figure outlives the settle that recorded it (ruling R-FB).
+        """A $500.00 bill paid at a typed $245.32, undone, paid again: $500.00.
 
-        **The whole round trip, because the round trip is the point.**  The
-        full-edit popover TELLS the user to set Status to Projected in order to
-        edit the amounts, so reverting has to be lossless or the app's own
-        instruction is a trap.
-
-        A $500.00 bill corrected to $245.32: the revert withdraws the ASSERTION
-        (the day, the clearing link) and the row projects at its $500.00 plan
-        again, because the STATUS decides which figure governs.  What it does
-        NOT do is un-know what the bank took -- the $245.32 and its ``corrected``
-        basis stay on the row, and settling again books them rather than
-        re-deriving $500.00 over them
-        (``status_seam.Settlement.from_settle``).
-
-        **A draft of plan step X-au-c3 released all three columns together**,
-        under ``ck_transactions_settlement_recorded``, which paired the settle
-        day with the figure's provenance.  That welded two facts with different
-        lifetimes into one -- finding **N-241**'s shape rebuilt one level up, in
-        the step meant to remove it -- and cost the user the $245.32 for
-        following the instruction on screen.  The constraint is deleted
-        (developer, 2026-08-17).
+        A payment is stored only while its row is paid (step#6229, ruling#2030):
+        the undo takes the figure with the payment, the row projects at its
+        plan, and the next Paid books that plan.  From plan step X-au-c3 until
+        step#6229 the $245.32 stayed on the row and the next Paid booked it.
         """
         with app.app_context():
             txn = create_envelope_txn(
                 seed_user, db.session, seed_periods_today[3],
                 "Electricity", Decimal("500.00"),
             )
-            txn.template.is_envelope = False
+            txn.template.leftover_answer_id = leftover_answer_for()
             db.session.commit()
             txn_id = txn.id
 
@@ -420,28 +405,20 @@ class TestARevertTakesBackWhatTheSettleDerived:
 
             db.session.expire_all()
             reverted = db.session.get(Transaction, txn_id)
-            # The ASSERTION is withdrawn ...
             assert reverted.settled_on is None
             assert reverted.reconciled_by_id is None
-            # ... WHAT MOVED is kept, still flagged as the human's figure ...
-            assert status_seam.recorded_settlement(reverted) == status_seam.Settlement(
-                Decimal("245.32"), MovementFigureSourceEnum.TYPED,
-            )
-            # ... and the row is nonetheless worth its PLAN again, because the
-            # STATUS decides which figure governs, not the record.
+            assert reverted.entries == []
+            assert status_seam.recorded_settlement(reverted) is None
             assert settled_figure(reverted) is None
             assert _plan_worth(reverted) == Decimal("500.00")
 
-            # THE RETURN LEG: settling again books the human's figure rather
-            # than re-deriving the plan over it. Without this the retention
-            # would only delay the loss by one step.
             assert auth_client.post(
                 f"/transactions/{txn_id}/mark-done",
             ).status_code == 200
             db.session.expire_all()
             resettled = db.session.get(Transaction, txn_id)
             assert status_seam.recorded_settlement(resettled) == status_seam.Settlement(
-                Decimal("245.32"), MovementFigureSourceEnum.TYPED,
+                Decimal("500.00"), MovementFigureSourceEnum.RESOLVED,
             )
 
 

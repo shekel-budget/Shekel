@@ -54,6 +54,7 @@ ceiling to stay under and no pair to keep together.
 """
 
 import logging
+from collections.abc import Iterable
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
@@ -87,7 +88,7 @@ logger = logging.getLogger(__name__)
 # origination can sit before loan B's without its own installment moving at all,
 # so an endpoint move re-asks the question even when neither date field is in
 # the payload.  Nothing else moves it -- an amount or status edit leaves both
-# the installment and the loan where they are -- so an edit touching none of the
+# the installment and the loan where they are -- so an edit CHANGING none of the
 # three is never re-checked, which is what keeps a pre-existing
 # pre-origination row (legacy data the C9a purge deliberately left, e.g. a
 # settled one) editable in every other respect.
@@ -95,9 +96,10 @@ logger = logging.getLogger(__name__)
 # **It was ``_POSTING_RELEVANT_INSTALLMENT_FIELDS`` until
 # task#3075**, which deleted the posting reconcile that followed an update and
 # measured what the set still answers: the trigger of
-# :func:`_reject_installment_move_before_loan`, and of ``._update``'s one
-# resolution of the paycheck an edit leaves the transfer in, which that refusal
-# and a placed transfer's re-placing both read.  Both are about the installment
+# :func:`_reject_installment_move_before_loan`, when one of them changes, and of
+# ``._update``'s one resolution of the paycheck an edit leaves the transfer in,
+# when one is named, which that refusal and a placed transfer's re-placing both
+# read.  Both are about the installment
 # and the paycheck, neither about a posting, so the set stays and its name lost
 # the word that was no longer true.
 _INSTALLMENT_RELEVANT_FIELDS = frozenset(
@@ -310,6 +312,35 @@ def unmodeled_source_refusal(from_account: Account) -> str | None:
     return None
 
 
+def accounts_a_transfer_may_leave(accounts: Iterable[Account]) -> list[Account]:
+    """Return the *accounts* a transfer may leave: what a From box lists.
+
+    **The one list every screen offering a source reads** (step#5006,
+    ruling#6730): the transfer form, the loan and investment pages' prompts
+    (:mod:`app.services.transfer_sources`) and the Transfer pane on a bank
+    line.  Only the pane asked the rule before: the form listed every active
+    account and each prompt wrote a list of its own, so each offered an
+    account whose transfer :func:`reject_unmodeled_source` refuses.
+
+    A filter over accounts rather than a read by owner, because which
+    accounts are ACTIVE has its one home already
+    (``account_service.list_active_accounts``), and a screen that also asks
+    where the money goes holds that whole list for its To box.
+
+    Args:
+        accounts: The accounts a screen would offer, each with its
+            ``account_type`` loaded.
+
+    Returns:
+        Those :func:`unmodeled_source_refusal` has nothing to say of, in the
+        order given.
+    """
+    return [
+        account for account in accounts
+        if unmodeled_source_refusal(account) is None
+    ]
+
+
 def _reject_payment_before_origination(
     to_account: Account, period: DerivedPeriod, due_date: date | None,
 ) -> None:
@@ -407,6 +438,7 @@ def _reject_installment_move_before_loan(
     updates: dict[str, object],
     to_account: Account,
     period_after: DerivedPeriod | None,
+    *, due: date | None,
 ) -> None:
     """Refuse an ``update_transfer`` edit that drags a loan payment behind its loan.
 
@@ -424,11 +456,14 @@ def _reject_installment_move_before_loan(
     for an illegal status transition.
 
     Only the three kwargs in :data:`_INSTALLMENT_RELEVANT_FIELDS` can put a
-    payment on the wrong side of an origination date, so an edit touching
+    payment on the wrong side of an origination date, so an edit CHANGING
     none of them is never re-checked.  That is deliberate: it keeps a
     PRE-EXISTING pre-origination row -- legacy data the C9a purge intentionally
     leaves behind, such as a settled payment whose cash really moved -- editable
-    in every other respect instead of frozen.
+    in every other respect instead of frozen.  **Changing, not naming**
+    (step#5160): the popover posts the paycheck and the due date it was drawn
+    with on every Save and Paid, so a presence test refused each on such a row
+    as a move, where the cell's one-click paid it.
 
     **The paycheck the edit leaves the transfer in arrives RESOLVED** (plan
     step ``balance:X-ci-1``, ruling **R-BAL96**), and this guard no longer
@@ -453,29 +488,29 @@ def _reject_installment_move_before_loan(
     cross-user probe with that account's NAME.
 
     Args:
-        xfer: The transfer being updated (supplies the current due date for
-            an edit that does not move it).
+        xfer: The transfer being updated, holding its pre-edit values.
         updates: The :func:`update_transfer` kwargs about to be applied --
-            read, not written; *xfer* still holds its pre-edit values.  A
-            placed transfer's re-placed ``due_date`` is already in it
-            (``._placed.re_place_and_grade_the_day`` runs first), so a one-time payment
-            into a loan is graded on the installment the move leaves it with.
+            read, not written.
         to_account: The destination this edit LEAVES the transfer with, already
             ownership-checked by the caller -- ``xfer.to_account`` when the edit
             moves no endpoint.
         period_after: The paycheck this edit leaves the transfer in, resolved
             off the owner's calendar by the caller whenever *updates* names
             one of the three fields above; ``None`` otherwise, and not read.
+        due: The day this edit leaves the transfer due, given or not
+            (``._placed.DayLeft.shown``), so a one-time payment into a loan is graded on
+            the installment a move leaves it with.
 
     Raises:
         ValidationError: If the resulting installment falls at or before the
             destination loan's origination.
     """
-    if not _INSTALLMENT_RELEVANT_FIELDS & updates.keys():
+    if due == xfer.due_date and all(
+        updates.get(field, getattr(xfer, field)) == getattr(xfer, field)
+        for field in _INSTALLMENT_RELEVANT_FIELDS - {"due_date"}
+    ):
         return
-    _reject_payment_before_origination(
-        to_account, period_after, updates.get("due_date", xfer.due_date),
-    )
+    _reject_payment_before_origination(to_account, period_after, due)
 
 
 def _get_transfer_or_raise(transfer_id, user_id, allow_deleted=False):

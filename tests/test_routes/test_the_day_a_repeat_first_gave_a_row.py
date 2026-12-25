@@ -122,7 +122,7 @@ class TestARowNoRepeatWrote:
         assert response.status_code == 302
         once = db.session.query(TransferTemplate).filter_by(name="Once").one()
         row = db.session.query(Transfer).filter_by(transfer_template_id=once.id).one()
-        assert (row.occurs_on, row.first_due_on) == (_FEB_27, None)
+        assert (row.due_date, row.occurs_on, row.first_due_on) == (_FEB_27, None, None)
 
         _saved(
             auth_client, once,
@@ -158,7 +158,7 @@ class TestARepeatThatStopped:
         db.session.commit()
         db.session.refresh(bill)
 
-        definition_edit.propagate_to_unruled_rows(bill)
+        definition_edit.propagate_to_unruled_rows(bill, refiled=False)
 
         assert _row_of(bill, _FEB_5).first_due_on == _FEB_5
 

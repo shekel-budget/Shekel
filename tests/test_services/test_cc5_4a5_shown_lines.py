@@ -7,7 +7,8 @@ press, or to name the ruling that lets it stay silent (Mark Paid)."*  Ruling
 back the bank lines it named, and the function compares them with what it
 would undo.  At 10:10 they differ, so nothing is saved ... A button with no
 warning sends nothing, so it can undo a match only by naming its ruling in
-code."*
+code."*  Two buttons named one, and none can since step#6229: Paid and the
+panel's tick settle an unpaid row, which holds no payment to take off.
 
 Every case runs a production verb over a MATCHED payment: the Hotel bill's
 ``$120.00`` payment matched to the bank's ``HOTEL -$120.00`` line, which a
@@ -25,21 +26,18 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import SettledDayBasisEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.statement_match import StatementMatch
-from app.models.transaction import Transaction
 from app.services import (
     match_press,
-    match_withdrawal,
+    status_seam,
     transaction_service,
     transfer_service,
 )
-from app.services.settle_day import SettleDay
-from app.services.statement_match import accept_match
+from app.services.statement_match import accept_match, release_match
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
-from tests._test_helpers import create_account_of_type, create_transfer, typed
+from tests._events import match_on, payment_of
+from tests._test_helpers import an_entered_day, create_account_of_type, create_transfer, typed
 
 # Pylint: ``shekel-private-module-import`` -- the statement-match builders are
 # the one way a test stages a bank line, a scope and an accepted act as the
@@ -64,9 +62,7 @@ def _hotel(seed_user):
     txn = a_transaction(seed_user, name="Hotel", amount="120.00")
     db.session.commit()
     transaction_service.settle_transaction(
-        txn, settle_day=SettleDay(
-            day=_day(seed_user), basis=SettledDayBasisEnum.ENTERED,
-        ),
+        txn, settle_day=an_entered_day(_day(seed_user)),
     )
     db.session.commit()
     return txn
@@ -100,8 +96,8 @@ def _matched_hotel(seed_user):
     """The Hotel bill, its payment matched to ``HOTEL -$120.00``."""
     hotel = _hotel(seed_user)
     line = _line(seed_user, "-120.00", "HOTEL")
-    match_id = _match(seed_user, line, transactions=[hotel])
-    return hotel, line, match_id
+    _match(seed_user, line, transactions=[hotel])
+    return hotel, line
 
 
 def _record_zero(hotel, **shown):
@@ -113,11 +109,11 @@ def _record_zero(hotel, **shown):
     )
 
 
-def _still_standing(hotel_id, match_id):
+def _still_standing(hotel, line):
     """Assert the refused press left the act and the payment where they were."""
     db.session.rollback()
-    assert db.session.get(StatementMatch, match_id) is not None
-    assert db.session.get(Transaction, hotel_id).covering_movements
+    assert match_on(line.id) is not None
+    assert payment_of(hotel) is not None
 
 
 class _Events(logging.Handler):
@@ -157,12 +153,12 @@ class TestADoorThatSaysNothingFreesNothing:
     ):
         """No ``shown`` at all: the default is NOTHING_SHOWN, and it refuses."""
         with app.app_context():
-            hotel, _line_row, match_id = _matched_hotel(seed_user)
+            hotel, line = _matched_hotel(seed_user)
 
             with pytest.raises(ValidationError, match="out of date"):
                 _record_zero(hotel)
 
-            _still_standing(hotel.id, match_id)
+            _still_standing(hotel, line)
 
     def test_an_undeclared_door_that_frees_nothing_goes_ahead(
         self, app, seed_user,
@@ -174,7 +170,7 @@ class TestADoorThatSaysNothingFreesNothing:
             _record_zero(hotel)
             db.session.commit()
 
-            assert not db.session.get(Transaction, hotel.id).covering_movements
+            assert payment_of(hotel) is None
 
 
 class TestThePressIsGradedAgainstWhatThePageNamed:
@@ -185,17 +181,15 @@ class TestThePressIsGradedAgainstWhatThePageNamed:
     ):
         """The caption's own read, posted back: the act withdraws and the line is free."""
         with app.app_context():
-            hotel, line, match_id = _matched_hotel(seed_user)
-            named = match_withdrawal.pending_for_movements(
-                hotel.covering_movements,
-            )
+            hotel, line = _matched_hotel(seed_user)
+            named = status_seam.pending_payment_withdrawal(hotel)
             assert named.line_ids == frozenset({line.id})
 
             with match_press.Press(match_press.Shown(named.line_ids)) as press:
                 _record_zero(hotel, press=press)
             db.session.commit()
 
-            assert db.session.get(StatementMatch, match_id) is None
+            assert match_on(line.id) is None
 
     def test_a_page_drawn_before_the_match_existed_is_refused(
         self, app, seed_user,
@@ -203,14 +197,10 @@ class TestThePressIsGradedAgainstWhatThePageNamed:
         """R-CC127's 10:00 / 10:05 / 10:10: the page named nothing, the press would free one."""
         with app.app_context():
             hotel = _hotel(seed_user)
-            drawn = match_withdrawal.pending_for_movements(
-                hotel.covering_movements,
-            )
+            drawn = status_seam.pending_payment_withdrawal(hotel)
             assert not drawn.frees_a_line
-            match_id = _match(
-                seed_user, _line(seed_user, "-120.00", "HOTEL"),
-                transactions=[hotel],
-            )
+            line = _line(seed_user, "-120.00", "HOTEL")
+            _match(seed_user, line, transactions=[hotel])
 
             with pytest.raises(ValidationError, match="out of date"):
                 with match_press.Press(match_press.Shown(drawn.line_ids)) as press:
@@ -218,15 +208,16 @@ class TestThePressIsGradedAgainstWhatThePageNamed:
                         hotel, press=press,
                     )
 
-            _still_standing(hotel.id, match_id)
+            _still_standing(hotel, line)
 
     def test_a_page_naming_a_line_the_press_no_longer_frees_is_refused(
         self, app, seed_user,
     ):
         """The other direction: the match was undone in another tab after the page drew."""
         with app.app_context():
-            hotel, line, match_id = _matched_hotel(seed_user)
-            db.session.delete(db.session.get(StatementMatch, match_id))
+            hotel, line = _hotel(seed_user), _line(seed_user, "-120.00", "HOTEL")
+            match_id = _match(seed_user, line, transactions=[hotel])
+            release_match(match_id, seed_user["user"].id, seed_user["account"].id)
             db.session.commit()
 
             with pytest.raises(ValidationError, match="out of date"):
@@ -236,7 +227,7 @@ class TestThePressIsGradedAgainstWhatThePageNamed:
                     )
 
             db.session.rollback()
-            assert db.session.get(Transaction, hotel.id).covering_movements
+            assert payment_of(hotel) is not None
 
     def test_a_named_line_the_save_never_frees_refuses_it(
         self, app, seed_user,
@@ -262,7 +253,6 @@ class TestThePressIsGradedAgainstWhatThePageNamed:
             )
             elsewhere = _line(seed_user, "-120.00", "ELSEWHERE", savings)
             hotel = _hotel(seed_user)
-            hotel_id = hotel.id
 
             with pytest.raises(ValidationError, match="out of date"):
                 with match_press.Press(
@@ -271,43 +261,7 @@ class TestThePressIsGradedAgainstWhatThePageNamed:
                     _record_zero(hotel, press=press)
 
             db.session.rollback()
-            assert db.session.get(Transaction, hotel_id).covering_movements
-
-
-class TestANamedSilence:
-    """R-CC81: a no-caption door withdraws only by naming what lets it."""
-
-    def test_a_silent_door_withdraws_and_the_event_names_its_ruling(
-        self, app, seed_user,
-    ):
-        """The grid's Mark Paid (R-CC56): withdrawn, logged, and the log says why."""
-        with app.app_context():
-            hotel, line, match_id = _matched_hotel(seed_user)
-
-            with _Events() as events:
-                with match_press.Press(match_press.MARK_PAID) as press:
-                    _record_zero(hotel, press=press)
-                db.session.commit()
-
-            assert db.session.get(StatementMatch, match_id) is None
-            (record,) = events.withdrawn()
-            assert record.silent_by == "R-CC56"
-            assert record.freed_line_ids == [line.id]
-
-    def test_a_shown_press_logs_no_silence(self, app, seed_user):
-        """A captioned press names no ruling: ``silent_by`` is empty."""
-        with app.app_context():
-            hotel, line, _match_id = _matched_hotel(seed_user)
-
-            with _Events() as events:
-                with match_press.Press(match_press.Shown(frozenset({line.id}))) as press:
-                    _record_zero(
-                        hotel, press=press,
-                    )
-                db.session.commit()
-
-            (record,) = events.withdrawn()
-            assert record.silent_by is None
+            assert payment_of(hotel) is not None
 
 
 class TestATransfersTwoSidesAreOnePress:
@@ -327,13 +281,13 @@ class TestATransfersTwoSidesAreOnePress:
         )
         db.session.commit()
         line = _line(seed_user, "-500.00", "TRANSFER")
-        match_id = _match(seed_user, line, transfers=[xfer])
-        return xfer, line, match_id
+        _match(seed_user, line, transfers=[xfer])
+        return xfer, line
 
     def test_the_caption_over_both_legs_grades_both_calls(self, app, seed_user):
         """The checking call frees the named line; the savings call frees none of its own."""
         with app.app_context():
-            xfer, line, match_id = self._matched_transfer(seed_user)
+            xfer, line = self._matched_transfer(seed_user)
 
             with match_press.Press(match_press.Shown(frozenset({line.id}))) as press:
                 transfer_service.update_transfer(
@@ -342,12 +296,12 @@ class TestATransfersTwoSidesAreOnePress:
                 )
             db.session.commit()
 
-            assert db.session.get(StatementMatch, match_id) is None
+            assert match_on(line.id) is None
 
     def test_the_popover_naming_nothing_is_refused(self, app, seed_user):
         """The same $0.00 with nothing named: the checking call refuses the whole press."""
         with app.app_context():
-            xfer, _line_row, match_id = self._matched_transfer(seed_user)
+            xfer, line = self._matched_transfer(seed_user)
 
             with pytest.raises(ValidationError, match="out of date"):
                 transfer_service.update_transfer(
@@ -357,4 +311,4 @@ class TestATransfersTwoSidesAreOnePress:
                 )
 
             db.session.rollback()
-            assert db.session.get(StatementMatch, match_id) is not None
+            assert match_on(line.id) is not None

@@ -127,7 +127,7 @@ tracker's to say (`quill show step#N`), not this table's.
 | A-64 | the `ck_*` constraints in `app/models` (164 of 171 at the census, 153 on 2026-12-22), e.g. `ck_transfers_positive_amount`: the domain rule itself | by part | the 9 rows below |
 | part of A-64 | `ck_transactions_amount_ownership`, `ck_transfers_amount_ownership` | fence | step#1196: the amount's source is the pricing link the row already carries |
 | part of A-64 | `ck_transfers_adhoc_owns_amount` | fence | step#1189: the same source, on a transfer with no definition |
-| part of A-64 | `ck_transactions_template_row_needs_due_date`, `ck_transfers_template_row_needs_due_date` | fence | step#1172: they require a stored copy of the date the occurrence gives |
+| part of A-64 | `ck_transactions_template_row_needs_due_date`, `ck_transfers_template_row_needs_due_date` | gone | the first at step#1034; the second at `10f9b0c1c`, since an item's due date may be empty |
 | part of A-64 | `ck_transactions_settle_day_basis_pairing`, `ck_transactions_cleared_needs_settle_day`, `ck_transactions_carry_needs_settle_day` | fence | step#1177: the row's day, basis and statement link are its movement's, held twice |
 | part of A-64 | `ck_users_security_event_kind` | fence | step#2389: its list is a copy of a Python enum |
 | part of A-64 | `ck_escrow_component_versions_tombstone_zero_amount` | fence | step#2317: the $0.00 on a removal only repeats the removal's flag |
@@ -180,7 +180,7 @@ tracker's to say (`quill show step#N`), not this table's.
 | T-20 | `scripts/hooks/stop-check.sh` (informational greps): TODO markers, new disables, `except Exception` | fence | step#5922: nobody reads what it prints, and pylint's stock rules already refuse a TODO and a broad `except` |
 | T-21 | `scripts/hooks/session-start.sh`: nothing; it prints the session's context | not a fence | it prints the session's context and always exits 0 |
 | T-22 | `scripts/hooks/guard-pr-actions.sh`: a pull request opened or merged outside the coordinator (it asks) | gone | `6c073b1b8`; each session queues its own pull request |
-| T-23 | `.claude/settings.json` (hooks block): which hook runs when | wiring | it stays for the session's context and the context meter, which check nothing of ours |
+| T-23 | `.claude/settings.json` (hooks block): which hook runs when | wiring | it stays for the session's context and the words around a compaction, which check nothing of ours |
 | T-24 | `.pre-commit-config.yaml` (the pylint, duplicate-code, manual-harness and checker-test ids): the pylint floors and checker tests at commit | wiring | it runs stock pylint and the checkers' tests; the hook that runs W9901 alone over `tests/` ends with it, at step#1052, whose design is settled first (ruling#2081) |
 | T-27 | `.pre-commit-config.yaml` (`pylint-quill`, `quill-tests`, `pylint-ci`, `ci-tests`): the floor and tests of `tools/quill` and `tools/ci` | wiring | it runs stock pylint and the tools' own tests |
 | T-28 | `.github/workflows/ci.yml:338`, `docker-publish.yml:95-135`, `tax-law.yml:63`: a release with next year's tax law not yet transcribed | not a fence | it holds the law we carry against the calendar, a fact from outside; every pull request and every release image passes it |

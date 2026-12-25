@@ -19,7 +19,7 @@ they freed too.
 :mod:`._doors` writes and :mod:`._sums`' reductions read no table; this asks
 the statement matches ONCE per screen however many purchase lists the screen
 draws (the grid draws every envelope's, through
-:func:`~app.services.entry_service._sums.build_entry_lists_dict`), by
+:func:`~app.services.entry_service._lines.build_entry_lists_dict`), by
 :func:`app.services.match_withdrawal.pending_for_each`.
 
 **The same derivation the press makes.**  Each removal is the one movement
@@ -34,7 +34,11 @@ from dataclasses import dataclass
 
 from app.models.transaction import Transaction
 from app.services import match_withdrawal
-from app.services.card_cash_back_item import rows_of_cash_back
+from app.services.card_item import (
+    CARD_ITEM_WORDS,
+    CardItemWords,
+    item_kinds_of_rows,
+)
 from app.services.entry_service._refusals import hand_purchase_refusal
 from app.services.match_withdrawal import MatchWithdrawal
 
@@ -65,15 +69,16 @@ class PurchaseControls:
             the add door's own answer): the list prints it where the add form
             would stand, so the screen offers exactly what the doors admit
             (**ruling#4901**).
-        is_cash_back: Whether the row is one of its card's Cash back item
-            (step#1038), which budgets nothing: the list draws no Remaining
-            for it, where money back would read as money left to spend.
+        card_item: The words of the card's own item the row is of (its Cash
+            back, Interest or Fees; step#1038, step#1247), or ``None`` for any
+            other row.  An item budgets nothing, so the list draws no Remaining
+            for one, where money back would read as money left to spend.
     """
 
     removals: "dict[int, MatchWithdrawal]"
     owner_viewing: bool
     closed: "str | None"
-    is_cash_back: bool
+    card_item: "CardItemWords | None"
 
 
 def purchase_controls(
@@ -83,7 +88,7 @@ def purchase_controls(
 
     The one place the purchase lists learn both what each control frees and
     who is looking -- for the grid's every envelope
-    (:func:`~app.services.entry_service._sums.build_entry_lists_dict`) and
+    (:func:`~app.services.entry_service._lines.build_entry_lists_dict`) and
     the fragment's one (``routes.entries._render_entry_list``) alike.
 
     Args:
@@ -97,12 +102,12 @@ def purchase_controls(
     """
     rows = list(rows)
     removals = purchase_removals(rows)
-    cash_back = rows_of_cash_back(rows)
+    items = item_kinds_of_rows(rows)
     return {
         row.id: PurchaseControls(
             removals=removals, owner_viewing=row.user_id == viewer_id,
-            closed=hand_purchase_refusal(row, is_cash_back=row.id in cash_back),
-            is_cash_back=row.id in cash_back,
+            closed=hand_purchase_refusal(row, item=items.get(row.id)),
+            card_item=CARD_ITEM_WORDS.get(items.get(row.id)),
         )
         for row in rows
     }
@@ -130,5 +135,5 @@ def purchase_removals(
         in *rows*.
     """
     return match_withdrawal.pending_for_each(
-        {entry.id: [entry] for row in rows for entry in row.purchases},
+        {entry.id: [entry.id] for row in rows for entry in row.purchases},
     )

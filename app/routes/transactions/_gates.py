@@ -8,8 +8,8 @@ a finalised-field lock or an FK error and the row is left untouched on
 rejection.  They share one error exit, which is what keeps the handler inside
 pylint's return-count limit as the arc adds refusals to it.
 
-**It holds FOUR of the chain's five guards, and says which and why rather
-than claiming the set.**  The fifth, ``_helpers._finalised_edit_response``,
+**It holds FIVE of the chain's six guards, and says which and why rather
+than claiming the set.**  The sixth, ``_helpers._finalised_edit_response``,
 stays where it is: it was shared with ``._shadow_mutations`` until leaf
 ``balance:X-bi-6-1`` deleted that module, and moving it here now would be a
 change with no caller asking for it.  A first draft of this docstring said
@@ -28,19 +28,27 @@ door, before ``_apply_regular_update`` -- and answers a 409 rather than a
 is this module's whole membership test.
 
 Boundary discipline: these read the request's already-schema-loaded ``data`` and
-the loaded row, and write nothing to the row.  One rewrites the payload: the
-stale-form check pops its pins.
+the loaded row, and write nothing to the row.  Two rewrite the payload: the
+stale-form check pops its pins, and :func:`_place_a_day_changed_beside_credit`
+hands a day to the box that dates a payment.
 """
 
 import logging
 
+from app import ref_cache
+from app.enums import CardItemKindEnum
 from app.exceptions import ValidationError
-from app.services.card_cash_back_item import holds_cash_back
+from app.services.card_item import CARD_ITEM_WORDS, item_kind_of_row
 from app.services.card_today import a_save_may_date
 from app.services.transaction_service import verify_requested_status
 
 from app.routes._render_helpers import render_transaction_cell
-from app.routes.transactions._helpers import _error_transaction_response
+from app.routes.transactions._helpers import (
+    _changed_day_records_nothing,
+    _error_transaction_response,
+)
+from app.utils.balance_predicates import settled_status_ids
+from app.utils.leftover import leftover_answer_refusal
 
 logger = logging.getLogger(__name__)
 
@@ -108,8 +116,9 @@ def _reject_generated_due_date_edit(txn, data):
     dateless derived row took out the grid, the dashboard and the companion
     until the row was repaired in the database.  Reproduced on a clone of
     production: the identical act left 926 rows pricing cleanly before the
-    cutover and raising after it.  ``Transaction.due_date`` is NOT NULL since
-    step#1034, so no such row can be stored; this gate is what says why.
+    cutover and raising after it.  No such row is left: one given no day is
+    priced on the day it shows (``Transaction.due_date``, step#6536).  What a
+    clear would do now is lose the day its definition's rule gave it.
 
     The popover no longer renders the control for such a row (it shows the
     date as text and names where the edit belongs), so this is the
@@ -134,22 +143,19 @@ def _reject_generated_due_date_edit(txn, data):
     answers (every row names a definition: ``Transaction.recurs`` says why).
     A row a RULE generated: the FIELD is refused, above.  A RULE-LESS
     DEFINITION's row: the date is the OWNER's to
-    state (ruling **R-BAL22** -- due on its placed paycheck's start, or on a
-    card today once that paycheck has started, **ruling#2965**, unless
-    the owner says otherwise), no cadence derives it and no regeneration puts
-    it back, so MOVING it is allowed.  **The price follows the date**: the
+    state, no cadence derives it and no regeneration puts it back, so MOVING it
+    is allowed.  One nobody gave a day shows its paycheck's first day, or on a
+    card the day it was added once that paycheck has started
+    (**ruling#2965**).  **The price follows the date**: the
     row is priced by its definition's series AS OF that day (amount rule 3),
     so a definition whose cadence the owner CLEARED and whose series still
     holds several versions re-prices a row moved across a version boundary --
     the amount model's own answer, stated rather than refused, and measured
     (``test_one_off_row_doors``); a one-off's series holds ONE version once
     the doors leaf mints it (**R-BAL21**), and then the move prices nothing
-    differently.  CLEARING it is not allowed: the same rule 3 needs the day,
-    which is what ``Transaction.due_date``'s NOT NULL says in storage.  The
-    column would refuse the clear anyway; this arm exists so the owner reads
-    *why* rather than the generic invalid-reference sentence a constraint hit
-    renders, which is the screens-stating-what-is-false defect this arc keeps
-    closing.  The popover
+    differently.  CLEARING it is not allowed: the date box shows the day a row
+    is due whether or not somebody gave it, so an empty box cannot yet say *no
+    date* (step#6885 makes it so; ruling#6884).  The popover
     renders the input ``required`` for such a row since leaf 7b-2 of
     ``X-bi-7b``, so this arm is the crafted-request and stale-form backstop
     every guard in this module is.  A MOVED date carries ``occurs_on`` with
@@ -187,12 +193,11 @@ def _reject_generated_due_date_edit(txn, data):
     return None
 
 
-def _reject_tracking_on_income(txn, data):
-    """Reject enabling purchase tracking on an income row.
+def _reject_leftovers_on_income(txn, data):
+    """Reject an expense's answer for money left over on an income row.
 
-    Purchase tracking is expense-only.  The popover only renders the
-    ``is_envelope`` checkbox for a PLACED expense row, so this is the crafted-
-    request backstop -- the same layering every other route-tier guard here
+    The popover only renders the control for a PLACED expense row, so this is
+    the crafted-request backstop -- the same layering every other route-tier guard here
     uses.  Checked against the STORED type because ``TransactionUpdateSchema``
     carries no ``transaction_type_id``, so a PATCH cannot change it.
 
@@ -209,25 +214,28 @@ def _reject_tracking_on_income(txn, data):
     Returns:
         A designed 400 response tuple, or ``None`` when the edit may proceed.
     """
-    if data.get("is_envelope") and txn.is_income:
-        return _error_transaction_response(
-            txn.id, "Purchase tracking is only available for expenses.",
-        )
-    return None
+    if "leftover_answer_id" not in data:
+        return None
+    refusal = leftover_answer_refusal(
+        txn.transaction_type_id, data["leftover_answer_id"],
+    )
+    if refusal is None:
+        return None
+    return _error_transaction_response(txn.id, refusal)
 
 
-def _reject_remaking_cash_back(txn, data):
-    """Refuse an edit that would make a card's Cash back row something else.
+def _reject_remaking_a_card_item(txn, data):
+    """Refuse an edit that would make a row of a card's own item something else.
 
-    step#1038, ruling#5812: the row is the redemptions under it and nothing
-    besides.  Two fields of the popover's would end that, and it renders
+    step#1038, ruling#5812, step#1247: the row is the redemptions or charges
+    under it and nothing besides.  Two fields of the popover's would end that, and it renders
     neither on such a row, so this is the crafted-request and stale-form
     backstop every guard here is:
 
-    * **tracking turned off**: the redemptions would stay under an item that
-      no longer says it holds them;
+    * **set to "Unpaid until paid"**: the entries would stay under an item
+      that no longer says it holds them;
     * **a typed Actual**: refused by ``_apply_field_updates`` while the row
-      holds a redemption, and here for the row whose last one was deleted,
+      holds an entry, and here for the row whose last one was deleted,
       where it would record a purchase the card never made.
 
     Args:
@@ -238,17 +246,65 @@ def _reject_remaking_cash_back(txn, data):
         A designed 400 response tuple, or ``None`` when the edit may proceed.
     """
     remakes = (
-        data.get("is_envelope") is False
+        (
+            "leftover_answer_id" in data
+            and not ref_cache.leftover_answer_is_pooled(data["leftover_answer_id"])
+        )
         or data.get("settled_amount") is not None
     )
-    if not remakes or not holds_cash_back(txn):
+    kind = item_kind_of_row(txn) if remakes else None
+    if kind is None:
         return None
+    words = CARD_ITEM_WORDS[kind]
+    record_one = (
+        "Correct or delete one there, or record one with Redeem on the card's "
+        "page."
+        if kind is CardItemKindEnum.CASH_BACK
+        else "Correct, delete or add one there."
+    )
     return _error_transaction_response(
         txn.id,
-        f"{txn.name} is the cash back your card has redeemed, so its figure is "
-        f"the redemptions listed under it. Correct or delete one there, or "
-        f"record one with Redeem on the card's page.",
+        f"{txn.name} {words.lists} the {words.money} your card has "
+        f"{words.done}, so its figure is the {words.entries} listed under it. "
+        f"{record_one}",
     )
+
+
+def _place_a_day_changed_beside_credit(txn, data):
+    """Make a day changed beside Credit the payment's, or refuse it where there is none.
+
+    step#5160's two Decisions.  The box is "Money moved on", and a day changed
+    in it is the day the money moved whichever button records the payment: it
+    goes on under the name the paid bill's own box has, ``settled_on``, and is
+    bounded as that one is.  Save on a bill it leaves unpaid records none, and
+    dropping the day there left a later Paid to be dated the day it was
+    pressed, not the day typed.
+
+    **The popup holds that Save before it is sent** (``static/js/grid_edit.js``),
+    so nothing else typed in it is lost.  The refusal here is for a page whose
+    script did not load, where the day would otherwise go with no word.
+
+    **Only that box's day.**  A bare ``settled_on`` beside a status that settles
+    nothing is still dropped by the status seam (ruling **R-EG**): the day a
+    paid row had, posted back beside Status set to Projected.
+
+    Args:
+        txn: The Transaction being edited.
+        data: The schema-loaded PATCH payload, after ``take_act`` and
+            ``take_credit``: ``status_id`` is what the button asks for, and
+            ``credit_on`` is there only for a changed day beside a button that
+            is not Credit.  It never leaves here in *data*, being no column.
+
+    Returns:
+        A designed 400 response tuple, or ``None`` when the edit may proceed.
+    """
+    day = data.pop("credit_on", None)
+    if day is None:
+        return None
+    if data.get("status_id", txn.status_id) in settled_status_ids():
+        data["settled_on"] = day
+        return None
+    return _error_transaction_response(txn.id, _changed_day_records_nothing(txn))
 
 
 def _stale_form_conflict(txn, data):

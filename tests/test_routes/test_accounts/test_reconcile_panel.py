@@ -11,6 +11,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.utils.dates import display_today
+from tests._events import paid
 from tests._test_helpers import (
     an_entered_day,
     append_balance_assertion,
@@ -18,13 +19,11 @@ from tests._test_helpers import (
     make_expense_template,
     open_books_before_the_first_assertion,
     settle_instant_on,
-    settlement_if_settling,
 )
-from app.models.ref import AccountType, Status
+from app.models.ref import AccountType
 from app.models.transaction import Transaction
-from app.services import account_service, status_seam, transaction_service
+from app.services import account_service, entry_service, status_seam, transaction_service
 from app.services.row_valuation import settled_figure
-from app.services.settle_day import record_settle_day
 
 from ._helpers import _TestTheReconcileRouteMembers
 
@@ -136,6 +135,9 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
     ):
         """RE-RULED from "future-dated entries are not cleared".
 
+        Bought today, with the balance read a week ago.  Until step#6465 it was
+        bought a week from today, which no door takes, and read today.
+
         A purchase made AFTER the day the balance was read cannot be inside it,
         so it is neither listed nor stamped -- and a forged id for it changes
         nothing.  The bound is real rather than cosmetic: stamping it would
@@ -145,13 +147,16 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         reachable 500.
         """
         with app.app_context():
-            future = display_today() + timedelta(days=7)
+            today = display_today()
             txn = self._make_grocery_txn_with_entries(
                 seed_user, seed_periods_today, [
-                    ("50.00", future, False, None),
+                    ("50.00", today, False, None),
                 ],
             )
-            self._true_up(auth_client, seed_user["account"].id, "5000.00")
+            self._true_up(
+                auth_client, seed_user["account"].id, "5000.00",
+                observed_on=today - timedelta(days=7),
+            )
             entry_id = self._entries_of(txn.id)[0].id
 
             listed = auth_client.get(
@@ -199,8 +204,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         The parent is settled through ``status_seam.apply_status_change``
         rather than by assigning ``status_id``.  A raw assignment builds a
         settled row carrying no settle day and no covering movement -- one no
-        door in the app can create, which ``integrity_check`` DC-11 names and
-        ``balance_predicates.settled_day`` refuses to fold.
+        door in the app can create, which ``integrity_check`` DC-11 names.
         """
         with app.app_context():
             past = display_today() - timedelta(days=1)
@@ -209,11 +213,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
                     ("100.00", past, False, None),
                 ],
             )
-            paid = db.session.query(Status).filter_by(name="Paid").one()
-            status_seam.apply_status_change(
-                txn, paid.id,
-                settlement=settlement_if_settling(txn, paid.id),
-            )
+            paid(txn)
             db.session.commit()
             self._true_up(auth_client, seed_user["account"].id, "5000.00")
             entry_id = self._entries_of(txn.id)[0].id
@@ -352,7 +352,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         day, so ``ReconciledThrough.covers`` answers False, the reservation never
         drops, and the projection stays low by the whole purchase.  Worse, the
         row now fails the ``settled_on IS NULL`` clause of
-        ``reconcile_service._purchases._outstanding_scope``, so the panel can
+        ``reconcile_service._purchases._waiting``, so the panel can
         never offer it again -- the user cannot fix it from the surface that
         broke it.
         """
@@ -460,7 +460,9 @@ class TestTheReconcileRoutesUngradedBranches:
             lands_id, already_id = lands.id, already.id
             # The second entry is settled behind the panel's back -- the second
             # device.  The form still posts both ids.
-            record_settle_day(db.session.get(type(already), already_id), an_entered_day(past))
+            entry_service.update_entry(
+                already_id, already.user_id, settle_day=an_entered_day(past),
+            )
             db.session.commit()
 
             response = auth_client.post(
@@ -490,11 +492,8 @@ class TestTheReconcileRoutesUngradedBranches:
             )
             self._true_up(auth_client, seed_user["account"].id, "4537.66")
             entry_id = self._entries_of(txn.id)[0].id
-            record_settle_day(
-                db.session.get(
-                    type(self._entries_of(txn.id)[0]), entry_id,
-                ),
-                an_entered_day(past),
+            entry_service.update_entry(
+                entry_id, txn.user_id, settle_day=an_entered_day(past),
             )
             db.session.commit()
 

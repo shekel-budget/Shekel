@@ -404,7 +404,7 @@ class TestTheCardsColumn:
 
 
 class TestAMovementLeftOut:
-    """The what-if Undo CC's credit line asks works its own redemptions out."""
+    """The what-if a paid bill's left-in-credit line asks works its own redemptions out."""
 
     def test_without_the_purchase_that_crossed_none_is_redeemed(
         self, seed_user, seed_periods,
@@ -417,9 +417,9 @@ class TestAMovementLeftOut:
         card = _visa(seed_user)
         _bought(seed_user, seed_periods, card, (_CROSSES, _day(2, 10), _day(2, 10)))
         ctx = _pass(card, _day(2, 12))
-        (movement,) = assembled_fold(card, ctx).walk.source_facts
+        (share,) = assembled_fold(card, ctx).walk.moved
 
         assert cash_balance_at(card, ctx, _FEB_13) == Decimal("-1075.00")
         assert cash_balance_without_movement(
-            card, ctx, _FEB_13, movement.entry_id,
+            card, ctx, _FEB_13, share.side.id,
         ) == _ZERO

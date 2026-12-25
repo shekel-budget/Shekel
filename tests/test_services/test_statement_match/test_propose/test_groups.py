@@ -270,8 +270,8 @@ class TestTheGroupSearchSaysWhatItSkipped:
         unreachable = CandidateRow(
             version_id=1,
             kind=RowKind.PURCHASE, row_id=600, name="Kroger",
-            cash_amount=Decimal("-1000.00"), settled_on=None,
-            is_settled=False, parent_id=900,
+            cash_amount=Decimal("-1000.00"), bank_day=None,
+            parent_id=900,
             purchased_on=_DAY + timedelta(days=3),
         )
         target = dated[0].cash_amount + unreachable.cash_amount
@@ -346,8 +346,7 @@ class TestTheGroupSearchSaysWhatItSkipped:
         purchase = CandidateRow(
             version_id=1,
             kind=RowKind.PURCHASE, row_id=600, name="Kroger",
-            cash_amount=Decimal("-1000.00"), settled_on=None,
-            is_settled=False,
+            cash_amount=Decimal("-1000.00"), bank_day=None,
             parent_id=900, purchased_on=_DAY,
         )
         target = dated[0].cash_amount + purchase.cash_amount
@@ -359,8 +358,8 @@ class TestTheGroupSearchSaysWhatItSkipped:
         elsewhere = CandidateRow(
             version_id=1,
             kind=RowKind.PURCHASE, row_id=601, name="Kroger",
-            cash_amount=Decimal("-1000.00"), settled_on=None,
-            is_settled=False, parent_id=900,
+            cash_amount=Decimal("-1000.00"), bank_day=None,
+            parent_id=900,
             purchased_on=date(2026, 7, 1),
         )
         assert _offers(

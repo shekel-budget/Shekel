@@ -2,12 +2,11 @@
 ``tests/test_services/test_statement_match/test_filing.py``, moved verbatim by ``tools/split``.
 """
 
-from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import file_new_swipes
 
+from tests._events import events_of
 from tests.test_services.test_statement_match._builders import a_bank_line, a_scope, a_transaction
 
 
@@ -47,13 +46,8 @@ def _balance_on(seed_user, day):
 
 
 def _purchases_in(envelope):
-    """Return the purchases filed under *envelope*, oldest id first."""
-    return (
-        db.session.query(TransactionEntry)
-        .filter(TransactionEntry.transaction_id == envelope.id)
-        .order_by(TransactionEntry.id)
-        .all()
-    )
+    """Return the purchases filed under *envelope*, oldest first."""
+    return list(events_of(envelope))
 
 
 def _story(filing):

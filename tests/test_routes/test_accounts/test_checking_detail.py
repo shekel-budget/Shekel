@@ -424,12 +424,7 @@ class TestCheckingDetailCanonicalProducer:
                 estimated=Decimal("500.00"),
             )
             for amt in (Decimal("20.00"), Decimal("15.71"), Decimal("10.00")):
-                _add_cleared_debit_entry(
-                    db.session,
-                    txn=txn,
-                    user_id=seed_user["user"].id,
-                    amount=amt,
-                )
+                _add_cleared_debit_entry(txn, amt)
             db.session.commit()
 
             # Grid value via the seam entry the grid's balance row reads, so
@@ -579,12 +574,7 @@ class TestCheckingDetailCanonicalProducer:
                 name="Groceries A",
             )
             for amt in (Decimal("20.00"), Decimal("15.71"), Decimal("10.00")):
-                _add_cleared_debit_entry(
-                    db.session,
-                    txn=txn_a,
-                    user_id=seed_user["user"].id,
-                    amount=amt,
-                )
+                _add_cleared_debit_entry(txn_a, amt)
 
             txn_b = make_projected_envelope_expense(
                 db.session,
@@ -594,12 +584,7 @@ class TestCheckingDetailCanonicalProducer:
                 estimated=Decimal("300.00"),
                 name="Groceries B",
             )
-            _add_cleared_debit_entry(
-                db.session,
-                txn=txn_b,
-                user_id=seed_user["user"].id,
-                amount=Decimal("100.00"),
-            )
+            _add_cleared_debit_entry(txn_b, Decimal("100.00"))
             db.session.commit()
 
             # F-009 / CRIT-01: each account projects from its own

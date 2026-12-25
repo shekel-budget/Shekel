@@ -35,6 +35,7 @@ from tests._test_helpers import (
     made_up_state,
     made_up_year,
     start_test_pay_list,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY_FIRST
 from app.tax_law import TaxLaw
@@ -87,6 +88,7 @@ class TestThePaycheckSeesTheWholeSchedule:
             account_id=seed_user["account"].id,
             category_id=seed_user["categories"]["Car Payment"].id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+            leftover_answer_id=leftover_answer_for(),
             name="Day Job",
         )
         db.session.add(template)
@@ -395,10 +397,18 @@ class TestAWindowMustBelongToTheOwner:
         argument (``PeriodWindow``'s own docstring records that, as ledger row
         **P24**); it takes the READ PASS now and derives the calendar, so the
         narrowed schedule has to be seated in the pass's memo instead.  Neither
-        is a state the type refuses, which is why the grade is BEHAVIOURAL: the
-        one thing a narrowed calendar changes is that a ``Monthly First`` rule
-        resolved against a one-period window fires in EVERY period, because
-        that window's only month holds exactly one payday.
+        is a state the type refuses, which is why the grade is BEHAVIOURAL: a
+        paycheck rule taken at most once a month, resolved against a one-period
+        window, fires in EVERY period, because that window's only month holds
+        exactly one payday.
+
+        **The rule was ``Monthly First`` until step#1084**, whose edge a
+        narrowed calendar answers correctly: the payday below the window is
+        read off the rhythm, so a month's 1st that an earlier paycheck funds is
+        placed on none, and the window's paycheck is not handed it
+        (finding#1507).  Counting a month's paydays is what the window still
+        gets wrong, so the rule that counts them is the control now, and the
+        month rule is asserted beside it.
 
         The control is the pair: the same rule, the same one-period window, one
         schedule built the way `period_population` builds it and one built the
@@ -407,12 +417,13 @@ class TestAWindowMustBelongToTheOwner:
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
-            template = _make_template(seed_user, MONTHLY_FIRST)
+            monthly_first = _make_template(seed_user, MONTHLY_FIRST)
+            template = _make_template(seed_user, EVERY_PERIOD, max_per_month=1)
             ctx = BalanceContext.build(seed_user["user"].id)
             calendar = ctx.calendar()
             # seed_periods[4] opens 2026-02-27 -- the SECOND payday of
-            # February (the first is 02-13), so a whole-schedule Monthly First
-            # does NOT name it.
+            # February (the first is 02-13), so neither rule names it against
+            # the whole schedule.
             target = seed_periods[4]
 
             whole = GenerationSchedule.for_period_ids(ctx, {target.id})
@@ -431,14 +442,15 @@ class TestAWindowMustBelongToTheOwner:
                 "the premise: February's FIRST payday is not the target's"
             )
 
-            created = recurrence_engine.generate_for_template(
-                template, whole, scenario_id,
-            )
-            db.session.flush()
-            assert created == [], (
-                "resolved against the owner's whole calendar, a Monthly First "
-                "rule must not fire in a month's second paycheck"
-            )
+            for rule_of in (template, monthly_first):
+                created = recurrence_engine.generate_for_template(
+                    rule_of, whole, scenario_id,
+                )
+                db.session.flush()
+                assert created == [], (
+                    "resolved against the owner's whole calendar, a rule for "
+                    "the month's first paycheck must not fire in its second"
+                )
 
             # The CONTROL: the same window against a calendar narrowed to it --
             # D22 exactly -- fires, because that calendar's February holds one
@@ -471,33 +483,22 @@ class TestAWindowMustBelongToTheOwner:
             ) == (target.start_date,), (
                 "the control: the slice thinks the target IS February's first"
             )
-            # And it does not merely ANSWER differently, it answers wrongly:
-            # the slice's only period runs to a cadence projection, so January
-            # AND February both land in it, where the whole-schedule read
-            # places those two occurrences in two different paychecks.
-            #
-            # **Asserted on the ROWS since plan step R17.**  This used to be
-            # observed through ``RecurrenceCadenceUnsupported`` -- two
-            # occurrences in one paycheck were unstorable, so the narrowed
-            # schedule refused and the refusal stood in for the defect.  The
-            # re-keyed index stores them, so the defect is now named directly:
-            # one paycheck, two occurrences, from a schedule that should have
-            # placed them apart.  That is a stronger assertion than the refusal
-            # was, because it says WHAT went wrong rather than that something
-            # did.
+            # And it does not merely ANSWER differently, it answers wrongly: a
+            # row in February's second paycheck for a rule taken in its first.
             wrong = recurrence_engine.generate_for_template(
-                _make_template(seed_user, MONTHLY_FIRST),
-                narrowed, scenario_id,
+                template, narrowed, scenario_id,
             )
             db.session.flush()
-            assert len(wrong) == 2, (
-                "the narrowed calendar must place both occurrences, or this "
-                "control no longer reproduces D22"
+            assert [row.pay_period_id for row in wrong] == [target.id], (
+                "D22: a calendar narrowed to the window must read its paycheck "
+                "as the month's first, or this control measures nothing"
             )
-            assert {row.pay_period_id for row in wrong} == {target.id}, (
-                "D22: a calendar narrowed to the window funds two months' "
-                "occurrences from one paycheck"
-            )
+            # January's and February's 1st are earlier paychecks' to fund, and
+            # the narrowed calendar says so too: on or before 02-13.  Both were
+            # written into the target until step#1084.
+            assert recurrence_engine.generate_for_template(
+                monthly_first, narrowed, scenario_id,
+            ) == []
 
     def test_the_window_is_a_frozen_set(
         self, app, db, seed_user, seed_periods,

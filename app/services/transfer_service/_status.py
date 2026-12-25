@@ -71,6 +71,7 @@ from app.services.transfer_legs import TransferLeg, side_legs, transfer_sides
 from app.services.transfer_service._card_dates import (
     DatedPayment,
     balance_it_came_after,
+    balances_without_it,
     pair_card_dates,
     repeats_on_due_dates,
 )
@@ -136,11 +137,11 @@ def _resolved_days(
         current, stated, fallback_day, pair_card_dates(legs, accounts, None),
     )
     after = balance_it_came_after(DatedPayment(
-        transfer=transfer, settlement=settlement, by_date=by_date,
-        first_dated=current == NO_DAYS,
-        # The card's list states the payment's own date (``reconcile_service.
-        # _rows.Statement.settle_day_of``); the card's bank line is ``observed``.
-        ticked_on_card=(
+        transfer=transfer, settlement=settlement, before=current, by_date=by_date,
+        # A Yes and the card's own list each state a day a person gave
+        # (``_balance_question.mark_as_sent``, ``reconcile_service._transfers``);
+        # the card's bank line is ``observed``.
+        said_on_card=(
             stated.income is not None
             and stated.income.basis is not SettledDayBasisEnum.OBSERVED
         ),
@@ -196,8 +197,8 @@ def _fallback_day(transfer: Transfer) -> date:
     """Return the day a pair with no day on either side borrows.
 
     **The one derivation every door that states no day reaches** -- the
-    grid's Paid, which the popover's Paid, the keyboard and the palette post,
-    the phone's Mark Paid, the popover's Status dropdown -- for a pair
+    grid's Paid, which the keyboard and the palette post, the phone's Mark
+    Paid, the popover's Paid and its Status dropdown -- for a pair
     entering the band: the day Paid was pressed, the owner's today, save for
     the two below, each its transfer's DUE DATE but **never a day after
     today** (ruling R-EJ: a day ahead is refused):
@@ -401,11 +402,12 @@ def apply_status_to_all_three(
             once, on the transfer, while each side's record takes its day (a
             ``$0.00`` figure leaves neither side a record).  **A move INTO the
             settled band must carry one**, which the arm refuses otherwise.
-            ``None`` on any other move keeps the transfer's figure, save a move
-            out of the band with no record on either side, which releases it.
+            ``None`` on a correction of a settled pair keeps the transfer's
+            figure, and a move out of the band releases it with the records.
         press: The save's :class:`~app.services.match_press.Press` (ruling
-            **R-CC135**), or ``None`` when its door named nothing.  A
-            ``$0.00`` record takes both sides' kept payments off the books in
+            **R-CC135**), or ``None`` when its door named nothing.  A move
+            out of the band and a ``$0.00`` record take both sides' payments
+            off the books in
             ONE call of the removal act, which refuses a line the page did not
             name, and the door's close compares what the pair freed with what
             the page named, whole.
@@ -440,7 +442,7 @@ def apply_status_to_all_three(
     )
     reject_stated_day_on_a_zero_close(legs, stated, settlement)
     # Each SIDE's day, resolved before either side is written; out of the
-    # band the arm un-dates both, so nothing is resolved there.
+    # band the arm takes both records off, so nothing is resolved there.
     settles = new_status_id in settled_status_ids()
     days, after = (
         _resolved_days(legs, stated, settlement) if settles else (NO_DAYS, None)
@@ -452,8 +454,13 @@ def apply_status_to_all_three(
         press=press,
     )
     if settles:
-        # Kept across a revert, as the settled figure is: the next Paid reads it.
+        # Kept when the payment is undone, where the figure is not: it is what
+        # the owner said about the plan, not about the payment, and the next
+        # Paid reads it (step#6229's first Decision).
         transfer.after_balance_id = None if after is None else after.anchor_id
+        # A balance it is not in did not show it: a Yes given as that one, or one
+        # before it, was typed had linked the two.
+        status_seam.release_side_clearing(legs[1], balances_without_it(transfer))
     status_seam.apply_status_change(transfer, new_status_id)
 
 

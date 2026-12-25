@@ -26,10 +26,12 @@ from app.enums import (
     AcctTypeEnum,
     AmountSourceEnum,
     CalcMethodEnum,
+    CardItemKindEnum,
     CardPaymentModeEnum,
     CompoundingFrequencyEnum,
     FilingStatusEnum,
     InterestAccrualConventionEnum,
+    LeftoverAnswerEnum,
     PaycheckLineKindEnum,
     EmployerContributionTypeEnum,
     GoalModeEnum,
@@ -87,9 +89,9 @@ def transaction_type_is_income(transaction_type_id):
 
     Thin convenience over the cached map so cross-field validators and
     other call sites can ask "is this an income type?" without importing
-    ``TxnTypeEnum`` themselves.  Used by the template Marshmallow schemas
-    to enforce that ``is_envelope`` (envelope rollover semantics) is
-    only set on expense templates, and the ONE body of the comparison
+    ``TxnTypeEnum`` themselves.  Used to say which answers for leftover
+    money a type may have
+    (:func:`app.utils.leftover.leftover_answer_refusal`), and the ONE body of the comparison
     ``Transaction.is_income`` and ``TransactionTemplate.is_income`` ask of a
     row and of a definition (task#4154).
 
@@ -691,3 +693,98 @@ def card_payment_mode_member(mode_id):
     """
     require_init()
     return cache().enum_members[CardPaymentModeEnum].get(mode_id)
+
+
+def card_item_kind_id(member):
+    """Return the integer primary key for a CardItemKindEnum member.
+
+    WHICH of a card's own items a definition is (step#1247), stamped on
+    ``budget.card_items.kind_id`` -- always via the integer ID, never the
+    string ``name``.
+
+    Args:
+        member: A ``CardItemKindEnum`` member
+                (e.g. ``CardItemKindEnum.CASH_BACK``).
+
+    Returns:
+        int -- the ``ref.card_item_kinds.id`` value.
+
+    Raises:
+        RuntimeError: If the cache has not been initialized.
+        KeyError: If *member* is not a valid CardItemKindEnum member.
+    """
+    require_init()
+    return cache().enum_ids[CardItemKindEnum][member]
+
+
+def card_item_kind_member(kind_id):
+    """Return the CardItemKindEnum member for a stored id, or None.
+
+    :func:`card_item_kind_id`'s inverse, for the doors that hold a definition
+    and ask which of its card's items it is, for the reason
+    :func:`card_payment_mode_member` gives.
+
+    Args:
+        kind_id: A ``ref.card_item_kinds`` primary key.
+
+    Returns:
+        The member, or ``None`` when no row carries that id.
+    """
+    require_init()
+    return cache().enum_members[CardItemKindEnum].get(kind_id)
+
+
+def leftover_answer_id(member: LeftoverAnswerEnum) -> int:
+    """Return the integer primary key for a LeftoverAnswerEnum member.
+
+    What happens to money left in an expense (step#6530), stamped on
+    ``budget.transaction_templates.leftover_answer_id``.  What each member
+    means is :class:`app.enums.LeftoverAnswerEnum`'s to say.
+
+    Args:
+        member: A ``LeftoverAnswerEnum`` member.
+
+    Returns:
+        The ``ref.leftover_answers.id`` value.
+
+    Raises:
+        RuntimeError: If the cache has not been initialized.
+        KeyError: If *member* is not a valid LeftoverAnswerEnum member.
+    """
+    require_init()
+    return cache().enum_ids[LeftoverAnswerEnum][member]
+
+
+def leftover_answer_member(answer_id: int | None) -> LeftoverAnswerEnum | None:
+    """Return the LeftoverAnswerEnum member for a stored or submitted id.
+
+    Args:
+        answer_id: A ``ref.leftover_answers`` primary key, or what a form
+            posted as one.
+
+    Returns:
+        The member, or ``None`` when no row carries that id.
+    """
+    require_init()
+    return cache().enum_members[LeftoverAnswerEnum].get(answer_id)
+
+
+def leftover_answer_is_pooled(answer_id: int | None) -> bool:
+    """Return whether money left under this answer is one figure, planned less spent.
+
+    ``ref.leftover_answers.is_pooled``: True for back to checking and for
+    carries over, so an expense with either takes purchases; False for unpaid
+    until paid, which is a bill.
+
+    Args:
+        answer_id: The stored id.  ``None``, a definition still being built,
+            answers False.
+
+    Returns:
+        bool -- the row's flag, and False for an id no row carries.
+
+    Raises:
+        RuntimeError: If the cache has not been initialized.
+    """
+    require_init()
+    return answer_id in cache().pooled_leftover_answer_ids

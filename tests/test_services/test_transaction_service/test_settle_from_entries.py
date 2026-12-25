@@ -1,6 +1,6 @@
 """Settling from entries: each kind's status and figure, the day, its preconditions and session."""
 
-from datetime import datetime
+from datetime import date, datetime
 
 from app.utils.dates import display_today
 from decimal import Decimal
@@ -15,6 +15,7 @@ from app.models.transaction import Transaction
 from app.services import status_seam, transaction_service
 from app.services.row_valuation import settled_figure
 from tests._cards import add_card
+from tests._events import planted
 from tests._test_helpers import generate_row_of, make_expense_template
 
 from ._helpers import _make_entry, _make_template, _plan_of
@@ -37,10 +38,9 @@ class TestSettleFromEntriesExpense:
         with app.app_context():
             template = _make_template(seed_user)
             txn = generate_row_of(template, seed_periods[0])
-            user_id = seed_user["user"].id
 
-            _make_entry(txn.id, user_id, "150.00", "Kroger")
-            _make_entry(txn.id, user_id, "250.00", "Target")
+            _make_entry(txn.id, "150.00", "Kroger")
+            _make_entry(txn.id, "250.00", "Target")
             db.session.flush()
 
             transaction_service.settle_from_entries(txn)
@@ -57,7 +57,7 @@ class TestSettleFromEntriesExpense:
     ):
         """A purchase on a card contributes to actual_amount like any other.
 
-        Per ``purchases_total`` semantics, a purchase on a card counts
+        Per ``money_moved.spent_on``, a purchase on a card counts
         toward total spending for analytics; which account its money
         leaves is the purchase's own ``account_id``.
 
@@ -67,13 +67,9 @@ class TestSettleFromEntriesExpense:
         with app.app_context():
             template = _make_template(seed_user)
             txn = generate_row_of(template, seed_periods[0])
-            user_id = seed_user["user"].id
 
-            _make_entry(txn.id, user_id, "300.00", "Kroger")
-            _make_entry(
-                txn.id, user_id, "100.00", "Amazon",
-                account_id=add_card(seed_user).id,
-            )
+            _make_entry(txn.id, "300.00", "Kroger")
+            _make_entry(txn.id, "100.00", "Amazon", account=add_card(seed_user))
             db.session.flush()
 
             transaction_service.settle_from_entries(txn)
@@ -129,10 +125,9 @@ class TestSettleFromEntriesExpense:
                 seed_user, amount="100.00",
             )
             txn = generate_row_of(template, seed_periods[0])
-            user_id = seed_user["user"].id
 
-            _make_entry(txn.id, user_id, "80.00", "Kroger")
-            _make_entry(txn.id, user_id, "40.00", "Target")
+            _make_entry(txn.id, "80.00", "Kroger")
+            _make_entry(txn.id, "40.00", "Target")
             db.session.flush()
 
             transaction_service.settle_from_entries(txn)
@@ -146,17 +141,12 @@ class TestSettleFromEntriesExpense:
 
 
 class TestSettleFromEntriesIncome:
-    """Settling income transactions produces RECEIVED status.
+    """Income holding purchases is Received at what they come to.
 
-    Phase 2 of the carry-forward aftermath plan (committed in
-    ``feat(template): rename ... reject envelope semantics on income``)
-    rejects ``is_envelope=True`` on income templates at the schema
-    layer, so this branch is not reachable via the normal template
-    create/update flow.  The branch must remain correct because
-    direct DB writes can still produce the combination, and the
-    helper is the lowest-level mutation point -- its behavior
-    documents the contract regardless of how the row got into this
-    state.
+    No door makes such a row: an income definition set to take purchases cannot
+    be stored (``ref.leftover_answers_by_type``, step#6530), and the purchase
+    door refuses income.  A direct write can, and the rule is the same as any
+    row's that holds purchases (ruling **R-BAL78**, step#6230).
     """
 
     def test_income_with_entries_sets_received(
@@ -168,10 +158,14 @@ class TestSettleFromEntriesIncome:
                 seed_user, income=True, amount="2500.00",
             )
             txn = generate_row_of(template, seed_periods[0])
-            user_id = seed_user["user"].id
 
-            _make_entry(txn.id, user_id, "1000.00", "Direct deposit 1")
-            _make_entry(txn.id, user_id, "1500.00", "Direct deposit 2")
+            for amount, name in (
+                ("1000.00", "Direct deposit 1"), ("1500.00", "Direct deposit 2"),
+            ):
+                planted(
+                    txn, Decimal(amount), date(2026, 1, 5), description=name,
+                    reason="the app records no purchase on an income row",
+                )
             db.session.flush()
 
             transaction_service.settle_from_entries(txn)
@@ -219,8 +213,7 @@ class TestSettleFromEntriesSettleDay:
         with app.app_context():
             template = _make_template(seed_user)
             txn = generate_row_of(template, seed_periods[0])
-            user_id = seed_user["user"].id
-            _make_entry(txn.id, user_id, "10.00", "Test")
+            _make_entry(txn.id, "10.00", "Test")
             db.session.flush()
 
             transaction_service.settle_from_entries(txn)
@@ -300,8 +293,7 @@ class TestSettleFromEntriesPreconditions:
         with app.app_context():
             template = _make_template(seed_user)
             txn = generate_row_of(template, seed_periods[0])
-            user_id = seed_user["user"].id
-            _make_entry(txn.id, user_id, "100.00", "Kroger")
+            _make_entry(txn.id, "100.00", "Kroger")
             db.session.flush()
 
             transaction_service.settle_from_entries(txn)
@@ -355,8 +347,7 @@ class TestSettleFromEntriesSessionContract:
         with app.app_context():
             template = _make_template(seed_user)
             txn = generate_row_of(template, seed_periods[0])
-            user_id = seed_user["user"].id
-            _make_entry(txn.id, user_id, "75.00", "Pharmacy")
+            _make_entry(txn.id, "75.00", "Pharmacy")
             # Persist setup so a rollback after the helper call only
             # reverts the helper's own mutations, not the test fixtures.
             db.session.commit()

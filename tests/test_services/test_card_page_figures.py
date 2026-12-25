@@ -23,7 +23,7 @@ from typing import NamedTuple
 
 import pytest
 
-from app.enums import CardPaymentModeEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import CardPaymentModeEnum, StatusEnum
 from app.extensions import db
 from app.services import entry_service
 from app.services.balance_at import (
@@ -39,8 +39,13 @@ from app.services.card_figures import CardNextPayment, CardPaymentLines, CreditU
 from app.services.card_page import card_page_figures
 from app.services.card_statement import CycleWindow
 from app.services.card_terms import load_card_term_versions, set_terms
-from app.services.settle_day import SettleDay
-from tests._test_helpers import add_txn, generate_row_of, make_expense_template, typed
+from tests._test_helpers import (
+    add_txn,
+    an_entered_day,
+    generate_row_of,
+    make_expense_template,
+    typed,
+)
 from tests.test_services.test_balance_at.test_a_card_payment_past_the_horizon import (
     _bill_on_the_10th,
 )
@@ -615,7 +620,7 @@ def _swipe(seed_user, envelope, card, item, posted_on=None):
             purchased_on=item.on, on_card=True, card_account_id=card.id,
             settle_day=(
                 None if posted_on is None
-                else SettleDay(day=posted_on, basis=SettledDayBasisEnum.ENTERED)
+                else an_entered_day(posted_on)
             ),
         ),
     )
@@ -688,16 +693,16 @@ class TestThisCyclesPurchases:
 
         assert this_cycle == (
             CardCharge(
-                on=date(2026, 1, 6), name="Gas", owed=Decimal("40.00"),
-                recorded=True,
+                on=date(2026, 1, 6), bought_on=date(2026, 1, 6),
+                name="Gas", owed=Decimal("40.00"), recorded=True,
             ),
             CardCharge(
-                on=_JAN_12, name="Groceries", owed=Decimal("100.00"),
-                recorded=False,
+                on=_JAN_12, bought_on=_JAN_12,
+                name="Groceries", owed=Decimal("100.00"), recorded=False,
             ),
             CardCharge(
-                on=date(2026, 2, 5), name="Books", owed=Decimal("20.00"),
-                recorded=False,
+                on=date(2026, 2, 5), bought_on=date(2026, 2, 5),
+                name="Books", owed=Decimal("20.00"), recorded=False,
             ),
         )
         listed = statements_to_fall_due(card, ctx)
@@ -729,12 +734,12 @@ class TestThisCyclesPurchases:
         assert statements_to_fall_due(card, ctx)[1].balance == Decimal("80.00")
         assert statement.purchases.charges == (
             CardCharge(
-                on=date(2026, 1, 6), name="Kroger", owed=Decimal("55.00"),
-                recorded=True,
+                on=date(2026, 1, 6), bought_on=_JAN_3,
+                name="Kroger", owed=Decimal("55.00"), recorded=True,
             ),
             CardCharge(
-                on=date(2026, 1, 7), name="Shell", owed=Decimal("25.00"),
-                recorded=False,
+                on=date(2026, 1, 7), bought_on=date(2026, 1, 7),
+                name="Shell", owed=Decimal("25.00"), recorded=False,
             ),
         )
 
@@ -796,8 +801,8 @@ class TestThisCyclesPurchases:
         assert row.due_date == date(2026, 1, 2)
         assert statement.purchases.charges == (
             CardCharge(
-                on=date(2026, 1, 9), name="Groceries", owed=Decimal("800.00"),
-                recorded=False,
+                on=date(2026, 1, 9), bought_on=date(2026, 1, 9),
+                name="Groceries", owed=Decimal("800.00"), recorded=False,
             ),
         )
         assert statement.latest.balance == _ZERO
@@ -824,12 +829,12 @@ class TestThisCyclesPurchases:
         assert statement.purchases.cycle == CycleWindow(_JAN_5, date(2026, 1, 20))
         assert statement.purchases.charges == (
             CardCharge(
-                on=_JAN_12, name="Groceries", owed=Decimal("100.00"),
-                recorded=False,
+                on=_JAN_12, bought_on=_JAN_12,
+                name="Groceries", owed=Decimal("100.00"), recorded=False,
             ),
             CardCharge(
-                on=date(2026, 1, 20), name="Books", owed=Decimal("20.00"),
-                recorded=False,
+                on=date(2026, 1, 20), bought_on=date(2026, 1, 20),
+                name="Books", owed=Decimal("20.00"), recorded=False,
             ),
         )
 
@@ -852,8 +857,8 @@ class TestThisCyclesPurchases:
 
         assert statement.purchases.charges == (
             CardCharge(
-                on=date(2026, 6, 10), name="Phone", owed=Decimal("100.00"),
-                recorded=False,
+                on=date(2026, 6, 10), bought_on=date(2026, 6, 10),
+                name="Phone", owed=Decimal("100.00"), recorded=False,
             ),
         )
         owed_by_day = dict(statement.day_path.owed_by_day)

@@ -19,11 +19,10 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import statement_match, transfer_service
-from app.services.settle_day import SettleDay, recorded_settle_day
 from app.services.statement_match import (
     Consent,
     ReviewedBatch,
@@ -31,7 +30,13 @@ from app.services.statement_match import (
     apply_reviewed,
     as_reviewed,
 )
-from tests._test_helpers import create_transfer, transfer_amount
+from tests._events import BankDay, HowKnown, WhoSaid, event_of, matches, share_for
+from tests._test_helpers import (
+    an_entered_day,
+    create_transfer,
+    undo_payment,
+    transfer_amount,
+)
 
 from .._builders import a_scope, a_submission, a_transaction
 from ._helpers import (
@@ -41,9 +46,8 @@ from ._helpers import (
     a_line,
     a_savings,
     balance_of,
+    bank_day_on,
     make,
-    matches_of,
-    side_record,
     transfers_of,
 )
 
@@ -68,10 +72,7 @@ def _settle(seed_user, transfer, offset=5):
         side_days=(
             transfer_service.SideDay(
                 transfer.from_account_id,
-                SettleDay(
-                    day=a_day(seed_user, offset),
-                    basis=SettledDayBasisEnum.ENTERED,
-                ),
+                an_entered_day(a_day(seed_user, offset)),
             ),
         ),
     )
@@ -102,11 +103,11 @@ def _match(seed_user, line, transfer, *, account=None, residual=None):
     return accepted
 
 
-def _observed_id():
-    """Return the id of the figure source a bank statement writes."""
-    return ref_cache.movement_figure_source_id(
-        MovementFigureSourceEnum.OBSERVED,
-    )
+def _assert_the_banks_500(transfer):
+    """Assert *transfer* moved the bank's $500.00, on the bank's word."""
+    share = share_for(event_of(transfer), transfer)
+    assert share.amount == MOVED
+    assert share.said_by is WhoSaid.BANK
 
 
 class TestYesIsAMatchAtTheBanksAmount:
@@ -128,12 +129,9 @@ class TestYesIsAMatchAtTheBanksAmount:
 
         assert accepted.repriced_count == 1
         assert transfer.status_id == ref_cache.status_id(StatusEnum.DONE)
-        assert transfer.settled_figure == MOVED
-        assert transfer.settled_figure_source_id == _observed_id()
-        assert recorded_settle_day(
-            side_record(transfer, seed_user["account"]),
-        ) == SettleDay(
-            day=line.posted_on, basis=SettledDayBasisEnum.OBSERVED,
+        _assert_the_banks_500(transfer)
+        assert bank_day_on(transfer, seed_user["account"]) == BankDay(
+            line.posted_on, HowKnown.BANK,
         )
         assert balance_of(seed_user, card, line.posted_on) == Decimal("0.00")
         assert len(transfers_of(seed_user)) == 1
@@ -150,12 +148,9 @@ class TestYesIsAMatchAtTheBanksAmount:
         accepted = _match(seed_user, line, transfer, residual="-50.00")
 
         assert accepted.repriced_count == 1
-        assert transfer.settled_figure == MOVED
-        assert transfer.settled_figure_source_id == _observed_id()
-        assert recorded_settle_day(
-            side_record(transfer, seed_user["account"]),
-        ) == SettleDay(
-            day=line.posted_on, basis=SettledDayBasisEnum.OBSERVED,
+        _assert_the_banks_500(transfer)
+        assert bank_day_on(transfer, seed_user["account"]) == BankDay(
+            line.posted_on, HowKnown.BANK,
         )
         # -500.00 owed + 500.00 paid = 0.00, where $450.00 left it -50.00.
         assert balance_of(seed_user, card, line.posted_on) == Decimal("0.00")
@@ -190,21 +185,18 @@ class TestYesIsAMatchAtTheBanksAmount:
             "both, and undo the other account's match first if that one is "
             "wrong.  Nothing was changed."
         )
-        assert transfer.settled_figure == PLANNED
-        assert len(matches_of(seed_user)) == 1
+        assert event_of(transfer).amount == PLANNED
+        assert len(matches()) == 1
 
-    def test_set_back_to_PROJECTED_after_the_cards_match_it_is_refused_too(
+    def test_UNDONE_after_the_cards_match_it_takes_the_banks_figure_again(
         self, app, db, seed_user,
     ):
-        """Asked again at Apply of the PLANNED side, not only of a settled one.
+        """The undo takes the card's match with the payment, so nothing disagrees any more.
 
-        Set back to Projected, the transfer keeps the card's act, so its
-        Checking side is offered as a planned leg whose other half the
-        card's statement shows at $450.00.  Apply re-reads that leg
-        (``_leg_valuation.repriced_leg``) and asks again whether the other
-        half is matched; were it not asked, the -$500.00 line with its
-        -$50.00 difference would settle the transfer at $500.00 against
-        the card's +$450.00.
+        Undone, the transfer is planned at $450.00 with no statement showing
+        either half, so the -$500.00 line with its -$50.00 difference pays it
+        at the bank's figure.  Until step#6229 the card's match outlived the
+        undo and this was refused, as the paid transfer above is.
         """
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)
@@ -212,35 +204,16 @@ class TestYesIsAMatchAtTheBanksAmount:
             seed_user, account=card, amount=str(PLANNED), ordinal=1,
         )
         _match(seed_user, cards_line, transfer, account=card)
-        transfer_service.update_transfer(
-            transfer.id, seed_user["user"].id,
-            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-        )
         db.session.commit()
+        undo_payment(transfer)
         line = a_line(seed_user)
-        assert _held_side(seed_user, transfer).other_side_matched is True
-        scope = a_scope(seed_user)
-        submission = a_submission(
-            scope, lines=[line], transfers=[transfer], residual="-50.00",
-        )
+        assert _held_side(seed_user, transfer).other_side_matched is False
 
-        with pytest.raises(ValidationError) as caught:
-            statement_match.accept_match(submission, scope)
-        db.session.rollback()
-        db.session.expire_all()
+        accepted = _match(seed_user, line, transfer, residual="-50.00")
 
-        assert str(caught.value) == (
-            "Your bank shows -500.00 and these do not match it.  "
-            '"Transfer to Everyday Card (transfer leg)" is one half of a '
-            "transfer whose other half the other account's statement already "
-            "shows, which holds this half at -450.00.  A transfer's two halves "
-            "must stay equal, so the two statements disagree about it: check "
-            "both, and undo the other account's match first if that one is "
-            "wrong.  Nothing was changed."
-        )
-        assert transfer.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-        assert transfer_amount(transfer) == PLANNED
-        assert len(matches_of(seed_user)) == 1
+        assert accepted.repriced_count == 1
+        assert event_of(transfer).amount == MOVED
+        assert len(matches()) == 1
 
     def test_the_offer_says_whether_the_other_statement_has_shown_it(
         self, app, db, seed_user,
@@ -295,7 +268,7 @@ class TestTransferAsksFirst:
             "all of them, then press Transfer again."
         )
         assert transfers_of(seed_user) == [transfer]
-        assert matches_of(seed_user) == []
+        assert not matches()
 
     def test_separate_from_it_makes_the_second_transfer(
         self, app, db, seed_user,
@@ -477,9 +450,7 @@ class TestWhichTransfersAreNotAskedAbout:
             side_days=(
                 transfer_service.SideDay(
                     seed_user["account"].id,
-                    SettleDay(
-                        day=settled_on, basis=SettledDayBasisEnum.ENTERED,
-                    ),
+                    an_entered_day(settled_on),
                 ),
             ),
         )

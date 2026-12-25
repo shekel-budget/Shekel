@@ -11,8 +11,8 @@ from werkzeug.datastructures import MultiDict
 from app.models.category import Category
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services.statement_match import place_token
+from tests._events import all_events, share_for
 from tests.test_routes._statement_forms import form_fields, reconcile_form_fields
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -79,9 +79,8 @@ class TestARuleNamingAOneOffEnvelopePlacesItsRowFromThisPage:
         assert [row.id for row in rows][0] == existing.id and len(rows) == 2
         placed = rows[1]
         assert placed.pay_period_id == later.id
-        entry = db.session.query(TransactionEntry).one()
-        assert entry.transaction_id == placed.id
-        assert entry.amount == Decimal("22.10")
+        (bought,) = all_events()
+        assert share_for(bought, placed).amount == Decimal("22.10")
 
 
 class TestTheReceiptOffersOneStandingRulePerMerchant:

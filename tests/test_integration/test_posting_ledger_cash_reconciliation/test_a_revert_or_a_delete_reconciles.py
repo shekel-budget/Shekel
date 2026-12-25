@@ -14,10 +14,10 @@ from app.enums import LedgerAccountClassEnum, StatusEnum
 from app.extensions import db as _db
 from app.models.transaction import Transaction
 from app.models.account import AccountAnchorHistory
-from app.models.transaction_entry import TransactionEntry
-from app.services import status_seam, transaction_service
+from app.services import transaction_service
 from app.services.ledger_lines import category_key, linked_key
 from app.utils.balance_predicates import balance_excluded_status_ids
+from tests._events import bought, reopened
 from tests._ledger_reads import (
     account_net,
     budgeted_nets_by_period,
@@ -25,11 +25,9 @@ from tests._ledger_reads import (
 )
 from tests._test_helpers import (
     add_txn,
+    cancelled_by_hand,
     create_envelope_txn,
     create_settled_cash_transaction,
-    figure_source_columns,
-    settle_day_columns,
-    settlement_if_settling,
 )
 
 from ._helpers import (
@@ -220,14 +218,9 @@ class TestRevertedTransactionReconcilesAtZero:
         """Settle +50 expense, revert; the ledger nets to zero and ties.
 
         Arithmetic: a $50 Groceries expense books -50 / +50, then a revert to
-        Projected UN-DATES the row's kept covering movement, so it books
-        nothing and drops from the source effect too: Groceries-Expense nets
+        Projected takes the row's covering movement off the books (step#6229),
+        so it drops from the source effect too: Groceries-Expense nets
         to zero and Checking lands back on its $1000.00 opening.
-
-        **The stored pair's LINK assertion went at step#2914** with the suite's
-        grading of the store; what stays of ruling **R-BAL61**'s clause "a
-        revert UN-DATES the covering movement and keeps it" is the kept,
-        un-dated movement asserted below.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -246,11 +239,8 @@ class TestRevertedTransactionReconcilesAtZero:
                 _db.session, groceries_counter, scenario_id,
             ) == Decimal("50.00")
 
-            # Revert to Projected through the seam.
-            status_seam.apply_status_change(
-                txn, ref_cache.status_id(StatusEnum.PROJECTED),
-                settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.PROJECTED)),
-            )
+            # Revert to Projected.
+            reopened(txn)
             db.session.commit()
 
             assert account_net(
@@ -259,11 +249,7 @@ class TestRevertedTransactionReconcilesAtZero:
             assert ledger_net(
                 _db.session, groceries_counter, scenario_id,
             ) == Decimal("0.00")
-            # The revert KEEPS the covering movement (plan step X-bi-3a)
-            # un-dated (plan step X-bi-3e-2, ruling R-BAL61), so it books
-            # nothing.  (Through 3e-1 the revert deleted it.)
-            (survivor,) = txn.covering_movements
-            assert survivor.settled_on is None
+            assert txn.covering_movements == []
             _assert_full_reconciliation(scenario_id)
 
 
@@ -302,7 +288,6 @@ class TestAPostedPurchaseReconcilesUnderAnUnsettledParent:
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
-            user_id = seed_user["user"].id
             checking = seed_user["account"]
             period = seed_user["bootstrap_period"]
 
@@ -322,17 +307,9 @@ class TestAPostedPurchaseReconcilesUnderAnUnsettledParent:
                 seed_user, db.session, period, "Groceries", Decimal("100.00"),
             )
             txn.category_id = seed_user["categories"]["Groceries"].id
-            entry = TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-                user_id=user_id,
-                amount=Decimal("40.00"),
-                description="Kroger",
-                purchased_on=posted_on,
-                **settle_day_columns(posted_on),
+            bought(
+                txn, Decimal("40.00"), posted_on, bank_day=posted_on, description="Kroger",
             )
-            _db.session.add(entry)
-            _db.session.flush()
             db.session.commit()
 
             groceries_counter = category_key(
@@ -348,36 +325,31 @@ class TestAPostedPurchaseReconcilesUnderAnUnsettledParent:
 
 
 # ---------------------------------------------------------------------------
-# A CANCELLED envelope's DATED purchase is worth nothing on either arm
+# A CANCELLED envelope's DATED purchase still counts on both arms
 # ---------------------------------------------------------------------------
 
 
-class TestACancelledEnvelopesDatedPurchaseReconcilesAtZero:
-    """The contributing gate, graded on the per-row twin and the sweep.
+class TestACancelledEnvelopesDatedPurchaseStillCounts:
+    """What the bank took is no fact about the plan (step#6230, ruling#2033).
 
-    The worked-out ledger books a dated purchase only under a contributing
-    parent (``cash_ledger``'s one movement scope, ruling **R-FM**): cancelling the
-    envelope takes the purchase's line off.  The SQL oracle filters the same
-    gate; the per-row twin the counter arm uses must too, or a read that
-    dropped the term
-    would leave ``+40`` on the Groceries counter that the twin's ``-40``
-    exactly explains, and only the linked arm would fire (the X-bi-4a M1
-    fix's review, 2026-09-18).  So the twin is asserted at ``0`` DIRECTLY
-    while the purchase is still dated, beside the sweep.
+    The worked-out ledger books a dated purchase whatever became of its
+    envelope.  Until step#6230 a cancel took the purchase's line off and this
+    case pinned Checking back at its $1,000.00 opening while the bank said
+    $960.00; ruling#2033 has the cancel refused and Checking stay at $960.00,
+    and the first Decision on step#6230 has the readers say so with no door's
+    help.  So the cancel here is written by hand, past the refusal, and the
+    ledger, the SQL oracle, the per-row twin and the sweep must each stay put.
     """
 
-    def test_cancelling_the_parent_zeroes_both_arms(self, app, db, seed_user):
+    def test_cancelling_the_parent_moves_neither_arm(self, app, db, seed_user):
         """A $40 dated purchase under a $100 envelope, then the envelope Cancelled.
 
         Arithmetic: the purchase posts ``Checking -40.00 / Groceries +40.00``
-        on its bank day; the cancel takes the pair off (Checking back to its
-        $1000.00 opening, Groceries 0.00).  The purchase keeps its
-        ``settled_on``; the parent's exclusion is what makes the family worth
-        ``0`` -- on the SQL oracle, on the per-row twin, and in the sweep.
+        on its bank day, so Checking is ``1,000.00 - 40.00 = $960.00``.  The
+        cancel says nothing about the bank, so it leaves both where they are.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
-            user_id = seed_user["user"].id
             checking = seed_user["account"]
             period = seed_user["bootstrap_period"]
             posted_on = _db.session.query(
@@ -388,47 +360,33 @@ class TestACancelledEnvelopesDatedPurchaseReconcilesAtZero:
             txn = create_envelope_txn(
                 seed_user, db.session, period, "Groceries", Decimal("100.00"),
             )
-            entry = TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-                user_id=user_id,
-                amount=Decimal("40.00"), description="Kroger",
-                purchased_on=posted_on, **settle_day_columns(posted_on),
+            bought(
+                txn, Decimal("40.00"), posted_on, bank_day=posted_on, description="Kroger",
             )
-            _db.session.add(entry)
-            _db.session.flush()
             db.session.commit()
             assert account_net(
                 _db.session, checking.id, scenario_id,
             ) == Decimal("960.00")
             assert _signed_cash_effect(txn) == Decimal("-40.00")
 
-            cancelled_id = ref_cache.status_id(StatusEnum.CANCELLED)
-            status_seam.apply_status_change(
-                txn, cancelled_id,
-                settlement=settlement_if_settling(txn, cancelled_id),
-            )
-            db.session.commit()
-            db.session.expire_all()
-            txn = db.session.get(Transaction, txn.id)
+            txn = cancelled_by_hand(db.session, txn)
             (purchase,) = txn.purchases
             assert purchase.settled_on == posted_on  # still dated
             assert txn.status_id in balance_excluded_status_ids()
 
-            # The twin, directly: without the gate this reads -40.00.
-            assert _signed_cash_effect(txn) == Decimal("0")
+            assert _signed_cash_effect(txn) == Decimal("-40.00")
             assert _independent_movement_effect(
                 checking.id, scenario_id,
-            ) == Decimal("0.00")
+            ) == Decimal("-40.00")
             assert account_net(
                 _db.session, checking.id, scenario_id,
-            ) == Decimal("1000.00")
+            ) == Decimal("960.00")
             groceries_counter = category_key(
                 txn.category_id, LedgerAccountClassEnum.EXPENSE,
             )
             assert ledger_net(
                 _db.session, groceries_counter, scenario_id,
-            ) == Decimal("0.00")
+            ) == Decimal("40.00")
             _assert_full_reconciliation(scenario_id)
 
 
@@ -468,21 +426,13 @@ class TestASettledEnvelopesUndatedPurchasePostsNothing:
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
-            user_id = seed_user["user"].id
             checking = seed_user["account"]
             period = seed_user["bootstrap_period"]
 
             txn = create_envelope_txn(
                 seed_user, db.session, period, "Groceries", Decimal("200.00"),
             )
-            db.session.add(TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-                user_id=user_id,
-                amount=Decimal("65.00"), description="Kroger",
-                purchased_on=period.start_date,
-            ))
-            db.session.flush()
+            bought(txn, Decimal("65.00"), period.start_date, description="Kroger")
             transaction_service.settle_transaction(txn)
             db.session.commit()
             assert txn.status.is_settled

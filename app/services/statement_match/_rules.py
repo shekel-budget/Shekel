@@ -9,10 +9,11 @@ it can still resolve against; :mod:`._stating` is the door that records one and
 
 **The split is by CONSEQUENCE, not by size** (the module passed 1,000 lines and
 that is what forced the question, not what answered it).  Everything here
-READS: a value type, four indexed queries and one derivation over them, none of
+READS: a value type, two indexed queries and one derivation over them, none of
 which can mutate a row.  Everything in :mod:`._stating` writes.  A reader that
 needed only to know what the owner said used to import a module that also held
-the write door, its refusals and its receipt vocabulary.
+the write door, its refusals and its receipt vocabulary.  What an answer may
+NAME, and whether it still may, is :mod:`._offerable`'s (step#1247).
 
 **Nothing here writes money, and nothing here CAN.**  A rule is read to
 SUGGEST; the only thing that records a purchase is an explicit destination
@@ -45,30 +46,35 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from app import ref_cache
-from app.enums import TxnTypeEnum
 from app.extensions import db
-from app.models.category import Category
 from app.models.merchant import Merchant
 from app.models.merchant_rule import MerchantRule
-from app.models.transaction import Transaction
-from app.models.transaction_template import TransactionTemplate
-from app.services.card_cash_back_item import not_a_cash_back_item
 
 from ._accounts import PassAccounts
 from ._creations import NewEnvelope
+from ._item_lines import ItemChoice, item_choices_on, item_token
+from ._offerable import (
+    Placeable,
+    active_category_names,
+    named_categories,
+    named_templates,
+    offerable_template_rows,
+    placeable_among,
+)
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
-    from collections.abc import Sequence
+    from app.enums import CardItemKindEnum
 
 
 class RuleAnswer(enum.Enum):
-    """Which of the five answers a stated rule gives (**R-GI**, **R-HT(a)**).
+    """Which of the six answers a stated rule gives (**R-GI**, **R-HT(a)**, ruling#6720).
 
-    **A closed set of five, and the model's CHECK is what closes it**
-    (``ck_merchant_rules_one_answer``).  It is derived from which columns a row
-    carries plus one boolean rather than stored beside them, because a stored
-    discriminator is a second statement of what the columns already say --
-    which is :meth:`of`'s own argument, and ruling **R-GS**'s.
+    **A closed set of six, and the model's CHECKs are what close it**
+    (``ck_merchant_rules_one_answer``, ``ck_merchant_rules_card_item_alone``).
+    It is derived from which columns a row carries plus one boolean rather than
+    stored beside them, because a stored discriminator is a second statement of
+    what the columns already say -- which is :meth:`of`'s own argument, and
+    ruling **R-GS**'s.
 
     The absence of a rule is NOT a member: it is ``None`` where a
     :class:`StandingRule` would be, and the screen says *you have not said*
@@ -79,7 +85,7 @@ class RuleAnswer(enum.Enum):
     question still owed to the owner and the other is a question already
     answered.
 
-    **Three of the five SUGGEST and two do not, and the split is not
+    **Four of the six SUGGEST and two do not, and the split is not
     cosmetic.**  :attr:`TEMPLATE` and :attr:`NEW_ENVELOPE` name a container for
     money LEAVING, so :func:`~._placement.placements_for` resolves them against
     one outflow line.  :attr:`INCOME_CATEGORY` names what money ARRIVING is, so
@@ -88,7 +94,11 @@ class RuleAnswer(enum.Enum):
     :class:`~._bars.CreationBar`, resolved before a destination is looked for
     (ruling **R-GJ**) -- and :attr:`ALWAYS_ASK` names none and bars nothing,
     which makes it the only answer whose effect on money is exactly the effect
-    of having said nothing.
+    of having said nothing.  :attr:`CARD_ITEM` says the money is a card's own
+    charge, its interest or a fee, and names neither an envelope nor a class of
+    income: it is resolved against one line of a CARD's statement, by
+    :func:`~._placement.placements_for`, to the card's item of that kind
+    (:mod:`._item_lines`).
 
     **A CONTAINER ANSWER RESOLVES IN BOTH DIRECTIONS, and that is plan step
     ``bank_import:X-gj-2b-2``'s correction to this paragraph.**  It used to read
@@ -100,6 +110,8 @@ class RuleAnswer(enum.Enum):
     arriving is a REFUND -- a negative purchase back into the same container
     (ruling **R-HT(a)**).  Only :attr:`INCOME_CATEGORY` is one-directional, and
     it is so because an outflow under it names no container to spend from.
+    :attr:`CARD_ITEM` resolves in both on a card: money in is the charge the
+    company gave back (step#1247's decision).
 
     **Which act an answer implies is therefore :func:`pipeline_for`'s
     question and no longer the line's SIGN**; see that function for the whole
@@ -109,6 +121,7 @@ class RuleAnswer(enum.Enum):
     TEMPLATE = "template"
     NEW_ENVELOPE = "new_envelope"
     INCOME_CATEGORY = "income_category"
+    CARD_ITEM = "card_item"
     NEVER = "never"
     ALWAYS_ASK = "always_ask"
 
@@ -116,21 +129,20 @@ class RuleAnswer(enum.Enum):
     def of(cls, row: MerchantRule) -> "RuleAnswer":
         """Return which answer *row* holds, read off its own columns.
 
-        **The inverse of :func:`_columns_of`, and the pair is graded as a round
-        trip** over every member rather than by two independent cases: a fifth
-        answer added to one side and not the other is the failure this shape
-        invites, and the round trip is what catches it.
+        **The inverse of :func:`~._stating._columns_of`, and the pair is graded
+        as a round trip** over every member rather than by two independent
+        cases: an answer added to one side and not the other is the failure
+        this shape invites, and the round trip is what catches it.
 
         Args:
             row: The stored rule.
 
         Returns:
             Its :class:`RuleAnswer`.  TOTAL with no fall-through arm, because
-            ``ck_merchant_rules_one_answer`` has already made the five
-            combinations exclusive -- and, in particular, pins
-            ``never_a_purchase`` false on all three answers that name
-            something, so the order these are asked in cannot change the
-            answer.  **That is what the migration adding the fifth had to widen
+            the model's CHECKs have already made the six combinations
+            exclusive -- and, in particular, pin ``never_a_purchase`` false on
+            every answer that names something, so the order these are asked in
+            cannot change the answer.  **That is what the migration adding the fifth had to widen
             every PRE-EXISTING arm for** (plan step ``bank_import:X-gj-2a``): a
             CHECK naming only the new column's own arm would still admit a row
             carrying a template AND an income category, and this reading takes
@@ -143,6 +155,8 @@ class RuleAnswer(enum.Enum):
             return cls.NEW_ENVELOPE
         if row.income_category_id is not None:
             return cls.INCOME_CATEGORY
+        if row.card_item_kind_id is not None:
+            return cls.CARD_ITEM
         return cls.NEVER if row.never_a_purchase else cls.ALWAYS_ASK
 
 
@@ -250,8 +264,8 @@ def pipeline_for(
     -- a negative one, back in the container the owner named -- so the sign
     cannot decide it and never could have; it was standing in for the answer.
 
-    **Total over the whole domain, which is (2 directions x 5 answers + no
-    rule) = 12 cells:**
+    **Total over the whole domain, which is 2 directions x (6 answers + no
+    rule) = 14 cells:**
 
     ==================  ===================  ==========================
     answer              money OUT            money IN
@@ -259,6 +273,7 @@ def pipeline_for(
     ``TEMPLATE``        PURCHASE             PURCHASE (a refund)
     ``NEW_ENVELOPE``    PURCHASE             PURCHASE (a refund)
     ``INCOME_CATEGORY`` PURCHASE, no rule    INCOME
+    ``CARD_ITEM``       PURCHASE             *unclaimed*
     ``NEVER``           PURCHASE, then bar   *unclaimed*, no rule
     ``ALWAYS_ASK``      PURCHASE, no rule    *unclaimed*, no rule
     ``None``            PURCHASE, no rule    *unclaimed*, no rule
@@ -276,9 +291,16 @@ def pipeline_for(
     card's line is therefore a PURCHASE candidate that the bar then refuses,
     exactly as an outflow is.
 
-    **TEN of those twelve cells RESTATE what the code already did, and TWO
-    change** -- the money-IN row of ``TEMPLATE`` and of ``NEW_ENVELOPE``, both
-    of which routed to INCOME at ``04980186`` and route to PURCHASE here.
+    **``CARD_ITEM`` claims no money coming in** (step#1247), because it does
+    not have to: on a card such a line is a PURCHASE candidate already, and the
+    answer then files it under the item, below zero.  An account that has
+    stopped being a card has no item, so there the line is what any unclaimed
+    line of that account is.
+
+    **TEN of the twelve cells the table had when it was written RESTATED what
+    the code already did, and TWO changed** -- the money-IN row of ``TEMPLATE``
+    and of ``NEW_ENVELOPE``, both of which routed to INCOME at ``04980186`` and
+    route to PURCHASE here.
     *This paragraph said ELEVEN and ONE until plan step
     ``bank_import:X-gj-2b-3``*, which collapsed a two-answer class to one cell:
     at ``04980186`` ``_creatable_lines`` selected on ``line.amount < 0``, so
@@ -368,56 +390,45 @@ class StandingRule:
             every sentence this module writes names it and the query that read
             the answer read the name with it.  The same read-model join
             :attr:`~._offers.BankLine.merchant` is.
-        answer: Which of the four it is (:meth:`RuleAnswer.of`).
+        answer: Which of the six it is (:meth:`RuleAnswer.of`).
         template_id: The recurring definition to file into, for
             :attr:`RuleAnswer.TEMPLATE`; ``None`` otherwise.
-        envelope_name: What to call the envelope to create, for
-            :attr:`RuleAnswer.NEW_ENVELOPE`; ``None`` otherwise.
-        category_id: The category to create it under, likewise.
+        new_envelope: The envelope to create, its name and the category to
+            create it under, for :attr:`RuleAnswer.NEW_ENVELOPE`; ``None``
+            otherwise.  One value, since neither half is an answer alone: what
+            a line's placement makes, and what a press's own envelopes are
+            looked up by.
         income_category_id: What a DEPOSIT from this merchant is, for
             :attr:`RuleAnswer.INCOME_CATEGORY`; ``None`` otherwise.  **A
-            separate field from** :attr:`category_id` **for the reason the
+            separate field from the new envelope's category for the reason the
             column is separate from its own**: the two answer different
             questions -- where this merchant's spending goes, and what its
             deposits are -- and one field holding either would need every
             reader to know which answer it was looking at before it could read
             it.
+        card_item: Which of the card's items this merchant's lines are, for
+            :attr:`RuleAnswer.CARD_ITEM`; ``None`` otherwise.
     """
 
     merchant_id: int
     merchant: str
     answer: RuleAnswer
     template_id: "int | None" = None
-    envelope_name: "str | None" = None
-    category_id: "int | None" = None
+    new_envelope: "NewEnvelope | None" = None
     income_category_id: "int | None" = None
+    card_item: "CardItemKindEnum | None" = None
 
     @property
     def is_new_envelope(self) -> bool:
         """Return whether this answer creates an envelope.
 
         **The screen's own question, answered here rather than as a truth test
-        on :attr:`envelope_name` in a Jinja condition** -- which would be the
+        on :attr:`new_envelope` in a Jinja condition** -- which would be the
         arm INFERRED from a column rather than read from the one field that
         states it, the shape that made the existing-envelope destination
         unreachable from a browser at plan step X-f6a-3b.
         """
         return self.answer is RuleAnswer.NEW_ENVELOPE
-
-    @property
-    def new_envelope(self) -> "NewEnvelope | None":
-        """Return the envelope this answer asks for, or ``None``.
-
-        Returns:
-            Its name and category, for :attr:`RuleAnswer.NEW_ENVELOPE`: what a
-            line's placement makes, and what a press's own envelopes are looked
-            up by.  ``None`` for every other answer.
-        """
-        if not self.is_new_envelope:
-            return None
-        return NewEnvelope(
-            name=self.envelope_name, category_id=self.category_id,
-        )
 
     @property
     def is_income_category(self) -> bool:
@@ -428,6 +439,17 @@ class StandingRule:
         a Jinja condition from whether an id happens to be set.
         """
         return self.answer is RuleAnswer.INCOME_CATEGORY
+
+    @property
+    def item_value(self) -> "str | None":
+        """Return what a control submits for this answer, where it is a card's item.
+
+        Returns:
+            The item's token (:func:`~._item_lines.item_token`), which is what
+            the control's own option for it carries, or ``None`` for every
+            other answer (step#1247).
+        """
+        return None if self.card_item is None else item_token(self.card_item)
 
     @property
     def is_never(self) -> bool:
@@ -474,89 +496,18 @@ class StandingRule:
             merchant=merchant,
             answer=RuleAnswer.of(row),
             template_id=row.template_id,
-            envelope_name=row.envelope_name,
-            category_id=row.category_id,
+            new_envelope=(
+                None if row.envelope_name is None
+                else NewEnvelope(
+                    name=row.envelope_name, category_id=row.category_id,
+                )
+            ),
             income_category_id=row.income_category_id,
+            card_item=(
+                None if row.card_item_kind_id is None
+                else ref_cache.card_item_kind_member(row.card_item_kind_id)
+            ),
         )
-
-
-def _named_templates(
-    template_ids: "set[int]", owner_id: int,
-) -> "dict[int, str]":
-    """Return ``{id: name}`` for *template_ids* of *owner_id*, in one query.
-
-    **The scope clause closes finding N-353** (`X-gd-1`'s adversarial
-    security review, 2026-08-25).  This was the one query on user data in this
-    package with no scope clause: it selected by id alone, and the NAME it
-    returns is RENDERED, on the control that says where a merchant's spending
-    goes.  Nothing reachable leaked -- the ids arrive from
-    ``merchant_rules.template_id`` on rows already scoped to this owner, and
-    ``fk_merchant_rules_template_owner`` holds each to its owner -- but that is
-    safety by DERIVATION over an open set of future callers, and this project
-    has measured its own only-way arguments wrong often enough to stop
-    accepting them.  The caller already holds the owner, so the safety is
-    local now and costs nothing.
-
-    **The OWNER's and not the budget accounts'** (task#5051; it was
-    the statement's account until then), because these are the names of answers
-    that can no longer be acted on, and one way to become that is for the
-    envelope to stop being on a budget account: a card's answer naming a
-    Checking envelope, once the card is archived.  Scoped to the budget
-    accounts that answer would be shown with no name at all.
-
-    Args:
-        template_ids: The ids wanted.  Empty issues no query -- ``IN ()`` is a
-            statement with no rows to find.
-        owner_id: The user whose templates may be named.
-
-    Returns:
-        The names by id.  An id belonging to another owner is ABSENT rather
-        than refused, which is what :meth:`RuleView.label_for` is total over:
-        a name it cannot find is a phrase, not a raise on a read path.
-    """
-    if not template_ids:
-        return {}
-    rows = (
-        db.session.query(TransactionTemplate.id, TransactionTemplate.name)
-        .filter(
-            TransactionTemplate.id.in_(template_ids),
-            TransactionTemplate.user_id == owner_id,
-        )
-        .all()
-    )
-    return dict(rows)
-
-
-def _named_categories(
-    category_ids: "set[int]", owner_id: int,
-) -> "dict[int, str]":
-    """Return ``{id: display name}`` for *category_ids* of *owner_id*.
-
-    :func:`_named_templates`' twin, for the other arm a stored answer can name
-    (plan step ``bank_import:X-gd-2``).  It exists for the same reason and is
-    scoped for the same reason: the NAME it returns is rendered, so the safety
-    is local rather than inherited from where the ids came from.
-
-    Args:
-        category_ids: The ids wanted.  Empty issues no query.
-        owner_id: The user whose categories may be named.
-
-    Returns:
-        The display names by id.  Built with
-        :attr:`~app.models.category.Category.display_name` rather than a
-        column, because that is what every other category control on this
-        screen shows and a bare ``item_name`` would read as a different
-        category.
-
-    """
-    if not category_ids:
-        return {}
-    rows = (
-        db.session.query(Category)
-        .filter(Category.id.in_(category_ids), Category.user_id == owner_id)
-        .all()
-    )
-    return {row.id: row.display_name for row in rows}
 
 
 @dataclass(frozen=True)
@@ -574,7 +525,7 @@ class RuleView:
         rules: What the owner has answered, by merchant id
             (:func:`rules_for`).
         template_names: What to call each recurring definition a rule on this
-            account may name (:func:`offerable_templates`) -- the option list,
+            account may name (:func:`~._offerable.offerable_templates`) -- the option list,
             and the sentence an unresolvable placement explains itself with.
         active_categories: The categories a new envelope may still be created
             under, and the ones an income answer may still file a deposit into
@@ -614,6 +565,17 @@ class RuleView:
             ``archive_helpers.category_has_usage`` about this table turned a
             permanent delete (which cascaded the rule away, leaving nothing to
             mis-render) into an ARCHIVE, which is exactly this state.
+        placeable: The offerable definitions that have NO rule, whose rows a
+            TEMPLATE answer PLACES where a paycheck holds none
+            (:class:`~._offerable.Placeable`).  Read off the same rows
+            :attr:`template_names` is, so the two cannot name different
+            definitions.
+        item_choices: The card's Interest and Fees items, as places a line of
+            this statement may go (:func:`~._item_lines.item_choices_on`), and
+            what a :attr:`RuleAnswer.CARD_ITEM` answer resolves to.  **Empty
+            on an account that is no credit card**, which is what withholds
+            them from every control, and what a rule left on an account that
+            has stopped being a card is told.
     """
 
     rules: "dict[int, StandingRule]"
@@ -621,20 +583,8 @@ class RuleView:
     active_categories: "dict[int, str]"
     stale_templates: "dict[int, str]"
     stale_categories: "dict[int, str]"
-    # The offerable definitions that have NO rule -- a grid one-off's, a
-    # bank-born envelope's -- whose rows a TEMPLATE answer PLACES where a
-    # paycheck holds none (:attr:`~._placement.PlacementKind.PLACE`, ruling
-    # **R-BAL24**, leaf 7b-3 of ``balance:X-bi-7b``), each with the category
-    # its rows file under (``None`` where it states none).  Read off the same
-    # rows ``template_names`` is, so the two cannot name different definitions.
-    placeable_templates: "dict[int, int | None]"
-    # For each placeable definition, the paychecks that already hold a LIVE
-    # row of it -- any status, offerable or not -- so the PLACE arm is never
-    # offered where R-BAL24's one row per paycheck already stands
-    # (``one_off.holds_a_row_in`` is the same fact asked at the door).  One
-    # read over those definitions' rows; found by 7b-3's adversarial reviews,
-    # which placed onto a cancelled row and met the occurrence index.
-    placed_periods: "dict[int, frozenset[int]]"
+    placeable: "dict[int, Placeable]"
+    item_choices: "dict[CardItemKindEnum, ItemChoice]"
 
     @classmethod
     def build(cls, accounts: PassAccounts) -> "RuleView":
@@ -654,23 +604,17 @@ class RuleView:
             offerable definitions, the paychecks the rule-less ones already
             hold a row in, and the active categories, plus one each for a
             stored answer whose template has stopped being offerable or whose
-            category has been archived.
+            category has been archived, and one for a card's own items.
         """
         rules = rules_for(accounts.owner_id, accounts.statement_id)
-        offerable_rows = _offerable_template_rows(accounts.budget_ids)
+        offerable_rows = offerable_template_rows(accounts.budget_ids)
         offerable = {row.id: row.name for row in offerable_rows}
         active = active_category_names(accounts.owner_id)
-        placeable = {
-            row.id: row.category_id
-            for row in offerable_rows if not row.recurs
-        }
         return cls(
             rules=rules,
             template_names=offerable,
             active_categories=active,
-            placeable_templates=placeable,
-            placed_periods=_placed_periods(frozenset(placeable)),
-            stale_templates=_named_templates(
+            stale_templates=named_templates(
                 {
                     rule.template_id for rule in rules.values()
                     if rule.template_id is not None
@@ -678,14 +622,20 @@ class RuleView:
                 },
                 accounts.owner_id,
             ),
-            stale_categories=_named_categories(
+            stale_categories=named_categories(
                 {
                     named for rule in rules.values()
-                    for named in (rule.category_id, rule.income_category_id)
+                    for named in (
+                        None if rule.new_envelope is None
+                        else rule.new_envelope.category_id,
+                        rule.income_category_id,
+                    )
                     if named is not None and named not in active
                 },
                 accounts.owner_id,
             ),
+            placeable=placeable_among(offerable_rows),
+            item_choices=item_choices_on(accounts.statement_id),
         )
 
     def label_for(self, template_id: int) -> str:
@@ -822,141 +772,3 @@ def account_merchants(account_id: int) -> "dict[int, str]":
         .all()
     )
     return dict(rows)
-
-
-def _offerable_template_rows(
-    account_ids: "Sequence[int]",
-) -> "list[TransactionTemplate]":
-    """Return the envelope definitions a merchant's answer may name, as rows.
-
-    The one read behind :func:`offerable_templates` and
-    :attr:`RuleView.placeable_templates`, so the names a rule control offers
-    and the definitions a TEMPLATE answer may PLACE a row of come off one row
-    set.  The rule rides on each row's joined load, so ``recurs`` costs no
-    query per definition.
-
-    Args:
-        account_ids: The accounts this statement's spending is budgeted on.
-
-    Returns:
-        The rows, in no order: a control sorts the names it draws.
-    """
-    return (
-        db.session.query(TransactionTemplate)
-        .filter(
-            TransactionTemplate.account_id.in_(account_ids),
-            TransactionTemplate.is_envelope.is_(True),
-            TransactionTemplate.is_active.is_(True),
-            # The reference rule: IDs for logic, strings for display.
-            TransactionTemplate.transaction_type_id != ref_cache.txn_type_id(
-                TxnTypeEnum.INCOME,
-            ),
-            # A card's Cash back item holds what the card redeemed, by what the
-            # bank said of the line and no merchant's answer (step#1038).
-            not_a_cash_back_item(TransactionTemplate.id),
-        )
-        .all()
-    )
-
-
-def _placed_periods(placeable: "frozenset[int]") -> "dict[int, frozenset[int]]":
-    """Return, per placeable definition, the paychecks holding a live row of it.
-
-    Every live row, whatever its status: R-BAL24 gives a rule-less
-    definition ONE row per paycheck, and a cancelled or fixed-figure-closed
-    row is that paycheck's row though it is not offerable.  One query over
-    the placeable definitions' rows, for the PLACE arm's guard.
-
-    Args:
-        placeable: The ids :attr:`RuleView.placeable_templates` holds.
-
-    Returns:
-        ``{template_id: frozenset(pay_period_id)}``; a definition with no
-        live row is absent.
-    """
-    if not placeable:
-        return {}
-    held: "dict[int, set[int]]" = {}
-    for template_id, period_id in (
-        db.session.query(Transaction.template_id, Transaction.pay_period_id)
-        .filter(
-            Transaction.template_id.in_(placeable),
-            Transaction.is_deleted.is_(False),
-        )
-        .distinct()
-    ):
-        held.setdefault(template_id, set()).add(period_id)
-    return {key: frozenset(value) for key, value in held.items()}
-
-
-def offerable_templates(account_ids: "Sequence[int]") -> "dict[int, str]":
-    """Return the envelope definitions a merchant's answer may name.
-
-    **A one-off's definition is among them since plan step ``balance:X-bi-7b``
-    and BY RULING** (**R-BAL24** rejected a ``recurs`` filter here): an
-    envelope the owner made at the grid carries a rule-less definition, and
-    since the family's third leaf a TEMPLATE answer naming one PLACES its row
-    in any paycheck that holds none
-    (:func:`~._placement._template_placement`), which is what closed the
-    UNRESOLVED-everywhere cost 10.10 of ``from_scratch_architecture.md``
-    recorded for the interim.
-
-    **Not every template, and the filter is the create door's own.**
-    :func:`~._create.create_purchase_from_line` files a purchase through
-    ``entry_service.create_entry``, which refuses a parent that does not track
-    purchases -- so a rule naming a template that generates a plain budget
-    line would be an answer whose every placement is refused.  The other two
-    clauses mirror :func:`~._destinations.destinations_for`: a transfer's legs
-    are the transfer service's, and money coming IN is not a purchase.
-
-    Args:
-        account_ids: The accounts this statement's spending is budgeted on
-            (:attr:`~._accounts.PassAccounts.budget_ids`), the ones
-            :func:`~._destinations.destinations_for` offers rows of.
-
-    Returns:
-        ``{template_id: name}``, which is what the rule control renders and
-        what :func:`_template_placement` names in its refusals.
-    """
-    return {row.id: row.name for row in _offerable_template_rows(account_ids)}
-
-
-def active_category_names(owner_id: int) -> "dict[int, str]":
-    """Return the categories a new envelope may still be created under.
-
-    **The create door's own clause, asked where the SUGGESTION is made.**
-    ``_create._owned_category`` refuses an archived category, because
-    ``category_service.list_active_categories`` is what the picker renders --
-    so a placement naming one would be a control whose submission can never
-    succeed, which is the shape finding **N-325** was just closed for one
-    field over.  A HARD-deleted category takes its rule with it
-    (``fk_merchant_rules_category_owner`` cascades); archiving is a soft
-    state that leaves the row pointing at something the door will refuse, so
-    this is the live half.
-
-    **It returns the NAMES as well as the ids since plan step
-    ``bank_import:X-gj-2a``**, and the reason is that a second reader appeared
-    rather than that names are nice to have: ruling **R-HT(a)**'s income answer
-    is stated as a category, so the Reconcile card's sentence has to print what
-    that category is CALLED -- and reading it back in a second query would be
-    the redundant producer call this project treats as a DRY violation, with
-    the sharper risk that the label a card prints could then come from a
-    different instant than the answer it describes.  Membership is unchanged:
-    every existing reader asks ``id in view.active_categories``, which a
-    mapping answers exactly as a set did.
-
-    Args:
-        owner_id: The user whose categories may be reached.
-
-    Returns:
-        ``{category_id: display name}``, built with
-        :attr:`~app.models.category.Category.display_name` for the reason
-        :func:`_named_categories` builds its own that way: a bare ``item_name``
-        reads as a different category from the one every other control shows.
-    """
-    rows = (
-        db.session.query(Category)
-        .filter(Category.user_id == owner_id, Category.is_active.is_(True))
-        .all()
-    )
-    return {row.id: row.display_name for row in rows}

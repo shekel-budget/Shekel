@@ -33,15 +33,21 @@ from app.services.account_resolver import (
     resolve_cash_flow_set,
 )
 from app.services.balance_at import BalanceContext
+from app.services.card_payment_notes import payment_notes_by_key
 from app.services.cash_flow_set import CashFlowSet
 from app.services.movement_account import OwnerAccounts, owner_accounts
-from app.services.entry_service import build_entry_lists_dict, build_entry_sums_dict
+from app.services.entry_service import (
+    PurchaseList,
+    build_entry_lists_dict,
+    build_entry_sums_dict,
+)
 from app.services.grid_view_service import RowKey
 from app.services.statement_match import awaiting_review_count
 from app.services.transaction_service import credit_opens_the_popover_by_key
 from app.services.transfer_legs import PlanItem
 from app.services.pay_calendar import DerivedPeriod, PayCadence, PeriodWindow
 from app.utils.auth_helpers import require_owner
+from app.utils.balance_predicates import is_cancelled
 from app.utils.dates import display_today
 from app.utils.digit_strings import integer_arg
 from app.utils.period_projections import (
@@ -180,7 +186,8 @@ class _GridContext(NamedTuple):
             override outside the cash-flow set collapses the view to one
             account, while what a movement may name is the owner's whatever
             page it is recorded from, and the doors test against exactly
-            that.
+            that.  And every account a purchase drawn here was paid from, an
+            archived card among them.
         num_periods: Count of visible pay-period columns.
         start_offset: Offset added to the current period's
             ``period_index`` for the leftmost visible column.
@@ -451,13 +458,13 @@ class _GridEntryMaps(NamedTuple):
     Attributes:
         entry_sums: ``{txn_id -> sums}``, the cell template's
             "spent / budget" progress aggregate.
-        entry_lists: ``{txn_id -> entry_list_view}``, the inline mobile
+        entry_lists: ``{txn_id -> its PurchaseList}``, the inline mobile
             entries list per envelope card, rendered server-side to avoid
             per-card HTMX fan-out.
     """
 
     entry_sums: dict[int, dict]
-    entry_lists: dict[int, dict]
+    entry_lists: dict[int, PurchaseList]
 
 
 def _build_entry_maps(
@@ -503,13 +510,14 @@ def _build_entry_maps(
             one function rather than being resolved apart.
         owner: ``ctx.owner_accounts`` -- the owner's accounts, from which
             each envelope's add-purchase picker and CC tick are derived (plan
-            step ``credit_card:CC-5-2``, task#3232).
+            step ``credit_card:CC-5-2``, task#3232), and which say what is on
+            a card.
 
     Returns:
         The :class:`_GridEntryMaps` for this render.
     """
     return _GridEntryMaps(
-        entry_sums=build_entry_sums_dict(transactions, budgets),
+        entry_sums=build_entry_sums_dict(transactions, budgets, owner),
         # Pre-render context for the inline mobile entries list on envelope
         # cards.  Computed server-side rather than via per-card HTMX
         # ``hx-trigger="load"`` fan-out to keep one grid page load from
@@ -618,8 +626,11 @@ def _build_plan_view(ctx, all_transactions, grid_view, all_categories):
         ctx.current_period.period_index, plan_window,
     )
 
+    # The tab opens no card, so a cancelled item drawn here could not be
+    # brought back from it: This Period draws it (ruling#6683).
     row_data = _build_grid_row_data(
-        all_transactions, plan_periods, False, all_categories,
+        [item for item in all_transactions if not is_cancelled(item)],
+        plan_periods, False, all_categories,
     )
 
     return {
@@ -791,16 +802,9 @@ def index():
     # X-au-c3).  A settled row shows the figure it RECORDED and an unsettled
     # one shows its plan, and the two questions have two maps because they are
     # two questions: merging them would put "has this settled" back inside a
-    # figure, which is the overload ``actual_amount`` carried.  The third map
-    # is what each item WILL book if it is marked paid, where that differs
-    # from both (plan step X-au-c3, developer 2026-08-17): a row reverted out
-    # of the settled band KEEPS what it recorded and a re-settle honours it,
-    # so its plan is what the balance counts and its retained figure is what
-    # a tick books -- two numbers, and the second was visible on no surface
-    # but the reconcile panel.  Non-``None`` for exactly the items where that
-    # gap is real, so a template draws a marker rather than deciding anything.
-    # Since leaf X-bi-6-1 each map holds the transfer LEGS too, by the same
-    # three rules over the leg's shape (``_items.build_amount_maps``).
+    # figure, which is the overload ``actual_amount`` carried.  Since leaf
+    # X-bi-6-1 each map holds the transfer LEGS too, by the same two rules
+    # over the leg's shape (``_items.build_amount_maps``).
     amounts = build_amount_maps(items, ctx.balance_ctx.amounts())
 
     # Load ALL categories (including archived) for row-key building so
@@ -847,14 +851,13 @@ def index():
 
     return render_template(
         "grid/grid.html",
-        # The THREE amount maps every cell on this page reads (plan steps
-        # X-au-c2b and X-au-c3): what the row's amount IS, what its money DID,
-        # and what a tick WOULD book where that differs from both.  Published as
+        # The TWO amount maps every cell on this page reads (plan steps
+        # X-au-c2b and X-au-c3): what the row's amount IS and what its money
+        # DID.  Published as
         # context rather than annotated onto each row, so a template cannot read
         # a stale column when a render path forgets.
         budgets=amounts.budgets,
         settled=amounts.settled,
-        retained=amounts.retained,
         # The ID, not the Scenario ROW (plan step X-v2): the template needs
         # exactly the id for its hidden create-form field, and the two sibling
         # create fragments already take ``scenario_id``.  Passing the nullable
@@ -924,13 +927,12 @@ def index():
         entry_lists=entry_maps.entry_lists,
         matched_by_row_period=row_data.matched_by_row_period,
         due_captions=row_data.due_captions,
-        # Why a card's payment asks for less, where the card redeems cash back
-        # by itself (ruling#5805): over every item, because the desktop cells,
-        # the phone cards and the Plan rows, whose window reaches further, all
-        # index it.  Only a card's worked-out payment asks the pass anything.
-        redemption_notes=grid_view_service.redemption_notes_by_key(
-            items, ctx.balance_ctx,
-        ),
+        # Why a card's payment asks for more, where the card charged interest, or
+        # for less, where it redeems cash back by itself: over every item, because
+        # the desktop cells, the phone cards and the Plan rows, whose window reaches
+        # further, all index it.  Only a card's worked-out payment asks the pass
+        # anything.
+        payment_notes=payment_notes_by_key(items, ctx.balance_ctx),
         # What the C key and the palette's Credit do on each cell drawn (
         # task#3114, ruling#3112): press at once, or open the
         # popover.  The producer the cell fragment asks too

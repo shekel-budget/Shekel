@@ -41,5 +41,6 @@
   }
 
   typeSelect.addEventListener("change", relabel);
-  relabel();
+  // Not as the script runs: the browser's Back puts the type picked back later.
+  window.addEventListener("pageshow", relabel);
 })();

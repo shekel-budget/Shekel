@@ -24,7 +24,8 @@ from app.services.card_terms import set_terms
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
 from app.utils.dates import display_today
-from tests._test_helpers import add_entry, add_txn, create_account_of_type
+from tests._events import bought
+from tests._test_helpers import add_txn, create_account_of_type
 from tests.test_routes.test_a_card_says_what_counts_on_top import (
     _editor,
     _tick_all,
@@ -70,12 +71,18 @@ def _period(periods, day):
 
 
 def _posted(seed_user, periods, card, amount, day):
-    """A purchase of *amount* on *card*, made and posted on *day*, committed."""
+    """A purchase of *amount* on *card*, made and posted on *day*, committed.
+
+    Its envelope is budgeted at the same *amount*, so nothing of it is left unspent.
+    It is filed under Groceries, so it never shares a report's Uncategorized line with a
+    redemption, which has no category until the owner picks one.
+    """
     row = add_txn(
         db.session, seed_user, _period(periods, day), "Groceries",
-        Decimal(amount), due_date=day, account=card,
+        Decimal(amount), due_date=day, category_key="Groceries", account=card,
+        is_envelope=True,
     )
-    add_entry(db.session, seed_user, row, Decimal(amount), day, settled_on=day)
+    bought(row, Decimal(amount), day, bank_day=day)
     db.session.commit()
 
 
@@ -232,11 +239,10 @@ class TestTheFiguresAreRedrawn:
         today = display_today()
         card = _card(seed_user, threshold=None, opening="3.00")
         _posted(seed_user, seed_periods_today, card, "800.00", today - timedelta(days=3))
-        add_entry(
-            db.session, seed_user,
+        bought(
             add_txn(
                 db.session, seed_user, _period(seed_periods_today, today), "Shoes",
-                Decimal("200.00"), due_date=today, account=card,
+                Decimal("200.00"), due_date=today, account=card, is_envelope=True,
             ),
             Decimal("200.00"), today - timedelta(days=1),
         )

@@ -1,0 +1,235 @@
+{# What happens to money left over in an expense (step#6530): the controls the
+   owner picked (ruling#6635).
+
+   `LEFTOVER_CHOICES` holds each answer's `id`, `name` and what it `says`
+   (`app/jinja_globals.py`, the words' one home), offered A to Z.
+
+   **Each control sits in a fieldset marked `data-leftover-setting`**, and
+   `static/js/leftover_setting.js` turns it off when the form's Type becomes
+   Income: a disabled fieldset is hidden, posts nothing and is never asked for,
+   and the server gives income its one answer.  `off` draws it hidden, for a form
+   that opens on income.
+
+   **An expense with nothing picked cannot be sent** (ruling#6635, "4B"):
+   `required` stops it in the browser, and the schema refuses it besides.
+
+   **No control here is drawn `disabled`** (step#4991): after the browser's Back,
+   Chromium puts no choice back into a control that is off when it looks, so the
+   script alone turns one off.  Drawn `off`, the answers are not `required`
+   either: a box asked for and not seen would stop every save of an income. #}
+
+{% set NOTHING_PICKED = 'What should happen to money you planned and did not spend?' %}
+
+{# The fieldset both controls sit in; what each holds is its `call` block. #}
+{% macro _setting(off, class) %}
+<fieldset class="{{ class }}{{ ' d-none' if off else '' }}" data-leftover-setting
+          data-expense-type-id="{{ TXN_TYPE_EXPENSE }}">
+{{ caller() }}
+</fieldset>
+{% endmacro %}
+
+{# The recurring form's: the three answers in view, each saying what it does.
+   `state` is the route's `LeftoverFormState`: what this paycheck's answer is, and
+   the paychecks a new one can start with.
+
+   **"Starting with" shows once another answer is picked** (ruling#6635, "1A"),
+   which `leftover_setting.js` does: until then there is nothing to date.  It is
+   drawn open where a change is already set for a later paycheck, since picking
+   that paycheck with today's answer takes the change back.  Closed, the script
+   turns its select off and it posts nothing, which starts the answer with this
+   paycheck; as drawn it posts this paycheck, which says the same. #}
+{% macro leftover_choices(state, off=false) %}
+{% call _setting(off, 'form-section') %}
+  <h6 class="form-section__title" id="leftover-title">Money left over</h6>
+  <div role="radiogroup" aria-labelledby="leftover-title">
+    {% for choice in LEFTOVER_CHOICES|sort(attribute='name') %}
+    <label class="leftover-choice" for="leftover-{{ choice.id }}">
+      <input type="radio" class="form-check-input" id="leftover-{{ choice.id }}"
+             name="leftover_answer_id" value="{{ choice.id }}"
+             {{- '' if off else ' required' }}
+             {{- ' checked' if choice.id == state.in_force else '' }}>
+      <span>
+        <span class="leftover-choice__name">{{ choice.name }}</span>
+        <span class="leftover-choice__says">{{ choice.says }}</span>
+      </span>
+    </label>
+    {% endfor %}
+  </div>
+  {% if state.starts %}
+  <div class="mt-3{{ '' if state.changes_later else ' d-none' }}" data-leftover-start
+       data-in-force="{{ state.in_force if state.in_force is not none else '' }}"
+       {{- ' data-always' if state.changes_later else '' }}>
+    <label class="form-label" for="leftover-start">Starting with</label>
+    {# In the order the paychecks come, which is how one is found. #}
+    <select id="leftover-start" name="leftover_start_period_id" class="form-select"
+            aria-describedby="leftover-start-help">
+      {% for start in state.starts %}
+      <option value="{{ start.period_id }}">{{ start.label }}</option>
+      {% endfor %}
+    </select>
+    <div class="form-text" id="leftover-start-help">
+      {%- for choice in LEFTOVER_CHOICES if choice.id == state.in_force and not state.changes_later -%}
+      Paychecks before it keep "{{ choice.name }}".
+      {%- else -%}
+      Paychecks before it stay as they are.
+      {%- endfor %} A paycheck you set differently by hand keeps your choice.
+    </div>
+  </div>
+  {% endif %}
+{% endcall %}
+{% endmacro %}
+
+{# What the item has said, newest first: the dated answers the choice above adds
+   to.  In the amount history's markup, since it answers the same question of
+   another setting. #}
+{% macro leftover_history(rows) %}
+{% if rows %}
+<div class="form-section" id="leftover-history">
+  <h6 class="form-section__title">Money left over, history</h6>
+  <div class="amount-versions">
+    <div class="amount-ver amount-ver--words amount-ver--head">
+      <span>Status</span>
+      <span>Starting with</span>
+      <span class="text-end">Answer</span>
+    </div>
+    {% for row in rows %}
+    <div class="amount-ver amount-ver--words amount-ver--{{ row.status_key }}">
+      <span><span class="badge amount-ver__badge">{{ row.status_label }}</span></span>
+      <span>
+        {%- if row.effective_date is none -%}
+        From the start
+        {%- else -%}
+        {{ row.effective_date.strftime('%b %-d, %Y') }}
+        {%- endif -%}
+      </span>
+      <span class="text-end">{{ row.answer }}</span>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+{% endmacro %}
+
+{# The grid's: a dropdown, and under it what the one picked does.
+   `small` is the popover's size.  `explained=false` leaves the line out, for
+   the box in an empty cell, which has no room for it. #}
+{% macro leftover_select(id, selected=none, small=false, explained=true, class='mb-3') %}
+{% call _setting(false, class) %}
+  <label class="{{ ('form-label mb-0 small' if small else 'form-label') if explained else 'visually-hidden' }}"
+         for="{{ id }}">Money left over</label>
+  <select id="{{ id }}" name="leftover_answer_id" required
+          class="form-select{{ ' form-select-sm' if small else '' }}"
+          {%- if explained %} aria-describedby="{{ id }}-says"{% endif %}>
+    {% if selected is none %}
+    <option value="" selected disabled
+            data-says="{{ NOTHING_PICKED }}">
+      {{- 'Choose one' if explained else 'Money left over...' -}}
+    </option>
+    {% endif %}
+    {% for choice in LEFTOVER_CHOICES|sort(attribute='name') %}
+    <option value="{{ choice.id }}" data-says="{{ choice.says }}"
+            {{- ' selected' if choice.id == selected else '' }}>{{ choice.name }}</option>
+    {% endfor %}
+  </select>
+  {% if explained %}
+  <div class="form-text" id="{{ id }}-says" data-leftover-says>
+    {%- if selected is none %}{{ NOTHING_PICKED }}{% endif %}
+    {%- for choice in LEFTOVER_CHOICES if choice.id == selected %}{{ choice.says }}{% endfor -%}
+  </div>
+  {% endif %}
+{% endcall %}
+{% endmacro %}
+
+{# What one paycheck's button does, said under the two of them. #}
+{% macro _this_paycheck_says(choice, usual) -%}
+{% if choice.id == usual.id -%}
+As usual, when you press Carry Forward.
+{%- else -%}
+This paycheck only. It normally {{ usual.normally }}.
+{%- endif %}
+{%- if choice.id == LEFTOVER_CARRIES_OVER %} Paid carries nothing.{% endif %}
+{%- endmacro %}
+
+{# One paycheck's own answer, on its envelope's card: the two an envelope has, one
+   always pressed (ruling#6635, "2A").  `here` is the service's `PaycheckAnswer`:
+   the answer this paycheck follows, and the one its item normally gives.
+
+   The answer drawn is posted beside the one pressed, so a save of anything else on
+   the card chooses nothing. #}
+{% macro leftover_buttons(row_id, here) %}
+{% set usual = LEFTOVER_CHOICES|selectattr('id', 'equalto', here.usual)|first %}
+{% call _setting(false, 'mb-2') %}
+  <div class="form-label mb-0 small" id="paycheck-leftover-{{ row_id }}">Money left this paycheck</div>
+  <div class="btn-group leftover-seg" role="radiogroup"
+       aria-labelledby="paycheck-leftover-{{ row_id }}"
+       aria-describedby="paycheck-leftover-{{ row_id }}-says">
+    {% for choice in LEFTOVER_CHOICES|sort(attribute='name') if choice.normally %}
+    <input type="radio" class="btn-check" autocomplete="off"
+           id="paycheck-leftover-{{ row_id }}-{{ choice.id }}"
+           name="paycheck_leftover_answer_id" value="{{ choice.id }}"
+           data-says="{{ _this_paycheck_says(choice, usual) }}"
+           {{- ' checked' if choice.id == here.in_force else '' }}>
+    <label class="btn btn-sm btn-outline-primary"
+           for="paycheck-leftover-{{ row_id }}-{{ choice.id }}">{{ choice.name }}</label>
+    {% endfor %}
+  </div>
+  <input type="hidden" name="paycheck_leftover_answer_id_as_rendered"
+         value="{{ here.in_force }}">
+  <div class="form-text" id="paycheck-leftover-{{ row_id }}-says" data-leftover-says>
+    {%- for choice in LEFTOVER_CHOICES if choice.id == here.in_force %}
+    {{- _this_paycheck_says(choice, usual) }}
+    {%- endfor -%}
+  </div>
+{% endcall %}
+{% endmacro %}
+
+{# The Carry Forward window's: what an envelope's paycheck does with its money left
+   over, beside its name (ruling#6635, "5A"), and whether the owner chose it for that
+   paycheck alone. #}
+{% macro leftover_tag(row) %}
+{% for here in LEFTOVER_CHOICES if here.id == row.leftover_outcome_id %}
+<span class="small text-body-secondary">
+  <i class="bi {{ here.icon }}" aria-hidden="true"></i>
+  {{ here.name }}{{ '' if here.id == row.leftover_answer_id else ', this paycheck only' }}
+</span>
+{% endfor %}
+{% endmacro %}
+
+{# The Recurring page's: the answer the current paycheck reads, in words under the
+   expense's name, pressed to change it there (ruling#6635, "3C").  `payday` is that
+   paycheck's first day.
+
+   Each answer is a button that saves at once and draws the page's body again, so it
+   needs no form; app.js sends the CSRF token and shows the cell as busy.
+   recurring.js gives the words the focus back (`data-focus-after`) once the row they
+   were in has been replaced.  The menu is placed `fixed` because the table around it
+   scrolls sideways and would cut it off. #}
+{% macro leftover_words(item, payday) %}
+{% set answer_id = item.leftover_setting.answer_on(payday) %}
+{% set words_id = 'leftover-words-' ~ item.id %}
+{% for now in LEFTOVER_CHOICES if now.id == answer_id %}
+<div class="dropdown">
+  <button type="button" class="leftover-words" id="{{ words_id }}"
+          data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}'
+          aria-expanded="false"
+          aria-label="{{ now.name }}: money left over from {{ item.name }}. Change it">
+    <i class="bi {{ now.icon }}" aria-hidden="true"></i>
+    <span>{{ now.name }}</span>
+  </button>
+  <ul class="dropdown-menu" hx-target="#recurring-body" hx-swap="innerHTML"
+      data-focus-after="{{ words_id }}">
+    <li><h6 class="dropdown-header">Money left over, from this paycheck on</h6></li>
+    {% for choice in LEFTOVER_CHOICES|sort(attribute='name') %}
+    <li>
+      <button type="button" name="leftover_answer_id" value="{{ choice.id }}"
+              class="dropdown-item{{ ' active' if choice.id == answer_id else '' }}"
+              {%- if choice.id == answer_id %} aria-current="true"{% endif %}
+              hx-post="{{ url_for('templates.set_leftover_answer', template_id=item.id) }}">
+        {{- choice.name -}}
+      </button>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endfor %}
+{% endmacro %}

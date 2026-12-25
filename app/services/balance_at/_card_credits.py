@@ -21,14 +21,14 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
-from app.models.transfer import Transfer
-from app.services.cash_ledger import CashLedgerWalk, CashSourceFact
+from app.services.cash_ledger import CashLedgerWalk
+from app.services.money_moved import Share
 from app.services.pay_calendar import FiledRow, PayCalendar
-from app.services.transfer_legs import TransferLeg
+from app.services.transfer_legs import PlanItem, TransferLeg, parent_of
 from app.utils.money import ZERO
 
 from ._cash_plan import _CashPlan, dated_on_a_card
@@ -37,7 +37,7 @@ from ._statements_due import NextCardPayment
 
 @dataclass(frozen=True)
 class _Credit:
-    """Money into the card, and the two days the rule reads of it.
+    """Money into the card, and the days the rule reads of it.
 
     Attributes:
         dated_on: The day it counts from: by the last day a payment counts
@@ -58,6 +58,9 @@ class _Credit:
             planned beside the plan, which has no row.  A refund or a
             redemption is none: it lowers what is owed, but a minimum counts
             payments alone (ruling#4258).
+        recorded: Whether the card has been recorded taking it in, so that
+            :attr:`held_from` is the day it really did.  ``False`` for money
+            planned, worked out or estimated.
     """
 
     dated_on: date
@@ -65,6 +68,26 @@ class _Credit:
     amount: Decimal
     transfer_id: "int | None"
     is_payment: bool
+    recorded: bool
+
+    @property
+    def arrived_on(self) -> date:
+        """The day it counts from when asked whether it was in by a due date.
+
+        A recorded payment, the day the card's balance took it in, which is
+        after :attr:`dated_on` for a row paid late (finding#6106).  Anything else
+        the day it is dated: a payment not recorded, as no other day is known for
+        it; and a refund or a redemption, recorded or not, because ruling#5785
+        counts those dated by the due date (step#1246's Decision 11), so one made
+        in time counts whatever day it posts.
+        """
+        if self.recorded and self.is_payment:
+            return self.held_from
+        return self.dated_on
+
+    def as_arrived(self) -> "_Credit":
+        """Return the same money, counted from the day it arrived (:attr:`arrived_on`)."""
+        return replace(self, dated_on=self.arrived_on)
 
 
 def _is_own(credit: _Credit, own: "int | None") -> bool:
@@ -217,7 +240,9 @@ def _first_paid_after(
     )
 
 
-def _recorded_credit_date(fact: CashSourceFact, calendar: PayCalendar) -> date:
+def _recorded_credit_date(
+    share: Share, moved_on: date, calendar: PayCalendar,
+) -> date:
     """Return the day a recorded credit counts from: its row's date or the day it moved.
 
     The earlier of the two (:mod:`._card_payment`'s module docstring): paid
@@ -236,7 +261,9 @@ def _recorded_credit_date(fact: CashSourceFact, calendar: PayCalendar) -> date:
     budgeted for something else, so its date says nothing about the refund.
 
     Args:
-        fact: A recorded movement into the card.
+        share: Money the card took in.
+        moved_on: The day the card's balance counts it from
+            (:meth:`~app.services.cash_ledger.StatementCoverage.counted_from`).
         calendar: The owner's pay calendar, read for a transfer with no date.
 
     Returns:
@@ -246,22 +273,29 @@ def _recorded_credit_date(fact: CashSourceFact, calendar: PayCalendar) -> date:
         RuntimeError: A transfer with no date names a pay period *calendar*
             does not hold.
     """
-    if not fact.is_income:
-        return fact.purchased_on
-    row_day = fact.parent_due_date
+    if not share.plan.is_income:
+        return share.happened.day
+    row_day = share.plan.due_date
     if row_day is None:
-        row_day = calendar.require_period(FiledRow(
-            table=Transfer.__table__.fullname,
-            row_id=fact.transfer_id,
-            period_id=fact.pay_period_id,
-        )).attribution_day(None)
-    return min(row_day, fact.settled_on)
+        row_day = calendar.require_period(
+            FiledRow.for_row(parent_of(share.plan)),
+        ).attribution_day(None)
+    return min(row_day, moved_on)
+
+
+def _transfer_id(item: PlanItem | Share) -> int | None:
+    """Return the transfer *item* is a side of, or ``None`` for anything else."""
+    return item.transfer.id if isinstance(item, TransferLeg) else None
 
 
 def _recorded_credits(
     walk: CashLedgerWalk, calendar: PayCalendar,
 ) -> "list[_Credit]":
     """Return the money the card has been recorded taking in.
+
+    Each from the day the card's balance counts it (step#6768): a payment inside the
+    $800.00 typed Jan 17 and posted Jan 18 paid what was owed on Jan 17, and dated
+    Jan 18 a close between the two would ask for it again.
 
     Args:
         walk: The card's walk.
@@ -270,16 +304,21 @@ def _recorded_credits(
     Returns:
         One :class:`_Credit` per dated movement worth more than zero.
     """
+    coverage = walk.coverage
+    counted = [
+        (share, coverage.counted_from(share.side))
+        for share in walk.moved if share.amount > ZERO
+    ]
     return [
         _Credit(
-            dated_on=_recorded_credit_date(fact, calendar),
-            held_from=fact.settled_on,
-            amount=fact.delta,
-            transfer_id=fact.transfer_id,
-            is_payment=fact.transfer_id is not None,
+            dated_on=_recorded_credit_date(share, counted_from, calendar),
+            held_from=counted_from,
+            amount=share.amount,
+            transfer_id=_transfer_id(share.plan),
+            is_payment=isinstance(share.plan, TransferLeg),
+            recorded=True,
         )
-        for fact in walk.source_facts
-        if fact.delta > ZERO
+        for share, counted_from in counted
     ]
 
 
@@ -306,11 +345,9 @@ def _planned_credits(plan: _CashPlan, calendar: PayCalendar) -> "list[_Credit]":
             dated_on=dated_on_a_card(held.item, calendar),
             held_from=held.held_from,
             amount=held.net,
-            transfer_id=(
-                held.item.transfer.id if isinstance(held.item, TransferLeg)
-                else None
-            ),
+            transfer_id=_transfer_id(held.item),
             is_payment=isinstance(held.item, TransferLeg),
+            recorded=False,
         )
         for held in plan.held
         if held.net > ZERO

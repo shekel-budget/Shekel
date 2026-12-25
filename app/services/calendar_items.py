@@ -21,7 +21,7 @@ imports, no database writes.
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import joinedload
 
 from app.models.account import Account
 from app.models.transaction import Transaction
@@ -33,15 +33,15 @@ from app.services.calendar_day_flows import ItemFigures
 from app.services.cash_flow_set import (
     CashFlowSet,
     DrawnSpan,
+    PlanBand,
     PlanScope,
-    StatusBand,
     leg_accounts_shown,
     load_plan_items,
 )
 from app.services.grid_view_service import draws_blank, pays_nothing
+from app.services.money_moved import recorded_load
 from app.services.pay_calendar import PeriodWindow
 from app.services.status_seam import card_paid_on
-from app.services.transaction_service import retained_amounts_by_key
 from app.services.transfer_legs import PlanItem, TransferLeg, cell_key
 
 
@@ -147,12 +147,9 @@ def _with_something_to_pay(
     Returns:
         The items a day draws, in their order.
     """
-    retained = retained_amounts_by_key(items)
     return [
         item for item in items
-        if not draws_blank(
-            item, figures[cell_key(item)].whole, retained[cell_key(item)],
-        )
+        if not draws_blank(item, figures[cell_key(item)].whole)
     ]
 
 
@@ -255,8 +252,8 @@ def _counted_on(item: PlanItem) -> Account:
         is filed on.
 
     Raises:
-        ValueError: From ``status_seam.covering_movement_of``, on a row
-            holding two covering movements.
+        ValueError: From ``status_seam.card_paid_on``, on a row holding two
+            payments.
     """
     if isinstance(item, TransferLeg):
         return item.account
@@ -333,7 +330,7 @@ def query_transactions_for_range(
     Per F-3 / HIGH-02 / W-065, the item set is constrained by
     :func:`~app.utils.balance_predicates.balance_contributing_clause`
     (``is_deleted=False AND status_id NOT IN (Cancelled)``), the
-    :attr:`~app.services.cash_flow_set.StatusBand.BALANCE_CONTRIBUTING` band
+    :attr:`~app.services.cash_flow_set.PlanBand.BALANCE_CONTRIBUTING` band
     the loader states once over ``Transaction`` for the rows and ``Transfer``
     for the legs' parents, rather than the prior inline
     ``is_deleted=False``-only gate.  This is the locked Choice-2 semantic
@@ -373,7 +370,7 @@ def query_transactions_for_range(
             window=DrawnSpan(
                 tuple(p.period_id for p in periods), first_day, last_day,
             ),
-            band=StatusBand.BALANCE_CONTRIBUTING,
+            band=PlanBand.BALANCE_CONTRIBUTING,
             expenses_only=False,
             money_on_balance=True,
         ),
@@ -384,7 +381,7 @@ def query_transactions_for_range(
                 TransactionTemplate.recurrence_rule,
             ),
             joinedload(Transaction.pay_period),
-            selectinload(Transaction.entries),
+            recorded_load(),
         ),
         (),
     )

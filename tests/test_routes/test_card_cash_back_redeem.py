@@ -37,14 +37,15 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import balance_at, entry_service
 from app.services.balance_at import BalanceContext, card_rewards
-from app.services.card_cash_back import held_cash_back_item
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
 from app.services.statement_match import RowKind, file_new_swipes, review_set
 from app.utils.dates import display_today
+from tests._card_items import held_cash_back_item
+from tests._events import bought
 from tests._request_race import race_two_requests, signed_in_clients
 from tests._seed_owner_fixtures import build_periods_today
-from tests._test_helpers import add_entry, create_account_of_type
+from tests._test_helpers import create_account_of_type
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_payment_doors import _flashes
 from tests.test_routes.test_card_rewards_card import _card, _page, _posted
@@ -273,10 +274,7 @@ class TestOneTheCashBackDoesNotCoverIsRecorded:
         row = db.session.query(TransactionEntry).filter_by(
             account_id=card.id,
         ).one().transaction
-        add_entry(
-            db.session, seed_user, row, Decimal("1000.00"),
-            today - timedelta(days=2), settled_on=None,
-        )
+        bought(row, Decimal("1000.00"), today - timedelta(days=2))
         db.session.commit()
 
         _redeem(auth_client, card, "33.00")

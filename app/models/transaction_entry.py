@@ -2,9 +2,9 @@
 Shekel Budget App -- Transaction Entry Model (budget schema)
 
 An individual purchase recorded against a parent transaction.
-Entry-capable transactions (those whose template has
-is_envelope=True) accumulate entries that determine the remaining
-budget and the checking balance impact.
+Entry-capable transactions (``Transaction.tracks_purchases``: money left over
+in them goes back to checking or carries over) accumulate entries that determine
+the remaining budget and the checking balance impact.
 """
 
 from sqlalchemy.orm import InstrumentedAttribute
@@ -33,7 +33,7 @@ class TransactionEntry(
 
     **A purchase carries TWO days, and the second one is not decoration.**
     They answer different questions and the app needs both, exactly as
-    ``cash_ledger.CashSourceFact`` carries a cash clock beside a budget clock
+    ``money_moved.Share`` carries a cash clock beside a budget clock
     and a loan payment carries a ``due_date`` beside its pay period.  A single
     ``entry_date`` carried both until 2026-08-01 and that ambiguity was the
     root defect ruling R-M and ruling R-DH (e) were fighting over: R-M defined
@@ -52,6 +52,9 @@ class TransactionEntry(
                            **R-BAL88**).  Exactly one of these two and
                            ``transaction_id`` is set
                            (``ck_transaction_entries_one_parent``).
+        after_balance_id -- On a transfer's PAYING side alone: the last balance
+                           typed for its account that its money was not yet out
+                           of, or NULL (step#6528).
         account_id      -- The account this movement's money moved THROUGH:
                            its own, and free to differ from its parent's since
                            plan step ``credit_card:CC-5-1`` (rulings
@@ -105,7 +108,10 @@ class TransactionEntry(
                            consumption, the out-of-period warning and the
                            entry list's ordering all read it.
         settled_on      -- The day the bank TOOK the money, recorded only when
-                           the user has seen it on a statement.  NULLABLE, and
+                           the user has seen it on a statement.  Always set on
+                           a payment record
+                           (``ck_transaction_entries_payment_record_is_dated``,
+                           step#6229).  NULLABLE for a purchase, and
                            NULL means "not observed to have posted" -- the
                            conservative answer, under which the envelope keeps
                            holding the whole budget back.  This is the CASH
@@ -171,24 +177,24 @@ class TransactionEntry(
     and its day pair and statement link the row's own assertion.  The
     status seam is its ONE writer (``status_seam._covering``), and
     ``covers_settlement`` is how the seam finds its own mirror again: a
-    settled row may legitimately hold BOTH -- *Track individual purchases*
-    unticked on a settled envelope and a figure typed over it leaves a
+    settled row may legitimately hold BOTH -- a settled envelope whose
+    expense was then made a bill, with a figure typed over it, left a
     stored-figure row holding real purchases -- so which entry is the record
     is a stored fact of the movement, never a derivation over the row.
-    **A revert KEEPS it, un-dated** (ruling **R-BAL61**, plan step
-    **X-bi-3e-2**): the row's assertion is released and the mirror follows
-    -- ``settled_on``, its basis and ``reconciled_by_id`` go ``NULL`` while
-    the figure, its source and ``purchased_on`` (now the day of a close the
-    owner withdrew) stay -- and the next settle re-dates the same row.  So
-    a Projected row can hold one, and every reader that means the row's
-    PURCHASES reads :attr:`~app.models.transaction.Transaction.purchases`
-    (the entries less this mark) rather than ``entries`` (ruling
-    **R-BAL68**); the family readers below are the ones that keep the
-    whole collection.  Every family reader of this table -- the fold, the
+    **It exists only while its parent is paid, and always has a day**
+    (step#6229's first Decision, ruling#2030): an undo removes it, and the
+    next settle writes a new one from the plan.  The database holds both
+    halves, the CHECK ``ck_transaction_entries_payment_record_is_dated`` and
+    :mod:`app.side_band_infrastructure`.  Until that step a revert KEPT it
+    un-dated (ruling **R-BAL61**).  A reader that means the row's PURCHASES
+    reads :attr:`~app.models.transaction.Transaction.purchases` (the entries
+    less this mark) rather than ``entries`` (ruling **R-BAL68**), because a
+    settled row's entries hold the payment too; the family readers below are
+    the ones that keep the whole collection.  Every family reader of this table -- the fold, the
     ledger's movement rule, the statement matcher's pricing -- is kind-blind and
     sums by ruling **R-FM**'s identity over POSTED movements, so a covered
     bill's own leg nets to zero and its dated movement carries the money,
-    and an un-dated one carries nothing; the movement rule branches only on
+    and an un-dated purchase carries nothing; the movement rule branches only on
     the COUNTER leg, booking a transfer leg's movement against the owner's
     Transfers-in-transit account rather than a category (ruling **R-BAL45**'s
     shape C, built at plan step ``balance:X-bi-6-3``).
@@ -324,6 +330,29 @@ class TransactionEntry(
             ondelete="RESTRICT",
         ),
         db.Index("idx_transaction_entries_reconciled_by", "reconciled_by_id"),
+        # WHICH BALANCE A PAYMENT WAS NOT YET OUT OF (step#6528, ruling#6763): the
+        # opposite fact, held to a balance of the record's own account by the same
+        # kind of key.
+        db.ForeignKeyConstraint(
+            ["account_id", "after_balance_id"],
+            ["budget.account_anchor_history.account_id",
+             "budget.account_anchor_history.id"],
+            name="fk_transaction_entries_after_balance",
+            ondelete="RESTRICT",
+        ),
+        db.Index("idx_transaction_entries_after_balance", "after_balance_id"),
+        # Only the PAYING side of a transfer holds one.  What a card's balance leaves
+        # out can be said of a payment not sent yet, which has no record, so it is the
+        # transfer's (``budget.transfers.after_balance_id``) and has no second home here.
+        db.CheckConstraint(
+            "after_balance_id IS NULL OR expense_transfer_id IS NOT NULL",
+            name="ck_transaction_entries_after_balance_paying_side",
+        ),
+        # One balance cannot both have shown the money and have been read before it left.
+        db.CheckConstraint(
+            "after_balance_id <> reconciled_by_id",
+            name="ck_transaction_entries_after_balance_not_shown",
+        ),
         # A statement cannot have shown money that never moved: the link and the
         # posting day are one fact in two columns, and every door that clears
         # one releases the other (``entry_service.update_entry``).  This refuses
@@ -352,6 +381,16 @@ class TransactionEntry(
             "(settled_on IS NULL) = (settled_day_basis_id IS NULL)",
             name="ck_transaction_entries_settle_day_basis_pairing",
         ),
+        # A PAYMENT RECORD STATES THE DAY ITS MONEY MOVED (step#6229's first
+        # Decision, ruling#2030): it exists only while its parent is paid, so
+        # there is no day it could be waiting for.  A PURCHASE may have none,
+        # which is an envelope holding money the bank has not taken yet, so
+        # this reads the mark.  That its parent IS paid is two tables' fact,
+        # and :mod:`app.side_band_infrastructure`'s.
+        db.CheckConstraint(
+            "NOT covers_settlement OR settled_on IS NOT NULL",
+            name="ck_transaction_entries_payment_record_is_dated",
+        ),
         # AT MOST ONE settlement record per row (plan step **X-bi-3a**): the
         # seam writes exactly one covering movement per manual-branch settle,
         # and a second could only reach the table around it.  A partial
@@ -374,8 +413,7 @@ class TransactionEntry(
         ),
         # **A TRANSFER SIDE HOLDS ITS PAYMENT AND NOTHING ELSE**: every door
         # refuses a purchase on a transfer, so a side link names a transfer
-        # side's settlement record, and the stored mark says so.  A revert
-        # keeps the record un-dated and the mark with it (ruling **R-BAL61**).
+        # side's settlement record, and the stored mark says so.
         db.CheckConstraint(
             "(expense_transfer_id IS NULL AND income_transfer_id IS NULL) "
             "OR covers_settlement",
@@ -505,9 +543,18 @@ class TransactionEntry(
     # The to-side twin of ``expense_transfer_id``: keyed onto
     # ``uq_transfers_id_to_account`` by ``fk_transaction_entries_income_side``.
     income_transfer_id = db.Column(db.Integer, nullable=True)
+    # The last balance typed for the paying account that this payment was NOT yet out of
+    # (step#6528, ruling#6763), said by its owner as it is marked Paid or in its popup
+    # (``transfer_service._paying_balance``).  A balance closes its own day, so a day
+    # cannot say that the bank had yet to take money sent that day; from here on only a
+    # later balance holds it (``StatementCoverage.anchor_holding``).  NULL is every other
+    # movement, and a payment its day places.  It goes with the record when the payment
+    # is undone, and when a bank line or a typed day dates the money before that balance
+    # (``status_seam._side``).
+    after_balance_id = db.Column(db.Integer, nullable=True)
     # The account this movement's money moved THROUGH -- its OWN fact since
     # plan step ``credit_card:CC-5-1`` (rulings **R-BAL75**, **R-BAL76**), read
-    # on this account by the fold (``cash_ledger._movement_scope._on_account``)
+    # on this account by the fold (``money_moved._read._on_account``)
     # and the worked-out ledger (``ledger_lines.purchase_target``), whatever
     # account its parent row names.  (The stored ledger's anchor self-heal read
     # it off the legs posted on this account's linked row from
@@ -655,11 +702,10 @@ class TransactionEntry(
     # joins to 17).  The transfer endpoint move assigns it; the entry list
     # reads its name (plan step ``credit_card:CC-5-2``), and
     # ``movement_account``, ``entry_service`` and ``transaction_service`` ask
-    # whether it is a card.  A read is an identity-map hit for an active
-    # cash account or card of the owner's, which the page's
-    # ``movement_account.owner_accounts`` read has loaded (measured: a card
-    # swipe adds no statement to the grid render), and one load per
-    # distinct account per render otherwise.
+    # whether it is a card.  A read is an identity-map hit on a page that holds
+    # ``movement_account.owner_accounts``, every account of the owner's
+    # (measured: a swipe on a card, archived or not, adds no statement to the
+    # grid render), and otherwise one load each time nothing holds the account.
     account = db.relationship("Account", foreign_keys=[account_id])
     # The bank-line act naming this movement, as its member, or ``None``: at
     # most one (``uq_statement_match_members_entry``).  The member's own
@@ -692,11 +738,9 @@ class TransactionEntry(
         day's purchases in whatever order the database reads them, which can
         change with no change to the data (step#2289); no two rows share an id.
 
-        **ONE spelling, because three readers list purchases by it**: the
-        row's own list (``Transaction.entries``), the reconcile panel's
-        purchases (``reconcile_service._purchases``) and the refusal to remove
-        or rebuild a paycheck holding some
-        (``pay_period_locks.movements_held_in``).
+        **ONE spelling, because two readers list purchases by it**: the
+        row's own list (``Transaction.entries``) and the reconcile panel's
+        purchases (``reconcile_service._purchases``).
 
         Returns:
             ``(TransactionEntry.purchased_on, TransactionEntry.id)``.

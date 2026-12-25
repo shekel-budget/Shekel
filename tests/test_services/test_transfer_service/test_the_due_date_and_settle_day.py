@@ -11,7 +11,8 @@ from app.models.ref import Status
 from app.services import transfer_service
 from app.utils.dates import display_today
 from app.exceptions import ValidationError
-from tests._test_helpers import an_entered_day, transfer_side_record, transfer_side_settle_day
+from tests._events import BankDay, HowKnown, event_of, events_of, side_on
+from tests._test_helpers import an_entered_day
 from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import _create_basic_transfer, _reread
@@ -21,8 +22,8 @@ class TestTheDueDateAndEachSidesSettleDay:
     """A transfer's due date and each side's settle day, as the doors write them.
 
     The due date is a column of the transfer's row, read re-read from the
-    database; each side's settle day is its payment record's, read by its
-    own SQL (:func:`tests._test_helpers.transfer_side_record`).  What a side
+    database; each side's settle day is the bank's day on that account
+    (:func:`tests._events.side_on`).  What a side
     shows of the row's due date is ``test_transfer_legs/test_what_a_side_shows.py``'s
     ``TestBothSidesShowTheTransfer``, both sides.  Until plan step
     ``balance:X-bi-6-4d-2`` each due-date case also read the transfer's two
@@ -147,10 +148,9 @@ class TestTheDueDateAndEachSidesSettleDay:
             )
             db.session.flush()
 
+            moved = event_of(xfer)
             for account_id in (xfer.from_account_id, xfer.to_account_id):
-                assert transfer_side_record(
-                    db.session, xfer.id, account_id,
-                ).settled_on == corrected
+                assert side_on(moved, account_id).bank_day.day == corrected
 
     def test_a_day_on_an_UNSETTLED_transfer_is_refused(
         self, app, db, transfer_data,
@@ -198,9 +198,9 @@ class TestTheDueDateAndEachSidesSettleDay:
     ):
         """Clearing a settled transfer's day cannot be asked; reverting is the way.
 
-        The other half of finding **N-183**.  A settled row with no day is the
-        state ``balance_predicates.settled_day`` REFUSES, so letting an edit
-        produce one would turn a form submission into a 500 on every balance
+        The other half of finding **N-183**.  A settled row with no day was a
+        state the balance walk refused, so an edit that produced one turned a
+        form submission into a 500 on every balance
         surface that folds the row.  The service refused ``settle_day=None``
         with a ``ValidationError`` ("cannot be cleared") until plan step
         ``balance:X-bi-6-4c-3``; since then a door states a day PER SIDE as a
@@ -263,12 +263,11 @@ class TestTheDueDateAndEachSidesSettleDay:
 
             assert erased.status_code == 200, erased.get_data(as_text=True)
             db.session.expire_all()
+            moved = event_of(xfer)
             for account_id in sides:
-                assert transfer_side_settle_day(
-                    db.session, xfer.id, account_id,
-                ) == an_entered_day(typed), (
-                    f"the erased boxes moved the day on account {account_id}"
-                )
+                assert side_on(moved, account_id).bank_day == BankDay(
+                    typed, HowKnown.OWNER,
+                ), f"the erased boxes moved the day on account {account_id}"
 
             # And the supported route out clears it on both sides.
             transfer_service.update_transfer(
@@ -276,13 +275,10 @@ class TestTheDueDateAndEachSidesSettleDay:
                 status_id=td["projected_status"].id,
             )
             db.session.flush()
-            for account_id in sides:
-                assert transfer_side_settle_day(
-                    db.session, xfer.id, account_id,
-                ) is None
+            assert not events_of(xfer)
 
     def test_an_undated_projected_transfer_stays_undated(
-        self, app, db, auth_client, transfer_data,
+        self, app, auth_client, transfer_data,
     ):
         """Empty day boxes on a PROJECTED transfer are a no-op: it stays Projected.
 
@@ -321,7 +317,4 @@ class TestTheDueDateAndEachSidesSettleDay:
             assert empty.status_code == 200, empty.get_data(as_text=True)
             xfer = _reread(xfer_id)
             assert xfer.status_id == td["projected_status"].id
-            for account_id in (xfer.from_account_id, xfer.to_account_id):
-                assert transfer_side_record(
-                    db.session, xfer_id, account_id,
-                ) is None, f"the empty boxes recorded a side on {account_id}"
+            assert not events_of(xfer), "the empty boxes recorded a payment"

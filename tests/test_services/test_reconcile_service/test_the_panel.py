@@ -2,16 +2,18 @@
 human corrections, the sections and their order, and one amount basis.
 """
 
+from datetime import date
 from decimal import Decimal
 
 from app.models.transaction import Transaction
 from app.services import account_service, cash_ledger, reconcile_service, status_seam
 from app.utils.log_events import EVT_TRANSACTIONS_RECONCILED
+from tests._events import bought
+from tests._paid_on import paid_on
 from tests._test_helpers import outstanding_set_of
-from tests._test_helpers import an_entered_day, count_amount_bases, create_account_of_type
+from tests._test_helpers import count_amount_bases, create_account_of_type
 from tests._test_helpers import create_transfer
 from app.services.row_valuation import settled_figure
-from app.services.settle_day import record_settle_day
 
 from ._helpers import (
     _make_entry,
@@ -63,16 +65,12 @@ class TestTheCashFigureBesideTheBookedOne:
                 anchor_balance=Decimal("-500.00"),
             )
             txn = seed_entry_template["transaction"]
-            _make_entry(txn, seed_user["user"], amount="40.00")
-            _make_entry(
-                txn, seed_user["user"], amount="60.00",
-                description="Target", account_id=card.id,
+            _make_entry(txn, amount="40.00")
+            _make_entry(txn, amount="60.00", description="Target", account=card)
+            bought(
+                txn, Decimal("25.00"), date(2026, 1, 5), account=card,
+                bank_day=_OBSERVED_ON, description="Shell",
             )
-            posted_on_the_card = _make_entry(
-                txn, seed_user["user"], amount="25.00",
-                description="Shell", account_id=card.id,
-            )
-            record_settle_day(posted_on_the_card, an_entered_day(_OBSERVED_ON))
             db.session.commit()
 
             offer = self._offered(seed_user)[txn.id]
@@ -94,7 +92,7 @@ class TestTheCashFigureBesideTheBookedOne:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            _make_entry(txn, seed_user["user"], amount="40.00")
+            _make_entry(txn, amount="40.00")
             db.session.commit()
 
             assert self._offered(seed_user)[txn.id].cash_amount is None
@@ -155,11 +153,8 @@ class TestTheCashFigureBesideTheBookedOne:
                 anchor_balance=Decimal("-500.00"),
             )
             txn = seed_entry_template["transaction"]
-            _make_entry(txn, seed_user["user"], amount="40.00")
-            _make_entry(
-                txn, seed_user["user"], amount="60.00",
-                description="Amazon", account_id=card.id,
-            )
+            _make_entry(txn, amount="40.00")
+            _make_entry(txn, amount="60.00", description="Amazon", account=card)
             db.session.commit()
 
             offered_cash = self._offered(seed_user)[txn.id].cash_amount
@@ -177,7 +172,7 @@ class TestTheCashFigureBesideTheBookedOne:
             db.session.expire_all()
             settled = db.session.get(Transaction, txn.id)
             assert settled.covering_movements == []
-            assert status_seam.covered_cash_leg(settled, settled.account_id) == Decimal("0.00")
+            assert paid_on(settled, settled.account_id) == Decimal("0.00")
             assert sum(
                 (
                     cash_ledger.movement_cash_leg(settled, entry)
@@ -228,7 +223,7 @@ class TestTheCorrectionCountIsWhatAHumanTyped:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            _make_entry(txn, seed_user["user"], amount="40.00")
+            _make_entry(txn, amount="40.00")
             db.session.commit()
 
             with caplog.at_level("INFO"):
@@ -252,7 +247,7 @@ class TestTheCorrectionCountIsWhatAHumanTyped:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            _make_entry(txn, seed_user["user"], amount="40.00")
+            _make_entry(txn, amount="40.00")
             db.session.commit()
 
             with caplog.at_level("INFO"):
@@ -426,7 +421,7 @@ class TestTheSectionsAndTheOrder:
         """
         with app.app_context():
             envelope = seed_entry_template["transaction"]
-            _make_entry(envelope, seed_user["user"], amount="40.00")
+            _make_entry(envelope, amount="40.00")
             bill = self._bill(seed_user, seed_periods[0], name="Electricity")
             db.session.commit()
 
@@ -447,22 +442,29 @@ class TestTheSectionsAndTheOrder:
         """
         kinds = list(reconcile_service.OfferKind)
         assert sorted(kind.rank for kind in kinds) == list(range(len(kinds)))
-        assert all(kind.section_label for kind in kinds)
-        # And exactly these two carry a NOTE: Transfers, because a tick there
-        # settles a second account too, and Paid from this account (ruling
-        # R-CC111, plan step credit_card:CC-5-4b), because its rows were
-        # recorded here and reopened and a tick records one here on the
-        # statement's day.  Asserted as a set rather than as a count so a note
+        # Each heading as it is printed.  Only the one over money coming in asks
+        # whether the list is a card's (ruling#6568).
+        off_a_card = {
+            "ENVELOPE": "Envelopes", "BILL": "Bills", "DEPOSIT": "Deposits",
+            "TRANSFER": "Transfers",
+        }
+        assert {
+            kind.name: kind.section_label(on_a_card=False) for kind in kinds
+        } == off_a_card
+        assert {
+            kind.name: kind.section_label(on_a_card=True) for kind in kinds
+        } == {**off_a_card, "DEPOSIT": "Refunds"}
+        # And exactly this one carries a NOTE: Transfers, because a tick there
+        # settles a second account too.  Paid from this account (ruling
+        # R-CC111) carried one until step#6229, when its section went with the
+        # reopened rows it listed.  Asserted as a set rather than as a count so a note
         # appearing on the wrong section fails here rather than on the screen:
         # each sentence is about what a TICK does, and printing "settles both
         # sides" over the Bills section would be a false promise about
         # somebody's money.
         assert {
             kind for kind in kinds if kind.section_note
-        } == {
-            reconcile_service.OfferKind.TRANSFER,
-            reconcile_service.OfferKind.SETTLEMENT,
-        }
+        } == {reconcile_service.OfferKind.TRANSFER}
 
 
 class TestThePanelHoldsONEAmountBasis:

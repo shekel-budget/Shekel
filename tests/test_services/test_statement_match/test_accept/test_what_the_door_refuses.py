@@ -8,16 +8,15 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
-from app.models.statement_match import StatementMatch, StatementMatchMember
-from app.services import entry_service, statement_match, status_seam, transaction_service
+from app.services import entry_service, statement_match, transaction_service
 from app.services.row_valuation import settled_figure
 from app.services.statement_match import ReviewedLine
 
+from tests._events import event, matches, payment_of
 from tests._cards import add_card
-from tests._test_helpers import an_entered_day, typed
+from tests._test_helpers import an_entered_day, undo_payment, typed
 
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -58,7 +57,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
 
         **What moves is the covering MOVEMENT's figure**, because that is
         what a settled row is worth to this door (ruling **R-BAL81**,
-        ``covered_cash_leg``), and the movement's row carries no version of
+        ``money_moved.shares_of``), and the movement's row carries no version of
         the parent's: the FIGURE coordinate alone moves.  Through plan step
         ``balance:X-bi-4a``'s first cut this moved the row's own
         ``settled_amount`` (deleted at ``X-bi-4b-2``) and
@@ -86,7 +85,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
         with pytest.raises(ValidationError, match="reviewed against different"):
             statement_match.accept_match(submission, a_scope(seed_user))
 
-        assert db.session.query(StatementMatch).count() == 0
+        assert not matches()
         assert movement.amount == Decimal("500.00"), (
             "the refused act wrote the bank's figure over the edit"
         )
@@ -95,8 +94,8 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
         """The coordinate the figure cannot see.
 
         The row is worth exactly what the screen showed and has still been
-        edited -- here its settle day, which is what decides whether a match
-        re-dates anything.  A guard on the figure alone applies this silently.
+        edited -- here its name, which is what the owner read when agreeing that
+        the line is this row.  A guard on the figure alone applies this silently.
         """
         line = a_bank_line(seed_user, an_import(seed_user), amount="-180.00")
         txn = a_transaction(
@@ -106,18 +105,18 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
         scope = a_scope(seed_user)
         submission = a_submission(scope, lines=[line], transactions=[txn])
 
-        # A raw write around the seam, on the ROW alone: the subject the
-        # screen offered is the row's PAYMENT (plan step
-        # ``credit_card:CC-5-4a-1``, ruling **R-CC43**), and this edit never
-        # touches the movement -- so it is the ROW's counter, carried in the
-        # payment's token beside the movement's, that has to catch it.
-        txn.settled_on = line.posted_on - timedelta(days=2)
+        # An edit of the ROW alone: the subject the screen offered is the row's
+        # PAYMENT (plan step ``credit_card:CC-5-4a-1``, ruling **R-CC43**), and
+        # this edit never touches the movement -- so it is the ROW's counter,
+        # carried in the payment's token beside the movement's, that has to
+        # catch it.
+        txn.name = "Water, not electricity"
         db.session.flush()
 
         with pytest.raises(ValidationError, match="reviewed against different"):
             statement_match.accept_match(submission, a_scope(seed_user))
 
-        assert db.session.query(StatementMatch).count() == 0
+        assert not matches()
 
     def test_a_PURCHASE_whose_revision_moved_is_refused(
         self, app, db, seed_user,
@@ -126,7 +125,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
 
         The two rows a match can name are built by DIFFERENT constructors, so a
         control over transactions alone grades one of them: found by a mutation
-        sweep 2026-08-23, where hardcoding ``purchase_candidate``'s revision
+        sweep 2026-08-23, where hardcoding the purchase constructor's revision
         left every test passing.  It matters because a purchase is the row
         ruling **R-GE** lets a match re-price -- 2 of the developer's own
         10 near misses are purchases under a settled envelope.
@@ -152,13 +151,15 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
         scope = a_scope(seed_user)
         submission = a_submission(scope, lines=[line], entries=[purchase])
 
-        purchase.description = "Walmart, corrected"
+        entry_service.update_entry(
+            purchase.ref, seed_user["user"].id, description="Walmart, corrected",
+        )
         db.session.flush()
 
         with pytest.raises(ValidationError, match="reviewed against different"):
             statement_match.accept_match(submission, a_scope(seed_user))
 
-        assert db.session.query(StatementMatch).count() == 0
+        assert not matches()
 
     def test_ONE_row_named_TWICE_at_two_figures_is_refused(
         self, app, db, seed_user,
@@ -194,7 +195,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
         with pytest.raises(ValidationError, match="same row more than once"):
             statement_match.accept_match(crafted, scope)
 
-        assert db.session.query(StatementMatch).count() == 0
+        assert not matches()
 
     def test_an_UNMOVED_row_still_applies(self, app, db, seed_user):
         """The control that keeps the two above from grading a broken door.
@@ -288,11 +289,11 @@ class TestALineWhoseDayTheBankRESTATEDSinceTheReviewIsRefused:
             f"it was shown as {bank_day} and the bank now states "
             f"{bank_day - timedelta(days=2)}"
         ) in str(refused.value)
-        assert db.session.query(StatementMatch).count() == 0
-        assert purchase.purchased_on == bank_day + timedelta(days=5), (
+        assert not matches()
+        assert event(purchase.ref).happened_on == bank_day + timedelta(days=5), (
             "the refused act re-dated the purchase"
         )
-        assert purchase.settled_on is None
+        assert event(purchase.ref).side.bank_day is None
 
     def test_the_same_match_reviewed_AGAINST_the_restated_day_goes_through(
         self, app, db, seed_user,
@@ -317,8 +318,8 @@ class TestALineWhoseDayTheBankRESTATEDSinceTheReviewIsRefused:
 
         statement_match.accept_match(submission, a_scope(seed_user))
 
-        assert db.session.query(StatementMatch).count() == 1
-        assert purchase.purchased_on == bank_day - timedelta(days=2)
+        assert len(matches()) == 1
+        assert event(purchase.ref).happened_on == bank_day - timedelta(days=2)
 
     def test_a_line_named_TWICE_is_refused_by_name(self, app, db, seed_user):
         """Two reviewed states of one line, refused before either is read.
@@ -341,7 +342,7 @@ class TestALineWhoseDayTheBankRESTATEDSinceTheReviewIsRefused:
         with pytest.raises(ValidationError, match="more than once"):
             statement_match.accept_match(twice, a_scope(seed_user))
 
-        assert db.session.query(StatementMatch).count() == 0
+        assert not matches()
 
     def test_the_PREVIEW_refuses_the_same_way_without_the_lock(
         self, app, db, seed_user,
@@ -410,8 +411,8 @@ class TestEveryOtherRefusalFires:
                 transactions=[envelope], entries=[purchase],
             )
 
-        assert purchase.settled_on is None
-        assert envelope.settled_on is None
+        assert event(purchase.ref).side.bank_day is None
+        assert not envelope.status.is_settled
 
     def test_an_envelope_matched_SEPARATELY_from_its_purchase_is_refused(
         self, app, db, seed_user,
@@ -465,31 +466,24 @@ class TestEveryOtherRefusalFires:
 
         with pytest.raises(ValidationError, match="no longer available"):
             _submit(seed_user, lines=[envelope_line], transactions=[envelope])
-        assert envelope.settled_on is None
+        assert not envelope.status.is_settled
 
         _submit(seed_user, lines=[purchase_line], entries=[purchase])
 
-        assert purchase.settled_on == bank_day
-        assert envelope.settled_on is None
+        assert event(purchase.ref).side.bank_day.day == bank_day
+        assert not envelope.status.is_settled
 
-    def test_a_purchase_under_a_REVERTED_matched_envelope_matches(
+    def test_a_purchase_under_an_UNDONE_matched_envelope_matches(
         self, app, db, seed_user,
     ):
-        """The cross-match guard's last shape was a false refusal, and it matches.
+        """An envelope matched WHOLE, undone, then given a purchase: the purchase matches.
 
-        An EMPTY envelope is worth its plan and is matched WHOLE.  The owner
-        then reverts it: the match still names its covering movement (nothing
-        in the status seam touches ``statement_match_members``), the movement
-        is kept UN-DATED and counts nothing, and the row is Projected again,
-        so a purchase may be recorded against it.  This case pinned that
-        purchase's match as refused, "would count the same money twice"
-        (adversarial review 2026-09-18), until finding **CC-385** (plan step
-        ``credit_card:CC-5-4a-5``, leaf 5c-2b) measured the sentence false:
-        the purchase's line is the only line explaining the purchase's money.
-        Rewritten under the developer's rule-5 answer of 2026-10-05, "Allow
-        it, change test": *"The match saves: the $30 purchase is dated 9/26
-        and Checking goes down $30.00. The old $120 match stays flagged with
-        its Undo."* -- here a `$25.00` purchase under a `$100.00` envelope.
+        An EMPTY envelope is worth its plan and is matched whole.  The undo
+        takes its payment and the match away, so the `-$100.00` line is
+        unexplained again and the `$25.00` purchase is matched to its own.
+        A purchase beside the match a revert left standing was refused, "would
+        count the same money twice", until finding **CC-385** (plan step
+        ``credit_card:CC-5-4a-5``, leaf 5c-2b) measured that false.
         """
         statement = an_import(seed_user)
         bank_day = seed_user["bootstrap_period"].start_date
@@ -501,12 +495,10 @@ class TestEveryOtherRefusalFires:
         )
         _submit(seed_user, lines=[whole_line], transactions=[envelope])
         assert envelope.status.is_settled
+        db.session.commit()
 
-        status_seam.apply_status_change(
-            envelope, ref_cache.status_id(StatusEnum.PROJECTED),
-        )
-        db.session.flush()
-        assert envelope.status.is_settled is False
+        undo_payment(envelope)
+        assert not matches()
         purchase = a_purchase(
             seed_user, envelope, amount="25.00", purchased_on=bank_day,
         )
@@ -515,14 +507,10 @@ class TestEveryOtherRefusalFires:
             sequence_in_group=1,
         )
 
-        kept = envelope.covering_movements[0]
         _submit(seed_user, lines=[purchase_line], entries=[purchase])
 
-        assert purchase.settled_on == bank_day
-        assert kept.settled_on is None
-        assert db.session.query(StatementMatchMember).filter_by(
-            transaction_entry_id=kept.id,
-        ).count() == 1, "the old match still names the kept payment"
+        assert event(purchase.ref).side.bank_day.day == bank_day
+        assert payment_of(envelope) is None
 
     def test_a_purchase_matched_SEPARATELY_from_its_envelope_is_refused(
         self, app, db, seed_user,
@@ -564,10 +552,10 @@ class TestEveryOtherRefusalFires:
 
         with pytest.raises(ValidationError, match="no longer available"):
             _submit(seed_user, lines=[envelope_line], transactions=[envelope])
-        assert envelope.settled_on is None
+        assert not envelope.status.is_settled
 
         _submit(seed_user, lines=[envelope_line], entries=[aldi])
-        assert aldi.settled_on == bank_day
+        assert event(aldi.ref).side.bank_day.day == bank_day
 
     def test_a_cancelled_row_is_refused(self, app, db, seed_user):
         """Not money this account moved, so not a candidate and not matchable."""
@@ -594,14 +582,14 @@ class TestEveryOtherRefusalFires:
         envelope = a_transaction(
             seed_user, name="Groceries", amount="100.00", is_envelope=True,
         )
-        purchase = entry_service.create_entry(
+        purchase = event(entry_service.create_entry(
             envelope.id, seed_user["user"].id, entry_service.EntryDetails(
                 figure=typed(Decimal("25.00")), description="Kroger",
                 purchased_on=seed_user["bootstrap_period"].start_date,
                 on_card=True,
             ),
-        )
-        assert purchase.account_id != envelope.account_id
+        ).id)
+        assert purchase.side.account_id != envelope.account_id
 
         with pytest.raises(ValidationError, match="no longer available"):
             _submit(seed_user, lines=[line], entries=[purchase])
@@ -643,7 +631,7 @@ class TestEveryOtherRefusalFires:
         with pytest.raises(ValidationError, match="already matched"):
             _submit(seed_user, lines=[line], transactions=[second])
 
-        assert second.settled_on is None
+        assert not second.status.is_settled
 
     def test_a_second_match_on_one_row_is_refused(self, app, db, seed_user):
         """A matched row leaves the candidate set, so it cannot be claimed twice."""

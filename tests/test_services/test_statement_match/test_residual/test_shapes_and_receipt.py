@@ -7,14 +7,12 @@ from decimal import Decimal
 
 from app.enums import (
     LedgerAccountClassEnum,
-    SettledDayBasisEnum,
-    StatusEnum,
 )
 from app.services import statement_match
-from app.services.pay_calendar import calendar_for
-from app.services.statement_match._valuation import purchase_candidate
+from app.services.statement_match import RowKind
 from app.services.statement_match._landing import corrected_figure
 
+from tests._events import BankDay, HowKnown, event, payment_of
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_later_period,
@@ -55,7 +53,7 @@ class TestTheSHAPESAGroupCanTake:
             seed_user, name="Groceries", amount="60.00", is_envelope=True,
         )
         # A purchase stores a positive figure; its CASH effect is the
-        # negation (``_valuation.purchase_candidate``), so this contributes
+        # negation (``money_moved``'s figure for it), so this contributes
         # -60.00 to the app side.
         purchase = a_purchase(
             seed_user, envelope, amount="60.00", purchased_on=bank_day,
@@ -69,7 +67,7 @@ class TestTheSHAPESAGroupCanTake:
 
         assert accepted.residual == Decimal("-0.06")
         assert resolved_amount(_minted(seed_user)[0]) == Decimal("0.06")
-        assert purchase.settled_on == bank_day
+        assert event(purchase.ref).side.bank_day.day == bank_day
 
     def test_the_name_is_CUT_to_what_the_column_holds(
         self, app, db, seed_user,
@@ -195,9 +193,11 @@ class TestTheReceiptNamesIt:
     ):
         """``moved_nothing`` decides the panel's headline sentence.
 
-        **Both members are staged ALREADY settled on the bank's own day, with
-        the bank's own basis**, so ``_apply_day`` returns early for each and
-        every day count is zero.  That is the whole point of the case: the
+        **Both members are ALREADY settled on the bank's own day, with the
+        bank's own basis**, by a first match of the same three since undone
+        (which leaves their days and takes the difference it recorded away),
+        so ``_apply_day`` returns early for each and every day count is zero.
+        That is the whole point of the case: the
         recorded difference is then the ONLY thing the pass did, so a
         ``moved_nothing`` blind to it would render *"Nothing moved."* over a
         row this pass created -- the same false sentence ``repriced_count`` was
@@ -211,18 +211,22 @@ class TestTheReceiptNamesIt:
         line = a_bank_line(
             seed_user, statement, amount="2573.43", posted_on=bank_day,
         )
-        settled = {
-            "status": StatusEnum.RECEIVED,
-            "settled_on": bank_day,
-            "settle_day_basis": SettledDayBasisEnum.OBSERVED,
-        }
         salary = a_transaction(
-            seed_user, name="Salary", amount="2473.38", income=True, **settled,
+            seed_user, name="Salary", amount="2473.38", income=True,
         )
         allowance = a_transaction(
             seed_user, name="Allowance", amount="100.00", income=True,
-            **settled,
         )
+        first = _submit(
+            seed_user, lines=[line], transactions=[salary, allowance],
+            residual="0.05",
+        )
+        statement_match.release_match(
+            first.match_id, seed_user["user"].id, seed_user["account"].id,
+        )
+        db.session.flush()
+        for row in (salary, allowance):
+            assert payment_of(row).side.bank_day == BankDay(bank_day, HowKnown.BANK)
         scope = a_scope(seed_user)
 
         outcome = statement_match.apply_reviewed(
@@ -318,7 +322,7 @@ class TestCorrectingAPurchaseOntoTheBanksFigure:
     """``corrected_figure`` inverts the purchase candidate's own negation.
 
     Plan step ``bank_import:X-gj-2b``, ruling **R-II**.  A purchase's cash is
-    ``-entry.amount`` (:func:`~._valuation.purchase_candidate`), so the figure
+    ``-entry.amount`` (``money_moved``'s figure for it), so the figure
     that moves its cash onto the bank's is ``-bank_cash``.
 
     **It was ``abs(bank_cash)``, and the two agree only for an OUTFLOW.**
@@ -332,6 +336,15 @@ class TestCorrectingAPurchaseOntoTheBanksFigure:
     and a case staging only the outflow is what let the defect ship.
     """
 
+    @staticmethod
+    def _offered(seed_user):
+        """Return the one purchase the screen offers, as it offers it."""
+        (row,) = [
+            row for row in a_scope(seed_user).candidates.rows
+            if row.kind is RowKind.PURCHASE
+        ]
+        return row
+
     def test_an_OUTFLOW_purchase_still_corrects_to_the_magnitude(
         self, app, db, seed_user,
     ):
@@ -340,15 +353,13 @@ class TestCorrectingAPurchaseOntoTheBanksFigure:
             envelope = a_transaction(
                 seed_user, name="Groceries", amount="60.00", is_envelope=True,
             )
-            purchase = a_purchase(
+            a_purchase(
                 seed_user, envelope, amount="60.00",
                 purchased_on=seed_user["bootstrap_period"].start_date,
             )
             db.session.flush()
 
-            row = purchase_candidate(
-                purchase, calendar_for(seed_user["user"].id),
-            )
+            row = self._offered(seed_user)
             assert row.cash_amount == Decimal("-60.00")
 
             # The bank took 60.06, not 60.00.
@@ -366,15 +377,13 @@ class TestCorrectingAPurchaseOntoTheBanksFigure:
             envelope = a_transaction(
                 seed_user, name="Amazon", amount="0.00", is_envelope=True,
             )
-            refund = a_purchase(
+            a_purchase(
                 seed_user, envelope, amount="-28.29",
                 purchased_on=seed_user["bootstrap_period"].start_date,
             )
             db.session.flush()
 
-            row = purchase_candidate(
-                refund, calendar_for(seed_user["user"].id),
-            )
+            row = self._offered(seed_user)
             assert row.cash_amount == Decimal("28.29")
 
             assert corrected_figure(row, Decimal("30.00")) == Decimal("-30.00")

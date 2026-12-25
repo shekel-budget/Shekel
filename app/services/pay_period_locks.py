@@ -10,7 +10,7 @@ kind.
 
 **It also WORDS a lock that holds money, since plan step
 ``pay_calendar:C22``** (ruling **R-PC116**): :func:`movements_held_in` names
-every payment and purchase a paycheck holds, read through the same queries
+every movement a paycheck's rows hold, read through the same query
 the classifier locks by, and :func:`locked_refusal` is truncate and
 regenerate's sentence over them -- beside the reader so the lock and the
 words cannot disagree, and here rather than in ``pay_period_gates`` because
@@ -76,15 +76,17 @@ from datetime import date
 from decimal import Decimal
 
 from sqlalchemy.orm import Query
-from sqlalchemy.sql.expression import ColumnElement
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
-from app.services import transfer_legs
+from app.services.money_moved import (
+    movement_figure_for,
+    recorded_for,
+    recorded_load,
+    holds_money,
+)
 from app.services.pay_calendar import DerivedPeriod, PayCalendar
-from app.utils import archive_helpers
 from app.utils.balance_predicates import settled_status_ids
 from app.utils.money import money_text
 
@@ -111,18 +113,18 @@ class PeriodLockReason(enum.Enum):
 
     **``HOLDS_MOVEMENT`` joined at plan step ``credit_card:CC-5-4a-4``**
     (rulings **R-CC54**: "truncate/regenerate lock its period", and
-    **R-CC66**'s badge): a period holding a row or a transfer -- any status,
-    soft-deleted or not -- that holds a payment or a purchase, dated or not.
-    A movement is money that moved, so an item holding one is history, and
-    deleting the period deleted it through the ``pay_period_id`` cascades;
-    the movement's key refuses that now, and this makes the refusal a
-    designed one.
+    **R-CC66**'s badge): a period holding a row -- any status, soft-deleted
+    or not -- that holds a payment or a purchase, dated or not.  A movement is
+    money that moved, so a row holding one is history, and deleting the period
+    deleted it through the ``pay_period_id`` cascade; the movement's key
+    refuses that now, and this makes the refusal a designed one.  A payment
+    sits only under a paid row (step#6229), which ``SETTLED_TXN`` finds first,
+    so the reason this gives is a purchase under an unpaid envelope.
 
-    **A TRANSFER answers ``SETTLED_TXN`` and ``HOLDS_MOVEMENT`` for itself
-    since plan step ``balance:X-bi-6-4a-3``** (rulings **R-BAL125**,
-    **R-BAL157**): by its own status, and by the one ``transfer_legs``
-    question, never through its shadow rows (:func:`settled_items`,
-    :func:`items_holding_a_movement`).
+    **A TRANSFER answers ``SETTLED_TXN`` for itself since plan step
+    ``balance:X-bi-6-4a-3``** (rulings **R-BAL125**, **R-BAL157**): by its own
+    status (:func:`settled_items`).  It answered ``HOLDS_MOVEMENT`` too while a
+    transfer set back to Projected kept its payment.
     """
 
     HISTORICAL = "historical"
@@ -170,8 +172,8 @@ def _resolve_lock(
             before the reference date).
         has_settled: The period holds a non-deleted settled row or transfer
             (see :func:`settled_items`).
-        holds_movement: A row or a transfer in the period holds a payment or
-            a purchase (see :func:`items_holding_a_movement`).
+        holds_movement: A row in the period holds a payment or a purchase
+            (see :func:`rows_holding_a_movement`).
 
     Returns:
         The first applicable :class:`PeriodLockReason`, or ``None`` when
@@ -243,8 +245,8 @@ def classify_schedule_locks(
     if not period_ids:
         return {}
 
-    settled = _period_ids_of(settled_items(period_ids))
-    holding = _period_ids_of(items_holding_a_movement(period_ids))
+    settled = _period_ids_of(*settled_items(period_ids))
+    holding = _period_ids_of(rows_holding_a_movement(period_ids))
 
     return {
         period.period_id: _resolve_lock(
@@ -256,39 +258,40 @@ def classify_schedule_locks(
     }
 
 
-def items_holding_a_movement(periods: "list[int] | Query") -> "tuple[Query, Query]":
-    """Return the ITEMS filed in *periods* that hold a payment or purchase.
+def rows_holding_a_movement(periods: "list[int] | Query") -> Query:
+    """Return the ROWS filed in *periods* that hold a payment or purchase.
 
-    **Every item, soft-deleted or not, and every status** (plan step
+    **Every row, soft-deleted or not, and every status** (plan step
     ``credit_card:CC-5-4a-4``, ruling **R-CC54**): the period's delete takes
-    every row and transfer filed under it through the ``pay_period_id``
-    cascades, hidden ones included, so any of them holding a movement is
-    one the database now refuses to lose.  Dated or not: an un-dated
-    purchase is money in flight, as recorded as a dated one.  A transfer is
-    asked the ONE ``transfer_legs`` question (rulings **R-BAL125**,
-    **R-BAL157**), which reads each side's records off the TRANSFER by its
-    side links (plan step ``balance:X-bi-6-4d-2``); a hidden transfer holds
-    none (ruling **credit_card:R-CC75**, finding **BAL-532**).
+    every row filed under it through the ``pay_period_id`` cascade, hidden
+    ones included, so any of them holding a movement is one the database now
+    refuses to lose.  Dated or not: an un-dated purchase is money in flight,
+    as recorded as a dated one.
+
+    **A transfer is never asked** (step#6229): it holds no purchase, and it
+    holds a payment only while it is settled and live, which
+    :func:`settled_items` finds.  A row's payment is found there too, for the
+    same reason, so what this alone finds is a purchase under an unpaid
+    envelope.
 
     The pay-period doors' one reading of it: the lock classifier's
     ``HOLDS_MOVEMENT`` (per period), the reset gate's second count
-    (``pay_period_gates.movement_holding_item_count``), and -- through
-    :func:`movements_held_in`, these queries with the movements joined on --
+    (``pay_period_gates.movement_holding_row_count``), and -- through
+    :func:`movements_held_in`, this query with the movements joined on --
     truncate and regenerate's refusal naming each movement (plan step
     ``pay_calendar:C22``, ruling **R-PC116**) and "Remove earlier
-    paychecks"' naming each item (ruling **R-PC115**).
+    paychecks"' naming each row (ruling **R-PC115**).
 
     Args:
         periods: The pay-period ids to look in -- a list, or a query of
             ids (the reset gate's: every period of one owner).
 
     Returns:
-        :func:`_items`' pair of queries.
+        The query, unexecuted, yielding each row's ``(pay_period_id,)``.
     """
-    return _items(
-        periods,
-        rows=(archive_helpers.holds_a_movement(),),
-        transfers=(transfer_legs.transfer_holds_a_movement(),),
+    return db.session.query(Transaction.pay_period_id).filter(
+        Transaction.pay_period_id.in_(periods),
+        holds_money(Transaction),
     )
 
 
@@ -328,22 +331,16 @@ def item_of(
 
 @dataclass(frozen=True)
 class HeldMovement:
-    """One payment or purchase an item filed in a pay period holds, as a refusal names it.
+    """One movement a row filed in a pay period holds, as a refusal names it.
 
-    The unit of :func:`movements_held_in`.  **A PAYMENT** is a settle's
-    covering movement (``covers_settlement``), kept un-dated across a revert
-    (ruling **R-BAL61**) -- a refusal names it by its item; **a PURCHASE** is
-    every other movement, named by its own description.  The same split
-    ``archive_helpers.HeldMovements`` aggregates.
+    The unit of :func:`movements_held_in`.
 
     Attributes:
-        period_id: The pay period the holding item is filed in.
-        item: The item as the owner sees it, keyed by :func:`item_of`: a
-            transfer once for its two legs.
-        item_name: What the owner calls the item (:func:`item_of`).
-        is_payment: The movement is a payment rather than a purchase.
+        period_id: The pay period the holding row is filed in.
+        item: The row as the owner sees it, keyed by :func:`item_of`.
+        item_name: What the owner calls the row.
         description: The movement's own description (a purchase's store or
-            note; a covering movement carries its row's name at the settle).
+            note).
         amount: The movement's figure, signed: a refund is negative (ruling
             ``bank_import:R-II``).
     """
@@ -351,91 +348,45 @@ class HeldMovement:
     period_id: int
     item: "tuple[str, int]"
     item_name: str
-    is_payment: bool
     description: str
     amount: Decimal
 
 
 def movements_held_in(periods: "list[int] | Query") -> "list[HeldMovement]":
-    """Return every payment and purchase the items filed in *periods* hold, named.
+    """Return every movement the rows filed in *periods* hold, named.
 
     **The pay-period doors' one NAMED reading of what a paycheck holds**
     (plan step ``pay_calendar:C22``, ruling **R-PC116**): truncate and
     regenerate name each movement in their refusal, and "Remove earlier
-    paychecks" names each holding item (ruling **R-PC115**).  It is
-    :func:`items_holding_a_movement`'s two queries with each item's
-    movements joined on, so it reaches exactly the items that question
-    reaches -- every status, soft-deleted or not, a transfer through the
-    one ``transfer_legs`` join -- and a period the lock calls
-    ``HOLDS_MOVEMENT`` is one this names.
-
-    **A transfer's payment is named ONCE**: each side keeps a record of it
-    (one covering movement per side) and the transfer stores its one figure
-    (plan step ``balance:X-bi-6-4d-2``), and the owner sees one transfer and
-    one payment.  The two records are collapsed by transfer -- the sides'
-    descriptions are their legs' labels (``status_seam._side``,
-    ``TransferLeg.name``) and differ, and both name the transfer's figure --
-    and a row's movements are never collapsed: two equal purchases are two
-    purchases.
+    paychecks" names each holding row (ruling **R-PC115**).  It is
+    :func:`rows_holding_a_movement`'s query with each row and what it holds
+    loaded, so it reaches exactly the rows that question reaches -- every status,
+    soft-deleted or not -- and a period the lock calls ``HOLDS_MOVEMENT`` is
+    one this names.  Movements are never collapsed: two equal purchases are
+    two purchases.
 
     Args:
         periods: The pay-period ids to look in -- a list or a query of ids.
 
     Returns:
-        The movements, ordered by period, then item name, then item, then
-        ``TransactionEntry.listed_order``: a row's purchases as its own list
-        names them.
+        The movements, ordered by period, then row name, then row, then as the
+        row's own list names them.
     """
     held = []
-    copies_named = set()
-    for model, query in _movement_arms(periods):
-        for period_id, item_id, name, covers, description, amount in (
-            query.order_by(*TransactionEntry.listed_order())
-        ):
-            item, item_name = item_of(model, item_id, name)
-            if model is Transfer and covers:
-                if item in copies_named:
-                    continue
-                copies_named.add(item)
-            held.append(HeldMovement(
-                period_id, item, item_name, covers, description, amount,
-            ))
-    # Stable, so the listed order survives inside one item.
+    for row in rows_holding_a_movement(periods).with_entities(
+        Transaction,
+    ).options(recorded_load()):
+        item, item_name = item_of(Transaction, row.id, row.name)
+        held.extend(
+            HeldMovement(
+                row.pay_period_id, item, item_name, share.name,
+                movement_figure_for(row, share.amount),
+            )
+            for share in recorded_for(row)
+        )
+    # Stable, so the listed order survives inside one row.
     return sorted(
         held, key=lambda each: (each.period_id, each.item_name, each.item),
-    )
-
-
-def _movement_arms(periods: "list[int] | Query") -> "tuple[tuple[type, Query], ...]":
-    """Return :func:`movements_held_in`'s two queries, one per KIND of item.
-
-    :func:`items_holding_a_movement`'s pair with each item's movements joined
-    on: a row's through its ``entries``, a transfer's through the one
-    ``transfer_legs`` join, scoped to the transfers that pair's query
-    selects.  Each yields ``(period id, item id, item name, is a payment,
-    description, amount)``: a row's movement states its own amount, and a
-    transfer side's record names its TRANSFER's one settled figure (plan
-    step ``balance:X-bi-6-4d-2``).
-
-    Args:
-        periods: As :func:`movements_held_in`.
-
-    Returns:
-        ``((Transaction, row query), (Transfer, transfer query))``, unexecuted.
-    """
-    rows, transfers = items_holding_a_movement(periods)
-    movement = (TransactionEntry.covers_settlement, TransactionEntry.description)
-    return (
-        (Transaction, rows.join(Transaction.entries).with_entities(
-            Transaction.pay_period_id, Transaction.id, Transaction.name,
-            *movement, TransactionEntry.amount,
-        )),
-        (Transfer, transfer_legs.held_transfer_entries(
-            Transfer.id.in_(transfers.with_entities(Transfer.id)),
-        ).with_entities(
-            Transfer.pay_period_id, Transfer.id, Transfer.name, *movement,
-            Transfer.settled_figure,
-        )),
     )
 
 
@@ -459,14 +410,14 @@ def locked_refusal(
 
     **Ruling R-PC116** (plan step ``pay_calendar:C22``, replacing ruling
     **R-CC66**'s sentence, which named the period alone): one sentence per
-    paycheck locked ``HOLDS_MOVEMENT`` naming each payment and purchase it
+    paycheck locked ``HOLDS_MOVEMENT`` naming each purchase it
     holds, with its amount and its row (:func:`_holds_sentence`), then the
     one remedy, "Remove or move it first."; then the count of the periods
     locked for any other reason, the sentence the refusal has always ended
     with.  ``pay_period_gates.gate_deletable_tail`` raises it.
 
     **The movements are :func:`movements_held_in`'s** -- the named reading of
-    the very queries :func:`classify_schedule_locks` locked those periods by
+    the very query :func:`classify_schedule_locks` locked those periods by
     -- so a paycheck locked for holding one is a paycheck this names.  Were
     it ever not, it would land in the count rather than drop out of the
     message, so the refusal is never silent about a period it refuses.
@@ -506,10 +457,10 @@ def locked_refusal(
 def _holds_sentence(period: DerivedPeriod, movements: "list[HeldMovement]") -> str:
     """Return what one locked paycheck holds, in ruling R-PC116's words.
 
-    "The 2026-11-16 paycheck holds 2 payments or purchases you entered
-    (Kroger, $87.43, in Groceries; Rent's payment, $1,200.00)."  The noun
-    counts the kinds it names: "purchase(s)", "payment(s)", or, holding
-    both, "payments or purchases".
+    "The 2026-11-16 paycheck holds 2 purchases you entered (Kroger, $87.43, in
+    Groceries; Shell, $40.00, in Gas)."  A payment is never among them: it sits
+    only under a paid row, whose paycheck is locked ``SETTLED_TXN`` before
+    this reason is asked (step#6229).
 
     Args:
         period: The locked paycheck.
@@ -518,13 +469,7 @@ def _holds_sentence(period: DerivedPeriod, movements: "list[HeldMovement]") -> s
     Returns:
         The sentence, with its full stop.
     """
-    payments = sum(1 for movement in movements if movement.is_payment)
-    if 0 < payments < len(movements):
-        noun = "payments or purchases"
-    else:
-        noun = "payment" if payments else "purchase"
-        if len(movements) != 1:
-            noun += "s"
+    noun = "purchase" if len(movements) == 1 else "purchases"
     names = "; ".join(_named(movement) for movement in movements)
     return (
         f"{paycheck_name(period)} holds {len(movements)} {noun} you entered "
@@ -533,13 +478,11 @@ def _holds_sentence(period: DerivedPeriod, movements: "list[HeldMovement]") -> s
 
 
 def _named(movement: HeldMovement) -> str:
-    """Return how ruling R-PC116 names one movement.
+    """Return how ruling R-PC116 names one purchase.
 
-    A purchase by its own description, its amount and the row it sits in
-    ("Kroger, $87.43, in Groceries"): the grid shows rows rather than
-    purchases, so the row says where to look.  A payment by its item
-    ("Rent's payment, $1,200.00"), since its own description is only that
-    row's name again.
+    By its own description, its amount and the row it sits in ("Kroger,
+    $87.43, in Groceries"): the grid shows rows rather than purchases, so the
+    row says where to look.
 
     Args:
         movement: One of :func:`movements_held_in`'s.
@@ -547,10 +490,10 @@ def _named(movement: HeldMovement) -> str:
     Returns:
         The clause.
     """
-    figure = money_text(movement.amount)
-    if movement.is_payment:
-        return f"{movement.item_name}'s payment, {figure}"
-    return f"{movement.description}, {figure}, in {movement.item_name}"
+    return (
+        f"{movement.description}, {money_text(movement.amount)}, "
+        f"in {movement.item_name}"
+    )
 
 
 def settled_items(periods: "list[int] | Query") -> "tuple[Query, Query]":
@@ -572,84 +515,37 @@ def settled_items(periods: "list[int] | Query") -> "tuple[Query, Query]":
     query asks the transfer, so the drift ruling **R-JM** settled here (a
     parent over a shadow whose status differed) was stored and never read.
     No row names a transfer now: the table has had no column for one since
-    plan step ``balance:X-bi-6-5``.  A movement either side holds still
-    holds its period, whatever the status, through
-    :func:`items_holding_a_movement`.
+    plan step ``balance:X-bi-6-5``.
+
+    **An item is what the owner sees in a pay period**: a plan row, or a
+    TRANSFER once for its two legs, which the transfer query asks (ruling
+    **R-BAL126**).  Each query yields one ``(pay_period_id,)`` per item, so a
+    caller reads the set of periods (:func:`_period_ids_of`) or counts the
+    items (``Query.count``).
 
     Args:
-        periods: As :func:`items_holding_a_movement`.
+        periods: As :func:`rows_holding_a_movement`.
 
     Returns:
-        :func:`_items`' pair of queries.
+        ``(row query, transfer query)``, unexecuted.
     """
     settled = settled_status_ids()
-    return _items(
-        periods,
-        rows=(
+    return (
+        db.session.query(Transaction.pay_period_id).filter(
+            Transaction.pay_period_id.in_(periods),
             Transaction.status_id.in_(settled),
             Transaction.is_deleted.is_(False),
         ),
-        transfers=(
+        db.session.query(Transfer.pay_period_id).filter(
+            Transfer.pay_period_id.in_(periods),
             Transfer.status_id.in_(settled),
             Transfer.is_deleted.is_(False),
         ),
     )
 
 
-def _items(
-    periods: "list[int] | Query",
-    *,
-    rows: "tuple[ColumnElement, ...]",
-    transfers: "tuple[ColumnElement, ...]",
-) -> "tuple[Query, Query]":
-    """Return ``(rows, transfers)``: one query per KIND of item, each yielding its period.
-
-    **An item is what the owner sees in a pay period**: a plan row, or a
-    TRANSFER once for its two legs, which the transfer query asks.  The row
-    query's ``transfer_id IS NULL`` (the discard gate's idiom) kept a
-    transfer's shadow rows out until plan step ``balance:X-bi-6-4d-2``
-    deleted them, and went with the column at plan step ``balance:X-bi-6-5``
-    (finding **BAL-571**: the same item spelled again in
-    ``pay_period_gates._live_rows_of``' callers), so every row is one item.
-    Each query yields one ``(pay_period_id,)`` per item, so a caller reads
-    the set of periods (:func:`_period_ids_of`) or counts the items
-    (``Query.count``); one that needs more of each item swaps the columns
-    with ``with_entities``, keeping the scope.
-
-    **One premise the DOORS held and no key did until plan step
-    ``balance:X-bi-6-4d-2``** (the reason :func:`settled_items` gives for
-    status drift, for the period a shadow mirrored).  A shadow's
-    ``pay_period_id`` was its transfer's (``transfer_service`` moved both
-    together, a restore re-aligned them, carry-forward's bulk moves excluded
-    shadows), so the row query's ``transfer_id IS NULL`` dropped nothing the
-    transfer query did not ask.  On the PERIOD drift no door wrote -- a
-    shadow filed in period B while its transfer was in period A -- each read
-    missed one of the two (0 of 358 shadows on the 2026-09-30 00:11
-    production dump).  That step deleted the shadows, and plan step
-    ``balance:X-bi-6-5`` the column a shadow named its transfer by: no
-    transaction row names a transfer, so none can sit in a period its
-    transfer is not in.
-
-    Args:
-        periods: The pay-period ids to look in -- a list or a query of ids.
-        rows: Clauses over ``Transaction`` selecting the row items.
-        transfers: Clauses over ``Transfer`` selecting the transfer items.
-
-    Returns:
-        ``(row query, transfer query)``, unexecuted.
-    """
-    return (
-        db.session.query(Transaction.pay_period_id).filter(
-            Transaction.pay_period_id.in_(periods),
-            *rows,
-        ),
-        db.session.query(Transfer.pay_period_id).filter(
-            Transfer.pay_period_id.in_(periods), *transfers,
-        ),
-    )
-
-
-def _period_ids_of(items: "tuple[Query, Query]") -> set[int]:
-    """Return the periods holding any of *items* (a pair from :func:`_items`)."""
-    rows, transfers = items
-    return {period_id for (period_id,) in rows.union(transfers)}
+def _period_ids_of(*queries: Query) -> set[int]:
+    """Return the periods any of *queries* finds an item in, each yielding its period."""
+    return {
+        period_id for query in queries for (period_id,) in query.distinct()
+    }

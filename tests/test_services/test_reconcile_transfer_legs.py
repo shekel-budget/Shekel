@@ -4,9 +4,9 @@ Shekel Budget App -- The reconcile panel and carry-forward walk TRANSFERS (leaf 
 Plan step ``balance:X-bi-6-4c-2`` moved three readers off a transfer's SHADOW
 rows: the reconcile panel offers the transfer's LEG on the statement's account
 (``transfer_legs.offerable_transfer_legs``), carry-forward walks the source
-period's transfers, and the recurrence engine's records predicate asks
-``transfer_legs.transfers_holding_records``.  These tests pin what that leaf
-changed and what it declared:
+period's transfers, and the recurrence engine's records predicate asked the
+transfer itself, until step#6229 left an unpaid transfer no payment to ask
+about.  These tests pin what that leaf changed and what it declared:
 
 * a leg is keyed by ``(transfer id, account id)`` (ruling **R-BAL87**) and
   ticked under its own form fields (ruling **R-BAL145**), so a transfer whose
@@ -30,14 +30,12 @@ deleted them (ruling **R-BAL258**), and what each deleted case still read
 on a plain transfer is read by another passing case.
 """
 
-from dataclasses import replace
-from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import text
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
@@ -45,13 +43,12 @@ from app.models.transfer import Transfer
 from app.services import (
     account_service,
     carry_forward_service,
-    cash_ledger,
     reconcile_service,
     transfer_legs,
 )
 from app.services.balance_at import BalanceContext
-from app.services.pay_calendar import calendar_for
-from app.services.settle_day import SettleDay, recorded_settle_day
+from app.utils.dates import display_today
+from tests._events import BankDay, HowKnown, Plan, event_of, events_of
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
     create_transfer,
@@ -60,28 +57,8 @@ from tests._test_helpers import (
     open_books_before_the_first_assertion,
     refused_by_database_rule,
     settle_day_columns,
-    transfer_side_record,
 )
-
-#: The civil day the panel's statement is presented for; every period-0 row
-#: here lands on or before it.
-_OBSERVED_ON = date(2026, 1, 10)
-
-
-def _reconciled(seed_user, account_id=None):
-    """Return the Statement for *account_id* (the seed account by default).
-
-    The account's REAL governing assertion presented for :data:`_OBSERVED_ON`:
-    the id must exist (the clearing link's key refuses one that does not); the
-    day is the test's.
-    """
-    account = seed_user["account"].id if account_id is None else account_id
-    return reconcile_service.Statement(
-        calendar_for(seed_user["user"].id), account,
-        replace(
-            cash_ledger.governing_anchor(account), observed_on=_OBSERVED_ON,
-        ),
-    )
+from tests.test_services.test_reconcile_service._helpers import _OBSERVED_ON, _reconciled
 
 
 def _savings(seed_user, name="Savings"):
@@ -242,10 +219,10 @@ class TestTheOfferableLegLoader:
             owner = seed_user["user"].id
 
             (out_leg,) = transfer_legs.offerable_transfer_legs(
-                seed_user["account"].id, owner, period_ids, options=(),
+                seed_user["account"].id, owner, seed_user["scenario"].id, period_ids,
             )
             (in_leg,) = transfer_legs.offerable_transfer_legs(
-                savings.id, owner, period_ids, options=(),
+                savings.id, owner, seed_user["scenario"].id, period_ids,
             )
 
             assert (out_leg.transfer.id, out_leg.is_income) == (
@@ -274,7 +251,7 @@ class TestTheOfferableLegLoader:
                 return {
                     leg.transfer.id
                     for leg in transfer_legs.offerable_transfer_legs(
-                        account, owner, period_ids, options=(),
+                        account, owner, seed_user["scenario"].id, period_ids,
                         transfer_ids=transfer_ids,
                     )
                 }
@@ -330,7 +307,7 @@ class TestTheOfferableLegLoader:
 
             assert transfer_legs.offerable_transfer_legs(
                 seed_user["account"].id, seed_user["user"].id,
-                {seed_periods[0].id}, options=(),
+                seed_user["scenario"].id, {seed_periods[0].id},
             ) == []
 
     def test_a_dated_record_under_a_projected_transfer_is_refused_at_commit(
@@ -378,9 +355,7 @@ class TestTheOfferableLegLoader:
             db.session.rollback()
 
             assert f"transfer {transfer_id} " in str(caught.value)
-            assert transfer_side_record(
-                db.session, transfer_id, seed_user["account"].id,
-            ) is None
+            assert not events_of(Plan(transfer_id, is_transfer=True))
 
 
 class TestATickStatesItsOwnSide:
@@ -399,9 +374,8 @@ class TestATickStatesItsOwnSide:
         """Checking asserted on the statement day with its link; Savings borrowed, unlinked.
 
         Each side is its RECORD on the transfer since plan step
-        ``balance:X-bi-6-4d-2`` (ruling **R-BAL88**), read by its own SQL,
-        where each shadow carried the day and the link until then (ruling
-        **R-BAL167** class 1).
+        ``balance:X-bi-6-4d-2`` (ruling **R-BAL88**), where each shadow
+        carried the day and the link until then (ruling **R-BAL167** class 1).
         """
         with app.app_context():
             savings = _savings(seed_user)
@@ -415,18 +389,11 @@ class TestATickStatesItsOwnSide:
             db.session.commit()
             db.session.expire_all()
 
-            ticked, far = (
-                transfer_side_record(db.session, transfer.id, account_id)
-                for account_id in (seed_user["account"].id, savings.id)
-            )
-            assert recorded_settle_day(ticked) == SettleDay(
-                day=_OBSERVED_ON, basis=SettledDayBasisEnum.ASSERTED,
-            )
-            assert ticked.reconciled_by_id is not None
-            assert recorded_settle_day(far) == SettleDay(
-                day=_OBSERVED_ON, basis=SettledDayBasisEnum.BORROWED,
-            )
-            assert far.reconciled_by_id is None
+            ticked, far = event_of(transfer).sides
+            assert ticked.bank_day == BankDay(_OBSERVED_ON, HowKnown.BALANCE)
+            assert ticked.in_balance_id is not None
+            assert far.bank_day == BankDay(_OBSERVED_ON, HowKnown.WORKED_OUT)
+            assert far.in_balance_id is None
 
 
 class TestTheBlockReadsTheLeg:
@@ -486,7 +453,7 @@ class TestTheBlockReadsTheLeg:
             db.session.commit()
 
             groups = outstanding_set_of(
-                _reconciled(seed_user, savings.id),
+                _reconciled(seed_user, savings.id, display_today()),
             ).groups
             by_key = {group.key: group for group in groups}
 

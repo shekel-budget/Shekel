@@ -24,6 +24,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.services import recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests import _events
 from tests._test_helpers import (
     all_periods,
     create_account_of_type,
@@ -31,7 +32,6 @@ from tests._test_helpers import (
     make_salary_profile,
     repriced_by_the_owner,
     set_default_grid_account,
-    settle_cash_row,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests.test_routes._statement_forms import form_fields
@@ -309,7 +309,7 @@ class TestTheMoveDoesWhatTheNoteSays:
             tid = _generated_every_paycheck(seed_user).id
             rows = _rows_by_paycheck(tid)
             assert {earlier, paid, hand, *moving} <= set(rows)
-            settle_cash_row(rows[paid])
+            _events.paid(rows[paid])
             repriced_by_the_owner(rows[hand], "1500.00")
             db.session.commit()
 

@@ -93,7 +93,6 @@ from ._pairing import within_window
 from ._rules import is_inflow
 from ._sentence import listed
 from ._submission import as_reviewed
-from ._subjects import RowKind
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ._cash_back_lines import CashBackLines
@@ -354,11 +353,6 @@ class HeldRows:
 def _place(row: "CandidateRow", account_name: str) -> str:
     """Return where a row's money is, as the words that follow *is* or *are*.
 
-    **A reopened bill's kept payment is ON its account and not planned there.**
-    Such a payment is a row of its own only where it is on another account than
-    its bill's, so the bill is planned somewhere else, and the row's label says
-    where (:attr:`~._subjects.CandidateRow.label`).
-
     Args:
         row: The row.
         account_name: What the owner calls the account its money is on.
@@ -367,10 +361,9 @@ def _place(row: "CandidateRow", account_name: str) -> str:
         ``on Checking``, or ``planned on Checking`` for a bill, a deposit or a
         transfer not paid yet.
     """
-    planned = (
-        not row.records_money_moved and row.kind is not RowKind.SETTLEMENT
-    )
-    return f"planned on {account_name}" if planned else f"on {account_name}"
+    if row.records_money_moved:
+        return f"on {account_name}"
+    return f"planned on {account_name}"
 
 
 @dataclass(frozen=True)

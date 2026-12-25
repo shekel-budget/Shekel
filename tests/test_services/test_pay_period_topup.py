@@ -63,6 +63,7 @@ from tests._test_helpers import (
     populate_in_a_fresh_pass,
     resolved_amount,
     seam_cash_balance_at,
+    table_read,
     took_advisory_lock,
 )
 
@@ -321,7 +322,7 @@ class TestTopUpDeficitPath:
         )
         count_reads = [
             i for i, (sql, _params) in enumerate(statements)
-            if "FROM budget.pay_periods" in sql and lock_at < i < inserts[0]
+            if table_read(sql) == "budget.pay_periods" and lock_at < i < inserts[0]
         ]
         assert count_reads, (
             "the top-up counted no paychecks under the lock before appending"

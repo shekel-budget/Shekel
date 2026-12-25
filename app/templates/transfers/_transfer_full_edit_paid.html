@@ -1,0 +1,127 @@
+{% from "_balance_question.html" import balance_question_fields %}
+{% from "_paid_item_macros.html" import matched_to, plan_facts, transfer_undo_question, undo_control %}
+{% from "_withdrawal_macros.html" import shown_line_ids %}
+{# The body of a PAID transfer's popover (step#6229, the panel of
+   ruling#6495), included by ``transfers/_transfer_full_edit.html`` in place of
+   the planned transfer's body, and reading that popover's context.  The
+   transaction's twin is ``grid/_transaction_full_edit_paid.html``, which says
+   why the payment's boxes are open and the plan is text.
+
+   Its own differences: one amount for both accounts and one day box a side
+   (ruling R-BAL108), no account to pick, and the answer to "is this payment
+   already in the balance you typed" where a card's payoff asks it
+   (ruling#5127).
+
+   ``undo`` is ``routes._paid_panel.TransferUndo``. #}
+{# Context line: what moved where, and which paycheck it is, so an act taken
+   from the popover cannot land on the wrong transfer. #}
+<div class="txn-card-meta mb-2">
+  {{ xfer.from_account.name }} to {{ xfer.to_account.name }} &middot;
+  {{ period.label }} &middot; {{ xfer.status.name }}
+  {%- if xfer.due_date is not none %} &middot; Due {{ xfer.due_date.strftime('%-m/%-d') }}{% endif %}
+</div>
+{{ undo_control(
+     undo,
+     transfer_undo_question(xfer, undo, settled[xfer.id], payment_withdraws),
+     url_for('transfers.update_transfer', xfer_id=xfer.id),
+     target_id, form_id) }}
+
+<form hx-patch="{{ url_for('transfers.update_transfer', xfer_id=xfer.id) }}"
+      id="{{ form_id }}"
+      hx-target="#{{ target_id }}"
+      hx-swap="innerHTML"
+      hx-disabled-elt="#{{ form_id }} button[type=submit], button[form='{{ form_id }}']">
+  {# Optimistic-locking pin (commit C-18), then what the caption named, then
+     the leg's account when the popover was opened from a grid cell. #}
+  <input type="hidden" name="version_id" value="{{ xfer.version_id }}">
+  <input type="hidden" name="shown_lines" value="{{ shown_line_ids(payment_withdraws) }}">
+  {% if leg_account_id %}
+  <input type="hidden" name="leg_account_id" value="{{ leg_account_id }}">
+  {% endif %}
+
+  {# **What the bank moved**, one figure for both accounts, prefilled from what
+     the transfer stores: an untouched Save posts it back and writes nothing
+     (``status_seam.correction_record``'s echo rule), and a different one is a
+     person's correction.  ``min`` / ``max`` mirror the schema's
+     ``_NON_NEGATIVE_MONETARY``. #}
+  <div class="mb-2">
+    <label class="form-label mb-0 small" for="settled-amount-{{ xfer.id }}">Amount moved</label>
+    <input type="number" step="0.01" inputmode="decimal"
+           name="settled_amount" id="settled-amount-{{ xfer.id }}"
+           value="{{ settled[xfer.id] }}"
+           min="0" max="10000000"
+           class="form-control form-control-sm"
+           title="What your bank actually moved. Correct it if your statement shows a different amount. Clearing the box changes nothing.">
+  </div>
+  {% if balance_question %}
+  {{ balance_question_fields(balance_question, "balance_answer", "settled-amount-" ~ xfer.id, paying=paying_question) }}
+  {% endif %}
+
+  {# Money moved on -- ONE BOX PER SIDE (ruling R-BAL108).  Each side keeps its
+     own day and says how it is known (ruling R-BAL142): the bank showed it, it
+     was reconciled, the owner typed it, or it is a guess borrowed from the
+     other side.
+
+     ``side_boxes`` is ``_render_helpers.transfer_side_boxes``: the SAME
+     producer the PATCH grades each submission against, off the legs' records.
+     A side with evidence is PREFILLED with its own day, so an untouched Save
+     states nothing.  A side BORROWING the other's renders EMPTY with the
+     borrowed day in its caption (ruling R-BAL164), so typing any day there --
+     the borrowed one included -- makes it that side's own.  A card's side with
+     none keeps the payment's own date (ruling#4906), and follows a day typed
+     in the other side's box.  A side with no caption holds no day (a ``$0.00``
+     close moved nothing); typing one there records it.
+
+     Changing a box MOVES MONEY on that side: its day is the one its account's
+     balance counts it from, and a side borrowing it follows.  An empty submit
+     means "leave it alone" (the schema fields are not ``allow_none``).
+     ``max`` is TODAY (ruling R-EJ) and ``min`` the schedule's floor (ruling
+     R-EL), the bounds the seam refuses by. #}
+  {% for box in side_boxes %}
+  <div class="mb-2">
+    <label class="form-label mb-0 small" for="{{ box.field }}-{{ xfer.id }}">
+      Money moved on, {{ box.account_name }}
+    </label>
+    <input type="date" name="{{ box.field }}" id="{{ box.field }}-{{ xfer.id }}"
+           value="{{ box.prefill.day.isoformat() if box.prefill is not none else '' }}"
+           min="{{ settle_day_min.isoformat() }}"
+           max="{{ today.isoformat() }}"
+           class="form-control form-control-sm"
+           {% if box.caption is not none %}aria-describedby="{{ box.field }}-caption-{{ xfer.id }}"{% endif %}
+           title="The day your bank actually moved this on {{ box.account_name }}. Correct it if your statement shows a different day. Leaving it empty changes nothing.">
+    {% if box.caption is not none %}
+    <div class="form-text small" id="{{ box.field }}-caption-{{ xfer.id }}">
+      {{ box.caption }}
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+  {% if payment_withdraws and payment_withdraws.names_a_line %}
+  {{ matched_to(payment_withdraws, "matched-to-" ~ xfer.id, zero=true) }}
+  {% endif %}
+
+  <button class="btn btn-sm btn-link p-0 mb-2 txn-card-more-toggle"
+          type="button" data-bs-toggle="collapse"
+          data-bs-target="#xfer-card-more-{{ xfer.id }}"
+          aria-expanded="false"
+          aria-controls="xfer-card-more-{{ xfer.id }}">
+    More options <i class="bi bi-chevron-down"></i>
+  </button>
+  <div class="collapse" id="xfer-card-more-{{ xfer.id }}">
+    {% include "transfers/_transfer_category_and_notes.html" %}
+    {{ plan_facts(undo, budgets[xfer.id], xfer.due_date, period.label,
+                  due_is_its_repeats=xfer.recurs and not date_left_by_a_move) }}
+  </div>
+
+  <div class="popover-action-footer">
+    <div class="d-flex gap-1 mb-2">
+      <button type="submit" class="btn btn-sm btn-primary flex-grow-1">
+        <i class="bi bi-check"></i> Save
+      </button>
+      <button type="button" class="btn btn-sm btn-outline-secondary"
+              data-action="close-popover">
+        <i class="bi bi-x"></i> Close
+      </button>
+    </div>
+  </div>
+</form>

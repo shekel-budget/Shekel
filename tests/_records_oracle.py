@@ -38,7 +38,6 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services.transfer_legs import transfer_movement_rows
-from app.utils.balance_predicates import balance_excluded_status_ids
 
 
 def settled_transfer_effect(account_id: int, scenario_id: int) -> Decimal:
@@ -54,19 +53,11 @@ def settled_transfer_effect(account_id: int, scenario_id: int) -> Decimal:
     movement and adds nothing (ruling **R-BAL82**).
 
     **The narrowings are the posting rule, restated** (leaf ``X-bi-6-4a``):
-    the worked-out ledger books a movement iff it is dated and its parent
-    contributes, whatever the parent's status (ruling **R-BAL101**),
-    by its loader's clauses (``cash_ledger._movement_scope._dated_arms``)
+    the worked-out ledger books a movement iff it is dated, whatever the
+    parent's state (ruling **R-BAL101**, step#6230),
+    by its loader's clauses (``money_moved.moved_for_owner``)
     and ``cash_ledger.movement_cash_leg`` -- and, for a transfer leg, iff it
     is the leg's RECORD, which the join this reads returns alone.
-
-    **The parent's live and contributing gate is not restated, because no
-    dated record can fail it** (finding **BAL-534**): a record cannot arrive
-    under a deleted transfer and a transfer holding one cannot be hidden
-    (``app.deleted_row_infrastructure``'s transfer arm), and a side's record
-    is dated exactly while its transfer is Paid or Received
-    (``app.side_band_infrastructure``), neither of which is Credit or
-    Cancelled.
 
     Args:
         account_id: The real account whose settled transfer legs to sum.
@@ -103,12 +94,13 @@ def posted_purchase_effect(account_id: int, scenario_id: int) -> Decimal:
 
     Over every entry carrying a ``settled_on`` ON THIS ACCOUNT
     (``TransactionEntry.account_id``, the movement's own -- ruling
-    **R-BAL75**) whose parent is a non-deleted, balance-contributing
+    **R-BAL75**) whose parent is a
     transaction in *scenario_id* -- never a transfer's, by structure: a
     transfer side's record names its transfer and no transaction
     (``ck_transaction_entries_one_parent``) -- sum each amount signed by the
     PARENT's type -- ``+amount`` under an income row, ``-amount`` under an
-    expense -- whatever the parent's status.  **A movement's direction is its
+    expense -- whatever the parent's state, cancelled and deleted included
+    (step#6230).  **A movement's direction is its
     parent's** (plan step ``balance:X-bi-3b``, ruling **R-BAL35**), and a plan
     row books nothing of its own (ruling **R-BAL80**), so this is the whole of
     an ordinary transaction family's cash.
@@ -149,8 +141,6 @@ def posted_purchase_effect(account_id: int, scenario_id: int) -> Decimal:
         .filter(
             TransactionEntry.account_id == account_id,
             Transaction.scenario_id == scenario_id,
-            Transaction.is_deleted.is_(False),
-            Transaction.status_id.notin_(balance_excluded_status_ids()),
             TransactionEntry.settled_on.isnot(None),
         )
         .scalar()

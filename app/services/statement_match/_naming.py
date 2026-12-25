@@ -88,8 +88,9 @@ def name_the_filed_definition(
         stated is None
         or stated.answer is not RuleAnswer.NEW_ENVELOPE
         or not envelope.is_placed
-        or stated.envelope_name != envelope.name
-        or stated.category_id != envelope.category_id
+        or stated.new_envelope != NewEnvelope(
+            name=envelope.name, category_id=envelope.category_id,
+        )
     ):
         return None
     row = (

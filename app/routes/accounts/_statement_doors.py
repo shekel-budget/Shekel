@@ -48,6 +48,7 @@ from flask import Response, flash, redirect, request
 from flask_login import current_user
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.enums import CardItemKindEnum
 from app.extensions import db
 from app.exceptions import ValidationError
 from app.routes._commit_helpers import DbErrorContext, handle_db_error
@@ -297,14 +298,11 @@ class StatementFragmentDoorContext:
             and state "answer with this door's body" twice: the designed 400
             and the 200 carrying the receipt are the same page with a different
             thing to say.
-        scope: The REQUEST's own pass, which every refusal arm renders from.  A
-            refused act wrote nothing, so it still describes the state that
-            survives -- and re-deriving on the ``SQLAlchemyError`` path would
-            run the very read whose failure is being handled, which escapes as
-            an unhandled 500 that htmx will not swap.
-        reread: ``() -> scope``.  A FRESH pass for the success arm, because the
-            act has just settled rows and moved days, so the one it was applied
-            against describes a state that no longer exists.
+        reread: ``() -> scope``.  A FRESH pass, which every answer is drawn
+            from.  A saved act settled rows and moved days, so the pass it was
+            applied against describes a state that no longer exists; a refused one
+            let its lock go with its rollback, so another tab may have paid a bill
+            that pass still offers as unpaid.
         log_message: The ``%``-style message for a database error.
         log_args: Its arguments.
         db_error_message: What to tell the owner when the database refused.  It
@@ -322,40 +320,30 @@ class StatementFragmentDoorContext:
 
     logger: logging.Logger
     render: Callable
-    scope: object
     reread: Callable
     log_message: str
     log_args: tuple
     db_error_message: str
 
 
-def fragment_door(  # pylint: disable=too-many-arguments
+def fragment_door(
     logger: logging.Logger,
     *,
     render: Callable,
-    scope,
     account_id: int,
     act: str,
     db_error_message: str,
 ) -> StatementFragmentDoorContext:
     """Return the context for one fragment-shaped statement door.
 
-    Pylint: ``too-many-arguments`` (6/5) -- these six are the door's own
-    independent facts rather than a cohesive entity, and **the usual remedy is
-    circular here**: this function IS the parameter-object factory that
-    ``CLAUDE.md``'s rule points a public over-limit signature at, and wrapping
-    its arguments in a second value would be a parameter object for a parameter
-    object.  Five are what a door supplies (its logger, its surface, its pass,
-    its account, what it was doing) and the sixth is the one sentence the owner
-    reads.  Reducing the count by deriving ``db_error_message`` from ``act``
-    was tried and rejected: ``act`` is developer wording that names the door in
-    a log line, and the owner's sentence is not, so one string serving both
-    audiences makes one of them worse.
+    ``db_error_message`` is not worked out from ``act``: ``act`` is developer
+    wording that names the door in a log line, and the owner's sentence is not,
+    so one string serving both readers makes one of them worse.
 
     **The invariant configuration, stated once.**  Both doors that apply a
     statement money pass report a database failure the same way -- same logger
     call, same ``user_id``/``account_id`` arguments, same rollback-then-render
-    -- and re-derive the same fresh scope on success.  Written at the call
+    -- and derive the same fresh scope to answer from.  Written at the call
     sites, that was nine identical lines apiece and pylint's cross-file
     ``duplicate-code`` reported it correctly: two doors differing only in their
     payload and their surface configure identically, so the configuration
@@ -365,7 +353,6 @@ def fragment_door(  # pylint: disable=too-many-arguments
         logger: The calling module's logger.
         render: ``(scope, *, outcome=None, error=None) -> response`` -- this
             door's own surface.
-        scope: The request's own derived pass.
         account_id: The account, for the fresh read and the log arguments.
         act: What this door was doing, as an infinitive phrase, e.g.
             ``"apply a statement review"``.  It is the only per-door part of
@@ -379,10 +366,7 @@ def fragment_door(  # pylint: disable=too-many-arguments
     return StatementFragmentDoorContext(
         logger=logger,
         render=render,
-        scope=scope,
-        # **Read AFTER the write, and only on the path that wrote** -- built
-        # here as a thunk rather than a value so nothing derives a second pass
-        # on the refusal arms, where the request's own is what must be shown.
+        # A thunk, since it is read AFTER the act's commit or rollback.
         reread=lambda: ReviewScope.build(
             BalanceContext.build(current_user.id), account_id,
         ),
@@ -418,9 +402,9 @@ def run_statement_fragment_door(
     door called it, which is the caller-sniffing this package refuses.
 
     **It owns the ANSWER as well as the failure**, unlike its sibling, and that
-    is what makes the fresh-scope-on-success rule structural: a door cannot
-    accidentally report a pass against the state that pass replaced, because it
-    no longer chooses which scope to render from.
+    is what makes the fresh-scope rule structural: a door cannot accidentally
+    report a pass against the state that pass replaced, because it no longer
+    chooses which scope to render from.
 
     The unit of work is the REQUEST: this function owns the commit, so a
     failure outside a designed refusal writes nothing at all -- which is what
@@ -454,11 +438,11 @@ def run_statement_fragment_door(
         # _with_the_screen``.
         db.session.rollback()
         log_refusal(ctx.logger, exc)
-        return ctx.render(ctx.scope, error=str(exc))
+        return ctx.render(ctx.reread(), error=str(exc))
     except SQLAlchemyError:
         db.session.rollback()
         ctx.logger.exception(ctx.log_message, *ctx.log_args)
-        return ctx.render(ctx.scope, error=ctx.db_error_message)
+        return ctx.render(ctx.reread(), error=ctx.db_error_message)
     on_applied(result)
     return ctx.render(ctx.reread(), outcome=result)
 
@@ -497,6 +481,7 @@ def submitted_match(submitted) -> MatchSubmission:
         # stated no consent, which is what the schema's own ``load_default``
         # says and what the door refuses where a difference would be written.
         consent=submitted["consent"],
+        answers=dict(submitted["answers"]),
     )
 
 
@@ -662,10 +647,11 @@ def purchase_creation(item: dict) -> PurchaseCreation:
     """Return one ticked line's creation, its destination read into ONE arm.
 
     The schema's :class:`~app.schemas.validation.statements.PurchaseDestination`
-    hands back one of three values -- an envelope's id, :data:`NEW_ENVELOPE`,
-    or a :class:`~app.services.statement_match.PlaceIn` naming a one-off
+    hands back one of four values -- an envelope's id, :data:`NEW_ENVELOPE`,
+    a :class:`~app.services.statement_match.PlaceIn` naming a one-off
     envelope's definition to place a row of (plan step ``balance:X-bi-7b``
-    leaf 7b-3) -- and each is exactly one of
+    leaf 7b-3), or which of the card's items the line is (step#1247) -- and
+    each is exactly one of
     :class:`~app.services.statement_match.PurchaseCreation`'s arms, so the
     value is built here once rather than by three conditionals per field.
 
@@ -691,6 +677,8 @@ def purchase_creation(item: dict) -> PurchaseCreation:
         )
     if isinstance(destination, PlaceIn):
         return replace(nowhere_yet, template_id=destination.template_id)
+    if isinstance(destination, CardItemKindEnum):
+        return replace(nowhere_yet, card_item=destination)
     return replace(nowhere_yet, transaction_id=destination)
 
 
@@ -710,6 +698,7 @@ def outcome_counts(outcome) -> dict:
     hand-built match carries no creation, no income, no transfer and no skip,
     so ``recorded_count``, ``refunded_count``, ``envelopes_created``,
     ``deposited_count``, ``uncategorized_count``, ``redeemed_count``,
+    ``charged_count``,
     ``transferred_count``, ``skipped_count`` and ``already_skipped_count`` are
     structurally zero there
     -- and they are still emitted, because an audit trail whose FIELDS depend
@@ -747,6 +736,7 @@ def outcome_counts(outcome) -> dict:
         # without it a pass that recorded nothing else logged every count but
         # ``applied_count`` as zero over money it had moved.
         "redeemed_count": outcome.redeemed_count,
+        "charged_count": outcome.charged_count,
         # Added at plan step ``bank_import:X-gj-4b`` with the fourth act
         # class, for this function's own stated reason.  **They are the two
         # counts here of acts that LANDED and moved no money** -- the scope

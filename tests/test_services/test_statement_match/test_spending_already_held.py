@@ -47,16 +47,14 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
 from app.enums import StatusEnum
 from app.models.transaction_entry import TransactionEntry
-from app.services import transaction_service
 from app.services.statement_match import MatchCandidates, RowKind, review_set
 from app.services.statement_match._pairing import (  # pylint: disable=protected-access
     DAY_WINDOW,
 )
 
-from tests._cards import add_savings
+from tests._test_helpers import undo_payment
 
 from ._builders import (
     a_bank_line,
@@ -153,7 +151,7 @@ class TestAHandLoggedRowNamedForTheMerchantIsFound:
 
         held = _the_fact_for(seed_user, line)
 
-        assert [row.row_id for row in held.named_for_merchant] == [logged.id]
+        assert [row.row_id for row in held.named_for_merchant] == [logged.ref]
         assert held.inside_destination == ()
         assert held.total == Decimal("-50.00")
         assert held.why_it_could_double_count == (
@@ -221,7 +219,7 @@ class TestARowInsideTheRulesEnvelopeIsFound:
 
         assert held is not None
         assert held.named_for_merchant == ()
-        assert [row.row_id for row in held.inside_destination] == [logged.id]
+        assert [row.row_id for row in held.inside_destination] == [logged.ref]
         assert "inside Groceries" in held.why_it_could_double_count
 
     def test_a_purchase_in_ANOTHER_envelope_is_not(self, app, db, seed_user):
@@ -258,8 +256,8 @@ class TestARowInsideTheRulesEnvelopeIsFound:
 
         held = _the_fact_for(seed_user, line)
 
-        assert [row.row_id for row in held.named_for_merchant] == [logged.id]
-        assert [row.row_id for row in held.inside_destination] == [logged.id]
+        assert [row.row_id for row in held.named_for_merchant] == [logged.ref]
+        assert [row.row_id for row in held.inside_destination] == [logged.ref]
         assert len(held.rows) == 1
         assert held.total == Decimal("-50.00")
         assert "named for Food Lion or inside Groceries" in (
@@ -276,7 +274,7 @@ class TestAPurchaseAndABillMayShareAnId:
     @staticmethod
     def _numbered_after(db, purchase, bill):
         """Give *purchase* the id *bill* has in its own table."""
-        db.session.query(TransactionEntry).filter_by(id=purchase.id).update(
+        db.session.query(TransactionEntry).filter_by(id=purchase.ref).update(
             {"id": bill.id}, synchronize_session=False,
         )
         db.session.expire_all()
@@ -360,7 +358,7 @@ class TestTheBoundIsTheDayWindow:
 
         review = review_set(a_scope(seed_user))
 
-        assert logged.id in {row.row_id for row in review.held_rows.unexplained}
+        assert logged.ref in {row.row_id for row in review.held_rows.unexplained}
         assert _the_fact_for(seed_user, line) is None
 
     def test_a_row_AT_the_window_s_edge_IS_found(self, app, db, seed_user):
@@ -413,7 +411,7 @@ class TestARecordCountsOnADayTheStatementsDoNotReach:
         held = _the_fact_for(seed_user, line)
 
         assert held is not None
-        assert [row.row_id for row in held.rows] == [logged.id]
+        assert [row.row_id for row in held.rows] == [logged.ref]
         assert held.total == Decimal("-50.00")
         scope = a_scope(seed_user)
         review = review_set(scope)
@@ -421,7 +419,7 @@ class TestARecordCountsOnADayTheStatementsDoNotReach:
             item.line for item in review.creatable
             if item.line.line_id == line.id
         ]
-        assert logged.id in {
+        assert logged.ref in {
             row.row_id
             for row in MatchCandidates.of(scope, review, offered).in_period
         }
@@ -508,7 +506,7 @@ class TestWhatIsNotSpendingTheBooksHold:
 
         held = _the_fact_for(seed_user, line)
 
-        assert [row.row_id for row in held.rows] == [logged.id], (
+        assert [row.row_id for row in held.rows] == [logged.ref], (
             "the envelope holding this purchase was named beside it"
         )
         assert held.total == Decimal("-50.00")
@@ -548,40 +546,25 @@ class TestWhatIsNotSpendingTheBooksHold:
         assert [row.transaction_id for row in held.rows] == [paid.id]
         assert held.total == Decimal("-60.00")
 
-    def test_an_empty_envelope_paid_from_ANOTHER_account_and_REOPENED_is_a_plan(
+    def test_an_empty_envelope_paid_and_UNDONE_is_a_plan(
         self, app, db, seed_user,
     ):
-        """A $500.00 Savings envelope paid from Checking, then reopened: not held.
+        """The other control: the undo takes the `$60.00` back, so nothing is held.
 
-        Checking's statement offers the payment a reopened envelope keeps, with
-        no day, rather than the row, which is on Savings (ruling R-CC137).  It
-        is still only planned, whichever of the two shapes it is offered in, so
-        a $54.12 swipe at the store is not told the books may hold it.  The case
-        paid it from the card until ruling#5019 (no door pays an envelope
-        from a card).
+        The paid envelope above, set back to Projected: a $54.12 swipe at the
+        store is not told the books may hold it.
         """
-        envelope = an_envelope(seed_user, name=MERCHANT)
-        savings = add_savings(seed_user)
-        envelope.account_id = savings.id
-        envelope.template.account_id = savings.id
-        db.session.flush()
-        transaction_service.settle_transaction(
-            envelope, tender_account_id=seed_user["account"].id,
+        envelope = a_transaction(
+            seed_user, name=MERCHANT, amount="60.00", is_envelope=True,
+            status=StatusEnum.DONE,
+            settled_on=seed_user["bootstrap_period"].start_date,
         )
-        db.session.flush()
-        transaction_service.apply_requested_status(
-            envelope, ref_cache.status_id(StatusEnum.PROJECTED),
-        )
-        db.session.flush()
-        (payment,) = envelope.covering_movements
-        assert (payment.account_id, payment.settled_on) == (
-            seed_user["account"].id, None,
-        )
+        db.session.commit()
         line = _a_swipe(seed_user, an_import(seed_user))
+        assert _the_fact_for(seed_user, line) is not None
 
-        assert _offered(seed_user, RowKind.SETTLEMENT) == {
-            payment.id: Decimal("-500.00"),
-        }
+        undo_payment(envelope)
+
         assert _the_fact_for(seed_user, line) is None
 
     def test_an_ARRIVING_row_is_not_spending(self, app, db, seed_user):
@@ -702,7 +685,7 @@ class TestARefundIsAskedTheChargesOwnQuestion:
         held = _the_fact_for(seed_user, refund)
 
         assert held is not None
-        assert [row.row_id for row in held.rows] == [logged.id]
+        assert [row.row_id for row in held.rows] == [logged.ref]
         assert held.total == Decimal("18.06")
         assert held.which == "arriving that no bank line explains"
         assert found in held.why_it_could_double_count
@@ -769,7 +752,7 @@ class TestARuleThatCannotFileHereStillNamesItsEnvelope:
             "the case is about a rule that files nothing here"
         )
         assert item.already_held is not None
-        assert [row.row_id for row in item.already_held.rows] == [logged.id]
+        assert [row.row_id for row in item.already_held.rows] == [logged.ref]
         assert "inside Groceries" in (
             item.already_held.why_it_could_double_count
         )

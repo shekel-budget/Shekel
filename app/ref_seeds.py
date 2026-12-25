@@ -301,10 +301,30 @@ _REF_TABLE_SEEDS = (
         "CardPaymentMode",
         ["card_balance", "statement_balance", "minimum_payment"],
     ),
+    # WHICH of a card's own items a definition is (step#1247, ruling#6719):
+    # its cash back, its interest, its fees.  The migration that creates
+    # ``ref.card_item_kinds`` inline-seeds the identical rows, the same
+    # dual-seed pattern.  Names match the enum ``.value`` strings in
+    # ``app/enums/`` exactly.
+    ("CardItemKind", ["cash_back", "interest", "fee"]),
+    # What happens to money left in an expense (step#6530): see
+    # :class:`app.enums.LeftoverAnswerEnum`.  The migration that creates
+    # ``ref.leftover_answers`` inline-seeds the identical rows, the dual-seed
+    # pattern every ref above uses.  ``ref.leftover_answers_by_type`` is
+    # seeded after this loop, from these rows (:func:`_seed_leftover_pairs`).
+    ("LeftoverAnswer", [
+        {"name": "Back to checking", "is_pooled": True},
+        {"name": "Carries over", "is_pooled": True},
+        {"name": "Unpaid until paid", "is_pooled": False},
+    ]),
 )
 # pylint: enable=line-too-long
 # fmt: on
 
+
+#: The one transaction type whose money left over may go back or carry over.
+#: By name because this runs before ``ref_cache`` is loaded.
+_POOLED_ANSWERS_TYPE = "Expense"
 
 _ACCT_TYPE_CATEGORY_SEEDS = ("Asset", "Liability", "Retirement", "Investment")
 
@@ -312,7 +332,7 @@ _ACCT_TYPE_CATEGORY_SEEDS = ("Asset", "Liability", "Retirement", "Investment")
 def seed_reference_data(session: Session, *, verbose: bool = False) -> None:
     """Idempotently populate every ref-schema lookup table.
 
-    Runs the three-step seed:
+    Runs the four-step seed:
 
     1. ``ref.account_type_categories`` (4 fixed rows: Asset, Liability,
        Retirement, Investment).  Must precede the AccountType seed
@@ -325,6 +345,8 @@ def seed_reference_data(session: Session, *, verbose: bool = False) -> None:
        Existing rows are left alone; only missing rows are INSERTed.
        An entry with non-name columns (``Status``'s booleans,
        ``RecurrenceUnit``'s month span) is a dict; the rest are name-only.
+    4. ``ref.leftover_answers_by_type``, which answer for money left over each
+       transaction type may have, worked out from the rows of step 3.
 
     Idempotent by design: calling this twice in a row produces no
     duplicates and (modulo metadata refreshes on existing
@@ -369,6 +391,9 @@ def seed_reference_data(session: Session, *, verbose: bool = False) -> None:
     session.flush()
     _seed_account_types(session, ref_models, verbose=verbose)
     _seed_other_ref_tables(session, ref_models, verbose=verbose)
+    # The pairs name a type and an answer by key, so both must be in.
+    session.flush()
+    _seed_leftover_pairs(session, ref_models, verbose=verbose)
 
 
 def _seed_account_type_categories(
@@ -503,3 +528,36 @@ def _seed_other_ref_tables(
                     session.add(model(name=entry))
                     if verbose:
                         print(f"  + {model.__tablename__}: {entry}")
+
+
+def _seed_leftover_pairs(
+    session: Session, ref_models: ModuleType, *, verbose: bool = False
+) -> None:
+    """Insert the missing rows of ``ref.leftover_answers_by_type`` (step#6530).
+
+    An expense may have every answer for money left over, and any other type
+    only those that do not pool it: income is owed whole until it arrives.  The
+    migration that creates the table inline-seeds the same four rows.
+
+    Args:
+        session: SQLAlchemy session bound to the target database, its
+            transaction types and answers flushed.
+        ref_models: The ``app.models.ref`` module.
+        verbose: When True, prints one line per inserted row.
+    """
+    pair = ref_models.LeftoverAnswerByType
+    held = {
+        (row.transaction_type_id, row.leftover_answer_id)
+        for row in session.query(pair).all()
+    }
+    for txn_type in session.query(ref_models.TransactionType).all():
+        for answer in session.query(ref_models.LeftoverAnswer).all():
+            if answer.is_pooled and txn_type.name != _POOLED_ANSWERS_TYPE:
+                continue
+            if (txn_type.id, answer.id) in held:
+                continue
+            session.add(pair(
+                transaction_type_id=txn_type.id, leftover_answer_id=answer.id,
+            ))
+            if verbose:
+                print(f"  + leftover_answers_by_type: {txn_type.name}, {answer.name}")

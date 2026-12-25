@@ -271,10 +271,12 @@ def _reselect(
         (obj_id,) = inspect(obj).identity
         ids_by_table.setdefault(type(obj), set()).add(obj_id)
     options = _load_options(inputs)
+    # ``unique()`` because a definition's dated answers ride in its own select
+    # (``TransactionTemplate.leftover_changes``), so one holding two is two rows.
     for table, ids in ids_by_table.items():
         db.session.execute(
             select(table).where(table.id.in_(sorted(ids))).options(*options)
-        ).scalars().all()
+        ).scalars().unique().all()
 
 
 def load_settlement_inputs(
@@ -287,8 +289,7 @@ def load_settlement_inputs(
     above this package -- it reads the status seam, which imports this
     package -- so it cannot be one of the set doors here, and it asks this
     before it prices instead.  It reads every row's entries whatever its
-    status (its purchases decide whether it settles from them, and its
-    covering movement holds a retained correction) and then what the
+    status (its purchases decide whether it settles from them) and then what the
     valuation reads (:data:`~._input_graph.SETTLEMENT`).
 
     **Three steps, and the refusal is the middle one.**  A settle REFUSES a

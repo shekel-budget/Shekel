@@ -7,11 +7,14 @@ worked by hand from the test's own facts or from :class:`tests.test_figures._wor
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from itertools import count
+from itertools import count, groupby
+from operator import attrgetter
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from flask import Flask
+from flask import request as the_request
+from werkzeug.datastructures import ImmutableMultiDict
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
@@ -23,10 +26,11 @@ from app.services.statement_import import last_import_page
 from app.services.statement_match import Tab
 from app.utils.dates import days_in_range, display_today
 from tests._cards import add_card
+from tests._events import bought
 from tests._test_helpers import (
-    add_entry,
     append_balance_assertion,
     create_account_via_service,
+    create_settled_cash_transaction,
     enable_mfa,
     freeze_today,
     generate_row_of,
@@ -92,7 +96,7 @@ class _Errands:
             is_envelope=True, account=self.account,
         ), self.paychecks[paycheck])
         for spent, day in purchases:
-            add_entry(db.session, self.owner, row, Decimal(spent), day)
+            bought(row, Decimal(spent), day)
         return row
 
 
@@ -170,20 +174,19 @@ class TestNotAtTheBank:
 
         assert listed == {
             "purchase_count": "3", "purchase_total": "33.00",
-            "payment_count": "2", "payment_total": "108.00",
-            "deposit_count": "0", "deposit_total": "0.00",
+            "settles/PAYMENT/count": "2", "settles/PAYMENT/total": "108.00",
             f"row-{food.id}/bought/{first}": "12.50, 12.50",
             f"row-{food.id}/bought/{first + _DAY}": "8.00",
             **{
                 f"row-{row.id}/settle/{figure}": value
-                for row, amount, kind, typed, closes in (
-                    (food, "33.00", "ENVELOPE", "False", "True"),
-                    (bill, "75.00", "BILL", "True", "False"),
+                for row, amount, kind, typed in (
+                    (food, "33.00", "ENVELOPE", "False"),
+                    (bill, "75.00", "BILL", "True"),
                 )
                 for figure, value in {
                     "attributed_on": str(world.paydays[2]), "amount": amount,
                     "cash_amount": "None", "is_correctable": typed, "is_income": "False",
-                    "kind": kind, "closes_envelope": closes,
+                    "kind": kind,
                 }.items()
             },
         }
@@ -286,18 +289,21 @@ class TestCards:
 
 
 class TestPages:
-    """``page/<path>/<window>``."""
+    """``page/<path>/<window>`` and ``page/<path>/opens-on``."""
 
     @pytest.fixture(name="ask_a_share", params=range(_SHARES))
     def _ask_a_share(self, app, request, monkeypatch):
-        """Have the family read one share of an owner's addresses."""
+        """Have the family read one share of an owner's pages, each in all its windows."""
         def ask(user_id):
-            """The name of every address of theirs, and of each in this case's share."""
+            """The name of every address of theirs, of each in this case's share, and of each
+            that is a page in one of its windows."""
             every = addresses(app, BalanceContext.build(user_id))
-            share = every[request.param::_SHARES]
+            whole = [list(asked) for _, asked in groupby(every, key=attrgetter("page"))]
+            share = [address for asked in whole[request.param::_SHARES] for address in asked]
             monkeypatch.setattr(pages, "addresses", lambda _app, _ctx: share)
-            return tuple(
-                {figure_name(*address.name) for address in asked} for asked in (every, share))
+            windows = [address for address in every if address.window]
+            return tuple({figure_name(*address.name) for address in asked}
+                         for asked in (every, share, windows))
         return ask
 
     def test_what_the_pages_say(
@@ -305,16 +311,15 @@ class TestPages:
     ):
         """The amounts of the plainest pages, in order, and what an answer without any reads.
 
-        Over the shares every page is read, each once, and each is a figure.
+        Over the shares every page is read, each once, and each is a figure; so is what each with
+        windows opens on, but for one that opens as no page.
 
         A cell says its amount aloud, on a hover and in its text; a form holds it in its box and
         in what it was drawn with.  Checking's records hold 960.00, 960.00 more than the 0.00
         typed.  A loan has no such page, and no plan is shared with the companion.
         """
         companion = seed_companion["user"].id
-        job, card = make_salary_profile(seed_user, db.session).id, add_card(seed_user).id
-        for begin in (None, _TERMS_FROM):
-            set_terms(card, world.user_id, begin, _terms(due_day=27, days=22))
+        job, terms = make_salary_profile(seed_user, db.session).id, _add_terms(seed_user)
         enable_mfa(db.session, companion)
         said = {
             f"transactions/row-{world.groceries}/cell": "40.00, 40.00, 40.00",
@@ -326,19 +331,135 @@ class TestPages:
             f"companion/period/{world.paydays[1]}/as-{companion}": "no amount",
         }
         db.session.commit()
-        named, share = ask_a_share(world.user_id)
-        terms = {f"accounts/{card}/card/terms/{begin}/edit" for begin in ("starting", _TERMS_FROM)}
+        named, share, windows = ask_a_share(world.user_id)
         assert terms | said.keys() <= named
         _the_windows_are_all_there(named, world, job)
         page = read("page")
-        assert page.keys() == share
+        assert page.keys() - share == {
+            f"{name}/opens-on" for name in {name.rpartition("/")[0] for name in windows & share}
+            if not page[name].startswith("answered")}
+        assert page.keys() >= share
         assert {name: page[name] for name in said if name in page} == {
             name: amounts for name, amounts in said.items() if name in page}
         assert not any(page.get(name, "").startswith("answered") for name in terms)
 
+    @pytest.fixture(name="read_only")
+    def _read_only(self, app, read, monkeypatch, world):
+        """Read the pages at some paths alone, each as it opens and in its windows."""
+        def only(*paths):
+            """Their figures.  Each token is a new one, as it is where the clock moves on."""
+            asked = [
+                address for address in addresses(app, BalanceContext.build(world.user_id))
+                if address.url.partition("?")[0].strip("/") in paths
+            ]
+            monkeypatch.setattr(pages, "addresses", lambda _app, _ctx: asked)
+            tokens = count()
+            monkeypatch.setattr(
+                "flask_wtf.csrf.generate_csrf", lambda: f"token-{next(tokens)}")
+            return read("page")
+        return only
+
+    def test_the_window_each_page_opens_on(self, read_only, seed_user, world):
+        """Today is in the fifth paycheck.  Spending opens on the last month that is over, and
+        every other page on the window today is in, its first list or its first section.
+
+        Each names that window alone, though nothing is spent or earned in most of them, so many
+        say the same amounts.  The grid is asked for in the whole schedule, which it never opens
+        on; a page that needs a day answers none without it.
+        """
+        job = make_salary_profile(seed_user, db.session).id
+        db.session.commit()
+        today, now = display_today(), f"paycheck-{world.paydays[4]}"
+        bank = f"accounts/{world.checking}/statements"
+        opens_on = {
+            "analytics/balance-sheet": str(today),
+            "analytics/calendar": f"month-{today:%Y-%m}",
+            "analytics/income-statement": now,
+            "analytics/spending": f"month-{today.replace(day=1) - _DAY:%Y-%m}",
+            "analytics/taxes": f"year-{today:%Y}",
+            "salary": f"job-{job}-{now}",
+            "settings": "general",
+            bank: "page-1",
+            f"{bank}/reconcile": "to_explain",
+            "grid": "none of its windows",
+        }
+        page = read_only(*opens_on, f"{bank}/lines")
+        assert {
+            name.removesuffix("/opens-on"): window
+            for name, window in page.items() if name.endswith("/opens-on")
+        } == opens_on
+        assert page[f"{bank}/lines"] == "answered 404"
+
+    def test_a_sheet_whose_own_today_is_a_day_early(self, read_only, monkeypatch):
+        """Asked for today it answers with the day before, so it is the same page on both."""
+        yesterday, today = display_today() - _DAY, display_today()
+        monkeypatch.setattr("app.routes.analytics.display_today", lambda: yesterday)
+        page = read_only("analytics/balance-sheet")
+        assert page["analytics/balance-sheet/opens-on"] == f"{yesterday}, {today}"
+
+    def test_a_warning_waiting_for_the_next_page_is_not_on_it(self, read_only, world):
+        """Checking has no page of a property: it is answered with a warning, drawn on the next
+        whole page the browser asks for, which is here the one of its bank files."""
+        account = f"accounts/{world.checking}"
+        page = read_only(f"{account}/property", f"{account}/statements")
+        assert list(page)[:2] == [f"{account}/property", f"{account}/statements"]
+        assert page[f"{account}/property"] == "answered 302"
+        assert page[f"{account}/statements/opens-on"] == "page-1"
+
+    @pytest.fixture(name="read_opening_as")
+    def _read_opening_as(self, app, read, read_only, monkeypatch):
+        """Read one page as it is, then with the app opening it on another window."""
+        def opening_as(path, window):
+            """The two readings: *window* is the query the page then opens as if asked."""
+            endpoint, _ = app.url_map.bind("localhost").match(f"/{path}")
+            view, before = app.view_functions[endpoint], read_only(path)
+
+            def opens_wrongly():
+                """Answer as the app does, but for a request that chooses nothing."""
+                if not the_request.args:
+                    the_request.args = ImmutableMultiDict(window)
+                return view()
+            monkeypatch.setitem(app.view_functions, endpoint, opens_wrongly)
+            return before, read("page")
+        return opening_as
+
+    def test_a_balance_sheet_that_opens_on_yesterday(self, read_opening_as):
+        """Nothing is entered for today, as is usual, so its amounts are yesterday's: the window
+        it opened on is all that moves."""
+        today, path = display_today(), "analytics/balance-sheet"
+
+        before, after = read_opening_as(path, {"as_of": str(today - _DAY)})
+
+        assert before[f"{path}/{today}"] == before[f"{path}/{today - _DAY}"]
+        assert {name: (before[name], after[name]) for name in before | after
+                if before.get(name) != after.get(name)} == {
+            f"{path}/opens-on": (str(today), str(today - _DAY))}
+
+    def test_a_grid_that_opens_one_paycheck_late(self, read_opening_as, seed_user, periods):
+        """5.00 is paid today, which a grid that starts at the next paycheck lacks: the page as
+        it opens moves, and the same page in each of its windows does not."""
+        create_settled_cash_transaction(
+            seed_user, periods[4], Decimal("5.00"), name="Today's lunch",
+            category=seed_user["categories"]["Groceries"], settled_on=display_today(),
+        )
+        db.session.commit()
+
+        before, after = read_opening_as("grid", {"offset": "1"})
+
+        assert before.keys() == after.keys() and len(after) > 1
+        assert [name for name in after if after[name] != before[name]] == ["grid"]
+
+
+def _add_terms(seed_user):
+    """Give the owner a card, its terms stated twice, and return the pages that edit them."""
+    card = add_card(seed_user).id
+    for begin in (None, _TERMS_FROM):
+        set_terms(card, seed_user["user"].id, begin, _terms(due_day=27, days=22))
+    return {f"accounts/{card}/card/terms/{begin}/edit" for begin in ("starting", _TERMS_FROM)}
+
 
 def _the_windows_are_all_there(named, world, job):
-    """Each page that shows one window at a time is asked for in every one of them."""
+    """Each page that shows one window at a time is asked for as it opens and in every one."""
     days = days_in_range(world.paydays[0], world.last_day)
     months = {f"month-{day:%Y-%m}" for day in days}
     years = {f"year-{day:%Y}" for day in days}
@@ -352,7 +473,8 @@ def _the_windows_are_all_there(named, world, job):
         "analytics/income-statement": paychecks | months | years,
         "analytics/spending": months,
         "analytics/taxes": years,
-        "analytics/balance-sheet": come,
+        "analytics/balance-sheet": {
+            *come, str(display_today() - _DAY), str(display_today())},
         f"{lists}/lines": come,
         f"{lists}/agreement/day": come,
         f"{lists}/reconcile": {
@@ -365,6 +487,7 @@ def _the_windows_are_all_there(named, world, job):
         assert {
             name.rpartition("/")[2] for name in named if name.rpartition("/")[0] == path
         } >= windows, path
+        assert path in named
 
 
 class TestWhichPages:
@@ -394,13 +517,35 @@ class TestWhichPages:
         assert LEFT_OUT.keys() | WINDOWS.keys() <= routes
         assert not LEFT_OUT.keys() & WINDOWS.keys()
 
-    def test_a_page_of_one_day_is_read_on_a_payday_that_is_today(self, asked, monkeypatch, world):
-        """The fifth payday is today, so five have come."""
-        freeze_today(monkeypatch, world.paydays[4])
+    @pytest.mark.usefixtures("world")
+    def test_every_page_with_windows_is_asked_for_as_it_opens_too(self, app, asked, seed_user):
+        """Beside each window of a page is the page with nothing chosen, called by its path alone.
+
+        Every route that has windows is among them.
+        """
+        make_salary_profile(seed_user, db.session)
+        db.session.commit()
+        url = asked()
+        chosen = {name: asks.partition("?")[0] for name, asks in url.items() if "?" in asks}
+        assert {name: url.get(name.rpartition("/")[0]) for name in chosen} == chosen
+        routes = app.url_map.bind("localhost")
         assert {
-            name.rpartition("/")[2] for name in asked()
-            if name.startswith("analytics/balance-sheet/")
-        } == {str(payday) for payday in world.paydays[:5]}
+            routes.match(path, return_rule=True)[0].rule for path in chosen.values()
+        } == WINDOWS.keys()
+
+    def test_a_page_of_one_day_is_read_on_a_payday_that_is_today(self, asked, monkeypatch, world):
+        """The fifth payday is today, so five have come, and today is asked for once.
+
+        The balance sheet is asked for on the day before too, and its days in their order, which
+        is that of the windows it is said to open on.
+        """
+        freeze_today(monkeypatch, world.paydays[4])
+        come, lines = [str(payday) for payday in world.paydays[:5]], (
+            f"accounts/{world.checking}/statements/lines")
+        asks = [name.rpartition("/")[::2] for name in asked()]
+        assert [day for path, day in asks if path == lines] == come
+        assert [day for path, day in asks if path == "analytics/balance-sheet"] == [
+            *come[:4], str(world.paydays[4] - _DAY), come[4]]
 
     def test_every_page_of_the_bank_files_is_read(self, asked, world):
         """Files are imported until the newest page holds no more, and one is on a second."""
@@ -443,7 +588,8 @@ class TestWhichPages:
         """A page that broke is never a figure."""
         monkeypatch.setitem(app.view_functions, "debt_strategy.dashboard", lambda: ("", 500))
         monkeypatch.setattr(pages, "addresses", lambda _app, _ctx: [
-            Address(name=("debt-strategy",), url="/debt-strategy", asked_by=world.user_id),
+            Address(
+                page=("debt-strategy",), window="", url="/debt-strategy", asked_by=world.user_id),
         ])
         with pytest.raises(NothingMeasured, match="/debt-strategy answered 500"):
             read_figures(app, {"page": pages.read})

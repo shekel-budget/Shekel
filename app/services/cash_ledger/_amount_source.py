@@ -98,7 +98,7 @@ and from having left Projected, neither of which
 ``ck_transactions_amount_ownership`` can see -- so four live doors could write a
 row the schema admits and this dispatch refuses: a pay-period move alone sets the
 flag (``routes/transactions/mutations.py:251``), carry-forward sets it in a bulk
-``query.update`` no ORM validator sees (``carry_forward_service/_execute.py:157``),
+``query.update`` no ORM validator sees (``carry_forward_service._discrete``),
 and Cancelled (and Credit, a status until step#1034) left Projected WITHOUT entering
 the settled band, so no freeze ever fired.  Production carried 7 Cancelled and 2 Credit
 template-linked rows then and ``routes/grid/_items.py``'s ``load_grid_items`` loads every one
@@ -204,7 +204,7 @@ def _resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
     (**ruling#3973**)::
 
         amount(row) = own amount(row)
-                      + sum(unspent_budget(amount(source), source.entries)
+                      + sum(what is left of amount(source)
                             for each source in row.carried_from)
 
     :func:`_own_transaction_amount` is the rule dispatch, which this function
@@ -312,8 +312,8 @@ def _resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
             -- ``amount_rule`` can still raise ``KeyError`` for a ref member
             added without a rule beside it, which is documented at that
             dispatch -- **and a second clause here said otherwise until plan
-            step X-au-g-2c-1 re-took it.**  That clause named
-            ``UndatedSettleError``, "propagated from the DERIVE-mode loan arm,
+            step X-au-g-2c-1 re-took it.**  That clause named a refusal of a
+            missing settle day, "propagated from the DERIVE-mode loan arm,
             whose producer loads the loan's payment history" -- true when it was
             written and false since plan step **X-au-g-1** deleted that load.
             The derive arm reaches ``_loan_installment._installment_cash``,

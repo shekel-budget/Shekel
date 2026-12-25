@@ -29,15 +29,15 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import SettledDayBasisEnum
 from app.extensions import db as _db
 from app.models.account import AccountAnchorHistory
-from app.services import anchor_service, transaction_service
+from app.services import cash_anchor_service, transaction_service
 from app.services.anchor_service import AnchorTrueUpOutcome
-from app.services.settle_day import SettleDay
 from tests._cards import tick_the_purchases
+from tests._events import payment_of
 from tests._ledger_reads import account_net
 from tests._test_helpers import (
+    an_entered_day,
     create_account_of_type,
     freeze_today,
     generate_row_of,
@@ -81,7 +81,7 @@ def _settled_bill_paid_from(seed_user, period, tender, day, *, account=None):
     _db.session.commit()
     transaction_service.settle_transaction(
         row,
-        settle_day=SettleDay(day=day, basis=SettledDayBasisEnum.ENTERED),
+        settle_day=an_entered_day(day),
         tender_account_id=tender.id,
     )
     _db.session.commit()
@@ -109,7 +109,7 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
         Checking is put on the card that day by a Credit press and ticked on
         that balance (ruling ruling#5061), so the
         assertion absorbs it: the card's lines are the -500.00 opening, the
-        -120.00 payment and a +120.00 true-up.  Undo CC takes the payment off
+        -120.00 payment and a +120.00 true-up.  Undo payment takes it off
         the card, and Paid from Checking that day books it there, so the
         card's records hold no payment, its true-up returns to 0.00, and
         Checking carries the payment on top of its 2024 opening:
@@ -142,7 +142,7 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
             )
             _db.session.commit()
             tick_the_purchases(card)
-            assert row.covering_movements[0].account_id == card.id
+            assert payment_of(row).side.account_id == card.id
             scenario_id = row.scenario_id
             assert account_net(
                 _db.session, card.id, scenario_id,
@@ -151,18 +151,16 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
                 _db.session, checking.id, scenario_id,
             ) == Decimal("1000.00"), "CONTROL: Checking holds no payment yet"
 
-            transaction_service.undo_credit(row)
+            transaction_service.undo_payment(row)
             _db.session.commit()
             transaction_service.settle_transaction(
                 row,
-                settle_day=SettleDay(
-                    day=_opening_day(card), basis=SettledDayBasisEnum.ENTERED,
-                ),
+                settle_day=an_entered_day(_opening_day(card)),
                 tender_account_id=checking.id,
             )
             _db.session.commit()
 
-            assert row.covering_movements[0].account_id == checking.id
+            assert payment_of(row).side.account_id == checking.id
             assert account_net(
                 _db.session, card.id, scenario_id,
             ) == Decimal("-500.00")
@@ -202,7 +200,7 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
             assert account_net(
                 _db.session, checking.id, scenario_id,
             ) == Decimal("880.00"), "CONTROL: the payment rides on the 2024 opening"
-            assert anchor_service.apply_anchor_true_up(
+            assert cash_anchor_service.apply_anchor_true_up(
                 account=checking, new_balance=Decimal("1000.00"),
                 observed_on=day,
             ).outcome is AnchorTrueUpOutcome.COMMITTED
@@ -212,7 +210,7 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
 
             _move_paid_from(row, savings)
 
-            assert row.covering_movements[0].account_id == savings.id
+            assert payment_of(row).side.account_id == savings.id
             assert account_net(
                 _db.session, checking.id, scenario_id,
             ) == Decimal("1000.00")

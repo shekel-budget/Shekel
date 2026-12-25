@@ -27,6 +27,7 @@ from app.services import (
 from app.services.balance_at import BalanceContext
 from app.services.row_valuation import settled_figure
 from app.utils.balance_predicates import is_projected
+from tests._events import purchases_of
 from tests._test_helpers import (
     an_entered_day,
     generate_row_of,
@@ -68,7 +69,7 @@ def _carried(seed_user, seed_periods, *purchases, budget="157.60"):
     target = generate_row_of(template, seed_periods[1])
     repriced_by_the_owner(source, budget)
     for amount in purchases:
-        _add_entry(source, seed_user, amount)
+        _add_entry(source, amount)
     db.session.commit()
     _carry(seed_user, seed_periods[0], seed_periods[1])
     return source, target
@@ -153,7 +154,7 @@ class TestTheBudgetComesBackWhole:
 
             _assert_rolled_into(target, "100.00")
             assert _plan_of(source) == Decimal("100.00")
-            assert [entry.amount for entry in source.purchases] == [
+            assert [one.amount for one in purchases_of(source)] == [
                 Decimal("65.00"),
             ]
 
@@ -183,8 +184,7 @@ class TestItIsRefusedOnceTheMoneyWasSpent:
             assert str(refused.value) == (
                 'What "Spending Money" had left was carried into '
                 f'"Spending Money" in the {payday} paycheck, and that one is '
-                "already paid. Set that one back to Projected first, then set "
-                "this one back."
+                "already paid. Undo or reopen that one first, then this one."
             )
             # Refused ahead of any write: a commit here stores nothing.
             db.session.commit()
@@ -281,10 +281,10 @@ class TestAnEnvelopeThatCarriedNothingComesBack:
             db.session.commit()
             _assert_rolled_into(target, "100.00", source)
             errant = next(
-                entry for entry in source.purchases
-                if entry.amount == Decimal("40.00")
+                one for one in purchases_of(source)
+                if one.amount == Decimal("40.00")
             )
-            entry_service.delete_entry(errant.id, seed_user["user"].id)
+            entry_service.delete_entry(errant.ref, seed_user["user"].id)
             db.session.commit()
             db.session.expire_all()
 

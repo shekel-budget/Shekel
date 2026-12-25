@@ -5,8 +5,8 @@ account delete's refusal of an account any recurring transfer names held
 every card, and the history check counted the payment's own projected rows as
 history.  The payment is the card's plan now: the delete takes it through the
 transfers' own delete act, and the history check asks of it only what the
-Recurring page's own delete keeps -- a settled transfer, soft-deleted or not,
-and one holding a payment.  A card with history archives, its payment with
+Recurring page's own delete keeps -- a settled transfer, soft-deleted or not.
+A card with history archives, its payment with
 it.  Any other recurring transfer naming the card still refuses.
 """
 
@@ -91,6 +91,34 @@ class TestDeletingACardDeletesItsPayment:
             assert db.session.query(Transfer).filter(
                 Transfer.to_account_id == card_id,
             ).count() == 0
+
+    def test_a_card_whose_payment_was_paid_and_undone_is_deleted_with_it(
+        self, app, auth_client, seed_user,
+    ):
+        """The first payment row marked Paid, then set back: no history, so both are deleted.
+
+        The undo removes its payment (step#6229), so nothing the owner recorded
+        is lost.  While a revert kept one the card archived instead, the row
+        left on the budget (ruling R-CC65).
+        """
+        with app.app_context():
+            card, payment = _retype_into_a_card(auth_client, seed_user)
+            card_id, payment_id = card.id, payment.id
+            for status in (StatusEnum.DONE, StatusEnum.PROJECTED):
+                transfer_service.update_transfer(
+                    _live_rows(payment_id)[0], seed_user["user"].id,
+                    status_id=ref_cache.status_id(status),
+                )
+                db.session.commit()
+
+            auth_client.post(f"/accounts/{card_id}/hard-delete")
+
+            assert _flashes(auth_client) == [
+                "Account 'Visa' permanently deleted, and its payment "
+                "'Pay off Visa' with it."
+            ]
+            assert _reload(Account, card_id) is None
+            assert _transfers_of(payment_id) == []
 
     def test_an_archived_card_is_deleted_with_its_archived_payment(
         self, app, auth_client, seed_user,
@@ -250,35 +278,6 @@ class TestACardWithHistoryIsArchivedWithItsPayment:
                 _ARCHIVED_INSTEAD + f"{len(later)} projected payment(s) removed."
             ]
             _assert_archived_with_its_payment(card, payment)
-
-    def test_a_row_holding_a_recorded_payment_archives_and_stays(
-        self, app, auth_client, seed_user,
-    ):
-        """A payment row marked Paid and set back to Projected: history, and it stays.
-
-        A revert keeps the settle's payment on each leg (ruling R-BAL61); the
-        row is not settled, so only the holding question sees it (ruling
-        R-CC65), and the archive leaves it on the budget, named.
-        """
-        with app.app_context():
-            card, payment = _retype_into_a_card(auth_client, seed_user)
-            first, *later = _live_rows(payment.id)
-            for status in (StatusEnum.DONE, StatusEnum.PROJECTED):
-                transfer_service.update_transfer(
-                    first, seed_user["user"].id,
-                    status_id=ref_cache.status_id(status),
-                )
-                db.session.commit()
-
-            auth_client.post(f"/accounts/{card.id}/hard-delete")
-
-            assert _flashes(auth_client) == [
-                _ARCHIVED_INSTEAD + f"{len(later)} projected payment(s) "
-                "removed; the row holding a recorded payment stays on your "
-                "budget."
-            ]
-            _assert_archived_with_its_payment(card, payment)
-            assert _live_rows(payment.id) == [first]
 
     def test_a_transfer_naming_no_definition_is_still_history(
         self, app, auth_client, seed_user, seed_periods_today,

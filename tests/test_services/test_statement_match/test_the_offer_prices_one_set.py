@@ -10,7 +10,6 @@ figures, and the screen's statements do not grow with the number of
 distinct definitions it offers.
 """
 
-import re
 from decimal import Decimal
 
 from app.extensions import db
@@ -28,6 +27,8 @@ from tests._test_helpers import (
     make_every_period_rule,
     make_expense_template,
     state_template_price,
+    table_read,
+    leftover_answer_for,
 )
 
 from ._builders import a_basis
@@ -52,6 +53,7 @@ def _an_unpriced_bill(seed_user, period):
         account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        leftover_answer_id=leftover_answer_for(),
         name="Never Stated",
     )
     db.session.add(template)
@@ -131,9 +133,6 @@ class TestAnUnpriceableItemIsItsOwnAnswer:
             )
 
 
-_TABLE_READ = re.compile(r"\bFROM ([a-z_]+\.[a-z_]+)")
-
-
 def _tables_offering(seed_user):
     """Return the tables checking's offer set reads, fresh after a commit, and its rows.
 
@@ -149,7 +148,7 @@ def _tables_offering(seed_user):
         lambda: candidates_for(seed_user["account"].id, calendar, basis),
     )
     return (
-        [_TABLE_READ.search(text).group(1) for text, _params in statements],
+        [table_read(text) for text, _params in statements],
         offered.rows,
     )
 

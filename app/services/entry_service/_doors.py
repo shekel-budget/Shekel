@@ -23,15 +23,19 @@ from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.models.user import User
 from app import ref_cache
+from app.enums import LeftoverAnswerEnum
 from app.exceptions import NotFoundError, ValidationError
 from app.services import match_press, match_withdrawal, movement_removal
+from app.services.money_moved import Share, purchases_of
 from app.services.movement_account import re_point_movement
 from app.services.owned_transaction import load_owned_transaction
-from app.services.settle_day import record_settle_day, recorded_settle_day
+from app.services.settle_day import recorded_settle_day
+from app.services.settle_day_writer import record_settle_day
 from app.services.entry_service._details import (
     EntryDetails,
+    charged_on,
+    posting_day_update,
     purchase_account_id,
-    settle_day_after_move,
     tick_edit,
 )
 from app.services.entry_service._refusals import (
@@ -41,9 +45,9 @@ from app.services.entry_service._refusals import (
     _reject_zero_amount,
     _reject_settled_before_purchase,
     _reject_settlement_record,
+    cancelled_purchase_refusal,
     deleted_row_purchase_refusal,
 )
-from app.utils.balance_predicates import is_cancelled
 from app.utils.hidden_row import HiddenRow
 from app.utils.log_events import (
     BUSINESS,
@@ -125,7 +129,8 @@ def create_entry(
         details: :class:`EntryDetails` -- the purchase content (the figure
             with who wrote it, description, purchased_on, the account or the
             CC tick, and the posting day -- with the basis that says how it is
-            known -- where the caller already has one).
+            known -- where the caller already has one; a card's own interest or
+            fee has the day it is dated, :func:`~._details.charged_on`).
         form_key: The one-time key of the form recording it, or ``None`` where
             the form carries none (step#1038, task#6169).  Beside the details
             because it is of the act and nothing the purchase says.  A caller
@@ -190,41 +195,41 @@ def create_entry(
         # add-purchase route also shows for a row that is gone.
         raise ValidationError(deleted_row_purchase_refusal(HiddenRow.of(txn)))
 
-    # Entry-capable: purchase tracking must be enabled on the row's
-    # DEFINITION (its ``is_envelope``), which every row names.  Resolved by
-    # Transaction.tracks_purchases (ruling **R-BAL73**,
-    # plan step ``balance:X-bi-7d-2``).
-    if not txn.tracks_purchases:
-        raise ValidationError(
-            "This transaction does not support individual purchase tracking. "
-            "Enable 'Track individual purchases' on the transaction "
-            "or its template first."
-        )
-
-    # Expense-only guard.
+    # Expense-only guard.  Before the one below it, whose advice an income row
+    # cannot take: income is only ever unpaid until paid
+    # (``ref.leftover_answers_by_type``, step#6530).
     if txn.is_income:
         raise ValidationError(
             "Cannot add purchase entries to income transactions."
         )
 
-    # Status guard: a CANCELLED transaction cannot accept entries -- it is
-    # excluded from balance, so adding entries makes no sense.  Routed
-    # through the centralized per-status predicate (D6-09 / MED-02).  A
+    # Entry-capable: purchase tracking must be enabled on the row's
+    # DEFINITION (what happens to its leftover money), which every row names.
+    # Resolved by Transaction.tracks_purchases (ruling **R-BAL73**,
+    # plan step ``balance:X-bi-7d-2``).
+    if not txn.tracks_purchases:
+        raise ValidationError(
+            "This transaction does not support individual purchase tracking. "
+            "Set what happens to its leftover money to '"
+            f"{LeftoverAnswerEnum.BACK_TO_CHECKING.value}' or "
+            f"'{LeftoverAnswerEnum.CARRIES_OVER.value}' first."
+        )
+
+    # Status guard: a CANCELLED transaction cannot accept entries -- it
+    # expects no spending, so a purchase belongs under a live one.  A
     # second guard refused a row stored in Credit (OQ-10: an envelope puts
     # each purchase on the card by its CC tick) until step#1034's migration
     # left no row in that status (ruling#5552).
-    if is_cancelled(txn):
-        raise ValidationError(
-            "Cannot add entries to a cancelled transaction."
-        )
+    cancelled = cancelled_purchase_refusal(txn)
+    if cancelled is not None:
+        raise ValidationError(cancelled)
     # The DAY the pair states, unwrapped once for the three refusals that are
     # about the day and not about how it is known (plan step **X-az**).  They
     # take a ``date`` rather than the pair because none of them reads the basis:
     # a day in the future is not a fact whatever named it, and money cannot
     # leave before it was spent whoever says when it left.
-    posting_day = (
-        details.settle_day.day if details.settle_day is not None else None
-    )
+    settle_day = charged_on(txn, details)
+    posting_day = settle_day.day if settle_day is not None else None
 
     # A settled row that records one fixed figure takes no purchase; a paid
     # envelope whose purchases are its figure does (**ruling#4901**).
@@ -252,7 +257,7 @@ def create_entry(
     # accepts a field and leaves its rules to the OTHER door is a boundary that
     # holds on one and not the other, which is exactly what
     # :func:`_reject_future_purchase_date`'s own docstring warns against.  Both
-    # are no-ops for the ``None`` every hand-typed purchase is born with.
+    # are no-ops for the ``None`` a hand-typed purchase is born with.
     _reject_future_posting_day(posting_day)
     _reject_settled_before_purchase(details.purchased_on, posting_day)
 
@@ -290,7 +295,7 @@ def create_entry(
     # rather than as two constructor kwargs so this door and
     # :func:`update_entry` cannot come to disagree about which columns the
     # pair is -- and so the constructor cannot state half of it.
-    record_settle_day(entry, details.settle_day)
+    record_settle_day(entry, settle_day)
     db.session.add(entry)
     db.session.flush()
 
@@ -319,8 +324,7 @@ def create_entry(
         # a receipt naming only the day cannot tell a bank observation from
         # a bound, and the two mean different things about this purchase.
         settled_day_basis=(
-            details.settle_day.basis.value
-            if details.settle_day is not None else None
+            settle_day.basis.value if settle_day is not None else None
         ),
     )
 
@@ -394,7 +398,7 @@ def update_entry(
     **``settle_day`` is the PAIR, not the column** (plan step **X-az**): a
     :class:`app.services.settle_day.SettleDay` carrying the day AND how that day
     is known, written to ``settled_on`` and ``settled_day_basis_id`` together by
-    :func:`app.services.settle_day.record_settle_day`.  The key is not a column
+    :func:`app.services.settle_day_writer.record_settle_day`.  The key is not a column
     name because the value is not one column, and the three callers each state a
     different basis -- the entry PATCH ``entered``, the statement matcher
     ``observed``, and the reconcile panel writes its own ``asserted`` days
@@ -487,10 +491,11 @@ def update_entry(
     moves_to = tick_edit(
         entry, valid_updates.get("on_card"), valid_updates.get("card_account_id"),
     )
-    if moves_to is not None:
-        # The posting day the move leaves, BEFORE the two day rules below, so
-        # they are checked on the result (``_details.settle_day_after_move``).
-        valid_updates["settle_day"] = settle_day_after_move(entry, valid_updates)
+    # The posting day the save's other changes leave, BEFORE the two day rules
+    # below, so they are checked on the result.
+    valid_updates |= posting_day_update(
+        entry, valid_updates, moves=moves_to is not None,
+    )
 
     # The same boundary the create door applies, and only when the caller is
     # actually moving the date -- a partial update that leaves ``purchased_on``
@@ -549,7 +554,7 @@ def update_entry(
         # Two keys are VALUES rather than columns, and each is written through
         # the one writer of its pair.  ``settle_day`` is the day AND the basis
         # that says how the day is known, and
-        # :func:`app.services.settle_day.record_settle_day` writes both (plan
+        # :func:`app.services.settle_day_writer.record_settle_day` writes both (plan
         # step **X-az**).  A ``setattr`` here would put a
         # :class:`~app.services.settle_day.SettleDay` into ``settled_on`` and
         # leave the basis unwritten, which the table's own
@@ -587,7 +592,7 @@ def update_entry(
     # UNRENDERABLE while an assertion resets the ledger -- the fold emits the
     # purchase on its settle day and the correction on the statement's, so the
     # balance stops equalling what the user asserted (see
-    # ``StatementCoverage._recorded_anchor_id`` for the theorem and the
+    # ``StatementCoverage._index_holding`` for the theorem and the
     # production figure).  Refusing the edit would trap a user who is doing
     # exactly what the panel's own copy asks -- *"correct it if your statement
     # shows a different day"* -- so the day wins and the observation is dropped
@@ -720,15 +725,13 @@ def delete_entry(
 
 def get_entries_for_transaction(
     transaction_id: int, user_id: int,
-) -> list[TransactionEntry]:
-    """Return a transaction's PURCHASES, in ``TransactionEntry.listed_order``.
+) -> list[Share]:
+    """Return a transaction's PURCHASES, in the order its list shows them.
 
     Validates ownership before returning them.  The purchases and never the
-    whole family (:attr:`~app.models.transaction.Transaction.purchases`,
-    ruling **R-BAL68**): the status seam's covering movement is an entry the
-    seam wrote for the row's own close, and the list this feeds
-    (``grid/_transaction_entries.html`` through the HTMX refresh) is what
-    the owner reads back as what they spent.
+    row's own payment (:func:`app.services.money_moved.purchases_of`, ruling
+    **R-BAL68**): the list this feeds (``grid/_transaction_entries.html``
+    through the HTMX refresh) is what the owner reads back as what they bought.
 
     Args:
         transaction_id: The parent transaction ID.
@@ -744,4 +747,4 @@ def get_entries_for_transaction(
 
     txn = load_owned_transaction(transaction_id, owner_id)
 
-    return txn.purchases
+    return purchases_of(txn)

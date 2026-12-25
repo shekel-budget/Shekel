@@ -52,10 +52,11 @@ from app.services.cash_ledger._input_graph import (
     _inputs_missing,
     _load_options,
 )
+from tests._events import planted
 from tests._test_helpers import (
-    add_entry,
     add_txn,
     capture_sql_statements,
+    table_read,
 )
 
 from ._helpers import (
@@ -127,26 +128,24 @@ _DOORS = {
 }
 
 
-_TABLE_READ = re.compile(r"\bFROM ([a-z_]+\.[a-z_]+)")
-
 _TABLE_WRITTEN = re.compile(r"^(UPDATE|INSERT INTO|DELETE FROM) ([a-z_]+\.[a-z_]+)")
 
 
 def _tables(statements):
     """Return the table each captured statement selects from, in order.
 
-    A statement's text up to its ``WHERE`` names what it reads; the ``IN``
-    list after it grows with the set, which is exactly the difference these
-    controls allow.  A write -- a flush of a staged change, which a case
-    asserting no statement exists to catch -- is named by its verb and
-    table, so the message that reports it can render it.
+    The table alone (``table_read``): the ``IN`` list after it grows with
+    the set, which is exactly the difference these controls allow.  A write
+    -- a flush of a staged change, which a case asserting no statement exists
+    to catch -- is named by its verb and table, so the message that reports it
+    can render it.
     """
     found = []
     for text, _params in statements:
         written = _TABLE_WRITTEN.match(text)
         found.append(
             " ".join(written.groups()) if written
-            else _TABLE_READ.search(text).group(1)
+            else table_read(text)
         )
     return found
 
@@ -811,15 +810,16 @@ class TestThePlanDoorReadsAnExpensesPurchases:
 
         The row carries a purchase, so its entries are a relationship with
         something to fetch: had the door asked for them, the re-select would
-        show here.  Its figure is its contribution, +2000.00.
+        show here.  Its figure is its contribution, +2000.00.  No door puts a
+        purchase on income: this one is written past them, for that reason.
         """
         paycheck = add_txn(
             db.session, seed_user, seed_periods[1], "Paycheck", "2000.00",
             is_income=True, category_key="Salary",
         )
-        add_entry(
-            db.session, seed_user, paycheck, Decimal("500.00"),
-            seed_periods[1].start_date,
+        planted(
+            paycheck, Decimal("500.00"), seed_periods[1].start_date,
+            reason="the app records no purchase on an income row",
         )
         db.session.commit()
         basis = _basis_for(seed_user)

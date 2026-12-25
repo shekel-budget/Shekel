@@ -12,9 +12,9 @@ it states against the ruling that states it:
   date (**R-BAL21**, step#5313); the row states no figure and resolves through
   amount rule 3 to the stated amount -- and keeps resolving to it on any date,
   because a first price answers every day before the next change;
-* the DUE DATE is the placed paycheck's START unless one is stated
-  (**R-BAL22**), and the row records it as the occurrence it answers
-  (``occurs_on = due_date``, **R-BAL25**);
+* a row nobody gave a DUE DATE states none and answers no occurrence, and is
+  due on the first day of the paycheck it is in (step#6536's first Decision);
+  one given a day keeps it, a payday included, and answers it (**R-BAL25**);
 * the row is born Projected and unflagged (``is_override`` False,
   **R-BAL28**), priced ``derived(TEMPLATE)``;
 * a definition may carry NO category (**R-BAL24**, migration
@@ -37,24 +37,27 @@ from app.models.template_amount_version import TemplateAmountVersion
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.one_off import (
-    RowToMove,
-    due_date_after_move,
-    due_date_for,
     OneOffToPlace,
+    PlacedDates,
+    RowToMove,
+    another_row_answers,
+    dates_after_move,
+    day_answered,
     place_one_off,
     place_row_of,
     restate_price,
-    state_due_date,
+    state_dates,
 )
-from app.services.pay_calendar import DerivedPeriod, calendar_for
+from app.services.pay_calendar import calendar_for
 from app.services.amount_ownership import state_own_amount
+from app.services.card_row_dates import RowDates
 from app.services.recurrence_engine import unruled_row_fields
 from app.services.template_amount_service import amount_as_of, amount_versions
-from tests._test_helpers import resolved_amount
+from tests._test_helpers import resolved_amount, leftover_answer_for, is_an_envelope
 from tests._definition_price import newest_price
 
 
-def _spec(seed_user, **overrides):
+def _spec(seed_user, *, is_envelope=False, **overrides):
     """Return a Kayla's Kindle spec on the seed account, with *overrides*."""
     fields = {
         "user_id": seed_user["user"].id,
@@ -63,6 +66,7 @@ def _spec(seed_user, **overrides):
         "name": "Kayla's Kindle",
         "amount": Decimal("162.25"),
         "category_id": seed_user["categories"]["Groceries"].id,
+        "leftover_answer_id": leftover_answer_for(is_envelope=is_envelope),
     }
     fields.update(overrides)
     return OneOffToPlace(**fields)
@@ -77,13 +81,9 @@ def _period(seed_user, seed_periods_today, index):
     return period
 
 
-def _moved(held, *, source, stated=None):
-    """A row off a card holding *held*, leaving *source*, *stated* typed beside the move."""
-    return RowToMove(
-        stated=held if stated is None else stated,
-        held=held,
-        source_start=source.start_date,
-    )
+def _moved(*, shown, given=None, typed=None):
+    """A row off a card due *shown*, *given* that day or none, *typed* beside the move."""
+    return RowToMove(typed=typed, given=given, shown=shown)
 
 
 class TestWhatTheProducerMints:
@@ -109,7 +109,7 @@ class TestWhatTheProducerMints:
             )
             assert definition.account_id == seed_user["account"].id
             assert definition.user_id == seed_user["user"].id
-            assert definition.is_envelope is True
+            assert is_an_envelope(definition) is True
             assert definition.companion_visible is True
             assert definition.is_active is True
             assert definition.recurrence_rule is None
@@ -158,10 +158,10 @@ class TestWhatTheProducerMints:
                     row.template, row.due_date + timedelta(days=offset),
                 ) == Decimal("162.25")
 
-    def test_the_row_is_due_on_its_paychecks_start_and_answers_that_occurrence(
+    def test_a_row_given_no_day_states_none_and_is_due_on_its_paychecks_start(
         self, app, seed_user, seed_periods_today,
     ):
-        """R-BAL22 and R-BAL25 with no stated day."""
+        """The day it is due is worked out, so no column says somebody gave it."""
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
@@ -169,10 +169,48 @@ class TestWhatTheProducerMints:
             )
             db.session.commit()
 
+            db.session.refresh(row)
+            assert row.stated_due_date is None
+            assert row.occurs_on is None
+            assert row.on_card_from is None
             assert row.due_date == period.start_date
             assert row.due_date == seed_periods_today[4].start_date
-            assert row.occurs_on == row.due_date
             assert row.pay_period_id == seed_periods_today[4].id
+
+    def test_a_row_given_its_payday_states_it(
+        self, app, seed_user, seed_periods_today,
+    ):
+        """Due the same day as one given none, and told from it by what it states."""
+        with app.app_context():
+            period = _period(seed_user, seed_periods_today, 4)
+            row = place_one_off(
+                _spec(seed_user), period, scenario_id=seed_user["scenario"].id,
+                due_date=period.start_date,
+            )
+            db.session.commit()
+
+            db.session.refresh(row)
+            assert row.stated_due_date == period.start_date
+            assert row.occurs_on == period.start_date
+            assert row.due_date == period.start_date
+
+    def test_a_row_added_to_a_card_is_due_the_day_it_was_added(
+        self, app, seed_user, seed_periods_today,
+    ):
+        """Three days into the paycheck: due then, with no day stated (ruling#2965)."""
+        with app.app_context():
+            period = _period(seed_user, seed_periods_today, 4)
+            added = period.start_date + timedelta(days=3)
+            row = place_one_off(
+                _spec(seed_user), period, scenario_id=seed_user["scenario"].id,
+                on_card_from=added,
+            )
+            db.session.commit()
+
+            db.session.refresh(row)
+            assert row.stated_due_date is None
+            assert row.occurs_on is None
+            assert row.due_date == added
 
     def test_a_stated_due_date_is_honoured_and_dates_no_price(
         self, app, seed_user, seed_periods_today,
@@ -283,7 +321,7 @@ class TestPlacingARowOfAnExistingDefinition:
             assert later.id != row.id
             assert later.pay_period_id == seed_periods_today[6].id
             assert later.due_date == second.start_date
-            assert later.occurs_on == later.due_date
+            assert later.occurs_on is None
             assert later.recurs is False
             assert later.tracks_purchases is True
             assert resolved_amount(later) == Decimal("0.00")
@@ -310,93 +348,118 @@ class TestPlacingARowOfAnExistingDefinition:
             )
             db.session.commit()
 
-            said = unruled_row_fields(row.template, row.due_date)
+            said = unruled_row_fields(row.template, RowDates(None, None, None))
             assert row.account_id == said.account_id
             assert row.name == said.name
             assert row.category_id == said.category_id
             assert row.transaction_type_id == said.transaction_type_id
             assert row.amount_ownership == said.amount_ownership
-            assert row.due_date == said.due_date
+            assert row.stated_due_date == said.due_date
 
 
-class TestTheDueDateRule:
-    """``due_date_for``: the one statement of R-BAL22 for a placed row."""
+class TestAMovedRowOffACard:
+    """``dates_after_move`` off a card: a day given stays, and none follows the paycheck."""
 
-    def test_a_stated_day_wins_and_none_means_the_paychecks_start(
+    def test_a_row_given_no_day_follows_its_paycheck(
         self, app, seed_user, seed_periods_today,
     ):
-        """Both arms, on the derived period."""
-        with app.app_context():
-            period = _period(seed_user, seed_periods_today, 2)
-            assert due_date_for(None, period) == period.start_date
-            stated = period.start_date + timedelta(days=3)
-            assert due_date_for(stated, period) == stated
-
-
-class TestAMovedRowIsRePlaced:
-    """``due_date_after_move``: R-BAL33, the R-BAL22 default following the placement."""
-
-    def test_the_default_follows_and_a_stated_day_stays(
-        self, app, seed_user, seed_periods_today,
-    ):
-        """Both arms, on derived periods; the miss the ruling names is benign."""
+        """It states none still, so it is due on the new paycheck's first day."""
         with app.app_context():
             source = _period(seed_user, seed_periods_today, 2)
             target = _period(seed_user, seed_periods_today, 3)
-            assert due_date_after_move(
-                _moved(source.start_date, source=source), target,
-            ) == target.start_date
-            stated = source.start_date + timedelta(days=6)
-            assert due_date_after_move(
-                _moved(stated, source=source), target,
-            ) == stated
-            # A stated day that happens to BE the source's start reads as
-            # the default and moves -- read by position, since R-BAL25
-            # rejected a stored marker.
-            assert due_date_after_move(
-                _moved(source.start_date, source=source), target,
-            ) != source.start_date
+            dates = dates_after_move(
+                _moved(shown=source.start_date), target.start_date,
+            )
+            assert dates == PlacedDates(None, None)
+            assert dates.shown_in(target.start_date) == target.start_date
 
-    def test_a_typed_day_off_a_card_is_read_by_position_too(
+    def test_a_day_given_stays_the_old_payday_included(
         self, app, seed_user, seed_periods_today,
     ):
-        """Off a card a day typed beside the move is read as any other date is."""
+        """Its old paycheck's first day, given, stays: it is no longer read as none."""
+        with app.app_context():
+            source = _period(seed_user, seed_periods_today, 2)
+            target = _period(seed_user, seed_periods_today, 3)
+            for given in (source.start_date, source.start_date + timedelta(days=6)):
+                dates = dates_after_move(
+                    _moved(shown=given, given=given), target.start_date,
+                )
+                assert dates == PlacedDates(given, None)
+                assert dates.shown_in(target.start_date) == given
+
+    def test_a_day_typed_beside_the_move_stands_the_old_payday_included(
+        self, app, seed_user, seed_periods_today,
+    ):
+        """Whatever the row held, given or not."""
         with app.app_context():
             source = _period(seed_user, seed_periods_today, 2)
             target = _period(seed_user, seed_periods_today, 3)
             held = source.start_date + timedelta(days=6)
-            typed = source.start_date + timedelta(days=3)
-            assert due_date_after_move(
-                _moved(held, source=source, stated=typed), target,
-            ) == typed
-            assert due_date_after_move(
-                _moved(held, source=source, stated=source.start_date), target,
-            ) == target.start_date
+            for typed in (source.start_date, source.start_date + timedelta(days=3)):
+                assert dates_after_move(
+                    _moved(shown=held, given=held, typed=typed), target.start_date,
+                ) == PlacedDates(typed, None)
+                assert dates_after_move(
+                    _moved(shown=held, typed=typed), target.start_date,
+                ) == PlacedDates(typed, None)
+
+    def test_the_day_it_came_onto_a_card_goes_where_no_card_counts_it(
+        self, app, seed_user, seed_periods_today,
+    ):
+        """Moved as an envelope, it is due on its new paycheck's first day.
+
+        A paycheck begun before it was added included: an envelope is.
+        """
+        with app.app_context():
+            source = _period(seed_user, seed_periods_today, 2)
+            earlier = _period(seed_user, seed_periods_today, 1)
+            added = source.start_date + timedelta(days=3)
+            dates = dates_after_move(
+                RowToMove(typed=None, given=None, shown=added, on_card_from=added),
+                earlier.start_date,
+            )
+            assert dates == PlacedDates(None, None)
+            assert dates.shown_in(earlier.start_date) == earlier.start_date
 
 
 class TestAMovedRowOnACard:
-    """``due_date_after_move`` on a card: ruling#2976, its clauses one by one.
+    """``dates_after_move`` on a card: ruling#2976, its clauses one by one.
 
-    The paychecks start Jan 16 and Jan 30, and today is Jan 22.  The doors and the money
-    are ``tests/test_routes/test_card_row_moved.py``.
+    The paychecks start Jan 16 and Jan 30, and today is Jan 22.  Each case holds for a day
+    given and for one worked out alike.  The doors and the money are
+    ``tests/test_routes/test_card_row_moved.py``.
     """
 
     _SOURCE_START = date(2026, 1, 16)
     _TODAY = date(2026, 1, 22)
 
-    def _after(self, seed_user, seed_periods, held, target_index, **row):
-        """The date a row holding *held* is left with, moved to the paycheck at *target_index*."""
-        row.setdefault("stated", held)
+    def _dates(self, held, payday=date(2026, 1, 30), **row):
+        """The dates a row given *held* is left with, moved to the paycheck beginning *payday*.
+
+        And the same day due where *held* is worked out, not given.
+        """
+        row.setdefault("typed", None)
         row.setdefault("card_today", self._TODAY)
-        return due_date_after_move(
-            RowToMove(held=held, source_start=self._SOURCE_START, **row),
-            _period(seed_user, seed_periods, target_index),
+        given = dates_after_move(RowToMove(given=held, shown=held, **row), payday)
+        worked_out = dates_after_move(
+            RowToMove(given=None, shown=held, on_card_from=held, **row), payday,
         )
+        assert worked_out.shown_in(payday) == given.shown_in(payday)
+        return given
+
+    def _after(self, seed_user, seed_periods, held, target_index, **row):
+        """The day a row due *held* is due, moved to the paycheck at *target_index*."""
+        payday = _period(seed_user, seed_periods, target_index).start_date
+        return self._dates(held, payday, **row).shown_in(payday)
 
     def test_a_bill_whose_date_has_passed_keeps_it(self, seed_user, seed_periods):
         """Jan 20 has passed, so it stays, moved to either paycheck."""
         assert self._after(seed_user, seed_periods, date(2026, 1, 20), 2) == date(2026, 1, 20)
         assert self._after(seed_user, seed_periods, date(2026, 1, 20), 0) == date(2026, 1, 20)
+
+    def test_a_passed_bills_day_is_written_as_one_given(self):
+        """It says when the bill was bought, so it no longer follows a paycheck."""
+        assert self._dates(date(2026, 1, 20)).stated == date(2026, 1, 20)
 
     def test_a_bill_dated_today_keeps_it(self, seed_user, seed_periods):
         """Today reads as passed: a row added today moves as it would tomorrow."""
@@ -408,12 +471,35 @@ class TestAMovedRowOnACard:
         """Dated Jan 23, a day ahead: Jan 30's paycheck has not started, so Jan 30."""
         assert self._after(seed_user, seed_periods, date(2026, 1, 23), 2) == date(2026, 1, 30)
 
+    def test_a_bill_that_follows_states_no_day_and_came_on_today(self):
+        """Nobody gave it the new one, and a true-up since it was added must not hold it."""
+        assert self._dates(date(2026, 1, 23)) == PlacedDates(None, self._TODAY)
+
+    def test_one_given_the_day_it_follows_to_keeps_it_as_given(self):
+        """Jan 30 into Jan 30's paycheck, or today into one begun: nothing about it moves."""
+        ahead = date(2026, 1, 30)
+        assert self._dates(ahead, ahead) == PlacedDates(ahead, None)
+        assert self._dates(
+            self._TODAY, self._SOURCE_START, is_extra_payment=True,
+        ) == PlacedDates(self._TODAY, None)
+
     def test_a_bill_dated_ahead_follows_to_a_paycheck_started_or_ended(
         self, seed_user, seed_periods,
     ):
         """Dated Jan 30, moved to Jan 16's (started) or Jan 2's (ended): today, Jan 22."""
         assert self._after(seed_user, seed_periods, date(2026, 1, 30), 1) == self._TODAY
         assert self._after(seed_user, seed_periods, date(2026, 1, 30), 0) == self._TODAY
+
+    def test_an_envelope_until_the_move_follows_whatever_its_date(
+        self, seed_user, seed_periods,
+    ):
+        """Jan 20 has passed, but no card counted an envelope from it: Jan 30, then today."""
+        assert self._after(
+            seed_user, seed_periods, date(2026, 1, 20), 2, was_envelope=True,
+        ) == date(2026, 1, 30)
+        assert self._after(
+            seed_user, seed_periods, date(2026, 1, 20), 1, was_envelope=True,
+        ) == self._TODAY
 
     def test_an_extra_payment_follows_whatever_its_date(self, seed_user, seed_periods):
         """Dated before, on and after today alike: Jan 30's first day, then today."""
@@ -426,44 +512,127 @@ class TestAMovedRowOnACard:
             ) == self._TODAY
 
     def test_a_date_typed_in_the_same_save_stands(self, seed_user, seed_periods):
-        """Typed, it stands on a bill or a payment, the source's first day included.
-
-        Off a card that first day reads as the default and moves; on a card it differs
-        from the held date, so it was typed.
-        """
+        """Typed, it stands on a bill or a payment, the source's first day included."""
         for extra in (False, True):
             for typed in (date(2026, 2, 3), self._SOURCE_START):
                 assert self._after(
                     seed_user, seed_periods, date(2026, 1, 25), 2,
-                    stated=typed, is_extra_payment=extra,
+                    typed=typed, is_extra_payment=extra,
                 ) == typed
 
-    def test_an_extra_payment_means_nothing_off_a_card(self, seed_user, seed_periods):
-        """With no ``card_today`` the row takes ruling R-BAL93: its Jan 20 stays."""
-        assert self._after(
-            seed_user, seed_periods, date(2026, 1, 20), 2,
-            card_today=None, is_extra_payment=True,
-        ) == date(2026, 1, 20)
+    def test_an_extra_payment_means_nothing_off_a_card(self):
+        """With no ``card_today``, a Jan 20 given it stays as any other day does."""
+        held = date(2026, 1, 20)
+        assert dates_after_move(RowToMove(
+            typed=None, given=held, shown=held, is_extra_payment=True,
+        ), date(2026, 1, 30)) == PlacedDates(held, None)
 
 
 class TestTheOneWriterOfAPlacedRowsDate:
-    """``state_due_date``: ``occurs_on = due_date`` as one act (R-BAL25)."""
+    """``state_dates``: the day given and the occurrence it answers, as one act (R-BAL25)."""
 
-    def test_both_columns_take_the_day(
+    def test_both_columns_take_the_day_and_both_lose_it(
         self, app, seed_user, seed_periods_today,
     ):
-        """One call, two columns, one value."""
+        """One call, two columns: a day given, then none, and the row shows its payday."""
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
                 _spec(seed_user), period, scenario_id=seed_user["scenario"].id,
             )
             moved_to = period.start_date + timedelta(days=9)
-            state_due_date(row, moved_to)
+            state_dates(row, PlacedDates(moved_to, None))
             db.session.commit()
             db.session.refresh(row)
-            assert row.due_date == moved_to
+            assert row.stated_due_date == moved_to
             assert row.occurs_on == moved_to
+            assert row.due_date == moved_to
+
+            state_dates(row, PlacedDates(None, None))
+            db.session.commit()
+            db.session.refresh(row)
+            assert row.stated_due_date is None
+            assert row.occurs_on is None
+            assert row.due_date == period.start_date
+
+    def test_a_day_the_row_already_states_re_keys_nothing(
+        self, app, seed_user, seed_periods_today,
+    ):
+        """A cleared cadence's survivor answers another day than it is due, and keeps it."""
+        with app.app_context():
+            period = _period(seed_user, seed_periods_today, 4)
+            due = period.start_date + timedelta(days=2)
+            row = place_one_off(
+                _spec(seed_user), period, scenario_id=seed_user["scenario"].id,
+                due_date=due,
+            )
+            row.occurs_on = period.start_date
+            db.session.commit()
+
+            state_dates(row, PlacedDates(due, None))
+            db.session.commit()
+            db.session.refresh(row)
+            assert row.stated_due_date == due
+            assert row.occurs_on == period.start_date
+
+
+class TestAnItemIsDueOnceADay:
+    """``another_row_answers`` and ``day_answered``: the sibling refusal's one question."""
+
+    def test_a_row_given_no_day_takes_the_day_it_is_due(
+        self, app, seed_user, seed_periods_today,
+    ):
+        """No index sees it, so the question does: a repeat added later would."""
+        with app.app_context():
+            period = _period(seed_user, seed_periods_today, 4)
+            scenario_id = seed_user["scenario"].id
+            row = place_one_off(_spec(seed_user), period, scenario_id=scenario_id)
+            db.session.commit()
+
+            assert day_answered(row) == period.start_date
+            assert another_row_answers(row.template_id, scenario_id, period.start_date)
+            assert not another_row_answers(
+                row.template_id, scenario_id, period.start_date, except_row_id=row.id,
+            )
+            assert not another_row_answers(
+                row.template_id, scenario_id, period.start_date + timedelta(days=1),
+            )
+
+    def test_a_row_given_a_day_takes_that_one_and_not_its_payday(
+        self, app, seed_user, seed_periods_today,
+    ):
+        """Its paycheck's first day is free for a sibling."""
+        with app.app_context():
+            period = _period(seed_user, seed_periods_today, 4)
+            scenario_id = seed_user["scenario"].id
+            given = period.start_date + timedelta(days=5)
+            row = place_one_off(
+                _spec(seed_user), period, scenario_id=scenario_id, due_date=given,
+            )
+            db.session.commit()
+
+            assert day_answered(row) == given
+            assert another_row_answers(row.template_id, scenario_id, given)
+            assert not another_row_answers(
+                row.template_id, scenario_id, period.start_date,
+            )
+
+    def test_a_dated_row_answering_no_occurrence_takes_no_day(
+        self, app, seed_user, seed_periods_today,
+    ):
+        """The line a carry adds to a repeating item is dated and claims no day."""
+        with app.app_context():
+            period = _period(seed_user, seed_periods_today, 4)
+            scenario_id = seed_user["scenario"].id
+            given = period.start_date + timedelta(days=5)
+            row = place_one_off(
+                _spec(seed_user), period, scenario_id=scenario_id, due_date=given,
+            )
+            row.occurs_on = None
+            db.session.commit()
+
+            assert day_answered(row) is None
+            assert not another_row_answers(row.template_id, scenario_id, given)
 
 
 class TestRestatePrice:
@@ -557,34 +726,3 @@ class TestTheSeriesRowIsTheDefinitions:
             ).all()
             assert len(stored) == 1
             assert stored[0].effective_date is None
-
-
-class TestTheDayARepeatingRowFollowsTo:
-    """``due_date_after_move`` with a rule's day (ruling#2991, task#3026)."""
-
-    _PAYCHECK = DerivedPeriod(
-        period_id=1, period_index=0, start_date=date(2026, 1, 30),
-        end_date=date(2026, 2, 12), end_is_projected=False,
-    )
-
-    def _moved(self, rule_day, today):
-        """A bill dated ahead on Feb 13, moved into :attr:`_PAYCHECK` on *today*."""
-        return due_date_after_move(
-            RowToMove(
-                stated=date(2026, 2, 13), held=date(2026, 2, 13),
-                source_start=date(2026, 2, 13), card_today=today, rule_day=rule_day,
-            ),
-            self._PAYCHECK,
-        )
-
-    def test_its_rules_day_inside_the_paycheck_is_its_default(self):
-        """Its rule dates it Feb 5, inside the paycheck: Feb 5, not the first day."""
-        assert self._moved(date(2026, 2, 5), date(2026, 1, 22)) == date(2026, 2, 5)
-
-    def test_today_wins_once_that_day_has_passed(self):
-        """Today is Feb 8, past the rule's Feb 5: Feb 8, or a true-up would hold it."""
-        assert self._moved(date(2026, 2, 5), date(2026, 2, 8)) == date(2026, 2, 8)
-
-    def test_its_rules_day_outside_the_paycheck_is_no_default(self):
-        """Its rule dates it Mar 5, another paycheck's: the first day, Jan 30."""
-        assert self._moved(date(2026, 3, 5), date(2026, 1, 22)) == date(2026, 1, 30)

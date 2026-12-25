@@ -40,6 +40,8 @@ from tests._test_helpers import (
     cadence_payload,
     make_cadence_rule,
     state_template_price,
+    leftover_answer_for,
+    is_an_envelope,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, MONTHLY_FIRST
 from tests._definition_price import newest_price
@@ -136,7 +138,10 @@ class TestATransactionDefinitionsEditIsRefused:
             assert _first_due(template) == straddled
 
             payload = _transaction_update_payload(template)
-            del payload["is_envelope"]
+            payload["leftover_answer_id"] = leftover_answer_for()
+            # From that paycheck: the answer is dated (step#6530), and one that
+            # started with today's would leave this row an envelope.
+            payload["leftover_start_period_id"] = str(seed_periods_today[1].id)
             resp = auth_client.post(
                 f"/templates/{template.id}", data=payload, follow_redirects=True,
             )
@@ -146,7 +151,7 @@ class TestATransactionDefinitionsEditIsRefused:
                 resp.data
             )
             saved = _reload(TransactionTemplate, template.id)
-            assert saved.is_envelope is True
+            assert is_an_envelope(saved) is True
             assert _first_due(saved) == straddled
 
     def test_keeping_the_envelope_box_ticked_is_saved(
@@ -491,7 +496,7 @@ def _transaction_template_with_rows(
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=expense.id,
         name=name,
-        is_envelope=is_envelope,
+        leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
     )
     db.session.add(template)
     db.session.flush()
@@ -564,9 +569,9 @@ def _transaction_update_payload(
 ):
     """The transaction edit form's fields, the cadence restated, as a browser posts them.
 
-    The envelope box is present only when ticked (``"on"``); a test that
-    unticks it deletes the key.  *placement* is the funding control's value,
-    ``None`` for the cadence's default.
+    The answer for money left over is the stored one, as the form opens on it;
+    a test that makes an envelope a bill states the other.  *placement* is the
+    funding control's value, ``None`` for the cadence's default.
     """
     payload = {
         "name": template.name,
@@ -574,6 +579,7 @@ def _transaction_update_payload(
         "account_id": str(template.account_id),
         "category_id": str(template.category_id),
         "transaction_type_id": str(template.transaction_type_id),
+        "leftover_answer_id": str(template.leftover_answer_id),
         "version_id": str(template.version_id),
         # The cadence restated WITHOUT a start: the stored one rides through,
         # which is what a browser posts for an untouched rule.
@@ -581,8 +587,6 @@ def _transaction_update_payload(
             unit=unit, placement=placement, states_a_start=False,
         ),
     }
-    if template.is_envelope:
-        payload["is_envelope"] = "on"
     payload.update(overrides)
     return payload
 

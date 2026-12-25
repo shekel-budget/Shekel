@@ -29,10 +29,10 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.transfer_legs import transfer_side_leg
+from tests._events import event_of
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
@@ -71,25 +71,24 @@ class TestEachSideReadsItsOwnRecord:
             assert expense.record.id != income.record.id
 
 
-class TestAMoveAndSettleHonoursTheRetainedCorrection:
-    """One call re-points the source and settles; the typed $214.37 still books."""
+class TestAnUndoneTransferMovedAndSettledBooksThePlan:
+    """One call re-points the source and settles; the plan's $250.00 books on the new account."""
 
     def test_the_move_and_settle_with_the_entries_loaded(
         self, app, seed_user, seed_periods,
     ):
-        """$250.00 checking -> Rainy Day, corrected to $214.37, reverted, then moved and settled.
+        """$250.00 checking -> Rainy Day, corrected to $214.37, undone, then moved and settled.
 
-        Both sides' record lists are loaded before the update, so no lazy
-        load in the move autoflushes the re-pointed account.  The settle must
-        still find the expense side's kept record and honour the typed
-        $214.37 kept beside it on both legs, the source side now booked on the
-        new account.  The figure is the TRANSFER's, its one home since plan
+        Both sides' record lists are loaded, and empty, before the update, so
+        no lazy load in the move autoflushes the re-pointed account.  The
+        $214.37 went with the undo (step#6229; the settle booked it again until
+        then), so the plan's $250.00 books on both sides, the source side
+        on the new account.  The figure is the TRANSFER's, its one home since plan
         step balance:X-bi-6-4d-2's 4d-4 half; each side's record carried it
         until then and states none now.
         The records hang off the TRANSFER by their side links since plan step
         balance:X-bi-6-4d-2, so the lists loaded are the transfer's
-        (``expense_movements`` / ``income_movements``) and each side's record
-        is read back by its link; they were each shadow's ``entries`` until
+        (``expense_movements`` / ``income_movements``); they were each shadow's ``entries`` until
         then (ruling R-BAL167 class 4).
         """
         with app.app_context():
@@ -118,7 +117,7 @@ class TestAMoveAndSettleHonoursTheRetainedCorrection:
             for side_records in (
                 transfer.expense_movements, transfer.income_movements,
             ):
-                assert len(list(side_records)) == 1
+                assert list(side_records) == []
 
             transfer_service.update_transfer(
                 transfer.id, user_id,
@@ -130,17 +129,8 @@ class TestAMoveAndSettleHonoursTheRetainedCorrection:
             db.session.expire_all()
             moved = db.session.get(Transfer, transfer.id)
             assert moved.from_account_id == other.id
-            records = {
-                record.account_id: record
-                for record in db.session.query(TransactionEntry).filter(
-                    (TransactionEntry.expense_transfer_id == transfer.id)
-                    | (TransactionEntry.income_transfer_id == transfer.id),
-                )
-            }
-            assert set(records) == {other.id, savings.id}
-            assert records[other.id].expense_transfer_id == transfer.id
-            for record in records.values():
-                assert (
-                    record.expense_transfer or record.income_transfer
-                ).settled_figure == Decimal("214.37")
-                assert record.settled_on is not None
+            booked = event_of(moved)
+            assert [side.account_id for side in booked.sides] == [other.id, savings.id]
+            assert booked.amount == Decimal("250.00")
+            for side in booked.sides:
+                assert side.bank_day is not None

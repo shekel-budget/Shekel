@@ -11,12 +11,19 @@ from __future__ import annotations
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.statement_match import StatementMatch, StatementMatchMember
-from app.services import bank_agreement, match_press, match_withdrawal, transaction_service
+from app.services import (
+    bank_agreement,
+    match_press,
+    match_withdrawal,
+    status_seam,
+    transaction_service,
+)
 from app.services.balance_at import BalanceContext
-from app.services.statement_match import RowKind, matched_subjects
+from app.services.statement_match import RowKind
 from app.services.transaction_service import settle_transaction
-from tests._test_helpers import generate_row_of, make_expense_template
+from tests._events import match_on, matches
+from tests._explained import lines_explained_on
+from tests._test_helpers import an_entered_day, generate_row_of, make_expense_template
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_transaction,
@@ -29,14 +36,12 @@ from ._helpers import (
     _card,
     _savings,
     _hotel_bill,
-    _movement,
+    _payment,
     _on_the_card,
     _correct_tender,
-    _entered,
     _first_day,
     _offered_for,
     _accept,
-    _members_of,
 )
 
 
@@ -52,7 +57,7 @@ class TestARePointWithdrawsTheMatchNamingThePayment:
             savings = _savings(seed_user)
             bank_day = _first_day(seed_user)
             txn = _hotel_bill(seed_user, seed_user["bootstrap_period"])
-            settle_transaction(txn, settle_day=_entered(bank_day))
+            settle_transaction(txn, settle_day=an_entered_day(bank_day))
             db.session.commit()
             line = a_bank_line(
                 seed_user, an_import(seed_user), amount="-120.00",
@@ -60,21 +65,19 @@ class TestARePointWithdrawsTheMatchNamingThePayment:
             )
             db.session.commit()
             _accept(seed_user, checking, [line], [txn])
-            movement = _movement(txn)
 
-            pending = match_withdrawal.pending_for_movements([movement])
+            pending = status_seam.pending_payment_withdrawal(txn)
             assert pending.matches == 1
             assert [freed.line_id for freed in pending.lines] == [line.id]
             assert pending.lines[0].description == "GROCERIES"
             assert pending.lines[0].amount == Decimal("-120.00")
-            assert db.session.query(StatementMatch).count() == 1
+            assert len(matches()) == 1
 
             _correct_tender(txn, savings.id)
 
-            assert _movement(txn).account_id == savings.id
-            assert db.session.query(StatementMatch).count() == 0
-            assert db.session.query(StatementMatchMember).count() == 0
-            assert matched_subjects(checking.id).lines == set()
+            assert _payment(txn).side.account_id == savings.id
+            assert not matches()
+            assert lines_explained_on(checking.id) == set()
             # ...and the payment is the SAVINGS screen's candidate now.
             (on_savings,) = _offered_for(seed_user, savings, txn)
             assert on_savings.kind is RowKind.SETTLEMENT
@@ -98,28 +101,30 @@ class TestARePointWithdrawsTheMatchNamingThePayment:
             )
             db.session.commit()
             for row in (hotel, other):
-                settle_transaction(row, settle_day=_entered(bank_day))
+                settle_transaction(row, settle_day=an_entered_day(bank_day))
             db.session.commit()
             line = a_bank_line(
                 seed_user, an_import(seed_user), amount="-200.00", posted_on=bank_day,
             )
             db.session.commit()
-            accepted = _accept(seed_user, checking, [line], [hotel, other])
-            assert len(_members_of(accepted.match_id)) == 3
+            _accept(seed_user, checking, [line], [hotel, other])
+            match = match_on(line.id)
+            assert match.line_ids == {line.id}
+            assert match.event_refs == {_payment(hotel).ref, _payment(other).ref}
+            assert not match.transfer_ids
 
-            pending = match_withdrawal.pending_for_movements([_movement(hotel)])
+            pending = status_seam.pending_payment_withdrawal(hotel)
             assert pending.matches == 0 and pending.lines == ()
 
             _correct_tender(hotel, savings.id)
 
-            assert db.session.query(StatementMatch).count() == 1
-            members = _members_of(accepted.match_id)
-            assert {m.transaction_entry_id for m in members} == {
-                None, _movement(other).id,
-            }
+            assert len(matches()) == 1
+            match = match_on(line.id)
+            assert match.line_ids == {line.id}
+            assert match.event_refs == {_payment(other).ref}
             (group,) = accepted_acts(seed_user, checking)
             assert group.agrees is False
-            assert matched_subjects(checking.id).lines == {line.id}
+            assert lines_explained_on(checking.id) == {line.id}
 
     def test_an_unmatched_payments_re_point_withdraws_nothing(
         self, app, seed_user,
@@ -128,14 +133,14 @@ class TestARePointWithdrawsTheMatchNamingThePayment:
         with app.app_context():
             savings = _savings(seed_user)
             txn = _hotel_bill(seed_user, seed_user["bootstrap_period"])
-            settle_transaction(txn, settle_day=_entered(_first_day(seed_user)))
+            settle_transaction(txn, settle_day=an_entered_day(_first_day(seed_user)))
             db.session.commit()
 
-            pending = match_withdrawal.pending_for_movements([_movement(txn)])
+            pending = status_seam.pending_payment_withdrawal(txn)
             assert pending.matches == 0 and not pending.frees_a_line
             _correct_tender(txn, savings.id)
 
-            assert _movement(txn).account_id == savings.id
+            assert _payment(txn).side.account_id == savings.id
 
 
 class TestADeletedBillWithdrawsTheActNamingItsPaymentOnAnotherAccount:
@@ -175,8 +180,8 @@ class TestADeletedBillWithdrawsTheActNamingItsPaymentOnAnotherAccount:
 
             assert outcome.soft is False
             assert outcome.withdrawn.matches == 1
-            assert db.session.query(StatementMatch).count() == 0
-            assert matched_subjects(card.id).lines == set()
+            assert not matches()
+            assert lines_explained_on(card.id) == set()
 
 
 class TestTheBankAgreementReadsAPaymentsClaimThroughTheMovement:

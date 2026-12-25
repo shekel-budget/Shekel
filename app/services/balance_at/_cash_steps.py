@@ -10,8 +10,8 @@ dependency runs one way: the fold imports this and this imports nothing of it.
 **What a card counts beside its records is ONE list** (:func:`card_lines`), handed
 to the replay that measures each true-up (:func:`~._assertions.assertion_corrections`),
 to the running total and to every reader that lists the books' lines.  Two lists
-would let a redemption be in the balance and out of the true-up holding it, which
-is the defect task#6167 closed.
+would let a redemption, or the interest worked out for a close, be in the balance and
+out of the true-up holding it, which is the defect task#6167 closed.
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no query, no write; all
 money is :class:`~decimal.Decimal`.  Seam-PRIVATE.
@@ -24,37 +24,46 @@ from decimal import Decimal
 from app.services.cash_ledger import CashLedgerWalk, dated_deltas
 
 from ._assertions import CardLine, CashAnchorCorrection
+from ._card_owed import InterestCharge
 from ._card_rewards import AutomaticRedemption
 from ._cash_plan import _CashPlan
 
 
 def card_lines(
-    plan: _CashPlan, redemptions: "Iterable[AutomaticRedemption]",
+    plan: _CashPlan,
+    redemptions: "Iterable[AutomaticRedemption]",
+    charges: "Iterable[InterestCharge]",
 ) -> "tuple[CardLine, ...] | None":
     """Return every line of a card's books that no dated movement records.
 
     Its plan's items on their own dates (ruling#2926,
     :attr:`~._cash_plan._CashPlan.priced_on_their_dates`), then the redemptions it
-    makes by itself (ruling#5569).  An argument rather than the plan's own because
-    they are worked out from the walk as well as the plan, and a what-if folds the
-    real plan over another walk (:func:`~._cash_fold_what_if.fold_without_movement`).
+    makes by itself (ruling#5569) and the interest worked out for its closes
+    (step#1247).  Arguments rather than the plan's own because they are worked out
+    from the walk as well as the plan, and a what-if folds the real plan over another
+    walk (:func:`~._cash_fold_what_if.fold_without_movement`).
 
     Args:
         plan: The account's plan.
         redemptions: The automatic redemptions in the card's books
             (:meth:`~._card_rewards.RewardsWalk.in_the_books`); none to read the
             card as if it redeemed nothing by itself.
+        charges: The interest in the card's books
+            (:attr:`~._card_payment.CardPayments.charges`); none for the books its
+            payments and closes are priced over, which the walk lays each on
+            (:mod:`._card_owed`).
 
     Returns:
         The lines, or ``None`` for an account that is no card, which
         :func:`~._assertions.assertion_corrections` must be told and an empty tuple
         does not say.
     """
-    if plan.card is None:
+    if plan.card_opened_on is None:
         return None
     return (
         *(item.as_line() for item in plan.priced_on_their_dates),
         *(redemption.as_line() for redemption in redemptions),
+        *(charge.as_line() for charge in charges),
     )
 
 
@@ -64,14 +73,14 @@ def recorded_steps(
     """Return what the books hold: the walk's movements and what a card counts beside them.
 
     **What the running total steps on**, read too by the cash clock (less the
-    redemptions, which are no row) and the outstanding difference, so those three
-    hold one set.  A day's facts list the same two collections a second time,
-    through the books' classification, which sets a card's lines waiting to post
-    apart (:func:`~._assertions.dated_lines`, ruling#5371); step#5394 makes the two
-    listings one.  A card's unmarked row is here because nothing further need be
-    recorded for it (ruling#2926), and the worked-out ledger (``ledger_lines``)
-    books each on the same day, off the fold (:func:`~._card_books.card_books`,
-    task#4583).
+    redemptions and the worked-out interest, which are no row) and the outstanding
+    difference, so those three hold one set.  A day's facts list the same two
+    collections a second time, through the books' classification, which sets a card's
+    lines waiting to post apart (:func:`~._assertions.dated_lines`, ruling#5371);
+    step#5394 makes the two listings one.  A card's unmarked row is here because
+    nothing further need be recorded for it (ruling#2926), and the worked-out ledger
+    (``ledger_lines``) books each on the same day, off the fold
+    (:func:`~._card_books.card_books`, task#4583).
 
     Args:
         walk: The account's walk.
@@ -150,7 +159,7 @@ def _actual_steps(
     """
     steps = recorded_steps(walk, laid_on)
     steps.extend(
-        (correction.observed_on, correction.delta)
+        (correction.observed_on.civil, correction.delta)
         for correction in corrections
     )
     return steps

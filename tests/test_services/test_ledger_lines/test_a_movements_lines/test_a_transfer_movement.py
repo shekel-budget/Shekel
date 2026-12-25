@@ -9,8 +9,8 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db as _db
-from app.models.transaction_entry import TransactionEntry
 from app.utils.dates import display_today
+from tests._events import event_of
 from tests._ledger_reads import account_net
 from tests._records_oracle import settled_transfer_effect
 from tests._test_helpers import (
@@ -24,7 +24,7 @@ from ._helpers import _scenario_id
 class TestATransferMovementIsReadUnderItsLeg:
     """Leaf ``balance:X-bi-6-4a``: a transfer movement's parent is its LEG, never its shadow.
 
-    A transfer movement's period, contributing gate and owner are its
+    A transfer movement's period and owner are its
     TRANSFER's (``transfer_legs.movement_parent``) -- the ones the cash fold
     has read since the leaf's first half (ruling **R-BAL106**), and the ones
     the store's writer read until step#2914 deleted it.  Each case
@@ -89,21 +89,21 @@ class TestATransferMovementIsReadUnderItsLeg:
             assert f"transfer {transfer.id} " in str(caught.value)
             _db.session.expire_all()
             assert transfer.is_deleted is False
-            assert _db.session.query(TransactionEntry).filter(
-                (TransactionEntry.expense_transfer_id == transfer.id)
-                | (TransactionEntry.income_transfer_id == transfer.id),
-            ).count() == 2
+            assert [side.account_id for side in event_of(transfer).sides] == [
+                checking.id, savings.id,
+            ]
 
     @pytest.mark.usefixtures("db")
     def test_the_oracle_counts_a_dated_leg_whatever_the_transfers_status(
         self, app, seed_user, savings,
     ):
-        """The oracle states the read's rule: a dated leg of a contributing transfer.
+        """The oracle states the read's rule: a dated leg, whatever its transfer's state.
 
         ``$100.00`` Checking -> Savings settled; the TRANSFER's status alone
         is rewritten to Projected by SQL (a status drift: both movements stay
         dated).  The read keeps both legs booked -- a movement books iff it
-        is dated under a contributing parent (ruling **R-BAL101**) -- and
+        is dated (ruling **R-BAL101**, whose contributing parent went at
+        step#6230) -- and
         ``settled_transfer_effect`` agrees on both accounts: Checking
         ``900.00`` = ``1,000.00`` + ``-100.00``, Savings ``200.00`` =
         ``100.00`` + ``100.00``.  Before the leaf the oracle filtered on the
@@ -155,8 +155,6 @@ class TestATransferMovementIsReadUnderItsLeg:
             assert f"transfer {transfer.id} " in str(caught.value)
             _db.session.expire_all()
             assert transfer.status.is_settled
-            assert _db.session.query(TransactionEntry).filter(
-                (TransactionEntry.expense_transfer_id == transfer.id)
-                | (TransactionEntry.income_transfer_id == transfer.id),
-                TransactionEntry.settled_on.isnot(None),
-            ).count() == 2
+            sides = event_of(transfer).sides
+            assert [side.account_id for side in sides] == [checking.id, savings.id]
+            assert all(side.bank_day is not None for side in sides)

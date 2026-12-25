@@ -9,8 +9,8 @@ day the owner types moves it.
 **The one example**, the ruling's: $800 on the card Jan 3, on a card whose books
 open Jan 1, closing on the 5th and falling due on the 27th.  $200 is sent to it
 dated Jan 5.  On Jan 6 the card's website says $600 and the card is trued up to it.
-Then the $200 is marked.  The card owes 800 - 200 = $600.00 from Jan 5 whether the
-$200 is marked or not (ruling#2963), and the Jan 27 payment asks $600.00.
+Then the $200 is marked.  The card owes 800 - 200 = $600.00 from Jan 5, and the Jan 27
+payment asks $600.00.  Until it is marked the $200 is still to come (ruling#6503).
 **Paydays are Jan 2, Jan 16, Jan 30, Feb 13 and Feb 27.**  Checking opens at
 $1,000.00.
 
@@ -25,14 +25,13 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
+from app.enums import MovementFigureSourceEnum
 from app.extensions import db
-from app.models.transfer import Transfer
 from app.services import cash_ledger, transfer_service
-from app.services.settle_day import SettleDay
 from app.services.stated_figure import StatedFigure
 from app.services.transfer_service import SideDay
-from tests._test_helpers import create_account_via_service, freeze_today
+from tests._events import HowKnown, event_of, shown
+from tests._test_helpers import an_entered_day, create_account_via_service, freeze_today
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _payoff,
     _scheduled,
@@ -71,10 +70,10 @@ from tests.test_services.test_card_reconcile_tick_keeps_its_date import (
     _tick,
 )
 
-OBSERVED = SettledDayBasisEnum.OBSERVED
-ASSERTED = SettledDayBasisEnum.ASSERTED
-ENTERED = SettledDayBasisEnum.ENTERED
-BORROWED = SettledDayBasisEnum.BORROWED
+_BANK = HowKnown.BANK
+_BALANCE = HowKnown.BALANCE
+_OWNER = HowKnown.OWNER
+_WORKED_OUT = HowKnown.WORKED_OUT
 
 _JAN_6 = date(2026, 1, 6)
 _JAN_8 = date(2026, 1, 8)
@@ -85,32 +84,34 @@ _FEB_9 = date(2026, 2, 9)
 _ZERO = Decimal("0.00")
 
 
-def _settle(transfer, *, submitted=None, checking=None):
-    """Settle *transfer*, stating *checking*'s ``(day, basis)`` when given.
+def _settle(transfer):
+    """Press Paid on *transfer*."""
+    transfer_service.settle_transfer(transfer.id, transfer.user_id)
+    db.session.commit()
 
-    With none it is the Paid press; ``observed`` is what the statement matcher
-    states for checking's bank line (``statement_match._moving``).
+
+def _match_line_on_checking(seed_user, transfer, day, *, amount="200.00", already_in=None):
+    """Match *transfer* to the line of *amount* leaving checking that its bank posted on *day*.
+
+    *already_in* is what the page asks of a line from the card balance's day or later:
+    whether that balance had the payment (ruling#6760).
     """
-    transfer_service.settle_transfer(
-        transfer.id, transfer.user_id, submitted=submitted,
-        side_days=() if checking is None else (
-            SideDay(transfer.from_account_id, SettleDay(*checking)),
-        ),
+    shown(
+        transfer, -Decimal(amount), day, account=seed_user["account"], already_in=already_in,
     )
     db.session.commit()
 
 
-def _state_day(transfer, account_id, day, basis):
-    """Record *day* for the side on *account_id* of a transfer already paid."""
+def _type_its_day(transfer, account_id, day):
+    """Type *day* in the box of a paid transfer's side on *account_id*, and save."""
     transfer_service.update_transfer(
-        transfer.id, transfer.user_id,
-        side_days=(SideDay(account_id, SettleDay(day, basis)),),
+        transfer.id, transfer.user_id, side_days=(SideDay(account_id, an_entered_day(day)),),
     )
     db.session.commit()
 
 
 def _days_of(transfer):
-    """``{account id: (day, basis)}`` for each side of *transfer*, re-read."""
+    """``{account id: (day, how it is known)}`` for each side of *transfer*, re-read."""
     return {account_id: side[:2] for account_id, side in _sides(transfer).items()}
 
 
@@ -129,18 +130,18 @@ def _example(seed_user, seed_periods, *, stated="600.00"):
 
 
 def _mark(door, monkeypatch, seed_user, transfer):
-    """Mark *transfer* from checking by *door*; return checking's ``(day, basis)``."""
+    """Mark *transfer* from checking by *door*; return checking's ``(day, how it is known)``."""
     checking = seed_user["account"]
     if door == "ticked on checking's Jan 20 statement":
         _checking_true_up(seed_user, "800.00", _JAN_20)
         assert _tick(_statement(seed_user, checking), transfers={transfer.id}) == 1
-        return _JAN_20, ASSERTED
+        return _JAN_20, _BALANCE
     if door == "matched to checking's Jan 7 bank line":
-        _settle(transfer, checking=(_JAN_7, OBSERVED))
-        return _JAN_7, OBSERVED
+        _match_line_on_checking(seed_user, transfer, _JAN_7, already_in=True)
+        return _JAN_7, _BANK
     freeze_today(monkeypatch, _JAN_8)
     _settle(transfer)
-    return _JAN_8, BORROWED
+    return _JAN_8, _WORKED_OUT
 
 
 @pytest.mark.parametrize("door", [
@@ -161,14 +162,13 @@ class TestHoweverItIsMarked:
         $400.00 from the day checking was marked, and $400.00 on Jan 27.
         """
         card, template, transfer = _example(seed_user, seed_periods)
-        days = (_JAN_4, _JAN_5, _JAN_6, _JAN_8, _JAN_19, _JAN_21)
-        expected = [Decimal("-800.00")] + [Decimal("-600.00")] * 5
-        assert [_card_at(seed_user, card, day) for day in days] == expected
-        assert _price(template, _JAN_27, _JAN_21) == Decimal("600.00")
 
         _mark(door, monkeypatch, seed_user, transfer)
 
-        assert [_card_at(seed_user, card, day) for day in days] == expected
+        days = (_JAN_4, _JAN_5, _JAN_6, _JAN_8, _JAN_19, _JAN_21)
+        assert [_card_at(seed_user, card, day) for day in days] == (
+            [Decimal("-800.00")] + [Decimal("-600.00")] * 5
+        )
         assert _price(template, _JAN_27, _JAN_21) == Decimal("600.00")
 
     def test_each_side_records_its_own_day(
@@ -177,16 +177,21 @@ class TestHoweverItIsMarked:
         """Checking's side the day it was marked by; the card's Jan 5, still a guess.
 
         Checking is $1,000.00 the day before that day and 1,000 - 200 = $800.00 on
-        it.  The card's side names no statement: nobody read the card's.
+        it.  The card's side names no statement, since nobody read the card's, but where he
+        answered beside the line that the card's Jan 6 balance had the payment: his Yes is
+        saved where he gives it (a Decision on step#6768).
         """
         card, _, transfer = _example(seed_user, seed_periods)
 
         marked_by = _mark(door, monkeypatch, seed_user, transfer)
 
         assert _days_of(transfer) == {
-            seed_user["account"].id: marked_by, card.id: (_JAN_5, BORROWED),
+            seed_user["account"].id: marked_by, card.id: (_JAN_5, _WORKED_OUT),
         }
-        assert _sides(transfer)[card.id][2] is None
+        assert _sides(transfer)[card.id][2] == (
+            cash_ledger.governing_anchor(card.id).anchor_id
+            if door == "matched to checking's Jan 7 bank line" else None
+        )
         assert _checking_at(seed_user, _JAN_6) == Decimal("1000.00")
         assert _checking_at(seed_user, marked_by[0]) == Decimal("800.00")
 
@@ -209,20 +214,20 @@ class TestWhatStillMovesIt:
         assert _card_at(seed_user, card, _JAN_8) == Decimal("-800.00")
 
         # Jan 7, not the recorded Jan 8: a box posting the day it holds is an echo.
-        _state_day(transfer, seed_user["account"].id, _JAN_7, ENTERED)
+        _type_its_day(transfer, seed_user["account"].id, _JAN_7)
 
-        assert _days_of(transfer)[card.id] == (_JAN_7, BORROWED)
+        assert _days_of(transfer)[card.id] == (_JAN_7, _WORKED_OUT)
         assert _card_at(seed_user, card, _JAN_8) == Decimal("-600.00")
 
     def test_a_day_typed_for_the_card_is_the_cards(self, seed_user, seed_periods):
         """Jan 7 typed in the card's box after checking's bank line: the card's own day."""
         card, _, transfer = _example(seed_user, seed_periods)
-        _settle(transfer, checking=(_JAN_8, OBSERVED))
+        _match_line_on_checking(seed_user, transfer, _JAN_8, already_in=True)
 
-        _state_day(transfer, card.id, _JAN_7, ENTERED)
+        _type_its_day(transfer, card.id, _JAN_7)
 
         assert _days_of(transfer) == {
-            seed_user["account"].id: (_JAN_8, OBSERVED), card.id: (_JAN_7, ENTERED),
+            seed_user["account"].id: (_JAN_8, _BANK), card.id: (_JAN_7, _OWNER),
         }
 
     def test_money_gone_before_its_date_is_on_the_day_it_went(
@@ -231,9 +236,9 @@ class TestWhatStillMovesIt:
         """Dated Jan 5 and shown leaving checking on Jan 4: the card's side Jan 4."""
         card, _, transfer = _example(seed_user, seed_periods)
 
-        _settle(transfer, checking=(_JAN_4, OBSERVED))
+        _match_line_on_checking(seed_user, transfer, _JAN_4)
 
-        assert _days_of(transfer)[card.id] == (_JAN_4, BORROWED)
+        assert _days_of(transfer)[card.id] == (_JAN_4, _WORKED_OUT)
 
     def test_one_dated_after_the_statement_takes_the_statements_day(
         self, seed_user, seed_periods,
@@ -250,7 +255,7 @@ class TestWhatStillMovesIt:
         assert _tick(
             _statement(seed_user, seed_user["account"]), transfers={transfer.id},
         ) == 1
-        assert _days_of(transfer)[card.id] == (_JAN_18, BORROWED)
+        assert _days_of(transfer)[card.id] == (_JAN_18, _WORKED_OUT)
 
     def test_one_inside_the_cards_opening_takes_the_day_on_checking(
         self, seed_user, seed_periods,
@@ -267,7 +272,7 @@ class TestWhatStillMovesIt:
         assert _tick(
             _statement(seed_user, seed_user["account"]), transfers={transfer.id},
         ) == 1
-        assert _days_of(transfer)[card.id] == (_JAN_20, BORROWED)
+        assert _days_of(transfer)[card.id] == (_JAN_20, _WORKED_OUT)
 
 
 class TestAPayoffRow:
@@ -295,7 +300,7 @@ class TestAPayoffRow:
 
         _settle(row)
 
-        assert _days_of(row)[card.id] == (_JAN_16, BORROWED)
+        assert _days_of(row)[card.id] == (_JAN_16, _WORKED_OUT)
         assert _card_at(seed_user, card, _JAN_15) == Decimal("-800.00")
         assert _card_at(seed_user, card, _JAN_16) == _ZERO
         assert _card_at(seed_user, card, _JAN_21) == _ZERO
@@ -316,7 +321,7 @@ class TestAPayoffRow:
 
         _settle(row)
 
-        assert _days_of(row)[card.id] == (_JAN_18, BORROWED)
+        assert _days_of(row)[card.id] == (_JAN_18, _WORKED_OUT)
         assert _card_at(seed_user, card, _JAN_17) == Decimal("-800.00")
         assert _card_at(seed_user, card, _JAN_18) == _ZERO
         assert _price(template, _JAN_30, _JAN_18) == _ZERO
@@ -334,7 +339,7 @@ class TestAPayoffRow:
 
         _settle(row)
 
-        assert _days_of(row)[card.id] == (_JAN_18, BORROWED)
+        assert _days_of(row)[card.id] == (_JAN_18, _WORKED_OUT)
         assert _price(template, _JAN_30, _JAN_18) == _ZERO
 
     def test_with_the_real_figure_typed_as_it_is_ticked_it_keeps_its_date(
@@ -355,7 +360,7 @@ class TestAPayoffRow:
             typed={row.id: Decimal("500.00")},
         ) == 1
 
-        assert _days_of(row)[card.id] == (_JAN_16, BORROWED)
+        assert _days_of(row)[card.id] == (_JAN_16, _WORKED_OUT)
         assert _card_at(seed_user, card, _FEB_8, _FEB_9) == Decimal("-300.00")
         assert _price(template, _JAN_30, _FEB_9) == Decimal("300.00")
 
@@ -374,7 +379,7 @@ class TestAPayoffRow:
             _statement(seed_user, seed_user["account"]), transfers={row.id},
         ) == 1
 
-        assert _days_of(row)[card.id] == (_FEB_8, BORROWED)
+        assert _days_of(row)[card.id] == (_FEB_8, _WORKED_OUT)
         assert _card_at(seed_user, card, _FEB_8, _FEB_9) == _ZERO
 
     def test_a_scheduled_payment_keeps_its_due_date(self, seed_user, seed_periods):
@@ -382,9 +387,11 @@ class TestAPayoffRow:
 
         The card company took the $800 on the date: 1,800 - 800 = $1,000.00 from Jan
         27, which the true-up states, and the day Paid records for it too
-        (ruling#2889).  Ticked on checking's Feb 8 statement, it stays there.  The
-        control: treated as a payoff sent by hand it lands Feb 8, after the true-up
-        that held it, 1,000 - 800 = $200.00 owed.
+        (ruling#2889).  The true-up says the $800 went, so the row reads $0.00 until
+        he types it over (ruling#2948; it read $800.00 until step#6524, the $1,000
+        hiding the drop).  Ticked then on checking's Feb 8 statement, it stays on
+        Jan 27.  The control: treated as a payoff sent by hand it lands Feb 8, after
+        the true-up that held it, 1,000 - 800 = $200.00 owed.
         """
         card = _card(seed_user)
         template = _scheduled(seed_user, card)
@@ -393,13 +400,15 @@ class TestAPayoffRow:
         row = _row(template, _JAN_27)
         _true_up(card, "1000.00", _JAN_30)
         _checking_true_up(seed_user, "200.00", _FEB_8)
+        assert _price(template, _JAN_27, _FEB_9) == _ZERO
+        _type_over(row, "800.00")
 
         assert _tick(
             _statement(seed_user, seed_user["account"]), transfers={row.id},
         ) == 1
 
-        assert db.session.get(Transfer, row.id).settled_figure == Decimal("800.00")
-        assert _days_of(row)[card.id] == (_JAN_27, BORROWED)
+        assert event_of(row).amount == Decimal("800.00")
+        assert _days_of(row)[card.id] == (_JAN_27, _WORKED_OUT)
         assert _card_at(seed_user, card, _JAN_27, _FEB_9) == Decimal("-1000.00")
         assert _card_at(seed_user, card, _FEB_9) == Decimal("-1000.00")
 
@@ -414,10 +423,10 @@ class TestALaterSave:
         _checking_true_up(seed_user, "800.00", _JAN_20)
         assert _tick(_statement(seed_user, checking), transfers={transfer.id}) == 1
 
-        _state_day(transfer, checking.id, _JAN_7, OBSERVED)
+        _match_line_on_checking(seed_user, transfer, _JAN_7)
 
         assert _days_of(transfer) == {
-            checking.id: (_JAN_7, OBSERVED), card.id: (_JAN_5, BORROWED),
+            checking.id: (_JAN_7, _BANK), card.id: (_JAN_5, _WORKED_OUT),
         }
 
     def test_a_corrected_figure_leaves_both_days(self, seed_user, seed_periods):
@@ -436,11 +445,9 @@ class TestALaterSave:
         db.session.commit()
 
         assert _days_of(transfer) == {
-            checking.id: (_JAN_20, ASSERTED), card.id: (_JAN_5, BORROWED),
+            checking.id: (_JAN_20, _BALANCE), card.id: (_JAN_5, _WORKED_OUT),
         }
-        assert db.session.get(Transfer, transfer.id).settled_figure == (
-            Decimal("150.00")
-        )
+        assert event_of(transfer).amount == Decimal("150.00")
 
     def test_a_payoff_marked_after_a_true_up_follows_the_bank_line(
         self, seed_user, seed_periods, monkeypatch,
@@ -461,10 +468,10 @@ class TestALaterSave:
         _settle(row)
         freeze_today(monkeypatch, _JAN_21)
 
-        _state_day(row, seed_user["account"].id, _JAN_19, OBSERVED)
+        _match_line_on_checking(seed_user, row, _JAN_19, amount="800.00")
 
         assert _days_of(row) == {
-            seed_user["account"].id: (_JAN_19, OBSERVED), card.id: (_JAN_19, BORROWED),
+            seed_user["account"].id: (_JAN_19, _BANK), card.id: (_JAN_19, _WORKED_OUT),
         }
         assert _card_at(seed_user, card, _JAN_21) == _ZERO
 
@@ -481,13 +488,13 @@ class TestALaterSave:
         row = _row(template, _JAN_16)
         freeze_today(monkeypatch, _JAN_18)
         _settle(row)
-        assert _days_of(row)[card.id] == (_JAN_16, BORROWED)
+        assert _days_of(row)[card.id] == (_JAN_16, _WORKED_OUT)
         freeze_today(monkeypatch, _FEB_9)
         _true_up(card, "0.00", _FEB_1)
 
-        _state_day(row, seed_user["account"].id, _JAN_19, OBSERVED)
+        _match_line_on_checking(seed_user, row, _JAN_19, amount="800.00")
 
-        assert _days_of(row)[card.id] == (_JAN_16, BORROWED)
+        assert _days_of(row)[card.id] == (_JAN_16, _WORKED_OUT)
 
 
 class TestAnotherAccount:
@@ -510,7 +517,7 @@ class TestAnotherAccount:
         transfer = _one_off(seed_user, savings, seed_periods[0], "200.00", _JAN_5)
         _checking_true_up(seed_user, "800.00", _JAN_20)
         assert _tick(_statement(seed_user, checking), transfers={transfer.id}) == 1
-        assert _days_of(transfer)[savings.id] == (_JAN_20, BORROWED)
+        assert _days_of(transfer)[savings.id] == (_JAN_20, _WORKED_OUT)
 
         transfer_service.update_transfer(
             transfer.id, transfer.user_id, to_account_id=card.id,
@@ -518,7 +525,7 @@ class TestAnotherAccount:
         db.session.commit()
 
         assert _days_of(transfer) == {
-            checking.id: (_JAN_20, ASSERTED), card.id: (_JAN_5, BORROWED),
+            checking.id: (_JAN_20, _BALANCE), card.id: (_JAN_5, _WORKED_OUT),
         }
         assert _sides(transfer)[checking.id][2] == (
             cash_ledger.governing_anchor(checking.id).anchor_id

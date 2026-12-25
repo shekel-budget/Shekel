@@ -32,8 +32,7 @@ The public surface, and what each piece is for:
   not a debt.
 * :func:`plan_statement` -- that door's DECISION, every refusal included,
   returned as a :class:`StatementPlan` and read without performing it: what a
-  file WOULD add, for a reader deriving the reconcile's acts on a copy before
-  any of them (plan step ``balance:X-bk-2``, step#1192).
+  file WOULD add.
 * :class:`DayFinding` -- how the day of a file's own balance was reached, or why
   the file has none.  A source that states that day has its balance placed there
   (**ruling#5117**); one whose header is only the day of the export has it worked
@@ -96,7 +95,6 @@ from ._balance import (
     bank_balance_on,
     bank_levels,
     bank_record,
-    covered_runs,
     fold_bank_balances,
 )
 from ._errors import (
@@ -188,7 +186,6 @@ __all__ = [
     "bank_levels",
     "bank_record",
     "carries_running_balance",
-    "covered_runs",
     "delete_import",
     "fold_bank_balances",
     "fresh_ordinals",

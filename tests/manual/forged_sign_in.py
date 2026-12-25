@@ -30,9 +30,8 @@ measurements here give for "nothing was measured", so no caller reads it as a
 verdict of its own: 1 is the figures kit's word for a figure that differs.
 
 Every script that forges a session calls :func:`signed_in_client`:
-``door_rehearsal.Operator``, ``verify_grid_cells.py`` and
-``verify_liability_screens.py`` here, and the figure reader
-(``tests/figures/owners.py`` and ``pages.py``).
+``verify_grid_cells.py`` and ``verify_liability_screens.py`` here, and the
+figure reader (``tests/figures/owners.py`` and ``pages.py``).
 """
 
 import sys

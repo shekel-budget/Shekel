@@ -34,6 +34,10 @@ record the bank keeps, so it is named as waiting and never set against the
 bank's lines, and the level a verdict reads is the gap less what waits
 (:attr:`AgreementDay.off_by`).
 
+**Money a typed balance held before the bank posted it is a fifth** (step#6768): the
+books count it from that balance's day and the bank's lines show it later, so it is
+compared on the bank's day, where the two agree, and named on the earlier one.
+
 **And the level is still reported**, because the residue cannot say how far
 apart the two records are TODAY and cannot say which side rests on an
 assumption.  A first import seats its anchor by ``assumed_last_day`` (finding
@@ -161,10 +165,10 @@ _MAX_COMPARED_DAYS = 731
 class AgreementDay:  # pylint: disable=too-many-instance-attributes
     """One day of the two records, side by side.
 
-    Pylint: ``too-many-instance-attributes`` (8/7) -- the eight ARE one day of
+    Pylint: ``too-many-instance-attributes`` (10/7) -- the ten ARE one day of
     two records: the day, the bank's movement and balance, and the books'
-    movement in three tiers (recorded, waiting, asserted) with their balance and
-    how much of it waits (ruling#5371 added the waiting pair).  Each is ``None``
+    movement in its tiers with their balance and how much of it waits (ruling#5371
+    added the waiting pair, step#6768 the early one).  Each is ``None``
     by its own side's rule (below), so a wrapper per side would move that rule
     into a value every reader, the template's columns included, unwraps.
 
@@ -200,6 +204,12 @@ class AgreementDay:  # pylint: disable=too-many-instance-attributes
             :attr:`residue` (ruling#5371): no record the bank keeps shows them
             yet, so setting them against its lines would call a purchase in
             flight a disagreement.  ``0.00`` on every account but a card.
+        early: What a typed balance held that day and the bank posted later
+            (:attr:`~app.services.balance_at.CashDayFacts.early`, step#6768), or
+            ``None`` exactly when :attr:`recorded` is.  Not in :attr:`residue`.
+        caught_up: How much of :attr:`recorded` the books had counted since an
+            earlier day (:attr:`~app.services.balance_at.CashDayFacts.caught_up`), or
+            ``None`` exactly when :attr:`recorded` is.
         asserted: What a balance assertion moved that day, EVERY assertion
             included, or ``None`` exactly when :attr:`recorded` is -- an
             assertion's correction is a movement of the books like a row's.
@@ -217,7 +227,8 @@ class AgreementDay:  # pylint: disable=too-many-instance-attributes
             opening day, and on an earlier day they did not exist, so no
             figure the fold carries there is a balance the books held.
         waiting_through: How much of :attr:`app_balance` is waiting to post
-            by the day's end, every waiting line dated on or before it, or
+            by the day's end, every waiting line dated on or before it and
+            what is :attr:`early` until the bank posts it, or
             ``None`` exactly when :attr:`app_balance` is.  The part of
             :attr:`gap` the bank's balance cannot hold yet (:attr:`off_by`).
         bank_balance: What the bank's own record says it held, or ``None``
@@ -231,6 +242,8 @@ class AgreementDay:  # pylint: disable=too-many-instance-attributes
     bank_lines: "Decimal | None"
     recorded: "Decimal | None"
     waiting: "Decimal | None"
+    early: "Decimal | None"
+    caught_up: "Decimal | None"
     asserted: "Decimal | None"
     app_balance: "Decimal | None"
     waiting_through: "Decimal | None"
@@ -860,6 +873,8 @@ def _agreement_day(
         ),
         recorded=facts.recorded if books_moved else None,
         waiting=facts.waiting if books_moved else None,
+        early=facts.early if books_moved else None,
+        caught_up=facts.caught_up if books_moved else None,
         asserted=facts.asserted if books_moved else None,
         app_balance=facts.balance if books_stated else None,
         waiting_through=facts.waiting_through if books_stated else None,
@@ -873,7 +888,7 @@ def _imported(runs: "list[statement_import.RecordedRun]", day: date) -> bool:
     Args:
         runs: The account's runs (:attr:`BankAgreement.runs`) -- the declared
             windows less the days a removed line's imports stopped covering,
-            merged (:func:`~app.services.statement_import.covered_runs`).
+            merged (:func:`~app.services.bank_file_coverage.covered_runs`).
         day: The civil day.
 
     Returns:

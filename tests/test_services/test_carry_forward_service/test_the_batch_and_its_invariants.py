@@ -17,6 +17,7 @@ from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.cash_ledger import contributions_by_key, derived_amount_basis
 from app.services.row_valuation import settled_figure
+from tests._events import payment_of
 from tests._test_helpers import (
     generate_row_of,
     make_income_template,
@@ -63,7 +64,7 @@ class TestCarryForwardEnvelopeMixedBatch:
             )
             envelope_source = generate_row_of(envelope_template, seed_periods[0])
             envelope_target = generate_row_of(envelope_template, seed_periods[1])
-            _add_entry(envelope_source, seed_user, "40.00")
+            _add_entry(envelope_source, "40.00")
 
             # Discrete template: is_envelope defaults to False.
             discrete_template = _create_template(
@@ -158,7 +159,7 @@ class TestCarryForwardEnvelopeMixedBatch:
                 generate_row_of(envelope_template, seed_periods[2]),
                 into=seed_periods[1],
             )
-            _add_entry(envelope_source, seed_user, "40.00")
+            _add_entry(envelope_source, "40.00")
 
             discrete_template = _create_template(
                 seed_user, name="Recurring Bill",
@@ -234,7 +235,7 @@ class TestCarryForwardEnvelopeBalanceInvariant:
             template = _create_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods[0])
             generate_row_of(template, seed_periods[1])
-            _add_entry(source, seed_user, "65.00")
+            _add_entry(source, "65.00")
             db.session.commit()
 
             carry_forward_service.carry_forward_unpaid(
@@ -330,7 +331,7 @@ class TestCarryForwardEnvelopeIncomeFalse:
         with app.app_context():
             template = make_income_template(
                 db.session, seed_user, amount="2500.00",
-                name="Paycheck", category_key="Salary", is_envelope=False,
+                name="Paycheck", category_key="Salary",
             )
             source = generate_row_of(template, seed_periods[0])
             db.session.commit()
@@ -354,7 +355,7 @@ class TestCarryForwardEnvelopeIncomeFalse:
             # No settlement recorded: the discrete branch never calls
             # settle_from_entries.
             assert status_seam.recorded_settlement(source) is None
-            assert source.settled_on is None
+            assert payment_of(source) is None
 
             # No new rows generated in target -- the source itself is
             # the row in target now.
@@ -389,7 +390,7 @@ class TestCarryForwardEnvelopeRecurrenceSkip:
             template = _create_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods[0])
             generate_row_of(template, seed_periods[1])
-            _add_entry(source, seed_user, "20.00")
+            _add_entry(source, "20.00")
             db.session.commit()
 
             carry_forward_service.carry_forward_unpaid(

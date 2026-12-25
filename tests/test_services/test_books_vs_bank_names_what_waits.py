@@ -42,7 +42,8 @@ from app.services import bank_agreement
 from app.services.balance_at import BalanceContext
 from app.services.card_terms import set_terms
 from app.services.outstanding_difference import outstanding_difference
-from app.services.statement_match import Tab, accept_match, reconcile_page
+from app.services.statement_match import Tab, reconcile_page
+from tests._events import matched
 from tests._test_helpers import create_account_via_service
 from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought
 from tests.test_services.test_a_credit_row_waits_for_its_tick import _put_on_the_card
@@ -50,7 +51,7 @@ from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
 from tests.test_services.test_card_payment_price import _spend
 from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
 from tests.test_services.test_statement_import._placement_builder import _seed_import
-from tests.test_services.test_statement_match._builders import a_scope, a_submission
+from tests.test_services.test_statement_match._builders import a_scope
 
 _JAN_14 = date(2026, 1, 14)
 _JAN_15 = date(2026, 1, 15)
@@ -123,18 +124,6 @@ def _line_on(card, day):
     )
 
 
-def _match(seed_user, card, line, *, transactions=(), entries=()):
-    """Accept *line* against what *card*'s Reconcile page offers, as the owner would."""
-    scope = a_scope(seed_user, card)
-    accept_match(
-        a_submission(
-            scope, lines=[line], transactions=transactions, entries=entries,
-        ),
-        scope,
-    )
-    db.session.commit()
-
-
 class TestTheDayItWasBought:
     """Jan 18 sets what posted against the bank's lines and names the rest."""
 
@@ -178,7 +167,7 @@ class TestTheDayItWasBought:
 
         assert [
             (row.entry_id, row.amount, row.waiting, row.matched) for row in jan_18.rows
-        ] == [(movement.id, _WAITING, True, False)]
+        ] == [(movement.ref, _WAITING, True, False)]
         assert [
             (row.entry_id, row.amount, row.waiting, row.description)
             for row in jan_17.rows
@@ -224,7 +213,8 @@ class TestTheReconcileHero:
         The bill's line is matched to the bill, so nothing is left to explain.
         """
         card, _movement, bill = _example(how, seed_user, seed_periods)
-        _match(seed_user, card, _line_on(card, _JAN_17), transactions=[bill])
+        matched(_line_on(card, _JAN_17), bill)
+        db.session.commit()
         agreement = bank_agreement.bank_agreement(
             card, BalanceContext.build(seed_user["user"].id),
         )
@@ -279,13 +269,8 @@ class TestOnceItPosts:
             file_name="jan2.ofx",
         )
         db.session.commit()
-        if how == "cc_tick":
-            _match(seed_user, card, _line_on(card, _JAN_23), entries=[movement])
-        else:
-            _match(
-                seed_user, card, _line_on(card, _JAN_23),
-                transactions=[movement.transaction],
-            )
+        matched(_line_on(card, _JAN_23), movement)
+        db.session.commit()
 
         agreement = _agreement(seed_user, card, as_of=_JAN_24)
 

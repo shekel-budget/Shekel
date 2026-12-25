@@ -11,15 +11,16 @@ import pytest
 from app.services import pay_period_write
 from app.services.balance_at._cash_fold import assembled_fold
 from app.services.pay_calendar import calendar_for
+from tests._events import bought
 from tests._test_helpers import (
     rhythm_of,
-    add_entry,
     add_txn,
     append_balance_assertion,
     create_envelope_txn,
     create_savings_account,
     create_settled_cash_transaction,
     create_transfer,
+    today_is,
     last_covered_day,
     mark_purchase_settled,
     read_pass,
@@ -60,20 +61,21 @@ class TestThePlannedTier:
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
         as_of = date(2026, 4, 2)
-        _opened_at(account, _instant(2026, 1, 1))
-        append_balance_assertion(
-            db.session, account, Decimal("2932.41"),
-            _instant(2026, 4, 2, 12, 57, 8),
-        )
-        create_settled_cash_transaction(
-            seed_user, seed_periods[6], Decimal("108.15"),
-            settled_on=date(2026, 4, 2), name="settled late",
-        )
-        add_txn(
-            db.session, seed_user, seed_periods[6], "overdue bill", "50.00",
-            due_date=date(2026, 3, 29),
-        )
-        db.session.commit()
+        with today_is(as_of):
+            _opened_at(account, _instant(2026, 1, 1))
+            append_balance_assertion(
+                db.session, account, Decimal("2932.41"),
+                _instant(2026, 4, 2, 12, 57, 8),
+            )
+            create_settled_cash_transaction(
+                seed_user, seed_periods[6], Decimal("108.15"),
+                settled_on=date(2026, 4, 2), name="settled late",
+            )
+            add_txn(
+                db.session, seed_user, seed_periods[6], "overdue bill", "50.00",
+                due_date=date(2026, 3, 29),
+            )
+            db.session.commit()
 
         folded = _fold(account, scenario, [
             date(2026, 4, 2), date(2026, 4, 3), date(2026, 4, 9),
@@ -237,11 +239,10 @@ class TestThePlannedTier:
             seed_user, db.session, seed_periods[6], "Groceries",
             Decimal("200.00"),
         )
-        txn.due_date = date(2026, 4, 5)
-        add_entry(
-            db.session, seed_user, txn, Decimal("120.00"), date(2026, 3, 19),
+        txn.stated_due_date = date(2026, 4, 5)
+        mark_purchase_settled(
+            db.session, account, bought(txn, Decimal("120.00"), date(2026, 3, 19)),
         )
-        mark_purchase_settled(db.session, account, txn.entries[0])
         db.session.commit()
 
         folded = _fold(account, scenario, [
@@ -302,11 +303,10 @@ class TestThePlannedTier:
             seed_user, db.session, seed_periods[6], "Groceries",
             Decimal("200.00"),
         )
-        txn.due_date = date(2026, 4, 5)
-        add_entry(
-            db.session, seed_user, txn, Decimal("120.00"), date(2026, 3, 19),
+        txn.stated_due_date = date(2026, 4, 5)
+        mark_purchase_settled(
+            db.session, account, bought(txn, Decimal("120.00"), date(2026, 3, 19)),
         )
-        mark_purchase_settled(db.session, account, txn.entries[0])
         db.session.commit()
 
         # The purchase (03-19) is NINE DAYS after the reader's as_of.

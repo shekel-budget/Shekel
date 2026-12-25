@@ -10,9 +10,12 @@ from app import ref_cache
 from app.enums import TxnTypeEnum
 
 from app.services import calendar_service
-from tests._test_helpers import create_savings_account, create_transfer, one_off_row_of
-
-from ._helpers import _add_transaction
+from tests._test_helpers import (
+    add_txn,
+    create_savings_account,
+    create_transfer,
+    one_off_row_of,
+)
 
 
 # ── Month Detail Tests ───────────────────────────────────────────────
@@ -50,21 +53,17 @@ class TestMonthDetailIncomeAndExpenses:
             p0 = seed_periods[0]
             p1 = seed_periods[1]
 
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, p0, "Paycheck 1", "2000.00",
                 is_income=True, due_date=date(2026, 1, 2),
             )
-            _add_transaction(
-                db.session, seed_user, p0, "Rent", "500.00",
-                due_date=date(2026, 1, 5),
-            )
-            _add_transaction(
+            add_txn(db.session, seed_user, p0, "Rent", "500.00", due_date=date(2026, 1, 5))
+            add_txn(
                 db.session, seed_user, p1, "Paycheck 2", "2000.00",
                 is_income=True, due_date=date(2026, 1, 16),
             )
-            _add_transaction(
-                db.session, seed_user, p1, "Utilities", "500.00",
-                due_date=date(2026, 1, 20),
+            add_txn(
+                db.session, seed_user, p1, "Utilities", "500.00", due_date=date(2026, 1, 20),
             )
             db.session.commit()
 
@@ -85,7 +84,7 @@ class TestDayAssignment:
     def test_day_assignment_from_due_date(self, app, seed_user, seed_periods, db):
         """Transaction with due_date=Jan 15 appears in day_entries[15]."""
         with app.app_context():
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, seed_periods[0], "Bill", "100.00",
                 due_date=date(2026, 1, 15),
             )
@@ -105,7 +104,7 @@ class TestDayAssignment:
         """Txn with due_date=period start_date appears on that day."""
         with app.app_context():
             p0 = seed_periods[0]  # starts Jan 2
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, p0, "Paycheck", "2000.00",
                 is_income=True, due_date=p0.start_date,
             )
@@ -125,9 +124,8 @@ class TestDayAssignment:
 
         The undated entry is the from-side leg of a transfer made without a
         due date (the transfer form leaves it optional); a leg's due date is
-        its parent's.  Every one-off is dated on its paycheck's start since
-        plan step balance:X-bi-7b, and the cutover (balance:X-bi-7d-2) dated
-        production's remaining undated one-offs the same way, so an undated
+        its parent's.  A one-off nobody gave a day is due on its paycheck's
+        start (step#6536), so an undated
         transfer is what still reaches the ``None`` arm of
         ``attribution_day`` at this door.  (A LEGACY link-less row was the
         specimen until that cutover.  The calendar has drawn a transfer as
@@ -164,18 +162,9 @@ class TestDayAssignment:
         """Multiple txns on the same day sorted by abs(amount) descending."""
         with app.app_context():
             p0 = seed_periods[0]
-            _add_transaction(
-                db.session, seed_user, p0, "Small", "100.00",
-                due_date=date(2026, 1, 5),
-            )
-            _add_transaction(
-                db.session, seed_user, p0, "Large", "500.00",
-                due_date=date(2026, 1, 5),
-            )
-            _add_transaction(
-                db.session, seed_user, p0, "Medium", "200.00",
-                due_date=date(2026, 1, 5),
-            )
+            add_txn(db.session, seed_user, p0, "Small", "100.00", due_date=date(2026, 1, 5))
+            add_txn(db.session, seed_user, p0, "Large", "500.00", due_date=date(2026, 1, 5))
+            add_txn(db.session, seed_user, p0, "Medium", "200.00", due_date=date(2026, 1, 5))
             db.session.commit()
 
             result = calendar_service.get_month_detail(
@@ -208,9 +197,8 @@ class TestNoDuplicates:
         """
         with app.app_context():
             p1 = seed_periods[1]  # Jan 16 - Jan 29
-            _add_transaction(
-                db.session, seed_user, p1, "Stray Bill", "300.00",
-                due_date=date(2026, 2, 1),
+            add_txn(
+                db.session, seed_user, p1, "Stray Bill", "300.00", due_date=date(2026, 2, 1),
             )
             db.session.commit()
 
@@ -236,10 +224,7 @@ class TestNoDuplicates:
         """Same txn in two overlapping periods counted exactly once."""
         with app.app_context():
             p0 = seed_periods[0]
-            _add_transaction(
-                db.session, seed_user, p0, "Unique", "100.00",
-                due_date=date(2026, 1, 10),
-            )
+            add_txn(db.session, seed_user, p0, "Unique", "100.00", due_date=date(2026, 1, 10))
             db.session.commit()
 
             result = calendar_service.get_month_detail(
@@ -262,7 +247,7 @@ class TestLargeTransactions:
     def test_large_transaction_flagging(self, app, seed_user, seed_periods, db):
         """Txn $600 with threshold=500 is flagged as large."""
         with app.app_context():
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, seed_periods[0], "Big Bill", "600.00",
                 due_date=date(2026, 1, 5),
             )
@@ -281,7 +266,7 @@ class TestLargeTransactions:
     def test_large_threshold_boundary(self, app, seed_user, seed_periods, db):
         """Txn exactly $500 with threshold=500 is flagged (>= not >)."""
         with app.app_context():
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, seed_periods[0], "Exact", "500.00",
                 due_date=date(2026, 1, 5),
             )
@@ -299,7 +284,7 @@ class TestLargeTransactions:
     def test_below_threshold_not_large(self, app, seed_user, seed_periods, db):
         """Txn $499 with threshold=500 is NOT flagged."""
         with app.app_context():
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, seed_periods[0], "Small", "499.00",
                 due_date=date(2026, 1, 5),
             )
@@ -321,11 +306,11 @@ class TestIncomeExpenseClassification:
     def test_income_vs_expense_classification(self, app, seed_user, seed_periods, db):
         """Income txn counted in total_income, expense in total_expenses."""
         with app.app_context():
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, seed_periods[0], "Salary", "3000.00",
                 is_income=True, due_date=date(2026, 1, 2),
             )
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, seed_periods[0], "Rent", "1200.00",
                 due_date=date(2026, 1, 5),
             )
@@ -364,15 +349,15 @@ class TestIncomeExpenseClassification:
         route renders and the month total cannot diverge.
         """
         with app.app_context():
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, seed_periods[0], "Salary", "3000.00",
                 is_income=True, due_date=date(2026, 1, 2),
             )
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, seed_periods[0], "Groceries", "400.00",
                 due_date=date(2026, 1, 2),
             )
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, seed_periods[0], "Rent", "1200.00",
                 due_date=date(2026, 1, 5),
             )
@@ -400,11 +385,11 @@ class TestDeletedTransactions:
     def test_deleted_transactions_excluded(self, app, seed_user, seed_periods, db):
         """Soft-deleted transactions do not appear in results."""
         with app.app_context():
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, seed_periods[0], "Active", "100.00",
                 due_date=date(2026, 1, 5),
             )
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, seed_periods[0], "Deleted", "200.00",
                 due_date=date(2026, 1, 5), is_deleted=True,
             )
@@ -461,7 +446,7 @@ class TestDefaultAccount:
     def test_month_detail_default_account(self, app, seed_user, seed_periods, db):
         """Uses default checking account when no account_id is passed."""
         with app.app_context():
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, seed_periods[0], "Test", "100.00",
                 due_date=date(2026, 1, 5),
             )

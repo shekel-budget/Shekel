@@ -6,7 +6,6 @@ from datetime import date
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.models.ref import TransactionType
 from app.routes._render_helpers import fragment_amounts
 from app.services.movement_account import OwnerAccounts, owner_accounts
@@ -14,11 +13,19 @@ from app.services.entry_service import build_entry_lists_dict, build_entry_sums_
 from app.services.pay_calendar import FiledRow, calendar_for
 
 from tests._test_helpers import (
-    figure_source_columns,
     generate_row_of,
     make_expense_template,
     one_off_row_of,
+    purchase_row,
 )
+
+
+def _owners_accounts(rows):
+    """Return the accounts of *rows*' owner, as every route passes them, empty for no row.
+
+    Every row here is one owner's (plan step credit_card:CC-5-2, task#3232).
+    """
+    return owner_accounts(rows[0].user_id) if rows else OwnerAccounts({})
 
 
 def _sums(rows):
@@ -41,7 +48,7 @@ def _sums(rows):
     budgets = {}
     for row in rows:
         budgets.update(fragment_amounts(row).budgets)
-    return build_entry_sums_dict(rows, budgets)
+    return build_entry_sums_dict(rows, budgets, _owners_accounts(rows))
 
 
 def _lists(rows):
@@ -69,7 +76,7 @@ def _lists(rows):
         rows: The rows to build entry-list contexts for.
 
     Returns:
-        The ``{txn_id: entry_list_view}`` mapping.
+        The ``{txn_id: PurchaseList}`` mapping.
     """
     budgets = {}
     periods = {}
@@ -79,13 +86,8 @@ def _lists(rows):
             FiledRow.for_row(row),
         )
         periods[period.period_id] = period
-    # The OWNER's accounts, as every route passes them (plan step
-    # credit_card:CC-5-2, task#3232): every row here is one
-    # owner's, and an empty list has no owner (the builder never reads them
-    # for it).
     return build_entry_lists_dict(
-        rows, budgets, periods,
-        owner_accounts(rows[0].user_id) if rows else OwnerAccounts(cash=(), cards=()),
+        rows, budgets, periods, _owners_accounts(rows),
         # The owner is looking, as on the grid (plan step CC-5-4a-5).
         rows[0].user_id if rows else None,
     )
@@ -129,13 +131,13 @@ def _create_plain_txn(seed_user, seed_periods_today, period_index=0,
     return txn
 
 
-def _add_entry(txn, seed_user, amount,
-               description="Purchase", purchased_on=None, account_id=None):
-    """Add a purchase entry to a transaction.
+def _add_entry(
+    txn, amount, description="Purchase", purchased_on=None, account=None, bank_day=None,
+):
+    """Record a purchase on a transaction.
 
     Args:
         txn: The parent transaction.
-        seed_user: The seed_user fixture dict.
         amount: The purchase amount.
         description: The store name / note.
         purchased_on: The day the purchase was made.  **Pass one wherever the
@@ -147,22 +149,14 @@ def _add_entry(txn, seed_user, amount,
             (the weekly clock sweep moves it, ``docs/test-suite-clocks.md``).
             A test that leaves it defaulted may assert the sums but must not
             assert the warning.
-        account_id: The account the purchase's money moved on, the row's
-            when ``None``; a card's puts it ON the card.
+        account: The account the purchase's money moved on, the row's
+            when ``None``; a card puts it ON the card.
+        bank_day: The day the bank took it; ``None`` where that is not known yet.
 
     Returns:
-        The flushed :class:`TransactionEntry`.
+        The stored :class:`TransactionEntry`.
     """
-    entry = TransactionEntry(
-        **figure_source_columns(),
-        transaction_id=txn.id,
-        account_id=txn.account_id if account_id is None else account_id,
-        owner_id=txn.user_id,
-        user_id=seed_user["user"].id,
-        amount=amount,
-        description=description,
-        purchased_on=purchased_on or date(2026, 4, 12),
+    return purchase_row(
+        txn, amount, purchased_on or date(2026, 4, 12),
+        account=account, bank_day=bank_day, description=description,
     )
-    db.session.add(entry)
-    db.session.flush()
-    return entry

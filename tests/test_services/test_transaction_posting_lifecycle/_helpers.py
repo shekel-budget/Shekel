@@ -8,14 +8,13 @@ from __future__ import annotations
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.services.ledger_lines import category_key
+from tests._events import bought
 from tests._ledger_reads import (
     account_net,
     ledger_net,
 )
 from tests._records_oracle import posted_purchase_effect, settled_transfer_effect
-from tests._test_helpers import figure_source_columns
 from app.services import cash_ledger
 
 
@@ -34,28 +33,15 @@ def _ledger_total(seed_user, key):
     return ledger_net(db.session, key, seed_user["scenario"].id)
 
 
-def _add_purchase(seed_user, txn, amount, *, account_id=None):
-    """Attach one purchase entry to *txn* directly and flush.
+def _add_purchase(txn, amount):
+    """Record one purchase on *txn* and return it.
 
-    Bypasses ``entry_service`` so the envelope's pre-settle state can be built
-    without its door; the tests that exercise the entry-mutation hook call
-    ``entry_service`` explicitly instead.  *account_id* is the account the
-    purchase's money moved on, the row's when ``None``; a card's puts it on
-    the card.
+    The envelope's state before it settles.  The tests that exercise the
+    entry-mutation hook call ``entry_service`` themselves.
     """
-    entry = TransactionEntry(
-        **figure_source_columns(),
-        transaction_id=txn.id,
-        account_id=txn.account_id if account_id is None else account_id,
-        owner_id=txn.user_id,
-        user_id=seed_user["user"].id,
-        amount=Decimal(amount),
-        description="purchase",
-        purchased_on=txn.pay_period.start_date,
+    return bought(
+        txn, Decimal(amount), txn.pay_period.start_date, description="purchase",
     )
-    db.session.add(entry)
-    db.session.flush()
-    return entry
 
 
 def _assert_reconciles(scenario_id, *accounts):

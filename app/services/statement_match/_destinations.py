@@ -15,8 +15,7 @@ changed on the way across except one field the step's first leaf added
 **One scope, shared by the screen that offers and the door that writes**: a
 row this does not return cannot be reached by crafting a request, and a row
 it does return cannot be refused by the write door for being out of scope --
-the property ``reconcile_service`` is built on and
-:func:`~._claims.matched_subjects` narrows per act.
+the property ``reconcile_service`` is built on.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): reads only, plain
 data in, frozen dataclasses out, no Flask import, no clock read.
@@ -26,12 +25,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import joinedload
 
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import entry_service
-from app.services.card_cash_back_item import not_a_cash_back_item
+from app.services.card_item import not_a_card_item
+from app.services.money_moved import recorded_load
 from app.utils.balance_predicates import balance_contributing_clause
 
 from ._creations import PurchaseDestination
@@ -78,7 +78,7 @@ def destinations_for(
       :meth:`~app.services.pay_calendar.PayCalendar.saved_by_id`'s own keys and
       then indexes that same mapping, so a row it cannot place is
       unconstructible rather than skipped.  It is the clause
-      :func:`~._candidates._transaction_candidates` already carries, for its stated reason --
+      :func:`~._candidates.planned_rows` already carries, for its stated reason --
       inside a COMMAND the two reads are separate snapshots under READ
       COMMITTED, so a concurrent payday INSERT between them is expressible, and
       scoping by the calendar's own ids means the query simply does not ask
@@ -94,28 +94,28 @@ def destinations_for(
       statement calls cash back reaches it through the income door, by what
       the bank said and never by a pick, and no other line is one;
     * it CONTRIBUTES to a balance and is not soft-deleted
-      (:func:`~app.utils.balance_predicates.balance_contributing_clause`) -- a
-      Cancelled row records no cash, so a purchase filed under one
-      would post nothing (ruling **R-FM**);
+      (:func:`~app.utils.balance_predicates.balance_contributing_clause`) --
+      ``create_entry`` refuses a purchase under a Cancelled plan, which
+      expects no more spending;
     * if it has SETTLED, it holds NO covering movement: its recorded figure
       IS its purchases (or nothing, ruling **R-BAL82**).  **This is the money
       clause**, asked of the purchase doors' own rule
-      (:func:`~app.services.entry_service.closed_purchases_refusal`): under no
+      (:func:`~app.services.entry_service.purchases_are_closed`): under no
       movement a new purchase raises what the row cost by exactly its own
       amount and is a movement of its own, so it is recorded; under a
       covering movement the purchase's movement would post beside the one
       that already carries the close (ruling **R-BAL80**) -- measured on a
       production clone through ``X-bi-3e``, when the row's own leg subtracted
       it from a gross that never held it: `-163.95` became `+203.67` while the
-      anchor true-up moved `$0.00`.  The rows' ``entries`` travel with the scan
-      for it (``selectinload``), as
-      :func:`~._candidates._transaction_candidates` loads them: a predicate in
+      anchor true-up moved `$0.00`.  What was recorded for each row travels
+      with the scan for it (``money_moved.recorded_load``), as
+      :func:`~._candidates.planned_rows` loads it: a predicate in
       the comprehension must not cost a query per row.
 
     **A SIXTH clause stood here until plan step balance:X-am** (ruling
     **balance:R-HA**): the row must not be ARCHIVED, because an archived row's
     purchases were history (finding **N-229**) and
-    :func:`~._candidates._purchase_candidates` declined to offer one.  The terminal
+    the match offers declined one.  The terminal
     ``Settled`` status is deleted, so both arms dropped the clause in one
     commit and still agree on what they offer.
 
@@ -130,24 +130,21 @@ def destinations_for(
     money clause then refuses, with the sentence about the envelope being
     gone rather than one from a tier deeper.  **Whether a match NAMES the row
     is not a clause, and was until plan step ``credit_card:CC-5-4a-5``** (leaf
-    5c-2b, finding **CC-385**): an act naming an envelope's payment while the
-    envelope is Projected names a payment the revert kept UN-DATED, which
-    counts nothing, so a purchase filed beside it counts its own money once
-    -- ruling **R-CC141** (developer 2026-10-04, *"The user should be allowed
-    to add purchases from various sources to an envelope. The envelope is
-    typically the sum of the purchases."*), and an act naming a SETTLED
-    envelope's dated payment is the money clause's.
+    5c-2b, finding **CC-385**, ruling **R-CC141**, developer 2026-10-04: *"The
+    user should be allowed to add purchases from various sources to an
+    envelope. The envelope is typically the sum of the purchases."*).  An act
+    names an envelope only through its payment, which only a SETTLED one holds
+    (step#6229), and that is the money clause's.
 
     **The clause that hid an already-matched envelope is DELETED, and two
     rulings amend the one that kept it.**  Finding **N-317** said it was
     wider than the money needs, and ruling **bank_import:R-FY** (developer
     2026-08-19) kept it WHOLE -- a money guard is not narrowed for a `$0.00`
     benefit -- and retired N-317 the next day as a decision rather than work
-    owed.  Its one remaining reach was the Projected envelope above, whose
-    matched lump the revert keeps UN-DATED and counting nothing, so rulings
-    **R-CC141** (filing into it is allowed) and **R-CC143** (developer
-    2026-10-05, "Allow it, change test": the match saves and the purchase
-    counts once) amend R-FY's "stays whole" for it, and leaf 5c-2c-1's
+    owed.  Its one remaining reach was an envelope set back to Projected whose
+    matched payment was then kept, which rulings **R-CC141** (filing into it
+    is allowed) and **R-CC143** (developer 2026-10-05, "Allow it, change
+    test") amend R-FY's "stays whole" for, and leaf 5c-2c-1's
     ruling **R-CC144** amends the clause of R-FY that kept the accept door's
     twin guard.  What the deleted clause once guarded beside that -- a
     Projected envelope holding no entries, matched -- was already
@@ -182,23 +179,23 @@ def destinations_for(
     rows = (
         db.session.query(Transaction)
         .options(
-            # ``tracks_purchases`` below reads ``template.is_envelope`` for
+            # ``tracks_purchases`` below reads the definition's answer for
             # every template-generated row, so the template travels with the
-            # scan for the same reason ``_transaction_candidates`` loads it:
+            # scan for the same reason ``planned_rows`` loads it:
             # a predicate in the comprehension must not cost a query per row.
             # **``Transaction.pay_period`` is NOT loaded beside it** since
             # pay-calendar plan step C4-a-4: the relationship was here to read
             # the period's stored span, and the span now comes off ``spans``.
             joinedload(Transaction.template),
-            # The money clause reads ``covering_movements`` off every settled
-            # row (plan step balance:X-bi-4b-1), for the same reason.
-            selectinload(Transaction.entries),
+            # The money clause asks what was recorded for every settled row
+            # (plan step balance:X-bi-4b-1), for the same reason.
+            recorded_load(),
         )
         .filter(
             Transaction.account_id.in_(account_ids),
             balance_contributing_clause(),
             Transaction.pay_period_id.in_(spans.keys()),
-            not_a_cash_back_item(Transaction.template_id),
+            not_a_card_item(Transaction.template_id),
         )
         .all()
     )
@@ -243,7 +240,7 @@ def takes_a_purchase(txn: Transaction) -> bool:
     return (
         txn.tracks_purchases
         and not txn.is_income
-        and entry_service.closed_purchases_refusal(txn) is None
+        and not entry_service.purchases_are_closed(txn)
     )
 
 
@@ -275,7 +272,7 @@ def current_destinations(
         db.session.query(Transaction)
         .options(
             joinedload(Transaction.template),
-            selectinload(Transaction.entries),
+            recorded_load(),
         )
         .filter(
             Transaction.id.in_(

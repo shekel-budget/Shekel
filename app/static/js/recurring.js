@@ -1,7 +1,7 @@
 /**
  * Shekel Budget App -- Recurring surface interactions (Loop B, P2).
  *
- * Progressive enhancement for the unified /templates page. Three jobs, none
+ * Progressive enhancement for the unified /templates page. Four jobs, none
  * of which touch money:
  *
  *   1. Unit toggle: flip the Monthly / Per-paycheck button's active state
@@ -12,8 +12,10 @@
  *      rows client-side. Sorting parses the data-sort-* keys only to ORDER
  *      rows; the displayed amounts are the untouched server-rendered
  *      strings, never recomputed here.
- *   3. Re-apply (1's swap replaces the rows) on htmx:afterSwap so an active
- *      search / filter / sort survives a unit toggle.
+ *   3. Re-apply (a swap replaces the rows) on htmx:afterSwap so an active
+ *      search / filter / sort survives a unit toggle or a changed setting.
+ *   4. Give the focus back, after such a swap, to the words it was pressed
+ *      from (data-focus-after), which the swap replaced.
  *
  * No-ops on every other page (the [data-recurring-page] root is absent).
  */
@@ -222,18 +224,31 @@
     });
   });
 
-  // After the live unit swap the rows are fresh nodes: re-apply the current
-  // view and re-check which kind pills are available.
+  /** Focus the element a press's menu names, once its row is a new node. */
+  function returnFocus(pressed) {
+    const menu = pressed ? pressed.closest("[data-focus-after]") : null;
+    const element = menu ? document.getElementById(menu.dataset.focusAfter) : null;
+    if (element) {
+      element.focus({ preventScroll: true });
+    }
+  }
+
+  // After a live swap the rows are fresh nodes: re-apply the current view and
+  // re-check which kind pills are available.
   document.body.addEventListener("htmx:afterSwap", function (event) {
     const detail = event && event.detail ? event.detail : {};
     const target = detail.target || event.target;
     if (target && target.id === "recurring-body") {
       syncFilterAvailability();
       applyView();
+      returnFocus(detail.requestConfig && detail.requestConfig.elt);
     }
   });
 
-  // Initial pass on first render.
-  syncFilterAvailability();
-  applyView();
+  // The first pass.  Not as the script runs: the browser's Back puts the search
+  // and the sort back later.
+  window.addEventListener("pageshow", function () {
+    syncFilterAvailability();
+    applyView();
+  });
 })();

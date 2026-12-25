@@ -6,20 +6,18 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from app import ref_cache
 from app.enums import LedgerAccountClassEnum, StatusEnum
 from app.extensions import db as _db
-from app.services import status_seam
 from app.services.ledger_lines import category_key, linked_key
 from app.utils.dates import display_today
+from app.services import entry_service
+from tests._events import paid, reopened
 from tests._ledger_reads import account_net, budgeted_nets_by_period, ledger_net
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
     create_envelope_txn,
-    settlement_if_settling,
 )
-from app.services.settle_day import record_settle_day
 
 from ._helpers import _add_txn_entry, _scenario_id
 
@@ -106,20 +104,20 @@ class TestTransactionSettleBooksTwoLines:
                 seed_user, _db.session, period, "Groceries Env",
                 Decimal("200.00"),
             )
-            sixty = _add_txn_entry(seed_user, txn, "60.00")
-            fifty = _add_txn_entry(seed_user, txn, "50.00")
-            _add_txn_entry(seed_user, txn, "40.00")
-            status_seam.apply_status_change(
-                txn, ref_cache.status_id(StatusEnum.DONE),
-                settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.DONE)),
-            )
+            sixty = _add_txn_entry(txn, "60.00")
+            fifty = _add_txn_entry(txn, "50.00")
+            _add_txn_entry(txn, "40.00")
+            paid(txn)
             _db.session.commit()
 
             # The close: nothing books, the purchases are in flight.
             assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {}
 
-            record_settle_day(sixty, an_entered_day(display_today()))
-            record_settle_day(fifty, an_entered_day(display_today()))
+            for purchase in (sixty, fifty):
+                entry_service.update_entry(
+                    purchase.ref, seed_user["user"].id,
+                    settle_day=an_entered_day(display_today()),
+                )
             _db.session.commit()
             assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {
                 period.id: {
@@ -167,22 +165,20 @@ class TestEnvelopeRefundDominatesBooksAnInflow:
                 seed_user, _db.session, period, "Refund-Heavy Env",
                 Decimal("200.00"),
             )
-            one = _add_txn_entry(seed_user, txn, "1.00")
-            refund = _add_txn_entry(seed_user, txn, "-50.00")
-            status_seam.apply_status_change(
-                txn, ref_cache.status_id(StatusEnum.DONE),
-                settlement=settlement_if_settling(
-                    txn, ref_cache.status_id(StatusEnum.DONE),
-                ),
-            )
+            one = _add_txn_entry(txn, "1.00")
+            refund = _add_txn_entry(txn, "-50.00")
+            paid(txn)
             _db.session.commit()
 
             # The figure is DERIVED, never recorded -- see the class docstring.
             assert txn.covering_movements == []
 
             assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {}
-            record_settle_day(one, an_entered_day(display_today()))
-            record_settle_day(refund, an_entered_day(display_today()))
+            for purchase in (one, refund):
+                entry_service.update_entry(
+                    purchase.ref, seed_user["user"].id,
+                    settle_day=an_entered_day(display_today()),
+                )
             _db.session.commit()
 
             assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {
@@ -200,8 +196,8 @@ class TestTransactionReversal:
         """Reverting a settled transaction leaves both accounts where they began.
 
         Arithmetic: the settle books -100 (Checking) / +100 (Groceries), the
-        covering movement's lines.  The revert un-dates the movement (ruling
-        **R-BAL61**), so it books nothing: the category account nets to zero
+        covering movement's lines.  The revert takes the movement away
+        (step#6229), so it books nothing: the category account nets to zero
         and the Checking net lands back on its $1000.00 opening.
         """
         with app.app_context():
@@ -216,9 +212,7 @@ class TestTransactionReversal:
                 _db.session, _groceries(seed_user), _scenario_id(seed_user),
             ) == Decimal("100.00")
 
-            status_seam.apply_status_change(
-                txn, ref_cache.status_id(StatusEnum.PROJECTED),
-            )
+            reopened(txn)
             _db.session.commit()
 
             assert ledger_net(
@@ -237,10 +231,10 @@ class TestTransactionReversal:
         Arithmetic:
 
           1. Settle a $100 expense in category A (Groceries): cash -100, A +100.
-          2. Revert through the seam (the movement is un-dated) and
+          2. Revert through the seam (the movement is taken away) and
              recategorize to B (Rent): nothing books.
-          3. Re-settle through the seam on the day it first settled (the
-             movement is re-dated; category now B): cash -100 / B +100.
+          3. Re-settle through the seam on the day it first settled (a new
+             movement; category now B): cash -100 / B +100.
 
         Final books: category A nets to **zero**, category B carries the
         +100.00 expense, and Checking's net sits on its $1000.00 opening (the
@@ -260,22 +254,14 @@ class TestTransactionReversal:
             ) == Decimal("100.00")
 
             # 2. Revert, then recategorize to B.
-            status_seam.apply_status_change(
-                txn, ref_cache.status_id(StatusEnum.PROJECTED),
-            )
+            reopened(txn)
             txn.category_id = seed_user["categories"]["Rent"].id
             _db.session.commit()
 
             # 3. Re-settle with the new category, on the day it first settled
             #    (period start, pre-assertion) so the absorption arithmetic
-            #    above still holds; the seam re-dates the kept movement.
-            status_seam.apply_status_change(
-                txn, ref_cache.status_id(StatusEnum.DONE),
-                settle_day=an_entered_day(period.start_date),
-                settlement=settlement_if_settling(
-                    txn, ref_cache.status_id(StatusEnum.DONE),
-                ),
-            )
+            #    above still holds; the seam writes a new movement.
+            paid(txn, on=period.start_date)
             _db.session.commit()
 
             assert ledger_net(

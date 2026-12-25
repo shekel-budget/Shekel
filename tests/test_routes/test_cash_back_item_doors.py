@@ -9,13 +9,16 @@ rule would refuse the flush, and each refusal has its control: the same act on
 an account, a definition or a row the item is not goes through.
 
 * the account edit door re-typing a card holding its item
-  (:data:`app.utils.account_validation.CASH_BACK_ITEM_KEEPS_ITS_CARD`);
+  (:data:`app.utils.account_validation.CARD_ITEM_KEEPS_ITS_CARD`);
 * the definition's own edit form, its save, its archive and its delete
-  (:data:`app.routes.templates.crud.CASH_BACK_ITEM_HAS_NO_FORM`);
+  (:data:`app.routes.templates._edit.CARD_ITEM_HAS_NO_FORM`);
 * the grid's full-edit card offers no *Make this repeat* for one of its rows;
 * the doors of a row holding a redemption: its Status stays Paid, it goes on
-  tracking its entries, it takes no typed Actual and no purchase added by hand,
-  and its full-edit card offers none of the four.
+  tracking its entries, it takes no typed amount and no purchase added by hand,
+  and its page offers none of the four.
+
+The card's Interest and Fees items meet the same doors in
+``test_a_cards_interest_and_fees_doors`` (step#1247).
 """
 
 import re
@@ -27,7 +30,6 @@ import pytest
 from app import ref_cache
 from app.enums import (
     AcctCategoryEnum,
-    SettledDayBasisEnum,
     StatusEnum,
     TxnTypeEnum,
 )
@@ -36,14 +38,20 @@ from app.models.account import Account
 from app.models.ref import AccountType
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
-from app.routes.templates.crud import CASH_BACK_ITEM_HAS_NO_FORM
 from app.services import template_amount_service, transaction_service
-from app.services.card_cash_back import NO_PRICE, cash_back_item_for
+from app.services.card_item import NO_PRICE
 from app.services.one_off import OneOffToPlace, place_one_off, place_row_of
-from app.services.settle_day import SettleDay
-from app.utils.account_validation import CASH_BACK_ITEM_KEEPS_ITS_CARD
 from app.utils.dates import display_today
-from tests._test_helpers import add_entry, create_account_of_type, derived_span
+from tests._card_items import cash_back_item_for
+from tests._events import bought
+from tests._test_helpers import (
+    an_entered_day,
+    create_account_of_type,
+    derived_span,
+    leftover_answer_for,
+    is_an_envelope,
+)
+from tests.test_routes._undo_button import said, undo_button
 from tests.test_services.test_statement_match._builders import redeemed_by_hand
 
 
@@ -67,7 +75,7 @@ def _one_off(seed_user, period, *, account=None, is_envelope=False):
             account_id=(account or seed_user["account"]).id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             name="Kindle",
-            is_envelope=is_envelope,
+            leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
             amount=Decimal("12.34"),
             category_id=seed_user["categories"]["Groceries"].id,
         ),
@@ -128,7 +136,9 @@ class TestTheAccountEditDoor:
             assert response.status_code == 302
             assert response.headers["Location"].endswith(f"/accounts/{card.id}/edit")
             assert _flashes(auth_client) == [
-                CASH_BACK_ITEM_KEEPS_ITS_CARD.format(card="Visa"),
+                "'Visa' holds the cash back it has redeemed, so it must stay a "
+                "credit card. To use another type, create a new account of that "
+                "type.",
             ]
             db.session.expire_all()
             assert db.session.get(Account, card.id).account_type_id == card_type
@@ -161,7 +171,10 @@ class TestTheDefinitionsDoors:
         assert response.status_code == 302
         assert response.headers["Location"].endswith("/grid")
         assert _flashes(auth_client) == [
-            CASH_BACK_ITEM_HAS_NO_FORM.format(name="Cash back"),
+            "'Cash back' is your card's Cash back item, which holds the cash "
+            "back the card has redeemed, so it stays on its card, never "
+            "repeats, and goes when its last row is deleted. Rename it or give "
+            "it a category from one of its rows on the grid.",
         ]
         db.session.expire_all()
         stored = db.session.get(TransactionTemplate, item.id)
@@ -268,9 +281,9 @@ def _paid_rows(seed_user, periods):
         seed_user, [one for one in periods if one.start_date <= today][-1],
         account=card, is_envelope=True,
     )
-    add_entry(db.session, seed_user, kindle, Decimal("12.34"), today)
+    bought(kindle, Decimal("12.34"), today)
     transaction_service.settle_from_entries(
-        kindle, settle_day=SettleDay(day=today, basis=SettledDayBasisEnum.ENTERED),
+        kindle, settle_day=an_entered_day(today),
     )
     db.session.commit()
     return entry.transaction, kindle
@@ -306,7 +319,9 @@ class TestARowHoldingARedemption:
 
         assert refused.status_code == 400
         assert (
-            "is cash back your card has already redeemed, so its Status stays Paid"
+            "is cash back your card has already redeemed, so it stays paid. To "
+            "correct or remove a redemption, edit or delete it in the list under "
+            "the row."
         ) in unescape(refused.get_data(as_text=True))
         assert taken.status_code == 200
         db.session.expire_all()
@@ -314,15 +329,16 @@ class TestARowHoldingARedemption:
         assert db.session.get(Transaction, kindle.id).status.is_settled is False
 
     @pytest.mark.parametrize("fields", (
-        {"is_envelope": "false"}, {"settled_amount": "30.00"},
-    ))
+        lambda: {"leftover_answer_id": leftover_answer_for()},
+        lambda: {"settled_amount": "30.00"},
+    ), ids=("a bill's answer", "a typed Actual"))
     def test_it_stays_its_redemptions(
         self, auth_client, seed_user, seed_periods_today, fields,
     ):
-        """Tracking unticked, or an Actual typed over it: refused, -$25.00 as it was."""
+        """Made unpaid until paid, or an Actual typed over it: refused, -$25.00 as it was."""
         cash_back, _kindle = _paid_rows(seed_user, seed_periods_today)
 
-        refused = _save(auth_client, cash_back, **fields)
+        refused = _save(auth_client, cash_back, **fields())
 
         assert refused.status_code == 400
         assert (
@@ -331,7 +347,7 @@ class TestARowHoldingARedemption:
         ) in unescape(refused.get_data(as_text=True))
         db.session.expire_all()
         row = db.session.get(Transaction, cash_back.id)
-        assert row.template.is_envelope is True
+        assert is_an_envelope(row.template) is True
         assert [entry.amount for entry in row.entries] == [Decimal("-25.00")]
 
     def test_a_figure_typed_for_it_re_prices_nothing(
@@ -391,14 +407,13 @@ class TestARowHoldingARedemption:
     def test_its_card_offers_its_category_and_none_of_those(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """The category open, the Status alone, no tracking box, no Actual, no Remaining.
+        """The category open, as any paid one-off's is (step#6229), and no Reopen.
 
-        Its lock notice says why it stays Paid, never to set the Projected its
-        Status box holds disabled, and names redemptions, not purchases
-        (task#6162); the Kindle's words are as they were.
+        No tracking box, no amount, no Remaining.  Where the Kindle's page draws
+        Reopen, this one says why the row stays paid (ruling#6495), and names
+        redemptions, not purchases (task#6162).
         """
         cash_back, kindle = _paid_rows(seed_user, seed_periods_today)
-        paid = str(ref_cache.status_id(StatusEnum.DONE))
 
         html = _full_edit(auth_client, cash_back)
         control = _full_edit(auth_client, kindle)
@@ -406,23 +421,24 @@ class TestARowHoldingARedemption:
         category = re.search(r'<select[^>]*name="category_id"[^>]*>', html).group(0)
         assert "disabled" not in category
         assert "Files all of this card's cash back, past and to come." in html
-        assert "disabled" in re.search(
+        assert "Files all of this card's cash back" not in control
+        assert "disabled" not in re.search(
             r'<select[^>]*name="category_id"[^>]*>', control,
         ).group(0)
-        assert _offered(html, "status_id") == [paid]
-        assert len(_offered(control, "status_id")) > 1
-        assert 'name="is_envelope"' not in html
-        assert 'name="is_envelope"' in control
+        assert undo_button(html) is None
+        assert undo_button(control).words == "Reopen"
+        assert 'name="leftover_answer_id"' not in html
+        assert 'name="leftover_answer_id"' in control
         assert 'name="settled_amount"' not in html
-        said, control_said = (" ".join(drawn.split()) for drawn in (html, control))
         assert (
-            "This is cash back your card has already redeemed, so its Status "
-            "stays Paid. Correct or delete a redemption in the list below."
-        ) in said
-        assert "to Projected to change" not in said
-        assert "to Projected to change" in control_said
-        assert "Actual comes from the redemptions below." in said
-        assert "Actual comes from the purchases below." in control_said
+            f"{cash_back.name} is cash back your card has already redeemed, so it "
+            "stays paid. To correct or remove a redemption, edit or delete it in "
+            "the list under the row."
+        ) in said(html)
+        assert "reopen the envelope first" not in said(html)
+        assert "To change these, reopen the envelope first." in said(control)
+        assert "without reopening" not in said(html)
+        assert "add or correct a purchase here without reopening" in said(control)
         assert "Redemptions" in html
         assert "Purchases" not in html
         assert "Purchases" in control

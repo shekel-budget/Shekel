@@ -24,16 +24,16 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import CardPaymentModeEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import CardPaymentModeEnum, StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.balance_at import BalanceContext, cash_balance_at
 from app.services.card_terms import set_terms
 from app.services.carry_forward_service import carry_forward_unpaid
-from app.services.settle_day import SettleDay
 from app.services.transfer_service import SideDay
-from tests._test_helpers import add_entry, add_txn, freeze_today
+from tests import _events
+from tests._test_helpers import add_txn, an_entered_day, freeze_today
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _payoff,
     _scheduled,
@@ -317,12 +317,10 @@ def _bought_and_refunded(seed_user, card, period, *, bought, refund):
     row = add_txn(
         db.session, seed_user, period, "Groceries",
         Decimal(amount) - Decimal(back), due_date=bought_on, account=card,
+        is_envelope=True,
     )
-    add_entry(db.session, seed_user, row, Decimal(amount), bought_on, settled_on=bought_on)
-    add_entry(
-        db.session, seed_user, row, -Decimal(back), made_on,
-        settled_on=posted_on, description="Refund",
-    )
+    _events.bought(row, Decimal(amount), bought_on, bank_day=bought_on)
+    _events.bought(row, -Decimal(back), made_on, bank_day=posted_on, description="Refund")
     db.session.commit()
 
 
@@ -378,16 +376,23 @@ class TestARefundHasOneDate:
         assert _price(template, _JAN_27, date(2026, 1, 20)) == Decimal("40.00")
 
     @pytest.mark.parametrize(
-        "posted_on", [None, date(2026, 1, 28)], ids=["in_flight", "posted_after_the_row"],
+        ("posted_on", "asked"),
+        [(None, "400.00"), (date(2026, 1, 28), "450.00")],
+        ids=["in_flight", "posted_after_the_row"],
     )
     def test_a_refund_posted_after_the_row_still_counts_against_it(
-        self, seed_user, seed_periods, posted_on,
+        self, seed_user, seed_periods, posted_on, asked,
     ):
-        """$50 made Jan 10 and Jan 27's statement row: 500 - 50 = $450.00.
+        """$50 made Jan 10 and Jan 27's statement row, posted: 500 - 50 = $450.00.
 
-        Read Feb 1, a $150 charge Jan 29 and a true-up to $600 owed Jan 30 lift the
-        ceiling to $600, so the row's own figure shows.  Dated the day it posted,
-        Jan 28, the refund fell after Jan 27 and the row read $500.00.
+        Read Feb 1, a $150 charge Jan 29 and a true-up to $600 owed Jan 30, what
+        the records hold with the refund posted.  Dated the day it posted, Jan 28,
+        the refund fell after Jan 27 and the row read $500.00.
+
+        In flight it comes on top of the balance typed (ruling#5060), so the
+        records held 500 + 150 = $650 and the true-up lowered the card by $50:
+        500 - 50 - 50 = $400.00 (step#6524's first decision; $450.00 until then,
+        the $150 charge hiding the drop).
         """
         card = _card(seed_user)
         _bought_and_refunded(
@@ -399,7 +404,7 @@ class TestARefundHasOneDate:
         _true_up(card, "600.00", _JAN_30)
         template = _scheduled(seed_user, card)
 
-        assert _price(template, _JAN_27, _FEB_1) == Decimal("450.00")
+        assert _price(template, _JAN_27, _FEB_1) == Decimal(asked)
 
     @pytest.mark.parametrize(
         "posted_on", [None, date(2026, 1, 18)], ids=["in_flight", "posted"],
@@ -498,7 +503,7 @@ class TestATransferWithNoDate:
             transfer_service.settle_transfer(
                 transfer.id, transfer.user_id, submitted=None,
                 side_days=tuple(
-                    SideDay(account_id, SettleDay(moved_on, SettledDayBasisEnum.ENTERED))
+                    SideDay(account_id, an_entered_day(moved_on))
                     for account_id in (transfer.from_account_id, card.id)
                 ),
             )

@@ -23,22 +23,16 @@ transaction column and ``entry_service`` owns the purchase one.  Neither owns
 both, so a value type living in either would make the other import a package it
 has no other business with.
 
-**One QUERY, and it is the boundary rule** (plan step X-f3c-2b, finding
-**N-378**).  :func:`record_settle_day` asks
-:func:`app.services.cash_ledger.reject_movement_before_books_open` whether the
-day it is about to write predates the account's opening equity -- money already
-inside that figure, which the fold would then count twice.  It is asked HERE
-because this function is the ONE assignment of ``settled_on`` on either table:
-``status_seam.apply_status_change``, both ``entry_service`` doors and the
-statement matcher all reach the column through it, so one call covers every ORM
-path instead of three doors each remembering.  The one writer that does NOT
-come through here is ``reconcile_service.record_settled_days``, a bulk
-``query.update()`` with no ORM instance to hand over; it asks the same function
-itself, and the database's own constraint trigger is what makes the rule hold
-for a writer nobody enumerated.
+**It writes nothing, and that is what lets everything read it** (step#6231).
+The one assignment of the pair is
+:func:`app.services.settle_day_writer.record_settle_day`, which asks the cash
+ledger whether the account's books reach the day.  It lived here until then, so
+this module imported the cash ledger, and nothing the cash ledger stands on --
+the reader of money that moved (:mod:`app.services.money_moved`), the loan
+loaders -- could decode a stored day through :func:`settle_day_from_columns`.
 
-Otherwise pure: a frozen value, one ``ref_cache`` lookup, and two functions that
-read or write a row's two columns.  No session of its own, no commit, no Flask.
+Pure: a frozen value, one ``ref_cache`` lookup, and functions that read a row's
+two columns.  No query, no session of its own, no commit, no Flask.
 """
 
 from dataclasses import dataclass
@@ -48,7 +42,6 @@ from typing import Optional
 from app import ref_cache
 from app.enums import SettledDayBasisEnum
 from app.models.mixins import SettleDatedMixin, reject_settle_instant
-from app.services.cash_ledger import reject_movement_before_books_open
 
 
 @dataclass(frozen=True)
@@ -61,6 +54,13 @@ class SettleDay:
             ``| None`` on every parameter typed with it means.
         basis: How that day is known
             (:class:`app.enums.SettledDayBasisEnum`).
+        made_on: The day the bank says the money was sent, where a door states
+            :attr:`day` from a matched bank line, whatever row it is matched to;
+            ``None`` everywhere else, a stored day included.  Read only for a payment
+            into a card, as its own line is matched: which typed balance it came after
+            (``transfer_service._card_dates.balance_it_came_after``) and whether to ask
+            (``_matched_line.line_asks``).  Never stored: the matched line keeps it
+            (step#6768).
 
     **The ``datetime`` refusal is in the constructor**, which is one layer
     earlier than it used to be reachable.  ``datetime`` subclasses ``date``, so
@@ -75,6 +75,7 @@ class SettleDay:
 
     day: date
     basis: SettledDayBasisEnum
+    made_on: date | None = None
 
     def __post_init__(self) -> None:
         """Refuse a value that is not a civil day.
@@ -198,69 +199,6 @@ def submitted_settle_day(
     return SettleDay(day=submitted_day, basis=SettledDayBasisEnum.ENTERED)
 
 
-def record_settle_day(
-    row: SettleDatedMixin, settle_day: "SettleDay | None",
-) -> None:
-    """Write *settle_day* onto *row*, or clear the pair when it is ``None``.
-
-    **The ONE assignment of the pair**, so the two columns cannot be written
-    apart by any door that goes through it.  Its storage-tier backstop is each
-    table's ``ck_*_settle_day_basis_pairing`` -- a BICONDITIONAL, so a day
-    without a basis AND a basis left behind with no day are both unstorable.
-
-    **The biconditional was the difference from the FIGURE's pairing one
-    column over, and it is deliberate** (developer, 2026-08-22).  The row's own
-    figure columns carried a bare implication
-    (``ck_transactions_settled_amount_needs_basis``, deleted with them at plan
-    step ``balance:X-bi-4b-2``) because a revert RELEASES the day and KEEPS what
-    moved, so a figure legitimately outlives the assertion that recorded it --
-    as the covering movement, un-dated, does now.  The day and its basis have no
-    such asymmetry: the basis describes the day, so the two share one lifetime,
-    and the stronger constraint costs nothing and forbids the residue a revert
-    would otherwise be free to leave.
-
-    **It refuses a day the account's books do not reach** (plan step X-f3c-2b,
-    finding **N-378**).  Where the books start holds the balance at the CLOSE
-    of its day -- an opening record's ``opened_on``, or a configured loan's
-    origination (card step#2436, **ruling#3954**;
-    :func:`app.services.cash_ledger.books_start`) -- so a movement dated on or
-    before that day is already inside it and would be counted a second time.
-    Asked BEFORE either column is assigned, so a refused call leaves the row
-    untouched -- the same ordering
-    :func:`app.services.status_seam.apply_status_change` keeps for its own
-    refusals, and for the same reason.  The CLEAR arm is not bounded: dropping
-    a day withdraws an assertion and states nothing about when money moved,
-    which is the identical carve-out ``settle_day_for_status`` makes for the
-    floor (ruling R-EG's unlock path).
-
-    Mutates in place.  Does not flush or commit.
-
-    Args:
-        row: The transaction or purchase to write.  Its ``account_id`` is what
-            the boundary above is asked about -- present on both tables, and
-            on a MOVEMENT it is the account the money moved through (plan
-            step ``credit_card:CC-5-1``, ruling **R-BAL75**), so a movement
-            the card's doors write on the card (the purchase door since
-            ``CC-5-2``, the settle verb's tender since ``CC-5-3``) is graded
-            against the CARD's opening whatever account its parent row
-            names.
-        settle_day: What it now records, or ``None`` to clear both columns --
-            which is what a revert, a cancel and an emptied date box each mean.
-
-    Raises:
-        ValidationError: When *settle_day*'s day is on or before the day the
-            account's books start (from
-            :func:`app.services.cash_ledger.reject_movement_before_books_open`).
-    """
-    if settle_day is None:
-        row.settled_on = None
-        row.settled_day_basis_id = None
-        return
-    reject_movement_before_books_open(row.account_id, settle_day.day)
-    row.settled_on = settle_day.day
-    row.settled_day_basis_id = settle_day.basis_id
-
-
 def settle_day_from_columns(
     settled_on: "date | None", settled_day_basis_id: "int | None",
 ) -> Optional[SettleDay]:
@@ -306,7 +244,7 @@ def settle_day_from_columns(
             f"{settled_day_basis_id!r} is a half-written pair that "
             "ck_transactions_settle_day_basis_pairing (and its "
             "transaction_entries twin) makes unstorable. Something wrote "
-            "around app.services.settle_day.record_settle_day."
+            "around app.services.settle_day_writer.record_settle_day."
         )
     member = {
         ref_cache.settled_day_basis_id(basis): basis
@@ -318,7 +256,8 @@ def settle_day_from_columns(
 def recorded_settle_day(row: SettleDatedMixin) -> Optional[SettleDay]:
     """Return the settle day *row* records, or ``None`` when it carries none.
 
-    The read half of the pair, and :func:`record_settle_day`'s inverse, for a
+    The read half of the pair, the inverse of
+    :func:`app.services.settle_day_writer.record_settle_day`, for a
     row that CARRIES the two columns.  Its callers are the ones that must carry
     a row's day forward without inventing either term: the transfer writer,
     which reads each side's current day and borrows a sibling's for a side

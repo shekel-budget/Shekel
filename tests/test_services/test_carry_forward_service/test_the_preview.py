@@ -17,6 +17,7 @@ from tests._test_helpers import (
     moved_by_the_owner,
     populate_in_a_fresh_pass,
     repriced_by_the_owner,
+    leftover_answer_for,
 )
 
 from ._helpers import (
@@ -156,7 +157,7 @@ class TestPreviewCarryForwardEnvelopePlans:
             template = _create_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods[0])
             generate_row_of(template, seed_periods[1])
-            _add_entry(source, seed_user, "65.00")
+            _add_entry(source, "65.00")
             db.session.commit()
 
             before = _read_only_session_snapshot()
@@ -227,8 +228,8 @@ class TestPreviewCarryForwardEnvelopePlans:
             )
             source = generate_row_of(template, seed_periods[0])
             generate_row_of(template, seed_periods[1])
-            _add_entry(source, seed_user, "80.00")
-            _add_entry(source, seed_user, "40.00")
+            _add_entry(source, "80.00")
+            _add_entry(source, "40.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -256,7 +257,7 @@ class TestPreviewCarryForwardEnvelopePlans:
         with app.app_context():
             template = _create_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods[0])
-            _add_entry(source, seed_user, "30.00")
+            _add_entry(source, "30.00")
             db.session.commit()
 
             # Sanity: target period truly empty.
@@ -360,7 +361,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
             transaction_service.settle_transaction(target)
-            _add_entry(source, seed_user, "40.00")
+            _add_entry(source, "40.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -392,7 +393,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
             template = _create_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods[0])
             _fires_in_no_seed_paycheck(template)
-            _add_entry(source, seed_user, "30.00")
+            _add_entry(source, "30.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -425,7 +426,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
                 generate_row_of(template, seed_periods[2]),
                 into=seed_periods[1],
             )
-            _add_entry(source, seed_user, "30.00")
+            _add_entry(source, "30.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -477,7 +478,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
                     db.session, seed_user, name="Spending Money",
                 )
             )
-            template.is_envelope = True
+            template.leftover_answer_id = leftover_answer_for(is_envelope=True)
             source = generate_row_of(template, first_paycheck)
             populate_in_a_fresh_pass(
                 seed_user["user"].id, [target_period.id],
@@ -491,7 +492,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
                 .all()
             )
             assert first.occurs_on < second.occurs_on, "fixture: two occurrences"
-            _add_entry(source, seed_user, "30.00")
+            _add_entry(source, "30.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -559,7 +560,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
                 "777.77",
             )
             assert moved.occurs_on < canonical.occurs_on, "fixture: earlier"
-            _add_entry(source, seed_user, "30.00")
+            _add_entry(source, "30.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -609,7 +610,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
             ))
             second.pay_period_id = seed_periods[1].id
             second.occurs_on = first.occurs_on
-            _add_entry(source, seed_user, "30.00")
+            _add_entry(source, "30.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -639,7 +640,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
             target.is_deleted = True
-            _add_entry(source, seed_user, "30.00")
+            _add_entry(source, "30.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -673,7 +674,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
             )
             source_a = generate_row_of(template_a, seed_periods[0])
             generate_row_of(template_a, seed_periods[1])
-            _add_entry(source_a, seed_user, "20.00")
+            _add_entry(source_a, "20.00")
 
             template_b = _create_envelope_template(
                 seed_user, name="Envelope B",
@@ -685,7 +686,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
                 generate_row_of(template_b, seed_periods[2]),
                 into=seed_periods[1],
             )
-            _add_entry(source_b, seed_user, "50.00")
+            _add_entry(source_b, "50.00")
 
             db.session.commit()
 

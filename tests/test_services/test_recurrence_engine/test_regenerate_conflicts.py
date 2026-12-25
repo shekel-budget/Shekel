@@ -11,8 +11,7 @@ from app.exceptions import RecurrenceConflict
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
-from tests._test_helpers import resolved_amount, cover_bare_settled_row, state_template_price
-from app.services.settle_day import record_settle_day
+from tests._test_helpers import resolved_amount, state_template_price
 from app.services.amount_ownership import state_own_amount
 
 from ._helpers import _TestRegenerateForTemplateMembers
@@ -110,72 +109,6 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
                     f"period {period_id} holds {len(rows)} rows -- a second "
                     "was created beside the owner's"
                 )
-
-    def test_a_settlement_record_alone_retains_an_orphaned_row(
-        self, app, db, seed_user, seed_periods
-    ):
-        """The third arm of the records predicate, which was untested.
-
-        Neutering it passed the full suite.
-
-        **The arm reads the settlement RECORD since plan step X-au-c3**, where
-        it read ``actual_amount is not None``.  That column meant "a human typed
-        a figure" only because it carried both the settled figure and the fact
-        that a human had supplied it; a row that has SETTLED records what moved
-        whoever said so, and that is the fact worth holding a row for.  The
-        fixture settles the row rather than writing a figure onto a projected
-        one, which the record's CHECKs now refuse.
-        """
-        with app.app_context():
-            template = self._make_template_with_rule(seed_user, EVERY_PERIOD)
-            schedule = GenerationSchedule.for_period_ids(
-                BalanceContext.build(template.user_id), {p.id for p in seed_periods},
-            )
-            created = recurrence_engine.generate_for_template(
-                template, schedule, seed_user["scenario"].id,
-            )
-            db.session.flush()
-
-            priced, blank = created[0], created[1]
-            priced_id, blank_id = priced.id, blank.id
-            # The RETAINED state, which is what a REVERT leaves behind: the
-            # record kept, the ASSERTION released (``settled_on`` cleared, and
-            # ``reconciled_by_id`` with it).
-            # ``status_seam.apply_status_change`` writes exactly this shape on
-            # the way OUT of the settled band.
-            #
-            # **That is a LIVE path, not a structural backstop.**  A settled
-            # status is immutable to this sweep, so before plan step X-au-c3 --
-            # when leaving the band destroyed the record along with the
-            # assertion -- no row this pass could see ever carried one and the
-            # arm was unreachable.  Retention put a real row in front of it: the
-            # owner settled this row, read a figure off a statement, and set it
-            # back to Projected in order to edit it.  Retiring it now would
-            # delete that figure, which is what retention exists to keep.
-            #
-            # The record is the covering movement, kept un-dated across a
-            # revert (plan step X-bi-3e-2; the row's one home for it since
-            # X-bi-4b-2): the seam's own writer lays it, and the row's day
-            # pair stays released.
-            record_settle_day(priced, None)
-            cover_bare_settled_row(
-                db.session, priced, Decimal("41.10"), submitted=Decimal("41.10"),
-            )
-            db.session.flush()
-
-            template.recurrence_rule = None
-            template.recurrence_rule = None
-            db.session.flush()
-
-            with pytest.raises(RecurrenceConflict) as raised:
-                recurrence_engine.regenerate_for_template(
-                    template, schedule, seed_user["scenario"].id,
-                )
-            db.session.flush()
-
-            assert raised.value.retained == [priced_id]
-            assert db.session.get(Transaction, priced_id) is not None
-            assert db.session.get(Transaction, blank_id) is None
 
     def test_the_three_conflict_lists_are_reported_together(
         self, app, db, seed_user, seed_periods

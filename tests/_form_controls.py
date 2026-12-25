@@ -6,9 +6,16 @@ read it.  :func:`rendered_form_controls` is what a route test posts instead of
 a hand-picked payload; :class:`FormControls` is the parser, which a package
 that needs a browser's other rules subclasses
 (``tests/test_routes/test_template_amount_history/_helpers.py``).
+:func:`press` takes a full-edit popup and a button's words instead, and builds
+what pressing that button sends (step#5160).
 """
 
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
 from html.parser import HTMLParser
+
+from werkzeug.datastructures import MultiDict
 
 
 class FormControls(HTMLParser):
@@ -16,17 +23,17 @@ class FormControls(HTMLParser):
 
     Repeated names (the stub form's one-off rows) keep every value in order;
     an ``<input>`` submits its ``value`` and a ``<select>`` its ``selected``
-    option, else its first, and a select with no option submits nothing.  A
-    checkbox or radio submits its ``value`` (``on`` when it states none) only
+    option, else its first that is not disabled, and a select with no option
+    submits nothing.  A checkbox or radio submits its ``value`` (``on`` when it states none) only
     while ``checked``, and every one, checked or not, is listed in
     :attr:`choices`, so a test can tick one the form renders and never one it
     does not (task#3125, the raise form's Recur box and end-year
     answer).  A control without a name submits nothing.  It reads only those
     shapes: any other control inside the form -- an input of any type but
     hidden, text, number, date, checkbox or radio, a ``<textarea>``, a named
-    button, a disabled input, a disabled or multiple select, a disabled
-    option or an option without a ``value`` in a named select (a browser
-    posts such an option's text), or a disabled ``<fieldset>`` or
+    button, a disabled input, a disabled or multiple select, an option of a
+    named select that is both disabled and selected or that has no ``value``
+    (a browser posts such an option's text), or a disabled ``<fieldset>`` or
     ``<optgroup>`` -- fails the reading loudly rather than being posted as a
     browser would not post it.  A disabled fieldset fails whole, even a
     control in its first legend, which a browser does post: the safe side.
@@ -71,8 +78,10 @@ class FormControls(HTMLParser):
                 raise AssertionError(f"the reader does not post {attributes}")
             self._select, self._chosen = attributes.get("name"), None
         elif self._select is not None and tag == "option":
-            if "value" not in attributes or "disabled" in attributes:
+            if "value" not in attributes or {"disabled", "selected"} <= attributes.keys():
                 raise AssertionError(f"the reader does not post the option {attributes}")
+            if "disabled" in attributes:
+                return  # A browser offers it to nobody and opens the list on none of them.
             if self._chosen is None or "selected" in attributes:
                 self._chosen = attributes["value"]
 
@@ -171,10 +180,247 @@ def enabled_form_controls(html, action):
     return reader.controls
 
 
+class BrowserHoldsThePress(AssertionError):
+    """A required box is empty, or a box is outside its bounds: the press sends nothing."""
+
+
+@dataclass(frozen=True)
+class Press:
+    """What one press of a popup's button sends.
+
+    Attributes:
+        method: The client's method, ``patch`` for a popup's form.
+        door: The URL.
+        posted: ``{name: [value, ...]}``, a repeated name's values in order.
+    """
+
+    method: str
+    door: str
+    posted: "dict[str, list[str]]"
+
+    def send(self, client):
+        """Send the press through *client* and return the response."""
+        return getattr(client, self.method)(self.door, data=MultiDict(self.posted))
+
+
+class _Presses(HTMLParser):
+    """Every button of a page that sends a form, in page order: its form, name, value and words.
+
+    A submit, and a button that names a form and carries a request of its own
+    (the paid page's Undo, step#6229): htmx sends the form's values with that
+    request, and checks none of its boxes.  A button's form is the one its
+    ``form`` attribute names, else the one it stands in.  A disabled one is left
+    out, as a browser presses none.  A submit with ``formnovalidate`` is never
+    held for what a box holds.  A button of an icon alone says its ``aria-label``.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.found: "list[dict]" = []
+        self._form = None
+        self._open = None
+
+    def handle_starttag(self, tag, attrs):
+        """Follow the form a button stands in, and open a submit."""
+        attributes = dict(attrs)
+        if tag == "form":
+            self._form = attributes.get("id")
+        elif tag == "button" and "disabled" not in attributes:
+            submits = attributes.get("type", "submit") == "submit"
+            if not submits and not {"form", "hx-patch"} <= attributes.keys():
+                return
+            self._open = {
+                "form": attributes.get("form", self._form), "says": "",
+                "label": attributes.get("aria-label", ""),
+                "name": attributes.get("name"), "value": attributes.get("value", ""),
+                "submits": submits, "holds": submits and "formnovalidate" not in attributes,
+                "door": None if submits else attributes["hx-patch"],
+            }
+            self.found.append(self._open)
+
+    def handle_data(self, data):
+        """Add to what the open button says."""
+        if self._open is not None:
+            self._open["says"] = f"{self._open['says']} {data}".strip()
+
+    def handle_endtag(self, tag):
+        """Close a button or a form."""
+        if tag == "button":
+            if self._open is not None:
+                self._open["says"] = self._open["says"] or self._open["label"]
+            self._open = None
+        elif tag == "form":
+            self._form = None
+
+
+class _PopupControls(EnabledFormControls):
+    """What a popup's form posts once *typed* is typed over what it drew.
+
+    :class:`EnabledFormControls` by the form's ``id``, with what a popup draws
+    and that reader refuses: named buttons (a button posts only when pressed,
+    which :func:`press` adds), a disabled option (not offered), a control
+    outside the form that names it, and the balance question's disabled
+    fieldsets, one inside the other, which ``static/js/balance_question.js``
+    opens and shuts: the question while the box it names holds another amount than
+    it was drawn with, what a Yes gives while that Yes is chosen, and what is asked of
+    the paying account while the day in the box it names is by that account's balance.
+    """
+
+    def __init__(self, form_id, typed):
+        super().__init__(action=None)
+        self.typed = typed
+        self.form: "dict[str, str]" = {"id": form_id}
+        self.offered: "dict[str, list[str]]" = {}
+        self.limits: "dict[str, dict[str, str | None]]" = {}
+        self._boxes: "dict[str, tuple[str, str]]" = {}
+        #: Whether each fieldset open here is shut, innermost last.
+        self._fieldsets: "list[bool]" = []
+
+    def handle_starttag(self, tag, attrs):
+        """Read one control by the browser's rules, or pass over it."""
+        attributes = dict(attrs)
+        if tag == "form":
+            self._inside = attributes.get("id") == self.form["id"]
+            self.form = attributes if self._inside else self.form
+            return
+        if tag == "fieldset":
+            follows = attributes.keys() & {"data-shown-by", "data-shown-while-day"}
+            self._fieldsets.append(
+                bool(follows or "disabled" in attributes) and not self._opens(attributes),
+            )
+            return
+        if (
+            tag == "button" or any(self._fieldsets)
+            or (tag == "option" and "disabled" in attributes)
+        ):
+            assert "selected" not in attributes, f"a browser posts no {attributes}"
+            return
+        stands_in = self._inside
+        if "form" in attributes:
+            self._inside = attributes["form"] == self.form["id"]
+        if self._inside and attributes.get("name") and "disabled" not in attributes:
+            self._boxes[attributes.get("id")] = (attributes["name"], attributes.get("value"))
+            if attributes.keys() & {"required", "min", "max"}:
+                self.limits[attributes["name"]] = attributes
+        super().handle_starttag(tag, attrs)
+        self._inside = stands_in
+        if tag == "option" and self._select is not None:
+            self.offered.setdefault(self._select, []).append(attributes["value"])
+
+    def handle_endtag(self, tag):
+        """Close a fieldset, and the rest as the shared reader does."""
+        if tag == "fieldset":
+            self._fieldsets.pop()
+        super().handle_endtag(tag)
+
+    def _opens(self, attributes):
+        """Whether the script has opened this fieldset, by the control it names."""
+        if "data-shown-by" in attributes:
+            # None where the radio stands in a question still shut, which is unread.
+            name, says = self._boxes.get(attributes["data-shown-by"], (None, None))
+            if name in self.typed:
+                return self.typed[name] == says
+            return says in self.controls.get(name, [])
+        if "data-shown-while-day" in attributes:
+            name, drawn = self._boxes.get(attributes["data-shown-while-day"], (None, None))
+            day = self.typed.get(name, drawn)
+            return bool(day) and day <= attributes["data-is-by"]
+        name, drawn = self._boxes.get(attributes.get("data-asks-of-amount"), (None, None))
+        return name in self.typed and Decimal(self.typed[name]) != Decimal(drawn)
+
+    def with_typed(self):
+        """The controls with *typed* over them, refusing what the popup does not offer."""
+        controls = dict(self.controls)
+        for name, value in self.typed.items():
+            values = value if isinstance(value, list) else [value]
+            pickable = self.offered.get(name) or (
+                self.choices[name] + controls.get(name, []) if name in self.choices else None
+            )
+            assert name in controls or pickable, f"the popup offers no enabled {name!r}"
+            assert pickable is None or set(values) <= set(pickable), (
+                f"the popup's {name!r} offers {pickable}, not {values}"
+            )
+            controls[name] = values
+        return controls
+
+    def hold(self, controls):
+        """Refuse to send *controls* where a browser would ask for a box to be put right."""
+        empty = {
+            name for name, box in self.limits.items()
+            if "required" in box and not any(controls.get(name, []))
+        }
+        if empty:
+            raise BrowserHoldsThePress(f"the browser asks for {sorted(empty)} first")
+        outside = {
+            name for name in self.limits
+            if any(self._is_outside(name, value) for value in controls.get(name, []))
+        }
+        if outside:
+            raise BrowserHoldsThePress(f"{sorted(outside)} is outside the bounds its box states")
+
+    def _is_outside(self, name, value):
+        """Whether *value* is past the ``min`` or ``max`` of the box *name*, an empty one never."""
+        box = self.limits[name]
+        read = Decimal if box.get("type") == "number" else date.fromisoformat
+        return bool(value) and (
+            bool(box.get("min")) and read(value) < read(box["min"])
+            or bool(box.get("max")) and read(value) > read(box["max"])
+        )
+
+
+def press(html, says, **typed):
+    """What pressing a popup's button sends, with *typed* typed over what it drew.
+
+    A test names the button by its words and the boxes by their names, so it
+    holds what the template emits rather than what its writer believes it does:
+    a button that is no submit of the form, or a box the form leaves out, fails.
+
+    Args:
+        html: The rendered popup.
+        says: The button's words, "Paid"; or ``None`` for Enter in a box of
+            Save's form, which presses that form's first submit in the page.
+        **typed: What a person put in each named box: its value, or every value
+            a ticked box posts with its hidden "false".
+
+    Returns:
+        The :class:`Press`.
+
+    Raises:
+        BrowserHoldsThePress: A required box is empty, or a box is outside its bounds,
+            and neither the button carries ``formnovalidate`` nor its form ``novalidate``.
+        AssertionError: No one button says *says*, or the popup does not offer
+            what was typed.
+    """
+    buttons = _Presses()
+    buttons.feed(html)
+    named = [button for button in buttons.found if button["says"] == (says or "Save")]
+    assert len(named) == 1, (
+        f"{len(named)} buttons say {says or 'Save'!r}; the page's: {buttons.found}"
+    )
+    button = named[0] if says else next(
+        found for found in buttons.found
+        if found["submits"] and found["form"] == named[0]["form"]
+    )
+    reader = _PopupControls(button["form"], typed)
+    reader.feed(html)
+    posted = reader.with_typed()
+    if button["holds"] and "novalidate" not in reader.form:
+        reader.hold(posted)
+    if button["name"]:
+        posted[button["name"]] = [*posted.get(button["name"], []), button["value"]]
+    if button["door"]:
+        return Press("patch", button["door"], posted)
+    method = "patch" if "hx-patch" in reader.form else "post"
+    return Press(method, reader.form[f"hx-{method}"], posted)
+
+
 __all__ = [
+    "BrowserHoldsThePress",
     "EnabledFormControls",
     "FormControls",
+    "Press",
     "enabled_form_controls",
+    "press",
     "rendered_form_choices",
     "rendered_form_controls",
 ]

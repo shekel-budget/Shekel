@@ -17,13 +17,18 @@ standing rule R-G lands an overdue row tomorrow because a plan cannot have alrea
 happened, which is right for checking, where the owner still has to pay it, and
 wrong for a card that pays the bill by itself.  So on an account whose type is
 revolving (:func:`~app.services.account_projection.is_revolving`) a row counts from
-its own date, whichever day the reader looks, and :func:`_day_it_counts_from` names
+its own date, whichever day the reader looks, and :func:`own_day_on_a_card` names
 what keeps R-G and why.  Checking and every other account land exactly as they did.
 
 **Counting from a date and being inside a balance typed after it are two answers**
 (ruling#5060).  A bill is inside the first balance typed from its date; a
 purchase the bank has not been seen to take is inside none until it is ticked or
 its posting day recorded (:attr:`OwnDatedItem.counts_on_top`).
+
+**A payment into the card is inside no balance until it is marked paid**
+(ruling#6503, ruling#6516).  Whether the card had it when a balance was typed is a
+thing only the owner knows, so the save that types the balance asks him, and one he
+has not marked is still to leave on both accounts.
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
@@ -36,20 +41,17 @@ from decimal import Decimal
 from functools import cached_property
 
 from app.models.account import Account
-from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services.account_projection import is_revolving
 from app.services.cash_ledger import (
     AmountRule,
     CashLedgerWalk,
-    InFlightMovement,
     AmountBasis,
-    StatementCoverage,
     account_opening_fact,
     planned_cash_rows,
     planned_deltas,
     transfer_amount_rule,
 )
+from app.services.money_moved import Share
 from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.transfer_legs import PlanItem, PlanParent, TransferLeg, parent_of
 from app.utils.books_boundary import books_hold, first_movement_day
@@ -58,7 +60,20 @@ from app.utils.plan_landing import landing_day
 
 from ._assertions import CardLine
 
-_PlanItem = Transaction | TransferLeg | InFlightMovement  # one plan item
+#: One plan item: a row or a transfer's side still planned, or money on its way.
+_PlanItem = PlanItem | Share
+
+
+def plan_of(item: _PlanItem) -> PlanItem:
+    """Return the budgeted item *item* is or was spent under.
+
+    Args:
+        item: A plan item.
+
+    Returns:
+        A share's plan, else *item* itself.
+    """
+    return item.plan if isinstance(item, Share) else item
 
 
 @dataclass(frozen=True)
@@ -87,11 +102,10 @@ class OwnDatedItem:
     ledger (:func:`~._card_books.card_books`).
 
     Attributes:
-        item: A still-Projected row, the card's side of a transfer, or a
-            purchase in flight.
-        day: The day the card counts it from (:func:`_day_it_counts_from`).
+        item: A still-Projected row or a purchase in flight.
+        day: The day the card counts it from (:func:`own_day_on_a_card`).
         net: What it moves the card by, signed into the account: negative for
-            a purchase, positive for a payment or a refund.
+            a purchase, positive for a refund.
     """
 
     item: _PlanItem
@@ -104,16 +118,14 @@ class OwnDatedItem:
 
         What a recorded movement's ledger lines take as their parent
         (``ledger_lines.purchase_target``), so the item's counter is the one its
-        movement takes once recorded: a row's category, a leg's Transfers in
-        transit, a purchase's envelope's category (task#4583).
+        movement takes once recorded: a row's category, or a purchase's envelope's
+        (task#4583).
         """
-        if isinstance(self.item, InFlightMovement):
-            return self.item.parent
-        return self.item
+        return plan_of(self.item)
 
     @property
     def parent(self) -> PlanParent:
-        """The row the item is filed as: itself, a leg's transfer, a purchase's envelope."""
+        """The row the item is filed as: itself, or a purchase's envelope."""
         return parent_of(self.booked_under)
 
     @property
@@ -123,29 +135,16 @@ class OwnDatedItem:
         True for a purchase or a refund the bank has not been seen to take, which no
         balance typed for the card is taken to hold until it is ticked or its
         posting day recorded; it is then a recorded movement and no plan item.
-        False for a bill on the card and a payment into it, which a balance typed
-        on or after their day holds, marked or not (ruling#2926, ruling#2963).
+        False for a bill on the card, which a balance typed on or after its day
+        holds, marked or not (ruling#2926).
         """
-        return isinstance(self.item, InFlightMovement)
-
-    @property
-    def after_balance_id(self) -> int | None:
-        """The last balance typed for the card that the item is not in, or ``None``.
-
-        A payment into the card that came after one
-        (:attr:`~app.services.transfer_legs.TransferLeg.after_balance_id`); ``None``
-        for everything else.
-        """
-        if isinstance(self.item, TransferLeg):
-            return self.item.after_balance_id
-        return None
+        return isinstance(self.item, Share)
 
     def as_line(self) -> CardLine:
         """Return it as the line of the card's books it is (:class:`~._assertions.CardLine`)."""
         return CardLine(
             day=self.day, net=self.net, counts_on_top=self.counts_on_top,
-            after_balance_id=self.after_balance_id,
-            movement_id=self.item.entry_id if self.counts_on_top else None,
+            movement_id=self.item.side.id if self.counts_on_top else None,
             name=self.item.name,
         )
 
@@ -190,7 +189,7 @@ class _CashPlan:
             :class:`~app.services.transfer_legs.TransferLeg` per
             still-projected transfer the account is on (ruling
             **R-BAL13**), and one
-            :class:`~app.services.cash_ledger.InFlightMovement` per un-dated
+            :class:`~app.services.money_moved.Share` per un-dated
             purchase on the account (ruling **R-BAL77**).
         by_day: The same items keyed by the day each LANDS on (ruling R-G's
             clamp; a movement in flight's floor is the day it happened) --
@@ -200,7 +199,7 @@ class _CashPlan:
             them with the rest would have the assembly ask itself.  **Nor are
             the rows in** :attr:`on_their_dates`.
         on_their_dates: A card's rows that count from their own dates, keyed by
-            that date (ruling#2926; :func:`_day_it_counts_from`).  Apart
+            that date (ruling#2926; :func:`own_day_on_a_card`).  Apart
             from :attr:`by_day` because they are what the books hold rather than
             what is still to happen: they join the recorded steps
             (:func:`~._cash_steps.recorded_steps`), and a true-up includes them
@@ -223,11 +222,11 @@ class _CashPlan:
             figures (ruling#4568).  Every item of :attr:`rows` but the
             card's worked-out payments, whose price is worked out off this
             very running total.
-        card: The two days a card dates its items by (:class:`CardDates`), read
-            off this account's walk once, or ``None`` off a card.  Carried so a
-            reader drawing a card's item, settled or not, asks the same days the
-            fold asked (:func:`~._plan_item_day.plan_item_day`,
-            task#2959) rather than deriving them a second time.
+        card_opened_on: The day the card's books opened, read off this account's
+            walk once, or ``None`` off a card.  Carried so a reader drawing a
+            card's item, settled or not, asks by the same day the fold asked
+            (:func:`~._plan_item_day.plan_item_day`, task#2959) rather than deriving
+            it a second time.
         basis: The READ PASS's
             :class:`~app.services.cash_ledger.AmountBasis` -- what every row is
             priced through -- carried here and threaded into every reduction so
@@ -250,7 +249,7 @@ class _CashPlan:
     basis: AmountBasis
     worked_out: "list[_WorkedOutRow]"
     on_their_dates: "dict[date, list[_PlanItem]]"
-    card: "CardDates | None"
+    card_opened_on: "date | None"
     deltas: "dict[_PlanItem, Decimal]"
 
     @cached_property
@@ -286,7 +285,7 @@ class _CashPlan:
         money by the day the balance holds it reads the days and figures the
         balance does.  The money into a card its payment rule reads
         (:func:`~._card_credits._planned_credits`) and the charges on it
-        (:func:`~._card_charges.card_charges_in`) are this list, each by its
+        (:func:`~._card_cycle_doors.card_charges_in`) are this list, each by its
         sign.  A card's worked-out payments are not here, as they are not in
         :attr:`by_day`.
         """
@@ -350,7 +349,7 @@ def _cash_plan(
     ``due_date``, falling back to its pay period's ``start_date``, clamped into
     that period's span -- or, on a card, the item's own date, which can fall
     outside its paycheck (:func:`dated_on_a_card`).  Unless a card counts the
-    item from that day whatever day is read (:func:`_day_it_counts_from`), the
+    item from that day whatever day is read (:func:`own_day_on_a_card`), the
     day is then clamped UP to ``as_of + 1``
     (:func:`app.utils.plan_landing.landing_day`, the one statement of the rule
     every reader placing a plan calls): a plan cannot have already happened, so
@@ -407,7 +406,7 @@ def _cash_plan(
     were attributed to -- and re-loading them for that would be two answers to
     "what is in this account's plan" a day apart from each other.
 
-    **What it reads of the WALK is two dates, and only on a card.**  The walk was
+    **What it reads of the WALK is one date, and only on a card.**  The walk was
     an argument once before, for a projected envelope's reservation, which had to
     know which of its purchases a declared balance already contained.  Ruling
     **R-FM** dissolved that (plan step X-f3b): a purchase carrying a recorded
@@ -415,9 +414,8 @@ def _cash_plan(
     the purchase, and no row's WORTH reads the walk.  What a card's row needs is
     WHEN: the day the books opened, because a row dated by then is already inside
     the opening equity (ruling **R-HG**) and moves nothing, or for a purchase nobody
-    has seen post counts from the day after (:meth:`OwnDay.on_books_from`), and the
-    card's last true-up (:func:`_stated_through`); the plan carries both
-    (:class:`CardDates`).
+    has seen post counts from the day after (:meth:`OwnDay.on_books_from`).  The plan
+    carries it (:attr:`_CashPlan.card_opened_on`).
 
     Args:
         account: The account whose plan to load.
@@ -438,12 +436,12 @@ def _cash_plan(
         RuntimeError: A row names a pay period *calendar* does not hold
             (:meth:`~app.services.pay_calendar.PayCalendar.require_period`).
     """
-    card = CardDates.of(walk) if is_revolving(account) else None
+    card_opened_on = walk.opening.opened_on if is_revolving(account) else None
     rows = planned_cash_rows(account.id, basis.scenario_id)
     if not rows:
         return _CashPlan(
             rows=[], by_day={}, basis=basis, worked_out=[], on_their_dates={},
-            card=card, deltas={},
+            card_opened_on=card_opened_on, deltas={},
         )
 
     by_day: "dict[date, list[_PlanItem]]" = defaultdict(list)
@@ -451,7 +449,7 @@ def _cash_plan(
     worked_out: "list[_WorkedOutRow]" = []
     priced: "list[_PlanItem]" = []
     for item in rows:
-        counted = counted_day(item, calendar, card)
+        counted = counted_day(item, calendar, card_opened_on)
         if _is_worked_out(item):
             worked_out.append(_WorkedOutRow(
                 item, counted.day, landing_day(counted.day, as_of),
@@ -465,62 +463,9 @@ def _cash_plan(
         by_day[landing_day(counted.day, as_of)].append(item)
     return _CashPlan(
         rows=rows, by_day=dict(by_day), basis=basis, worked_out=worked_out,
-        on_their_dates=dict(on_their_dates), card=card,
+        on_their_dates=dict(on_their_dates), card_opened_on=card_opened_on,
         deltas=planned_deltas(priced, basis),
     )
-
-
-def _stated_through(walk: CashLedgerWalk) -> date:
-    """Return the last day a card's balance has been stated for.
-
-    Its latest true-up, read off the walk's order
-    (:func:`~app.services.cash_ledger.cash_anchor_facts` loads ascending by
-    business date), or the day its books opened where it has none.
-
-    Args:
-        walk: The card's walk.
-
-    Returns:
-        That day.
-    """
-    if walk.anchor_facts:
-        return walk.anchor_facts[-1].observed_on
-    return walk.opening.opened_on
-
-
-@dataclass(frozen=True)
-class CardDates:
-    """What a card dates its items by, read off its walk.
-
-    Attributes:
-        stated_through: The last day its balance was stated for
-            (:func:`_stated_through`), which decides whether a transfer into it
-            counts from its own date (:func:`_held_by_a_true_up`).
-        opened_on: The day its books opened, by which an item moves nothing, or
-            for a purchase the bank has not taken counts from the day after
-            (:meth:`OwnDay.on_books_from`).
-        balances: Its typed balances in order, by which a payment known to have
-            come after one counts (:func:`_day_it_counts_from`).
-    """
-
-    stated_through: date
-    opened_on: date
-    balances: StatementCoverage
-
-    @classmethod
-    def of(cls, walk: CashLedgerWalk) -> "CardDates":
-        """Return what the card dates its items by, read off *walk*.
-
-        Args:
-            walk: The card's walk.
-
-        Returns:
-            The :class:`CardDates`.
-        """
-        return cls(
-            stated_through=_stated_through(walk), opened_on=walk.opening.opened_on,
-            balances=walk.coverage,
-        )
 
 
 @dataclass(frozen=True)
@@ -543,7 +488,7 @@ class CountedDay:
 
 
 def counted_day(
-    item: _PlanItem, calendar: PayCalendar, card: "CardDates | None",
+    item: _PlanItem, calendar: PayCalendar, card_opened_on: "date | None",
 ) -> CountedDay:
     """Return the day *item* counts from on its own account, before ruling R-G's floor.
 
@@ -555,7 +500,7 @@ def counted_day(
     stepped on another: $800.00 bought Jan 14 with its row in the Jan 16
     paycheck was drawn Jan 16 with the card owing it from Jan 14.
 
-    On a card (*card* given) every item is on the day it is dated
+    On a card (*card_opened_on* given) every item is on the day it is dated
     (:func:`dated_on_a_card`), the card's worked-out payment among them
     (ruling#4823), and the card counts some from that day whatever day is read
     (:func:`own_day_on_a_card`); every item off a card is on its paycheck's
@@ -575,7 +520,7 @@ def counted_day(
     Args:
         item: A plan item, or a settled row the calendar draws.
         calendar: The owner's pay calendar.
-        card: The item's account's :class:`CardDates`, or ``None`` off a card.
+        card_opened_on: The day the item's card's books opened, or ``None`` off a card.
 
     Returns:
         The :class:`CountedDay`.
@@ -584,31 +529,34 @@ def counted_day(
         RuntimeError: An item on its paycheck's day names a pay period
             *calendar* does not hold (:func:`_planned_day`).
     """
-    if card is None:
+    if card_opened_on is None:
         return CountedDay(day=_planned_day(item, calendar), own=None)
-    own = None if _is_worked_out(item) else own_day_on_a_card(item, card)
-    return CountedDay(day=dated_on_a_card(item, calendar), own=own)
+    return CountedDay(
+        day=dated_on_a_card(item, calendar),
+        own=own_day_on_a_card(item, card_opened_on),
+    )
 
 
-def _own_date(item: "_PlanItem | TransactionEntry") -> "date | None":
+def _own_date(item: _PlanItem) -> "date | None":
     """Return the date a plan item on a card carries as its own, or ``None``.
 
-    The DATE half of :func:`_day_it_counts_from`, whose bullets say why each kind
+    The DATE half of :func:`own_day_on_a_card`, whose bullets say why each kind
     has the date it has: a row and a dated transfer their ``due_date``, a swipe or
     a refund in flight the day it happened, and an envelope's unspent budget and an
-    undated transfer none.  Every row is dated (``Transaction.due_date`` is NOT
-    NULL), so the ``None`` date is a transfer's: an ad-hoc one may carry none.
-    What the fold adds is WHEN a transfer starts counting from it; the reconcile
-    tick asks only the date (:func:`tick_day_on_a_card`).
+    undated transfer none.  A row or transfer of a definition always shows a day
+    (:attr:`~app.models._due_date.DueDatedMixin.due_date`), so the ``None`` date is an
+    ad-hoc transfer's.
+    What the fold adds is that a transfer not marked paid is not counted from it; the
+    reconcile tick asks only the date (:func:`tick_day_on_a_card`).
 
     Args:
-        item: A plan item on a card, or a purchase in flight as it is stored.
+        item: A plan item on a card.
 
     Returns:
         That date, or ``None`` where the item has none of its own.
     """
-    if isinstance(item, (InFlightMovement, TransactionEntry)):
-        return item.purchased_on
+    if isinstance(item, Share):
+        return item.happened.day
     if item.due_date is None or item.tracks_purchases:
         return None
     return item.due_date
@@ -654,12 +602,52 @@ def dated_on_a_card(item: _PlanItem, calendar: PayCalendar) -> date:
     return own if own is not None else _planned_day(item, calendar)
 
 
-def _day_it_counts_from(
-    item: "_PlanItem | TransactionEntry", card: CardDates,
-) -> "date | None":
-    """Return the day a plan item on a card counts from, or ``None`` for R-G's.
+@dataclass(frozen=True)
+class OwnDay:
+    """The day a card dates a plan item by itself (ruling#2926).
 
-    ruling#2926, item by item:
+    Attributes:
+        day: That day (:func:`own_day_on_a_card`).
+        moves: Whether the card's books hold it (``books_hold``).  ``False`` for
+            a day by the books' opening, which already holds the money, so the
+            item moves nothing.
+    """
+
+    day: date
+    moves: bool
+
+    @classmethod
+    def on_books_from(
+        cls, item: _PlanItem, day: "date | None", opened_on: date,
+    ) -> "OwnDay | None":
+        """Return *day* as books opening on *opened_on* count *item* from it, or ``None``.
+
+        **A purchase nobody has seen post counts from the books' first day where it
+        was made by their opening** (ruling#5060): the opening balance is one
+        its owner typed, so it is taken to leave the purchase out as every later one
+        is, and the day after is the first the books can hold it.  A card added Jan
+        20 owing $250 with $55 bought that day owes $250 on Jan 20 and $305 from Jan
+        21.  Anything else dated by then is inside the opening and moves nothing.
+
+        Args:
+            item: The item on the card.
+            day: The day it is dated, or ``None`` where it has none.
+            opened_on: The day the card's books opened.
+
+        Returns:
+            The :class:`OwnDay`, or ``None`` for no day.
+        """
+        if day is None:
+            return None
+        if isinstance(item, Share):
+            return cls(max(day, first_movement_day(opened_on)), moves=True)
+        return cls(day, books_hold(opened_on, day))
+
+
+def own_day_on_a_card(item: _PlanItem, opened_on: date) -> "OwnDay | None":
+    """Return the day a card counts *item* from by itself, or ``None`` for R-G's.
+
+    The fold's answer (:func:`counted_day`), ruling#2926, item by item:
 
     * **A dated row counts from its own date**, never its paycheck's clamp
       (:meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`), because
@@ -683,140 +671,36 @@ def _day_it_counts_from(
       are the in-flight items above.  The cost: left open past its paycheck, the
       unspent budget lands tomorrow on each read, so it moves to a later statement
       and a later payment row until the envelope is closed.
-    * **An undated transfer keeps R-G**: it has no date to count from, and its
-      ``due_date`` of ``None`` says so.  Only an ad-hoc transfer can be undated
-      (``ck_transfers_template_row_needs_due_date``).
-    * **A transfer keeps R-G until a true-up is dated on or after its own date**,
-      then counts from that date, so that true-up holds it (ruling#2963).
-      Until then it lands on its own date floored to tomorrow
-      (:func:`dated_on_a_card`, ruling#4823), and checking's leg on its
-      paycheck's clamp of that date floored to tomorrow, checking's rule for
-      every row: so the two land together where it is dated inside its
-      paycheck, and apart where it is dated outside it, until both days have
-      passed.  $200 dated Jan 3 in the Jan 16 paycheck, read Jan 7, reaches the
-      card on Jan 8 and leaves checking on Jan 16.  Once a balance
-      read off the card's website is stated, that balance holds money sent by then,
-      marked or not (ruling#2887), so landing the leg again would take it off
-      twice: $800 owed, $200 sent Jan 5, $600 stated Jan 10, and the next payment is
-      $600 rather than $400.  Checking's leg still lands tomorrow.  The cost: if the $200
-      had not really gone, the owner states $800, the row reads $800 and checking
-      reads $200 low until he marks the transfer with a later day than the true-up;
-      a true-up closes its own day, so money moved later that same day is inside it.
-      A tick on the card's reconcile panel records that date on both legs
-      (ruling#3046), so ticking such a transfer leaves the card as it was.
-    * **A transfer known to have come after a balance is held by none up to it**
-      (task#5093; :attr:`~app.models.transfer.Transfer.after_balance_id`), so
-      it keeps R-G until a later one is typed, and then counts from its own date or
-      that balance's day, the later.  Reached by a payment marked paid after the
-      balance and then reverted, which keeps what it says.
+    * **A payment into the card keeps R-G until it is marked paid** (ruling#6503,
+      ruling#6516), so it is inside no balance typed for the card, whatever its date.
+      It lands on its own date floored to tomorrow (:func:`dated_on_a_card`,
+      ruling#4823), and checking's leg on its paycheck's clamp of that date floored
+      to tomorrow, checking's rule for every row: so the two land together where it
+      is dated inside its paycheck, and apart where it is dated outside it, until
+      both days have passed.  $200 dated Jan 3 in the Jan 16 paycheck, read Jan 7,
+      reaches the card on Jan 8 and leaves checking on Jan 16.  *Until step#6528 a
+      balance typed on or after its date was taken to hold it, unasked*
+      (ruling#2963): checking $1,000, the card owing $800, $300 planned Jan 16 and
+      never sent, $800 typed Jan 17, and the card forgot the $300 while checking
+      still had it to leave, so checking ended at -$100 where $200 is right.  Whether
+      the balance holds it is the owner's to say as he types it, and a payment it
+      holds is marked paid in the same save.
 
-    Args:
-        item: A plan item on a card, not a worked-out payment, or a purchase in
-            flight as it is stored.
-        card: What the card dates its items by.
-
-    Returns:
-        The day it counts from, or ``None`` where it lands by ruling R-G.
-    """
-    own = _own_date(item)
-    if own is None or not isinstance(item, TransferLeg):
-        return own
-    after = item.after_balance_id
-    if after is None:
-        return own if _held_by_a_true_up(own, card.stated_through) else None
-    if card.balances.first_after(after, own) is None:
-        return None
-    return max(own, card.balances.day_of(after))
-
-
-def _held_by_a_true_up(dated_on: date, stated_through: date) -> bool:
-    """Return whether a transfer into a card dated *dated_on* is inside its stated balance.
-
-    ruling#2963, the transfer bullet of :func:`_day_it_counts_from`: a
-    balance read off the card's website holds money sent by its day, marked or
-    not, so a transfer dated by the card's last true-up counts from its own
-    date, inside that figure, and one dated later lands by ruling R-G.  The one
-    spelling of that line, for the fold and for a payment a card's statement
-    asks to be planned (:meth:`~._card_payment.CardPayments.choices_toward`),
-    which on a day already stated would be planned inside that figure.
-
-    Args:
-        dated_on: The transfer's own date.
-        stated_through: The last day the card's balance was stated for
-            (:func:`_stated_through`).
-
-    Returns:
-        ``True`` when that statement of the balance already holds it.
-    """
-    return dated_on <= stated_through
-
-
-@dataclass(frozen=True)
-class OwnDay:
-    """The day a card dates a plan item by itself (ruling#2926).
-
-    Attributes:
-        day: That day (:func:`own_day_on_a_card`).
-        moves: Whether the card's books hold it (``books_hold``).  ``False`` for
-            a day by the books' opening, which already holds the money, so the
-            item moves nothing.
-    """
-
-    day: date
-    moves: bool
-
-    @classmethod
-    def on_books_from(
-        cls,
-        item: "_PlanItem | TransactionEntry",
-        day: "date | None",
-        opened_on: date,
-    ) -> "OwnDay | None":
-        """Return *day* as books opening on *opened_on* count *item* from it, or ``None``.
-
-        **A purchase nobody has seen post counts from the books' first day where it
-        was made by their opening** (ruling#5060): the opening balance is one
-        its owner typed, so it is taken to leave the purchase out as every later one
-        is, and the day after is the first the books can hold it.  A card added Jan
-        20 owing $250 with $55 bought that day owes $250 on Jan 20 and $305 from Jan
-        21.  Anything else dated by then is inside the opening and moves nothing.
-
-        Args:
-            item: The item on the card.
-            day: The day it is dated, or ``None`` where it has none.
-            opened_on: The day the card's books opened.
-
-        Returns:
-            The :class:`OwnDay`, or ``None`` for no day.
-        """
-        if day is None:
-            return None
-        if isinstance(item, (InFlightMovement, TransactionEntry)):
-            return cls(max(day, first_movement_day(opened_on)), moves=True)
-        return cls(day, books_hold(opened_on, day))
-
-
-def own_day_on_a_card(
-    item: "_PlanItem | TransactionEntry", card: CardDates,
-) -> "OwnDay | None":
-    """Return the day a card counts *item* from by itself, or ``None`` for R-G's.
-
-    The fold's answer (:func:`counted_day`).  A tick on the card's reconcile panel
-    records the same day for everything the fold counts so
-    (:func:`tick_day_on_a_card`), so ticking it moves nothing (ruling#2926,
+    A tick on the card's reconcile panel records the same day for a row or a
+    purchase (:func:`tick_day_on_a_card`), so ticking one moves nothing (ruling#2926,
     "marked or not").  It recorded the statement's day before, which moved $800
     dated Jan 3 off the Jan 5 statement once it was ticked on the Jan 20 one.
 
     Args:
-        item: A plan item on a card, not a worked-out payment.
-        card: What the card dates its items by.
+        item: A plan item on a card, or a purchase in flight as it is stored.
+        opened_on: The day the card's books opened.
 
     Returns:
         The :class:`OwnDay`, or ``None`` where the card lands it by ruling R-G.
     """
-    return OwnDay.on_books_from(
-        item, _day_it_counts_from(item, card), card.opened_on,
-    )
+    if isinstance(item, TransferLeg):
+        return None
+    return OwnDay.on_books_from(item, _own_date(item), opened_on)
 
 
 def card_books_open_on(account: Account) -> "date | None":
@@ -837,7 +721,7 @@ def card_books_open_on(account: Account) -> "date | None":
 
 
 def tick_day_on_a_card(
-    item: "_PlanItem | TransactionEntry", *, opened_on: date,
+    item: _PlanItem, *, opened_on: date,
 ) -> "date | None":
     """Return the day a card dates *item* by itself, or ``None`` where it has none.
 
@@ -847,18 +731,15 @@ def tick_day_on_a_card(
     the card (ruling#4906; ``transfer_service._card_dates``).
     The item's own date (:func:`_own_date`), so the panel offers nothing a
     statement before that date could not show, and records for each item the
-    fold counts from its own date the day it counts it from: a payment it offers is
-    dated on or before the statement's true-up, the latest, which therefore holds
-    it (:func:`_day_it_counts_from`), and a purchase counts from its own day,
-    ticked or not.  A transfer dated Jan 20 in a paycheck
-    ending Jan 15 is not offered on a Jan 18 true-up, where its paycheck's last day
-    offered it and the tick recorded Jan 18.
+    fold counts from its own date the day it counts it from, ticked or not.  A
+    payment into the card is the one kind its tick moves: still to leave until then
+    (:func:`own_day_on_a_card`), it is recorded on its own date.  A transfer dated
+    Jan 20 in a paycheck ending Jan 15 is not offered on a Jan 18 true-up, where its
+    paycheck's last day offered it and the tick recorded Jan 18.
 
     **A worked-out payment is dated by its own date too** (:func:`dated_on_a_card`,
-    ruling#4823), the day that prices it: its row always has one
-    (``ck_transfers_template_row_needs_due_date``).  The fold holds one outside the
-    true-up that priced it and lands it by R-G (:mod:`._card_payment`), so its tick
-    does move the card, as the statement's day did: $800 owed from Jan 3, the
+    ruling#4823), the day that prices it: its repeat gives its row one.  Its tick
+    moves the card, as the statement's day did: $800 owed from Jan 3, the
     bank taking $500 of the Jan 16 payoff row, the card trued up to $300 on Jan
     20; ticked with $500 typed, the card owes $300 from Jan 16, where the
     statement's day left it owing $800 Jan 16-19.  It was dated by its paycheck's
@@ -866,8 +747,8 @@ def tick_day_on_a_card(
     dated outside its paycheck moved when ticked.
 
     Args:
-        item: A plan item on a card, a worked-out payment's leg among them, or a
-            purchase in flight as it is stored (the purchase arm's tick).
+        item: A plan item on a card, a worked-out payment's leg and a purchase
+            on its way among them.
         opened_on: The day the card's books opened (:func:`card_books_open_on`).
 
     Returns:
@@ -900,8 +781,8 @@ def _planned_day(item: _PlanItem, calendar: PayCalendar) -> date:
     Raises:
         RuntimeError: Its parent names a pay period *calendar* does not hold.
     """
-    if isinstance(item, InFlightMovement):
-        return item.purchased_on
+    if isinstance(item, Share):
+        return item.happened.day
     period = calendar.require_period(FiledRow.for_row(parent_of(item)))
     return period.attribution_day(item.due_date)
 

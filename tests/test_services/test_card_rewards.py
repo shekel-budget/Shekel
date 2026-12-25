@@ -19,6 +19,8 @@ the last saved one May 8**, so the saved schedule ends May 21.
 * :class:`TestRedemptions` -- an entry under the Cash back item lowers the cash
   back, whether a statement has shown it or not, and one the card took back
   puts it back (task#5679); other money into the card moves nothing.
+* :class:`TestInterestAndFeesEarnNothing` -- an entry under the card's Interest
+  or Fees item, posted or not, charged or given back (finding#5582).
 * :class:`TestAutomaticRedemptions` -- exactly the threshold, the day after the
   cash back reaches it, repeating; none by hand; each on its own day, passed or
   not, and a recorded one outranks it (task#6167).
@@ -34,9 +36,8 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import CardItemKindEnum, StatusEnum
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.services.balance_at import (
     AutomaticRedemption,
     BalanceContext,
@@ -44,13 +45,12 @@ from app.services.balance_at import (
     card_rewards,
 )
 from app.services.balance_at._cash_fold import assembled_fold
-from app.services.card_cash_back import held_cash_back_item
 from app.services.card_terms import set_terms
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
-from app.services.settle_day import SettleDay, record_settle_day
+from tests._card_items import charged_under, held_cash_back_item
+from tests._events import all_events, bought, event, shown as shown_by_the_bank
 from tests._test_helpers import (
-    add_entry,
     add_txn,
     create_account_of_type,
     make_expense_template,
@@ -110,7 +110,7 @@ def _period(seed_periods, day):
 
 
 def _bought(seed_user, seed_periods, card, *purchases):
-    """One row on *card* holding each purchase ``(amount, made_on, posted_on)``, committed.
+    """One envelope on *card* holding each purchase ``(amount, made_on, posted_on)``, committed.
 
     Budgeted at what they net to, so it holds nothing back and only its
     movements move the card.  A negative amount is a refund; ``posted_on``
@@ -120,10 +120,10 @@ def _bought(seed_user, seed_periods, card, *purchases):
     row = add_txn(
         db.session, seed_user, _period(seed_periods, made_on), "Groceries",
         sum((Decimal(amount) for amount, _, _ in purchases), _ZERO),
-        due_date=made_on, account=card,
+        due_date=made_on, account=card, is_envelope=True,
     )
     for amount, on, posted_on in purchases:
-        add_entry(db.session, seed_user, row, Decimal(amount), on, settled_on=posted_on)
+        bought(row, Decimal(amount), on, bank_day=posted_on)
     db.session.commit()
 
 
@@ -138,12 +138,10 @@ def _bill(seed_user, seed_periods, card, amount, on):
 
 def _redemption(seed_user, card, amount, on, *, shown):
     """$*amount* redeemed on *card* on *on*, *shown* on a statement that day or not yet."""
-    redeemed_by_hand(
-        seed_user, card, amount, on=on,
-        posted=(
-            SettleDay(day=on, basis=SettledDayBasisEnum.OBSERVED) if shown else None
-        ),
-    )
+    redeemed = redeemed_by_hand(seed_user, card, amount, on=on)
+    if shown:
+        shown_by_the_bank(event(redeemed.id), Decimal(amount), on)
+        db.session.commit()
 
 
 def _read(seed_user, card, as_of):
@@ -310,6 +308,50 @@ class TestRedemptions:
         db.session.commit()
 
         assert _read(seed_user, card, _day(1, 25)).balance == Decimal("5.00")
+
+
+@pytest.mark.parametrize("kind", [CardItemKindEnum.INTEREST, CardItemKindEnum.FEE])
+class TestInterestAndFeesEarnNothing:
+    """What the card charged is no purchase, so it earns nothing and gives nothing back."""
+
+    def test_a_posted_charge_and_money_back_move_nothing(
+        self, seed_user, seed_periods, kind,
+    ):
+        """$100.00 charged Jan 20 beside $100.00 of groceries: $4.50, then $4.50 still.
+
+        100.00 x 1.5% = $1.50 for the groceries alone: 3.00 + 1.50 = $4.50,
+        where the charge earning too would read $6.00.  $40.00 of the charge
+        given back Jan 26 leaves $4.50; as a refund it would take back 40.00 x
+        1.5% = $0.60 and read $3.90.
+        """
+        card = _visa(seed_user)
+        _bought(seed_user, seed_periods, card, ("100.00", _day(1, 20), _day(1, 20)))
+        charged_under(
+            seed_user, seed_periods, card, kind,
+            ("100.00", _day(1, 20), _day(1, 20)),
+            ("-40.00", _day(1, 26), _day(1, 26)),
+        )
+
+        assert _read(seed_user, card, _day(1, 25)).balance == Decimal("4.50")
+        assert _read(seed_user, card, _day(1, 28)).balance == Decimal("4.50")
+
+    def test_a_charge_no_statement_has_shown_brings_no_redemption(
+        self, seed_user, seed_periods, kind,
+    ):
+        """$1,100 charged Feb 9, not seen to post, read Feb 10: $3.00, and nothing redeemed.
+
+        As a purchase it would earn 1,100 x 2% = $22.00 on Feb 11, reach $25.00
+        and be redeemed on Feb 12 (:class:`TestTheRateAndTheDay`'s case).
+        """
+        card = _visa(seed_user)
+        charged_under(
+            seed_user, seed_periods, card, kind, ("1100.00", _day(2, 9), None),
+        )
+
+        rewards = _read(seed_user, card, _day(2, 10))
+
+        assert rewards.balance == Decimal("3.00")
+        assert rewards.automatic == ()
 
 
 class TestAutomaticRedemptions:
@@ -566,13 +608,8 @@ class TestARedemptionTheCashBackDoesNotCover:
             on=_day(1, 20), closes_at=Decimal("-30.00"),
         )
 
-        purchase = (
-            db.session.query(TransactionEntry)
-            .filter_by(account_id=card.id, amount=Decimal("2000.00")).one()
-        )
-        record_settle_day(purchase, SettleDay(
-            day=_day(1, 19), basis=SettledDayBasisEnum.OBSERVED,
-        ))
+        [purchase] = [one for one in all_events() if one.amount == Decimal("2000.00")]
+        shown_by_the_bank(purchase, Decimal("-2000.00"), _day(1, 19))
         db.session.commit()
 
         rewards = _read(seed_user, card, _day(1, 20))

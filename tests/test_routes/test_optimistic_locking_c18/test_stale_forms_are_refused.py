@@ -32,6 +32,7 @@ from ._helpers import (
     _make_transfer,
     _make_transfer_template,
 )
+from tests._test_helpers import leftover_answer_for
 
 
 # ═════════════════════════════════════════════════════════════════════
@@ -209,7 +210,7 @@ class TestTransactionStaleFormPrevention:
                 seed_user, seed_periods[0],
             )
             txn_id = txn.id
-            _make_entry(txn_id, seed_user["user"].id)
+            _make_entry(txn_id)
             status_before = txn.status_id
 
             fired = {"flag": False}
@@ -342,6 +343,7 @@ class TestTransactionTemplateStaleFormPrevention:
                     "amount": "150.00",
                     "category_id": str(cat.id),
                     "transaction_type_id": str(expense_type.id),
+                    "leftover_answer_id": leftover_answer_for(),
                     "account_id": str(seed_user["account"].id),
                     "version_id": str(v0),
                 },
@@ -386,6 +388,7 @@ class TestTransactionTemplateStaleFormPrevention:
                     "amount": "999.99",
                     "category_id": str(cat.id),
                     "transaction_type_id": str(expense_type.id),
+                    "leftover_answer_id": leftover_answer_for(),
                     "account_id": str(seed_user["account"].id),
                     "version_id": str(stale),
                 },
@@ -646,7 +649,7 @@ class TestTransactionEntryStaleFormPrevention:
             _tmpl, txn = _make_envelope_template_and_txn(
                 seed_user, seed_periods[0],
             )
-            entry = _make_entry(txn.id, seed_user["user"].id)
+            entry = _make_entry(txn.id)
             entry_id = entry.id
             v0 = entry.version_id
 
@@ -683,7 +686,7 @@ class TestTransactionEntryStaleFormPrevention:
             _tmpl, txn = _make_envelope_template_and_txn(
                 seed_user, seed_periods[0],
             )
-            entry = _make_entry(txn.id, seed_user["user"].id)
+            entry = _make_entry(txn.id)
             entry_id = entry.id
             stale = entry.version_id
 

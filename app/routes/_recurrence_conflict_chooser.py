@@ -56,6 +56,7 @@ from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import own_amounts_by_key
 from app.services.pay_calendar import FiledRow
 from app.services.transfer_legs import cell_key, item_of
+from app.services.use_the_template import takes_its_definitions_price
 from app.utils.digit_strings import parse_row_id
 
 
@@ -85,9 +86,8 @@ class ConflictChoice:
     Attributes:
         row_id: The Transaction / Transfer id the decision applies to.
         due_date: The instance's due date, used to order and label the row
-            chronologically.  Never ``None``: a transaction is always dated,
-            and a transfer listed here names a definition
-            (``ck_transfers_template_row_needs_due_date``).
+            chronologically.  Never ``None``: a row or transfer of a
+            definition always shows a day, and only those are listed here.
         period_label: The owning pay period's DERIVED label (e.g.
             ``"02/21 - 03/06"``) -- ``DerivedPeriod.label``, off the pass's own
             calendar, since pay-calendar plan step C4-a-5.  It was
@@ -539,33 +539,61 @@ def apply_conflict_decisions(
     return stays_deleted
 
 
+def rows_asked_a_price(
+    conflict: RecurrenceConflict, kind: RecurrenceConflictKind,
+) -> frozenset[int]:
+    """Return the conflicted rows a new price is a question for.
+
+    Every row changed by hand or deleted, less the line where money left over waits
+    beside a bill (:func:`~app.services.use_the_template.takes_its_definitions_price`).
+
+    Args:
+        conflict: The regeneration's conflict.
+        kind: The per-kind config, whose ``model`` its ids name.
+    """
+    rows = (
+        db.session.get(kind.model, row_id)
+        for row_id in (*conflict.overridden, *conflict.deleted)
+    )
+    return frozenset(
+        row.id for row in rows
+        if row is not None and takes_its_definitions_price(row)
+    )
+
+
 def choices_asked(
     conflict: RecurrenceConflict, kind: RecurrenceConflictKind,
-    ctx: BalanceContext, question: AccountQuestion | None, *, asks_price: bool,
+    ctx: BalanceContext, question: AccountQuestion | None, *,
+    priced: Collection[int],
 ) -> list[ConflictChoice]:
     """Return the chooser's rows for a bill's edit: what it asks of each.
 
-    When the edit stated a new price, every conflicted row is listed for the
-    price question, as before **ruling#3230**; when it only moved the
-    account, only the rows the account question is asked of are.  Each row
-    the account question is asked of carries its :class:`AskedAccount`.
+    Each row the price question is asked of, as before **ruling#3230**, and each the
+    account question is asked of, which carries its :class:`AskedAccount`.
 
     Args:
         conflict: The regeneration's conflict.
         kind: The per-kind config.
         ctx: The edit's read pass (:func:`build_conflict_choices`).
-        question: :func:`account_question`'s answer; when *asks_price* is
-            ``False`` it is not ``None`` and asks about at least one row,
+        question: :func:`account_question`'s answer; when *priced* is empty
+            it is not ``None`` and asks about at least one row,
             since the page then asks nothing else.
-        asks_price: Whether the edit changed the definition's price history.
+        priced: The rows asked the price question (:func:`rows_asked_a_price`),
+            empty when the edit stated no new price.
 
     Returns:
         The rows, oldest due date first.
     """
-    listed = conflict if asks_price else RecurrenceConflict(
-        overridden=list(question.asked),
+    asked_an_account = () if question is None else question.asked
+    choices = build_conflict_choices(
+        RecurrenceConflict(
+            overridden=[
+                row_id for row_id in conflict.overridden
+                if row_id in priced or row_id in asked_an_account
+            ],
+            deleted=[row_id for row_id in conflict.deleted if row_id in priced],
+        ), kind, ctx,
     )
-    choices = build_conflict_choices(listed, kind, ctx)
     if question is None:
         return choices
     return [
@@ -619,4 +647,5 @@ __all__ = [
     "parse_conflict_decisions",
     "render_chooser_page",
     "render_recurrence_conflict_chooser",
+    "rows_asked_a_price",
 ]

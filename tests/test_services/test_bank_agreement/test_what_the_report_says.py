@@ -56,7 +56,7 @@ class TestWhichSideRestsOnAnAssumption:
                 seed_user["account"].id,
                 get_baseline_scenario(seed_user["user"].id).id,
             )
-            opening = walk.anchor_facts[0].observed_on
+            opening = walk.anchor_facts[0].observed_on.civil
             first, second = (
                 opening + timedelta(days=1), opening + timedelta(days=2),
             )
@@ -66,10 +66,10 @@ class TestWhichSideRestsOnAnAssumption:
                 lines=[(first, "-40.00"), (second, "-10.00")],
             )
             _settled(
-                db, seed_user, seed_periods[0], "Groceries", "40.00", first,
+                seed_user, seed_periods[0], "Groceries", "40.00", first,
             )
             _settled(
-                db, seed_user, seed_periods[0], "Coffee", "10.00", second,
+                seed_user, seed_periods[0], "Coffee", "10.00", second,
             )
             db.session.commit()
 
@@ -97,14 +97,14 @@ class TestWhichSideRestsOnAnAssumption:
                 seed_user["account"].id,
                 get_baseline_scenario(seed_user["user"].id).id,
             )
-            only = walk.anchor_facts[0].observed_on + timedelta(days=1)
+            only = walk.anchor_facts[0].observed_on.civil + timedelta(days=1)
             _seed_import(
                 db, seed_user["account"], stated="500.00",
                 effective_on=only,
                 lines=[(only, "-40.00")],
             )
             _settled(
-                db, seed_user, seed_periods[0], "Groceries", "40.00", only,
+                seed_user, seed_periods[0], "Groceries", "40.00", only,
             )
             db.session.commit()
 

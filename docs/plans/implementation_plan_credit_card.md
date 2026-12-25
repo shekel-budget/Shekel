@@ -59,12 +59,12 @@ on the card, and the plan item never moves (3.2, `R-CC15`); a plan item's `accou
 money is EXPECTED to move through and the grid reads the owner's cash-flow accounts as one set (3.3,
 `R-CC16`); the statement is a derived cycle and its closing a LEVEL (3.4); the payment is ONE
 recurring transfer per card with a mode, priced by the card from the fold (3.5, `R-CC18` as amended
-by `R-CC22`); interest is a row of a card-owned definition priced by `recurrence:R16-d`'s one
-producer (3.6, `R-CC19`); the cutover puts the cheat's old rows on the card and the bank's real
-payments in its paybacks' place, once the card exists (3.10, ruling#5552, ruling#5572, ruling#5573);
-the card's statements come in by Capital One's OFX file (3.11). What the design deletes is its
-section 4; what it measured on production and what the neutral reviews refuted are sections 7 and 8
-of `docs/design/credit_card_from_scratch_record.md`.
+by `R-CC22`); interest is a row of a card-owned definition worked out from the card's daily balance
+(3.6, ruling#6125); the cutover puts the cheat's old rows on the card and the bank's real payments
+in its paybacks' place, once the card exists (3.10, ruling#5552, ruling#5572, ruling#5573); the
+card's statements come in by Capital One's OFX file (3.11). What the design deletes is its section
+4; what it measured on production and what the neutral reviews refuted are sections 7 and 8 of
+`docs/design/credit_card_from_scratch_record.md`.
 
 ## Verification standard
 
@@ -77,6 +77,6 @@ of `docs/design/credit_card_from_scratch_record.md`.
 - **End-to-end acceptance on the dev clone**, one walk: create card + params -> put a projected bill
   on the card, by Credit or by naming the card as the bill's account (ruling#2888, ruling#2926) ->
   statement closes -> the payoff row prices from the fold -> settle the payment -> grace holds
-  (interest `$0.00`) -> force an underpayment -> the notice, and the finance-charge row once `CC-3i`
-  / `CC-8` ship -> cash back is earned -> a redemption, by hand and automatic (the design's 3.7) ->
-  the next payment shrinks.
+  (interest `$0.00`) -> force an underpayment -> the notice, and the interest in what the card owes
+  from the next close (the design's 3.6) -> cash back is earned -> a redemption, by hand and
+  automatic (the design's 3.7) -> the next payment shrinks.

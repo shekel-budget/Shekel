@@ -101,16 +101,13 @@ class DefinitionRow:
 
     Attributes:
         template: The recurring transfer definition (``Transfer.template``).
-        due_date: The row's own due date -- its ``due_date`` column, or the
+        due_date: The day the row shows (``Transfer.due_date``), or the
             date the occurrence's row would carry
             (:func:`app.services.recurrence.compute_due_date`); for a loan
             payment, the installment it pays, if any, is the one this date
             falls in (ruling **R-R104**).  Never
-            ``None``: a written row here names a definition, and
-            ``ck_transfers_template_row_needs_due_date`` (plan step
-            **X-bv-2**, ruling **R-BAL17**) refuses such a row without a
-            date, so the state this was ``date | None`` for -- an owner
-            clearing it -- cannot be stored.
+            ``None``: a written row here names a definition, and such a row
+            shows a day whether or not one was given.
         period_start: The payday of the paycheck funding it
             (``pay_period.start_date``).  Rule 4's derive arm still takes it
             beside the date because :func:`app.services.loan_loaders.installment_for`
@@ -156,20 +153,13 @@ def _stated_amount(template, on_date: date, subject: str) -> Decimal:
 
     **A third refusal -- no due date -- was DELETED at plan step X-bv-2**
     (ruling **R-BAL17**), not re-targeted.  It refused a linked row carrying
-    no date, because a pay period's bounds are not a substitute for one (a
-    period begins up to two weeks before the installment it funds, ruling
-    D5's contract time, so a price change inside that window would answer
-    one figure here and another everywhere else).  That argument is now the
-    schema's: ``Transaction.due_date``'s NOT NULL and
-    ``ck_transfers_template_row_needs_due_date`` refuse the row at flush,
-    every writer of a linked row dates it (``compute_due_date``'s answer,
-    which always exists, or ``one_off.due_date_for``'s where the definition
-    names no cadence -- the one-time transfer, the cleared-rule carry-forward
-    arm -- whose paycheck's start is that function's own answer for a rule
-    dated on its funding payday),
-    and an occurrence no row answers yet is dated by the same function -- so
-    ``on_date`` is a ``date`` here by construction, and a refusal over a
-    state that cannot be stored is a fence.
+    no date, and there is no such row to refuse: a schedule dates every row it
+    makes (``compute_due_date``'s answer, which always exists), a one-time row
+    nobody gave a day is due on its paycheck's first day by the one function
+    that answers ``row.due_date`` (``due_days.day_a_row_shows``, step#6536),
+    and an occurrence no row answers yet is dated as its row would be.  So
+    ``on_date`` is a ``date`` here by construction, and a refusal over a state
+    that cannot arise is a fence.
 
     **It names its SUBJECT rather than a row, since plan step R16-b-2.**  A
     row is one subject -- "Transfer 123" -- and an occurrence no row answers
@@ -504,11 +494,11 @@ def _card_payment_refusal(
 ) -> NoReturn:
     """The card's rule, which this leaf cannot state, refused by name.
 
-    A card's worked-out payment is ``max(0, min(A - X, B - Y))`` off the card's
-    own balance (rulings **R-CC22** and ruling#2887), and each priced payment joins what the next
-    one reads, so the payments are one walk in date order on the card's
-    balance (ruling#4547), never a function of one occurrence's four
-    values.  The card's balance prices them (``balance_at._card_payment``),
+    A card's worked-out payment is ``max(0, min(A - X, what is left now))`` off the
+    card's own balance (rulings **R-CC22** and ruling#2887), and each priced
+    payment joins what the next one reads, so the payments are one walk in date
+    order on the card's balance (ruling#4547), never a function of one
+    occurrence's four values.  The card's balance prices them (``balance_at._card_payment``),
     and a reader of a card's payment asks it there.  Until ruling#4548
     this leaf had no card arm at all, and a card's payment fell through to
     rule 3, whose refusal said only that the definition's amount is derived;

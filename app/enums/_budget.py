@@ -251,9 +251,11 @@ class InterestAccrualConventionEnum(enum.Enum):
 
     **One member, and that is a ruling** (developer, ruling#3354): a member joins
     with the first thing that uses it, so no loan can name a convention the app
-    cannot honour.  ``daily_actual_365`` arrives with the card's finance charge
-    (``credit_card:CC-3i``) or a loan's daily accrual (step#3355), and the
-    savings account's compounding rules join at step#3356 (ruling#3348).  Values
+    cannot honour.  A card's interest is no member (step#1246's Decision): a
+    card stores no convention, and the loan replay would price a daily member
+    wrongly, so its rule is :func:`app.utils.money.daily_interest`, which a
+    loan's daily accrual (step#3355) asks too.  The savings account's
+    compounding rules join at step#3356 (ruling#3348).  Values
     match ``ref.interest_accrual_conventions.name``; resolved through
     ``ref_cache`` and compared as members or ids, never by name.
     """
@@ -289,3 +291,56 @@ class CardPaymentModeEnum(enum.Enum):
     CARD_BALANCE = "card_balance"
     STATEMENT_BALANCE = "statement_balance"
     MINIMUM_PAYMENT = "minimum_payment"
+
+
+class CardItemKindEnum(enum.Enum):
+    """WHICH of a card's own items a definition is (step#1247, ruling#6719).
+
+    Values match ``ref.card_item_kinds.name``, the catalogue behind
+    ``budget.card_items.kind_id``::
+
+        CASH_BACK -- the cash back the card has redeemed (ruling#5568)
+        INTEREST  -- the interest the card has charged
+        FEE       -- the fees the card has charged
+
+    **Interest and fees are two kinds**, because a recorded interest charge
+    takes the place of the one the app works out for a close and a fee takes
+    no charge's place: with one item for both, a $29.00 late fee would wipe
+    the $20.15 of interest worked out beside it.
+
+    Application code resolves these via ``ref_cache.card_item_kind_id`` and
+    compares members or integer IDs -- never the string ``name`` -- matching
+    the project-wide ``ref-table: IDs for logic, strings for display only``
+    invariant.  What each kind's item is CALLED is
+    :data:`app.services.card_item.CARD_ITEM_WORDS`'.
+    """
+
+    CASH_BACK = "cash_back"
+    INTEREST = "interest"
+    FEE = "fee"
+
+
+class LeftoverAnswerEnum(enum.Enum):
+    """What happens to money left in an expense when its paycheck ends (step#6530).
+
+    Values match ``ref.leftover_answers.name``, the words his screens show.
+    The owner sets one on each expense (``docs/design/envelopes.md`` section 3)::
+
+        BACK_TO_CHECKING  -- closed at what was spent, and nothing is carried
+        CARRIES_OVER      -- what is left goes on to the next paycheck
+        UNPAID_UNTIL_PAID -- a bill: it is owed whole until it is paid
+
+    The first two are POOLED: what is left is one figure, planned less spent,
+    so the expense takes purchases.  That is the ``ref.leftover_answers``
+    row's ``is_pooled``, read through ``ref_cache.leftover_answer_is_pooled``
+    and never worked out from the member here.  They took the place of one
+    yes or no, "Track individual purchases", which said whether an expense
+    takes purchases and left the money's fate to whichever button was pressed.
+
+    Income is always ``UNPAID_UNTIL_PAID``: ``ref.leftover_answers_by_type``
+    holds which answers each type may have, and the database refuses any other.
+    """
+
+    BACK_TO_CHECKING = "Back to checking"
+    CARRIES_OVER = "Carries over"
+    UNPAID_UNTIL_PAID = "Unpaid until paid"

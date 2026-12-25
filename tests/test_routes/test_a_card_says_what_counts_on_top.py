@@ -22,13 +22,15 @@ from werkzeug.datastructures import MultiDict
 
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
-from tests._test_helpers import add_entry, add_txn, create_account_via_service
+from app.services import transaction_service
+from tests._events import bought
+from tests._test_helpers import add_txn, create_account_via_service
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought
 from tests.test_services.test_card_bill_counts_from_its_date import _envelope, _swipe
 from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
-from tests.test_services.test_card_payment_price import _card, _spend
+from tests.test_services.test_card_payment_price import _card, _one_off, _spend
 from tests.test_services.test_card_reconcile_tick_keeps_its_date import _the_swipe
 
 _JAN_17 = date(2026, 1, 17)
@@ -73,7 +75,7 @@ def _opened_jan_20(seed_user, seed_periods, kind, held):
         _bought(seed_user, seed_periods, account, _JAN_18)
     else:
         row = _envelope(seed_user, seed_periods[1], "500.00", on_card=account)
-        add_entry(db.session, seed_user, row, Decimal("55.00"), _JAN_18)
+        bought(row, Decimal("55.00"), _JAN_18)
         db.session.commit()
     return account
 
@@ -149,7 +151,7 @@ class TestTheBalanceForm:
     def test_checking_names_none(self, auth_client, seed_user, seed_periods):
         """$55.00 bought from checking and not posted: no line about counting on top."""
         row = _envelope(seed_user, seed_periods[1], "500.00")
-        add_entry(db.session, seed_user, row, Decimal("55.00"), _JAN_18)
+        bought(row, Decimal("55.00"), _JAN_18)
         db.session.commit()
         words = _words(_preview(auth_client, seed_user["account"], _JAN_20, "1000.00"))
 
@@ -206,7 +208,7 @@ class TestTheCardsList:
 
         assert (
             "Tick everything your statement shows as posted: 1 purchase ($55.00) counting "
-            "on top of that balance until ticked, 1 payment that would book $250.00."
+            "on top of that balance until ticked, 1 charge that would book $250.00."
         ) in words
         assert "held back" not in words
         assert "Mark ticked as settled" in words
@@ -239,7 +241,7 @@ class TestTheCardsList:
             "card's statement. No purchase made by then is waiting to be ticked."
         ) in words
         assert "held back" not in words
-        assert db.session.get(TransactionEntry, purchase.id).settled_on == _JAN_18
+        assert db.session.get(TransactionEntry, purchase.ref).settled_on == _JAN_18
 
     def test_checking_keeps_its_words(
         self, auth_client, seed_user, seed_periods,
@@ -250,7 +252,7 @@ class TestTheCardsList:
         """
         checking = seed_user["account"]
         row = _envelope(seed_user, seed_periods[1], "500.00")
-        add_entry(db.session, seed_user, row, Decimal("55.00"), _JAN_18)
+        bought(row, Decimal("55.00"), _JAN_18)
         _true_up(checking, "-1000.00", _JAN_20)
 
         words = _words(_list(auth_client, checking))
@@ -272,19 +274,134 @@ class TestTheCardsList:
         assert _CHECKING_EMPTY in _words(saved)
 
 
+class TestWhatTheListCounts:
+    """Money out of a card is a charge; money in is a payment or a refund, summed apart.
+
+    **ruling#6568** (step#4572).  The list counted by direction alone, in checking's words: a
+    charge read "1 payment", and a payment into the card and a refund "2 deposits" in one total.
+    """
+
+    def _planned(self, seed_user, period, account, amount, *, is_income=False):
+        """A bill of *amount* on *account*, or shoes returned for it, dated Jan 17."""
+        row = add_txn(
+            db.session, seed_user, period,
+            "Shoes returned" if is_income else "Groceries", Decimal(amount),
+            is_income=is_income, due_date=_JAN_17, account=account,
+        )
+        db.session.commit()
+        return row
+
+    def _says(self, client, account):
+        """*account*'s list for a balance typed Jan 20, as one line of words."""
+        _true_up(account, "250.00", _JAN_20)
+        return _words(_list(client, account))
+
+    def test_two_bills_on_the_card_are_charges(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """$250.00 and $40.00 on the Visa: 250 + 40 = $290.00 in 2 charges."""
+        card = _card(seed_user)
+        self._planned(seed_user, seed_periods[1], card, "250.00")
+        self._planned(seed_user, seed_periods[1], card, "40.00")
+
+        assert (
+            "Tick everything your statement shows as posted: 2 charges that would book "
+            "$290.00."
+        ) in self._says(auth_client, card)
+
+    def test_a_transfer_in_is_a_payment(self, auth_client, seed_user, seed_periods):
+        """$100.00 from checking to the Visa: a payment on the Visa's list, never a deposit."""
+        card = _card(seed_user)
+        _one_off(seed_user, card, seed_periods[1], "100.00", _JAN_17)
+
+        words = self._says(auth_client, card)
+
+        assert (
+            "Tick everything your statement shows as posted: 1 payment that would book "
+            "$100.00."
+        ) in words
+        assert "deposit" not in words
+
+    def test_money_back_planned_on_the_card_is_a_refund(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """$15.00 coming back to the Visa, under a "Refunds" heading."""
+        card = _card(seed_user)
+        self._planned(seed_user, seed_periods[1], card, "15.00", is_income=True)
+
+        words = self._says(auth_client, card)
+
+        assert (
+            "Tick everything your statement shows as posted: 1 refund that would book "
+            "$15.00. Refunds 01/17 Shoes returned"
+        ) in words
+        assert "deposit" not in words.lower()
+
+    def test_a_refund_received_into_the_card_is_under_refunds(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """$15.00 planned on checking and Received into the Visa, waiting to post.
+
+        It counts on top of the balance as a purchase below zero does (bank_import:R-II);
+        the heading above it is the card's.
+        """
+        card = _card(seed_user)
+        row = self._planned(seed_user, seed_periods[1], None, "15.00", is_income=True)
+        transaction_service.settle_transaction(row, tender_account_id=card.id)
+        db.session.commit()
+
+        words = self._says(auth_client, card)
+
+        assert (
+            "Tick everything your statement shows as posted: 1 purchase (-$15.00) counting "
+            "on top of that balance until ticked. Refunds 01/17 Shoes returned"
+        ) in words
+        assert "deposit" not in words.lower()
+
+    def test_each_is_summed_apart(self, auth_client, seed_user, seed_periods):
+        """$55.00 bought, a $250.00 bill, $100.00 paid in and $15.00 back: four totals."""
+        card, _ = _spent_on_the_card(seed_user, seed_periods)
+        _one_off(seed_user, card, seed_periods[1], "100.00", _JAN_17)
+        self._planned(seed_user, seed_periods[1], card, "15.00", is_income=True)
+
+        assert (
+            "Tick everything your statement shows as posted: 1 purchase ($55.00) counting "
+            "on top of that balance until ticked, 1 charge that would book $250.00, "
+            "1 payment that would book $100.00, 1 refund that would book $15.00."
+        ) in self._says(auth_client, card)
+
+    def test_checking_counts_payments_and_deposits(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """The same three on checking: 250 + 100 = $350.00 out in 2 payments, $15.00 in.
+
+        The transfer that pays the Visa is money out of checking, so it is a payment there too.
+        """
+        checking = seed_user["account"]
+        self._planned(seed_user, seed_periods[1], checking, "250.00")
+        _one_off(seed_user, _card(seed_user), seed_periods[1], "100.00", _JAN_17)
+        self._planned(seed_user, seed_periods[1], checking, "15.00", is_income=True)
+
+        words = self._says(auth_client, checking)
+
+        assert (
+            "Tick everything your statement shows: 2 payments that would book $350.00, "
+            "1 deposit that would book $15.00."
+        ) in words
+        assert "Deposits 01/17 Shoes returned" in words
+
+
 class TestARowCreditPutOnTheCard:
     """A $55.00 pharmacy bill planned on checking and put on the card, dated Jan 18."""
 
-    def _put_there(self, client, seed_user, seed_periods, card):
-        """Press Credit on it as the grid does; return its row."""
+    def _put_there(self, client, seed_user, seed_periods):
+        """Press Credit on it as the grid's C key does, on the one card; return its row."""
         row = add_txn(
             db.session, seed_user, seed_periods[1], "Pharmacy", Decimal("55.00"),
             due_date=_JAN_18,
         )
         db.session.commit()
-        pressed = client.post(
-            f"/transactions/{row.id}/mark-credit", data={"card_account_id": card.id},
-        )
+        pressed = client.post(f"/transactions/{row.id}/mark-credit")
         assert pressed.status_code == 200
         return row
 
@@ -297,7 +414,7 @@ class TestARowCreditPutOnTheCard:
         of one.
         """
         card = _card(seed_user)
-        self._put_there(auth_client, seed_user, seed_periods, card)
+        self._put_there(auth_client, seed_user, seed_periods)
         _true_up(card, "250.00", _JAN_20)
 
         response = _list(auth_client, card)
@@ -323,7 +440,7 @@ class TestARowCreditPutOnTheCard:
 
         The cell carries the refusal in its title, so the page is read with its tags.
         """
-        card = create_account_via_service(
+        create_account_via_service(
             seed_user, db.session, "Credit Card", "Visa", Decimal("-250.00"), _JAN_22,
         )
         row = add_txn(
@@ -332,9 +449,7 @@ class TestARowCreditPutOnTheCard:
         )
         db.session.commit()
 
-        refused = auth_client.post(
-            f"/transactions/{row.id}/mark-credit", data={"card_account_id": card.id},
-        )
+        refused = auth_client.post(f"/transactions/{row.id}/mark-credit")
 
         assert refused.status_code == 400
         assert (
@@ -372,7 +487,7 @@ class TestTheDayTheCardsBooksOpen:
 
         assert response.status_code == 400
         assert "books open on 2026-01-20" in _words(response)
-        assert _the_swipe(card).settled_on is None
+        assert _the_swipe(card).side.bank_day is None
 
     def test_doing_what_it_says_works(self, auth_client, seed_user, seed_periods):
         """$250.00 typed again for Jan 21 and the $55.00 ticked there: $250.00 owed that day."""
@@ -386,7 +501,7 @@ class TestTheDayTheCardsBooksOpen:
 
         assert _tick_all(auth_client, card).status_code == 200
 
-        assert _the_swipe(card).settled_on == _JAN_21
+        assert _the_swipe(card).side.bank_day.day == _JAN_21
         words = _words(_preview(auth_client, card, _JAN_22, "250.00"))
         assert "Your records $250.00 You entered $250.00 Difference $0.00" in words
         assert "count on top" not in words
@@ -448,10 +563,8 @@ class TestThePurchaseRow:
     ):
         """One not posted and one posted Jan 18, from checking."""
         row = _envelope(seed_user, seed_periods[1], "500.00")
-        add_entry(db.session, seed_user, row, Decimal("30.00"), _JAN_17)
-        add_entry(
-            db.session, seed_user, row, Decimal("55.00"), _JAN_18, settled_on=_JAN_18,
-        )
+        bought(row, Decimal("30.00"), _JAN_17)
+        bought(row, Decimal("55.00"), _JAN_18, bank_day=_JAN_18)
         db.session.commit()
 
         assert self._titles(auth_client, row) == [

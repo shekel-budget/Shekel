@@ -16,8 +16,9 @@ import pytest
 from app.enums import BusinessDayShiftEnum, PaycheckLineKindEnum
 from app.services import pay_period_admin
 from app.services.pay_calendar import PayCalendar
-from app.services.pay_period_lines import PaydayMove, restated
+from app.services.pay_period_lines import restated
 from app.services.pay_rhythm import Era, FixedDays, Monthly, Rhythm, SemiMonthly
+from app.services.payday_move import PaydayMove
 from app.services.recurrence import NEVER_ENDS, DueOn, EndsOnDate, recurrence_spec
 from app.utils.leftover import EnvelopePaychecks
 from tests._test_helpers import (

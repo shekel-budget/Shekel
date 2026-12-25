@@ -23,7 +23,8 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.pay_schedule import PaySchedule
 from app.services import pay_calendar, pay_schedule_service
-from app.services.pay_period_lines import PaydayMove, planned
+from app.services.pay_period_lines import planned
+from app.services.payday_move import PaydayMove
 
 
 def set_history_opening(

@@ -48,7 +48,7 @@ remove them:
 * a PURCHASE goes alone, through the purchase door, and its envelope may be
   closed to it (:func:`_purchase_removal`);
 * a PLAN ROW goes with what was recorded for it, through the row's delete, so it
-  is priced by its payment on this account (:func:`_plan_removal`);
+  is priced by its payment (:func:`_plan_removal`);
 * a TRANSFER goes with its definition, unless another act still names its other
   side (:mod:`._made_transfers`).
 
@@ -258,8 +258,9 @@ def _plan_removal(plan: Transaction, *, is_container: bool) -> PlannedRemoval:
 
     **Priced by its PAYMENT**, because the row goes with it: that is what the
     account stops recording.  Which account is not asked (step#6233): a match names
-    money on its own account alone, and a row whose payment has moved to another
-    since is one the owner edited, refused or kept before a price is read.  Its purchases
+    money on its own account alone, and a payment moved to another leaves the match
+    and moves its row's version, so the undo keeps that row
+    (:func:`_container_survives`) and never prices it.  Its purchases
     are not in the figure, being records of their own: an emptied container's are
     going beside it, each at its own amount, and counting them here would take
     them out twice.  So a container is worth ``0.00``, and so is a residual the

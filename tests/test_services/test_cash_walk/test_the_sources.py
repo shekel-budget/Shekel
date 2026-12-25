@@ -298,7 +298,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
     ):  # pylint: disable=unused-argument
         """Hiding a transfer changes nothing about the $80.00 that left checking.
 
-        The walk, ``movement_cash_leg`` and ``covered_cash_leg`` ask nothing of
+        The walk, ``movement_cash_leg`` and the one reader ask nothing of
         a movement's parent (step#6230), so inside the save that hides the
         transfer its payment is still worth ``-$80.00`` and checking reads
         ``1,000.00 - 80.00 = $920.00``, as it did before.  Every one of them

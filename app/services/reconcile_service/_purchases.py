@@ -22,7 +22,8 @@ service verb per row (ruling **R-FA**).
 before it reads anything (:mod:`app.db_transaction`), so what :func:`_waiting`
 answers here is what the ``UPDATE`` writes over: a second tab waits, reads the
 purchase as ticked, and changes nothing.  A card's save locked its ticked rows and
-read them twice until step#6233, from before that lock covered every save.
+read them twice from 2026-11-07 (task#2958) until step#6233; every save already
+locked its owner then, so the second lock guarded nothing a save could do.
 
 Architecture (``CLAUDE.md``):
   - No Flask imports.  Plain data in, frozen dataclasses out.

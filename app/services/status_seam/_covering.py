@@ -34,9 +34,9 @@ nothing for the row (``ledger_lines.purchase_target``, over the owner's
 movements), and the statement matcher offers a settled row AS
 its covering movement, priced at what it moves
 (``cash_ledger.movement_cash_leg``, rulings **R-BAL81** and **R-CC43**), and
-values the record an accepted match names at the same figure; the mirror itself
-is kept out of the purchase candidates by
-:func:`._covering_reads.covering_clause`.
+values the record an accepted match names at the same figure; the one reader says
+which of a row's records is a purchase (``money_moved.Share.is_purchase``), so the
+mirror is never offered as one.
 Through ``X-bi-3e`` the first two also read the row's own leg,
 ``cash_ledger.settled_cash_leg`` -- the recorded figure MINUS its posted
 purchases, exactly zero for a covered bill by ruling **R-FM**'s identity --

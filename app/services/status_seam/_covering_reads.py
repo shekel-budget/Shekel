@@ -21,9 +21,9 @@ def covering_clause():
     :attr:`~app.models.transaction.Transaction.covering_movements` asks the
     question of ONE loaded row; this asks it of a query over
     ``TransactionEntry``, for a reader that must leave the seam's mirrors OUT
-    of a row set -- the statement matcher's purchase candidates and the
-    reconcile panel's outstanding purchases, which offer a person's purchases
-    and never the row's own payment record.
+    of a row set: the paid purchases a change of paydays may not strand
+    (``pay_period_gates``), which asks a paid row's own day of the row.  The
+    matcher and Reconcile read ``money_moved.Share.is_purchase`` (step#6233).
 
     Returns:
         A SQLAlchemy boolean expression over ``TransactionEntry``.

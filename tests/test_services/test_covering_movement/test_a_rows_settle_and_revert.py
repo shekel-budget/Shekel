@@ -128,7 +128,7 @@ class TestTheMovementIsTheBalance:
     because the row's own leg booked whatever the movement did not.  Since
     ``balance:X-bi-4a`` the row's leg is not a fact, and under ruling
     **R-BAL81** it is not a price either: the row is WORTH what its covering
-    movement moves (``status_seam.covered_cash_leg``, the matcher's one
+    movement moves (``money_moved.payment_of``, the matcher's one
     valuation of a settled row).  Delete the movement around the seam and
     the fold reads NOTHING for the row and the matcher prices it at
     nothing -- the same answer from both readers, stated by the movement.

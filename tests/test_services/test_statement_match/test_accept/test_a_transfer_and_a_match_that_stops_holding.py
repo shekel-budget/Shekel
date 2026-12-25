@@ -336,7 +336,7 @@ class TestAnAcceptedMatchStopsAgreeingWhenItStopsHolding:
         zero for a covered bill), so every accepted bill match reported
         itself as no longer holding, while the income control above stayed
         green (adversarial review, 2026-09-16).  The register prices the row
-        at its covering movement now (``covered_cash_leg``, ruling
+        at its covering movement now (``money_moved.share_of``, ruling
         **R-BAL81**), as the offer and the post-apply check do.
         """
         statement = an_import(seed_user)

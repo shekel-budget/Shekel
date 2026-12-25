@@ -57,7 +57,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
 
         **What moves is the covering MOVEMENT's figure**, because that is
         what a settled row is worth to this door (ruling **R-BAL81**,
-        ``covered_cash_leg``), and the movement's row carries no version of
+        ``money_moved.shares_of``), and the movement's row carries no version of
         the parent's: the FIGURE coordinate alone moves.  Through plan step
         ``balance:X-bi-4a``'s first cut this moved the row's own
         ``settled_amount`` (deleted at ``X-bi-4b-2``) and

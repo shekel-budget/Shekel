@@ -12,17 +12,25 @@ from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
-from app.services import entry_service, statement_match
+from app.services import (
+    entry_service,
+    match_press,
+    statement_match,
+    transaction_service,
+)
 from app.models.statement_match import StatementMatchCreation
 from app.services.statement_match import PurchaseCreation, Consent, ReviewedBatch
 from app.services.statement_match import _create
 
+from tests._cards import add_savings
+from tests._paid_on import paid_on
 from tests.test_services.test_statement_match._builders import (
     answered,
     a_bank_line,
     a_purchase,
     a_rule,
     a_scope,
+    a_submission,
     a_transaction,
     accepted_acts,
     an_import,
@@ -376,6 +384,60 @@ class TestWhatTheUndoLEAVESStanding:
         # box this arc refuses one door over.
         assert released.removed_cash == Decimal("-57.96")
         assert _balance_on(seed_user, read_on) == before
+
+    def test_a_leftover_whose_payment_the_owner_moved_away_stays(
+        self, app, db, seed_user,
+    ):
+        """The undo asks no account, and this is what makes that safe (step#6233).
+
+        Two bills of $100.00 and $80.00 against one line of -$190.00 leave
+        $10.00, which the match records as a row of its own: undone now, it would
+        take that -$10.00 back.  The owner says it was paid from Savings.  Its
+        payment leaves the match and the row is one they have changed, so the
+        undo keeps it and takes nothing off either account.
+        """
+        opened = seed_user["bootstrap_period"].start_date
+        savings = add_savings(seed_user, observed_on=opened)
+        line = a_bank_line(
+            seed_user, an_import(seed_user), amount="-190.00",
+            posted_on=opened + timedelta(days=5),
+        )
+        bills = [
+            a_transaction(seed_user, name="Power", amount="100.00"),
+            a_transaction(seed_user, name="Water", amount="80.00"),
+        ]
+        scope = a_scope(seed_user)
+        accepted = statement_match.accept_match(
+            a_submission(
+                scope, lines=[line], transactions=bills, residual="-10.00",
+            ),
+            scope,
+        )
+        db.session.commit()
+        (act,) = accepted_acts(seed_user)
+        assert act.removes.cash_amount == Decimal("-10.00")
+        leftover = db.session.query(Transaction).filter(
+            Transaction.category_id.is_(None),
+        ).one()
+
+        with match_press.Press(match_press.Shown(frozenset())) as press:
+            transaction_service.apply_requested_status(
+                leftover, leftover.status_id,
+                stated=transaction_service.StatedRecord(
+                    tender_account_id=savings.id,
+                ),
+                press=press,
+            )
+        db.session.commit()
+        released = _release(seed_user, accepted.match_id)
+        db.session.commit()
+
+        assert (released.removed_rows, released.removed_cash) == (
+            0, Decimal("0.00"),
+        )
+        assert db.session.get(Transaction, leftover.id) is not None
+        assert paid_on(leftover, savings.id) == Decimal("-10.00")
+        assert paid_on(leftover, seed_user["account"].id) == Decimal("0.00")
 
     def test_a_match_between_EXISTING_rows_removes_nothing(
         self, app, db, seed_user,

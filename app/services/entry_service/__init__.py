@@ -29,11 +29,8 @@ shape was already there --
   writes.
 
 -- and the arrow runs ONE way, ``_doors`` reading the reductions in
-:mod:`._sums` and ``_sums`` reading nothing back.  (It named
-``_sums.compute_actual_from_entries`` until plan step X-au-c3, which deleted
-that helper: the sum it computed is now the row's own ``purchases``-basis
-settlement, stated once in
-:func:`app.services.row_valuation.purchases_total`.)
+:mod:`._sums` and ``_sums`` reading nothing back.  What a plan's purchases come
+to in all is :func:`app.services.money_moved.spent_on`'s.
 
 **Every public name is re-exported here**, so the split moved no call site:
 ``entry_service.create_entry`` and ``entry_service.entry_list_view`` resolve

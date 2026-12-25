@@ -104,7 +104,7 @@ class TestCarryForwardEnvelopePartialSpend:
     ):
         """A purchase on a card counts toward entries_sum (mirrors helper contract).
 
-        purchases_total sums every purchase, on the row's account or on a
+        ``money_moved.spent_on`` sums every purchase, on the row's account or on a
         card, for analytics correctness.  That is the contract the carry-
         forward branch inherits.
 

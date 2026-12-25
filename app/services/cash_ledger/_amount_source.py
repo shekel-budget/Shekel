@@ -204,7 +204,7 @@ def _resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
     (**ruling#3973**)::
 
         amount(row) = own amount(row)
-                      + sum(unspent_budget(amount(source), source.entries)
+                      + sum(what is left of amount(source)
                             for each source in row.carried_from)
 
     :func:`_own_transaction_amount` is the rule dispatch, which this function

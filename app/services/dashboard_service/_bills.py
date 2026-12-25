@@ -17,7 +17,7 @@ Pure aggregation -- no Flask imports, no database writes.
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import joinedload
 
 from app.models.transaction import Transaction
 from app.services.cash_flow_set import (
@@ -28,6 +28,7 @@ from app.services.cash_flow_set import (
     load_plan_items,
 )
 from app.services.entry_service import compute_entry_sums, compute_remaining
+from app.services.money_moved import recorded_load
 from app.services.transfer_legs import PlanItem, cell_key
 from app.utils.amount_relationships import transfer_period_load_option
 
@@ -123,7 +124,7 @@ def _query_unpaid_expense_rows(
             joinedload(Transaction.category),
             joinedload(Transaction.pay_period),
             joinedload(Transaction.template),
-            selectinload(Transaction.entries),
+            recorded_load(),
         ),
         (transfer_period_load_option(),),
     )

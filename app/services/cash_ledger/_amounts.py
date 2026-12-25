@@ -116,9 +116,9 @@ the reservation formula was the one behind the grid-vs-savings divergence
 (F-002 Pair C / E-25), which a sibling module documented itself as
 "mirroring".  One home is what stops two producers agreeing by coincidence;
 D1c deleted that mirror.  *The formula left this module at plan step
-balance:X-ax*: an envelope's unspent budget is also what a settled one carries
-forward, so it is :func:`._carry.unspent_budget`, one producer read by the
-reservation here and by the carry.
+balance:X-ax*: what an envelope has left is also what a settled one carries
+forward, so it is :class:`app.services.planned_and_spent.PlannedAndSpent`'s
+(step#6232), read by the reservation here, by the carry and by the pages.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture / B6-01): plain data
 in, ``Decimal`` out; no Flask import, no writes.
@@ -139,19 +139,18 @@ from decimal import Decimal
 # Pylint: ``unused-import`` -- the re-export IS the use; ``__init__`` names it.
 from app.services.row_valuation import (  # pylint: disable=unused-import
     fixed_contribution,
-    purchases_total,
     settled_contribution,
 )
-from app.utils.balance_predicates import is_projected
-
+from app.services.money_moved import purchases_of
+from app.services.planned_and_spent import PlannedAndSpent, planned_and_spent
 from app.services.transfer_legs import PlanItem, PlanParent
+from app.utils.balance_predicates import is_projected
 
 from ._amount_source import (
     AmountBasis,
     _resolve_amount,
     _resolve_transaction_amount,
 )
-from ._carry import unspent_budget
 from ._input_graph import VALUATION
 from ._inputs import _first_refusal_raised, _priced_each, _refusals_as_none
 
@@ -457,8 +456,9 @@ def whole_amounts_by_key(
 def _whole_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
     """Return what one parent comes to in all: its purchases and its unspent budget.
 
-    Only a still-Projected row holding purchases has both halves; every other
-    parent, a settled envelope included, is worth :func:`_contribution_of`.
+    Only an open envelope with something spent has both halves
+    (:func:`_open_envelope`); every other parent, a settled envelope included, is
+    worth :func:`_contribution_of`.
 
     Args:
         parent: The plan row or transfer.
@@ -467,10 +467,10 @@ def _whole_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
     Returns:
         The figure.
     """
-    held = _entry_aware_amount(parent, basis)
-    if not parent.purchases or not is_projected(parent):
-        return held
-    return held + purchases_total(parent.purchases)
+    envelope = _open_envelope(parent, basis)
+    if envelope is None:
+        return _contribution_of(parent, basis)
+    return envelope.left + envelope.spent
 
 
 def _contribution_of(parent: PlanParent, basis: AmountBasis) -> Decimal:
@@ -517,207 +517,80 @@ def _contribution_of(parent: PlanParent, basis: AmountBasis) -> Decimal:
 
 
 def _entry_aware_amount(txn: PlanParent, basis: AmountBasis) -> Decimal:
-    """Compute the checking-balance impact of one still-planned expense parent.
+    """Return what one still-planned expense parent still takes out of its account.
 
-    The parent is a row, or the transfer a cash-fold expense leg is priced as
-    (**ruling#1983**, ``_flows.planned_deltas``).  The reservation below is a
-    row's: a transfer holds no purchase (``Transfer.purchases``), so it takes
-    the empty-purchases arm and is worth :func:`_contribution_of`, its resolved
-    amount.
+    An open envelope takes what it has LEFT, its budget less everything spent of
+    it and never below zero
+    (:attr:`app.services.planned_and_spent.PlannedAndSpent.left`, which a settled
+    envelope's carry reads too).  Every other parent takes what it is worth
+    (:func:`_contribution_of`).  The user's grocery bug, worked: `$500.00`
+    budgeted and `$462.34` bought leaves `$37.66` to hold back.
 
-    For projected expenses with entries (loaded eagerly or lazy-loaded on
-    demand), the row is worth its UNSPENT BUDGET -- the plan less every
-    purchase recorded against it, floored at zero
-    (:func:`._carry.unspent_budget`, which a settled envelope's carry reads
-    too)::
+    **Three tiers sum to what an envelope costs**, and this is one of them (plan
+    step ``balance:X-bi-4a``, ruling **R-BAL77**).  A purchase the bank has taken
+    is a movement on its own day in the ledger (ruling **R-FM**); one it has not
+    is money on its way, a plan item of its own
+    (:func:`app.services.money_moved.on_its_way`); what is not spent yet is held
+    here.  Every purchase leaves this tier the moment it is recorded, whichever
+    account it moved through: a card purchase spends the envelope's budget and its
+    money is the card's (ruling **R-BAL75**).  So recording a purchase and typing
+    a balance lower by the same amount cannot move the projected balance (ruling
+    R-DH (c)).
 
-        checking_impact = max(estimated_amount - sum(purchases), 0)
+    **It asks no date.**  A purchase records something that happened, so the write
+    doors refuse one dated in the future
+    (``entry_service._reject_future_purchase_date``, ruling R-M), and what a row is
+    worth is a function of the row: the reader's clock decides when it lands
+    (ruling R-G), never what it is worth.
 
-    Semantics (plan step ``balance:X-bi-4a``, ruling **R-BAL77**):
-      - A purchase already recorded is not budget still to spend, whichever
-        account its money leaves through and whether or not the bank has
-        been seen to take it, so every purchase reduces the reservation.
-      - Where the purchase's money IS depends on one fact about the
-        purchase: a DATED one is a cash movement of its own in the settled
-        stream and the ledger, on its own day (ruling **R-FM**, plan step
-        X-f3b); an UN-DATED one is a movement in flight, a plan item of its
-        own that the projection holds from tomorrow
-        (:func:`app.services.money_moved.on_its_way`).  Neither is this row's to
-        hold, so the row holds only what is unspent.
-      - A purchase on a card reduces the reservation like any other -- the
-        envelope's budget is spent -- and its money is a movement ON the
-        card (its own ``account_id``, ruling **R-BAL75**), so the settled
-        stream and the in-flight tier read it in the card's fold and never
-        in this row's account's.
-
-    Example (the user's grocery bug):
-      est = 500, three debit purchases summing to 462.34, all confirmed
-      against a statement whose balance the user then entered.
-      checking_impact = max(500 - 462.34, 0) = 37.66, the remaining budget
-      to hold back now that the ledger carries the first three purchases as
-      movements of their own.
-
-    **The three tiers always sum to what the row costs**, which is the
-    property ruling R-FM turns on: the dated purchases are in the ledger at
-    their own days, the un-dated ones are in flight, and this reservation
-    holds the rest; an envelope's CLOSE books nothing of its own (its row
-    leg was ``sum(entries) - credit - posted_debit`` through ``X-bi-3e``, the
-    un-dated purchases on the close day, and ruling R-BAL77 reads those as
-    in flight instead).  So recording a purchase and truing the anchor up by
-    the same amount still cannot move the projected end balance (ruling R-DH
-    (c)) -- and it stops depending on the anchor RESET dropping the balance
-    by exactly what the reservation released, which is what finding
-    **N-274** measured and what the cutover (X-f3c) removes.
-
-    Seam removed (Commit 5 / CRIT-01 / F-009 / E-25): the pre-Commit-5
-    implementation guarded the entry formula behind an
-    eager-load presence check on the relationship (the ``entries``
-    key in the SQLAlchemy instance dict), and returned
-    ``txn.effective_amount`` whenever that check missed.  That
-    silently degraded to the non-entries-aware value whenever the
-    consuming query had not issued
-    ``selectinload(Transaction.entries)``.  Symptom #1 ($160 on grid
-    vs $114.29 on /savings for the same data) is exactly that seam in
-    production: the grid eager-loaded entries and computed the
-    reduction; /savings did not and got back ``estimated_amount``
-    unchanged.  E-25's correction put the eager load inside the
-    LOADER rather than leaving it to each consumer, and
-    task#4541 put it inside the amount model: every row this rule is
-    handed comes through the plan door
-    (:func:`app.services.cash_ledger._flows.planned_deltas`), which loads
-    a still-Projected expense's entries over
-    :data:`~._input_graph.PROJECTION` before it prices,
-    so this function never sees an unloaded relationship from a routed
-    caller.  A TRANSFER answers ``purchases``
-    itself, with ``()``, as a row answers it.  The remaining
-    ``getattr(txn, "purchases", ())`` access below covers two safe cases:
-
-      * **Not-yet-routed ORM callers** (savings/accounts/calendar/
-        year-end/investment/retirement, fixed in Commits 6-9): the
-        SQLAlchemy descriptor lazy-loads the relationship.  The
-        caller now gets the CORRECT entries-aware value with one
-        extra SELECT per transaction (acceptable for the transition;
-        the producer routing eliminates the extra query).
-      * **Non-ORM test fakes** with no ``purchases`` attribute:
-        ``getattr`` returns the default ``()``, the empty-entries
-        early return fires, and the function returns
-        ``effective_amount`` -- the same behavior pre-Commit-5 had
-        for test fakes.
-
-    **The reservation is over the row's PURCHASES, never its whole family**
-    (plan step ``balance:X-bi-3e-2``, ruling **R-BAL68**).  A settled row's
-    covering movement -- the payment row the status seam writes for the
-    record -- sits in ``entries`` too, and is not something bought from the
-    envelope.  An unpaid row holds none (step#6229).  :attr:`~app.models.
-    transaction.Transaction.purchases` is the entries less that mark, so the
-    reduction below sees what a person recorded and nothing the seam did;
-    the in-flight tier leaves the mark out by the same reading.
-
-    What is no longer possible: the same Projected envelope expense
-    yielding two different values for two different consumers based
-    purely on whether their query happened to ``selectinload``.
-
-    **There is no as-of window, and the reason is what an ENTRY is (plan step
-    X-c2c1, ruling R-M).**  This carried an optional date bound (E-27 / HIGH-02
-    / W-277) that dropped entries dated after the reader's now, so a purchase
-    that had not happened could not clear the reservation early.  Ruling R-M
-    answered that at the SOURCE instead: an entry RECORDS a purchase that
-    happened, so plan step X-c0 refuses a future purchase date at both write
-    doors (:func:`app.services.entry_service._reject_future_purchase_date`)
-    -- and a purchase that happened belongs in the reservation whatever date the
-    reader is asking from.  What a row is WORTH is a function of the row, as
-    :func:`._cash_leg.cash_leg_of` beside it already is; the reader's clock decides
-    WHEN the row lands (ruling R-G's clamp, in the seam's fold), never what it
-    is worth.
-
-    Two measured facts, so the deletion is not read as merely tidy.  It moves
-    nothing: no stored purchase is dated after any reader's now -- the write
-    guard bounds every row at ``display_today()``, which is never after the UTC
-    ``date.today()`` a :class:`~app.services.balance_at.BalanceContext` pins by
-    default, and zero rows in either database carry a future date (0 of 74 and 0
-    of 47, re-verified 2026-07-26).  And the only read it could ever have
-    changed is a HISTORICAL one, whose plan is TODAY's still-Projected rows
-    clamped forward rather than the plan as it stood then -- so windowing their
-    entries was a partial as-of purity inside a tier that has none.
-
-    **The R-M re-ruling of 2026-08-01 did not bring that window back, and plan
-    step X-f3b is what keeps it out.**  ``settled_on`` -- the day the bank was
-    seen to take the money -- was unbounded ABOVE while a purchase was not a
-    cash movement, because a future day was then the conservative direction: the
-    purchase stayed outstanding and the whole budget stayed reserved.  Ruling
-    **R-FM** inverts that, and the inversion is exactly the shape
-    ``status_seam.reject_future_settle_day`` refuses on a transaction: a future
-    posting day would release the reservation NOW and book the money later,
-    putting already-spent money back into today's projection.  So the bound
-    moved to the write door
-    (:func:`app.services.entry_service._reject_future_posting_day`) rather than
-    a clock arriving here.  A purchase the bank has not taken yet leaves the day
-    NULL, which is what that state has always meant.
-
-    **The budget this holds back is the RESOLVED amount, not the stored column**
-    (plan step X-au-c2).  ``estimated_amount`` is what an envelope's budget was
-    read from until the amount model made it NULL for a derived row, and an
-    envelope generated by a recurring definition is exactly such a row once the
-    template cutover (X-au-e) lands -- so the ceiling the three buckets reduce is
-    :func:`~._amount_source._resolve_transaction_amount`'s answer, which for a row
-    that owns its figure IS that column.  It is the same figure
-    :func:`contributed_amount` would return for the row absent entries, so the
-    two arms of this function cannot come to price one row two ways.
+    **The purchases are loaded before this runs**: every parent it is handed comes
+    through the plan door (:func:`app.services.cash_ledger._flows.planned_deltas`),
+    which loads them over :data:`~._input_graph.PROJECTION`.  One caller loading
+    them and another not is what once showed `$160.00` on the grid and `$114.29`
+    on /savings for one row (F-009, E-25); a caller that skips the load now pays a
+    query and gets the same figure.
 
     Args:
-        txn: The parent being valued (**ruling#1983**): a Transaction,
-            whose ``entries`` relationship may be eager-loaded (canonical
-            producer), unloaded (transitional caller; lazy-loads on demand),
-            or absent (test fake); or a still-projected transfer, the parent
-            of a cash-fold leg, whose ``purchases`` are ``()``
-            (``Transfer.purchases``: a side's movement is a record, never a
-            purchase), so it is worth :func:`_contribution_of`, its resolved
-            amount.
-        basis: The account's :class:`~._amount_source.AmountBasis` -- the amount
-            basis every arm prices through.  It carried the account's
-            :class:`~._clearing.StatementCoverage` beside it until plan step
-            X-f3b, in a ``ProjectedBasis`` wrapper; the reservation is the
-            fact that needed it, and it no longer asks (see
-            :func:`._carry.unspent_budget`), so the wrapper went with it.
+        txn: The parent being valued (**ruling#1983**): a plan row, or the
+            transfer a cash-fold leg is priced as, which holds no purchase.
+        basis: The read pass's :class:`~._amount_source.AmountBasis`.
 
     Returns:
-        Decimal -- the amount this transaction contributes to checking
-        balance.
+        What it still takes out of its account, as a magnitude.
+
+    Raises:
+        AmountUnresolvable: From the resolver, when the parent's rule cannot
+            answer.
     """
-    # ``getattr`` with a default of ``()`` handles both unloaded ORM
-    # relationships (the derivation lazy-loads ``entries`` via the session)
-    # and non-ORM fakes (no attribute defined).  A transfer answers
-    # ``purchases`` with ``()`` of its own (``Transfer.purchases``), not by
-    # the default.  The empty-tuple default
-    # passes the falsy check below, mirroring the original empty-list
-    # short-circuit and keeping non-ORM tests stable.
-    entries = getattr(txn, "purchases", ())
-    # This check stays AHEAD of ``is_projected`` and that ordering is
-    # load-bearing, not stylistic: ``is_projected`` resolves a ``ref_cache`` id,
-    # which is work an entry-less row has no reason to pay for.
-    #
-    # **The reason it used to give was that ``is_projected`` raises on a non-ORM
-    # fake, and plan step X-au-c3 voided it**: every valuation now asks the
-    # STATUS whether a row is worth what it RECORDED or what it PLANS, so a row
-    # carrying no ``status_id`` is one no valuation could ever see.  The
-    # ordering is graded by a call-counting spy instead of by a missing
-    # attribute, and that spy still fails when the two guards are swapped --
-    # verified by making the swap.
-    if not entries:
+    envelope = _open_envelope(txn, basis)
+    if envelope is None:
         return _contribution_of(txn, basis)
+    return envelope.left
 
-    # Only apply the entry formula to projected transactions.
-    # Settled and cancelled statuses are already handled
-    # correctly by the valuation (zero for excluded statuses,
-    # actual_amount for settled statuses).  Routed through the
-    # centralized ``is_projected`` predicate (D6-09 / MED-02) so
-    # this entry-formula gate cannot drift from the other
-    # Projected-only filters in this package and in the balance
-    # resolver.
-    if not is_projected(txn):
-        return _contribution_of(txn, basis)
 
-    # Hold back what is unspent.  The reservation formula lives once, in
-    # ``_carry.unspent_budget`` (E-27), the same figure a settled envelope's
-    # carry rolls forward.
-    return unspent_budget(_resolve_transaction_amount(txn, basis), entries)
+def _open_envelope(
+    parent: PlanParent, basis: AmountBasis,
+) -> PlannedAndSpent | None:
+    """Return an open envelope's budget beside what was spent of it, or ``None``.
+
+    The budget is the RESOLVED amount (plan step X-au-c2), the figure
+    :func:`_contribution_of` answers for the row while nothing is spent, so the
+    two cannot price one row two ways.
+
+    Args:
+        parent: The plan row or transfer.
+        basis: The read pass's :class:`~._amount_source.AmountBasis`.
+
+    Returns:
+        The :class:`~app.services.planned_and_spent.PlannedAndSpent`, or ``None``
+        for a parent with no purchase, a transfer among them, and for one no
+        longer Projected, whose record is what it is worth.
+
+    Raises:
+        AmountUnresolvable: As :func:`_entry_aware_amount` raises it.
+    """
+    # The purchases first: ``is_projected`` resolves a ``ref_cache`` id, which is
+    # work a row holding none has no reason to pay for.
+    if not purchases_of(parent) or not is_projected(parent):
+        return None
+    return planned_and_spent(parent, _resolve_transaction_amount(parent, basis))

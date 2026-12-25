@@ -1,11 +1,8 @@
-"""What a row's entries compute: their sums, the remaining figure, the purchases total and the
-percent complete.
-"""
+"""What a row's entries compute: their sums, the remaining figure and the percent complete."""
 
 from decimal import Decimal
 
 from app.services import entry_service
-from app.services.row_valuation import purchases_total
 from tests._cards import add_card
 
 from ._helpers import _make_entry
@@ -368,75 +365,6 @@ class TestComputeRemaining:
         # E-21 base contract: the only inputs are the declared base and the
         # entries to subtract.  No txn, no status, no actual.
         assert list(sig.parameters) == ["budget", "entries"]
-
-
-class TestPurchasesTotal:
-    """Tests for ``row_valuation.purchases_total()``.
-
-    It was ``entry_service.compute_actual_from_entries`` until plan step
-    **X-au-c3**, which moved it to :mod:`app.services.row_valuation`: the
-    settlement record's own accessor needs it, that module sits under both the
-    cash and loan tiers, and the old name referred to a column the step removed.
-    The tests stay here, beside the envelope behaviour they describe.
-    """
-
-    def test_purchases_total_includes_a_card_purchase(
-        self, app, db, seed_user, seed_entry_template,
-    ):
-        """Actual = sum of all entries (debit + on a card).
-
-        $200 debit + $100 debit + $100 on the card = $400.
-        """
-        with app.app_context():
-            card = add_card(seed_user)
-            txn = seed_entry_template["transaction"]
-            user = seed_user["user"]
-
-            entries = [
-                _make_entry(txn, user, amount="200.00"),
-                _make_entry(txn, user, amount="100.00"),
-                _make_entry(txn, user, amount="100.00", account_id=card.id),
-            ]
-
-            actual = purchases_total(entries)
-            assert actual == Decimal("400.00")
-
-    def test_purchases_total_empty(self, app):
-        """Empty entries: actual = 0."""
-        with app.app_context():
-            actual = purchases_total([])
-            assert actual == Decimal("0")
-
-    def test_purchases_total_single_entry(
-        self, app, db, seed_user, seed_entry_template,
-    ):
-        """Single entry: actual equals that entry's amount."""
-        with app.app_context():
-            txn = seed_entry_template["transaction"]
-            entry = _make_entry(txn, seed_user["user"], amount="42.50")
-
-            actual = purchases_total([entry])
-            assert actual == Decimal("42.50")
-
-    def test_purchases_total_all_on_a_card(
-        self, app, db, seed_user, seed_entry_template,
-    ):
-        """All purchases on a card: actual still equals their sum.
-
-        $80 + $120 = $200 (total spending regardless of payment method).
-        """
-        with app.app_context():
-            card = add_card(seed_user)
-            txn = seed_entry_template["transaction"]
-            user = seed_user["user"]
-
-            entries = [
-                _make_entry(txn, user, amount="80.00", account_id=card.id),
-                _make_entry(txn, user, amount="120.00", account_id=card.id),
-            ]
-
-            actual = purchases_total(entries)
-            assert actual == Decimal("200.00")
 
 
 # ── pct_complete (Commit 9 / F-23) ────────────────────────────────

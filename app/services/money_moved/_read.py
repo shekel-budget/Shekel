@@ -111,6 +111,7 @@ def _share(entry: TransactionEntry, plan: PlanItem) -> Share:
         is_purchase=not entry.covers_settlement,
         happened=_happened(entry, bank_day),
         name=entry.description,
+        version=entry.version_id,
     )
 
 

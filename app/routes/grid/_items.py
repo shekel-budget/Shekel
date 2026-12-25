@@ -23,7 +23,7 @@ seam, not the window.
 
 from typing import NamedTuple
 
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import joinedload
 
 from app.models.transaction import Transaction
 from app.services.cash_flow_set import (
@@ -36,6 +36,7 @@ from app.services.cash_ledger import (
     amounts_by_key,
     settled_amounts_by_key,
 )
+from app.services.money_moved import recorded_load
 from app.services.transfer_legs import PlanItem
 
 
@@ -120,7 +121,7 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
         (
             joinedload(Transaction.template),
             joinedload(Transaction.pay_period),
-            selectinload(Transaction.entries),
+            recorded_load(),
         ),
         (),
     )

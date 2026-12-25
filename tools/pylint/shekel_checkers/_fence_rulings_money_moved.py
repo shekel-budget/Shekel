@@ -34,6 +34,15 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     # One movement already in hand as the share it is, for a caller that holds the
     # row (the card's reconcile list).
     "share_of",
+    # The same movements asked of ONE plan already in hand (step#6232): what was
+    # spent on it, its purchases, its one payment, and the option that loads them.
+    # ``spent_on`` sums, but one plan's own record on whatever accounts it moved
+    # through and in no order of days, so it is no account's balance; it took over
+    # ``row_valuation.purchases_total``, ruled a non-producer on that ground.
+    "spent_on",
+    "purchases_of",
+    "payment_of",
+    "recorded_load",
     # Which plan rows have a movement on an account (ruling#4938): a SQL clause for
     # the calendar's loader, which reads and answers no figure.
     "rows_moving_money_on",

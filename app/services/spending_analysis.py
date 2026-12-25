@@ -59,7 +59,7 @@ import calendar as cal_mod
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import joinedload
 
 from app.models.transaction import Transaction
 from app.services.account_projection import pays_a_card
@@ -71,6 +71,7 @@ from app.services.cash_flow_set import (
     StatusBand,
     load_plan_items,
 )
+from app.services.money_moved import recorded_load
 from app.services.pay_calendar import DerivedPeriod
 from app.services.row_valuation import settled_figure
 from app.services.transfer_legs import PlanItem, PlanParent, TransferLeg
@@ -285,7 +286,7 @@ def query_settled_expenses(
             # for every row, ruling R-BAL80).  Without this the
             # Spending report issues one SELECT per settled row where it
             # used to read a column; production carries 29 such rows.
-            selectinload(Transaction.entries),
+            recorded_load(),
         ),
         (),
         side_records=True,

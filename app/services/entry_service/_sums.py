@@ -22,11 +22,9 @@ the arrow runs one way and neither half can grow a cycle through the other.
 (:mod:`._removals` -- read here, never reading ``_doors`` -- keeps the arrow
 one way.)
 
-**The sum of ALL of a row's purchases is NOT here**, and it left at plan step
-X-au-c3.  It was ``compute_actual_from_entries``, named for a column that step
-removed; it is now :func:`app.services.row_valuation.purchases_total`, in the
-module both the cash and loan tiers can reach -- because the settlement record's
-own accessor needs it, and a module under both tiers cannot import this one.
+**The sum of ALL of a row's purchases is NOT here**: it is
+:func:`app.services.money_moved.spent_on`, below the cash and loan tiers, because
+the settlement record needs it and a module under both cannot import this one.
 
 Architecture:
   - No Flask imports.
@@ -499,7 +497,7 @@ def entry_list_view(
             recorded, so their money has left the account and their envelope is
             no longer holding their budget back.  It is the SAME fact the
             reservation buckets on
-            (``cash_ledger.unspent_budget``), decided HERE in
+            (``cash_ledger._amounts._entry_aware_amount``), decided HERE in
             Python; the template renders the answer and never re-derives it.
           - ``removals`` (dict[int, MatchWithdrawal]): what taking each
             purchase out of its matches would leave unexplained on the
@@ -560,7 +558,7 @@ def compute_remaining(
     at the budget -- was put to the developer with those numbers and refused,
     because it breaks the identity every surface that renders this depends on
     (``sum(entries) + remaining == budget``) and because
-    ``cash_ledger.unspent_budget`` already reads the plan the
+    ``planned_and_spent`` already reads the plan the
     same way: its own derivation says that treating a refund as spending
     nothing further *is the opposite of what a reservation is for*.
 

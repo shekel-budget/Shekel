@@ -35,6 +35,7 @@ from app.enums import RoleEnum
 from app.exceptions import NotFoundError
 from app.models.transaction import Transaction
 from app.models.user import User
+from app.services.money_moved import recorded_load
 from app.services.pay_calendar import DerivedPeriod, calendar_for
 from app.services.scenario_resolver import require_baseline_scenario
 from app.utils.balance_predicates import is_cancelled
@@ -224,7 +225,7 @@ def get_visible_transactions(
         # (mobile-first v3 plan Commit 13).  Without it each such row would
         # lazy-load its template individually, one SELECT per row.
         .options(
-            selectinload(Transaction.entries),
+            recorded_load(),
             selectinload(Transaction.template),
         )
         .filter(

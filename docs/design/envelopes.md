@@ -364,8 +364,8 @@ design settles.
 
 - `app/services/carry_forward_service/`, its route and its window, and `app/services/carry_link.py`;
 - `transactions.rolled_into_id`, with its key, its checks and its index, and the refusal to take
-  back a leftover already spent (`reject_revert_of_a_spent_carry`). `unspent_budget`
-  (`app/services/cash_ledger/_carry.py`) stays: it is section 4's `left`;
+  back a leftover already spent (`reject_revert_of_a_spent_carry`). `left`
+  (`app/services/planned_and_spent.py`) stays: it is section 4's `left`;
 - `transaction_templates.is_envelope`, `Transaction.tracks_purchases` and the "Track individual
   purchases" checkbox, which the setting replaces (step#6530). step#6376 then lets an expense that
   is unpaid until paid take purchases;

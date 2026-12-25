@@ -18,17 +18,19 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
+from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import transfer_legs
-from app.services.cash_ledger import unspent_budget
-from app.services.settle_day import recorded_settle_day
-from app.services.status_seam import (
-    UndoAct,
-    covering_movement_of,
-    undo_act,
-    undo_refusal,
+from app.services.money_moved import (
+    movement_figure_for,
+    payment_of,
+    purchases_of,
+    spent_on,
 )
+from app.services.planned_and_spent import PlannedAndSpent
+from app.services.status_seam import UndoAct, undo_act, undo_refusal
 
 
 @dataclass(frozen=True)
@@ -60,9 +62,8 @@ class RowUndo:
             ``$0.00``.
         purchases: How many purchases the row keeps.
         held_back: What the row holds back again for an envelope once it is
-            open: its budget less its purchases, floored at zero
-            (``cash_ledger.unspent_budget``, what a Projected envelope
-            reserves).
+            open: its budget less its purchases, never below zero, which is
+            what an open envelope reserves.
     """
 
     act: UndoAct
@@ -124,18 +125,22 @@ def row_undo(txn: Transaction, budget: Decimal) -> RowUndo | None:
     """
     if not txn.status.is_settled:
         return None
-    movement = covering_movement_of(txn)
-    purchases = txn.purchases
+    payment = payment_of(txn)
+    paid = (
+        Decimal("0") if payment is None
+        else movement_figure_for(txn, payment.amount)
+    )
     return RowUndo(
         act=undo_act(txn),
         refusal=undo_refusal(txn),
-        payment=None if movement is None else RowPayment(
-            amount=movement.amount,
-            moved_on=movement.settled_on,
-            account_name=movement.account.name,
+        payment=None if payment is None else RowPayment(
+            amount=paid,
+            moved_on=payment.side.bank_day.civil,
+            account_name=db.session.get(Account, payment.side.account_id).name,
         ),
-        purchases=len(purchases),
-        held_back=unspent_budget(budget, purchases),
+        purchases=len(purchases_of(txn)),
+        # The undo takes the payment and keeps the purchases.
+        held_back=PlannedAndSpent(budget, spent_on(txn) - paid).left,
     )
 
 
@@ -151,9 +156,10 @@ def transfer_undo(xfer: Transfer) -> TransferUndo | None:
     """
     if not xfer.status.is_settled:
         return None
+    payments = [payment_of(leg) for leg in transfer_legs.side_legs(xfer)]
     days = {
-        leg.account_id: recorded_settle_day(leg.record).day
-        for leg in transfer_legs.side_legs(xfer) if leg.record is not None
+        payment.side.account_id: payment.side.bank_day.civil
+        for payment in payments if payment is not None
     }
     return TransferUndo(
         act=undo_act(xfer),

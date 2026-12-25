@@ -740,7 +740,7 @@ def close_container(
         # so.**  A first version justified this by calling a Projected `$0.00`
         # row "carry-forward bait that would roll a NEGATIVE leftover", which is
         # measurably FALSE -- an unspent budget is floored at zero by its one
-        # producer (``cash_ledger.unspent_budget``).  Found by adversarial
+        # producer (``planned_and_spent``).  Found by adversarial
         # design review 2026-08-19.
         #
         # The real reason is narrower and holds: this row records money that has

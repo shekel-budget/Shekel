@@ -8,7 +8,8 @@ import pytest
 from app.services.cash_ledger import walk_cash_ledger
 from app.services.money_moved import moved_on
 from app.services import transaction_service
-from app.services.row_valuation import purchases_total, settled_figure
+from app.services.money_moved import spent_on
+from app.services.row_valuation import settled_figure
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.services.ledger_lines import linked_key
@@ -169,7 +170,7 @@ class TestSourceFactValuation:
         # reads it back.
         transaction_service.settle_transaction(txn)
         assert settled_figure(txn) == Decimal("200.00")
-        assert purchases_total(list(txn.entries)) == Decimal("200.00")
+        assert spent_on(txn) == Decimal("200.00")
         record_settle_day(txn, an_entered_day(date(2026, 2, 1)))
         db.session.commit()
 

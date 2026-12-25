@@ -9,8 +9,6 @@ import pytest
 from app.exceptions import ValidationError
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
-from app.models.statement_match import StatementMatch
 from app.services import statement_match
 from app.services.statement_match import (
     CreationBar,
@@ -25,6 +23,7 @@ from app.services.statement_match import (
     state_rules,
 )
 
+from tests._events import all_events, matches
 from tests.test_services.test_statement_match._builders import (
     answered,
     add_purchase,
@@ -78,9 +77,9 @@ class TestTheDoorRefusesABarredLine:
 
         assert "never a purchase" in str(refusal.value)
         assert "Nothing was changed" in str(refusal.value)
-        assert db.session.query(TransactionEntry).count() == 0
+        assert not all_events()
         assert db.session.query(Transaction).count() == before
-        assert db.session.query(StatementMatch).count() == 0
+        assert not matches()
 
     def test_a_line_that_PAYS_AN_ACCOUNT_is_refused_at_the_door_too(
         self, app, db, seed_user,
@@ -99,7 +98,7 @@ class TestTheDoorRefusesABarredLine:
             self._record(seed_user, line)
 
         assert "payment to an account you hold" in str(refusal.value)
-        assert db.session.query(TransactionEntry).count() == 0
+        assert not all_events()
 
     def test_an_ORDINARY_swipe_still_records_through_the_same_door(
         self, app, db, seed_user,
@@ -188,8 +187,7 @@ class TestABarredItemCostsOnlyItself:
         assert "never a purchase" in outcome.refused[0].reason
         assert outcome.recorded_count == 1
         assert [
-            entry.description
-            for entry in db.session.query(TransactionEntry).all()
+            one.description for one in all_events()
         ] == ["Food Lion"]
 
 
@@ -434,7 +432,7 @@ class TestACARDPAYMENTMerchantsCREDITIsBarredToo:
         """The stale-page half, because a refusal a browser walks around is not
         one."""
         credit = self._a_claimed_card_merchant(db, seed_user)
-        before = db.session.query(TransactionEntry).count()
+        before = all_events()
 
         with pytest.raises(ValidationError) as refusal:
             add_purchase(
@@ -449,7 +447,7 @@ class TestACARDPAYMENTMerchantsCREDITIsBarredToo:
             )
 
         assert "payment to an account you hold" in str(refusal.value)
-        assert db.session.query(TransactionEntry).count() == before
+        assert all_events() == before
 
     def test_an_ORDINARY_merchants_credit_is_STILL_offered(
         self, app, db, seed_user,

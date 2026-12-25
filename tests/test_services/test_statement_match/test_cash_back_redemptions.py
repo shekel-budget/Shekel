@@ -19,8 +19,6 @@ import pytest
 from app import ref_cache
 from app.enums import (
     CardItemKindEnum,
-    MovementFigureSourceEnum,
-    SettledDayBasisEnum,
     StatementSourceEnum,
     StatusEnum,
     TxnTypeEnum,
@@ -28,9 +26,7 @@ from app.enums import (
 from app.extensions import db
 from app.models.card_item import CardItem
 from app.models.merchant_rule import MerchantRule
-from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import balance_at, statement_match
 from app.services.balance_at import BalanceContext
@@ -50,6 +46,7 @@ from app.services.statement_match._directory import NOT_SAID
 from app.services.statement_match._panel import AddAct
 from app.services.statement_match._rules import LinePipeline
 from tests._card_items import CASH_BACK_ITEM_NAME, held_cash_back_item
+from tests._events import BankDay, HowKnown, Kind, WhoSaid, event, events_of, match_on, share_for
 from tests._test_helpers import create_account_of_type, is_an_envelope
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -123,14 +120,10 @@ def _balance(seed_user, account):
     )
 
 
-def _entry_of(recorded):
-    """Return the entry the act *recorded* names: the redemption it wrote."""
-    match = db.session.get(StatementMatch, recorded.match_id)
-    (named,) = [
-        member.transaction_entry_id for member in match.members
-        if member.transaction_entry_id is not None
-    ]
-    return db.session.get(TransactionEntry, named)
+def _redeemed_by(line):
+    """Return the redemption the act *line* is matched in wrote."""
+    (named,) = match_on(line.id).event_refs
+    return event(named)
 
 
 def _undo(seed_user, card, recorded):
@@ -176,28 +169,18 @@ class TestTheImportRecordsARedemption:
         assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
         assert row.settled_on == line.posted_on
         # The redemption: money back, in the bank's figure, on the bank's day.
-        entry = _entry_of(recorded)
-        assert row.entries == [entry]
-        assert entry.amount == Decimal("-15.00")
-        assert entry.account_id == card.id
-        assert entry.covers_settlement is False
-        assert entry.description == name
-        assert entry.figure_source_id == ref_cache.movement_figure_source_id(
-            MovementFigureSourceEnum.OBSERVED,
-        )
-        assert entry.purchased_on == entry.settled_on == line.posted_on
-        assert entry.settled_day_basis_id == ref_cache.settled_day_basis_id(
-            SettledDayBasisEnum.OBSERVED,
-        )
+        redeemed = _redeemed_by(line)
+        assert events_of(row) == (redeemed,)
+        assert redeemed.amount == Decimal("-15.00")
+        assert redeemed.side.account_id == card.id
+        assert redeemed.kind is Kind.PURCHASE
+        assert redeemed.description == name
+        assert share_for(redeemed, row).said_by is WhoSaid.BANK
+        assert redeemed.happened_on == line.posted_on
+        assert redeemed.side.bank_day == BankDay(line.posted_on, HowKnown.BANK)
         # The act reports what came in.
         assert recorded.amount == Decimal("15.00")
-        match = db.session.get(StatementMatch, recorded.match_id)
-        assert [
-            member.bank_statement_line_id for member in match.members
-            if member.bank_statement_line_id is not None
-        ] == [
-            line.id,
-        ]
+        assert match_on(line.id).line_ids == {line.id}
         # The card owes $15.00 less: -800.00 + 15.00 = -785.00.  Checking is
         # untouched: cash back is not money coming into it.
         assert _balance(seed_user, card) == Decimal("-785.00")
@@ -225,7 +208,7 @@ class TestTheImportRecordsARedemption:
 
         assert first.transaction_id == second.transaction_id
         row = db.session.get(Transaction, first.transaction_id)
-        assert [entry.amount for entry in row.entries] == [
+        assert [one.amount for one in events_of(row)] == [
             Decimal("-15.00"), Decimal("-25.00"),
         ]
         assert row.settled_on == _day(seed_user)
@@ -263,7 +246,7 @@ class TestTheImportRecordsARedemption:
         assert (len(outcome.applied), outcome.refused) == (2, ())
         (row,) = db.session.query(Transaction).all()
         assert row.settled_on == _day(seed_user)
-        assert [entry.settled_on for entry in row.entries] == [
+        assert [one.side.bank_day.day for one in events_of(row)] == [
             _day(seed_user), _day(seed_user, 7),
         ]
 
@@ -288,17 +271,15 @@ class TestTheImportRecordsARedemption:
         first = _recorded(
             seed_user, card, _money_in(seed_user, card, _CASH_BACK[0], "15.00"),
         )
-        second = _recorded(
-            seed_user, card,
-            _money_in(seed_user, card, _CASH_BACK[1], "25.00", offset=7),
-        )
-        kept = _entry_of(second)
+        line = _money_in(seed_user, card, _CASH_BACK[1], "25.00", offset=7)
+        second = _recorded(seed_user, card, line)
+        kept = _redeemed_by(line)
 
         _undo(seed_user, card, first)
 
         db.session.expire_all()
         row = db.session.get(Transaction, second.transaction_id)
-        assert row.entries == [kept]
+        assert events_of(row) == (kept,)
         assert row.template_id == held_cash_back_item(card.id).id
         # -800.00 + 25.00.
         assert _balance(seed_user, card) == Decimal("-775.00")

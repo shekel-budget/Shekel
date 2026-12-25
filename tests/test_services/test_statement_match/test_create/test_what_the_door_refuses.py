@@ -11,11 +11,10 @@ import pytest
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.models.category import Category
-from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import statement_match
 from app.services.statement_match import NewEnvelope
+from tests._events import all_events, events_of, matches, purchases_of
 from tests._test_helpers import open_books_before_the_first_assertion
 
 from tests.test_services.test_statement_match._builders import (
@@ -36,7 +35,7 @@ class TestTheDoorRefusesAnIMPOSSIBLEDayLine:
     The bank dates the line MADE after it POSTED, so its money left before it
     was spent.  ``entry_service._reject_settled_before_purchase`` has always
     refused the resulting pair, backed by
-    ``ck_transaction_entries_settled_not_before_purchase`` -- but it refuses it
+    the database's own rule on the two days -- but it refuses it
     LAST, after ``resolve_destination`` may have minted an envelope for a
     purchase that will never exist, and it says so in the entry door's own
     words rather than the bank line's.  This door refuses it FIRST and in the
@@ -86,7 +85,7 @@ class TestTheDoorRefusesAnIMPOSSIBLEDayLine:
             # this sees what the old order left behind rather than only what
             # a commit would have kept.
             assert db.session.query(Transaction).count() == before
-            assert db.session.query(StatementMatch).count() == 0
+            assert not matches()
 
     def test_a_line_dated_made_BEFORE_it_posted_is_recorded(
         self, app, db, seed_user,
@@ -150,7 +149,7 @@ class TestWhatTheCreateDoorRefuses:
 
         **The backstop is no longer the schema** (ruling **bank_import:R-II**,
         plan step ``bank_import:X-gj-2b-1``):
-        ``ck_transaction_entries_positive_amount`` is ``amount <> 0``, so a
+        the database's own rule on a purchase is ``amount <> 0``, so a
         negative purchase is writable and this refusal is the DOOR's own.
         **And it is no longer about the DIRECTION either** (plan step
         ``bank_import:X-gj-2b-2``): what it refuses is an inflow the owner has
@@ -168,9 +167,12 @@ class TestWhatTheCreateDoorRefuses:
                 posted_on=seed_user["bootstrap_period"].start_date,
             )
 
+            before = all_events()
+            assert len(before) == 1
+
             with pytest.raises(ValidationError, match="not a refund"):
                 _record(seed_user, line, transaction_id=envelope.id)
-            assert db.session.query(TransactionEntry).count() == 1
+            assert all_events() == before
 
     def test_a_CLAIMED_inflow_is_NOT_refused(self, app, db, seed_user):
         """The other side of the same refusal, asserted beside it.
@@ -200,7 +202,7 @@ class TestWhatTheCreateDoorRefuses:
     def test_an_ALREADY_MATCHED_line_is_refused(self, app, db, seed_user):
         """Refused HERE rather than by the unique index after a write.
 
-        ``uq_statement_match_members_line`` refuses the second act either way,
+        The database refuses a line's second match either way,
         and so does ``accept_match``'s own ``_load_lines`` -- but BOTH arrive
         after ``create_entry`` has already staged a purchase.  So the assertion
         that matters is the COUNT, not the raise: deleting this refusal leaves
@@ -216,12 +218,12 @@ class TestWhatTheCreateDoorRefuses:
                                posted_on=day)
             _record(seed_user, line, transaction_id=envelope.id)
             db.session.flush()
-            after_first = db.session.query(TransactionEntry).count()
+            after_first = all_events()
 
             with pytest.raises(ValidationError, match="already matched"):
                 _record(seed_user, line, transaction_id=envelope.id)
 
-            assert db.session.query(TransactionEntry).count() == after_first, (
+            assert all_events() == after_first, (
                 "a refused second submission staged a purchase anyway"
             )
 
@@ -247,12 +249,12 @@ class TestWhatTheCreateDoorRefuses:
                 seed_second_user, statement, amount="-57.96",
                 posted_on=seed_second_user["bootstrap_period"].start_date,
             )
-            before = db.session.query(TransactionEntry).count()
+            before = all_events()
 
             with pytest.raises(ValidationError, match="no longer on this"):
                 _record(seed_user, line, transaction_id=envelope.id)
 
-            assert db.session.query(TransactionEntry).count() == before, (
+            assert all_events() == before, (
                 "a foreign statement line staged a purchase on this account"
             )
 
@@ -283,14 +285,14 @@ class TestWhatTheCreateDoorRefuses:
             )
             offered = _offerable(seed_user)
             assert fixed.id not in {d.transaction_id for d in offered}
-            # The row holds its covering movement and nothing else.
-            assert fixed.purchases == []
-            before = db.session.query(TransactionEntry).count()
+            # The row holds its payment and nothing else.
+            assert not purchases_of(fixed)
+            before = all_events()
 
             with pytest.raises(ValidationError, match="not one this purchase"):
                 _record(seed_user, line, transaction_id=fixed.id)
-            assert db.session.query(TransactionEntry).count() == before
-            assert fixed.purchases == []
+            assert all_events() == before
+            assert not purchases_of(fixed)
 
     def test_ANOTHER_USERS_category_is_refused(
         self, app, db, seed_user, seed_second_user,
@@ -472,7 +474,7 @@ class TestTheDestinationMustBeInTheLINEsOwnPeriod:
                 _record(seed_user, line, transaction_id=elsewhere.id)
 
             db.session.flush()
-            assert elsewhere.entries == []
+            assert not events_of(elsewhere)
 
     def test_the_SAME_envelope_in_the_line_s_own_period_is_accepted(
         self, app, db, seed_user,
@@ -496,4 +498,4 @@ class TestTheDestinationMustBeInTheLINEsOwnPeriod:
 
             db.session.flush()
             assert recorded.transaction_id == here.id
-            assert [e.amount for e in here.entries] == [Decimal("57.96")]
+            assert [one.amount for one in events_of(here)] == [Decimal("57.96")]

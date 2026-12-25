@@ -151,7 +151,7 @@ class TestAHandLoggedRowNamedForTheMerchantIsFound:
 
         held = _the_fact_for(seed_user, line)
 
-        assert [row.row_id for row in held.named_for_merchant] == [logged.id]
+        assert [row.row_id for row in held.named_for_merchant] == [logged.ref]
         assert held.inside_destination == ()
         assert held.total == Decimal("-50.00")
         assert held.why_it_could_double_count == (
@@ -219,7 +219,7 @@ class TestARowInsideTheRulesEnvelopeIsFound:
 
         assert held is not None
         assert held.named_for_merchant == ()
-        assert [row.row_id for row in held.inside_destination] == [logged.id]
+        assert [row.row_id for row in held.inside_destination] == [logged.ref]
         assert "inside Groceries" in held.why_it_could_double_count
 
     def test_a_purchase_in_ANOTHER_envelope_is_not(self, app, db, seed_user):
@@ -256,8 +256,8 @@ class TestARowInsideTheRulesEnvelopeIsFound:
 
         held = _the_fact_for(seed_user, line)
 
-        assert [row.row_id for row in held.named_for_merchant] == [logged.id]
-        assert [row.row_id for row in held.inside_destination] == [logged.id]
+        assert [row.row_id for row in held.named_for_merchant] == [logged.ref]
+        assert [row.row_id for row in held.inside_destination] == [logged.ref]
         assert len(held.rows) == 1
         assert held.total == Decimal("-50.00")
         assert "named for Food Lion or inside Groceries" in (
@@ -274,7 +274,7 @@ class TestAPurchaseAndABillMayShareAnId:
     @staticmethod
     def _numbered_after(db, purchase, bill):
         """Give *purchase* the id *bill* has in its own table."""
-        db.session.query(TransactionEntry).filter_by(id=purchase.id).update(
+        db.session.query(TransactionEntry).filter_by(id=purchase.ref).update(
             {"id": bill.id}, synchronize_session=False,
         )
         db.session.expire_all()
@@ -358,7 +358,7 @@ class TestTheBoundIsTheDayWindow:
 
         review = review_set(a_scope(seed_user))
 
-        assert logged.id in {row.row_id for row in review.held_rows.unexplained}
+        assert logged.ref in {row.row_id for row in review.held_rows.unexplained}
         assert _the_fact_for(seed_user, line) is None
 
     def test_a_row_AT_the_window_s_edge_IS_found(self, app, db, seed_user):
@@ -411,7 +411,7 @@ class TestARecordCountsOnADayTheStatementsDoNotReach:
         held = _the_fact_for(seed_user, line)
 
         assert held is not None
-        assert [row.row_id for row in held.rows] == [logged.id]
+        assert [row.row_id for row in held.rows] == [logged.ref]
         assert held.total == Decimal("-50.00")
         scope = a_scope(seed_user)
         review = review_set(scope)
@@ -419,7 +419,7 @@ class TestARecordCountsOnADayTheStatementsDoNotReach:
             item.line for item in review.creatable
             if item.line.line_id == line.id
         ]
-        assert logged.id in {
+        assert logged.ref in {
             row.row_id
             for row in MatchCandidates.of(scope, review, offered).in_period
         }
@@ -506,7 +506,7 @@ class TestWhatIsNotSpendingTheBooksHold:
 
         held = _the_fact_for(seed_user, line)
 
-        assert [row.row_id for row in held.rows] == [logged.id], (
+        assert [row.row_id for row in held.rows] == [logged.ref], (
             "the envelope holding this purchase was named beside it"
         )
         assert held.total == Decimal("-50.00")
@@ -685,7 +685,7 @@ class TestARefundIsAskedTheChargesOwnQuestion:
         held = _the_fact_for(seed_user, refund)
 
         assert held is not None
-        assert [row.row_id for row in held.rows] == [logged.id]
+        assert [row.row_id for row in held.rows] == [logged.ref]
         assert held.total == Decimal("18.06")
         assert held.which == "arriving that no bank line explains"
         assert found in held.why_it_could_double_count
@@ -752,7 +752,7 @@ class TestARuleThatCannotFileHereStillNamesItsEnvelope:
             "the case is about a rule that files nothing here"
         )
         assert item.already_held is not None
-        assert [row.row_id for row in item.already_held.rows] == [logged.id]
+        assert [row.row_id for row in item.already_held.rows] == [logged.ref]
         assert "inside Groceries" in (
             item.already_held.why_it_could_double_count
         )

@@ -6,9 +6,9 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import status_seam
 from app.services.statement_match import NewEnvelope
+from tests._events import event, events_of
 from tests._test_helpers import last_covered_day, resolved_amount, is_an_envelope
 
 from tests.test_services.test_statement_match._builders import a_bank_line, an_import
@@ -64,9 +64,7 @@ class TestTheNewEnvelopeArm:
             assert resolved_amount(envelope) == Decimal("0.00")
             assert recorded.template_id == envelope.template_id
             assert recorded.envelope_created is True
-            assert [entry.id for entry in envelope.entries] == [
-                recorded.entry_id,
-            ]
+            assert [one.ref for one in events_of(envelope)] == [recorded.entry_id]
 
     def test_the_new_envelope_is_CLOSED_from_its_purchases(
         self, app, db, seed_user,
@@ -159,8 +157,7 @@ class TestTheNewEnvelopeArm:
             recorded = _record(seed_user, line, transaction_id=envelope.id)
             db.session.flush()
 
-            entry = db.session.get(TransactionEntry, recorded.entry_id)
-            assert entry.description == "Amazon"
+            assert event(recorded.entry_id).description == "Amazon"
 
     def test_a_line_naming_no_merchant_is_named_by_its_DESCRIPTION(
         self, app, db, seed_user,
@@ -168,7 +165,7 @@ class TestTheNewEnvelopeArm:
         """The LABEL is total even though the key is not.
 
         A source that names no merchant records ``NULL``, which keys no
-        destination policy -- but ``transaction_entries.description`` is NOT
+        destination policy -- but a purchase's description is NOT
         NULL and this door calls ``create_entry`` directly, so the name has to
         come from somewhere.  Falling back to the description is the honest
         answer, and it is why the label and the key are different readers:
@@ -186,5 +183,4 @@ class TestTheNewEnvelopeArm:
             recorded = _record(seed_user, line, transaction_id=envelope.id)
             db.session.flush()
 
-            entry = db.session.get(TransactionEntry, recorded.entry_id)
-            assert entry.description == "ACH DEBIT GEICO"
+            assert event(recorded.entry_id).description == "ACH DEBIT GEICO"

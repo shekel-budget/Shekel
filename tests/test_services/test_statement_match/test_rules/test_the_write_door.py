@@ -7,7 +7,6 @@ import pytest
 from app.exceptions import ValidationError
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services.statement_match import (
     account_merchants,
@@ -21,6 +20,7 @@ from app.services.statement_match._offerable import offerable_templates
 from app.services.statement_match._rules import rules_for
 from app.services.statement_match._stating import _refuse_unknown_merchants
 
+from tests._events import all_events
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_merchant,
@@ -51,7 +51,7 @@ class TestStatingARuleMovesNoMoney:
         statement = an_import(seed_user)
         a_bank_line(seed_user, statement, amount="-25.00", merchant="Amazon")
         db.session.flush()
-        before_entries = db.session.query(TransactionEntry).count()
+        before_events = all_events()
         before_txns = db.session.query(Transaction).count()
 
         state_rules(
@@ -63,7 +63,7 @@ class TestStatingARuleMovesNoMoney:
         )
         db.session.flush()
 
-        assert db.session.query(TransactionEntry).count() == before_entries
+        assert all_events() == before_events
         assert db.session.query(Transaction).count() == before_txns
         assert db.session.query(MerchantRule).count() == 1
 
@@ -98,7 +98,7 @@ class TestStatingARuleMovesNoMoney:
         assert len(placed) == 1
         assert placed[0].placement.kind is PlacementKind.RECORD_IN
         # ...and the account still holds no purchase at all.
-        assert db.session.query(TransactionEntry).count() == 0
+        assert not all_events()
 
 
 class TestStatingAndRestatingARule:

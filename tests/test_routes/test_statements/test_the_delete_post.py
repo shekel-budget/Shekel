@@ -8,11 +8,11 @@ import re
 from app.models.merchant import Merchant
 from app.models.statement_import import BankStatementLine, StatementImport
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.user import User, UserSettings
 from app.services import auth_service, entry_service, statement_match
 from app.services.balance_at import BalanceContext
 from app.utils.log_events import EVT_STATEMENT_IMPORT_DELETED
+from tests._events import all_events
 from tests._test_helpers import create_settled_cash_transaction
 from tests.test_services.test_statement_import import _csv_builder as build
 from tests.test_services.test_statement_match._builders import (
@@ -535,7 +535,7 @@ class TestTheDeletePost:
             seed_user["categories"]["Groceries"].id,
         )
         db.session.expire_all()
-        assert db.session.query(TransactionEntry).count() == 1, (
+        assert len(all_events()) == 1, (
             "the recording must really have happened, or the delete below "
             "proves nothing"
         )
@@ -556,7 +556,7 @@ class TestTheDeletePost:
         assert "2 row(s) created from those " in body
         assert "-25.00" in body
         db.session.expire_all()
-        assert db.session.query(TransactionEntry).count() == 0
+        assert not all_events()
         assert db.session.query(Transaction).filter(
             Transaction.name == "Coffee",
         ).count() == 0
@@ -585,8 +585,9 @@ class TestTheDeletePost:
             seed_user["categories"]["Groceries"].id,
         )
         db.session.expire_all()
+        (filed,) = all_events()
         entry_service.update_entry(
-            db.session.query(TransactionEntry).one().id,
+            filed.ref,
             seed_user["user"].id, description="Coffee -- the good beans",
         )
         db.session.commit()

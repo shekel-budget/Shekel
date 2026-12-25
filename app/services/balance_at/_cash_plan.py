@@ -772,7 +772,7 @@ def tick_day_on_a_card(
     Returns:
         That day, or ``None`` where the card has no date of the item's own (an
         envelope's unspent budget and an undated transfer), and where its date is by
-        the card's books' opening, which already holds the money, but for a
+        the card's books' opening, on which nothing can be recorded, but for a
         purchase, which counts from the day after it.
     """
     own = OwnDay.on_books_from(item, _own_date(item), opened_on)

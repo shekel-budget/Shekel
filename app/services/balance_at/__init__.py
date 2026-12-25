@@ -99,9 +99,10 @@ kill.
   function evaluated today, so what it measures is what plan step X-f3c-5's
   flip will leave unexplained.  See :mod:`._outstanding`.
   :func:`cash_last_record_on` is not a balance either: it is the latest
-  day on or before NOW the books hold a record (a settled row or a
-  true-up), which is where the bank comparison's drawn days end when the
-  records run past the last statement line (finding BAL-651,
+  day on or before NOW the books hold a record (a settled row, a
+  true-up, or on a card a bill counted from its date), which is where
+  the bank comparison's drawn days end when the records run past the
+  last statement line (finding BAL-651,
   ruling#2346, ruling#2399 and ruling#2400).  :func:`cash_estimated_flows` is no
   balance either: the cash fold's ESTIMATED occurrences past the last saved
   paycheck one at a time (:class:`EstimatedFlow`), which the analytics month

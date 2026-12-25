@@ -22,9 +22,8 @@ from werkzeug.datastructures import MultiDict
 
 from app.enums import CardPaymentModeEnum
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from tests._cards import tick_the_purchases
-from tests._events import event, matched
+from tests._events import BankDay, HowKnown, matched
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_services.test_card_bill_counts_from_its_date import _envelope, _swipe
@@ -34,6 +33,7 @@ from tests.test_services.test_card_payment_follows_what_is_owed import (
     _true_up,
 )
 from tests.test_services.test_card_payment_price import _card, _price
+from tests.test_services.test_card_reconcile_tick_keeps_its_date import _the_swipe
 
 # Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
 # line as the app does (``tests._matched_payment``'s).
@@ -89,10 +89,15 @@ def _ticked(card):
     tick_the_purchases(card)
 
 
-def _stored(card):
-    """The one purchase on *card*, read back."""
-    db.session.expire_all()
-    return db.session.query(TransactionEntry).filter_by(account_id=card.id).one()
+def _days(card):
+    """The one purchase on *card*, read back: the day it was made and the day it posted."""
+    swipe = _the_swipe(card)
+    return swipe.happened_on, swipe.side.bank_day.day
+
+
+def _tick_on(card):
+    """The balance the one purchase on *card* is ticked on, or ``None``."""
+    return _the_swipe(card).side.in_balance_id
 
 
 def _put_right(client, card, **typed):
@@ -100,9 +105,10 @@ def _put_right(client, card, **typed):
 
     Its CC tick posts ``true`` and the hidden ``false`` behind it, as a browser sends them.
     """
-    entry = _stored(card)
-    action = f"/transactions/{entry.transaction_id}/entries/{entry.id}?host="
-    page = client.get(f"/transactions/{entry.transaction_id}/entries?editing={entry.id}")
+    swipe = _the_swipe(card)
+    entries = f"/transactions/{swipe.shares[0].plan.id}/entries"
+    action = f"{entries}/{swipe.ref}?host="
+    page = client.get(f"{entries}?editing={swipe.ref}")
     posted = MultiDict(form_fields(page.data.decode(), action, attribute="hx-patch"))
     for name, value in typed.items():
         posted[name] = value
@@ -118,14 +124,13 @@ def test_an_earlier_date_moves_it_to_the_statement_it_was_on(
     card read $0.00 at the end of Jan 5, Jan 27 asked $0.00 and Feb 27 $800.00.
     """
     _ticked(card)
-    tick = _stored(card).reconciled_by_id
+    tick = _tick_on(card)
 
     response = _put_right(auth_client, card, purchased_on=_JAN_4.isoformat())
 
     assert response.status_code == 200, response.data[:400]
-    entry = _stored(card)
-    assert (entry.purchased_on, entry.settled_on) == (_JAN_4, _JAN_4)
-    assert tick is not None and entry.reconciled_by_id == tick
+    assert _days(card) == (_JAN_4, _JAN_4)
+    assert tick is not None and _tick_on(card) == tick
     assert [_balances(seed_user, card, _JAN_22, day)[1] for day in (_JAN_3, _JAN_5, _JAN_20)] == (
         [_ZERO, _OWED, _OWED]
     )
@@ -138,7 +143,7 @@ def test_it_reads_as_one_never_ticked_does(auth_client, seed_user, card, payment
     response = _put_right(auth_client, card, purchased_on=_JAN_4.isoformat())
 
     assert response.status_code == 200, response.data[:400]
-    assert _stored(card).settled_on is None
+    assert _the_swipe(card).side.bank_day is None
     assert _balances(seed_user, card, _JAN_22, _JAN_5)[1] == _OWED
     assert _price(payment, _JAN_27, _JAN_22) == Decimal("800.00")
     assert _price(payment, _FEB_27, _JAN_22) == _ZERO
@@ -151,9 +156,8 @@ def test_a_later_date_moves_it_too(auth_client, seed_user, card):
     response = _put_right(auth_client, card, purchased_on=_JAN_8.isoformat())
 
     assert response.status_code == 200, response.data[:400]
-    entry = _stored(card)
-    assert (entry.purchased_on, entry.settled_on) == (_JAN_8, _JAN_8)
-    assert entry.reconciled_by_id is not None
+    assert _days(card) == (_JAN_8, _JAN_8)
+    assert _tick_on(card) is not None
     assert _balances(seed_user, card, _JAN_22, _JAN_6)[1] == _ZERO
     assert _balances(seed_user, card, _JAN_22, _JAN_8)[1] == _OWED
 
@@ -184,9 +188,8 @@ def test_a_date_after_the_balance_it_is_ticked_on_is_refused(auth_client, card):
     assert "2026-01-06 is earlier than the purchase date (2026-01-21)" in html.unescape(
         response.data.decode(),
     )
-    entry = _stored(card)
-    assert (entry.purchased_on, entry.settled_on) == (_JAN_6, _JAN_6)
-    assert entry.reconciled_by_id is not None
+    assert _days(card) == (_JAN_6, _JAN_6)
+    assert _tick_on(card) is not None
 
 
 def test_a_date_by_the_opening_is_posted_the_day_after_it(auth_client, card):
@@ -196,8 +199,7 @@ def test_a_date_by_the_opening_is_posted_the_day_after_it(auth_client, card):
     response = _put_right(auth_client, card, purchased_on="2025-12-30")
 
     assert response.status_code == 200, response.data[:400]
-    entry = _stored(card)
-    assert (entry.purchased_on, entry.settled_on) == (date(2025, 12, 30), date(2026, 1, 2))
+    assert _days(card) == (date(2025, 12, 30), date(2026, 1, 2))
 
 
 def test_a_day_the_bank_showed_stays(auth_client, seed_user, card):
@@ -211,17 +213,17 @@ def test_a_day_the_bank_showed_stays(auth_client, seed_user, card):
         amount="-800.00", posted_on=_JAN_6, description="KROGER",
     )
     db.session.commit()
-    matched(line, event(_stored(card).id))
+    matched(line, _the_swipe(card))
     db.session.commit()
-    shown = _stored(card)
-    assert (shown.settled_on, shown.reconciled_by_id is not None) == (_JAN_6, True)
+    by_the_bank = BankDay(_JAN_6, HowKnown.BANK)
+    assert _the_swipe(card).side.bank_day == by_the_bank
+    assert _tick_on(card) is not None
 
     response = _put_right(auth_client, card, purchased_on=_JAN_4.isoformat())
 
     assert response.status_code == 200, response.data[:400]
-    entry = _stored(card)
-    assert (entry.purchased_on, entry.settled_on) == (_JAN_4, _JAN_6)
-    assert entry.settled_day_basis_id == shown.settled_day_basis_id
+    assert _days(card) == (_JAN_4, _JAN_6)
+    assert _the_swipe(card).side.bank_day == by_the_bank
     assert _balances(seed_user, card, _JAN_22, _JAN_5)[1] == _ZERO
 
 
@@ -234,8 +236,7 @@ def test_a_posted_day_typed_apart_from_the_date_stays(auth_client, card):
     response = _put_right(auth_client, card, purchased_on=_JAN_4.isoformat())
 
     assert response.status_code == 200, response.data[:400]
-    entry = _stored(card)
-    assert (entry.purchased_on, entry.settled_on) == (_JAN_4, _JAN_8)
+    assert _days(card) == (_JAN_4, _JAN_8)
 
 
 def test_a_posted_day_typed_in_the_same_save_is_kept_and_drops_the_tick(auth_client, card):
@@ -247,18 +248,18 @@ def test_a_posted_day_typed_in_the_same_save_is_kept_and_drops_the_tick(auth_cli
     )
 
     assert response.status_code == 200, response.data[:400]
-    entry = _stored(card)
-    assert (entry.settled_on, entry.reconciled_by_id) == (_JAN_5, None)
+    assert _days(card) == (_JAN_4, _JAN_5)
+    assert _tick_on(card) is None
 
 
 def test_a_save_that_leaves_the_date_alone_moves_nothing(auth_client, card):
     """Its name put right: the day and the tick are as they were."""
     _ticked(card)
-    tick = _stored(card).reconciled_by_id
+    tick = _tick_on(card)
 
     response = _put_right(auth_client, card, description="Kroger fuel")
 
     assert response.status_code == 200, response.data[:400]
-    entry = _stored(card)
-    assert (entry.description, entry.settled_on) == ("Kroger fuel", _JAN_6)
-    assert entry.reconciled_by_id == tick
+    assert _the_swipe(card).description == "Kroger fuel"
+    assert _days(card) == (_JAN_6, _JAN_6)
+    assert _tick_on(card) == tick

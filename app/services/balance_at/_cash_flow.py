@@ -33,7 +33,7 @@ from app.models.account import Account
 from app.services.account_projection import AccountProjectionKind, classify_account
 from app.services.cash_ledger import CashOpeningFact
 from app.utils.dates import days_in_range, to_display_date
-from app.utils.money import round_money
+from app.utils.money import ZERO, round_money
 
 
 from . import _cash_day_facts, _cash_fold, _cash_fold_what_if
@@ -490,9 +490,18 @@ def cash_last_record_on(
     statement line that the books describe are shown and counted unpriced
     rather than never drawn (ruling#2399).
 
+    **On a card, a line of its books no movement records is a record too**
+    (step#4601's task#3315): an unpaid bill counted from its date (ruling#2926), a
+    redemption the card makes by itself and the interest worked out for a close
+    (:attr:`~._cash_fold.AssembledCashFold.card_lines`), each where it moves money.
+    With the card's statement read through Jan 5, an $800.00 bill dated Jan 8 is owed
+    from Jan 8 marked or not, and no statement has priced that day; the page read
+    Done over it until it was marked.  A purchase waiting to post is none: no
+    statement can show it yet, and the page says so in words of its own (ruling#5371).
+
     **A reading of the pass's one assembled fold**, as
-    :func:`~._records.records_balance_at` is: the walk already holds both kinds of fact,
-    so this issues no query of its own.
+    :func:`~._records.records_balance_at` is: the fold already holds every kind of
+    record, so this issues no query of its own.
 
     Args:
         account: The account to read.  Caller owns the ownership check.
@@ -508,9 +517,13 @@ def cash_last_record_on(
         BaselineMissingError: When ``ctx`` carries no scenario.
     """
     _require_scenario(ctx)
-    walk = _cash_fold.assembled_fold(account, ctx).walk
-    days = [share.side.bank_day.civil for share in walk.moved]
-    days.extend(fact.observed_on.civil for fact in walk.anchor_facts)
+    folded = _cash_fold.assembled_fold(account, ctx)
+    days = [share.side.bank_day.civil for share in folded.walk.moved]
+    days.extend(fact.observed_on.civil for fact in folded.walk.anchor_facts)
+    days.extend(
+        line.day for line in folded.card_lines or ()
+        if line.net != ZERO and not line.counts_on_top
+    )
     return max((day for day in days if day <= ctx.as_of), default=None)
 
 

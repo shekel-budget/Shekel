@@ -616,8 +616,9 @@ class TestAPaymentOnTheCardsBooks:
     ):
         """Dated Jan 1, the day the card's books open: dated Jan 20 on both, not refused.
 
-        The card's opening already holds it, so the card counts it from no day of
-        its own; dated Jan 1 it would be refused as inside the card's opening.
+        Dated Jan 1 it would be refused as inside the card's opening, so the card keeps
+        no day of its own for it.  Unpaid it was still to come off the card, inside no
+        balance (step#6528), so the tick takes it off once.
         """
         card = _card(seed_user)
         transfer = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_1)

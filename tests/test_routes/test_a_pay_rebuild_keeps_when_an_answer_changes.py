@@ -36,6 +36,7 @@ from tests.test_routes.test_a_pay_rebuild_keeps_each_bill import (
     _post_rebuild,
     _rebuild,
 )
+from tests.test_routes.test_card_payment_doors import _flashes
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import (
     _edit,
     _later,
@@ -341,6 +342,58 @@ class TestTheBillsThatReadIt:
         with _later(client, renamed_on):
             _edit(client, item, name="Music")
         assert _row_of(item, now).due_date == now
+
+
+class TestMoneyCarriedIntoABillsPaycheck:
+    """A row only an envelope can be may not go to a paycheck in which its item is a bill."""
+
+    def test_the_rebuild_is_refused_until_the_answer_is_changed(self, client, seed_user):
+        """$47.90 carried into the one due Jun 18, in Jun 5's paycheck, a bill from Jun 19's.
+
+        Apr 28's: $100.00 planned, $52.10 spent, $47.90 left.  May 28's, the second, takes
+        it in and is put off to Jun 18, $147.90.  Paid before the holiday it would be in Jun 18's
+        paycheck, a bill of $100.00 that Paid records as $147.90.  An item entered by hand
+        in Jun 19's would be lost, and is not asked about first.
+        """
+        item = _item(client, seed_user, unit=_EVERY_MONTH, starts_on=date(2026, 4, 28))
+        rebuilt = {"num_periods": "4", "shift": shift_form_value(BusinessDayShiftEnum.PRIOR)}
+
+        with _later(client, date(2026, 5, 26)):
+            _events.bought(
+                _row_of(item, date(2026, 4, 28)), Decimal("52.10"), date(2026, 4, 30),
+            )
+            db.session.commit()
+            _carry(seed_user, _paycheck(date(2026, 4, 24)), _paycheck(date(2026, 5, 22)))
+            _edit(client, item, starts_on=_JUN_18.isoformat(), next_due_taken_by="2")
+            _changed(client, item, _UNPAID, _JUN_19)
+            add_txn(db.session, seed_user, _paycheck(_JUN_19), "Cash", "50.00")
+            db.session.commit()
+            row = _row_of(item, _JUN_18)
+            assert (row.payday, _plan_of(row)) == (_JUN_5, Decimal("147.90"))
+            was = item.version_id
+
+            assert _post_rebuild(client, _JUN_5, **rebuilt).status_code == 302
+
+            assert _flashes(client)[-1] == (
+                '"Streaming" holds money carried into it, and the new schedule puts it in the '
+                'Jun 18 paycheck, where it is "Unpaid until paid", so nothing was changed. To '
+                "rebuild, first change what happens to its money left over from that paycheck "
+                "on."
+            )
+            assert _stored(item) == (_OVER, [(_JUN_19, _UNPAID)])
+            assert item.version_id == was
+            assert _row_of(item, _JUN_18).payday == _JUN_5
+            assert _paycheck(_JUN_19).start_date == _JUN_19
+
+            _changed(client, item, _OVER, _JUN_19)
+            assert _stored(item) == (_OVER, [])
+            assert _post_rebuild(
+                client, _JUN_5, confirm_discard="true", **rebuilt,
+            ).status_code == 302
+
+            row = _row_of(item, _JUN_18)
+            assert (row.payday, _plan_of(row)) == (_JUN_18, Decimal("147.90"))
+            assert _answers(item)[_JUN_18] is _OVER
 
 
 class TestWhenItIsStored:

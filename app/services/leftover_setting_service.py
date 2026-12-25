@@ -17,8 +17,9 @@ step#6530).
 paycheck** (finding#6570 and two Decisions on step#6530).  "Unpaid until paid" is a
 bill: it takes no purchases, so its row would go on holding them where no screen shows
 them, and Paid would record the carried money as part of what the bill cost
-(:func:`what_only_an_envelope_holds`).  Asked where an answer is saved, and where a row
-is moved to another paycheck (:func:`move_refusal`).
+(:func:`what_only_an_envelope_holds`).  Asked where an answer is saved, where a row is
+moved to another paycheck (:func:`move_refusal`), and where a rebuilt pay schedule moves
+one (:func:`rebuild_refusal`, step#6852).
 
 **The rows an answer turns, from an envelope into a bill or back, are dated here**, by
 the save that turns them (:func:`_turned_rows`): a card counts a bill from its date and
@@ -175,9 +176,13 @@ def items_with_changes(user_id: int) -> list[TransactionTemplate]:
 def restate_changes(definition: TransactionTemplate, after: LeftoverSetting) -> None:
     """Store *after*, *definition*'s setting with its changes on the days they have now.
 
-    No answer changes, so no row turns and nothing is refused: each paycheck reads what the
-    one it took the place of read.  The item's counter advances as :func:`save_answer`'s
-    does, since a form open on the old days shows paychecks that are gone.
+    No answer changes: each paycheck reads what the one it took the place of read.  A row
+    can still turn, since its schedule's date may now fall in another paycheck.  The change
+    of paydays that calls this dates it there (``pay_period_lines.LinesPlan.settle_bills``),
+    and has refused by now one that cannot be a bill (:func:`rebuild_refusal`).
+
+    The item's counter advances as :func:`save_answer`'s does, since a form open on the old
+    days shows paychecks that are gone.
 
     Args:
         definition: The stored item.
@@ -449,6 +454,26 @@ def move_refusal(row: Transaction, held: HeldByAnEnvelope, payday: date) -> str 
     )
 
 
+def rebuild_refusal(row: Transaction, held: HeldByAnEnvelope, payday: date) -> str:
+    """Return why a rebuilt pay schedule may not put *row* in the paycheck starting *payday*.
+
+    Args:
+        row: An envelope in the paycheck it is in, whose item is a bill in that one.
+        held: What it holds (:func:`what_only_an_envelope_holds`).
+        payday: The first day of the paycheck the rebuild puts it in.
+
+    Returns:
+        The sentence.
+    """
+    return (
+        f'"{row.name}" {held.by_the_row}, and the new schedule puts it in the '
+        f"{day_with_year_if_not_this(payday)} paycheck, where it is "
+        f'"{LeftoverAnswerEnum.UNPAID_UNTIL_PAID.value}", so nothing was changed. '
+        f"To rebuild, first change what happens to its money left over from "
+        f"that paycheck on."
+    )
+
+
 @dataclass(frozen=True)
 class _Entry:
     """One entry of an item's setting, as :func:`history_status` reads a series."""
@@ -518,6 +543,7 @@ __all__ = [
     "build_answer_history",
     "items_with_changes",
     "move_refusal",
+    "rebuild_refusal",
     "restate_changes",
     "save_answer",
     "setting_after",

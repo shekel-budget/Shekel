@@ -180,6 +180,28 @@ class LinesPlan:
             history_opens_on=self.after.history_opens_on,
         )
 
+    def made_bills(self) -> list[KeptBill]:
+        """Return each kept row that is an envelope where it is and a bill where it goes.
+
+        One its schedule dates, such as a monthly item's, can leave an envelope's paycheck for
+        a bill's: its item's answer is read as stored for the paycheck it is in, and as it
+        will be for the one it goes to.
+        """
+        answers = dict(self.answers)
+        turned = []
+        for bill in self.bills:
+            if not isinstance(bill.row, Transaction) or bill.row.is_deleted:
+                continue
+            item = bill.row.template
+            stands = item.leftover_setting
+            # An item with one answer is the same thing in every paycheck, and which one its
+            # row is in is a load of its own.
+            if stands.changes and stands.is_envelope_on(bill.row.payday) and not (
+                answers.get(item, stands).is_envelope_on(bill.payday)
+            ):
+                turned.append(bill)
+        return turned
+
     def restate_answers(self) -> None:
         """Store each change of an item's answer on the payday its paycheck has now.
 

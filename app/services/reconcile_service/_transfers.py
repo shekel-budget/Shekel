@@ -432,10 +432,11 @@ def outstanding_transfers(
 
     **A leg with nothing to pay is not offered** (task#2859, ruling#7018,
     :func:`~app.services.nothing_to_pay.has_nothing_to_pay`): a card's
-    worked-out payment with nothing owed, or a loan's once the loan is paid
-    off.  It has no money for a bank to have taken: its tick would be refused,
-    whole save and all (ruling **R-CC125**), and it alone would hold the
-    true-up's prompt open.
+    worked-out payment with nothing owed, or the last installment of a loan's
+    term when what comes before it clears the loan
+    (:func:`~app.services.loan_ledger.closing_cash`).  It has no money for a
+    bank to have taken: its tick would be refused, whole save and all (ruling
+    **R-CC125**), and it alone would hold the true-up's prompt open.
 
     Returns:
         One :class:`~._offers.OutstandingGroup` per offered leg, in

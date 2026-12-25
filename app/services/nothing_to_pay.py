@@ -13,13 +13,17 @@ refused the whole save.
 
 **It is asked of a figure the caller already holds**, because pricing an item is the amount
 model's (:mod:`app.services.cash_ledger`) and each list has priced its items by the time it
-draws them.  So this stands below every list and prices nothing.
+draws them.  So this stands below every list and prices nothing.  Past the last saved paycheck
+the calendar draws estimates with no item behind them, which nobody can have paid or bought
+under, so there the price alone answers (``calendar_items._estimated_flows``).
 
 **What it is not.**  Whether the grid's cell prints a zero is
 :func:`app.services.grid_view_service.draws_blank`, which asks this and one thing more.
 Whether a bank line could be the item is statement matching's own test: a line is never
 ``$0.00``, and an envelope with purchases is worth nothing there because each purchase is what
-the bank shows (**bank_import:R-BAL78**).
+the bank shows (**bank_import:R-BAL78**).  Which empty envelope Carry Forward moves along is
+its own too (``carry_forward_service._context._empty_rows``): it takes only a row that states
+``$0.00`` of its own, never one its item prices there.
 
 Services-boundary discipline: plain data in, plain data out; no Flask import, no query of its
 own, no write.

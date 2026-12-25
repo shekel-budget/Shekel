@@ -206,8 +206,15 @@ def a_purchase(
         account: The account it was paid from; its envelope's by default.
 
     Returns:
-        The staged :class:`~app.models.transaction_entry.TransactionEntry`.
+        The purchase, as the :class:`~tests._events.Event` it is when this
+        returns: a case reads it again after an act, with
+        ``event(purchase.ref)``.
     """
+    # Pylint: ``import-outside-toplevel`` -- the package's acts import this package's
+    # statement builders.
+    # pylint: disable=import-outside-toplevel
+    from tests._events import event
+
     entry = TransactionEntry(
         # WHO WROTE the figure, for a bare builder that bypasses the doors: a
         # purchase this builder dates ``observed`` stands for one the matcher
@@ -234,7 +241,7 @@ def a_purchase(
     )
     db.session.add(entry)
     db.session.flush()
-    return entry
+    return event(entry.id)
 
 
 def an_assertion(

@@ -36,10 +36,10 @@ def _submit(
         seed_user: The seeded user bundle.
         lines: Bank line rows.
         transactions: Transaction rows.
-        entries: Purchase rows.
+        entries: Purchases, each the :class:`~tests._events.Event` it is.
         residual: The difference the screen showed and the owner ticked.
         attributed: Which member carries that difference, as a
-            ``(kind, orm_row)`` pair, or ``None``.
+            ``(kind, row)`` pair, or ``None``.
         transfers: Transfer rows, each ticked as its leg on this account
             (leaf ``balance:X-bi-6-4c-1``).
 

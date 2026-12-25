@@ -184,12 +184,12 @@ def matched(
     """
     account = db.session.get(Account, line.account_id)
     scope = ReviewScope.build(BalanceContext.build(account.user_id), account.id)
-    rows = [_row_behind(one) for one in what]
-    transfers = [row for row in rows if isinstance(row, Transfer)]
+    offered = [_as_offered(one) for one in what]
+    transfers = [one for one in offered if isinstance(one, Transfer)]
     submitted = a_submission(
         scope, lines=[line],
-        transactions=[row for row in rows if isinstance(row, Transaction)],
-        entries=[row for row in rows if isinstance(row, TransactionEntry)],
+        transactions=[one for one in offered if isinstance(one, Transaction)],
+        entries=[one for one in offered if isinstance(one, Event)],
         transfers=transfers, residual=difference,
     )
     if already_in is not None:
@@ -367,13 +367,9 @@ def _closed_as_asked(
     return closing
 
 
-def _row_behind(
-    what: Event | Transaction | Transfer,
-) -> TransactionEntry | Transaction | Transfer:
-    """The stored row the match page offers *what* by."""
-    if not isinstance(what, Event):
+def _as_offered(what: Event | Transaction | Transfer) -> Event | Transaction | Transfer:
+    """What the match page offers *what* as: a purchase as itself, a payment as its plan."""
+    if not isinstance(what, Event) or what.kind is Kind.PURCHASE:
         return what
-    if what.kind is Kind.PURCHASE:
-        return db.session.get(TransactionEntry, what.ref)
     [share] = what.shares
     return db.session.get(Transfer if share.plan.is_transfer else Transaction, share.plan.id)

@@ -22,6 +22,7 @@ from app.extensions import db
 from app.services import entry_service, transaction_service
 from app.services.statement_match import accept_match
 from tests._cards import add_card
+from tests._events import event
 from tests._legacy_credit import flag_old_purchase, plant_old_credit
 from tests._test_helpers import (
     an_entered_day,
@@ -350,7 +351,7 @@ def _accept(seed_user, line, *, entries=(), transactions=()):
     scope = a_scope(seed_user)
     accept_match(
         a_submission(
-            scope, lines=[line], entries=list(entries),
+            scope, lines=[line], entries=[event(entry.id) for entry in entries],
             transactions=list(transactions),
         ),
         scope,

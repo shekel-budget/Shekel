@@ -10,7 +10,6 @@ import pytest
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db as _db
-from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from app.services import statement_match
 from app.services.statement_match import (
@@ -20,6 +19,7 @@ from app.services.statement_match import (
     refused_matches,
 )
 
+from tests._events import event, matches, payment_of
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_purchase,
@@ -148,9 +148,9 @@ class TestARefusedItemDoesNotCostTheOthers:
             ])
             db.session.flush()
 
-            assert all(row.settled_on is None for row in bad_rows)
-            assert good_row.settled_on is not None
-            assert db.session.query(StatementMatch).count() == 1
+            assert all(payment_of(row) is None for row in bad_rows)
+            assert payment_of(good_row) is not None
+            assert len(matches()) == 1
 
     def test_a_HALF_APPLIED_group_is_undone(self, app, db, seed_user):
         """A match can refuse AFTER it has already moved one of its members.
@@ -194,11 +194,11 @@ class TestARefusedItemDoesNotCostTheOthers:
 
             assert outcome.applied_count == 0
             assert outcome.refused_count == 1
-            assert first.settled_on is None, (
+            assert event(first.ref).side.bank_day is None, (
                 "the first member kept the day a REFUSED match wrote"
             )
-            assert second.settled_on is None
-            assert db.session.query(StatementMatch).count() == 0
+            assert event(second.ref).side.bank_day is None
+            assert not matches()
 
     def test_a_refused_CREATION_takes_its_new_envelope_with_it(
         self, app, db, seed_user,
@@ -357,4 +357,4 @@ class TestThePassIsOneUnitOfWorkForTheCALLER:
 
             _db.session.rollback()
 
-            assert db.session.query(StatementMatch).count() == 0
+            assert not matches()

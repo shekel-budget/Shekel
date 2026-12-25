@@ -323,10 +323,11 @@ def cadence_for(user_id: int) -> PayCadence:
     """Return how often *user_id* is paid, without reading their paydays.
 
     Plan step **R7a-2a**.  The door for a consumer that needs the CADENCE and
-    nothing else -- the savings dashboard's monthly-equivalent floor, the DTI
-    denominator, an investment limit spread over the year.  One query against
-    ``budget.pay_schedule`` instead of :func:`calendar_for`'s two, and no
-    payday set to build: on production that is 61 rows this never loads.
+    nothing else: today the calendar page's infrequent badge
+    (:func:`app.services.calendar_infrequency.badge_cadence`) alone.  One
+    query against ``budget.pay_schedule`` instead of :func:`calendar_for`'s
+    two, and no payday set to build: on production that is 61 rows this never
+    loads.
 
     A caller that ALREADY holds a :class:`~._calendar.PayCalendar` must use
     :attr:`~._calendar.PayCalendar.cadence` instead, which answers from the
@@ -345,18 +346,11 @@ def cadence_for(user_id: int) -> PayCadence:
     because a form must not 500 on the state it points the owner to the fix
     for (task#3170, which moved it off ``resolve_cadence``).
 
-    **Resolve it once per PRODUCER and thread it.**  The recurrence plan said
-    "once per request" (archived in
-    ``docs/plans/historical/recurrence_findings_as_built_2026-08-15.md``), and
-    the honest statement is narrower, because one surface genuinely reads it
-    twice: the budget dashboard's tracks section runs both narrow savings
-    producers and each resolves its own.  It rides on an already-recorded
-    duplicate load (finding **N-115**), and collapsing it would mean resolving
-    BEFORE those producers' early returns -- which is the defect
-    ``_DashboardCoreData``'s docstring records.  The rule that matters is the
-    one this door does enforce: never per ROW.  A monthly-equivalent
-    conversion runs per recurring template, so a lookup inside that loop would
-    be one query per row of a page that already has the answer.
+    **Resolve it once per PRODUCER and thread it, below the producer's early
+    returns** -- a lookup above one is a query for an answer nobody reads --
+    **and never per ROW**: a conversion runs per recurring template, so a
+    lookup inside that loop would be one query per row of a page that already
+    has the answer.
 
     Args:
         user_id: The owning user.

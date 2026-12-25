@@ -464,8 +464,9 @@ def readiness_fragment():
     the lever outcome -- and the panel's whole purpose is to state the DELTA
     between the first two, so every input the halves share had better BE
     shared.  They are, and since pay-calendar plan step C2-f2e that includes the
-    DAY: the three producers that opened a salary path from
-    ``date.today().year`` take the pass's ``as_of``, which closed row **P55**.
+    DAY: no producer below opens a salary path from ``date.today().year``,
+    which closed row **P55**; the one that still opens one, the pension's,
+    takes the pass's ``as_of``.
     """
     if not request.headers.get("HX-Request"):
         return redirect(url_for("retirement.dashboard"))
@@ -496,9 +497,8 @@ def readiness_fragment():
             raise_probes=query_data.get("raise_probes"),
         )
     except retirement_plan.RaiseProbeError as exc:
-        # The pass's bundle IS the rail's rows (plus the cadence); a second
-        # load of them here would be the redundant read the pass exists to
-        # remove.
+        # The picture's rows ARE the rail's; a second load of them here would
+        # be the redundant read the pass exists to remove.
         return _refused_rail(inputs.gap, _refused_probes_by_control(exc.errors))
     whatif = retirement_readiness.compute_readiness_whatif(inputs, point)
     return render_template(

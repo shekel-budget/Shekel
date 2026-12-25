@@ -113,7 +113,7 @@ copy, and the two derivations agreed (funded ratio ``0.7463``, required
 until one of them was edited.
 
 ``TestOneLoadPerRender`` counts what a render RUNS rather than what it opens.
-Its subject is the four producers that were duplicated -- the gap inputs, the
+Its subject is the four producers that were duplicated -- the owner's rows, the
 projection context, the projection batch, and the per-account walk -- and the
 walk is the interesting one: its count is NOT one, because the retire-later
 lever legitimately probes many candidate retirement dates.  What the assertion

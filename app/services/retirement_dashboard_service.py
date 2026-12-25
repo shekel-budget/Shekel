@@ -470,12 +470,12 @@ def compute_final_year_net_monthly(
     figure moved with the day the page was opened (finding#1483).  No day the
     page is opened reaches this function.
 
-    **A year of them, because no one paycheck is a year's take-home.**  Twelve
-    months hold each month once, so a line taken twice a month, a raise that
-    lands inside the year and a yearly limit each count for what they come to.
-    A payday ON the retirement date is in, as it is in the page's own
-    projection (:func:`~app.services.retirement_projection.resolve_projection_axis`),
-    and the one a year before it is out.
+    **A year of them, because no one paycheck is a year's take-home.**  Over
+    twelve months a line taken twice a month, a raise that lands inside the
+    year and a yearly limit each count for what they come to.  A payday ON the
+    retirement date is in, as it is in the page's own projection
+    (:func:`~app.services.retirement_projection.resolve_projection_axis`), and
+    the one a year before it is out.
 
     **Each paycheck counts for its own share of a year** (ruling#622:
     a priced paycheck is converted at the rhythm it was priced at), so a
@@ -503,7 +503,7 @@ def compute_final_year_net_monthly(
         The monthly figure, rounded once to the cent.  ``Decimal("0")`` with
         no retirement date or no active profile, where the page says what is
         missing and shows no target, and with no payday in that year (a date
-        before the owner's first).
+        before the owner's first, or past the last day the calendar reaches).
     """
     if planned_retirement_date is None or not salary_profiles:
         return ZERO

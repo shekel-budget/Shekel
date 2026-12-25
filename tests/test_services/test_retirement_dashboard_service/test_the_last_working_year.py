@@ -224,6 +224,30 @@ class TestTheYearsPaychecks:
             date(2026, 7, 1),
         ) == Decimal("4333.33")
 
+    def test_the_first_job_is_the_one_whose_pay_is_the_target(self):
+        """Two active jobs: the first's 2,000.00 x 26 / 12 = 4,333.33.
+
+        The second's $900.00 a paycheck alone would read 1,950.00, and the two
+        together 6,283.33.
+        """
+        assert compute_final_year_net_monthly(
+            _every(14),
+            [_job((_OPENS, "2000.00")), _job((_OPENS, "900.00"))],
+            _stored_terms, date(2027, 7, 1),
+        ) == Decimal("4333.33")
+
+    def test_it_rounds_once_and_a_half_cent_goes_up(self):
+        """Eleven months of $1,000.00 and one of $1,000.06: 12,000.06 / 12 = 1,000.005.
+
+        Half up is 1,000.01, where half to even would be 1,000.00.
+        """
+        first = date(2027, 1, 1)
+        assert compute_final_year_net_monthly(
+            _pass_over([_era(first, Monthly(1))], [first]),
+            [_job((first, "1000.00"), (date(2027, 12, 1), "1000.06"))],
+            _stored_terms, date(2027, 12, 31),
+        ) == Decimal("1000.01")
+
     def test_a_date_on_or_before_the_first_payday(self):
         """On it, one paycheck: 2,000.00 x 26 / 12 = 4,333.33.  Before it, none: $0.00."""
         read_pass, job = _every(14), _job((_OPENS, "2000.00"))

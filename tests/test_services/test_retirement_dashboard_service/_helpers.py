@@ -72,7 +72,7 @@ def _paid(pay):
 
     The pay list's one entry is the salary's stored fact since plan step
     salary:X-av-3a (ruling R-SAL59); with no raise the walk answers the
-    entry's pay on every later payday, so a projected final year is exactly
+    entry's pay on every later payday, so each projected year is flat at
     *pay* and the case's figures depend only on the arithmetic it grades.
     Its pay periods end six days before payday (ruling#3096), as every
     profile the suite builds states.
@@ -165,7 +165,7 @@ def _seed_active_salary_profile(db_session, user, scenario):
     the ``_project_retirement_accounts`` path.
 
     The retirement dashboard's gap computation short-circuits without
-    one (the net-biweekly path is gated on a salary profile being
+    one (the income target is gated on a salary profile being
     present), so the C20 fixtures must guarantee the projection code
     actually runs for the bug repro.
     """

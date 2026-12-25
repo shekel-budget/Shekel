@@ -506,9 +506,8 @@ class TestThePointBelievesARaiseSet:
     profile; a probe equal to the stored year IS the stored plan (the memo-key
     discipline ``swr`` already obeys, because every pre-filled rail row submits
     its stored value on every refresh); and the set the point believes is what
-    the pension, the income target, the current paycheck and the payroll feeds
-    all price from -- one belief per picture, which is the two-beliefs-on-one-
-    verdict shape R-SAL20 rejected.
+    the pension, the income target and the payroll feeds all price from -- one
+    belief per picture, where R-SAL20 rejected two beliefs on one verdict.
     """
 
     def test_the_stored_plan_carries_every_recurring_raises_stored_year(

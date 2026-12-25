@@ -32,7 +32,7 @@ rather than reconciling it.
   exists to remove.  Built through :attr:`RetirementInputs.stored_plan` and
   :meth:`RetirementInputs.plan_with`.
 * :class:`RetirementInputs` -- everything a render loads, loaded ONCE, and
-  point-INDEPENDENT by construction: the read pass, the gap inputs, the stored
+  point-INDEPENDENT by construction: the read pass, the owner's rows, the stored
   retirement date, the projection context and its batch.  A point never reloads
   any of it, which is why the retire-later binary search can probe ten candidate
   dates for the price of one query set.

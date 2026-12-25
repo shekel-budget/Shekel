@@ -146,7 +146,6 @@ tests/test_routes/test_cc5_4a4_history_doors.py
 tests/test_routes/test_cc5_4a5_delete_dialog.py
 tests/test_routes/test_cc5_4a5_popover_presses.py
 tests/test_routes/test_cc5_4a5b_purchase_and_credit_doors.py
-tests/test_routes/test_cc5_4a5c2_statement_screen.py
 tests/test_routes/test_cc5_4a5c_reconcile_panel.py
 tests/test_routes/test_companion_routes/test_card_rendering.py
 tests/test_routes/test_companion_routes/test_entries_and_mark_done.py
@@ -181,21 +180,6 @@ tests/test_routes/test_pay_periods.py
 tests/test_routes/test_savings/test_the_emergency_fund.py
 tests/test_routes/test_settings_companion.py
 tests/test_routes/test_statement_agreement.py
-tests/test_routes/test_statement_reconcile/test_a_cards_money_in.py
-tests/test_routes/test_statement_reconcile/test_a_match_that_moves_a_date.py
-tests/test_routes/test_statement_reconcile/test_a_refused_add.py
-tests/test_routes/test_statement_reconcile/test_a_restated_day.py
-tests/test_routes/test_statement_reconcile/test_a_separate_purchase.py
-tests/test_routes/test_statement_reconcile/test_the_doors.py
-tests/test_routes/test_statement_reconcile/test_the_match_pane.py
-tests/test_routes/test_statement_reconcile/test_the_scriptless_pane.py
-tests/test_routes/test_statement_reconcile/test_the_settled_tabs.py
-tests/test_routes/test_statement_reconcile/test_the_skipped_tab.py
-tests/test_routes/test_statement_reconcile/test_the_standing_rules.py
-tests/test_routes/test_statement_reconcile/test_where_a_difference_goes.py
-tests/test_routes/test_statements/test_the_days_lines.py
-tests/test_routes/test_statements/test_the_delete_post.py
-tests/test_routes/test_statements/test_the_page_and_the_import.py
 tests/test_routes/test_the_cards_list_shows_payments_marked_paid.py
 tests/test_routes/test_the_carried_into_cells.py
 tests/test_routes/test_the_cc_tick_moves_a_recorded_purchase.py
@@ -226,7 +210,6 @@ tests/test_services/test_anchor_service/test_the_cash_true_up.py
 tests/test_services/test_anchor_settle_partition.py
 tests/test_services/test_archiving_a_salary_profile.py
 tests/test_services/test_bank_agreement/_helpers.py
-tests/test_services/test_bank_agreement/test_the_drill_down.py
 tests/test_services/test_books_boundary/test_a_loan_opens_on_its_origination.py
 tests/test_services/test_books_boundary/test_the_boundary_and_its_writers.py
 tests/test_services/test_books_boundary/test_the_database_trigger.py
@@ -256,7 +239,7 @@ tests/test_services/test_cash_walk/test_the_sources.py
 tests/test_services/test_cc5_2_purchase_account_door.py
 tests/test_services/test_cc5_3_settle_tender/_helpers.py
 tests/test_services/test_cc5_3_settle_tender/test_a_payment_from_cash_counts_once.py
-tests/test_services/test_cc5_3_settle_tender/test_the_statement_screens_price.py
+tests/test_services/test_cc5_3_settle_tender/test_the_statement_screens_price.py: hands the match page's own pricing the stored payment it takes
 tests/test_services/test_cc5_3_settle_tender/test_the_tender_door.py
 tests/test_services/test_cc5_3_settle_tender/test_the_tenders_books_and_links.py
 tests/test_services/test_cc5_4a1_settlement_subject/_helpers.py
@@ -330,9 +313,6 @@ tests/test_services/test_spending_report_service/_helpers.py
 tests/test_services/test_spending_report_service/test_the_breakdown.py
 tests/test_services/test_spending_report_service/test_the_scope_and_the_cash_flow_set.py: reads one side of a transfer as the app works it out, which carries a settled_on
 tests/test_services/test_spending_report_service/test_the_surprises.py
-tests/test_services/test_statement_import/test_record/test_the_ordinary_import.py
-tests/test_services/test_statement_import/test_remove_line.py
-tests/test_services/test_statement_import/test_undo.py
 tests/test_services/test_statement_match/_builders/_ledger_rows.py
 tests/test_services/test_statement_match/test_a_cards_statement.py: hands the app's own left-to-spend sum the list of purchases it takes
 tests/test_services/test_statement_match/test_a_transfer_the_act_made.py: hands the app's withdrawal the stored rows it takes

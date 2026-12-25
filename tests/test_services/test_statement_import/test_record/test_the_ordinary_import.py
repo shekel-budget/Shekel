@@ -20,6 +20,7 @@ from app.services.statement_import._balance import bank_levels
 from app.services.ledger_lines import linked_key
 from app.services.row_valuation import settled_figure
 
+from tests._events import all_events, payment_of
 from tests._ledger_reads import nets_by_key_and_day
 from tests._test_helpers import create_settled_cash_transaction
 
@@ -436,19 +437,23 @@ class TestItMovesNoMoney:
     def _rows(self, db):
         """Return every field an import could plausibly disturb.
 
-        The settlement record replaced ``actual_amount`` at plan step
-        ``balance:X-au-c3`` and moved onto the covering movement at
-        ``balance:X-bi-4b-2``, so the snapshot follows it: a row's figure is
-        the sum of its entries (``settled_figure``), and it belongs in a
-        comparison whose whole job is to prove that recording a statement
-        moves nothing.
+        The budget rows, and every event whole: its days, its amount and the
+        balance it is in.  A row's figure is the sum of its events
+        (``settled_figure``), and it belongs in a comparison whose whole job
+        is to prove that recording a statement moves nothing.
         """
-        return [
-            (t.id, t.status_id, t.settled_on, settled_figure(t),
-             t.estimated_amount, t.pay_period_id, t.reconciled_by_id)
+        rows = [
+            (t.id, t.status_id, settled_figure(t),
+             t.estimated_amount, t.pay_period_id)
             for t in db.session.query(Transaction)
             .order_by(Transaction.id).all()
         ]
+        return rows, all_events()
+
+    @staticmethod
+    def _in_balances():
+        """Return the balance each event's money is in, side by side."""
+        return [side.in_balance_id for one in all_events() for side in one.sides]
 
     def _ledger(self, db, seed_user):
         """Return the worked-out ledger's net per chart account and day."""
@@ -487,15 +492,11 @@ class TestItMovesNoMoney:
         self, app, db, seed_user, money_on_the_books,
     ):
         """Deciding which statement showed a line is the NEXT leaf's job."""
-        before = db.session.query(Transaction).filter(
-            Transaction.reconciled_by_id.isnot(None)
-        ).count()
+        before = self._in_balances()
 
         _record(seed_user, _file())
 
-        assert db.session.query(Transaction).filter(
-            Transaction.reconciled_by_id.isnot(None)
-        ).count() == before
+        assert self._in_balances() == before
 
     def test_no_settle_DAY_is_corrected(
         self, app, db, seed_user, money_on_the_books,
@@ -508,7 +509,7 @@ class TestItMovesNoMoney:
         """
         _record(seed_user, _file())
 
-        assert money_on_the_books.settled_on == date(2026, 3, 3)
+        assert payment_of(money_on_the_books).happened_on == date(2026, 3, 3)
 
 
 class TestItsDecisionIsReadable:

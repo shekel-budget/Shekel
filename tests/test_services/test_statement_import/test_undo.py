@@ -25,6 +25,7 @@ The refusals are FIRING CONTROLS: an unknown id and another owner's import are
 states no ordinary use produces, so each is planted and its refusal asserted.
 """
 
+from dataclasses import astuple
 from datetime import date, datetime, timezone
 
 import pytest
@@ -40,7 +41,6 @@ from app.models.statement_import import (
 )
 from app.models.merchant import Merchant
 from app.models.merchant_rule import MerchantRule
-from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.services import statement_match
 from app.services.statement_import import (
     StatementLineConflict,
@@ -50,6 +50,7 @@ from app.services.statement_import import (
 from app.services.statement_import._balance import bank_levels
 from app.services.statement_match import matched_subjects
 
+from tests._events import matches, payment_of
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_scope,
@@ -452,13 +453,13 @@ class TestItReleasesRatherThanOrphans:
         line = a_bank_line(seed_user, statement, amount="-180.00")
         txn = a_transaction(seed_user, amount="180.00")
         _match(seed_user, line, txn)
-        assert db.session.query(StatementMatch).count() == 1
+        assert len(matches()) == 1
 
         removal = _undo(seed_user, statement.id)
 
         assert removal.matches_released == 1
-        assert db.session.query(StatementMatch).count() == 0
-        assert db.session.query(StatementMatchMember).count() == 0
+        assert not matches()
+        assert not any(astuple(matched_subjects(seed_user["account"].id)))
 
     def test_the_settle_day_the_match_wrote_is_UNCHANGED(
         self, app, db, seed_user,
@@ -478,12 +479,12 @@ class TestItReleasesRatherThanOrphans:
         txn = a_transaction(seed_user, amount="180.00")
         _match(seed_user, line, txn)
         db.session.refresh(txn)
-        assert txn.settled_on == posted
+        assert payment_of(txn).side.bank_day.day == posted
 
         _undo(seed_user, statement.id)
 
         db.session.refresh(txn)
-        assert txn.settled_on == posted
+        assert payment_of(txn).side.bank_day.day == posted
         assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
 
     def test_the_released_rows_are_MATCHABLE_again(self, app, db, seed_user):
@@ -537,7 +538,7 @@ class TestItReleasesRatherThanOrphans:
         removal = _undo(seed_user, second.id)
 
         assert removal.matches_released == 1
-        assert db.session.query(StatementMatch).count() == 0
+        assert not matches()
         assert _rows(db, "budget.bank_statement_lines", "id", kept.id) == 1
         assert matched_subjects(seed_user["account"].id).lines == frozenset()
 

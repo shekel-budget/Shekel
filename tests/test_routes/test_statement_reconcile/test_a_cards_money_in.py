@@ -18,8 +18,8 @@ from werkzeug.datastructures import MultiDict
 from app.enums import StatementSourceEnum
 from app.models.transaction import Transaction
 from app.services.card_cash_back import held_cash_back_item
-from app.models.transaction_entry import TransactionEntry
 from app.utils.log_events import EVT_STATEMENT_BATCH_APPLIED
+from tests._events import all_events, share_for
 from tests._test_helpers import create_account_of_type
 from tests.test_routes._statement_forms import reconcile_form_fields
 from tests.test_services.test_statement_match._builders import (
@@ -311,9 +311,10 @@ class TestWhatEachKindOfLineIsOffered:
             "<li>1 bank line(s) recorded as the card's cash back, under its "
             "Cash back item.</li>"
         ) in _said(answered.get_data(as_text=True))
-        (entry,) = db.session.query(TransactionEntry).all()
-        assert entry.transaction.template_id == held_cash_back_item(card.id).id
-        assert entry.amount == Decimal("15.00")
+        (redeemed,) = all_events()
+        row = db.session.get(Transaction, redeemed.shares[0].plan.id)
+        assert row.template_id == held_cash_back_item(card.id).id
+        assert redeemed.amount == Decimal("15.00")
 
     def test_the_pane_says_which_CATEGORY_the_press_files_it_under(
         self, auth_client, db, seed_user,
@@ -379,10 +380,9 @@ class TestWhatEachKindOfLineIsOffered:
         )
 
         assert answered.status_code == 200
-        (entry,) = db.session.query(TransactionEntry).all()
-        assert entry.transaction_id == envelope.id
-        assert entry.account_id == card.id
-        assert entry.amount == Decimal("-35.00")
+        (refunded,) = all_events()
+        assert share_for(refunded, envelope).amount == Decimal("-35.00")
+        assert refunded.side.account_id == card.id
 
 
 class TestTheMerchantsListSaysWhy:

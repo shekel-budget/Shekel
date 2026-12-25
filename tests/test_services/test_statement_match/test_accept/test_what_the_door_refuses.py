@@ -57,7 +57,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
 
         **What moves is the covering MOVEMENT's figure**, because that is
         what a settled row is worth to this door (ruling **R-BAL81**,
-        ``covered_cash_leg``), and the movement's row carries no version of
+        ``money_moved.shares_of``), and the movement's row carries no version of
         the parent's: the FIGURE coordinate alone moves.  Through plan step
         ``balance:X-bi-4a``'s first cut this moved the row's own
         ``settled_amount`` (deleted at ``X-bi-4b-2``) and
@@ -125,7 +125,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
 
         The two rows a match can name are built by DIFFERENT constructors, so a
         control over transactions alone grades one of them: found by a mutation
-        sweep 2026-08-23, where hardcoding ``purchase_candidate``'s revision
+        sweep 2026-08-23, where hardcoding the purchase constructor's revision
         left every test passing.  It matters because a purchase is the row
         ruling **R-GE** lets a match re-price -- 2 of the developer's own
         10 near misses are purchases under a settled envelope.

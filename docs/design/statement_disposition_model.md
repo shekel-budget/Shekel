@@ -78,7 +78,7 @@ column. TRANSFER lands nowhere.
 
 | what it costs | site | in its own words |
 |---|---|---|
-| Exclusivity is not a key | `_skipping.py` | *"no CHECK can carry it"* -- the pair spans two tables, so it is held by two app-tier reads (`answered_by_a_match`, `skipped_among`) plus a `FOR NO KEY UPDATE` lock in both doors, because at `READ COMMITTED` two tabs otherwise interleave into a line carrying both answers with nothing raising |
+| Exclusivity is not a key | `_skipping.py` | *"no CHECK can carry it"* -- the pair spans two tables, so it is held by two app-tier reads (`matched_among`, `skipped_among`) plus a `FOR NO KEY UPDATE` lock in both doors, because at `READ COMMITTED` two tabs otherwise interleave into a line carrying both answers with nothing raising |
 | Explained is not a row's existence | `_candidates.act_still_names_a_row` | deleting the app rows a match names leaves the act holding its line forever, so every read filters on an `EXISTS`, and `match_withdrawal` cleans up at five enumerated doors: *"a sixth door written next year will not know to call it"* |
 | Authorship is per-store | `statement_line_skip.py` | the column ruling **R-GT** requires exists on one store and not the other |
 | The rule receipt cannot itemise a skip | `_filing.import_filed_acts` | it selects `StatementMatch.filed_at_import.is_(True)`; a skip leaves no `StatementMatch`, so it gets no receipt item and no one-click undo -- which is exactly what rulings **R-GH** and **R-GG** promise |
@@ -182,7 +182,7 @@ Not "simplifies". Deletes.
 | deleted | what it is today |
 |---|---|
 | `_skipping._line_on`'s `FOR NO KEY UPDATE` lock, and the interleaving argument beside it | the app-tier half of `R-HP` under concurrency |
-| `_undisposed.answered_by_a_match` and `_undisposed.skipped_among` | the two directions of the same exclusivity |
+| `_undisposed.matched_among` and `_undisposed.skipped_among` | the two directions of the same exclusivity |
 | one of the two `NOT IN` terms in `_undisposed.undisposed` | *"two acts are two facts"* |
 | `_candidates.act_still_names_a_row` and most of `app/services/match_withdrawal` | see section 5: conditional |
 | the second undo door, its schema and its route | one act, one undo |

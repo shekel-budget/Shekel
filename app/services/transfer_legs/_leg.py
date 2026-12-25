@@ -387,36 +387,11 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
         What ``Transaction.covering_movements`` answers for a plan row --
         the status seam's movements -- asked of a leg, whose one possible movement
         is its :attr:`record` (a leg holds no purchase, :attr:`tracks_purchases`).
-        So ``status_seam.covered_cash_leg`` values a row's payment and a leg's
-        through ONE producer with no shape branch (leaf ``X-bi-6-4c-1``: the
-        statement register values every member by what the movement's
-        parent moves on the act's account).  Empty for a leg holding no
+        So ``money_moved.payment_of`` answers a row's payment and a leg's
+        through ONE producer with no shape branch.  Empty for a leg holding no
         movement (one never settled, or closed at ``$0.00``).
         """
         return () if self.record is None else (self.record,)
-
-    @property
-    def settled_on(self) -> date | None:
-        """The civil day this leg's money moved, or ``None``.
-
-        Read off the leg's RECORD -- its covering movement's ``settled_on``
-        (a record says where and when its side's money moved; the transfer
-        stores how much) -- and never off the parent: a leg whose money moved
-        carries a dated movement (ruling **R-BAL79**), a planned one none.  One reader
-        is left, the balance update's list of what it ticked
-        (``reconcile_service._marked``), until step#6233 has it ask the one reader
-        (:mod:`app.services.money_moved`), as every balance does and "Bills on time" since
-        step#6232.
-
-        **One settled state has NO day here: the $0.00 close** (ruling
-        **R-BAL82**, a close with no movement), which a transfer reaches
-        through its popover's ``settled_amount`` of ``0.00``.  That is the
-        standing answer (ruling **R-BAL90**): nothing was paid on any day, and
-        a transfer stores no day of its own.
-        """
-        if self.record is None:
-            return None
-        return self.record.settled_on
 
 
 #: A plan item as the display readers hold one: a plan row, or one side of a

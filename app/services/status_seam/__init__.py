@@ -41,10 +41,8 @@ subjects**: :mod:`._seam` (the mechanics -- ``apply_status_change`` and the two
 form-submission readings), :mod:`._record` (WHAT a settle records: the
 ``Settlement`` value and the reads over it), and :mod:`._refusals` (the
 invariants stated as guards); :mod:`._covering` writes a row's covering
-movement (:mod:`._covering_reads`, since task#3055, holds what
-readers ask of it; the read twin of its match withdrawals,
-``pending_payment_withdrawal``, sits beside the writes instead, since it asks
-the session and those readers are pure) and, since plan step
+movement (the read twin of its match withdrawals,
+``pending_payment_withdrawal``, sits beside the writes) and, since plan step
 ``balance:X-bi-6-4d-2``, :mod:`._side` a
 transfer side's record (the Transfer arm); :mod:`._way_back` (step#6229) says
 whether a paid row's payment may be undone, and in what words.  The split is
@@ -129,10 +127,6 @@ from app.services.status_seam._covering import (
     pending_payment_withdrawal,
     record_clearing,
 )
-from app.services.status_seam._covering_reads import (
-    covered_cash_leg,
-    covering_clause,
-)
 from app.services.status_seam._side import (
     free_moving_side_record,
     land_moved_side_record,
@@ -160,8 +154,6 @@ __all__ = [
     "Settlement",
     "StatusBearingRow",
     "apply_status_change",
-    "covered_cash_leg",
-    "covering_clause",
     "pending_payment_withdrawal",
     "record_clearing",
     "free_moving_side_record",

@@ -99,7 +99,7 @@ def _statement(seed_user, account):
     """The statement of *account*'s latest true-up, as the panel's route builds it."""
     return reconcile_service.Statement(
         calendar_for(seed_user["user"].id), account.id,
-        cash_ledger.governing_anchor(account.id),
+        cash_ledger.governing_anchor(account.id), seed_user["scenario"].id,
     )
 
 

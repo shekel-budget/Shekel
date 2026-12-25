@@ -229,8 +229,8 @@ def _apply_day(
     posts_on = days.posts_on
     purchase_day = corrected_purchase_day(row, days)
     outcome = (
-        "unchanged" if row.is_settled and row.settled_on == posts_on
-        and purchase_day is None
+        "unchanged" if row.bank_day is not None
+        and row.bank_day.civil == posts_on and purchase_day is None
         else "corrected" if row.is_settled
         else "settled"
     )
@@ -247,7 +247,7 @@ def _apply_day(
     #
     # It writes through the row's own settle door rather than assigning the
     # column, exactly as the other arms do, so the basis keeps the single writer
-    # ``settled_on`` has.  Each door compares the resulting DAY with the stored
+    # bank's day has.  Each door compares the resulting DAY with the stored
     # one to decide whether to release the clearing link, and the day is equal
     # here -- so a confirmation strengthens the observation the link records
     # instead of dropping it.  (No transfer has a move to lose here:
@@ -255,7 +255,7 @@ def _apply_day(
     # carries one.)
     if (
         outcome == "unchanged"
-        and row.settle_day_basis is SettledDayBasisEnum.OBSERVED
+        and row.bank_day.basis is SettledDayBasisEnum.OBSERVED
         and figure is None
     ):
         return outcome

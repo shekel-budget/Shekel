@@ -31,14 +31,19 @@ rule for what this holds:
   source's words.  What the OWNER has answered about a merchant is not here: a
   pass can restate that (:class:`~._bars.CreationBars`).
 
-**What is deliberately NOT here is what the pass DOES change**: which subjects
-a match has already claimed.  Every act re-reads that for itself
-(:func:`~._claims.matched_subjects`) and narrows this scope through
-:func:`~._claims.unmatched_rows`, and re-asks the destinations' own rows
+**What is deliberately NOT here is what the pass DOES change**: which records a
+line already explains.  Every act asks that for itself
+(:func:`~._claims.unexplained`), reads again each plan it names
+(:func:`~._valuation.repriced`), and re-asks the destinations' own rows
 (:func:`~._destinations.current_destinations`), so an item cannot be handed a
-row the item before it has just matched or settled.  A scope
-that had baked the claims in would have offered 15 of the developer's 91
-creatable lines an envelope an earlier proposal in the same pass claims.
+row the item before it has just matched or settled.
+
+**One thing here DOES go stale as the pass runs, and it is read again where it
+is used.**  A bill a match has paid is no longer an offer, and its payment is one
+now.  A match cannot be handed the bill, as above.  An ADD or a TRANSFER asks
+what ELSE its line could be, over every offer, so those are judged on the offers
+as the matches left them (:meth:`ReviewScope.after_the_matches`, a Decision on
+step#6233).
 
 **A stale PRICE is NOT safe across a pass, and this paragraph used to say it
 was.**  The argument was that a candidate's figure is
@@ -72,7 +77,7 @@ out, no Flask import, no clock read.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from functools import cached_property
 from typing import TYPE_CHECKING
@@ -309,11 +314,11 @@ class ReviewScope:
             :func:`~._reads.review_set` splits on it and
             :meth:`reject_line_before_books_open` refuses on it, off one read.
         candidates: Every row the account could offer, priced
-            (:func:`~._candidates.candidates_for`), before any claim is
-            narrowed out.
+            (:func:`~._candidates.candidates_for`), those a line already
+            explains among them.
         destinations: Every budget line a bank line could become a purchase
-            against (:func:`~._destinations.destinations_for`), before any claim
-            is narrowed out.  **On the BUDGET accounts**, where
+            against (:func:`~._destinations.destinations_for`), before any that
+            has closed since is narrowed out.  **On the BUDGET accounts**, where
             :attr:`candidates` are the statement's own: a card's swipe goes in
             an envelope on Checking and matches a movement on the card.
     """
@@ -366,12 +371,36 @@ class ReviewScope:
 
         See :mod:`._other_accounts`.  **Beside** :attr:`candidates` **and never
         in it**: nothing here may be matched to a line of this statement.
-        Claims and all, where :attr:`candidates` leaves the claims to each act,
-        because no act of this pass claims a row on another account.
+        Without those a line already explains, where :attr:`candidates` leaves
+        that to each act, because no act of this pass matches a row on another
+        account.
         """
         return rows_on_other_accounts(
             self.accounts, self.calendar, self.basis, self.covered_paychecks,
         )
+
+    def after_the_matches(self) -> "ReviewScope":
+        """Return this pass as its matches have left it, for the acts that follow them.
+
+        The offers are read again, with the same paychecks and prices
+        (a Decision on step#6233): a bill a match has just paid is still a plan in
+        :attr:`candidates`, and an ADD judged against it would be refused for
+        money that has now been explained.  The prices of the plans still to pay
+        are worked out again with them, so a carried-in amount a match has just
+        moved is judged at what the next page would show.
+
+        :attr:`destinations` need no second reading: each reader of them asks the
+        rows themselves again (:func:`~._destinations.current_destinations`), and
+        a match makes no envelope.
+
+        Returns:
+            A :class:`ReviewScope` with its own :attr:`other_accounts`, read again
+            when first asked: a match can settle a transfer whose other side is
+            on one of those accounts.
+        """
+        return replace(self, candidates=candidates_for(
+            self.account_id, self.calendar, self.basis,
+        ))
 
     def period_holding(self, day: "date", subject: str) -> "pay_calendar.DerivedPeriod":
         """Return the pay period covering *day*, refusing if none does.
@@ -527,17 +556,10 @@ class ReviewScope:
         calendar = ctx.calendar()
         # ONE basis for the pass (plan step X-au-j, finding **N-309**): the
         # read pass's own, which holds the BASELINE pin and whose deriver prices
-        # a card's worked-out payment (task#2859).  The pin matches the ground
-        # ``_candidates._transaction_candidates`` already gives for not
-        # filtering the candidate scan on ``scenario_id``.
-        #
-        # A foreign-scenario row is REPORTED rather than raised in this
-        # package: ``_settle_price.settle_prices`` answers ``None`` for it
-        # (the settle composition's per-item form, ruling#4557) and the
-        # row leaves the candidate set into ``unpriceable``, which the screen
-        # counts.  Unreachable today, and NOT the same answer the
-        # reconcile panel gives -- said here because a first draft of this
-        # comment claimed both passes "fail loud" and only one does.
+        # a card's worked-out payment (task#2859).  It is also whose BUDGET this
+        # pass is: every list of what the account could offer asks for that
+        # budget's plans and the money recorded for them, and for no other's
+        # (a Decision on step#6233).
         basis = ctx.amounts()
         accounts = PassAccounts.of(ctx.user_id, account_id)
         return cls(

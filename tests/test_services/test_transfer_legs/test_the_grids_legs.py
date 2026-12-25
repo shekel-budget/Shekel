@@ -522,7 +522,7 @@ class TestALegsSettleDay:
             leg = leg_of(settled, checking.id)
             side_day = side_on(event_of(settled), checking).bank_day.day
 
-            assert leg.settled_on == side_day == date(2026, 2, 3)
+            assert leg.record.settled_on == side_day == date(2026, 2, 3)
             assert leg.tracks_purchases is False
 
     def test_a_planned_leg_answers_none_and_one_with_no_due_date_its_day(
@@ -543,8 +543,8 @@ class TestALegsSettleDay:
             planned_leg = leg_of(planned, checking.id)
             undated_leg = leg_of(undated, checking.id)
 
-            assert planned_leg.settled_on is None
-            assert undated_leg.settled_on == date(2026, 2, 17)
+            assert planned_leg.record is None
+            assert undated_leg.record.settled_on == date(2026, 2, 17)
 
 
 class TestTheSetsTransferHalf:

@@ -102,7 +102,7 @@ neither of the above:
     Sigma(credit entries) - Sigma(dated purchases)`` -- outlived that step by
     one cut as the statement matcher's pricing of a settled row and is
     deleted (ruling **R-BAL81**: a settled row is worth what its covering
-    movement moves, ``status_seam.covered_cash_leg``; ``bank_import``'s
+    movement moves, ``money_moved.payment_of``; ``bank_import``'s
     question, stated there), read by neither the walk nor the ledger.
 
 **Why they are one module (plan step D1c).**  They were split across two: the

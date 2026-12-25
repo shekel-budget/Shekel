@@ -35,9 +35,10 @@ from app.services import (
     transfer_legs,
     transfer_service,
 )
-from app.services.statement_match import accept_match, matched_subjects
+from app.services.statement_match import accept_match
 from app.services.transaction_service import settle_transaction
 from tests._cards import add_savings
+from tests._explained import lines_explained_on
 from tests._test_helpers import (
     an_entered_day,
     create_account_of_type,
@@ -114,7 +115,7 @@ def _frees(seed_user):
 
 
 def _claimed(seed_user, line):
-    return line.id in matched_subjects(seed_user["account"].id).lines
+    return line.id in lines_explained_on(seed_user["account"].id)
 
 
 def _under_the_boxes(html, item_id):

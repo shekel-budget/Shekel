@@ -4,7 +4,7 @@ Plan step **bank_import:X-gb**, developer ruling 2026-08-25.  Wiring
 ``DELETE /transactions/<id>`` to a surface (finding **N-344**) made a state
 reachable from a control that had only ever been reachable from a script: a
 match holding a bank line and nothing else, with the line still counted as
-explained (``matched_subjects`` reads the member rows) until the owner notices
+explained (``money_moved.explained`` reads the member rows) until the owner notices
 the act flagged on the review screen and presses Undo.
 
 **The screen's flag is NOT removed by this, and the two answer different
@@ -66,6 +66,7 @@ from app.services import (
 )
 
 from tests._events import all_made, event, events_of, match_on, matches, payment_of
+from tests._explained import lines_explained_on
 from tests._test_helpers import open_books_before_the_first_assertion, typed
 from ._builders import (
     a_bank_line,
@@ -98,7 +99,7 @@ def _submit(
 
 def _matched_line_ids(seed_user):
     """Return the bank lines this account still counts as explained."""
-    return statement_match.matched_subjects(seed_user["account"].id).lines
+    return lines_explained_on(seed_user["account"].id)
 
 
 def _a_savings_account(seed_user):

@@ -199,13 +199,22 @@ that answers it, and every reader calls that function. Each function returns the
 The first of these that applies:
 
 1. the day the owner said (`occurred_on`);
-2. the transaction day a bank line of its states, where one does;
+2. the transaction day a bank line of its states, where one does and it is not after the day that
+   line posted;
 3. the bank's day of a side that holds evidence (4.2, rows 1 to 3), shown as "on or before" that
    day.
 
 A transfer has two sides, and their lines often give two days. Rules 2 and 3 then take the earlier:
 it happened no later than either bank says. Neither rule asks for a bank day that is itself worked
 out from this one (4.2, row 6), so the two functions never ask each other in a circle.
+
+**A line can state a day after the day it posted**, and two real deposits did
+(`app/models/statement_import.py`). Money is never spent after the bank has taken it, so rule 2 does
+not take such a day, and rule 3 answers instead: on or before the day the line posted (decided on
+step#6233). No screen can then read an impossible day, so nothing has to refuse one, and a line
+whose stated day changes when a file is imported or deleted needs no rule in the database. Until
+step#6237 builds this, a purchase cannot be added from such a line: the match page and the purchase
+form refuse it, and `ck_transaction_entries_settled_not_before_purchase` stands behind them.
 
 `occurred_on` is never filled from a bank line. Many lines state only the day they posted, which is
 often later than the day the money was spent, and once stored it would look like the owner's word.
@@ -297,7 +306,7 @@ forecast again (`_closed_at_nothing` in `app/services/loan_loaders/_legs.py`):
 |---|---|---|
 | cancelled | the purchases count, whatever became of their envelope (step#6230). Cancelling a plan that holds a purchase is refused, in words, in the one status door (R-BAL378), and no trigger stands behind it, since the balance would still be right if it were ever passed | the same |
 | `is_deleted` | the money would count. The database refuses that state, so nothing is hidden (`app/deleted_row_infrastructure.py`) | the same. The database goes on refusing it, by key, because no screen could reach the money (section 6.1) |
-| `scenario_id` | balances, the ledger and loans read money only in its plan's scenario, by one clause (`_in_scenario` in `app/services/money_moved/_read.py`). Matching and reconciling ask no scenario yet (step#6233 moves them). Only a baseline is ever made, so nothing is hidden | the same, until someone designs what a what-if budget copies (decided on step#6231) |
+| `scenario_id` | balances, the ledger, loans, and what matching and reconciling offer read money only in its plan's scenario, by one clause (`_in_scenario` in `app/services/money_moved/_read.py`). Whether a bank line is already explained asks no scenario: a line is explained whichever budget holds the record (step#6233). Only a baseline is ever made, so nothing is hidden | the same, until someone designs what a what-if budget copies (decided on step#6231) |
 
 All three still decide what a plan is **expected** to do.
 
@@ -420,12 +429,15 @@ payment under another name.
 Of `docs/design/from_scratch_architecture.md`, it overrides the parts of section 3.1 marked there.
 
 **One reader already speaks this model's words over those tables** (step#6231):
-`app/services/money_moved/`. Balances, the worked-out ledger, loans and contributions ask it, and
-none of them can tell which table answered. It answers in shares, each holding the side its money
-moved through and the plan it was for. The day the bank took a side's money, and the day the event
-happened, are each worked out by one function (`_days.py`), with how each is known. So step#6237
-changes the tables behind this reader and no caller of it. step#6232 and step#6233 move the readers
-that still name the columns.
+`app/services/money_moved/`. Balances, the worked-out ledger, loans, contributions, matching,
+reconciling and the bank agreement ask it, and none of them can tell which table answered. It
+answers in shares, each holding the side its money moved through and the plan it was for. The day
+the bank took a side's money, and the day the event happened, are each worked out by one function
+(`_days.py`), with how each is known. So step#6237 changes the tables behind this reader and no
+caller of it. step#6232 moves the last readers that still name the columns. In `statement_match/`
+and `reconcile_service/` what still names them is what writes them, which step#6235 puts behind one
+writer, and the match's own record of its act: which lines and which records it joined, which
+`statement_import/` reads as well.
 
 There is no value for the event itself yet, since nothing reads one: its day and its name are on the
 share. And the day money moved and the day a typed balance was true are two types that refuse to be

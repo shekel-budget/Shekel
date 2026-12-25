@@ -368,7 +368,7 @@ class TestThePassHoldsONEAmountBasis:
 
         **The rows are PROJECTED deliberately, and that is what makes this
         control sharp.**  A settled row is valued at its covering movement
-        (``status_seam.covered_cash_leg``, ruling **R-BAL81**) and never
+        (``money_moved.payment_of``, ruling **R-BAL81**) and never
         reaches the resolver, so a pass of settled rows builds one basis
         whether or not this step shipped -- the assertion would hold over a
         broken tree.  Each of these prices.

@@ -643,8 +643,7 @@ class Transaction(
         A derivation over the loaded collection, never a second relationship
         on the same foreign key (a second write-capable path to one table was
         rejected in the loop) -- so it costs no query where ``entries`` is
-        loaded, and ``status_seam.covering_clause()`` is its query-side twin
-        for a reader that filters in SQL.  A :class:`DerivedFlag` so the
+        loaded.  A :class:`DerivedFlag` so the
         class-level name refuses to key a query rather than silently
         matching nothing.  Order is ``entries``' own
         (``TransactionEntry.listed_order``).

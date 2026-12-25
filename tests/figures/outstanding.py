@@ -37,7 +37,7 @@ def read(owner: Owner) -> "Iterator[tuple[tuple[int | str | date, ...], Decimal 
     for account in accounts_of(owner.user_id):
         if not holds_anchored_cash(account):
             continue
-        statement = reconcile_statement(account, ctx.calendar())
+        statement = reconcile_statement(account, ctx)
         if statement is None:
             continue
         offered = outstanding_set(statement, ctx)

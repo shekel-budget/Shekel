@@ -511,6 +511,7 @@ class TestTheTransactionArm:
                     statement=reconcile_service.Statement(
                         calendar_for(seed_user["user"].id), other.id,
                         _statement(seed_user["account"].id),
+                        seed_user["scenario"].id,
                     ),
                     entry_ids=set(),
                     transaction_ids={txn.id},

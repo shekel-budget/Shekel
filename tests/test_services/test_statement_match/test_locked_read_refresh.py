@@ -68,7 +68,6 @@ from app.services.statement_match import (
     PurchaseCreation,
     ReviewedBatch,
     SkipRequest,
-    matched_subjects,
     review_set,
 )
 
@@ -227,8 +226,7 @@ class TestALockedReadHandsBackTheRowTheLockHolds:
             account_id = seed_user["account"].id
 
             [read] = _resolve.load_lines(
-                account_id, frozenset({line.id}), matched_subjects(account_id),
-                for_write=True,
+                account_id, frozenset({line.id}), for_write=True,
             )
 
             assert read is line, "the locked read returned a second instance"

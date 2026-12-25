@@ -488,7 +488,7 @@ class TestACaptionCountsOnlyWhatItsTabCanDraw:
     ):
         """Skipping SILENTLY was the original defect (reviews, 2026-08-20).
 
-        Such an act goes on claiming its transactions in ``matched_subjects``,
+        Such an act goes on explaining its records (``money_moved.explained``),
         so those rows can never be matched again and no release control exists
         to free them.  The alarm moved from the fold to the counts read with
         the clause; what may not happen is that it stops being raised.

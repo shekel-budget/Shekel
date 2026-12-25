@@ -336,4 +336,6 @@ def _payment_withdrawal(xfer):
     movements = transfer_legs.held_records(transfer_legs.side_legs(xfer))
     if not movements:
         return None
-    return match_withdrawal.pending_for_movements(movements)
+    return match_withdrawal.pending_for_movements(
+        [movement.id for movement in movements],
+    )

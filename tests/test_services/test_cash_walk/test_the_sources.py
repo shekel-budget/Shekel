@@ -298,7 +298,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
     ):  # pylint: disable=unused-argument
         """Hiding a transfer changes nothing about the $80.00 that left checking.
 
-        The walk, ``movement_cash_leg`` and ``covered_cash_leg`` ask nothing of
+        The walk, ``movement_cash_leg`` and the one reader ask nothing of
         a movement's parent (step#6230), so inside the save that hides the
         transfer its payment is still worth ``-$80.00`` and checking reads
         ``1,000.00 - 80.00 = $920.00``, as it did before.  Every one of them
@@ -333,8 +333,8 @@ class TestTheWalkSeesOnlyItsOwnRows:
 
         from app.models.transaction_entry import TransactionEntry
         from app.services.cash_ledger import movement_cash_leg
-        from app.services.status_seam import covered_cash_leg
         from app.services.transfer_legs import TransferLeg
+        from tests._paid_on import paid_on
         from tests._test_helpers import refused_by_database_rule
 
         account, scenario = seed_user["account"], seed_user["scenario"]
@@ -371,7 +371,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
         ).one()
 
         assert leg.is_deleted is True
-        assert covered_cash_leg(leg, leg.account_id) == Decimal("-80.00")
+        assert paid_on(leg, leg.account_id) == Decimal("-80.00")
         assert leg.covering_movements, (
             "the leg must carry its payment or this grades nothing"
         )

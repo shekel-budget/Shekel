@@ -502,8 +502,8 @@ def apply_statement_reconcile(account_id):
 
     # ONE derivation, built HERE.  Only a route builds a read pass -- the same
     # rule ``BalanceContext`` is held to -- and this one serves three
-    # purposes: the door applies against it, either failure arm renders from
-    # it, and the receipt's offer reads its destinations off it.
+    # purposes: the door applies against it, a body refused before the door is
+    # answered from it, and the receipt's offer reads its destinations off it.
     scope = ReviewScope.build(
         balance_at.BalanceContext.build(current_user.id), account_id,
     )
@@ -598,7 +598,7 @@ def apply_statement_reconcile(account_id):
 
     return run_statement_fragment_door(
         fragment_door(
-            _logger, render=render, scope=scope, account_id=account_id,
+            _logger, render=render, account_id=account_id,
             act="apply a statement reconcile pass",
             db_error_message=_DB_ERROR_MESSAGE,
         ),
@@ -685,22 +685,17 @@ def state_reconcile_merchant_rules(account_id):
     account = load_cash_account_or_404(account_id)
     tab = requested_tab()
 
-    # ONE derivation, built BEFORE the write and still valid after it, and the
-    # argument is CLOSED rather than an enumeration of writers:
-    # this door writes exactly one table, ``budget.merchant_rules``,
-    # through the ORM and calls no service -- so nothing it can do touches the
-    # calendar, the candidates or their prices, and ``review_set`` re-reads the
-    # rules themselves.  That is a closed argument over one table rather than
-    # an enumeration over an open set of writers.
-    scope = ReviewScope.build(
-        balance_at.BalanceContext.build(current_user.id), account_id,
-    )
     # **This door's form is the receipt's offer and carries no card**, so an
     # ``?open=`` on it is priced from the proposal, as the GET is.
     render = _answering(account, tab, None, opened_ask(asked_to_open()))
 
     outcome = record_submitted_rules(
         request.form, current_user.id, account_id, _logger,
+    )
+    # ONE derivation, built AFTER the write: the write lets this request's lock
+    # go, so what is on offer is read from then on (step#6233).
+    scope = ReviewScope.build(
+        balance_at.BalanceContext.build(current_user.id), account_id,
     )
     if outcome.refusal is not None:
         return render(scope, error=outcome.refusal)

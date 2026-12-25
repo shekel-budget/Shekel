@@ -235,6 +235,7 @@ class TestReconcileServiceLogging:
                     reconcile_service.Statement(
                         calendar_for(seed_user["user"].id),
                         seed_user["account"].id, statement,
+                        seed_user["scenario"].id,
                     ),
                     {entry.id},
                 )
@@ -276,6 +277,7 @@ class TestReconcileServiceLogging:
                     reconcile_service.Statement(
                         calendar_for(seed_user["user"].id),
                         seed_user["account"].id, statement,
+                        seed_user["scenario"].id,
                     ),
                     {entry.id},
                 )

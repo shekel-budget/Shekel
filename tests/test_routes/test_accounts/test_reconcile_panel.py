@@ -352,7 +352,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         day, so ``ReconciledThrough.covers`` answers False, the reservation never
         drops, and the projection stays low by the whole purchase.  Worse, the
         row now fails the ``settled_on IS NULL`` clause of
-        ``reconcile_service._purchases._outstanding_scope``, so the panel can
+        ``reconcile_service._purchases._waiting``, so the panel can
         never offer it again -- the user cannot fix it from the surface that
         broke it.
         """

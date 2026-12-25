@@ -272,6 +272,7 @@ class TestTheBulkWriterAsksForItself:
                     observed_on=opened_on,
                     created_at=governing.asserted_at,
                 ),
+                seed_user["scenario"].id,
             )
             with pytest.raises(ValidationError, match=r"books open on"):
                 record_settled_days(statement, {entry.id})

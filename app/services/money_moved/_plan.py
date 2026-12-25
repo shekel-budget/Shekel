@@ -32,7 +32,7 @@ from app.models.transfer import Transfer
 from app.services.transfer_legs import PlanItem, PlanParent
 
 from ._figure import _moved_figure
-from ._read import _share, _share_under
+from ._read import shares_for
 from ._share import Share
 
 #: The relationship that holds what was recorded for a plan row, by its name on
@@ -117,7 +117,7 @@ def recorded_for(plan: Transaction) -> list[Share]:
         One :class:`~._share.Share` each, in the order a list shows
         (``TransactionEntry.listed_order``).
     """
-    return [_share(entry, plan) for entry in plan.entries]
+    return shares_for([(entry, plan) for entry in plan.entries])
 
 
 def purchases_of(plan: PlanItem | PlanParent) -> list[Share]:
@@ -130,7 +130,7 @@ def purchases_of(plan: PlanItem | PlanParent) -> list[Share]:
         One :class:`~._share.Share` per purchase, by the day it was made and then the order
         it was recorded (``TransactionEntry.listed_order``), the order a list shows.
     """
-    return [_share(entry, plan) for entry in plan.purchases]
+    return shares_for([(entry, plan) for entry in plan.purchases])
 
 
 def payment_of(plan: PlanItem) -> Share | None:
@@ -152,4 +152,5 @@ def payment_of(plan: PlanItem) -> Share | None:
     if not payments:
         return None
     (payment,) = payments
-    return _share_under(payment, plan)
+    (share,) = shares_for(((payment, plan),))
+    return share

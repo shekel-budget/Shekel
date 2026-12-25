@@ -30,6 +30,7 @@ from app.services.money_moved import moved_on
 from app.services.statement_match import AddPass, accept_match
 from app.services.transaction_service import settle_transaction
 from app.utils.dates import display_today
+from tests._events import event
 from tests._test_helpers import (
     an_entered_day,
     generate_row_of,
@@ -224,7 +225,7 @@ def test_a_purchase_under_the_reopened_envelope_matches(app, seed_user, accounts
         db.session.commit()
         scope = a_scope(seed_user, home)
         accept_match(
-            a_submission(scope, lines=[kroger], entries=[purchase]), scope,
+            a_submission(scope, lines=[kroger], entries=[event(purchase.id)]), scope,
         )
         db.session.commit()
         db.session.expire(purchase)

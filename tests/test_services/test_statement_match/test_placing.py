@@ -49,6 +49,7 @@ from app.services.statement_match import (
 from app.services.statement_match._placement import placements_for
 # pylint: disable-next=shekel-private-module-import
 from app.services.statement_match._sentence import for_placement
+from tests._events import events_of
 from tests._test_helpers import (
     clear_the_schedule,
     is_an_envelope,
@@ -135,7 +136,7 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
             assert [row.pay_period_id for row in rows] == sorted(
                 {row.pay_period_id for row in rows},
             ) and len(rows) == 2
-            assert [len(row.entries) for row in rows] == [1, 1]
+            assert [len(events_of(row)) for row in rows] == [1, 1]
             stored = db.session.query(MerchantRule).one()
             assert stored.template_id == definition.id
             assert stored.envelope_name is None and stored.category_id is None
@@ -185,7 +186,7 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
             placed = rows[1]
             assert placed.is_placed is True
             assert placed.due_date == placed.occurs_on
-            assert [entry.amount for entry in placed.entries] == [Decimal("8.40")]
+            assert [one.amount for one in events_of(placed)] == [Decimal("8.40")]
             assert placed.status.is_settled is True
 
     def test_a_first_firing_converges_on_a_placed_envelope_of_that_name(
@@ -210,7 +211,7 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
 
             assert filing.outcome.envelopes_created == 0
             db.session.refresh(existing)
-            assert [entry.amount for entry in existing.entries] == [Decimal("31.56")]
+            assert [one.amount for one in events_of(existing)] == [Decimal("31.56")]
             stored = db.session.query(MerchantRule).one()
             assert stored.template_id == existing.template_id
             assert stored.envelope_name is None
@@ -251,7 +252,7 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
             ).count() == 1
             rows = _rows_of(existing.template_id)
             assert len(rows) == 2 and rows[0].id == existing.id
-            assert [len(row.entries) for row in rows] == [1, 1]
+            assert [len(events_of(row)) for row in rows] == [1, 1]
             assert db.session.query(MerchantRule).one().template_id == (
                 existing.template_id
             )

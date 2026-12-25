@@ -21,7 +21,6 @@ from werkzeug.datastructures import MultiDict
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.statement_match import StatementMatch
 from app.services import match_press
 from app.services.statement_match import RowKind
 from app.services.transaction_service import (
@@ -29,6 +28,7 @@ from app.services.transaction_service import (
     apply_requested_status,
     settle_transaction,
 )
+from tests._events import matches, payment_of
 from tests._cards import add_savings
 from tests._test_helpers import (
     an_entered_day,
@@ -173,8 +173,8 @@ class TestAPageDrawnBeforeThePaymentMovedIsRefused:
             assert response.status_code == 200
             assert "reviewed against different" in response.get_data(as_text=True)
             db.session.expire_all()
-            assert db.session.query(StatementMatch).count() == 0
-            assert hotel.covering_movements == []
+            assert not matches()
+            assert payment_of(hotel) is None
             assert hotel.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
 
     def test_a_page_drawn_before_paid_from_was_corrected(
@@ -190,11 +190,11 @@ class TestAPageDrawnBeforeThePaymentMovedIsRefused:
                 settle_day=an_entered_day(line.posted_on),
             )
             db.session.commit()
-            (payment,) = hotel.covering_movements
+            payment = payment_of(hotel)
             page = _screen(auth_client, checking.id)
             assert _proposed(page, line) == [
-                f"settlement:{payment.id}:-120.00:"
-                f"{payment.version_id + hotel.version_id}",
+                f"settlement:{payment.ref}:-120.00:"
+                f"{payment.record.version + hotel.version_id}",
             ], "Checking's page did not propose the payment, so this grades nothing"
             with match_press.Press(match_press.Shown(frozenset())) as press:
                 apply_requested_status(
@@ -202,13 +202,13 @@ class TestAPageDrawnBeforeThePaymentMovedIsRefused:
                     stated=StatedRecord(tender_account_id=savings.id),
                 )
             db.session.commit()
-            after = (payment.id, savings.id, payment.settled_on)
+            after = payment_of(hotel)
+            assert (after.ref, after.side.account_id) == (payment.ref, savings.id)
 
             response = _press(auth_client, checking.id, page, line.id)
 
             assert response.status_code == 200
             assert "no longer available" in response.get_data(as_text=True)
             db.session.expire_all()
-            assert db.session.query(StatementMatch).count() == 0
-            (moved,) = hotel.covering_movements
-            assert (moved.id, moved.account_id, moved.settled_on) == after
+            assert not matches()
+            assert payment_of(hotel) == after

@@ -9,13 +9,13 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ValidationError
-from app.models.statement_match import StatementMatchMember
 from app.services import statement_match, status_seam
 from app.services.row_valuation import settled_figure
 from app.services.statement_match import RowKind
 from app.services.statement_match._landing import DifferenceLanding
 from app.services.statement_match._sides import MatchSides
 
+from tests._events import Kind, event, match_on, matches
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_purchase,
@@ -368,35 +368,21 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
         """
         line, salary, allowance = self._a_payroll_deposit(seed_user)
 
-        accepted = _submit(
+        _submit(
             seed_user, lines=[line], transactions=[salary, allowance],
             residual="0.05",
             attributed=(RowKind.TRANSACTION, salary),
         )
 
         # The members name each row's PAYMENT (plan step
-        # ``credit_card:CC-5-4a-1``, ruling **R-CC43**), and the row is
-        # reached through it; the sum is the rows' settled figures, as before.
+        # ``credit_card:CC-5-4a-1``, ruling **R-CC43**), and the sum is the payments'.
         # Developer confirmation 2026-09-21 (rule 5): "Confirm A, B and C as rule-5 re-expressions
         # under R-CC43 -- the member names the payment; a day moves through the seam that mirrors
         # it; a settled row is ticked as its payment."
-        members = (
-            db.session.query(StatementMatchMember)
-            .filter(
-                StatementMatchMember.match_id == accepted.match_id,
-                StatementMatchMember.transaction_entry_id.isnot(None),
-            )
-            .all()
-        )
-        total = sum(
-            (
-                settled_figure(member.entry.transaction)
-                for member in members
-            ),
-            Decimal("0.00"),
-        )
+        members = [event(ref) for ref in match_on(line.id).event_refs]
+        total = sum((member.amount for member in members), Decimal("0.00"))
         assert len(members) == 2
-        assert all(member.entry.covers_settlement for member in members)
+        assert all(member.kind is Kind.PAYMENT for member in members)
         assert total == line.amount
 
     def test_naming_a_row_this_match_does_NOT_carry_is_refused(
@@ -528,9 +514,7 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
             "the bank's figure is evidence, and unlinking the record is not a "
             "reason to throw it away"
         )
-        assert db.session.query(StatementMatchMember).filter(
-            StatementMatchMember.match_id == accepted.match_id,
-        ).count() == 0
+        assert not matches()
 
 
 class TestAMemberCannotBeGivenAFigureItsOwnRowCannotHold:
@@ -678,11 +662,11 @@ class TestAMemberCannotBeGivenAFigureItsOwnRowCannotHold:
             attributed=(RowKind.PURCHASE, second),
         )
 
-        assert second.amount == Decimal("35.00"), (
+        assert event(second.ref).amount == Decimal("35.00"), (
             "the bank leaves this purchase -95.00 less the other's -60.00, "
             "which is -35.00 of cash and 35.00 stored"
         )
-        assert first.amount == Decimal("60.00")
+        assert event(first.ref).amount == Decimal("60.00")
         assert accepted.repriced_count == 1
         assert not _minted(seed_user)
 
@@ -720,7 +704,7 @@ class TestAMemberCannotBeGivenAFigureItsOwnRowCannotHold:
             attributed=(RowKind.PURCHASE, refunded),
         )
 
-        assert refunded.amount == Decimal("-5.00")
-        assert spend.amount == Decimal("100.00")
+        assert event(refunded.ref).amount == Decimal("-5.00")
+        assert event(spend.ref).amount == Decimal("100.00")
         assert accepted.repriced_count == 1
         assert not _minted(seed_user)

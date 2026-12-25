@@ -61,7 +61,6 @@ from datetime import timedelta
 from sqlalchemy import text
 
 from app.models.statement_line_skip import StatementLineSkip
-from app.models.transaction_entry import TransactionEntry
 from app.services import statement_match
 from app.services.statement_match import (
     ReviewedLine,
@@ -80,6 +79,7 @@ from app.services.statement_match import _resolve, _skipping  # pylint: disable=
 from app.services.statement_match._undisposed import undisposed_lines
 from app.services.statement_match._verbs import SKIP_SHUT_PAYS_AN_ACCOUNT
 
+from tests._events import event_of
 from ._builders import (
     answered,
     a_bank_line,
@@ -379,11 +379,7 @@ class TestTheDoorDecidesOnTheFilledLine:
             )
 
             assert outcome.applied_count == 1, outcome.refused
-            entry = (
-                db.session.query(TransactionEntry)
-                .filter(TransactionEntry.transaction_id == envelope.id)
-                .one()
-            )
-            assert entry.purchased_on == made_on
-            assert entry.settled_on == posted
+            bought = event_of(envelope)
+            assert bought.happened_on == made_on
+            assert bought.side.bank_day.day == posted
             db.session.rollback()

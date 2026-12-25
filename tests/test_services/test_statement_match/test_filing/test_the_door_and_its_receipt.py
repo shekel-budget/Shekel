@@ -7,7 +7,6 @@ from decimal import Decimal
 
 import pytest
 
-from app.models.statement_match import StatementMatch
 from app.services import statement_match
 from app.services.statement_match import (
     Consent,
@@ -20,10 +19,12 @@ from app.services.statement_match import (
     import_filed_acts,
 )
 
+from tests._events import matches
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_rule,
     a_scope,
+    accepted_acts,
     an_import,
     as_shown,
     the_merchant_id,
@@ -80,9 +81,8 @@ class TestARefusedItemCostsOnlyItself:
                 Decimal("10.89"),
             ]
             # ...and the one that landed still says a RULE did it.
-            assert db.session.query(StatementMatch).one().filed_at_import is (
-                True
-            )
+            (match,) = matches()
+            assert match.filed_at_import is True
 
 
 class TestTheDoorCannotReachAnotherOwner:
@@ -352,7 +352,7 @@ class TestTheReceiptCarriesTheUndo:
                 seed_user["user"].id, seed_user["account"].id,
             )
 
-            assert db.session.query(StatementMatch).count() == 2
+            assert len(matches()) == 2
             assert len(receipt) == 1
             assert receipt[0].amount == Decimal("-10.89")
             assert receipt[0].filed_at_import is True
@@ -376,9 +376,9 @@ class TestTheReceiptCarriesTheUndo:
 
             _file(seed_user, statement)
             db.session.flush()
-            act = db.session.query(StatementMatch).one()
+            (act,) = accepted_acts(seed_user)
             released = statement_match.release_match(
-                act.id, seed_user["user"].id, seed_user["account"].id,
+                act.match_id, seed_user["user"].id, seed_user["account"].id,
             )
             db.session.flush()
 

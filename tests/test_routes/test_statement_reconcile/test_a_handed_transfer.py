@@ -14,6 +14,7 @@ import re
 
 from app.extensions import db
 from app.services import statement_match
+from tests._events import matches
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_scope,
@@ -25,7 +26,6 @@ from tests.test_services.test_statement_match.test_transfer._helpers import (
     a_day,
     a_savings,
     make,
-    matches_of,
     transfers_of,
 )
 
@@ -167,7 +167,7 @@ class TestTheActHandedIt:
 
         assert response.status_code == 200
         assert transfers_of(seed_user) == []
-        assert matches_of(seed_user) == []
+        assert not matches()
         receipt = " ".join(response.get_data(as_text=True).split())
         assert (
             "It also removed the 1 transfer(s) made by a Transfer press, "

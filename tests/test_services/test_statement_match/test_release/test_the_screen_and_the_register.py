@@ -7,17 +7,16 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event as sql_event
 
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, statement_match, status_seam, transaction_service
-from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.services.statement_match import RowKind
 
+from tests._events import event
 from tests._test_helpers import an_entered_day, typed, leftover_answer_for
 
 from tests.test_services.test_statement_match._builders import (
@@ -82,11 +81,11 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
         db.session.flush()
 
         for kind, row_id in promised:
-            model = (
-                TransactionEntry
-                if kind is statement_match.RowKind.PURCHASE else Transaction
+            left = (
+                event(row_id) if kind is statement_match.RowKind.PURCHASE
+                else db.session.get(Transaction, row_id)
             )
-            assert db.session.get(model, row_id) is None, (
+            assert left is None, (
                 f"the panel promised {kind} {row_id} would go and it did not"
             )
 
@@ -210,7 +209,7 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
         assert {row.kind for row in group.removes.rows} == {
             RowKind.PURCHASE, RowKind.TRANSACTION,
         }
-        assert db.session.get(TransactionEntry, created.entry_id) is not None
+        assert event(created.entry_id) is not None
         assert db.session.get(Transaction, created.transaction_id) is not None
 
     def test_a_match_that_created_nothing_names_nothing(
@@ -282,23 +281,17 @@ class TestTheBulkPreviewDoesNotScaleWithTheAccount:
                 new_envelope=_a_new_envelope(seed_user, name=f"M{index}"),
             )
         db.session.flush()
+        match_ids = {act.match_id for act in accepted_acts(seed_user)}
         db.session.expire_all()
         seen = []
         listener = lambda *args, **kwargs: seen.append(1)  # noqa: E731
-        event.listen(db.engine, "before_cursor_execute", listener)
+        sql_event.listen(db.engine, "before_cursor_execute", listener)
         try:
             statement_match.removals_by_match(
-                seed_user["user"].id, seed_user["account"].id,
-                {
-                    row.id for row in db.session.query(StatementMatch)
-                    .filter(
-                        StatementMatch.account_id
-                        == seed_user["account"].id,
-                    ).all()
-                },
+                seed_user["user"].id, seed_user["account"].id, match_ids,
             )
         finally:
-            event.remove(db.engine, "before_cursor_execute", listener)
+            sql_event.remove(db.engine, "before_cursor_execute", listener)
         return len(seen)
 
     def test_the_query_count_is_FLAT_in_the_number_of_acts(
@@ -369,13 +362,13 @@ class TestTheAcceptedFoldDoesNotScaleWithTheAccount:
         db.session.expire_all()
         seen = []
         listener = lambda *args, **kwargs: seen.append(1)  # noqa: E731
-        event.listen(db.engine, "before_cursor_execute", listener)
+        sql_event.listen(db.engine, "before_cursor_execute", listener)
         try:
             statement_match.accepted_register(
                 seed_user["user"].id, seed_user["account"].id, None,
             )
         finally:
-            event.remove(db.engine, "before_cursor_execute", listener)
+            sql_event.remove(db.engine, "before_cursor_execute", listener)
         return len(seen)
 
     def test_the_query_count_is_FLAT_in_the_number_of_acts(
@@ -423,7 +416,9 @@ class TestTheRegisterBoundsWhatItRenders:
             amount: The bank line's signed figure.
 
         Returns:
-            The accepted :class:`~app.services.statement_match.AcceptedMatch`.
+            ``(act, txn)``: the accepted
+            :class:`~app.services.statement_match.AcceptedMatch`, and the bill
+            its line paid.
         """
         statement = an_import(seed_user)
         day = seed_user["bootstrap_period"].start_date
@@ -441,7 +436,7 @@ class TestTheRegisterBoundsWhatItRenders:
             a_scope(seed_user),
         )
         db.session.flush()
-        return act
+        return act, txn
 
     def test_it_renders_the_LIMIT_and_says_what_it_withheld(
         self, app, db, seed_user,
@@ -474,7 +469,7 @@ class TestTheRegisterBoundsWhatItRenders:
         page exists to surface.  Its row is broken the way finding **N-349**
         names: something else deleted a row it named.
         """
-        doomed = self._an_act(seed_user, 0)
+        doomed, bill = self._an_act(seed_user, 0)
         for ordinal in (1, 2):
             self._an_act(seed_user, ordinal)
         # ...and the OLDEST act stops holding, by the hand edit the accepted
@@ -485,13 +480,8 @@ class TestTheRegisterBoundsWhatItRenders:
         # Developer confirmation 2026-09-21 (rule 5): "Confirm A, B and C as rule-5 re-expressions
         # under R-CC43 -- the member names the payment; a day moves through the seam that mirrors
         # it; a settled row is ticked as its payment."
-        member = db.session.query(StatementMatchMember).filter(
-            StatementMatchMember.match_id == doomed.match_id,
-            StatementMatchMember.transaction_entry_id.isnot(None),
-        ).one()
-        row = member.entry.transaction
         transaction_service.apply_requested_status(
-            row, row.status_id,
+            bill, bill.status_id,
             settle_day=an_entered_day(
                 seed_user["bootstrap_period"].start_date + timedelta(days=4),
             ),

@@ -7,11 +7,11 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import SettledDayBasisEnum
 from app.exceptions import ValidationError
 from app.services import transaction_service
 
-from tests._test_helpers import an_entered_day, an_observed_day, on_both_sides
+from tests._events import BankDay, HowKnown, event_of, payment_of, side_on
+from tests._test_helpers import an_entered_day, on_both_sides
 
 from tests.test_services.test_statement_match._builders import (
     accepted_acts,
@@ -19,7 +19,6 @@ from tests.test_services.test_statement_match._builders import (
     a_transaction,
     an_import,
 )
-from app.services.settle_day import SettleDay, recorded_settle_day
 
 from ._helpers import _submit
 
@@ -44,8 +43,8 @@ class TestATransferIsMatchedThroughItsService:
         chokepoint, so the pair and its invariants are the real ones.  It
         returned the transfer's Checking SHADOW until plan step
         ``balance:X-bi-6-4d-2``, when each side's record moved off its shadow
-        onto the transfer (ruling **R-BAL88**): the class reads a side as its
-        record (:meth:`_record`) and ticks it as the transfer (ruling
+        onto the transfer (ruling **R-BAL88**): the class reads a side as the
+        transfer's side on that account and ticks it as the transfer (ruling
         **R-BAL167** classes 1 and 4).
 
         Args:
@@ -100,25 +99,6 @@ class TestATransferIsMatchedThroughItsService:
         assert isinstance(destination, Account)
         return transfer
 
-    @staticmethod
-    def _record(db, transfer, account_id):
-        """Return *transfer*'s side record on *account_id*, or ``None``.
-
-        Read by this class's own SQL over the side links (ruling **R-BAL167**
-        class 4: never through the producer under test).
-        """
-        from app.models.transaction_entry import TransactionEntry  # local
-
-        return (
-            db.session.query(TransactionEntry)
-            .filter(
-                (TransactionEntry.expense_transfer_id == transfer.id)
-                | (TransactionEntry.income_transfer_id == transfer.id),
-                TransactionEntry.account_id == account_id,
-            )
-            .one_or_none()
-        )
-
     def test_a_projected_transfer_settles_through_the_transfer_service(
         self, app, db, seed_user,
     ):
@@ -138,13 +118,10 @@ class TestATransferIsMatchedThroughItsService:
         accepted = _submit(seed_user, lines=[line], transfers=[transfer])
 
         assert accepted.settled_count == 1
-        assert self._record(
-            db, transfer, transfer.from_account_id,
-        ).settled_on == bank_day
+        moved = event_of(transfer)
+        assert side_on(moved, transfer.from_account_id).bank_day.day == bank_day
         assert transfer.status.is_settled
-        assert self._record(
-            db, transfer, transfer.to_account_id,
-        ).settled_on is not None
+        assert side_on(moved, transfer.to_account_id).bank_day is not None
 
     def test_a_settled_transfer_sides_day_is_CORRECTED(self, app, db, seed_user):
         """The majority case on real data, and the one a settle verb cannot do.
@@ -156,9 +133,10 @@ class TestATransferIsMatchedThroughItsService:
         ``update_transfer`` here instead, and this is the control over it.
         """
         transfer = self._a_transfer(db, seed_user, settled=True)
-        record = self._record(db, transfer, transfer.from_account_id)
         bank_day = seed_user["bootstrap_period"].start_date
-        assert record.settled_on != bank_day
+        assert side_on(
+            event_of(transfer), transfer.from_account_id,
+        ).bank_day.day != bank_day
         line = a_bank_line(
             seed_user, an_import(seed_user), amount="-75.00",
             posted_on=bank_day,
@@ -168,7 +146,9 @@ class TestATransferIsMatchedThroughItsService:
 
         assert accepted.corrected_count == 1
         assert accepted.settled_count == 0
-        assert record.settled_on == bank_day
+        assert side_on(
+            event_of(transfer), transfer.from_account_id,
+        ).bank_day.day == bank_day
 
     def test_a_match_states_ITS_side_and_the_far_side_borrows(
         self, app, db, seed_user,
@@ -189,12 +169,13 @@ class TestATransferIsMatchedThroughItsService:
 
         _submit(seed_user, lines=[line], transfers=[transfer])
 
-        assert recorded_settle_day(
-            self._record(db, transfer, transfer.from_account_id),
-        ) == an_observed_day(bank_day)
-        assert recorded_settle_day(
-            self._record(db, transfer, transfer.to_account_id),
-        ) == SettleDay(day=bank_day, basis=SettledDayBasisEnum.BORROWED)
+        moved = event_of(transfer)
+        assert side_on(moved, transfer.from_account_id).bank_day == BankDay(
+            bank_day, HowKnown.BANK,
+        )
+        assert side_on(moved, transfer.to_account_id).bank_day == BankDay(
+            bank_day, HowKnown.WORKED_OUT,
+        )
 
     def test_a_correction_moves_a_side_that_only_borrowed_its_day(
         self, app, db, seed_user,
@@ -210,9 +191,10 @@ class TestATransferIsMatchedThroughItsService:
         transfer = self._a_transfer(db, seed_user)
         transfer_service.settle_transfer(transfer.id, seed_user["user"].id)
         db.session.flush()
-        record = self._record(db, transfer, transfer.from_account_id)
         bank_day = seed_user["bootstrap_period"].start_date
-        assert record.settled_on != bank_day
+        assert side_on(
+            event_of(transfer), transfer.from_account_id,
+        ).bank_day.day != bank_day
         line = a_bank_line(
             seed_user, an_import(seed_user), amount="-75.00",
             posted_on=bank_day,
@@ -221,10 +203,13 @@ class TestATransferIsMatchedThroughItsService:
         accepted = _submit(seed_user, lines=[line], transfers=[transfer])
 
         assert accepted.corrected_count == 1
-        assert recorded_settle_day(record) == an_observed_day(bank_day)
-        assert recorded_settle_day(
-            self._record(db, transfer, transfer.to_account_id),
-        ) == SettleDay(day=bank_day, basis=SettledDayBasisEnum.BORROWED)
+        moved = event_of(transfer)
+        assert side_on(moved, transfer.from_account_id).bank_day == BankDay(
+            bank_day, HowKnown.BANK,
+        )
+        assert side_on(moved, transfer.to_account_id).bank_day == BankDay(
+            bank_day, HowKnown.WORKED_OUT,
+        )
 
     def test_a_correction_leaves_a_far_side_with_its_own_day(
         self, app, db, seed_user,
@@ -237,9 +222,8 @@ class TestATransferIsMatchedThroughItsService:
         typed on both sides, the one-box popover's meaning (ruling R-BAL165).
         """
         transfer = self._a_transfer(db, seed_user, settled=True)
-        far_side = self._record(db, transfer, transfer.to_account_id)
-        typed_day = recorded_settle_day(far_side)
-        assert typed_day.basis is SettledDayBasisEnum.ENTERED
+        typed_day = side_on(event_of(transfer), transfer.to_account_id).bank_day
+        assert typed_day.known is HowKnown.OWNER
         bank_day = seed_user["bootstrap_period"].start_date
         assert typed_day.day != bank_day
         line = a_bank_line(
@@ -249,10 +233,11 @@ class TestATransferIsMatchedThroughItsService:
 
         _submit(seed_user, lines=[line], transfers=[transfer])
 
-        assert recorded_settle_day(
-            self._record(db, transfer, transfer.from_account_id),
-        ) == an_observed_day(bank_day)
-        assert recorded_settle_day(far_side) == typed_day
+        moved = event_of(transfer)
+        assert side_on(moved, transfer.from_account_id).bank_day == BankDay(
+            bank_day, HowKnown.BANK,
+        )
+        assert side_on(moved, transfer.to_account_id).bank_day == typed_day
 
     def test_a_soft_deleted_TRANSFER_is_not_matchable(
         self, app, db, seed_user,
@@ -366,7 +351,9 @@ class TestAnAcceptedMatchStopsAgreeingWhenItStopsHolding:
         salary, _ = self._accepted_pair(db, seed_user)
         transaction_service.apply_requested_status(
             salary, salary.status_id,
-            settle_day=an_entered_day(salary.settled_on + timedelta(days=1)),
+            settle_day=an_entered_day(
+                payment_of(salary).side.bank_day.day + timedelta(days=1),
+            ),
         )
         db.session.flush()
 

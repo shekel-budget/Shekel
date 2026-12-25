@@ -43,6 +43,7 @@ from app.services.balance_at import BalanceContext
 from app.services.card_terms import set_terms
 from app.services.outstanding_difference import outstanding_difference
 from app.services.statement_match import Tab, accept_match, reconcile_page
+from tests._events import event
 from tests._test_helpers import create_account_via_service
 from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought
 from tests.test_services.test_a_credit_row_waits_for_its_tick import _put_on_the_card
@@ -128,7 +129,8 @@ def _match(seed_user, card, line, *, transactions=(), entries=()):
     scope = a_scope(seed_user, card)
     accept_match(
         a_submission(
-            scope, lines=[line], transactions=transactions, entries=entries,
+            scope, lines=[line], transactions=transactions,
+            entries=[event(entry.id) for entry in entries],
         ),
         scope,
     )

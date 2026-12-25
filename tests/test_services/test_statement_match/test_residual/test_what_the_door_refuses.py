@@ -47,7 +47,7 @@ class TestTheFigureTheOwnerAcceptedIsReconciled:
         assert "-1,006.00" in str(caught.value)
         assert "+0.05" in str(caught.value)
         assert not _minted(seed_user)
-        assert salary.settled_on is None
+        assert not salary.status.is_settled
 
     def test_a_SUB_CENT_figure_is_not_the_doors_own_and_is_refused(
         self, app, db, seed_user,
@@ -95,7 +95,7 @@ class TestTheFigureTheOwnerAcceptedIsReconciled:
         assert "reviewed against a difference of +0.05" in str(caught.value)
         assert "now adds up exactly" in str(caught.value)
         assert not _minted(seed_user)
-        assert salary.settled_on is None
+        assert not salary.status.is_settled
 
     def test_a_ZERO_difference_stated_on_an_agreeing_group_is_RECORDED(
         self, app, db, seed_user,
@@ -225,8 +225,8 @@ class TestUntickingAProposedRowCannotRepriceTheSurvivor:
         # The gap the survivor would have absorbed: 2573.43 - 2473.38.
         assert "+100.05" in str(caught.value)
         assert status_seam.recorded_settlement(salary) is None
-        assert salary.settled_on is None
-        assert allowance.settled_on is None
+        assert not salary.status.is_settled
+        assert not allowance.status.is_settled
         assert not _minted(seed_user)
 
     def test_it_IS_recorded_once_the_owner_states_the_new_figure(
@@ -246,7 +246,7 @@ class TestUntickingAProposedRowCannotRepriceTheSurvivor:
 
         assert accepted.repriced_count == 1
         assert settled_figure(salary) == Decimal("2573.43")
-        assert allowance.settled_on is None
+        assert not allowance.status.is_settled
 
 
 class TestOneRowIsDeterminateHoweverManyLinesExplainIt:

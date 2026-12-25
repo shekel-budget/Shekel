@@ -53,9 +53,10 @@ from tests.test_services.test_statement_match._builders import (
     a_scope,
     a_sighting,
     a_submission,
+    accepted_acts,
     an_import,
 )
-from tests.test_services.test_statement_match.test_transfer._helpers import make, matches_of
+from tests.test_services.test_statement_match.test_transfer._helpers import make
 
 _JAN = {day: date(2026, 1, day) for day in range(1, 32)}
 
@@ -185,8 +186,8 @@ class TestAPaymentAlreadyPaid:
         """
         _true_up(card, "800.00", _JAN[17])
         _matched(_line(seed_user, card, sent=17), paid)
-        (act,) = matches_of(seed_user)
-        release_match(act.id, card.user_id, card.id)
+        (act,) = accepted_acts(seed_user, card)
+        release_match(act.match_id, card.user_id, card.id)
         db.session.commit()
         db.session.expire_all()
 

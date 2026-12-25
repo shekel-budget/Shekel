@@ -16,21 +16,19 @@ import pytest
 from app.extensions import db
 from app.models.ref import TransactionType
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 
 from app.services.row_valuation import settled_figure
 from tests._cards import add_card
+from tests._events import bought, event, events_of, purchases_of
 from tests._test_helpers import (
     an_entered_day,
     freeze_today,
     generate_row_of,
     make_expense_template,
     one_off_row_of,
-    purchase_row,
-    purchases_of,
     typed,
 )
 
@@ -54,14 +52,14 @@ from app.services import entry_service, status_seam
 
 def _make_entry(txn_id, amount="50.00", description="Kroger",
                 purchased_on=None, account=None):
-    """Record a purchase and return its stored row.
+    """Record a purchase and return it.
 
     Takes the transaction's ID rather than the ORM object to avoid session
     detachment issues when combined with auth_client HTTP requests.  *account*
     is the account the purchase's money moved on, the parent's when ``None``; a
     card puts it on the card.
     """
-    return purchase_row(
+    return bought(
         db.session.get(Transaction, txn_id), Decimal(amount),
         purchased_on or date(2026, 1, 5), account=account, description=description,
     )
@@ -298,7 +296,7 @@ class TestPostPaidEntryMutation:
         txn_id = txn.id
         first = _make_entry(txn_id, amount="150.00", description="Kroger")
         second = _make_entry(txn_id, amount="150.00", description="Target")
-        entry_ids = (first.id, second.id)
+        entry_ids = (first.ref, second.ref)
         db.session.commit()
 
         auth_client.post(f"/transactions/{txn_id}/mark-done")
@@ -353,9 +351,7 @@ class TestPostPaidEntryMutation:
             txn = db.session.get(Transaction, txn_id)
             assert txn.covering_movements == []
             assert settled_figure(txn) == Decimal("350.00")
-            assert db.session.query(TransactionEntry).filter_by(
-                transaction_id=txn_id,
-            ).count() == 3
+            assert len(events_of(txn)) == 3
 
     def test_entry_added_to_a_STORED_FIGURE_close_is_still_refused(
         self, app, auth_client, seed_user, seed_periods,
@@ -394,7 +390,7 @@ class TestPostPaidEntryMutation:
             txn = db.session.get(Transaction, txn_id)
             assert settled_figure(txn) == Decimal("500.00")
             # No purchase landed; the covering movement is not one (X-bi-3a).
-            assert purchases_of(txn) == []
+            assert not purchases_of(txn)
 
     def test_entry_deleted_after_paid_is_admitted_and_re_prices_the_record(
         self, app, auth_client, seed_user, seed_periods,
@@ -419,7 +415,7 @@ class TestPostPaidEntryMutation:
 
             txn = db.session.get(Transaction, txn_id)
             assert settled_figure(txn) == Decimal("150.00")
-            assert db.session.get(TransactionEntry, entry_ids[0]) is None
+            assert event(entry_ids[0]) is None
 
     def test_entry_corrected_after_paid_re_prices_the_record(
         self, app, auth_client, seed_user, seed_periods,
@@ -439,9 +435,7 @@ class TestPostPaidEntryMutation:
 
             txn = db.session.get(Transaction, txn_id)
             assert settled_figure(txn) == Decimal("400.00")
-            assert db.session.get(
-                TransactionEntry, entry_ids[0],
-            ).amount == Decimal("250.00")
+            assert event(entry_ids[0]).amount == Decimal("250.00")
 
     def test_projected_entry_mutation_does_not_set_actual(
         self, app, auth_client, seed_user, seed_periods,

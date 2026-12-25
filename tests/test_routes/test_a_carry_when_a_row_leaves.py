@@ -36,7 +36,7 @@ from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import calendar_for
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
-from tests._events import bought
+from tests._events import bought, purchases_of
 from tests._test_helpers import (
     cadence_payload,
     create_account_of_type,
@@ -96,7 +96,7 @@ def _delete(client, row):
     return client.delete(
         f"/transactions/{row.id}",
         query_string={"shown_purchases": ",".join(
-            str(entry.id) for entry in row.purchases
+            str(purchase.ref) for purchase in purchases_of(row)
         )},
     )
 

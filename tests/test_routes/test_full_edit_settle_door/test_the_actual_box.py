@@ -13,7 +13,8 @@ from app.models.transaction import Transaction
 from app.services import status_seam, transaction_service
 from app.services.cash_ledger import amounts_by_key
 from app.services.row_valuation import settled_figure
-from tests._events import reopened
+from app.utils.dates import display_today
+from tests._events import WhoSaid, payment_of, reopened, share_for
 from tests._test_helpers import (
     amount_basis_for,
     create_envelope_txn,
@@ -204,7 +205,8 @@ class TestTheActualBoxExistsOnlyWhereTheSettleHonoursIt:
             assert status_seam.recorded_settlement(reloaded).stated
             # Still Paid: correcting an observation is not a status change.
             assert reloaded.status_id == paid_status
-            assert reloaded.settled_on is not None
+            payment = payment_of(reloaded)
+            assert payment.happened_on == display_today()
             # And the PLAN is untouched -- two boxes, two facts.  Resolved,
             # because the row is generated and stores no figure of its own.
             assert priced_alone(
@@ -212,12 +214,9 @@ class TestTheActualBoxExistsOnlyWhereTheSettleHonoursIt:
             ) == Decimal("500.00")
             # WHO WROTE it: the popover is a person's door, and the route
             # states ``typed`` with the figure (plan step X-bi-3e-1, ruling
-            # R-BAL61) -- graded on the covering movement, the source's home.
-            (movement,) = reloaded.covering_movements
-            assert movement.amount == Decimal("245.32")
-            assert movement.figure_source_id == ref_cache.movement_figure_source_id(
-                MovementFigureSourceEnum.TYPED,
-            )
+            # R-BAL61) -- graded on the payment, the source's home.
+            assert payment.amount == Decimal("245.32")
+            assert share_for(payment, reloaded).said_by is WhoSaid.OWNER
 
     def test_a_submitted_actual_on_a_derived_row_is_refused(
         self, app, auth_client, seed_user, seed_periods_today,

@@ -31,7 +31,9 @@ scenario, in this order:
 
 **A card's payment on paydays takes a row only where it still sits on the payday it answers**
 (step#4601): one its owner moved is not that paycheck's payment, which asks for what the card
-owes when the paycheck starts (**ruling#4909**).
+owes when the paycheck starts (**ruling#4909**).  A cancelled one an earlier switch left off
+the line is taken in like any other, and the switch plans it again
+(:func:`app.services.card_payoff.switch_payment`).
 
 **A deleted one never takes the date typed** (step#5216's task#6408, ``typed_place``).  Mar 10
 deleted and "Mar 10" typed beside "every 2 months": a new one is due that day (**ruling#5860**),

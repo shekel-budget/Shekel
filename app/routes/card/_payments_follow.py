@@ -16,12 +16,11 @@ maintain pass (:func:`~app.services.transfer_recurrence.regenerate_for_template`
 those, retires the others, and writes each new date its row.  A row holding the owner's
 notes is retained where it is and reported, as at every other door that regenerates.
 
-**One with no amount typed on it is never asked about** (step#4601, finding#4927): beside a
-payday's own payment it asks for the same money, so a switch to paydays takes it off before
-this runs (:func:`~app.services.card_payoff.switch_payment`), and the page says which it took
-(:func:`_flash_the_old_ones_gone`).  A payday's own is never moved (ruling#4910), so what a
-switch to due dates asks about was typed over too.  Kept, a typed one is money of its own, on
-its own day.
+**One with no amount typed on it is never asked about** (step#4601, finding#4927): beside the
+new repeat's own it asks for the same money, so a switch takes it off before this runs
+(:func:`~app.services.card_payoff.switch_payment`), and the page says which it took, and which
+an earlier switch had left cancelled it planned again (:func:`_flash_the_old_ones`).  Kept, a
+typed one is money of its own, on its own day.
 
 **Asked of the rows this switch moved, and of no others**: those that left the line and the
 new repeat's did not take in (:func:`_rows_moved`).  The pass reports every row changed by hand or
@@ -72,7 +71,7 @@ from app.routes._redirect_target import RedirectTarget
 from app.routes._retained_notice import flash_retained_notice
 from app.routes._transfer_creation_helpers import TRANSFER_TEMPLATE_KIND
 from app.services.balance_at import BalanceContext
-from app.services.card_payoff import OldPaymentsGone, RepeatChange
+from app.services.card_payoff import OldPayments, RepeatChange
 from app.services.generation_schedule import GenerationSchedule
 from app.services.recurrence import definition_recurs, follows_card_due_dates
 
@@ -82,28 +81,32 @@ _PAYMENTS_CHOOSER_PAGE = "accounts/card_payments_chooser.html"
 
 @dataclass(frozen=True)
 class _Framing:
-    """What the chooser page calls the change and the dates the payments go to.
+    """What the pages call the change and the dates the payments go to.
 
     Attributes:
-        page_title: The page's title.
+        page_title: The chooser page's title.
         new_dates: Where the payments go, in the plural ("the new due dates").
         new_date: The one date a payment goes to ("the new due date").
+        pays_now: The sentence saying what pays the card from now on, after those saying
+            what became of the old payments.
     """
 
     page_title: str
     new_dates: str
     new_date: str
+    pays_now: str
 
 
 #: A switch to a payment scheduled with the card company.
 _SCHEDULED_FRAMING = _Framing(
     "Confirm change of card payment", "each statement's due date",
-    "the due date",
+    "the due date", "The card is now paid on each statement's due date.",
 )
 
 #: A switch back to payoff rows.
 _PAYOFF_FRAMING = _Framing(
     "Confirm change of card payment", "each payday", "the payday",
+    "Each payday's payment asks for what the card owes now.",
 )
 
 
@@ -218,32 +221,37 @@ def _days_said(days: tuple[date, ...]) -> str:
     return named[0] if len(named) == 1 else f"{', '.join(named[:-1])} and {named[-1]}"
 
 
-def _flash_the_old_ones_gone(gone: OldPaymentsGone) -> None:
-    """Tell the owner which old payments the switch to paydays took off the plan.
+def _flash_the_old_ones(old: OldPayments, framing: _Framing) -> None:
+    """Tell the owner what the switch did with the payments of the schedules before it.
 
     Args:
-        gone: What :func:`~app.services.card_payoff.switch_payment` says of them.  Nothing
+        old: What :func:`~app.services.card_payoff.switch_payment` says of them.  Nothing
             is flashed where it names none.
+        framing: What the page calls the switch.
     """
     said = []
-    if gone.removed:
-        one = len(gone.removed) == 1
+    if old.removed:
+        one = len(old.removed) == 1
         said.append(
-            f"The unpaid {_days_said(gone.removed)} payment{'' if one else 's'} "
+            f"The unpaid {_days_said(old.removed)} payment{'' if one else 's'} "
             f"{'was' if one else 'were'} removed."
         )
-    if gone.cancelled:
-        one = len(gone.cancelled) == 1
+    if old.cancelled:
+        one = len(old.cancelled) == 1
         said.append(
-            f"The unpaid {_days_said(gone.cancelled)} payment{'' if one else 's'} "
+            f"The unpaid {_days_said(old.cancelled)} payment{'' if one else 's'} "
             f"{'was' if one else 'were'} cancelled, to keep "
             f"{'its note' if one else 'their notes'}."
         )
-    if said:
-        flash(
-            f"{' '.join(said)} Each payday's payment asks for what the card owes now.",
-            "info",
+    if old.planned_again:
+        one = len(old.planned_again) == 1
+        said.append(
+            f"The {_days_said(old.planned_again)} payment{'' if one else 's'} "
+            f"{'was' if one else 'were'} cancelled, and "
+            f"{'is' if one else 'are'} planned again."
         )
+    if said:
+        flash(f"{' '.join(said)} {framing.pays_now}", "info")
 
 
 def _maintain_or_ask(
@@ -271,7 +279,7 @@ def _maintain_or_ask(
         _apply_the_answers(template, change.left, decisions, ctx)
     held = _maintained(template, ctx)
     if held is None:
-        _flash_the_old_ones_gone(change.gone)
+        _flash_the_old_ones(change.old, framing)
         return None
     asked = _rows_moved(held, change.left)
     if decisions is None and (asked.overridden or asked.deleted):
@@ -291,7 +299,7 @@ def _maintain_or_ask(
         )
         db.session.rollback()
         return page
-    _flash_the_old_ones_gone(change.gone)
+    _flash_the_old_ones(change.old, framing)
     flash_retained_notice(held.retained)
     return None
 

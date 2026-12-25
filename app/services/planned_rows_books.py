@@ -812,8 +812,8 @@ def revert_refusal(row) -> str | None:
 
     Returns:
         The refusal's sentence, or ``None`` when nothing refuses it.  A card's payment
-        left from before it was paid each payday answers for itself, whatever the books
-        hold: undone, it is no plan (:mod:`app.services.old_card_payment`).
+        left from an earlier schedule answers for itself, whatever the books hold:
+        undone, it is no plan (:mod:`app.services.old_card_payment`).
     """
     if isinstance(row, Transfer) and is_an_old_payment(row):
         return set_back_refusal(row)

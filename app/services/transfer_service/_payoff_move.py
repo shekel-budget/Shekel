@@ -53,7 +53,7 @@ from app.services.pay_calendar import DerivedPeriod
 from app.services.payoff_row import (
     asks_for_what_is_owed,
     is_payoff_row,
-    payoff_rows_beside,
+    payments_beside,
 )
 from app.utils.balance_predicates import is_projected, settled_status_ids
 
@@ -153,7 +153,7 @@ def payoff_moves(
     if not others or not is_payoff_row(transfer):
         return {}
     starts_on = transfer.pay_period.start_date
-    rows = payoff_rows_beside(transfer, starts_on)
+    rows = payments_beside(transfer, starts_on)
     return {
         target.period_id: (
             _put_off_to(transfer, target, rows) if target.start_date > starts_on
@@ -182,7 +182,7 @@ def _put_off_to(
     Args:
         transfer: The row.
         target: The later paycheck.
-        rows: :func:`~app.services.payoff_row.payoff_rows_beside`'s answer for
+        rows: :func:`~app.services.payoff_row.payments_beside`'s answer for
             *transfer* and its paycheck.
 
     Returns:

@@ -201,7 +201,8 @@ class TestTheSwitch:
 
         The repeat covers from Jan 2, the first day of the paycheck holding
         today (ruling#2669), so every unpaid payday row from it on retires,
-        Jan 2's included.  Jan 27 pays the statement closing Jan 5, valued at
+        Jan 2's included, which the page names because its day has passed
+        (step#4601).  Jan 27 pays the statement closing Jan 5, valued at
         the end of Jan 5: the $800 bought Jan 3, so $800.00.  Feb 27 pays the
         statement closing Feb 5, which holds that $800 payment, assumed on
         time (ruling#2889): $800.00 - $800.00 = $0.00.
@@ -214,7 +215,11 @@ class TestTheSwitch:
             resp = _switch(auth_client, card, "statement")
 
             assert resp.status_code == 302
-            assert _flashes(auth_client) == ["Visa's payment is saved."]
+            assert _flashes(auth_client) == [
+                "The unpaid Jan 2 payment was removed. The card is now paid on each "
+                "statement's due date.",
+                "Visa's payment is saved.",
+            ]
             assert _payment_of(template) == (
                 CardPaymentModeEnum.STATEMENT_BALANCE,
                 RecurrenceUnitEnum.DUE_DATE,
@@ -604,7 +609,7 @@ class TestAPaymentTheTermsLeftOnItsOwnDay:
             assert auth_client.post(
                 f"/accounts/{card.id}/card/terms", data=_DUE_ON_20_FORM,
             ).status_code == 302
-            assert _live_dates(template)[1:3] == [date(2026, 1, 27), date(2026, 2, 20)]
+            assert _live_dates(template)[:2] == [date(2026, 1, 27), date(2026, 2, 20)]
 
             page = _read_chooser(_switch(auth_client, card, "payoff"))
 

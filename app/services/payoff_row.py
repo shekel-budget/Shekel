@@ -102,20 +102,22 @@ def is_payoff_row(transfer: Transfer) -> bool:
     )
 
 
-def payoff_rows_beside(
+def payments_beside(
     transfer: Transfer, starts_on: date | None = None,
 ) -> list[Transfer]:
-    """Return the live payoff rows of *transfer*'s definition, in paycheck order.
+    """Return the live rows of the schedule *transfer*'s card is paid on, in paycheck order.
 
     Args:
-        transfer: A row of a card's payment on paydays, itself one of them or left
-            from before (:mod:`app.services.old_card_payment`).
+        transfer: A row of a card's repeating payment, itself one of them or left from
+            an earlier schedule (:mod:`app.services.old_card_payment`).
         starts_on: The first day of the first paycheck to read; ``None`` for all.
 
     Returns:
         The rows in *transfer*'s scenario, whatever their status, each with its
-        paycheck loaded.  One left from before the card was paid each payday is not
-        among them (:func:`is_payoff_row`): a put-off neither cancels it nor asks it.
+        paycheck loaded: the payoff rows, for a payment on paydays.  One left from an
+        earlier schedule is not among them
+        (:meth:`~app.models.recurrence_rule.RecurrenceRule.is_its_own_place`): a put-off
+        neither cancels it nor asks it.
     """
     rows = (
         db.session.query(Transfer)
@@ -131,7 +133,8 @@ def payoff_rows_beside(
     )
     if starts_on is not None:
         rows = rows.filter(PayPeriod.start_date >= starts_on)
-    return [row for row in rows if is_payoff_row(row)]
+    repeat = transfer.template.recurrence_rule
+    return [row for row in rows if repeat.is_its_own_place(row.place_in_line)]
 
 
 def sits_on_its_payday(transfer: Transfer) -> bool:
@@ -168,7 +171,7 @@ __all__ = [
     "asks_for_what_is_owed",
     "is_paid_each_payday",
     "is_payoff_row",
-    "payoff_rows_beside",
+    "payments_beside",
     "repeats_on_paydays",
     "sits_on_its_payday",
 ]

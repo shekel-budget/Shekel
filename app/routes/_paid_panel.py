@@ -102,8 +102,8 @@ class TransferUndo:
         moved: The days it moved, or ``None`` for one closed at ``$0.00``,
             which holds no payment on either side.
         leaves_it: What the undo leaves the transfer, where that is not waiting to
-            be paid again: a card's payment from before it was paid each payday is
-            left cancelled (:func:`~app.services.old_card_payment.what_an_undo_leaves`).
+            be paid again: a card's payment from an earlier schedule is left cancelled
+            (:func:`~app.services.old_card_payment.what_an_undo_leaves`).
             ``None`` for every other.
     """
 

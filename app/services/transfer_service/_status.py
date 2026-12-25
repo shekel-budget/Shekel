@@ -387,9 +387,10 @@ def apply_status_to_all_three(
     untouched (F-047 / commit C-21).
 
     **An undone payment is left CANCELLED where it is a card's old one** (step#4601,
-    :mod:`app.services.old_card_payment`): the card is paid each payday now, so unpaid
-    again it would ask for the money that payday's own payment asks for.  Two moves in
-    one act, since a paid transfer becomes nothing but unpaid (``state_machine``).
+    :mod:`app.services.old_card_payment`): the card is paid on another schedule now, so
+    unpaid again it would ask for the money that schedule's own payment asks for.  Two
+    moves in one act, since a paid transfer becomes nothing but unpaid
+    (``state_machine``).
 
     Args:
         transfer: The transfer; only it and its sides' records are written.

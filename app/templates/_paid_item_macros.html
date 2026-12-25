@@ -95,8 +95,8 @@ Undo this {{ 'deposit' if txn.is_income else 'payment' }}?
 
 {#- The same question for a transfer, whose payment is on both its accounts.  It
     names no planned amount: a payment the app works out may ask another figure
-    once this one is gone.  One from before its card was paid each payday is not
-    waiting to be paid again: `undo.leaves_it` says so in its place (step#4601). -#}
+    once this one is gone.  One from an earlier schedule of its card's payment is
+    not waiting to be paid again: `undo.leaves_it` says so in its place (step#4601). -#}
 {% macro transfer_undo_question(xfer, undo, amount, w) -%}
 {%- set then = '. ' ~ undo.leaves_it if undo.leaves_it else ', and the transfer is waiting to be paid again.' -%}
 Undo this payment?

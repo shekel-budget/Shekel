@@ -72,7 +72,7 @@ _MAR_13 = date(2026, 3, 13)
 
 _SAVED = "Visa's payment is saved."
 _ASKS_NOW = "Each payday's payment asks for what the card owes now."
-_FROM_BEFORE = "This payment is from before the card was paid each payday"
+_FROM_EARLIER = "This payment is from an earlier payment schedule"
 
 
 @pytest.fixture(name="today")
@@ -281,7 +281,7 @@ class TestWhatTheSwitchTakesOff:
         )
         db.session.commit()
 
-        assert change.gone == card_payoff.OldPaymentsGone(removed=(_JAN_27,))
+        assert change.old == card_payoff.OldPayments(removed=(_JAN_27,))
         assert not _is_there(old_id)
 
 
@@ -444,8 +444,8 @@ class TestAnOldOneFinishedBeforeTheSwitch:
         assert to_change not in said(drawn)
         button = undo_button(drawn)
         assert button.question.endswith(
-            f"is removed from both accounts. {_FROM_BEFORE}, so it will be cancelled. "
-            "The Jan 16 payment asks for what the card owes now."
+            f"is removed from both accounts. {_FROM_EARLIER}, so it will be cancelled. "
+            "The Jan 16 payment takes its place."
         )
         assert button.press(auth_client).status_code == 200
 
@@ -468,8 +468,8 @@ class TestAnOldOneFinishedBeforeTheSwitch:
         assert auth_client.post(f"/transfers/instance/{row.id}/cancel").status_code == 200
         assert _switched(auth_client, card) == [_SAVED]
         reason = (
-            f"{_FROM_BEFORE}, so it can't be set back to unpaid. "
-            "The Jan 16 payment asks for what the card owes now."
+            f"{_FROM_EARLIER}, so it can't be set back to unpaid. "
+            "The Jan 16 payment takes its place."
         )
 
         page = said(auth_client.get(f"/transfers/{row.id}/full-edit").get_data(as_text=True))
@@ -520,6 +520,5 @@ class TestAnOldOneFinishedBeforeTheSwitch:
         )
 
         assert button.question.endswith(
-            "so it will be cancelled. The card's next payment asks for what the card "
-            "owes now."
+            "so it will be cancelled. The card's next payment takes its place."
         )

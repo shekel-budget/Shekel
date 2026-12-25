@@ -22,7 +22,11 @@ import pytest
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.services import template_amount_service
-from tests._test_helpers import rebuild_calendar, state_template_price
+from tests._test_helpers import (
+    leftover_answer_for,
+    rebuild_calendar,
+    state_template_price,
+)
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_a_change_of_rhythm import (
@@ -147,7 +151,8 @@ class TestTheAmountIsTheNewSchedules:
         rent = _made(seed_user, "bill", MONTHLY, _DEC_15, "1200.00")
         with _later(auth_client, date(2025, 12, 13)):
             _saved(
-                auth_client, rent, amount="600.00", next_due_taken_by="1", is_envelope="on",
+                auth_client, rent, amount="600.00", next_due_taken_by="1",
+                leftover_answer_id=str(leftover_answer_for(is_envelope=True)),
                 **_repeats(_EVERY_PAYCHECK),
             )
 

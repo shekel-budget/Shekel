@@ -25,6 +25,7 @@ from datetime import date
 from typing import NamedTuple
 
 from app.services.definition_unarchive import books_named
+from app.utils.books_boundary import BooksDay
 
 
 class BooksHolding(NamedTuple):
@@ -56,12 +57,10 @@ class StrandedRow:
         name: What the refusal calls it: the row's own name for a live row,
             its DEFINITION's name for a hidden one (*is_hidden*), which the
             owner finds on the archived list and nowhere else.
-        books_day: The day the books are compared with, for the placement
+        compared: The day the books are compared with, for the placement
             the walk gives the row
-            (:meth:`~app.services.recurrence.ResolvedRecurrence.books_day`).
-        is_envelope: Whether *books_day* is the row's paycheck's last day
-            (an envelope) rather than its due day, which is what the refusal
-            has to say to be true.
+            (:meth:`~app.services.recurrence.ResolvedRecurrence.books_day`),
+            and whether it is the row's paycheck's last day or its due day.
         is_hidden: Whether the row is hidden by its definition's archive --
             one its unarchive would bring back (ruling **R-PC93**) -- which
             the owner cannot see, let alone mark paid, until they unarchive.
@@ -77,8 +76,7 @@ class StrandedRow:
     """
 
     name: str
-    books_day: date
-    is_envelope: bool
+    compared: BooksDay
     is_hidden: bool = False
     holding: BooksHolding | None = None
     dropped: bool = True
@@ -95,17 +93,13 @@ class StrandedRow:
             row reads ``"Rent" is archived and still holds an unpaid item due
             2026-01-01 that unarchiving would bring back``, R-PC93's words.
         """
-        where = (
-            f"in the paycheck ending {self.books_day.isoformat()}"
-            if self.is_envelope
-            else f"due {self.books_day.isoformat()}"
-        )
+        where = self.compared.where()
         if self.is_hidden:
             return (
                 f'"{self.name}" is archived and still holds an unpaid item '
                 f"{where} that unarchiving would bring back"
             )
-        if not self.is_envelope:
+        if not self.compared.ends_a_paycheck:
             where = f"and {where}"
         return f'"{self.name}" is still projected {where}'
 

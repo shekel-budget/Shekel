@@ -44,6 +44,7 @@ from app.utils.db_errors import is_unique_violation
 
 from tests._test_helpers import (
     freeze_today, make_every_period_rule, start_test_pay_list,
+    leftover_answer_for,
 )
 
 
@@ -92,6 +93,7 @@ def _create_profile(seed_user):
         account_id=seed_user["account"].id,
         category_id=cat.id,
         transaction_type_id=income_type.id,
+        leftover_answer_id=leftover_answer_for(),
         name="Day Job",
         is_active=True,
     )

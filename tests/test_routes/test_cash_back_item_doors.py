@@ -11,7 +11,7 @@ an account, a definition or a row the item is not goes through.
 * the account edit door re-typing a card holding its item
   (:data:`app.utils.account_validation.CASH_BACK_ITEM_KEEPS_ITS_CARD`);
 * the definition's own edit form, its save, its archive and its delete
-  (:data:`app.routes.templates.crud.CASH_BACK_ITEM_HAS_NO_FORM`);
+  (:data:`app.routes.templates._edit.CASH_BACK_ITEM_HAS_NO_FORM`);
 * the grid's full-edit card offers no *Make this repeat* for one of its rows;
 * the doors of a row holding a redemption: its Status stays Paid, it goes on
   tracking its entries, it takes no typed amount and no purchase added by hand,
@@ -36,14 +36,20 @@ from app.models.account import Account
 from app.models.ref import AccountType
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
-from app.routes.templates.crud import CASH_BACK_ITEM_HAS_NO_FORM
+from app.routes.templates._edit import CASH_BACK_ITEM_HAS_NO_FORM
 from app.services import template_amount_service, transaction_service
 from app.services.card_cash_back import NO_PRICE, cash_back_item_for
 from app.services.one_off import OneOffToPlace, place_one_off, place_row_of
 from app.services.settle_day import SettleDay
 from app.utils.account_validation import CASH_BACK_ITEM_KEEPS_ITS_CARD
 from app.utils.dates import display_today
-from tests._test_helpers import add_entry, create_account_of_type, derived_span
+from tests._test_helpers import (
+    add_entry,
+    create_account_of_type,
+    derived_span,
+    leftover_answer_for,
+    is_an_envelope,
+)
 from tests.test_routes._undo_button import said, undo_button
 from tests.test_services.test_statement_match._builders import redeemed_by_hand
 
@@ -68,7 +74,7 @@ def _one_off(seed_user, period, *, account=None, is_envelope=False):
             account_id=(account or seed_user["account"]).id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             name="Kindle",
-            is_envelope=is_envelope,
+            leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
             amount=Decimal("12.34"),
             category_id=seed_user["categories"]["Groceries"].id,
         ),
@@ -317,15 +323,16 @@ class TestARowHoldingARedemption:
         assert db.session.get(Transaction, kindle.id).status.is_settled is False
 
     @pytest.mark.parametrize("fields", (
-        {"is_envelope": "false"}, {"settled_amount": "30.00"},
-    ))
+        lambda: {"leftover_answer_id": leftover_answer_for()},
+        lambda: {"settled_amount": "30.00"},
+    ), ids=("a bill's answer", "a typed Actual"))
     def test_it_stays_its_redemptions(
         self, auth_client, seed_user, seed_periods_today, fields,
     ):
-        """Tracking unticked, or an Actual typed over it: refused, -$25.00 as it was."""
+        """Made unpaid until paid, or an Actual typed over it: refused, -$25.00 as it was."""
         cash_back, _kindle = _paid_rows(seed_user, seed_periods_today)
 
-        refused = _save(auth_client, cash_back, **fields)
+        refused = _save(auth_client, cash_back, **fields())
 
         assert refused.status_code == 400
         assert (
@@ -334,7 +341,7 @@ class TestARowHoldingARedemption:
         ) in unescape(refused.get_data(as_text=True))
         db.session.expire_all()
         row = db.session.get(Transaction, cash_back.id)
-        assert row.template.is_envelope is True
+        assert is_an_envelope(row.template) is True
         assert [entry.amount for entry in row.entries] == [Decimal("-25.00")]
 
     def test_a_figure_typed_for_it_re_prices_nothing(
@@ -414,8 +421,8 @@ class TestARowHoldingARedemption:
         ).group(0)
         assert undo_button(html) is None
         assert undo_button(control).words == "Reopen"
-        assert 'name="is_envelope"' not in html
-        assert 'name="is_envelope"' in control
+        assert 'name="leftover_answer_id"' not in html
+        assert 'name="leftover_answer_id"' in control
         assert 'name="settled_amount"' not in html
         assert (
             f"{cash_back.name} is cash back your card has already redeemed, so it "

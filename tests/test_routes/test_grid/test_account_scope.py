@@ -19,6 +19,7 @@ from tests._test_helpers import (
     make_expense_template,
     one_off_row_of,
     resolved_amount,
+    leftover_answer_for,
 )
 from app.models.amount_ownership import AmountOwnership
 
@@ -124,6 +125,7 @@ class TestAccountIdColumn:
             "pay_period_id": seed_periods_today[0].id,
             "scenario_id": scenario.id,
             "transaction_type_id": expense_type.id,
+            "leftover_answer_id": leftover_answer_for(),
             "estimated_amount": "99.99",
         })
         assert resp.status_code == 201
@@ -154,6 +156,7 @@ class TestAccountIdColumn:
             "pay_period_id": seed_periods_today[0].id,
             "scenario_id": scenario.id,
             "transaction_type_id": expense_type.id,
+            "leftover_answer_id": leftover_answer_for(),
             "estimated_amount": "12.50",
             "name": "Farmers market",
         })
@@ -185,6 +188,7 @@ class TestAccountIdColumn:
             "pay_period_id": seed_periods_today[0].id,
             "scenario_id": scenario.id,
             "transaction_type_id": expense_type.id,
+            "leftover_answer_id": leftover_answer_for(),
             "estimated_amount": "20.00",
             "name": "",
         })
@@ -207,6 +211,7 @@ class TestAccountIdColumn:
             "pay_period_id": seed_periods_today[0].id,
             "scenario_id": scenario.id,
             "transaction_type_id": expense_type.id,
+            "leftover_answer_id": leftover_answer_for(),
             "estimated_amount": "50.00",
         })
         assert resp.status_code == 422
@@ -226,6 +231,7 @@ class TestAccountIdColumn:
             "pay_period_id": seed_periods_today[0].id,
             "scenario_id": scenario.id,
             "transaction_type_id": expense_type.id,
+            "leftover_answer_id": leftover_answer_for(),
             "estimated_amount": "50.00",
         })
         assert resp.status_code == 404
@@ -653,6 +659,7 @@ class TestAccountScopedGrid:
             "pay_period_id": seed_periods_today[0].id,
             "scenario_id": scenario.id,
             "transaction_type_id": income_type.id,
+            "leftover_answer_id": leftover_answer_for(),
             "estimated_amount": "250.00",
         })
         assert resp.status_code == 201

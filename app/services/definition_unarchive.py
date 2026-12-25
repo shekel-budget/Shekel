@@ -125,7 +125,8 @@ from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.recurrence import ResolvedRecurrence, occurrence_walk
 from app.services.recurring_definition import resolved_rule_of
 from app.utils.balance_predicates import is_projected_clause
-from app.utils.books_boundary import books_hold, row_books_day
+from app.utils.books_boundary import BooksDay, books_hold, row_books_day
+from app.utils.leftover import EnvelopePaychecks
 
 
 @dataclass(frozen=True)
@@ -144,10 +145,10 @@ class UnarchiveScope:
         definition: The
             :class:`~app.models.transaction_template.TransactionTemplate` or
             :class:`~app.models.transfer_template.TransferTemplate`.
-        inside_the_books: Every occurrence its books drop, mapped to the day
-            the books are compared with for its placement
-            (:attr:`BooksReading.inside`): the hidden rows answering one stay
-            deleted.
+        inside_the_books: Every occurrence its books drop, mapped to the
+            :class:`~app.utils.books_boundary.BooksDay` they are compared with
+            for its placement (:attr:`BooksReading.inside`): the hidden rows
+            answering one stay deleted.
         own_day_inside: Every hidden row whose OWN compared day the books
             of the account it sits on hold (:func:`own_day_held`, rulings
             **R-PC96**, **R-PC98** and **R-PC99**), by row id, mapped to
@@ -158,9 +159,6 @@ class UnarchiveScope:
         books_opened_on: The definition's books floor, which the notice
             quotes for a row only its WALK drops; ``None`` when it has none,
             and then the walk drops nothing.
-        is_envelope: Whether the compared day is a paycheck's last day
-            (ruling **R-PC89**) rather than a due day, which the notice has
-            to say to be true.
         among: The ids of the hidden rows the scope speaks for, or ``None``
             for every one.  The conflict chooser asks about the rows its
             owner picked alone
@@ -175,7 +173,6 @@ class UnarchiveScope:
     own_day_inside: dict
     held_by: dict
     books_opened_on: date | None
-    is_envelope: bool
     among: frozenset | None = None
 
     def _hidden(self) -> tuple:
@@ -274,7 +271,8 @@ class BooksReading:
     Attributes:
         inside: ``{occurrence: compared day}`` for every occurrence the
             definition's books drop (the rows answering one are judged by
-            the WALK's day for its placement).
+            the WALK's :class:`~app.utils.books_boundary.BooksDay` for its
+            placement).
     """
 
     inside: dict
@@ -321,8 +319,8 @@ def books_reading(
 
 
 def own_books_day(
-    row, calendar: PayCalendar, *, is_envelope: bool, rewrite=None,
-) -> date:
+    row, calendar: PayCalendar, *, envelopes: EnvelopePaychecks, rewrite=None,
+) -> BooksDay:
     """Return the day the books are compared with for a row judged by its own day.
 
     Rulings **R-PC96**, **R-PC98** and **R-PC99**: a row is judged where it
@@ -338,19 +336,20 @@ def own_books_day(
         row: The :class:`~app.models.transaction.Transaction` or
             :class:`~app.models.transfer.Transfer`.
         calendar: The owner's pay calendar, which gives the paycheck's end.
-        is_envelope: Whether its definition is an envelope.
+        envelopes: In which paychecks its definition's rows are envelopes, read
+            for the one it sits in, or the one the save moves it to.
         rewrite: See :func:`own_day_held`.
 
     Returns:
-        The day :func:`~app.utils.books_boundary.books_hold` is asked of.
+        The :class:`~app.utils.books_boundary.BooksDay`.
     """
     placed = row if rewrite is None else rewrite
+    period = calendar.require_period(
+        replace(FiledRow.for_row(row), period_id=placed.pay_period_id),
+    )
     return row_books_day(
-        placed.due_date,
-        calendar.require_period(
-            replace(FiledRow.for_row(row), period_id=placed.pay_period_id),
-        ).end_date,
-        is_envelope=is_envelope,
+        placed.due_date, period.end_date,
+        is_envelope=envelopes.on(period.start_date),
     )
 
 
@@ -358,18 +357,18 @@ class OwnDayHeld(NamedTuple):
     """A row whose own day the books of the account it sits on hold (ruling R-PC99).
 
     Attributes:
-        day: Its own compared day (:func:`own_books_day`).
+        compared: Its own compared day (:func:`own_books_day`).
         opened_on: The opening of the books holding it: the latest among the
             accounts it sits on
             (:func:`~app.services.balance_at.row_books_opened_on`).
     """
 
-    day: date
+    compared: BooksDay
     opened_on: date
 
 
 def own_day_held(
-    row, calendar: PayCalendar, memo: dict, *, is_envelope: bool,
+    row, calendar: PayCalendar, memo: dict, *, envelopes: EnvelopePaychecks,
     rewrite=None,
 ) -> OwnDayHeld | None:
     """Return *row*'s own day when the books of the account it sits on hold it.
@@ -401,8 +400,8 @@ def own_day_held(
             :func:`~app.services.balance_at.row_books_opened_on` reads
             through; a restatement's holds the candidate day for the account
             it restates.
-        is_envelope: Whether the row's definition is an envelope (ruling
-            **R-PC89**), as the save being graded would leave it.
+        envelopes: In which paychecks the row's definition's rows are envelopes,
+            as the save being graded would leave it (ruling **R-PC89**).
         rewrite: The fields the save's own regeneration writes onto *row*
             (a value of
             :attr:`~app.services.recurrence_engine.RegenerationPreview.rewrites`:
@@ -416,10 +415,10 @@ def own_day_held(
     opened_on = row_books_opened_on(row if rewrite is None else rewrite, memo)
     if opened_on is None:
         return None
-    day = own_books_day(row, calendar, is_envelope=is_envelope, rewrite=rewrite)
-    if books_hold(opened_on, day):
+    compared = own_books_day(row, calendar, envelopes=envelopes, rewrite=rewrite)
+    if books_hold(opened_on, compared.day):
         return None
-    return OwnDayHeld(day=day, opened_on=opened_on)
+    return OwnDayHeld(compared=compared, opened_on=opened_on)
 
 
 def rows_held_where_they_sit(
@@ -431,7 +430,7 @@ def rows_held_where_they_sit(
     **The one loader of ruling R-PC99's question**, read by the unarchive
     (over the hidden rows) and by every refusal in
     ``app.services.planned_rows_books`` (over the planned ones), with the
-    envelope flag its books composition reads
+    envelope paychecks its books composition reads
     (:func:`~app.services.balance_at.definition_books`) -- the edited
     object's own at an edit door.  The query loads only rows the books COULD
     hold (:func:`_could_be_held`), so the books-opening card, asking at every
@@ -455,14 +454,14 @@ def rows_held_where_they_sit(
     """
     rewrites = {} if rewrites is None else rewrites
     _table_order, model, _template_fk = rows_of(definition)
-    is_envelope = definition_books(definition, memo).is_envelope
+    envelopes = definition_books(definition, memo).envelopes
     worth_asking = _could_be_held(model, definition.user_id, memo)
     if rewrites:
         worth_asking = or_(worth_asking, model.id.in_(sorted(rewrites)))
     held = {}
     for row in db.session.query(model).filter(*criteria, worth_asking).all():
         own = own_day_held(
-            row, calendar, memo, is_envelope=is_envelope,
+            row, calendar, memo, envelopes=envelopes,
             rewrite=rewrites.get(row.id),
         )
         if own is not None:
@@ -529,10 +528,9 @@ def unarchive_scope(
 ) -> UnarchiveScope:
     """Return what unarchiving *definition* would restore and leave deleted.
 
-    A recurring definition's floor and envelope flag are the ones its
-    resolution carries -- the composition its walk took.  A rule-less
-    definition has no resolution, so they are read off it through the SAME
-    producer that composition reads
+    A recurring definition's floor is the one its resolution carries -- the
+    composition its walk took.  A rule-less definition has no resolution, so
+    it is read off it through the SAME producer that composition reads
     (:func:`~app.services.balance_at.definition_books`).  Every hidden row is
     judged on its own day too, against the books of the account it sits on
     (:func:`own_day_held`, rulings **R-PC96** and **R-PC99**), the governing
@@ -553,12 +551,10 @@ def unarchive_scope(
     Raises:
         RecurrenceGenerationError: See :func:`books_reading`.
     """
-    if resolved is None:
-        books = definition_books(definition, {})
-        books_opened_on, is_envelope = books.opened_on, books.is_envelope
-    else:
-        books_opened_on = resolved.books_opened_on
-        is_envelope = resolved.is_envelope
+    books_opened_on = (
+        definition_books(definition, {}).opened_on if resolved is None
+        else resolved.books_opened_on
+    )
     own_day_inside, held_by = _own_day_inside(definition, calendar)
     return UnarchiveScope(
         definition=definition,
@@ -566,7 +562,6 @@ def unarchive_scope(
         own_day_inside=own_day_inside,
         held_by=held_by,
         books_opened_on=books_opened_on,
-        is_envelope=is_envelope,
     )
 
 
@@ -591,7 +586,6 @@ def scope_holding_nothing_back(definition) -> UnarchiveScope:
         own_day_inside={},
         held_by={},
         books_opened_on=None,
-        is_envelope=False,
     )
 
 
@@ -617,7 +611,7 @@ def _own_day_inside(definition, calendar: PayCalendar) -> tuple[dict, dict]:
         definition, _hidden_rows(definition), calendar, {},
     )
     return (
-        {row_id: own.day for row_id, (own, _row) in held.items()},
+        {row_id: own.compared for row_id, (own, _row) in held.items()},
         {row_id: own.opened_on for row_id, (own, _row) in held.items()},
     )
 
@@ -661,8 +655,10 @@ def stays_deleted_notice(scope: UnarchiveScope) -> str | None:
     its occurrence's compared day and says its schedule no longer produces
     it, since it does not sit inside the books that drop it -- its definition
     moved to another account after its paycheck ended.  One sentence per
-    books, so every row the scope leaves deleted is named, and none as inside
-    books it does not sit in.
+    books and per which day was compared, so every row the scope leaves deleted
+    is named, none as inside books it does not sit in, and none by a paycheck's
+    last day as though it were a due day: an item can be an envelope in one of
+    its paychecks and a bill in the next (step#6530).
 
     Args:
         scope: The unarchive's :class:`UnarchiveScope`, read before its
@@ -675,23 +671,25 @@ def stays_deleted_notice(scope: UnarchiveScope) -> str | None:
     groups: dict = {}
     for row in db.session.query(model).filter(*scope.stays_deleted()).all():
         if row.id in scope.own_day_inside:
+            compared = scope.own_day_inside[row.id]
             key = (True, definition_money_accounts(row), scope.held_by[row.id])
-            day = scope.own_day_inside[row.id]
         else:
+            compared = scope.inside_the_books[row.occurs_on]
             key = (
                 False, definition_money_accounts(scope.definition),
                 scope.books_opened_on,
             )
-            day = scope.inside_the_books[row.occurs_on]
-        groups.setdefault(key, []).append(day)
+        groups.setdefault((*key, compared.ends_a_paycheck), []).append(
+            compared.day,
+        )
     if not groups:
         return None
     return " ".join(
         _stays_deleted_sentence(
             sorted(days), sits_inside, _possessive(accounts, opened_on),
-            opened_on, is_envelope=scope.is_envelope,
+            opened_on, ends_a_paycheck=ends_a_paycheck,
         )
-        for (sits_inside, accounts, opened_on), days in sorted(
+        for (sits_inside, accounts, opened_on, ends_a_paycheck), days in sorted(
             groups.items(), key=lambda group: min(group[1]),
         )
     )
@@ -699,7 +697,7 @@ def stays_deleted_notice(scope: UnarchiveScope) -> str | None:
 
 def _stays_deleted_sentence(
     days: list, sits_inside: bool, books: str, opened_on: date,
-    *, is_envelope: bool,
+    *, ends_a_paycheck: bool,
 ) -> str:
     """Return one sentence of :func:`stays_deleted_notice`, over one books.
 
@@ -709,7 +707,7 @@ def _stays_deleted_sentence(
             rather than only answering occurrences their walk drops.
         books: The accounts, in the possessive (:func:`books_named`).
         opened_on: Those books' opening day.
-        is_envelope: Whether the days are paychecks' last days.
+        ends_a_paycheck: Whether the days are paychecks' last days.
 
     Returns:
         The sentence.
@@ -717,7 +715,7 @@ def _stays_deleted_sentence(
     first, last = days[0].isoformat(), days[-1].isoformat()
     span = first if first == last else f"{first} to {last}"
     one = len(days) == 1
-    if is_envelope:
+    if ends_a_paycheck:
         where = f"in the paycheck{'' if one else 's'} ending {span}"
     else:
         where = f"due {span}"

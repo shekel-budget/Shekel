@@ -35,6 +35,7 @@ from datetime import date
 from itertools import islice
 
 from sqlalchemy import or_
+from sqlalchemy.orm import selectinload
 
 from app import ref_cache
 from app.enums import RecurrenceUnitEnum
@@ -63,6 +64,7 @@ from app.services.pay_calendar import (
     span_starting_on_or_after,
 )
 from app.services.pay_rhythm import FixedDays
+from app.services.paycheck_leftover_service import choose_again
 from app.services.recurrence import (
     DueOn,
     EndsOnDate,
@@ -163,11 +165,15 @@ class KeptBill:
         due: The date it falls due on under its schedule, or ``None`` where the change
             moves its paycheck alone: one paid, cancelled or deleted, and one its owner
             put there by hand.
+        chosen: What its owner chose for money left over in the paycheck it leaves
+            (``Transaction.leftover_choice``), a ``ref.leftover_answers`` id, or ``None``
+            for one left as usual.
     """
 
     row: Transaction | Transfer
     payday: date
     due: date | None
+    chosen: int | None = None
 
 
 @dataclass(frozen=True)
@@ -209,7 +215,7 @@ class LinesPlan:
         )
 
     def settle_bills(self, ids: Mapping[date, int]) -> None:
-        """Put each kept bill in its paycheck, on its date.
+        """Put each kept bill in its paycheck, on its date, with what was chosen for it.
 
         Args:
             ids: ``{payday: budget.pay_periods.id}``, the new paydays saved.
@@ -222,14 +228,16 @@ class LinesPlan:
             row, period = bill.row, paychecks[bill.payday]
             if bill.due is None:
                 _follow_the_paycheck(row, period.period_id)
-                continue
-            if row.template not in dating:
-                dating[row.template] = RowDating.of(row.template)
-            dates = dating[row.template].of_a_kept_row(row, period, bill.due)
-            if isinstance(row, Transfer):
-                transfer_service.re_date(row, bill.due, period.period_id, dates)
             else:
-                dates.put_on(row, bill.due, period.period_id)
+                if row.template not in dating:
+                    dating[row.template] = RowDating.of(row.template)
+                dates = dating[row.template].of_a_kept_row(row, period, bill.due)
+                if isinstance(row, Transfer):
+                    transfer_service.re_date(row, bill.due, period.period_id, dates)
+                else:
+                    dates.put_on(row, bill.due, period.period_id)
+            if bill.chosen is not None:
+                choose_again(row, bill.chosen)
         db.session.flush()
 
     def restate_rules(self, ids: Mapping[date, int]) -> None:
@@ -506,11 +514,14 @@ def _bills_in(period_ids: Collection[int]) -> list[Transaction | Transfer]:
         period_ids: The paychecks.
 
     Returns:
-        Every row holding a place in its schedule's line, deleted ones included.
+        Every row holding a place in its schedule's line, deleted ones included, each
+        transaction with what was chosen for its paycheck's money left over.
     """
     return [
-        row for model in (Transaction, Transfer)
-        for row in db.session.query(model).filter(
+        row for model, reads in (
+            (Transaction, (selectinload(Transaction.leftover_choice),)), (Transfer, ()),
+        )
+        for row in db.session.query(model).options(*reads).filter(
             model.pay_period_id.in_(period_ids),
             model.place_in_line.isnot(None),
         ).order_by(model.id)
@@ -563,7 +574,11 @@ def _in_a_saved_paycheck(
     """Return *row* in *paycheck*, or ``None`` for one the schedule only projects."""
     if paycheck is None or paycheck.is_projected:
         return None
-    return KeptBill(row=row, payday=paycheck.start_date, due=due)
+    choice = row.leftover_choice if isinstance(row, Transaction) else None
+    return KeptBill(
+        row=row, payday=paycheck.start_date, due=due,
+        chosen=None if choice is None else choice.leftover_answer_id,
+    )
 
 
 def _dates_through_the_horizon(

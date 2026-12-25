@@ -28,7 +28,7 @@ from app.models.ref import (
     RaiseType,
 )
 from app import ref_cache, tax_law
-from app.enums import RecurrenceUnitEnum, TxnTypeEnum
+from app.enums import LeftoverAnswerEnum, RecurrenceUnitEnum, TxnTypeEnum
 from app.schemas.validation import state_certificate_refusal
 from app.services import (
     account_service,
@@ -269,6 +269,10 @@ def _paycheck_template(
         category_id=category_id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
         name=data["name"],
+        # Income's one answer.
+        leftover_answer_id=ref_cache.leftover_answer_id(
+            LeftoverAnswerEnum.UNPAID_UNTIL_PAID,
+        ),
         is_active=True,
     )
     db.session.add(template)

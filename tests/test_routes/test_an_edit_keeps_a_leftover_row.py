@@ -30,7 +30,11 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import recurrence_engine, transfer_recurrence
 from app.services.balance_at import BalanceContext, balance_at
-from tests._test_helpers import create_account_of_type, state_template_price
+from tests._test_helpers import (
+    create_account_of_type,
+    state_template_price,
+    leftover_answer_for,
+)
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_repeating_row_moved import (
     _bill,
@@ -413,7 +417,7 @@ class TestTheBooksStillBoundIt:
         row.  The row stays now, outside the books, so there is nothing to refuse.
         """
         envelope = _bill(seed_user, seed_user["account"], _FEB_5)
-        envelope.is_envelope = True
+        envelope.leftover_answer_id = leftover_answer_for(is_envelope=True)
         _funded_from(envelope, _ON_OR_AFTER)
         row_id = _row_of(envelope, _FEB_5).id
         later = _account_opened_on(seed_user, "Later", _FEB_14)

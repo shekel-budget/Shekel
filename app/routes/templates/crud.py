@@ -31,51 +31,37 @@ from app.services import (
     account_service,
     category_service,
     definition_delete,
-    definition_edit,
     recurrence_engine,
     template_amount_service,
 )
 from app.services.account_resolver import resolve_grid_account
 from app.services.balance_at import BalanceContext
-from app.services.card_cash_back_item import is_a_cash_back_item
 from app.services.generation_schedule import GenerationSchedule
-from app.services.off_schedule import by_hand_off_schedule
 from app.utils.balance_predicates import is_projected_clause
-from app.routes.templates._instances import propagate_to_non_repeating_rows
+from app.routes.templates._edit import (
+    TXN_TEMPLATE_KIND,
+    SavedEdit,
+    cash_back_item_refusal,
+    save_the_edit,
+    stale_edit,
+)
+from app.routes.templates._leftover import LeftoverFormState, edit_form_leftover
 from app.routes.templates._validation import validate_template_form
 from app.routes._commit_helpers import (
     STALE_ACTION_MESSAGE,
-    STALE_EDITING_MESSAGE,
     StaleConflictContext,
     commit_or_handle_stale,
     handle_stale_form_conflict,
 )
 from app.routes._edit_form_amount import (
     edit_form_amount,
-    refuse_a_typed_worked_out_amount,
     say_which_later_entry_went,
-    state_the_typed_amount,
 )
 from app.routes._coming_dates import coming_dates_fragment
-from app.routes._next_due import settle_next_due_for_update
 from app.routes._recurrence_preview import recurrence_preview_fragment
+from app.routes._recurrence_regenerate import regenerate_unedited
 from app.services.recurrence import RowsComeOn, cadences_without_a_card
-from app.services.recurring_definition import rows_an_edit_adds
-from app.routes._recurrence_conflict_chooser import RecurrenceConflictKind
-from app.routes._recurrence_regenerate import (
-    PreEditTemplateState,
-    regenerate_or_conflict_chooser,
-    regenerate_unedited,
-)
-from app.routes._recurrence_form_helpers import (
-    author_recurrence_for_create,
-    resolve_recurrence_rule_for_update,
-)
-from app.routes._recurrence_form_refusals import (
-    RecurrenceFormContext,
-    StrandingCheck,
-    refuse_stranding_save,
-)
+from app.routes._recurrence_form_helpers import author_recurrence_for_create
 from app.routes._recurrence_form_render import (
     create_form_recurrence_state,
     edit_form_recurrence_state,
@@ -142,6 +128,7 @@ def new_template():
         # the shared form never references an undefined value.
         amount_history_rows=[],
         form_amount=None,
+        leftover=LeftoverFormState(),
     )
 
 
@@ -156,7 +143,7 @@ def create_template():
         return payload
     data = payload
 
-    # Validate account/category ownership + expense-only tracking.
+    # Validate account/category ownership + the definition's own rules.
     invalid = validate_template_form(
         data, on_invalid=RedirectTarget("templates.new_template"),
     )
@@ -234,43 +221,6 @@ def create_template():
     return redirect(url_for("templates.list_templates"))
 
 
-#: Why the definition's own doors refuse a card's Cash back item (step#1038,
-#: ruling#5568).  Formatted with the item's name, which the owner may have
-#: changed.  The item is what every redemption on its card is an entry under,
-#: so it stays on its card, stays spending whose entries are money back
-#: (ruling#5812) and never repeats, and it goes with its last row (ruling
-#: R-BAL27); what may change about it, its name and category, changes from one
-#: of its rows on the grid (ruling R-BAL23).
-CASH_BACK_ITEM_HAS_NO_FORM = (
-    "'{name}' is your card's Cash back item, which holds the cash back the "
-    "card has redeemed, so it stays on its card, never repeats, and goes when "
-    "its last row is deleted. Rename it or give it a category from one of its "
-    "rows on the grid."
-)
-
-
-def _cash_back_item_refusal(template: TransactionTemplate) -> "Response | None":
-    """Return the refusal of this door for a card's Cash back item, else ``None``.
-
-    Asked first by every door here that could move the item off its card,
-    make it income, give it a repeat or archive it (step#1038): its edit
-    form and save, its archive, and its delete, which would archive an item
-    holding history.  The grid's popover offers no *Make this repeat* for one
-    of its rows, so this is reached only by a typed address or a stale page.
-
-    Args:
-        template: The definition, owner-checked by the route.
-
-    Returns:
-        A redirect to the grid carrying :data:`CASH_BACK_ITEM_HAS_NO_FORM`, or
-        ``None`` when *template* is no card's Cash back item.
-    """
-    if not is_a_cash_back_item(template.id):
-        return None
-    flash(CASH_BACK_ITEM_HAS_NO_FORM.format(name=template.name), "warning")
-    return redirect(url_for("grid.index"))
-
-
 @templates_bp.route("/templates/<int:template_id>/edit", methods=["GET"])
 @require_owner
 def edit_template(template_id):
@@ -278,7 +228,7 @@ def edit_template(template_id):
     template = get_or_404(TransactionTemplate, template_id)
     if template is None:
         abort(404)
-    refused = _cash_back_item_refusal(template)
+    refused = cash_back_item_refusal(template)
     if refused is not None:
         return refused
 
@@ -341,20 +291,8 @@ def edit_template(template_id):
         # a salary profile's definition, the line naming the profile with
         # today's paycheck and no box (ruling#2694).
         form_amount=edit_form_amount(template, pass_ctx, today),
+        leftover=edit_form_leftover(template, pass_ctx.calendar(), today),
     )
-
-
-# The transaction-template kind for the shared regenerate-or-chooser flow:
-# how to regenerate, resolve, load, and re-edit an expense / income row.  What
-# a conflicted row is worth is not the kind's to say: the chooser prices its
-# rows as one set through the amount model (step#4093).
-_TXN_TEMPLATE_KIND = RecurrenceConflictKind(
-    model=Transaction,
-    regenerate_fn=recurrence_engine.regenerate_for_template,
-    preview_fn=recurrence_engine.preview_regeneration_for_template,
-    resolve_fn=recurrence_engine.resolve_conflicts,
-    update_endpoint="templates.update_template",
-)
 
 
 @templates_bp.route("/templates/<int:template_id>", methods=["POST"])
@@ -377,7 +315,7 @@ def update_template(template_id):
         abort(404)
     # A card's Cash back item is refused before its form is read, in the
     # chained-refusal shape this route's recurrence step uses below.
-    payload = _cash_back_item_refusal(template) or load_form_or_redirect(
+    payload = cash_back_item_refusal(template) or load_form_or_redirect(
         _update_schema,
         RedirectTarget("templates.edit_template", {"template_id": template_id}),
     )
@@ -385,21 +323,10 @@ def update_template(template_id):
         return payload
     data = payload
 
-    # The load / version-guard / pop / resolve preamble below is the
-    # standard parallel-CRUD update shape it shares with
-    # ``transfers.update_transfer_template``.  Its substantive steps are
-    # already DRY: the optimistic-lock guard (``handle_stale_form_conflict``)
-    # and the recurrence-rule resolution (``resolve_recurrence_rule_for_update``)
-    # live in the shared F-24 helper module.  What remains duplicated is only
-    # the ORDER in which this route invokes those helpers; folding that call
-    # sequence into a further helper would couple two separate template
-    # domains (transaction-template envelope tracking + name propagation vs
-    # transfer-template name-uniqueness + loan-destination rules) behind awkward
-    # multi-value returns for no real gain (coding-standards rule 13).
-    # Pylint: ``duplicate-code`` -- one-sided disable; only the call sequence
-    # is shared with ``transfers.update_transfer_template`` per the R0801
-    # mechanics in ``docs/audits/pylint-cleanup/plan.md`` (Phase 2 working
-    # notes).
+    # Pylint: ``duplicate-code`` -- one-sided disable; only the call sequence, load
+    # then version guard, is shared with ``transfers.update_transfer_template`` per
+    # the R0801 mechanics in ``docs/audits/pylint-cleanup/plan.md`` (Phase 2 working
+    # notes).  Each step is already a shared helper.
     # pylint: disable=duplicate-code
     # Stale-form check (commit C-18 / F-010).  Routed through the
     # F-26 helper so the pre-flush optimistic-locking guard shares a
@@ -408,176 +335,17 @@ def update_template(template_id):
     submitted_version = data.pop("version_id", None)
     if submitted_version is not None and submitted_version != template.version_id:
         return handle_stale_form_conflict(
-            StaleConflictContext(
-                logger=logger,
-                log_label="update_template",
-                log_id=template_id,
-                flash_message=STALE_EDITING_MESSAGE.format(
-                    noun="recurring transaction",
-                ),
-                redirect=RedirectTarget(
-                    "templates.edit_template",
-                    {"template_id": template_id},
-                ),
-            ),
+            stale_edit(template_id),
             submitted=submitted_version,
             current=template.version_id,
         )
 
-
-    # ``start_period_id`` needs no pop here since plan step R7b-4: the
-    # transaction-template schema no longer declares it, so no submission can
-    # carry it into the field-update loop below.  It used to be popped
-    # because the field was on the shared recurrence mixin and this form
-    # collected it only at creation.
-    # What the form stated about the recurrence, which the schema's
-    # ``@post_load`` consumed every recurrence control into (plan step R7e):
-    # each field stated, cleared or not mentioned -- a disabled control, or a
-    # partial update, which the helpers read as "leave the stored one alone".
-    submission = data.pop(RECURRENCE_SUBMISSION_KEY)
-
-    # The PRE-WRITE pass the before-images and the refusals read (plan step
-    # R7d-f); regeneration below builds its own after the write.
-    pass_ctx = BalanceContext.build(current_user.id)
-    # What the date typed in "Next due" does to the bills there are, settled before
-    # anything below reads the submission (ruling#5860).
-    submission = settle_next_due_for_update(
-        template, data, submission, pass_ctx=pass_ctx,
-        redirect=RedirectTarget(
-            "templates.edit_template", {"template_id": template_id},
-        ),
-    )
-    if isinstance(submission, Response):
-        return submission
-    # The template's before-image, captured BEFORE anything overwrites it
-    # (plan step R2e-1).  ``had_recurrence_rule`` is what lets the
-    # regeneration below tell "the user just cleared the recurrence" -- which
-    # must sweep the instances the deleted rule generated -- from "this
-    # template never recurred", which must not; ``series`` is what the save says it
-    # dropped an entry from, and which one it was says whether the amount below is a
-    # new schedule's (task#6205).
-    before = PreEditTemplateState(
-        series=template_amount_service.series_image(template),
-        series_number=template_amount_service.current_series(template),
-        had_recurrence_rule=template.recurs,
-        # The account the bill is on before the save: the chooser asks
-        # whether its rows changed by hand move when the save moves it
-        # (ruling#3230).
-        account_id=template.account_id,
-        category_id=template.category_id,
-        # What this save says of the rows it adds to a card, handed to the
-        # refusal and the regeneration alike (task#4849).
-        comes_on=rows_an_edit_adds(template, pass_ctx, submission, display_today()),
-        # The save asks about none of these again (task#6204).
-        by_hand_off_schedule=by_hand_off_schedule(template, pass_ctx),
-    )
-
-    # What the stranded-row refusal below reads of the definition as it
-    # STANDS -- the rows its unarchive would restore -- asked before the edit
-    # touches it (rulings R-PC93, R-PC95).
-    stranding = StrandingCheck.before_the_edit(
-        template, pass_ctx, before.comes_on,
-    )
-    # Re-point, rebuild, or clear the recurrence rule from the submission
-    # (F-24).  The helper dispatches the existing-rule (mutate in place) vs
-    # no-existing-rule (build + link) branches; no recurrence key is left in
-    # ``data`` for the field-update loop below to see.
-    # A salary profile's definition states no price and its form shows no
-    # Amount box (ruling#2694), so a typed amount is refused FIRST,
-    # before the recurrence step below writes the rule.
-    redirect_response = refuse_a_typed_worked_out_amount(
-        template, data,
-        RedirectTarget("templates.edit_template", {"template_id": template_id}),
-    ) or resolve_recurrence_rule_for_update(
-        template,
-        ctx=RecurrenceFormContext(
-            submission=submission,
-            redirect=RedirectTarget(
-                "templates.edit_template",
-                {"template_id": template_id},
-            ),
-        ),
-        pass_ctx=pass_ctx,
-    ) or validate_template_form(
-        # Then account/category ownership + expense-only tracking on the
-        # resulting state, shared with create_template.
-        data,
-        on_invalid=RedirectTarget(
-            "templates.edit_template", {"template_id": template_id},
-        ),
-        template=template,
-    )
-    if redirect_response is not None:
-        return redirect_response
     # pylint: enable=duplicate-code
 
-    # State the amount as a change to the dated series (plan step X-au-a), a new
-    # schedule's own where this save changes how often it repeats (task#6205).  Which rows
-    # the regeneration below reaches decides nothing about money: it writes a
-    # DECLARATION, and every row reads the series it names on its own due date
-    # (plan step X-au-e, finding N-247).
-    #
-    # **BEFORE the field loop, because that loop can FLUSH.**  A rename issues a
-    # bulk UPDATE over this template's instances, which autoflushes whatever is
-    # dirty; stating the amount afterwards would leave a second dirty write for
-    # the commit and bump the optimistic-lock counter twice for one edit.
-    takes_effect = state_the_typed_amount(template, data, before)
-
-    # Apply allowlisted field updates, propagating any rename to existing
-    # instances -- the ONE act both definition doors call since plan step
-    # balance:X-bi-7b (``definition_edit.apply_fields`` carries the rationale).
-    definition_edit.apply_fields(template, data)
-
-    # A definition that neither has nor had a rule does not regenerate at all
-    # (the gate inside ``regenerate_or_conflict_chooser`` returns before
-    # touching a row -- that is what closes defect D16), so the rows it holds
-    # are reached HERE or nowhere (plan step balance:X-bi-7a; the transfer
-    # twin's ``_regenerate_and_commit_template`` takes the same fork).  On
-    # this door that is a one-off's definition being given a cadence (*make
-    # this repeat*) or edited before one: a cadence can no longer be CLEARED
-    # here (balance:X-bi-7b, R-BAL23), so the "cleared cadence" sweep the
-    # regeneration below performs is reached from the transfer twin alone.
-    if not before.had_recurrence_rule and not template.recurs:
-        propagate_to_non_repeating_rows(
-            template, refiled=template.category_id != before.category_id,
-        )
-
-    # Regenerate future transactions, diverting to the conflict chooser when
-    # an amount change would overwrite hand-edited upcoming instances (the
-    # chooser rolls the pending edit back; its Apply re-runs this same edit)
-    # -- unless the save would leave a still-projected row answering an
-    # occurrence its books drop, or sitting inside the books of the account
-    # it sits on, whatever field changed (rulings R-PC90 / R-PC91 / R-PC99),
-    # which is refused first: the edit is whole now, and the regeneration
-    # is part of the state the save leaves, so the
-    # refusal reads that pass's own preview of it.  The chooser's answers are
-    # part of it too, so the refusal is handed in to be asked after them
-    # (task#4809).
-    diverted = regenerate_or_conflict_chooser(
-        template, before, takes_effect, _TXN_TEMPLATE_KIND,
-        refuse=lambda: refuse_stranding_save(
-            template, stranding,
-            RedirectTarget("templates.edit_template", {"template_id": template_id}),
-            kind=_TXN_TEMPLATE_KIND, takes_effect=takes_effect,
-        ),
-    )
-
-    # The chooser short-circuits (its pending edit is already rolled back);
-    # otherwise commit the edit, subject to the stale-version guard.
-    response = diverted or commit_or_handle_stale(StaleConflictContext(
-        logger=logger,
-        log_label="update_template",
-        log_id=template_id,
-        flash_message=STALE_EDITING_MESSAGE.format(
-            noun="recurring transaction",
-        ),
-        redirect=RedirectTarget(
-            "templates.edit_template",
-            {"template_id": template_id},
-        ),
-    ))
-    if response is not None:
-        return response
+    # Everything the form states, saved whole or refused whole.
+    saved = save_the_edit(template, data)
+    if not isinstance(saved, SavedEdit):
+        return saved
     # **No "no longer repeats" arm since plan step balance:X-bi-7b.**  A
     # transaction definition's cadence cannot be CLEARED from this form any
     # more (ruling R-BAL23: the schema refuses an empty unit, and a definition
@@ -586,7 +354,7 @@ def update_template(template_id):
     # produce.  The transfer twin keeps its arm; the sweep it names is graded
     # there.
     flash(f"Recurring transaction '{template.name}' updated.", "success")
-    say_which_later_entry_went(template, before, takes_effect)
+    say_which_later_entry_went(template, saved.before, saved.takes_effect)
     return redirect(url_for("templates.list_templates"))
 
 
@@ -604,7 +372,7 @@ def archive_template(template_id):
     template = get_or_404(TransactionTemplate, template_id)
     if template is None:
         abort(404)
-    refused = _cash_back_item_refusal(template)
+    refused = cash_back_item_refusal(template)
     if refused is not None:
         return refused
 
@@ -725,7 +493,7 @@ def unarchive_template(template_id):
             redirect=RedirectTarget("templates.list_templates"),
         ),
         restore=_restore_rows,
-        bring_into_line=lambda: regenerate_unedited(template, _TXN_TEMPLATE_KIND),
+        bring_into_line=lambda: regenerate_unedited(template, TXN_TEMPLATE_KIND),
     )
     if not isinstance(unarchived, tuple):
         return unarchived
@@ -791,7 +559,7 @@ def hard_delete_template(template_id):
     template = get_or_404(TransactionTemplate, template_id)
     if template is None:
         abort(404)
-    refused = _cash_back_item_refusal(template)
+    refused = cash_back_item_refusal(template)
     if refused is not None:
         return refused
 

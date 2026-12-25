@@ -131,6 +131,7 @@
   </button>
   <div class="collapse" id="txn-card-more-{{ txn.id }}">
     {% include "grid/_transaction_item_fields.html" %}
+    {% include "grid/_transaction_leftover_field.html" %}
     <div class="mb-2">
       <label class="form-label mb-0 small" for="txn-notes-{{ txn.id }}">Notes</label>
       <input type="text" name="notes" id="txn-notes-{{ txn.id }}"

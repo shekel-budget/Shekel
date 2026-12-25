@@ -468,7 +468,10 @@ def classify_maintain_work(
     holds**, and that is the cost of the claim above rather than a second
     defect: the row holds its whole pay period, so an occurrence the rule
     NAMES there is blocked and no row is written for it -- measured at one
-    unanswered occurrence on a single moved row.  Retiring the row used to
+    unanswered occurrence on a single moved row.  One that only holds money
+    carried into it holds no paycheck
+    (:func:`~app.services._occurrence_claims.plans_nothing`, step#6530's
+    Decision), so its item's own row is still written.  Retiring the row used to
     free the paycheck and let the create arm answer it.  This pass now agrees
     with the GENERATE path, which has held a paycheck this way since **R17**,
     so the two stopped disagreeing about what an undated row claims.
@@ -499,8 +502,9 @@ def classify_maintain_work(
 
     **The retired rows are removed from the claimants first, and since finding
     REC-516 that subtraction can remove nothing.**  It was load-bearing while
-    an undated row could retire: such a row holds its whole paycheck
-    (:class:`OccurrenceClaims`), so classifying after the claims read let one
+    an undated row could retire: such a row, unless it plans nothing, holds its
+    whole paycheck (:class:`OccurrenceClaims`), so classifying after the claims
+    read let one
     row both block a write and be deleted in the same pass, leaving a period
     the rule names with no row at all.  Now that an undated row is retained,
     the two sets are DISJOINT by construction -- every row in ``work.retire``
@@ -573,8 +577,8 @@ def classify_maintain_work(
         # not the rule's row to rewrite; but "answers no occurrence" is not
         # "the rule dropped this occurrence", and only the second is a reason
         # to delete.  It still claims its PAY PERIOD through
-        # :class:`OccurrenceClaims`, so leaving it here cannot let the create
-        # arm answer that paycheck twice.
+        # :class:`OccurrenceClaims`, unless it plans nothing of its own, so
+        # leaving it here cannot let the create arm answer that paycheck twice.
         #
         # It is RETAINED rather than skipped silently because the definition
         # has moved past it and cannot be applied to it: a template repriced

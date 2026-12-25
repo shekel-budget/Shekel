@@ -52,6 +52,7 @@ from tests._test_helpers import (
     generate_transfer_of,
     make_expense_template,
     make_transfer_template,
+    repriced_by_the_owner,
 )
 
 
@@ -173,6 +174,34 @@ class TestEachDefinitionIsAnsweredExactly:
 
         assert _ids(rent_rows) == [rent_3.id]
         assert phone_rows == []
+
+    def test_an_undated_row_that_plans_nothing_holds_no_paycheck(
+        self, seed_user, seed_periods,
+    ):
+        """Money waiting beside a bill never stops the bill (step#6530's Decision).
+
+        Rent's paycheck-3 and paycheck-4 rows each have their date and place cleared, the
+        first typed down to $0.00 as the line Carry Forward makes is, the second to
+        $1,200.00.  Asked to write both dates, Rent writes the first: a row that
+        states $0.00 stands in for nothing.  The second still holds its paycheck.
+        """
+        rent = make_expense_template(db.session, seed_user, name="Rent")
+        waiting = generate_row_of(rent, seed_periods[3])
+        planned = generate_row_of(rent, seed_periods[4])
+        asked = [
+            _of(waiting, seed_periods[3].id),
+            _of(planned, seed_periods[4].id),
+        ]
+        for row, figure in ((waiting, "0.00"), (planned, "1200.00")):
+            repriced_by_the_owner(row, Decimal(figure))
+            row.occurs_on = row.place_in_line = None
+        db.session.flush()
+
+        to_write = occurrences_to_write(
+            row_selector_for(rent, seed_user["scenario"].id), asked,
+        )
+
+        assert [placed.occurrence for placed in to_write] == [asked[0].occurrence]
 
     def test_transactions_and_transfers_are_answered_from_their_own_tables(
         self, seed_user, seed_periods,

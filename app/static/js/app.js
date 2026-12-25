@@ -61,34 +61,11 @@ document.body.addEventListener("gridRefresh", function() {
 // Reset the Add Transaction form whenever its modal opens.
 var addModal = document.getElementById("addTransactionModal");
 
-// Purchase tracking is expense-only, so the "Track individual purchases"
-// row is hidden (and unchecked) whenever the modal's Type select is set
-// to a non-expense type.  The expense type id is published on the row as
-// a data attribute by the template.  Companion visibility applies to all
-// types and is never hidden.
-function syncAddEnvelopeVisibility() {
-  if (!addModal) return;
-  var row = addModal.querySelector("[data-adhoc-envelope-row]");
-  var typeSel = addModal.querySelector('select[name="transaction_type_id"]');
-  if (!row || !typeSel) return;
-  var isExpense = typeSel.value === row.getAttribute("data-expense-type-id");
-  row.classList.toggle("d-none", !isExpense);
-  if (!isExpense) {
-    const cb = row.querySelector('input[name="is_envelope"]');
-    if (cb) cb.checked = false;
-  }
-}
-
 if (addModal) {
   addModal.addEventListener("show.bs.modal", function() {
     var form = addModal.querySelector("form");
     if (form) form.reset();
-    syncAddEnvelopeVisibility();
   });
-  const addTypeSel = addModal.querySelector('select[name="transaction_type_id"]');
-  if (addTypeSel) {
-    addTypeSel.addEventListener("change", syncAddEnvelopeVisibility);
-  }
 }
 
 // Inject CSRF token into all HTMX requests.
@@ -144,12 +121,14 @@ document.body.addEventListener("htmx:beforeSwap", function(event) {
   }
   // ``.collapse`` is the COLLAPSIBLE element (Bootstrap's data-api puts the
   // instance there, never on the button that toggles it); the two
-  // ``data-bs-toggle`` selectors are the popover / tooltip anchors, which DO
-  // carry their own.
+  // ``data-bs-toggle`` selectors are the popover / tooltip / dropdown anchors,
+  // which DO carry their own.
   target.querySelectorAll(
-    '.collapse, [data-bs-toggle="popover"], [data-bs-toggle="tooltip"]',
+    '.collapse, [data-bs-toggle="popover"], [data-bs-toggle="tooltip"], '
+    + '[data-bs-toggle="dropdown"]',
   ).forEach(function(el) {
-    [bootstrap.Collapse, bootstrap.Popover, bootstrap.Tooltip].forEach(
+    [bootstrap.Collapse, bootstrap.Popover, bootstrap.Tooltip,
+      bootstrap.Dropdown].forEach(
       function(Component) {
         const instance = Component.getInstance(el);
         if (instance) {

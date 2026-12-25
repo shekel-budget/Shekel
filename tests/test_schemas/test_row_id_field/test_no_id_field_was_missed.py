@@ -10,7 +10,7 @@ import pytest
 from marshmallow import ValidationError, fields
 
 from app.enums import BusinessDayShiftEnum
-from app.schemas.validation import _helpers, _recurrence
+from app.schemas.validation import _helpers, _leftover, _recurrence
 from app.schemas.validation._helpers import RowId
 from app.schemas.validation.merchant_rules import SubmittedAnswer
 from app.schemas.validation.transfers import BalanceAnswerField
@@ -639,15 +639,16 @@ class TestNoIdFieldWasMissed:
         helper modules and must be a real ``RowId`` subclass, so a strict
         spelling is strict by inheritance rather than by assertion.
 
-        **Resolved against BOTH helper modules since plan step R7c-b**, which
+        **Resolved against EVERY module that holds one since plan step R7c-b**, which
         moved the recurrence form's two axis fields to ``_recurrence`` when
         ``_helpers`` met the 1,000-line cap.  Searching one module made the
         gate report a MISSING class for a field that had merely moved -- which
         is the right failure (a strict spelling that resolves to nothing is
         exactly what this arm refuses), and the fix is to name where the
         spellings actually live rather than to shorten the list.
+        ``_leftover`` holds one since step#6530.
         """
-        helper_modules = (_helpers, _recurrence)
+        helper_modules = (_helpers, _leftover, _recurrence)
         for spelling in _STRICT_ROW_ID_SPELLINGS:
             field_cls = next(
                 (

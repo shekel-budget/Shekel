@@ -8,7 +8,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.ref import FilingStatus, TransactionType
 from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today
-from tests._test_helpers import counting_calls, start_test_pay_list
+from tests._test_helpers import counting_calls, start_test_pay_list, leftover_answer_for
 
 #: The one door every checklist fact queries through (ruling
 #: ``balance:R-BAL117``), as ``(module path, attribute)`` for
@@ -53,6 +53,7 @@ def _add_template(owner):
         account_id=owner["account"].id,
         category_id=owner["categories"]["Salary"].id,
         transaction_type_id=income_type.id,
+        leftover_answer_id=leftover_answer_for(),
         name="Paycheck",
     ))
     db.session.commit()

@@ -13,7 +13,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import cash_ledger, reconcile_service
 from app.services.pay_calendar import calendar_for
-from tests._test_helpers import outstanding_set_of
+from tests._test_helpers import outstanding_set_of, leftover_answer_for
 from tests._test_helpers import (
     figure_source_columns,
     generate_row_of,
@@ -174,7 +174,7 @@ def _transaction_arm_bill(seed_user, period, *, name="Electricity", amount="180.
             category_id=seed_user["categories"]["Groceries"].id,
             transaction_type_id=type_id,
             name=name,
-            is_envelope=False,
+            leftover_answer_id=leftover_answer_for(),
         )
         db.session.add(template)
         db.session.flush()

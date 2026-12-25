@@ -37,6 +37,7 @@ from tests._test_helpers import (
     make_transfer_template,
     one_off_row_of,
     priced_alone,
+    is_an_envelope,
 )
 from tests._seed_owner_fixtures import SEED_USER_BOOTSTRAP_START
 from tests._trusted_devices import device_cookie_name
@@ -645,7 +646,7 @@ class TestOneOffRowOf:
                 is_envelope=True, companion_visible=True, due_date=stated,
             )
             assert row.due_date == stated and row.occurs_on == stated
-            assert row.template.is_envelope is True
+            assert is_an_envelope(row.template) is True
             assert row.tracks_purchases is True
             assert row.template.companion_visible is True
             assert row.visible_to_companion is True

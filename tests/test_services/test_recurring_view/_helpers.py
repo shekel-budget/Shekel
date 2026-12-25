@@ -8,7 +8,11 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
-from tests._test_helpers import make_cadence_rule, state_template_price
+from tests._test_helpers import (
+    make_cadence_rule,
+    state_template_price,
+    leftover_answer_for,
+)
 from app.models.ref import AccountType
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
@@ -96,6 +100,7 @@ def _create_txn_template(seed_user, cadence, amount, *, type_enum, name,
         account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(type_enum),
+        leftover_answer_id=leftover_answer_for(),
         name=name,
         is_active=True,
     )

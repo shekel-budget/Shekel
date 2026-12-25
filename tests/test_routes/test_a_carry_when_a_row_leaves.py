@@ -46,6 +46,7 @@ from tests._test_helpers import (
     record_paydays_across_a_hole,
     resolved_amount,
     rhythm_of,
+    leftover_answer_for,
 )
 from tests._test_helpers import clear_the_schedule
 
@@ -353,7 +354,7 @@ class TestAScheduleEditKeepsARowHoldingACarry:
             response = auth_client.post(f"/templates/{template.id}", data={
                 "name": "Spending Money",
                 "amount": "100.00",
-                "is_envelope": "y",
+                "leftover_answer_id": leftover_answer_for(is_envelope=True),
                 "account_id": str(seed_user["account"].id),
                 **cadence_payload(states_a_start=False),
                 "recurrence_end_mode": "on_date",

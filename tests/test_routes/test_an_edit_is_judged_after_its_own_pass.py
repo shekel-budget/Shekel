@@ -34,7 +34,7 @@ Dates are the fixed ``seed_periods`` calendar (paychecks from 2026-01-02,
 every 14 days), so the effective date each save states picks the rows that take the account:
 02-27..03-12 is the fifth paycheck, 03-13..03-26 the sixth.  A row is dated again from today
 on (step#5216's task#6722), so a case that dates one holds the clock.  Every POST
-carries what the edit form renders, the envelope box only when ticked.
+carries what the edit form renders.
 """
 
 from datetime import date
@@ -55,6 +55,8 @@ from tests._test_helpers import (
     cadence_payload,
     make_cadence_rule,
     state_template_price,
+    leftover_answer_for,
+    is_an_envelope,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from tests.test_routes.test_an_orphan_is_judged_by_its_own_day import (
@@ -107,13 +109,27 @@ def _groceries_on_books_opening_on_its_payday(seed_user):
     return account, template
 
 
-def _untick_and_move_to(template, account, effective_from):
-    """The one save: the envelope box unticked AND the account moved, from *effective_from*."""
+def _a_bill_from(periods, first_day):
+    """What the form posts to make the item a bill, starting with *first_day*'s paycheck.
+
+    The answer is dated (step#6530), and these paychecks are long past, so a
+    payload naming none would start with today's and leave their rows envelopes.
+    """
+    return {
+        "leftover_answer_id": leftover_answer_for(),
+        "leftover_start_period_id": str(next(
+            period.id for period in periods if period.start_date == first_day
+        )),
+    }
+
+
+def _untick_and_move_to(template, account, periods, first_day):
+    """The one save: the envelope made a bill AND its account moved, from *first_day*."""
     payload = _transaction_update_payload(
         template, unit=RecurrenceUnitEnum.MONTH, account_id=str(account.id),
-        effective_from=effective_from.isoformat(),
+        effective_from=first_day.isoformat(),
     )
-    del payload["is_envelope"]
+    payload.update(_a_bill_from(periods, first_day))
     return payload
 
 
@@ -122,7 +138,7 @@ class TestTheEnvelopeUntickedAndMoved:
     """The measured regression and its control: one edit, two effective dates."""
 
     def test_one_save_the_pass_moves_off_the_books_is_saved(
-        self, app, auth_client, seed_user,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """From 02-27 the pass moves the 02-27 row onto Early books, whose books open before it.
 
@@ -137,14 +153,16 @@ class TestTheEnvelopeUntickedAndMoved:
 
             resp = auth_client.post(
                 f"/templates/{template.id}",
-                data=_untick_and_move_to(template, early, _FIFTH_PAYCHECK),
+                data=_untick_and_move_to(
+                    template, early, seed_periods, _FIFTH_PAYCHECK,
+                ),
                 follow_redirects=True,
             )
 
             assert resp.status_code == 200
             assert _REFUSED.encode() not in resp.data
             saved = _reload(TransactionTemplate, template.id)
-            assert saved.is_envelope is False
+            assert is_an_envelope(saved) is False
             assert saved.account_id == early.id
             rows = _live_rows(saved)
             assert {row.account_id for row in rows} == {early.id}
@@ -152,13 +170,17 @@ class TestTheEnvelopeUntickedAndMoved:
                 date(2026, 2, 27), date(2026, 3, 27), date(2026, 4, 27),
             ]
 
-    def test_the_same_save_from_the_next_paycheck_is_refused(
-        self, app, auth_client, seed_user,
+    def test_the_same_save_from_the_next_paycheck_leaves_the_earlier_row_an_envelope(
+        self, app, auth_client, seed_user, seed_periods,
     ):
-        """From 03-13 no pass reaches the 02-27 row: a bill left on Envelope books, inside them.
+        """From 03-13 the 02-27 row stays where it is and what it is, so nothing strands.
 
-        The edit door's own-day question is KEPT for the rows the save
-        leaves as stored -- deleting it reopens a $100 counted twice.
+        Refused until step#6530, when one answer covered every paycheck: the
+        02-27 row became a bill on Envelope books, due inside them.  A changed
+        answer now moves no earlier paycheck (the step's Decision on dated
+        answers), so that row is still an envelope, compared on 03-12, after the
+        books open.  The question the refusal asked is still asked of a row a
+        save makes a bill: the case below.
         """
         with app.app_context():
             account, template = _groceries_on_books_opening_on_its_payday(seed_user)
@@ -166,27 +188,33 @@ class TestTheEnvelopeUntickedAndMoved:
 
             resp = auth_client.post(
                 f"/templates/{template.id}",
-                data=_untick_and_move_to(template, early, _SIXTH_PAYCHECK),
+                data=_untick_and_move_to(
+                    template, early, seed_periods, _SIXTH_PAYCHECK,
+                ),
                 follow_redirects=True,
             )
 
-            assert _flashed(
-                f'{_REFUSED}: "Groceries" is still projected and due '
-                f"2026-02-27, and Envelope books's books open 2026-02-27.  "
-                f"{_INSIDE_IT}"
-            ).replace(b'"', b"&#34;") in resp.data
+            assert resp.status_code == 200
+            assert _REFUSED.encode() not in resp.data
             saved = _reload(TransactionTemplate, template.id)
-            assert saved.is_envelope is True
-            assert saved.account_id == account.id
+            assert sorted(
+                (row.due_date, row.account_id, row.tracks_purchases)
+                for row in _live_rows(saved)
+            ) == [
+                (date(2026, 2, 27), account.id, True),
+                (date(2026, 3, 27), early.id, False),
+                (date(2026, 4, 27), early.id, False),
+            ]
 
     def test_a_row_the_pass_keeps_as_a_conflict_is_judged_as_stored(
-        self, app, auth_client, seed_user,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The owner re-priced the 02-27 row, so the pass keeps it where it is: refused.
 
         An overridden row is a conflict the regeneration does not rewrite,
         so after this save it is a bill still due 02-27 on Envelope books,
-        inside them.
+        inside them.  The edit door's own-day question is KEPT for such a row:
+        deleting it reopens a $100 counted twice.
         """
         with app.app_context():
             account, template = _groceries_on_books_opening_on_its_payday(seed_user)
@@ -198,7 +226,9 @@ class TestTheEnvelopeUntickedAndMoved:
 
             resp = auth_client.post(
                 f"/templates/{template.id}",
-                data=_untick_and_move_to(template, early, _FIFTH_PAYCHECK),
+                data=_untick_and_move_to(
+                    template, early, seed_periods, _FIFTH_PAYCHECK,
+                ),
                 follow_redirects=True,
             )
 
@@ -208,7 +238,7 @@ class TestTheEnvelopeUntickedAndMoved:
                 f"{_INSIDE_IT}"
             ).replace(b'"', b"&#34;") in resp.data
             saved = _reload(TransactionTemplate, template.id)
-            assert saved.is_envelope is True
+            assert is_an_envelope(saved) is True
             assert saved.account_id == account.id
 
 
@@ -224,7 +254,7 @@ class TestTheEnvelopeUntickedAndReFunded:
     """The rewrite's DUE DAY is judged too: the one save that still re-dates a kept row."""
 
     def test_one_save_the_pass_re_dates_past_the_books_is_saved(
-        self, app, auth_client, seed_user,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """From 02-27 the pass re-dates the 03-01 row onto 03-13, outside books opening 03-01.
 
@@ -253,7 +283,7 @@ class TestTheEnvelopeUntickedAndReFunded:
                 placement=PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,
                 effective_from=_FIFTH_PAYCHECK.isoformat(),
             )
-            del payload["is_envelope"]
+            payload.update(_a_bill_from(seed_periods, _FIFTH_PAYCHECK))
 
             resp = auth_client.post(
                 f"/templates/{template.id}", data=payload, follow_redirects=True,
@@ -261,7 +291,7 @@ class TestTheEnvelopeUntickedAndReFunded:
 
             assert resp.status_code == 200
             assert _REFUSED.encode() not in resp.data
-            assert _reload(TransactionTemplate, template.id).is_envelope is False
+            assert is_an_envelope(_reload(TransactionTemplate, template.id)) is False
 
 
 @pytest.fixture(name="on_feb_28")
@@ -276,7 +306,7 @@ class TestARowThePassMovesToAnotherDay:
     """A row the save's own regeneration re-dates is asked about where it goes (R-PC92)."""
 
     def test_unticking_and_moving_the_day_moves_the_row_and_saves(
-        self, app, auth_client, seed_user,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """Next due 02-28: the pass moves the 02-27 row there, outside its books.
 
@@ -292,19 +322,21 @@ class TestARowThePassMovesToAnotherDay:
 
             resp = auth_client.post(
                 f"/templates/{template.id}", follow_redirects=True,
-                data=self._unticked_and_next_due(template, date(2026, 2, 28)),
+                data=self._unticked_and_next_due(
+                    template, date(2026, 2, 28), seed_periods,
+                ),
             )
 
             assert _REFUSED.encode() not in resp.data
             saved = _reload(TransactionTemplate, template.id)
-            assert saved.is_envelope is False
+            assert is_an_envelope(saved) is False
             assert _db.session.get(Transaction, old_id).due_date == date(2026, 2, 28)
             assert sorted(row.due_date for row in _live_rows(saved)) == [
                 date(2026, 2, 28), date(2026, 3, 28), date(2026, 4, 28),
             ]
 
     def test_a_next_due_date_for_the_month_after_leaves_it_and_is_refused(
-        self, app, auth_client, seed_user,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """Next due 03-03 is March's bill, so February's stays on 02-27 (ruling#5860).
 
@@ -316,23 +348,25 @@ class TestARowThePassMovesToAnotherDay:
 
             resp = auth_client.post(
                 f"/templates/{template.id}", follow_redirects=True,
-                data=self._unticked_and_next_due(template, date(2026, 3, 3)),
+                data=self._unticked_and_next_due(
+                    template, date(2026, 3, 3), seed_periods,
+                ),
             )
 
             assert _REFUSED.encode() in resp.data
             saved = _reload(TransactionTemplate, template.id)
-            assert saved.is_envelope is True
+            assert is_an_envelope(saved) is True
             assert [row.due_date for row in _live_rows(saved)][0] == _FIFTH_PAYCHECK
 
     @staticmethod
-    def _unticked_and_next_due(template, day):
-        """The edit form's payload with the envelope box unticked and *day* typed."""
+    def _unticked_and_next_due(template, day, periods):
+        """The edit form's payload with the envelope made a bill and *day* typed."""
         payload = _transaction_update_payload(
             template, unit=RecurrenceUnitEnum.MONTH,
             effective_from=_FIFTH_PAYCHECK.isoformat(),
         )
         payload.update(cadence_payload(unit=RecurrenceUnitEnum.MONTH, starts_on=day))
-        del payload["is_envelope"]
+        payload.update(_a_bill_from(periods, _FIFTH_PAYCHECK))
         return payload
 
 

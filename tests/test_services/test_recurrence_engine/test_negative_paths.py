@@ -11,7 +11,12 @@ from app.services import recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
-from tests._test_helpers import make_cadence_rule, resolved_amount, state_template_price
+from tests._test_helpers import (
+    make_cadence_rule,
+    resolved_amount,
+    state_template_price,
+    leftover_answer_for,
+)
 
 
 class TestCrossUserIsolation:
@@ -37,6 +42,7 @@ class TestCrossUserIsolation:
             account_id=seed_user["account"].id,
             category_id=seed_user["categories"]['Car Payment'].id,
             transaction_type_id=expense_type.id,
+            leftover_answer_id=leftover_answer_for(),
             name='Test Recurring',
         )
         db.session.add(template)
@@ -123,6 +129,7 @@ class TestNegativePaths:
             account_id=seed_user["account"].id,
             category_id=seed_user["categories"]['Car Payment'].id,
             transaction_type_id=expense_type.id,
+            leftover_answer_id=leftover_answer_for(),
             name='Test Recurring NP',
         )
         db.session.add(template)
@@ -184,6 +191,7 @@ class TestNegativePaths:
                 account_id=seed_user["account"].id,
                 category_id=seed_user["categories"]["Car Payment"].id,
                 transaction_type_id=expense_type.id,
+                leftover_answer_id=leftover_answer_for(),
                 name="No Rule Template",
             )
             db.session.add(template)

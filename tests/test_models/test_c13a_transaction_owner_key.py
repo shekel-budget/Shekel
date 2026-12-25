@@ -52,7 +52,7 @@ from app.models.amount_ownership import AmountOwnership
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.utils.db_errors import sqlstate_of
-from tests._test_helpers import bare_expense_template
+from tests._test_helpers import bare_expense_template, leftover_answer_for
 
 #: The three keys this step installs, spelled once.  Every assertion reads the
 #: DATABASE for them rather than the model, because the model and the migration
@@ -536,6 +536,7 @@ class TestTheOwnerTravelsWithTheRowThroughItsWriters:
                 account_id=seed_second_user["account"].id,
                 category_id=seed_second_user["categories"]["Groceries"].id,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+                leftover_answer_id=leftover_answer_for(),
                 name="Owner key generation",
             )
             db.session.add(template)
@@ -590,6 +591,7 @@ class TestTheOwnerTravelsWithTheRowThroughItsWriters:
                 "transaction_type_id": ref_cache.txn_type_id(
                     TxnTypeEnum.EXPENSE,
                 ),
+                "leftover_answer_id": leftover_answer_for(),
                 "scenario_id": seed_user["scenario"].id,
                 "user_id": seed_second_user["user"].id,
             })

@@ -77,9 +77,10 @@ def definition_card_days(
             rows it adds; ``None`` for any other pass and screen.
 
     Returns:
-        The :class:`~app.services.recurrence.CardDays`; ``None`` where no card counts
-        the definition's rows from their dates, where no books bound it, and where it
-        would say nothing.
+        The :class:`~app.services.recurrence.CardDays`; ``None`` off a card, where no
+        books bound it, and where it would say nothing.  It holds an envelope's rows with
+        the rest, and nothing reads them: the walk compares an envelope on its paycheck's
+        last day (:meth:`~app.services.recurrence.ResolvedRecurrence.books_day`).
     """
     if definition is None or opened_on is None:
         return None

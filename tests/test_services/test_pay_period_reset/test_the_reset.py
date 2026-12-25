@@ -44,6 +44,7 @@ from tests._test_helpers import (
     make_expense_template,
     make_transfer_template,
     seam_cash_balance_at,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import EVERY_N_PERIODS
 
@@ -77,6 +78,7 @@ def _make_every_n_template(db_session, seed_user, start_period, interval_n=2):
         account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        leftover_answer_id=leftover_answer_for(),
         name="Every-other Bill",
     )
     db_session.add(template)

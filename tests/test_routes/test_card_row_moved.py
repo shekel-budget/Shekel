@@ -37,6 +37,7 @@ from tests._test_helpers import (
     create_account_of_type,
     generate_transfer_of,
     make_transfer_template,
+    leftover_answer_for,
 )
 from tests._test_helpers import clear_the_schedule
 from tests.test_routes._statement_forms import form_fields
@@ -548,7 +549,10 @@ class TestAnEnvelopeOnTheCard:
         card = _card(seed_user)
         row = _add_bill(auth_client, seed_user, card, seed_periods[2])
 
-        _move(auth_client, row, seed_periods[1], is_envelope="true")
+        _move(
+            auth_client, row, seed_periods[1],
+            leftover_answer_id=leftover_answer_for(is_envelope=True),
+        )
 
         assert row.tracks_purchases is True
         assert _dates(row) == (_JAN_16, _JAN_16)
@@ -564,7 +568,7 @@ class TestAnEnvelopeOnTheCard:
             door=_THE_ADD_FORM, envelope=True,
         )
 
-        _move(auth_client, row, seed_periods[1], is_envelope="false")
+        _move(auth_client, row, seed_periods[1], leftover_answer_id=leftover_answer_for())
 
         assert row.tracks_purchases is False
         assert _dates(row) == (_JAN_22, _JAN_22)
@@ -711,6 +715,7 @@ def _named_bill(client, seed_user, account, period, name, typed):
         "category_id": seed_user["categories"]["Groceries"].id,
         "pay_period_id": period.id,
         "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        "leftover_answer_id": leftover_answer_for(),
         "scenario_id": seed_user["scenario"].id,
         "due_date": typed.isoformat(),
     })

@@ -23,7 +23,7 @@ import pytest
 
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
-from tests._test_helpers import rebuild_calendar
+from tests._test_helpers import leftover_answer_for, rebuild_calendar
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes.test_a_change_of_rhythm import _made, _repeats, _starts
@@ -409,6 +409,11 @@ class TestTypedWithAChangeOfHowOftenItRepeats:
             assert _starts(bill) == (typed, 15)
 
 
+def _an_envelope():
+    """What the form posts for a bill made an envelope, from this paycheck on."""
+    return {"leftover_answer_id": str(leftover_answer_for(is_envelope=True))}
+
+
 class TestAnEnvelope:
     """It covers its paycheck from its payday, whatever day of it is typed."""
 
@@ -417,7 +422,7 @@ class TestAnEnvelope:
         """Make a $100.00 envelope at a cadence from Jan 23, unpaid or paid; while signed in."""
         def made(cadence, *, paid):
             groceries = _made(seed_user, "bill", cadence, _JAN_23, "100.00")
-            groceries.is_envelope = True
+            groceries.leftover_answer_id = leftover_answer_for(is_envelope=True)
             db.session.commit()
             if paid:
                 _pay(auth_client, _row_of(groceries, _JAN_23))
@@ -474,8 +479,8 @@ class TestAnEnvelope:
         rent = _made(seed_user, "bill", MONTHLY, _JAN_31, "1200.00")
         with _later(auth_client, _JAN_30):
             assert _typed(
-                auth_client, rent, _JAN_30, next_due_taken_by="1", is_envelope="on",
-                **_repeats(_EVERY_PAYCHECK),
+                auth_client, rent, _JAN_30, next_due_taken_by="1",
+                **_an_envelope(), **_repeats(_EVERY_PAYCHECK),
             )[:2] == _each([_JAN_23, _FEB_6], _RENT)
 
     @pytest.mark.parametrize("in_one_save", [True, False])
@@ -484,11 +489,11 @@ class TestAnEnvelope:
         bill = _made(seed_user, "bill", _EVERY_2, _JAN_23, "100.00")
         with _later(auth_client, _JAN_30):
             _pay(auth_client, _row_of(bill, _JAN_23))
-            first = {"is_envelope": "on"} if in_one_save else {}
+            first = _an_envelope() if in_one_save else {}
             _typed(auth_client, bill, _JAN_30, starts_on="2026-02-11", **first)
             assert _starts(bill)[0] == (_FEB_6 if in_one_save else _FEB_11)
 
-            left = _typed(auth_client, bill, _JAN_30, is_envelope="on")
+            left = _typed(auth_client, bill, _JAN_30, **_an_envelope())
 
             assert left[:2] == _each([_FEB_6, _MAR_6], _HUNDRED)
             assert _starts(bill)[0] == _FEB_6

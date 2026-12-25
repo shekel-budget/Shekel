@@ -438,15 +438,17 @@ def run_migration_callable(callable_, db_session):
     It commits FIRST, and that is the lock rather than tidiness: DDL takes
     ACCESS EXCLUSIVE, and a session left idle-in-transaction holding ACCESS
     SHARE on the table blocks it until the cluster's ``lock_timeout``.
-    Committing ends the handed-in session's own transaction, which is every
-    conflict this function can reach; a session in another app-context scope is
-    not addressable from here, so a caller inside a NESTED ``app.app_context()``
-    must have committed the outer one.
+    **It commits the session of every app-context scope**, not only the
+    innermost: a case inside a nested ``app.app_context()`` that reads a
+    fixture's row (``seed_user["bootstrap_period"].start_date``) opens a
+    transaction on the FIXTURE's session, where a commit of its own does not
+    reach.  Until step#6530 each caller had to end that one itself, and dropping
+    a table keyed to ``budget.pay_periods`` timed out in the 32 cases that had not.
 
     Args:
         callable_: The migration module's ``upgrade`` or ``downgrade``.
-        db_session: The test ``db.session``, in the scope that holds the
-            table's locks.
+        db_session: The test ``db.session``, whose registry holds each
+            scope's session.
     """
     # Pylint: ``import-outside-toplevel`` -- alembic's operation plumbing is
     # needed by this one helper, and importing it at module scope would put it
@@ -457,13 +459,66 @@ def run_migration_callable(callable_, db_session):
     from alembic.runtime.migration import MigrationContext
     # pylint: enable=import-outside-toplevel
 
-    db_session.commit()
+    for scoped in tuple(db_session.registry.registry.values()):
+        scoped.commit()
     connection = db_session.connection()
     ctx = MigrationContext.configure(connection=connection)
     with Operations.context(ctx):
         with patch.object(op, "get_bind", return_value=connection):
             callable_()
     db_session.commit()
+
+
+#: The three revisions of step#6530 that build the setting for money left over,
+#: oldest first: the answer that took ``is_envelope``'s place, the table of its
+#: dated changes, which stands on the first one's pairs, and the table of one
+#: paycheck's choices, which stands on the pairs and on the second one's superkey.
+_LEFTOVER_REVISIONS = (
+    "b7d2f4a91c58_what_happens_to_money_left_over.py",
+    "c8e3a5f1b702_a_changed_answer_for_money_left_over_is_dated.py",
+    "d4b7e1a90c36_one_paycheck_can_differ.py",
+)
+
+
+def put_the_envelope_flag_back():
+    """Step the schema down to before ``b7d2f4a91c58``, where ``is_envelope`` stands."""
+    for name in reversed(_LEFTOVER_REVISIONS):
+        load_migration_module(name).downgrade()
+
+
+def bring_the_leftover_setting_up():
+    """Step the schema up again from :func:`put_the_envelope_flag_back`."""
+    for name in _LEFTOVER_REVISIONS:
+        load_migration_module(name).upgrade()
+
+
+def with_the_envelope_flag_back(step):
+    """Return an older revision's *step*, to be run below ``b7d2f4a91c58``.
+
+    That revision (step#6530) dropped ``budget.transaction_templates.
+    is_envelope``, which older revisions' statements read and write.  The
+    returned callable puts the column back (:func:`put_the_envelope_flag_back`),
+    runs *step*, and comes back up, so a case goes on reading definitions through
+    the mapped class.  All in the one transaction of
+    :func:`run_migration_callable`, so a *step* that refuses leaves the head's
+    schema.
+
+    A pooled answer comes back as "Carries over", or "Back to checking" for a
+    definition named Gas or Groceries (that revision's docstring).
+
+    Args:
+        step: The older migration module's ``upgrade`` or ``downgrade``.
+
+    Returns:
+        A callable of no arguments, for :func:`run_migration_callable`.
+    """
+    def run():
+        """Down to the flag, *step*, and back up."""
+        put_the_envelope_flag_back()
+        step()
+        bring_the_leftover_setting_up()
+
+    return run
 
 
 #: PostgreSQL's SQLSTATE for ``raise_exception``: what a PL/pgSQL ``RAISE

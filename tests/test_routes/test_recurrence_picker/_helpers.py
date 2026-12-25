@@ -15,7 +15,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import account_service
 from app.services.recurrence import modelled_unit
-from tests._test_helpers import state_template_price
+from tests._test_helpers import state_template_price, leftover_answer_for
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
@@ -225,6 +225,7 @@ def _template_with_cadence(
         name="Rent",
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=_expense_type_id(),
+        leftover_answer_id=leftover_answer_for(),
         account_id=seed_user["account"].id,
     )
     db.session.add(template)

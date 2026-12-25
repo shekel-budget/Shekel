@@ -90,6 +90,7 @@ from tests._test_helpers import (
     open_books_before_the_first_assertion,
     repriced_by_the_owner,
     state_template_price,
+    leftover_answer_for,
 )
 from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
@@ -131,6 +132,7 @@ def _recurring_txn_template(seed_user, recurs=True):
         account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=expense.id,
+        leftover_answer_id=leftover_answer_for(),
         name="Streaming",
     )
     db.session.add(template)

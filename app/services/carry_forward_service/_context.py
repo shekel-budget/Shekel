@@ -2,8 +2,9 @@
 
 Both the mutating path (``carry_forward_unpaid`` in ``_execute``) and the
 read-only path (``preview_carry_forward`` in ``_preview``) start from the
-same validated periods and three-way-partitioned source items -- envelope
-rows, discrete rows and TRANSFERS -- produced once here so the two paths can
+same validated periods and four-way-partitioned source items -- envelopes whose
+money carries over, envelopes whose money goes back to checking, discrete rows
+and TRANSFERS -- produced once here so the two paths can
 never diverge.  The envelope target-row
 lookup and the "finalised target" reasoning also live here so the
 preview (which predicts) and the execution (which acts) reason about the
@@ -20,6 +21,8 @@ from typing import TYPE_CHECKING, List, Optional
 
 from sqlalchemy.orm import selectinload
 
+from app import ref_cache
+from app.enums import LeftoverAnswerEnum
 from app.exceptions import NotFoundError
 from app.extensions import db
 from app.models.transaction import Transaction
@@ -38,6 +41,7 @@ from app.services.one_off import (
     holds_a_row_in,
 )
 from app.services.pay_calendar import DerivedPeriod
+from app.services.recurrence import day_on_a_card
 from app.services.repeating_row_move import repeating_date_after_move
 from app.utils.balance_predicates import is_projected_clause
 
@@ -56,9 +60,9 @@ class _CarryForwardContext:  # pylint: disable=too-many-instance-attributes
     paths see exactly the same partition (DRY: the partition logic
     lives once).
 
-    Pylint: ``too-many-instance-attributes`` (9/7) -- these nine ARE one
+    Pylint: ``too-many-instance-attributes`` (10/7) -- these ten ARE one
     carry-forward request: the two validated periods, who and which scenario
-    they belong to, the three-way partition of what moves, the
+    they belong to, the four-way partition of what it acts on, the
     pay-period schedule the envelope branch resolves against, and the amount
     basis it prices through.  Splitting them
     would put one request's facts in two objects both paths must then keep in
@@ -78,7 +82,10 @@ class _CarryForwardContext:  # pylint: disable=too-many-instance-attributes
     # ``transfer_id`` -- walking the parents is ruling R-BAL86's own words.
     transfers: List[Transfer]
     # The source period's rows, partitioned, each in id order (leaf 5c-2c-2).
+    # An envelope is one of the first two by what its own paycheck does with its
+    # money left over (``Transaction.leftover_outcome_id``, step#6530).
     envelope_txns: List[Transaction]
+    returning_txns: List[Transaction]
     discrete_txns: List[Transaction]
     # The owner's pay-period schedule, its write window narrowed to the ONE
     # target period, resolved once for the whole request (plan step R4b-1).
@@ -97,9 +104,59 @@ class _CarryForwardContext:  # pylint: disable=too-many-instance-attributes
     basis: AmountBasis
 
 
+def _partition(
+    rows: "Iterable[Transaction]",
+) -> "tuple[List[Transaction], List[Transaction], List[Transaction]]":
+    """Sort the source paycheck's rows by what a carry does with each.
+
+    Args:
+        rows: Its projected rows, in the order the modal lists them.
+
+    Returns:
+        ``(envelopes, returning, discrete)``: those that roll on, those whose
+        money goes back to checking, and those that move whole.
+    """
+    goes_back = ref_cache.leftover_answer_id(LeftoverAnswerEnum.BACK_TO_CHECKING)
+    envelopes: List[Transaction] = []
+    returning: List[Transaction] = []
+    discrete: List[Transaction] = []
+    for txn in rows:
+        if not txn.tracks_purchases:
+            discrete.append(txn)
+        elif txn.leftover_outcome_id == goes_back:
+            # What this paycheck does with money left over, the owner's choice
+            # for it first and else the item's setting (step#6530).  It closes
+            # at what was spent and carries nothing, untouched or not.
+            returning.append(txn)
+        else:
+            # Envelope ROLLOVER links the row to its definition's next-period
+            # row, which the unspent leftover rolls into: a RECURRING
+            # definition's canonical
+            # (created via recurrence_engine.generate_for_template) or, where
+            # the rule names no row there, a fresh override row; a RULE-LESS
+            # definition's placed row there, or one PLACED for it through
+            # ``one_off.place_row_of`` (ruling **R-BAL44**, plan step
+            # balance:X-bi-7b leaf 7b-3).  Plan step X-bi-7a keyed this on
+            # ``recurs`` -- a rule-less envelope moved WHOLE -- because a
+            # second row of a rule-less definition contradicted R-BAL20's
+            # *one placed occurrence*; R-BAL24 amended that to *its placed
+            # rows*, one per paycheck, and a rule-less envelope carried whole
+            # into a paycheck already holding its sibling collided on the
+            # occurrence index (finding **BAL-496**).  So the rollover is
+            # every ENVELOPE OF A DEFINITION's, and every row names one
+            # (``Transaction.recurs`` says why).  A LEGACY link-less envelope
+            # fell through to the discrete branch and moved WHOLE with its
+            # entries until the family's cutover (``X-bi-7d-2``) minted
+            # every one a definition.  It reaches the one accessor rather
+            # than restating the definition's answer beside it (plan step
+            # balance:X-bi-1, ruling R-IZ).
+            envelopes.append(txn)
+    return envelopes, returning, discrete
+
+
 def _build_carry_forward_context(source_period_id, target_period_id,
                                  scenario_id, balance_ctx):
-    """Validate periods, query projected source rows, three-way partition.
+    """Validate periods, query projected source rows, four-way partition.
 
     Pure read-only setup shared by ``carry_forward_unpaid`` (mutating)
     and ``preview_carry_forward`` (read-only).  Raises ``NotFoundError``
@@ -208,6 +265,7 @@ def _build_carry_forward_context(source_period_id, target_period_id,
             scenario_id=scenario_id,
             transfers=[],
             envelope_txns=[],
+            returning_txns=[],
             discrete_txns=[],
             schedule=schedule,
             basis=basis,
@@ -220,6 +278,7 @@ def _build_carry_forward_context(source_period_id, target_period_id,
     # row here: it is loaded below and moves whole, both sides with it.
     projected_txns = (
         db.session.query(Transaction)
+        .options(selectinload(Transaction.leftover_choice))
         .filter(
             Transaction.pay_period_id == source_period_id,
             Transaction.scenario_id == scenario_id,
@@ -234,34 +293,7 @@ def _build_carry_forward_context(source_period_id, target_period_id,
         .all()
     )
 
-    envelope_txns: List[Transaction] = []
-    discrete_txns: List[Transaction] = []
-    for txn in projected_txns:
-        if txn.tracks_purchases:
-            # Envelope ROLLOVER links the row to its definition's next-period
-            # row, which the unspent leftover rolls into: a RECURRING
-            # definition's canonical
-            # (created via recurrence_engine.generate_for_template) or, where
-            # the rule names no row there, a fresh override row; a RULE-LESS
-            # definition's placed row there, or one PLACED for it through
-            # ``one_off.place_row_of`` (ruling **R-BAL44**, plan step
-            # balance:X-bi-7b leaf 7b-3).  Plan step X-bi-7a keyed this on
-            # ``recurs`` -- a rule-less envelope moved WHOLE -- because a
-            # second row of a rule-less definition contradicted R-BAL20's
-            # *one placed occurrence*; R-BAL24 amended that to *its placed
-            # rows*, one per paycheck, and a rule-less envelope carried whole
-            # into a paycheck already holding its sibling collided on the
-            # occurrence index (finding **BAL-496**).  So the rollover is
-            # every ENVELOPE OF A DEFINITION's, and every row names one
-            # (``Transaction.recurs`` says why).  A LEGACY link-less envelope
-            # fell through to the discrete branch and moved WHOLE with its
-            # entries until the family's cutover (``X-bi-7d-2``) minted
-            # every one a definition.  It reaches the one accessor rather
-            # than restating ``template.is_envelope`` beside it (plan step
-            # balance:X-bi-1, ruling R-IZ).
-            envelope_txns.append(txn)
-        else:
-            discrete_txns.append(txn)
+    envelope_txns, returning_txns, discrete_txns = _partition(projected_txns)
 
     # The source period's TRANSFERS, walked as transfers (plan step
     # balance:X-bi-6-4c-2; ruling R-BAL86: carry-forward walks
@@ -303,9 +335,46 @@ def _build_carry_forward_context(source_period_id, target_period_id,
         scenario_id=scenario_id,
         transfers=transfers,
         envelope_txns=envelope_txns,
+        returning_txns=returning_txns,
         discrete_txns=discrete_txns,
         schedule=schedule,
         basis=basis,
+    )
+
+
+def _a_bill_in_the_target(row: Transaction, ctx: _CarryForwardContext) -> bool:
+    """Whether *row*'s item is "Unpaid until paid" in the paycheck carried into.
+
+    The setting is dated (step#6530), so an envelope here can be a bill there.
+
+    Args:
+        row: A row of the item.
+        ctx: The batch's context.
+
+    Returns:
+        ``True`` where the item's rows in the target are bills.
+    """
+    return not row.template.leftover_setting.is_envelope_on(
+        ctx.target_period.start_date,
+    )
+
+
+def _card_today(row: Transaction, ctx: _CarryForwardContext) -> "date | None":
+    """Return the owner's day where a card will count *row* from its date, else ``None``.
+
+    Asked of the row as the TARGET paycheck has it: no card counts an envelope
+    from its date, and an item can be an envelope there or a bill
+    (:func:`_a_bill_in_the_target`).
+
+    Args:
+        row: The row carried, or one of the item a row is written for.
+        ctx: The batch's context.
+
+    Returns:
+        :func:`~app.services.card_today.today_on_a_card`'s answer.
+    """
+    return today_on_a_card(
+        row.account, is_envelope=not _a_bill_in_the_target(row, ctx),
     )
 
 
@@ -330,9 +399,9 @@ def _discrete_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
     :func:`_classify_leftover_target` is for an envelope.  The date is
     ``one_off.due_date_after_move``'s: off a card rulings **R-BAL22** and **R-BAL33**,
     and on one **ruling#2976**, so one batch can hold first-day rows, rows keeping
-    their dates and rows taking today.  No row here is an envelope: the context sends
-    a definition's envelope to the rollover, so a card counts every one of them from
-    its date.
+    their dates and rows taking today.  No row here is an envelope where it is: the
+    context sends those to the rollover.  Its item can be one from the target paycheck on
+    (step#6530), and there no card counts it from its date.
 
     **Two refusals**, each a whole batch's.  The target already holds a row of the
     definition (``one_off.holds_a_row_in``, R-BAL24), found by 7b-3's adversarial
@@ -366,7 +435,7 @@ def _discrete_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
                 stated=row.due_date,
                 held=row.due_date,
                 source_start=ctx.source_period.start_date,
-                card_today=today_on_a_card(row.account),
+                card_today=_card_today(row, ctx),
             ),
             ctx.target_period,
         )
@@ -572,6 +641,31 @@ def _states_and_records_nothing(row: Transaction) -> bool:
     )
 
 
+def _line_beside_the_bill(rows: "Iterable[Transaction]") -> "Transaction | None":
+    """Return the row of a bill's paycheck where carried money already waits.
+
+    The line an earlier carry made there: it states `$0.00` of its own, holds no
+    purchase, and answers no occurrence of the schedule.  A bill typed down to
+    `$0.00` answers one, so it is not taken.  A rule-less definition's rows all
+    answer their own day, and it holds one row a paycheck, so its `$0.00` row is
+    the one.
+
+    Args:
+        rows: The definition's open rows there.
+
+    Returns:
+        The row, the oldest where a carry and a move left two, or ``None``.
+    """
+    return min(
+        (
+            row for row in rows
+            if _states_and_records_nothing(row)
+            and (row.occurs_on is None or not row.recurs)
+        ),
+        key=lambda row: row.id, default=None,
+    )
+
+
 def _empty_rows(
     envelope_txns: "Iterable[Transaction]", worth: "Mapping[int, Decimal]",
 ) -> "dict[int, Transaction]":
@@ -613,10 +707,12 @@ class _TargetKind(enum.Enum):
     TOP_UP = "top_up"        # a mutable row exists -> carry into it
     GENERATE = "generate"    # empty + active template -> engine creates canonical
     CREATE = "create"        # no usable row -> a fresh override row (recurring)
-    #                          or a row placed for the definition (rule-less)
+    #                          or a row placed for the definition (rule-less);
+    #                          beside the bill, where the item is one there
     MOVE = "move"            # CREATE, but the batch holds an empty row -> it moves
     AMBIGUOUS = "ambiguous"  # >1 mutable row, unresolvable -> refuse
-    CLOSED = "closed"        # a rule-less definition's one row here has closed
+    CLOSED = "closed"        # a rule-less definition's one row here has closed,
+    #                          or is a bill, which no money joins
 
 
 @dataclass(frozen=True)
@@ -634,36 +730,88 @@ class _TargetResolution:
         kind: One of the :class:`_TargetKind` outcomes.
         row: The row to carry into for ``TOP_UP``; the empty source row that
             moves, and that the definition's other envelopes carry into, for
-            ``MOVE``; for ``CLOSED``, the target's
-            finalised row of the definition where that is the arm that
-            fired, and ``None`` where a row elsewhere answers the target's
-            start (the callers word the refusal by which); ``None``
+            ``MOVE``; for ``CLOSED``, the target's row of the definition where
+            that is the arm that fired, finalised or an open bill, and ``None``
+            where a row elsewhere answers the day a row there would take
+            (*taken_day*; the callers word the refusal by which); ``None``
             otherwise.
         generated: For ``GENERATE``, what the FIRST row the engine would
             create in the target carries
             (``recurrence_engine.rows_to_generate_in_period``, in creation
             order): the row the execution links to, so the preview prices it.
             ``None`` otherwise.
+        beside_a_bill: Whether the item is a bill in the target, so the money
+            waits there on a line of its own.
+        taken_day: For ``CLOSED``, the day a row elsewhere answers.
     """
 
     kind: _TargetKind
     row: Optional[Transaction] = None
     generated: Optional["DerivedRowFields"] = None
+    beside_a_bill: bool = False
+    taken_day: Optional[date] = None
 
 
-def _targets_start_is_answered(
+def _placed_day(source_txn: Transaction, ctx: _CarryForwardContext) -> date:
+    """Return the day a rule-less definition's new row would take in the target.
+
+    Its first day, or, for a bill on a card, today once it has started
+    (``one_off.due_date_for``).
+
+    Args:
+        source_txn: An envelope of the definition.
+        ctx: The batch's context.
+
+    Returns:
+        The day.
+    """
+    return due_date_for(
+        None, ctx.target_period, card_today=_card_today(source_txn, ctx),
+    )
+
+
+def _placed_day_of_the_empty_row(
+    empty: Transaction, ctx: _CarryForwardContext,
+) -> date:
+    """Return the day a rule-less definition's EMPTY row takes, moved to the target.
+
+    What every period move of a placed row gives it, its owner's stated day kept
+    (ruling **R-BAL33**).  **As a bill on a card it is dated no earlier than
+    today**: it is there to hold carried money, and one dated before a balance
+    entered since would be read as already in it
+    (``recurrence.day_on_a_card``).
+
+    Args:
+        empty: The empty row (:func:`_empty_rows`).
+        ctx: The batch's context.
+
+    Returns:
+        The day.
+    """
+    return day_on_a_card(
+        due_date_after_move(
+            RowToMove(
+                stated=empty.due_date, held=empty.due_date,
+                source_start=ctx.source_period.start_date,
+            ),
+            ctx.target_period,
+        ),
+        _card_today(empty, ctx),
+    )
+
+
+def _day_another_row_answers(
     source_txn: Transaction, ctx: _CarryForwardContext,
     empty: "Transaction | None",
-) -> bool:
-    """Whether a rule-less definition's row in the target would meet another's day.
+) -> "date | None":
+    """Return the day a rule-less definition's row in the target would meet another's.
 
-    A placed row answers the target's start (rulings **R-BAL24** /
+    A placed row answers the day it is due (rulings **R-BAL24** /
     **R-BAL25**), and a live row of the definition may answer that day already
     from another paycheck: the source itself, dated there by its owner, or a
-    sibling.  *empty* is asked as the row it is.  It answers its own day, so it
-    is never its own collision, and one whose owner stated a day keeps it
-    (``one_off.due_date_after_move``, ruling **R-BAL33**), so it takes no new
-    day to collide on.
+    sibling.  *empty* is asked as the row it is: one that keeps its day, as a
+    row whose owner stated one does (:func:`_placed_day_of_the_empty_row`),
+    takes no new day to collide on.
 
     Args:
         source_txn: An envelope of the rule-less definition.
@@ -672,21 +820,19 @@ def _targets_start_is_answered(
             a row would be placed.
 
     Returns:
-        ``True`` when the write would collide.
+        The day the write would collide on, or ``None`` where it would not.
     """
-    start = due_date_for(None, ctx.target_period)
-    if empty is not None and start != due_date_after_move(
-        RowToMove(
-            stated=empty.due_date, held=empty.due_date,
-            source_start=ctx.source_period.start_date,
-        ),
-        ctx.target_period,
-    ):
-        return False
-    return another_row_answers(
-        source_txn.template_id, ctx.scenario_id, start,
+    if empty is None:
+        day = _placed_day(source_txn, ctx)
+    else:
+        day = _placed_day_of_the_empty_row(empty, ctx)
+        if day == empty.due_date:
+            return None
+    answered = another_row_answers(
+        source_txn.template_id, ctx.scenario_id, day,
         except_row_id=None if empty is None else empty.id,
     )
+    return day if answered else None
 
 
 def _classify_leftover_target(
@@ -731,7 +877,7 @@ def _classify_leftover_target(
       * ``CLOSED`` -- a RULE-LESS definition whose row in the target has
         FINALISED, or a row of it -- the source itself, dated by its owner
         into the target, or any sibling -- that already ANSWERS the
-        target's start (:func:`_targets_start_is_answered`, the occurrence
+        target's start (:func:`_day_another_row_answers`, the occurrence
         index's own predicate; the second arm found by 7b-3's adversarial
         review, which dated the source at the target's start and met the
         index).  Such a definition places ONE row per paycheck, answering
@@ -743,6 +889,17 @@ def _classify_leftover_target(
         leftover takes the first day on a card too**: no card counts from an
         envelope's date (``one_off.due_date_for``), so **ruling#2976**
         changes neither this day nor the refusals that name it.
+
+    **Where the item is a bill in the target, the money waits beside it on a
+    line of its own and is never added to it** (step#6530's Decision, which is
+    step#1101's Decision 14): `$47.90` left beside a `$100.00` bill, added, would
+    have Paid record `$147.90` where `$100.00` was paid.  So the only row there
+    that takes a carry is the line an earlier one made
+    (:func:`_line_beside_the_bill`); every other state is ``CREATE`` or ``MOVE``,
+    and ``CLOSED`` where a rule-less definition's one row there is the bill.
+    The engine is not asked for a row there, since the money would not join it,
+    and the line never stops it writing the bill's own
+    (``_occurrence_claims.OccurrenceClaims``).
 
     Uses ``recurrence_engine.rows_to_generate_in_period`` (a read-only
     predictor) rather than ``generate_for_template`` (which would create
@@ -775,30 +932,43 @@ def _classify_leftover_target(
     )
     non_deleted = [r for r in all_rows if not r.is_deleted]
     mutable = [r for r in non_deleted if not _is_finalised(r)]
+    beside_a_bill = _a_bill_in_the_target(source_txn, ctx)
 
-    recipient = _leftover_recipient(mutable)
-    if recipient is None and mutable:
-        return _TargetResolution(_TargetKind.AMBIGUOUS)
+    if beside_a_bill:
+        recipient = _line_beside_the_bill(mutable)
+    else:
+        recipient = _leftover_recipient(mutable)
+        if recipient is None and mutable:
+            return _TargetResolution(_TargetKind.AMBIGUOUS)
     if recipient is not None:
-        return _TargetResolution(_TargetKind.TOP_UP, row=recipient)
+        return _TargetResolution(
+            _TargetKind.TOP_UP, row=recipient, beside_a_bill=beside_a_bill,
+        )
     # ``source_txn.template`` is never ``None`` here: the context routes a row
     # into ``envelope_txns`` only when it names a DEFINITION (recurring or
     # rule-less since ruling R-BAL44; recurring alone from plan step
     # balance:X-bi-7a).  ``rows_to_generate_in_period`` answers nothing for a
     # rule-less definition (its plan resolves to nothing), so such a
     # definition never takes GENERATE.
-    generated = () if non_deleted else recurrence_engine.rows_to_generate_in_period(
-        source_txn.template, target_id, ctx.scenario_id,
-        schedule=ctx.schedule,
+    generated = (
+        () if non_deleted or beside_a_bill
+        else recurrence_engine.rows_to_generate_in_period(
+            source_txn.template, target_id, ctx.scenario_id,
+            schedule=ctx.schedule,
+        )
     )
     if generated:
         return _TargetResolution(_TargetKind.GENERATE, generated=generated[0])
-    if not source_txn.recurs and (
-        non_deleted or _targets_start_is_answered(source_txn, ctx, empty)
-    ):
-        return _TargetResolution(
-            _TargetKind.CLOSED, row=non_deleted[0] if non_deleted else None,
-        )
-    if empty is not None:
-        return _TargetResolution(_TargetKind.MOVE, row=empty)
-    return _TargetResolution(_TargetKind.CREATE)
+    if not source_txn.recurs:
+        if non_deleted:
+            return _TargetResolution(
+                _TargetKind.CLOSED, row=non_deleted[0],
+                beside_a_bill=beside_a_bill,
+            )
+        taken = _day_another_row_answers(source_txn, ctx, empty)
+        if taken is not None:
+            return _TargetResolution(_TargetKind.CLOSED, taken_day=taken)
+    return _TargetResolution(
+        _TargetKind.CREATE if empty is None else _TargetKind.MOVE, row=empty,
+        beside_a_bill=beside_a_bill,
+    )

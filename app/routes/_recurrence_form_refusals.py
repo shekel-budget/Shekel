@@ -815,8 +815,8 @@ def refuse_stranding_save(
     the state it would save leaves a still-projected row of that definition
     answering an occurrence its books drop, or sitting inside the books of
     the account it sits on (ruling **R-PC99**), WHATEVER field changed -- an
-    account moved onto books that open later, the envelope box unticked, a
-    funding switch -- because a maintain pass reaching a dropped row
+    account moved onto books that open later, money left over made to
+    stay unpaid, a funding switch -- because a maintain pass reaching a dropped row
     retires it (the save's own regeneration, for a paycheck it reaches,
     ``generation_schedule.an_edits_reach``; a later pass for an older one), and a
     row inside the books is counted twice.  The state the save leaves is

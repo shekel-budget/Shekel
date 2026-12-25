@@ -20,6 +20,7 @@ from tests._test_helpers import (
     create_envelope_txn,
     generate_row_of,
     priced_alone,
+    leftover_answer_for,
 )
 
 from ._helpers import _plan_worth, _gas_envelope, _full_edit_save, _cash_leg
@@ -387,7 +388,7 @@ class TestARevertTakesBackWhatTheSettleDerived:
                 seed_user, db.session, seed_periods_today[3],
                 "Electricity", Decimal("500.00"),
             )
-            txn.template.is_envelope = False
+            txn.template.leftover_answer_id = leftover_answer_for()
             db.session.commit()
             txn_id = txn.id
 

@@ -5,7 +5,8 @@ Which of the rows its owner picked "use" for go back to their definition, which 
 deleted, and which keep their hold (:func:`restored_by_use`), asked by both engines'
 ``resolve_conflicts``; and whether a bill's row sits on another account than its bill
 (:func:`sits_off_its_definitions_account`), which every reader of the account half of a
-bill's edit asks (**ruling#3230**).
+bill's edit asks (**ruling#3230**); and whether it takes its bill's price at all
+(:func:`takes_its_definitions_price`), which the price half asks (step#6530).
 
 Split from :mod:`app.services.definition_unarchive` when that reached the 1,000-line
 ceiling (task#4809, ruling#3544), at the seam between the two acts: which hidden
@@ -27,7 +28,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services._line_dates import LineDates
-from app.services._occurrence_claims import answer_key, occurrence_keys
+from app.services._occurrence_claims import answer_key, occurrence_keys, plans_nothing
 from app.services.balance_at import BalanceContext
 from app.services.card_today import date_left_by_a_move
 from app.services.definition_unarchive import (
@@ -270,8 +271,28 @@ def sits_off_its_definitions_account(row: Transaction | Transfer) -> bool:
     )
 
 
+def takes_its_definitions_price(row: Transaction | Transfer) -> bool:
+    """Whether *row* is one its definition could price.
+
+    ``False`` for one kind: the line where money left over waits beside a bill (two
+    Decisions on step#6530).  It answers no day of the schedule and states no amount
+    (:func:`~app.services._occurrence_claims.plans_nothing`), so a new price is no
+    question to ask of it, and given that price it would be a second bill with the
+    carried money added to it.  In a paycheck where its item is an envelope the same row
+    is that paycheck's envelope, which takes the budget with the carried money on top
+    (ruling#3978).
+
+    Args:
+        row: A row of the definition, live or deleted.
+    """
+    if isinstance(row, Transfer):
+        return True
+    return row.tracks_purchases or not plans_nothing(row)
+
+
 __all__ = [
     "UseRestore",
     "restored_by_use",
     "sits_off_its_definitions_account",
+    "takes_its_definitions_price",
 ]

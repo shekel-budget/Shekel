@@ -3,7 +3,8 @@ Shekel Budget App -- Recurring route package: the unified Recurring surface.
 
 The ``/templates`` page itself: every active recurring definition a user has --
 income, expense AND transfer templates -- in one list, plus the page-wide
-Monthly / Per-paycheck unit toggle and the collapsed Archived drawer.  It reads
+Monthly / Per-paycheck unit toggle, the words that say and change what happens to
+an expense's leftover money, and the collapsed Archived drawer.  It reads
 BOTH template kinds and shapes them through one producer
 (:mod:`app.services.recurring_view`), which is why it is not part of the
 recurring-TRANSACTION CRUD module beside it.
@@ -15,7 +16,8 @@ route boundary rather than inside it.
 
 import logging
 
-from flask import redirect, render_template, request, url_for
+from flask import Response, abort, redirect, render_template, request, url_for
+from flask.typing import ResponseReturnValue
 from flask_login import current_user
 
 from app import ref_cache
@@ -24,10 +26,17 @@ from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.models.user import UserSettings
+from app.routes._form_errors import load_form_or_redirect
+from app.routes._leftover_answer import current_payday
+from app.routes._redirect_target import RedirectTarget
 from app.routes.templates._bp import templates_bp
+from app.routes.templates._edit import SavedEdit, cash_back_item_refusal, save_the_edit
+from app.schemas.validation import TemplateLeftoverSchema
 from app.services import recurring_view
 from app.services.balance_at import BalanceContext
-from app.utils.auth_helpers import require_owner
+from app.utils.auth_helpers import get_or_404, require_owner
+from app.utils.dates import display_today
+from app.utils.error_fragments import designed_error
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +46,9 @@ logger = logging.getLogger(__name__)
 # these two), so a hand-crafted request cannot force an unexpected state.
 _UNIT_MONTHLY = "monthly"
 _UNIT_PER_PAYCHECK = "per_paycheck"
+
+_leftover_schema = TemplateLeftoverSchema()
+
 
 def _load_active_transaction_templates(user_id):
     """Load the user's active RECURRING income and expense templates, partitioned.
@@ -214,6 +226,7 @@ def list_templates():
         archived_transactions=archived_transactions,
         archived_transfers=archived_transfers,
         show_per_paycheck=show_per_paycheck,
+        payday=current_payday(ctx.calendar(), display_today()),
     )
 
 
@@ -250,16 +263,60 @@ def set_unit_preference():
         db.session.commit()
 
     if request.headers.get("HX-Request"):
-        settings = current_user.settings
-        show_per_paycheck = bool(settings and settings.recurring_show_per_paycheck)
-        # The toggle re-renders the body only; the Archived drawer is not part
-        # of the swapped fragment, so this path needs no rows for it.
-        view = _load_recurring_view(
-            current_user.id, BalanceContext.build(current_user.id),
-        )
-        return render_template(
-            "templates/_recurring_body.html",
-            view=view,
-            show_per_paycheck=show_per_paycheck,
-        )
+        return _render_body("templates/_recurring_body.html")
     return redirect(url_for("templates.list_templates"))
+
+
+def _render_body(partial: str) -> str:
+    """Return *partial*, the page's figures and rows drawn from what is stored now.
+
+    For the answers swapped into ``#recurring-body``.  The Archived drawer is not
+    part of it, so no rows are read for one.
+
+    Args:
+        partial: The template: the body alone, or the body and what a save had to say.
+    """
+    settings = current_user.settings
+    ctx = BalanceContext.build(current_user.id)
+    return render_template(
+        partial,
+        view=_load_recurring_view(current_user.id, ctx),
+        show_per_paycheck=bool(settings and settings.recurring_show_per_paycheck),
+        payday=current_payday(ctx.calendar(), display_today()),
+    )
+
+
+@templates_bp.route("/templates/<int:template_id>/leftover-answer", methods=["POST"])
+@require_owner
+def set_leftover_answer(template_id: int) -> ResponseReturnValue:
+    """Change what happens to an expense's leftover money, from this paycheck on.
+
+    The menu under the expense's name on the page (step#6530, ruling#6635 "3C").
+    It states one field of the edit form and is saved by the form's own act
+    (:func:`~app.routes.templates._edit.save_the_edit`), so the rows it reaches and
+    the reasons it can be refused are the form's.  **"This paycheck" is the current
+    one when it is pressed**; the form is where a later one is picked.
+
+    The body is drawn again either way, from what is then stored, with whatever the
+    save flashed beside it: a refused press leaves the words as they were and says
+    why.
+
+    Args:
+        template_id: The item's id.  One that is not the owner's is a 404.
+
+    Returns:
+        The body; at 422 where nothing was saved.
+    """
+    template = get_or_404(TransactionTemplate, template_id)
+    if template is None:
+        abort(404)
+    stated = cash_back_item_refusal(template) or load_form_or_redirect(
+        _leftover_schema, RedirectTarget("templates.list_templates"),
+    )
+    saved = stated if isinstance(stated, Response) else save_the_edit(
+        template, stated,
+    )
+    body = _render_body("templates/_recurring_answer.html")
+    if isinstance(saved, SavedEdit):
+        return body
+    return designed_error(body, 422)

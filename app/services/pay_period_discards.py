@@ -27,7 +27,9 @@ from app.utils.balance_predicates import is_projected
 
 #: What :func:`regenerable` reads off a row of each table, loaded with it.
 _REGENERABLE_READS = {
-    Transaction: (Transaction.template, Transaction.carried_from),
+    Transaction: (
+        Transaction.template, Transaction.carried_from, Transaction.leftover_choice,
+    ),
     Transfer: (Transfer.template,),
 }
 
@@ -132,13 +134,22 @@ def as_its_rule_wrote_it(row: Transaction | Transfer) -> bool:
     entered nor changed by them, so where it still cannot be written back, what holds it
     is the money carried into it.
 
+    **An envelope the owner set differently for its paycheck is one they changed**
+    (step#6530): the rule writes the row back and not the choice, which goes with the
+    paycheck unless a rebuild keeps the bill
+    (:func:`~app.services.paycheck_leftover_service.choose_again`).  A choice whose row is
+    gone from the paycheck is not asked about: nothing is left there for it to speak of,
+    and no screen shows it to be taken back (a Decision on step#6530).
+
     Args:
         row: A live ``Transaction`` or ``Transfer``.
 
     Returns:
-        ``True`` for a Projected row of a repeating definition that is no override.
+        ``True`` for a Projected row of a repeating definition that is no override and has
+        no choice of its own for money left over.
     """
-    return row.recurs and not row.is_override and is_projected(row)
+    chosen = isinstance(row, Transaction) and row.leftover_choice_in_force is not None
+    return row.recurs and not row.is_override and is_projected(row) and not chosen
 
 
 @dataclass(frozen=True)

@@ -11,7 +11,7 @@ from marshmallow import ValidationError
 from app.enums import RecurrenceUnitEnum
 from app.schemas.validation._helpers import _normalize_empty_inputs
 from app.schemas.validation.templates import A_CADENCE_IS_REQUIRED
-from tests._test_helpers import cadence_payload
+from tests._test_helpers import cadence_payload, leftover_answer_for
 from app.services.recurrence import MonthReading
 from app.schemas.validation import (
     RECURRENCE_SUBMISSION_KEY,
@@ -41,6 +41,7 @@ class TestTransactionCreateSchema:
             "scenario_id": "1",
             "category_id": "1",
             "transaction_type_id": "1",
+            "leftover_answer_id": leftover_answer_for(),
             "account_id": "1",
         })
         assert data["name"] == "Groceries"
@@ -65,6 +66,7 @@ class TestTransactionCreateSchema:
                 "scenario_id": "1",
                 "category_id": "1",
                 "transaction_type_id": "1",
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": "1",
             })
         assert "estimated_amount" in exc.value.messages
@@ -121,6 +123,7 @@ class TestInlineTransactionCreateSchema:
             "category_id": "1",
             "pay_period_id": "1",
             "transaction_type_id": "1",
+            "leftover_answer_id": leftover_answer_for(),
             "scenario_id": "1",
             "account_id": "1",
         })
@@ -156,6 +159,7 @@ class TestTemplateCreateSchema:
             "amount": "1200.00",
             "category_id": "1",
             "transaction_type_id": "1",
+            "leftover_answer_id": leftover_answer_for(),
             "account_id": "1",
             **cadence_payload(),
         })
@@ -169,6 +173,7 @@ class TestTemplateCreateSchema:
             "amount": "1200.00",
             "category_id": "1",
             "transaction_type_id": "1",
+            "leftover_answer_id": leftover_answer_for(),
             "account_id": "1",
         }
         for unit in ({}, {"recurrence_unit": ""}):
@@ -183,6 +188,7 @@ class TestTemplateCreateSchema:
                 "amount": "100.00",
                 "category_id": "1",
                 "transaction_type_id": "1",
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": "1",
             })
         assert "name" in exc.value.messages
@@ -203,6 +209,7 @@ class TestTemplateCreateSchema:
                 "amount": "100.00",
                 "category_id": "1",
                 "transaction_type_id": "1",
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": "1",
                 "recurrence_unit": "daily",  # Not a valid integer.
             })
@@ -225,6 +232,7 @@ class TestTemplateCreateSchema:
             "amount": "100.00",
             "category_id": "1",
             "transaction_type_id": "1",
+            "leftover_answer_id": leftover_answer_for(),
             "account_id": "1",
             "offset_periods": "7",
             **cadence_payload(),
@@ -252,6 +260,7 @@ class TestTemplateCreateSchema:
                 "amount": "100.00",
                 "category_id": "1",
                 "transaction_type_id": "1",
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": "1",
                 "repeats_on": "28",
             })
@@ -292,6 +301,7 @@ class TestTemplateCreateSchema:
             "amount": "100.00",
             "category_id": "1",
             "transaction_type_id": "1",
+            "leftover_answer_id": leftover_answer_for(),
             "account_id": "1",
             "recurrence_unit": "",
             "recurrence_placement": "",
@@ -484,6 +494,7 @@ class TestTransactionCreateSchemaBoundary:
             "scenario_id": "1",
             "category_id": "1",
             "transaction_type_id": "1",
+            "leftover_answer_id": leftover_answer_for(),
             "account_id": "1",
         })
         # 100.12345 rounded to 2 places → 100.12 (3rd decimal is 3 < 5, rounds down).
@@ -503,6 +514,7 @@ class TestTransactionCreateSchemaBoundary:
             "scenario_id": "1",
             "category_id": "1",
             "transaction_type_id": "1",
+            "leftover_answer_id": leftover_answer_for(),
             "account_id": "1",
         })
         assert data["name"] == "<script>alert(1)</script>"
@@ -517,6 +529,7 @@ class TestTransactionCreateSchemaBoundary:
             "scenario_id": "1",
             "category_id": "1",
             "transaction_type_id": "1",
+            "leftover_answer_id": leftover_answer_for(),
             "account_id": "1",
         })
         assert len(data["name"]) == 200
@@ -532,6 +545,7 @@ class TestTransactionCreateSchemaBoundary:
                 "scenario_id": "1",
                 "category_id": "1",
                 "transaction_type_id": "1",
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": "1",
             })
         assert "name" in exc.value.messages
@@ -555,6 +569,7 @@ class TestTemplateCreateSchemaBoundary:
             "amount": "100.00",
             "category_id": "1",
             "transaction_type_id": "1",
+            "leftover_answer_id": leftover_answer_for(),
             "account_id": "1",
             **cadence_payload(unit=RecurrenceUnitEnum.MONTH, starts_on=date(2026, 4, 30)),
         }

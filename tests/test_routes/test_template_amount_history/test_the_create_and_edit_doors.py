@@ -16,7 +16,11 @@ from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service as tas
 from app.services.balance_at import BalanceContext
 from app.services.obligations_aggregator import todays_price
-from tests._test_helpers import cadence_payload, create_savings_account
+from tests._test_helpers import (
+    cadence_payload,
+    create_savings_account,
+    leftover_answer_for,
+)
 from tests._definition_price import newest_price
 
 from ._helpers import (
@@ -37,6 +41,7 @@ def _geico_create_form(seed_user):
         "category_id": seed_user["categories"]["Rent"].id,
         "transaction_type_id": db.session.query(TransactionType)
             .filter_by(name="Expense").one().id,
+        "leftover_answer_id": leftover_answer_for(),
         "account_id": seed_user["account"].id,
         # A transaction template REQUIRES a cadence since plan step
         # balance:X-bi-7b (R-BAL23); the series is what these grade.
@@ -197,6 +202,7 @@ class TestOpeningTheSeriesBumpsNoCounter:
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "pay_period_id": seed_periods_today[4].id,
                 "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+                "leftover_answer_id": leftover_answer_for(),
                 "scenario_id": seed_user["scenario"].id,
             })
             assert resp.status_code == 201, resp.data[:400]

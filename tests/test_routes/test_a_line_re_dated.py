@@ -36,6 +36,8 @@ from app.services.recurrence import (
     recurrence_spec,
 )
 from app.services.use_the_template import restored_by_use
+from app.utils.books_boundary import BooksDay
+from app.utils.leftover import EnvelopePaychecks
 from tests.test_routes.test_an_answer_takes_the_whole_edit import (
     _delete,
     _savings,
@@ -361,10 +363,13 @@ def test_a_preview_says_where_each_row_goes(
     # The books questions read it there: an envelope counts on its paycheck's last day,
     # Mar 26 where March goes and Mar 12 where it is.
     calendar = calendar_for(definition.user_id)
+    envelopes = EnvelopePaychecks(first=True)
     assert own_books_day(
-        march, calendar, is_envelope=True, rewrite=preview.rewrites[march.id],
-    ) == date(2026, 3, 26)
-    assert own_books_day(march, calendar, is_envelope=True) == date(2026, 3, 12)
+        march, calendar, envelopes=envelopes, rewrite=preview.rewrites[march.id],
+    ) == BooksDay(date(2026, 3, 26), True)
+    assert own_books_day(
+        march, calendar, envelopes=envelopes,
+    ) == BooksDay(date(2026, 3, 12), True)
     assert [entry[:2] for entry in _line(definition, seed_periods)] == [
         (1, _FEB_10), (2, _MAR_10), (3, _APR_10), (4, _MAY_10),
     ]

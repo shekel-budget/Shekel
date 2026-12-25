@@ -41,6 +41,8 @@ from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum, TxnTypeEnum
 from app.extensions import db as _db
@@ -65,7 +67,12 @@ from app.services.recurrence import (
 )
 from app.services import recurrence_engine
 from app.services.recurring_definition import read_definition
-from tests._test_helpers import make_cadence_rule, state_template_price
+from app.utils.leftover import EnvelopePaychecks, EnvelopeTurn
+from tests._test_helpers import (
+    make_cadence_rule,
+    state_template_price,
+    leftover_answer_for,
+)
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, MONTHLY_FIRST
 from tests.test_services.test_recurrence_resolution import build_calendar
 
@@ -288,7 +295,7 @@ class TestWhatTheBooksDrop:
             calendar,
         )
         bill = replace(every_paycheck, books_opened_on=date(2026, 4, 12))
-        envelope = replace(bill, is_envelope=True)
+        envelope = replace(bill, envelopes=EnvelopePaychecks(first=True))
 
         assert _dates(placements_below_the_books(bill, calendar)) == [
             date(2026, 3, 26), date(2026, 4, 9),
@@ -575,7 +582,8 @@ class TestAnEnvelopeComparesItsPaychecksLastDay:
             calendar,
         )
         return calendar, replace(
-            resolved, books_opened_on=books, is_envelope=is_envelope,
+            resolved, books_opened_on=books,
+            envelopes=EnvelopePaychecks(first=is_envelope),
         )
 
     def test_the_envelope_of_the_paycheck_the_books_open_inside_is_walked(self):
@@ -613,6 +621,32 @@ class TestAnEnvelopeComparesItsPaychecksLastDay:
         )
 
         assert _dates(occurrence_placements(envelope, calendar))[0] == _PREPENDED
+
+    @pytest.mark.parametrize("paychecks, first_walked", [
+        # An envelope in 03-12's paycheck and a bill from 03-26 on: 03-25 is after
+        # the books, so 03-12 is kept, and the bill's 03-26 is too.
+        (EnvelopePaychecks(first=True, turns=(EnvelopeTurn(date(2026, 3, 26), False),)),
+         _PREPENDED),
+        # A bill in it and an envelope from 03-26 on: 03-12 is inside the books.
+        (EnvelopePaychecks(first=False, turns=(EnvelopeTurn(date(2026, 3, 26), True),)),
+         date(2026, 3, 26)),
+        # An envelope from 03-12 itself: the answer that starts with a paycheck is
+        # that paycheck's.
+        (EnvelopePaychecks(first=False, turns=(EnvelopeTurn(_PREPENDED, True),)),
+         _PREPENDED),
+    ])
+    def test_each_paycheck_is_compared_by_its_own_kind(self, paychecks, first_walked):
+        """Books 03-20: the paycheck they open inside is judged as what its item is THERE.
+
+        Step#6530: one item is an envelope in one paycheck and a bill in the next.
+        """
+        calendar, item = self._every_paycheck(
+            books=date(2026, 3, 20), is_envelope=False,
+        )
+
+        walked = occurrence_placements(replace(item, envelopes=paychecks), calendar)
+
+        assert _dates(walked)[0] == first_walked
 
     def test_the_PROJECTED_walk_agrees_for_an_envelope(self):
         """The loan estimate's walk takes the same picker as generation's."""
@@ -654,10 +688,11 @@ class TestTheEnvelopeFlagIsTheDefinitions:
             as_envelope = ctx.resolved_recurrence_of(envelope_rule)
             as_bill = ctx.resolved_recurrence_of(bill_rule)
 
-            assert as_envelope.is_envelope is True
-            assert as_bill.is_envelope is False
+            payday = seed_periods[3].start_date
+            assert as_envelope.envelopes.on(payday) is True
+            assert as_bill.envelopes.on(payday) is False
             assert as_envelope.books_opened_on == as_bill.books_opened_on == opened
-            assert replace(as_envelope, is_envelope=False) == as_bill
+            assert replace(as_envelope, envelopes=as_bill.envelopes) == as_bill
 
     def test_a_transfer_is_never_an_envelope(
         self, app, db, seed_user, seed_periods,
@@ -677,7 +712,9 @@ class TestTheEnvelopeFlagIsTheDefinitions:
                 from_account_id = seed_user["account"].id
                 to_account_id = seed_user["account"].id
 
-            assert ctx.resolved_for(spec, _Transfer()).is_envelope is False
+            assert ctx.resolved_for(spec, _Transfer()).envelopes == (
+                EnvelopePaychecks()
+            )
 
     def test_generation_writes_the_envelope_of_the_straddled_paycheck(
         self, app, db, seed_user, seed_periods,
@@ -850,7 +887,7 @@ def _transaction_template(seed_user, name, *, account_id=None, is_envelope=False
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         name=name,
-        is_envelope=is_envelope,
+        leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
     )
     _db.session.add(template)
     _db.session.flush()

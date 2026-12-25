@@ -11,7 +11,7 @@ from app.extensions import db
 from app.models.recurrence_rule import RecurrenceRule
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
-from tests._test_helpers import cadence_payload
+from tests._test_helpers import cadence_payload, leftover_answer_for
 from tests.oracles.recurrence_baseline import MONTHLY, QUARTERLY
 from tests._definition_price import newest_price
 
@@ -65,6 +65,7 @@ class TestTheWriteDoorsRefuseAnUnstorableCadence:
                 "amount": "10.00",
                 "category_id": str(seed_user["categories"]["Rent"].id),
                 "transaction_type_id": str(_expense_type_id()),
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": str(seed_user["account"].id),
                 **cadence_payload(
                     unit=RecurrenceUnitEnum.PERIOD,
@@ -227,6 +228,7 @@ class TestAClearedIntervalBoxCannotReCadenceARule:
                 "amount": "120.00",
                 "category_id": str(seed_user["categories"]["Rent"].id),
                 "transaction_type_id": str(_expense_type_id()),
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": str(seed_user["account"].id),
                 **cadence_payload(unit=RecurrenceUnitEnum.MONTH, interval_n=3),
                 "interval_n": "",

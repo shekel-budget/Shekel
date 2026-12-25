@@ -53,6 +53,9 @@ from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.card_cash_back_item import not_a_cash_back_item
+from app.services.pay_calendar import DerivedPeriod
+from app.utils.dates import display_today
+from app.utils.leftover import LeftoverSetting
 
 from ._accounts import PassAccounts
 from ._creations import NewEnvelope
@@ -560,6 +563,37 @@ def _named_categories(
 
 
 @dataclass(frozen=True)
+class PlaceableItem:
+    """One rule-less envelope a merchant's answer may PLACE a row of, and where.
+
+    Attributes:
+        category_id: The category its rows file under, or ``None`` where it
+            states none.
+        leftover: What it says happens to money left over, which says in which
+            paychecks a row of it takes purchases (step#6530).
+        placed_periods: The paychecks that already hold a LIVE row of it, any
+            status, offerable or not.  Found by 7b-3's adversarial reviews,
+            which placed onto a cancelled row and met the occurrence index.
+    """
+
+    category_id: "int | None"
+    leftover: LeftoverSetting
+    placed_periods: "frozenset[int]"
+
+    def takes_a_new_row_in(self, period: DerivedPeriod) -> bool:
+        """Return whether a row of it that takes a purchase may be placed in *period*.
+
+        It is an envelope there, and the paycheck holds no row of it: R-BAL24's
+        one row per paycheck (``one_off.holds_a_row_in`` is the same fact asked
+        at the door).
+        """
+        return (
+            self.leftover.is_envelope_on(period.start_date)
+            and period.period_id not in self.placed_periods
+        )
+
+
+@dataclass(frozen=True)
 class RuleView:
     """What the owner has SAID, and what it can still resolve against.
 
@@ -624,17 +658,9 @@ class RuleView:
     # The offerable definitions that have NO rule -- a grid one-off's, a
     # bank-born envelope's -- whose rows a TEMPLATE answer PLACES where a
     # paycheck holds none (:attr:`~._placement.PlacementKind.PLACE`, ruling
-    # **R-BAL24**, leaf 7b-3 of ``balance:X-bi-7b``), each with the category
-    # its rows file under (``None`` where it states none).  Read off the same
+    # **R-BAL24**, leaf 7b-3 of ``balance:X-bi-7b``).  Read off the same
     # rows ``template_names`` is, so the two cannot name different definitions.
-    placeable_templates: "dict[int, int | None]"
-    # For each placeable definition, the paychecks that already hold a LIVE
-    # row of it -- any status, offerable or not -- so the PLACE arm is never
-    # offered where R-BAL24's one row per paycheck already stands
-    # (``one_off.holds_a_row_in`` is the same fact asked at the door).  One
-    # read over those definitions' rows; found by 7b-3's adversarial reviews,
-    # which placed onto a cancelled row and met the occurrence index.
-    placed_periods: "dict[int, frozenset[int]]"
+    placeable_templates: "dict[int, PlaceableItem]"
 
     @classmethod
     def build(cls, accounts: PassAccounts) -> "RuleView":
@@ -660,16 +686,20 @@ class RuleView:
         offerable_rows = _offerable_template_rows(accounts.budget_ids)
         offerable = {row.id: row.name for row in offerable_rows}
         active = active_category_names(accounts.owner_id)
-        placeable = {
-            row.id: row.category_id
-            for row in offerable_rows if not row.recurs
-        }
+        placeable = [row for row in offerable_rows if not row.recurs]
+        placed_periods = _placed_periods(frozenset(row.id for row in placeable))
         return cls(
             rules=rules,
             template_names=offerable,
             active_categories=active,
-            placeable_templates=placeable,
-            placed_periods=_placed_periods(frozenset(placeable)),
+            placeable_templates={
+                row.id: PlaceableItem(
+                    category_id=row.category_id,
+                    leftover=row.leftover_setting,
+                    placed_periods=placed_periods.get(row.id, frozenset()),
+                )
+                for row in placeable
+            },
             stale_templates=_named_templates(
                 {
                     rule.template_id for rule in rules.values()
@@ -839,13 +869,16 @@ def _offerable_template_rows(
         account_ids: The accounts this statement's spending is budgeted on.
 
     Returns:
-        The rows, in no order: a control sorts the names it draws.
+        The rows, in no order: a control sorts the names it draws.  An envelope
+        is one that takes purchases in the current paycheck or a later one
+        (step#6530): an item made a bill from this paycheck on is offered to no
+        new answer, though its older rows still take a line made then.
     """
-    return (
+    today = display_today()
+    definitions = (
         db.session.query(TransactionTemplate)
         .filter(
             TransactionTemplate.account_id.in_(account_ids),
-            TransactionTemplate.is_envelope.is_(True),
             TransactionTemplate.is_active.is_(True),
             # The reference rule: IDs for logic, strings for display.
             TransactionTemplate.transaction_type_id != ref_cache.txn_type_id(
@@ -857,6 +890,10 @@ def _offerable_template_rows(
         )
         .all()
     )
+    return [
+        definition for definition in definitions
+        if definition.leftover_setting.is_envelope_from(today)
+    ]
 
 
 def _placed_periods(placeable: "frozenset[int]") -> "dict[int, frozenset[int]]":
@@ -868,7 +905,7 @@ def _placed_periods(placeable: "frozenset[int]") -> "dict[int, frozenset[int]]":
     the placeable definitions' rows, for the PLACE arm's guard.
 
     Args:
-        placeable: The ids :attr:`RuleView.placeable_templates` holds.
+        placeable: The ids :attr:`RuleView.placeable_templates` will hold.
 
     Returns:
         ``{template_id: frozenset(pay_period_id)}``; a definition with no

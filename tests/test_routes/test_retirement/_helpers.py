@@ -22,7 +22,12 @@ from app.models.investment_params import InvestmentParams
 from app.services import account_service
 from app.models.ref import AccountType, FilingStatus, TransactionType
 from app.utils.dates import display_today
-from tests._test_helpers import make_every_period_rule, make_recurring_raise, start_test_pay_list
+from tests._test_helpers import (
+    make_every_period_rule,
+    make_recurring_raise,
+    start_test_pay_list,
+    leftover_answer_for,
+)
 
 
 #: One recurring-raise row of the assumptions rail: ``(raise id, inner markup)``.
@@ -59,6 +64,7 @@ def _create_salary_profile(seed_user, db_session, name="Main Job"):
         account_id=seed_user["account"].id,
         category_id=cat.id,
         transaction_type_id=income_type.id,
+        leftover_answer_id=leftover_answer_for(),
         name=name,
         is_active=True,
     )

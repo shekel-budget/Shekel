@@ -328,8 +328,8 @@ def settle_next_due(
         submission: What the form stated about the recurrence.
         definition: What the save leaves the definition as.  Two facts of it are read: the
             account a transfer pays into, whose terms a repeat on each statement's due date
-            takes its dates from, owner-checked by the caller; and whether it is an envelope,
-            which is due on a payday whatever day of the paycheck is typed.
+            takes its dates from, owner-checked by the caller; and in which paychecks it is
+            an envelope, which is due on a payday whatever day of the paycheck is typed.
         ctx: The caller's read pass.
         today: The owner's day.
 
@@ -486,7 +486,8 @@ def _dates_kept(
     still to come moves.
 
     **One made an envelope starts on its payday again** (**ruling#6630**): a bill first due
-    Feb 10, in Feb 6's paycheck, is Feb 6's envelope.
+    Feb 10, in Feb 6's paycheck, is Feb 6's envelope.  One made an envelope from a later
+    paycheck on is a bill in Feb 6's still, and keeps the day.
 
     **An end typed before every bill the line has is refused**: the line's older ones are its
     rows, which nothing stored on the rule says.
@@ -505,7 +506,7 @@ def _dates_kept(
     """
     kept = replace(submission, starts_on=UNSET, reading=UNSET, taken_by=UNSET)
     starts = line.comes_at(rule.starts_on)
-    if definition.is_envelope and starts != rule.starts_on:
+    if definition.leftover_setting.is_envelope_on(starts) and starts != rule.starts_on:
         kept = replace(kept, starts_on=starts, starts_at_place=rule.starts_at_place)
     end = submission.end_bound_over(line.authored)
     if end == line.authored:

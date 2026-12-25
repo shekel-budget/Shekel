@@ -54,6 +54,7 @@ from app.services.planned_rows_books import (
 )
 from app.services.recurrence import RecurrenceResolutionError
 from app.services.recurring_definition import resolved_rule_of
+from app.utils.books_boundary import BooksDay
 from tests.test_routes.test_a_revert_below_the_books import _projected
 from tests.test_routes.test_an_orphan_is_judged_by_its_own_day import (
     _open_books_directly,
@@ -514,7 +515,9 @@ class TestEachArmOfTheDoors:
                 template, BalanceContext.build(seed_user["user"].id),
             )
 
-            assert scope.own_day_inside == {ordered[0].id: ordered[0].due_date}
+            assert scope.own_day_inside == {
+                ordered[0].id: BooksDay(ordered[0].due_date, ends_a_paycheck=False),
+            }
 
     def test_an_UNDATED_planned_row_does_not_bound_the_restatement(
         self, app, db, seed_user, seed_periods,
@@ -584,7 +587,7 @@ class TestTheLoadersPrefilter:
                 calendar_for(seed_user["user"].id), {},
             )
 
-            assert held[first.id][0].day == last_day
+            assert held[first.id][0].compared.day == last_day
 
     def test_a_bill_filed_in_a_paycheck_after_every_opening_is_held_by_its_due_day(
         self, app, db, seed_user, seed_periods,
@@ -602,7 +605,7 @@ class TestTheLoadersPrefilter:
                 calendar_for(seed_user["user"].id), {},
             )
 
-            assert held[first.id][0].day == first.due_date
+            assert held[first.id][0].compared.day == first.due_date
 
 
 def _cancelled_first_row_left_on_the_old_account(seed_user, seed_periods):

@@ -178,7 +178,7 @@ def coming_dates(
         line: The definition's line as it stands, read before any write.
         submission: What the edit form states, a cadence among it.
         definition: The accounts the form names, each owner-checked by the caller, and
-            whether it is an envelope.
+            the paychecks it is an envelope in once saved.
         dated_by_its_loan: Whether the loan it pays once saved sets its dates, so its form
             states none.
 

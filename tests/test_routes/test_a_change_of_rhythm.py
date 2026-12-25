@@ -28,7 +28,12 @@ from app.models.transfer_template import TransferTemplate
 from app.services import recurrence_engine, transfer_recurrence
 from app.services.new_rhythm import end_the_old_line
 from app.services.recurrence import recurrence_spec
-from tests._test_helpers import make_cadence_rule, rebuild_calendar, state_template_price
+from tests._test_helpers import (
+    leftover_answer_for,
+    make_cadence_rule,
+    rebuild_calendar,
+    state_template_price,
+)
 from tests.oracles.recurrence_baseline import ANNUAL, EVERY_PERIOD, MONTHLY
 from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes._statement_forms import form_fields
@@ -99,6 +104,7 @@ def _made(seed_user, kind, cadence, starts_on, price):
             account_id=seed_user["account"].id,
             category_id=seed_user["categories"]["Rent"].id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+            leftover_answer_id=leftover_answer_for(),
         )
         engine = recurrence_engine
     db.session.add(definition)

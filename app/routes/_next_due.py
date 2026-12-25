@@ -17,8 +17,10 @@ from typing import Any
 
 from flask import Response, flash
 
+from app.exceptions import ValidationError
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
+from app.routes._leftover_answer import setting_left
 from app.routes._recurrence_form_refusals import (
     a_move_gives_its_dates_to_a_loan,
     bounds_are_the_loans,
@@ -56,8 +58,9 @@ def settle_next_due_for_update(
         template: The definition being edited, owner-checked by the route, before any
             write.
         data: The validated payload, read for the account a transfer is moved to and for
-            whether a bill is saved as an envelope.  That account must already be
-            ownership-checked: a repeat on a card's due dates reads that card's terms.
+            what it says of a bill's money left over, which makes it an envelope or not in
+            each paycheck.  That account must already be ownership-checked: a repeat on a
+            card's due dates reads that card's terms.
         submission: What the edit form stated about the recurrence.
         pass_ctx: The read pass the route built before any write.
         redirect: Where a refusal sends the owner (the edit form).
@@ -71,14 +74,16 @@ def settle_next_due_for_update(
         template, pays_into,
     ):
         return submission
+    today = display_today()
+    try:
+        leftover = setting_left(template, data, pass_ctx.calendar(), today)
+    except ValidationError as refused:
+        flash(str(refused), "danger")
+        return redirect.to_response()
     settled = settle_next_due(
         template, submission,
-        definition=UnsavedDefinition(
-            to_account_id=pays_into,
-            # A transfer's form has no envelope box, and a bill's always posts one.
-            is_envelope=data.get("is_envelope", False),
-        ),
-        ctx=pass_ctx, today=display_today(),
+        definition=UnsavedDefinition(to_account_id=pays_into, leftover_setting=leftover),
+        ctx=pass_ctx, today=today,
     )
     if settled.refusal is not None:
         flash(settled.refusal, "danger")

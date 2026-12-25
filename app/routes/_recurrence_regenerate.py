@@ -66,6 +66,7 @@ from app.services.generation_schedule import (
 from app.services.period_population import retained_by_the_unedited_pass
 from app.services.recurrence import RowsComeOn, definition_recurs
 from app.services.template_amount_service import current_series
+from app.services.use_the_template import takes_its_definitions_price
 from app.utils.dates import display_today
 
 
@@ -193,6 +194,10 @@ class _EditPass(NamedTuple):
         keep: it costs what its definition does on its due date whichever way it is
         answered, and it stays in the paycheck its owner chose (**ruling#5682**).
 
+        **Nor is the line where money left over waits beside a bill**, live or deleted
+        (:func:`~app.services.use_the_template.takes_its_definitions_price`, step#6530):
+        the money on it is no price of its definition's.
+
         Args:
             template: The edited definition, its rule written and its price stated.
             model: See :meth:`reached`.
@@ -208,6 +213,7 @@ class _EditPass(NamedTuple):
             row.id for row in self._held_rows(model, held)
             if row.series_number == current
             and (row.is_deleted or owns_its_amount(row))
+            and takes_its_definitions_price(row)
         }
 
     def asked_to_follow(

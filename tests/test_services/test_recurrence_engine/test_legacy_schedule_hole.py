@@ -22,6 +22,7 @@ from tests._test_helpers import (
     make_cadence_rule,
     rhythm_of,
     state_template_price,
+    leftover_answer_for,
 )
 
 
@@ -588,6 +589,7 @@ class TestALegacyScheduleHole:
             account_id=seed_user["account"].id,
             category_id=seed_user["categories"]['Car Payment'].id,
             transaction_type_id=expense_type.id,
+            leftover_answer_id=leftover_answer_for(),
             name='Gap Bill',
         )
         db.session.add(template)

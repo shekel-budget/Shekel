@@ -88,6 +88,7 @@ def rule_day_of_row(row: Transaction | Transfer, period: DerivedPeriod) -> date:
 
 def card_today_of_repeating_row(
     row: Transaction | Transfer, *, account: Account | None = None,
+    payday: date | None = None,
 ) -> date | None:
     """Return the owner's day when a move re-dates repeating *row*, else ``None``.
 
@@ -107,6 +108,9 @@ def card_today_of_repeating_row(
         row: The row.
         account: For a transfer, the account the save leaves it paying into, when an
             endpoint move in the same save changes it; ``None`` reads the row's own.
+        payday: The first day of the paycheck the save leaves it in, when it moves:
+            a row is an envelope or a bill by its own paycheck's answer (step#6530).
+            ``None`` reads the paycheck it is in.
 
     Returns:
         The owner's day, or ``None`` when a move leaves this row's date alone.
@@ -117,7 +121,10 @@ def card_today_of_repeating_row(
         if is_payoff_row(row):
             return None
         return today_on_a_card(row.to_account if account is None else account)
-    return today_on_a_card(row.account, is_envelope=row.tracks_purchases)
+    return today_on_a_card(row.account, is_envelope=(
+        row.tracks_purchases if payday is None
+        else row.template.leftover_setting.is_envelope_on(payday)
+    ))
 
 
 def date_left_by_a_move(row: Transaction | Transfer, calendar: PayCalendar) -> bool:
@@ -210,7 +217,7 @@ def date_its_owner_gave(
     return row.due_date
 
 
-def a_save_may_date(row: Transaction | Transfer, period_id_after: int) -> bool:
+def a_save_may_date(row: Transaction | Transfer, period_id_after: int | None) -> bool:
     """Whether a save leaving repeating *row* in *period_id_after* may state its date.
 
     The two PATCH doors' backstop for the box their popovers render.
@@ -222,10 +229,13 @@ def a_save_may_date(row: Transaction | Transfer, period_id_after: int) -> bool:
         period_id_after: The paycheck the save leaves it in.
 
     Returns:
-        ``True`` when the save's date is the owner's to state.
+        ``True`` when the save's date is the owner's to state.  ``False`` for a move to a
+        paycheck that is not the owner's, which the door refuses by itself.
     """
-    if card_today_of_repeating_row(row) is None:
-        return False
-    if period_id_after != row.pay_period_id:
-        return True
-    return date_left_by_a_move(row, calendar_for(row.user_id))
+    calendar = calendar_for(row.user_id)
+    if period_id_after == row.pay_period_id:
+        return date_left_by_a_move(row, calendar)
+    target = calendar.period_by_id(period_id_after)
+    return target is not None and card_today_of_repeating_row(
+        row, payday=target.start_date,
+    ) is not None

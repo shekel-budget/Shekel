@@ -76,12 +76,13 @@
       <div class="card-body">
         {#- Whether any row offers "Move to": a row asked about its account
             whose new books would not count it twice.  Display logic only. -#}
-        {%- set offer = namespace(moves=false, accounts=false) %}
+        {%- set offer = namespace(moves=false, accounts=false, carried=false) %}
         {%- set following = choices | selectattr("asks_follow") | list %}
         {%- set off_schedule = choices | selectattr("is_off_schedule") | list %}
         {%- set on_schedule = following | rejectattr("is_off_schedule") | list %}
         {%- for choice in choices if choice.account is not none %}
         {%- set offer.accounts = true %}
+        {%- if choice.account.carried is not none %}{% set offer.carried = true %}{% endif %}
         {%- if choice.account.books_open_on is none %}{% set offer.moves = true %}{% endif %}
         {%- endfor %}
         {% block chooser_lead scoped %}
@@ -125,6 +126,7 @@
           <li>
             Still on the schedule: keep what you changed, or hand it back to this
             recurring definition, which prices it on its own due date.
+            {% if offer.carried %}Money carried over keeps its amount.{% endif %}
           </li>
           {% endif %}
           {% if offer.moves %}
@@ -160,6 +162,7 @@
           {{ 'For each' if following|length == choices|length else 'Where the page offers it' }},
           keep its amount or hand it back to this recurring
           definition, which prices it on its own due date.
+          {% if offer.carried %}Money carried over keeps its amount.{% endif %}
           {% endif %}
           {% if offer.moves and not following %}
           Move each one to {{ moved_to }} or keep it where it is; either way it
@@ -197,6 +200,9 @@
 
           <ul class="list-group mb-3">
             {% for choice in choices %}
+            {# Money left over, waiting beside the bill (step#6530): asked its
+               account alone, so what waits is said beside its day. #}
+            {% set carried = none if choice.account is none else choice.account.carried %}
             <li class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2">
               <span>
                 <span class="fw-semibold">
@@ -214,6 +220,11 @@
                 {% endblock choice_mark %}
                 {% if choice.asks_follow and not choice.is_deleted_conflict and not choice.amount.is_its_own %}
                 <span class="small ms-1"><span class="font-mono">{{ money(choice.amount.figure) }}</span> once saved</span>
+                {% endif %}
+                {% if carried is not none %}
+                <span class="text-muted small">
+                  <span class="font-mono">{{ money(carried) }}</span> carried over
+                </span>
                 {% endif %}
               </span>
               {% block choice_decision scoped %}

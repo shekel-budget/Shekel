@@ -14,7 +14,12 @@ from app.services import carry_forward_service, recurrence_engine, transfer_recu
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
-from tests._test_helpers import generate_row_of, generate_transfer_of, make_transfer_template
+from tests._test_helpers import (
+    generate_row_of,
+    generate_transfer_of,
+    make_transfer_template,
+    leftover_answer_for,
+)
 from tests._test_helpers import make_every_period_rule
 
 from ._helpers import _create_savings, _create_template
@@ -196,6 +201,7 @@ class TestCarryForwardOverrideSibling:
                 account_id=seed_user["account"].id,
                 category_id=seed_user["categories"]["Rent"].id,
                 transaction_type_id=expense_type.id,
+                leftover_answer_id=leftover_answer_for(),
                 name="Recurring with rule",
             )
             db.session.add(template)

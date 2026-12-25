@@ -19,6 +19,7 @@ from tests._test_helpers import (
     one_off_row_of,
     repriced_by_the_owner,
     resolved_amount,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._definition_price import newest_price
@@ -414,7 +415,8 @@ class TestTemplateUpdate:
                 seed_user, name="Groceries", cadence=EVERY_PERIOD,
                 amount="500.00",
             )
-            template.is_envelope = True  # rows track purchases, as production
+            # Its rows track purchases, as production's do.
+            template.leftover_answer_id = leftover_answer_for(is_envelope=True)
             db.session.flush()
             scenario = seed_user["scenario"]
             periods = all_periods(seed_user["user"].id)

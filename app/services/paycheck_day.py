@@ -40,8 +40,8 @@ def day_first_due(
         line: The definition's line as it stands, before the save.
         spec: The repeat by paycheck the save leaves, from the date typed: a day of today or
             later.  How many paychecks apart it repeats is not read, since any can be first.
-        definition: What the save leaves the definition as, read for whether it is an
-            envelope.
+        definition: What the save leaves the definition as, read for the paychecks it is an
+            envelope in.
 
     Returns:
         For a bill, the date typed; the first payday after it whose paycheck can pay for one
@@ -64,7 +64,7 @@ def day_first_due(
         is_owed = any(place.is_unpaid for place in its_own)
         if its_own and not is_owed and all(place.due != typed for place in its_own):
             continue
-        if not repeat.is_envelope:
+        if not repeat.envelopes.on(payday):
             return occurrence.day
         if is_owed or payday >= line.today:
             return payday

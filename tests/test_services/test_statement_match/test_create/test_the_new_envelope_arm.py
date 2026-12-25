@@ -9,7 +9,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import status_seam
 from app.services.statement_match import NewEnvelope
-from tests._test_helpers import last_covered_day, resolved_amount
+from tests._test_helpers import last_covered_day, resolved_amount, is_an_envelope
 
 from tests.test_services.test_statement_match._builders import a_bank_line, an_import
 
@@ -58,7 +58,7 @@ class TestTheNewEnvelopeArm:
             # nothing budgeted it (``_container._NO_BUDGET``).  It carried
             # OWN $0.00 as a link-less row until then.
             assert envelope.is_placed is True
-            assert envelope.template.is_envelope is True
+            assert is_an_envelope(envelope.template) is True
             assert envelope.template.recurs is False
             assert envelope.estimated_amount is None
             assert resolved_amount(envelope) == Decimal("0.00")

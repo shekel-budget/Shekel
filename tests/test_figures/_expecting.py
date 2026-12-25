@@ -1,0 +1,24 @@
+"""``tests/figures/expect.py`` run as the runner runs it: by path, as a child, on a real copy."""
+
+import json
+import subprocess
+import sys
+
+from tests._production_child import production_env
+from tests._repo_root import REPO_ROOT
+
+
+def expect(db, tmp_path, module, figures):
+    """Ask *module* what the reading *figures* becomes; the finished process, and its file."""
+    (tmp_path / "moves.py").write_text(module, encoding="utf-8")
+    (tmp_path / "reading.json").write_text(json.dumps(figures), encoding="utf-8")
+    written = tmp_path / "expected.json"
+    done = subprocess.run(
+        [
+            sys.executable, str(REPO_ROOT / "tests" / "figures" / "expect.py"),
+            *(str(tmp_path / name) for name in ("moves.py", "reading.json")), str(written),
+        ],
+        env=production_env(db.engine.url.render_as_string(hide_password=False)),
+        cwd=REPO_ROOT, capture_output=True, text=True, timeout=25, check=False,
+    )
+    return done, written

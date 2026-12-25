@@ -6,8 +6,6 @@ reading was taken from.
 
 import json
 import runpy
-import subprocess
-import sys
 from datetime import timedelta
 from decimal import Decimal
 
@@ -29,7 +27,6 @@ from app.services.statement_match import accept_match
 from tests._card_items import below_the_card_items
 from tests._cards import add_card, add_savings
 from tests._events import bought, paid
-from tests._production_child import production_env
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
     add_txn,
@@ -40,6 +37,7 @@ from tests._test_helpers import (
     make_expense_template,
     typed,
 )
+from tests.test_figures._expecting import expect
 from tests.test_services.test_due_date_repeat_read_pass import _terms
 # Pylint: ``shekel-private-module-import`` -- the statement-match builders are the one way a
 # test stages a bank line, a scope and an accepted act as the app does.
@@ -74,26 +72,10 @@ def expected(figures, records):
 """
 
 
-def _expect(db, tmp_path, module, figures):
-    """Ask *module* what the reading *figures* becomes; the finished process, and its file."""
-    (tmp_path / "moves.py").write_text(module, encoding="utf-8")
-    (tmp_path / "reading.json").write_text(json.dumps(figures), encoding="utf-8")
-    written = tmp_path / "expected.json"
-    done = subprocess.run(
-        [
-            sys.executable, str(REPO_ROOT / "tests" / "figures" / "expect.py"),
-            *(str(tmp_path / name) for name in ("moves.py", "reading.json")), str(written),
-        ],
-        env=production_env(db.engine.url.render_as_string(hide_password=False)),
-        cwd=REPO_ROOT, capture_output=True, text=True, timeout=25, check=False,
-    )
-    return done, written
-
-
 def test_the_whole_reading_is_written_as_the_module_says_it_becomes(db, world, tmp_path):
     """40.00 spent becomes 45.00, by the row the records name; the other figure stays."""
     spent = f"plan/row-{world.groceries}/spent"
-    done, written = _expect(db, tmp_path, _MOVES, {spent: "40.00", "balance/1/x": "610.00"})
+    done, written = expect(db, tmp_path, _MOVES, {spent: "40.00", "balance/1/x": "610.00"})
     assert done.returncode == 0, done.stderr
     assert written.read_text(encoding="utf-8") == (
         '{\n"balance/1/x": "610.00",\n' f'"{spent}": "45.00"\n' "}")
@@ -108,7 +90,7 @@ def test_the_whole_reading_is_written_as_the_module_says_it_becomes(db, world, t
 ], ids=["it writes to the records", "it holds no such function", "an amount not written as text"])
 def test_a_module_that_cannot_answer_ends_the_run_and_writes_nothing(db, tmp_path, module, why):
     """Exit 2, the reason on stderr."""
-    done, written = _expect(db, tmp_path, module, {"a": "1.00"})
+    done, written = expect(db, tmp_path, module, {"a": "1.00"})
     assert done.returncode == NOTHING_MEASURED, done.stderr
     assert why in done.stderr
     assert not written.exists()
@@ -158,7 +140,7 @@ def test_a_card_names_its_charges(db, seed_user, world, tmp_path):
     }
     module = _MODULES / "a_card_names_its_charges.py"
 
-    done, written = _expect(
+    done, written = expect(
         db, tmp_path, module.read_text(encoding="utf-8"), {**kept, **by_direction},
     )
 
@@ -197,7 +179,7 @@ def test_a_card_says_its_interest(db, seed_user, world, tmp_path):
     }
     module = _MODULES / "a_card_says_its_interest.py"
 
-    done, written = _expect(db, tmp_path, module.read_text(encoding="utf-8"), kept)
+    done, written = expect(db, tmp_path, module.read_text(encoding="utf-8"), kept)
 
     assert done.returncode == 0, done.stderr
     assert json.loads(written.read_text(encoding="utf-8")) == {
@@ -218,7 +200,7 @@ def _opens(db, tmp_path, pages, kept):
     Cash back item in a table of its own, so it is handed them so.
     """
     with below_the_card_items(db.session):
-        done, written = _expect(
+        done, written = expect(
             db, tmp_path, _OPENS.read_text(encoding="utf-8"), {**kept, **pages},
         )
     assert done.returncode == 0, done.stderr
@@ -471,7 +453,7 @@ def test_a_paid_card_payments_page_asks_about_the_balance(
     kept[page_of(card, None)] = "100.00, 100.00, 100.00"
     module = _MODULES / "a_paid_card_payment_asks_about_the_balance.py"
 
-    done, written = _expect(
+    done, written = expect(
         db, tmp_path, module.read_text(encoding="utf-8"),
         {**kept, **{page: before for page, (before, _) in moves.items()}},
     )
@@ -553,7 +535,7 @@ def test_a_paid_card_payments_page_asks_about_the_paying_account(
         ))
     db.session.commit()
 
-    done, written = _expect(
+    done, written = expect(
         db, tmp_path,
         (_MODULES / "a_paid_card_payment_asks_about_the_balance.py").read_text(encoding="utf-8"),
         {page: said for page, (said, _) in moves.items()},
@@ -723,7 +705,7 @@ _OPENS_BEFORE = ", ".join([
 
 def _becomes(db, tmp_path, kept, pages):
     """Ask step#6583's module what the *kept* figures and *pages* become."""
-    done, written = _expect(db, tmp_path, _DRAWN.read_text(encoding="utf-8"), {**kept, **pages})
+    done, written = expect(db, tmp_path, _DRAWN.read_text(encoding="utf-8"), {**kept, **pages})
     assert done.returncode == 0, done.stderr
     said = json.loads(written.read_text(encoding="utf-8"))
     assert {name: said.pop(name) for name in kept} == kept
@@ -843,7 +825,7 @@ def test_a_grid_that_does_not_say_what_its_cells_do_ends_the_run(
     db, seed_user, seed_periods_today, tmp_path, grid,
 ):
     """The page says 31.00 where the cell of Gas says 30.00: it says so, and writes nothing."""
-    done, written = _expect(db, tmp_path, _DRAWN.read_text(encoding="utf-8"), {
+    done, written = expect(db, tmp_path, _DRAWN.read_text(encoding="utf-8"), {
         **_that_stay(seed_user, seed_periods_today, grid),
         f"page/grid/on-{seed_user['account'].id}": _amounts(
             "1000.00", *["0.00"] * 10, "31.00, 31.00, 31.00"),
@@ -899,7 +881,7 @@ def _planned(row, budgeted, **purchases):
 
 def _windows(db, tmp_path, kept, pages):
     """Ask step#6530's module what the windows *pages* become; the *kept* figures must stay."""
-    done, written = _expect(
+    done, written = expect(
         db, tmp_path, _GOES_BACK.read_text(encoding="utf-8"), {**kept, **pages},
     )
     assert done.returncode == 0, done.stderr

@@ -92,7 +92,7 @@ class TestBuildRecurrenceRuleFromForm:
             assert isinstance(result, RecurrenceSpec)
             # 1 % 4 = 1, read off the walk -- see ``_phase_of``.
             assert _phase_of_spec(result) == 1
-            assert result.newest.interval_n == 4
+            assert result.interval_n == 4
             assert result.unit is RecurrenceUnitEnum.PERIOD
             # Every recurrence key should have been popped from data.
             assert data == {}
@@ -135,7 +135,7 @@ class TestBuildRecurrenceRuleFromForm:
 
             assert isinstance(result, RecurrenceSpec)
             assert not isinstance(result, Response)
-            assert result.newest.starts_on == new_definition_starts_on(display_today())
+            assert result.starts_on == new_definition_starts_on(display_today())
             assert data == {}
             db.session.rollback()
 
@@ -165,6 +165,6 @@ class TestBuildRecurrenceRuleFromForm:
             }
             result = submission_from(data).authored(seed_user["user"].id)
             assert isinstance(result, RecurrenceSpec)
-            assert result.newest.starts_on == own_period.start_date
+            assert result.starts_on == own_period.start_date
             assert result.unit is RecurrenceUnitEnum.MONTH
             db.session.rollback()

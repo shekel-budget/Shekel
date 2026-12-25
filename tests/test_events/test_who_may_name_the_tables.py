@@ -47,9 +47,7 @@ _WHICH_DAY = (
 _WHOSE_FIGURE = "check event_of()'s amount, and its share_for()'s said_by"
 _WHICH_BALANCE = "put it there with in_balance(), and check its side_on()'s in_balance_id"
 _WHICH_LINE = "make it with matched(), and check it with match_on() or matches()"
-_MADE_BY_A_MATCH = (
-    "the package has no word yet for what a match created: add one beside match_on()"
-)
+_MADE_BY_A_MATCH = "check what a match created with made_by() or all_made()"
 
 #: What to use in place of each name.  One written with a dot counts only where it is read off
 #: something in code, or in SQL that names :data:`_THEIR_TABLES`.

@@ -26,6 +26,8 @@ from html import unescape
 import pytest
 from werkzeug.datastructures import MultiDict
 
+from app import ref_cache
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.transfer import Transfer
@@ -46,8 +48,10 @@ from tests.test_routes._statement_forms import reconcile_offerable
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _checking_typed,
     _List,
+    _press_paid,
     _said,
     _saved,
+    _status,
     _typed,
 )
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit
@@ -697,6 +701,31 @@ class TestTheListAfterTheSave:
         panel = _says(client.get(f"/accounts/{card.id}/reconcile").get_data(as_text=True))
         assert self._LEFT_OUT in panel
         assert "Everything else recorded on this account" in panel
+
+    def test_one_that_comes_to_nothing_is_not_named(self, client, seed_user, seed_periods, card):
+        """A payoff of $800.00 said not in it, then the purchase it was for is canceled.
+
+        Marked paid at the $800.00 it asked, it was taken as after the balance
+        (ruling#4906), and set back to Projected it keeps that.  With nothing bought the
+        card owed $0.00 on Jan 15, so there is no payment to say is missing (ruling#7018).
+        """
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        row = _row_of(_payoff(seed_user, card), _JAN_16)
+        balance = _typed(card, "800.00")
+        _press_paid(client, row)
+        _saved(client, row, status_id=_status(StatusEnum.PROJECTED))
+        panel = f"/accounts/{card.id}/reconcile"
+        assert (
+            "The $800.00 payment from Checking (Jan 16) is not listed"
+        ) in _says(client.get(panel).get_data(as_text=True))
+
+        bill = _the_row(card)
+        bill.status_id = ref_cache.status_id(StatusEnum.CANCELLED)
+        db.session.commit()
+        db.session.expire_all()
+
+        assert (_reads(row, _JAN_17), row.after_balance_id) == (Decimal("0.00"), balance)
+        assert "is not listed" not in _says(client.get(panel).get_data(as_text=True))
 
     def test_the_list_for_checking_still_offers_it(self, client, seed_user, card, extra):
         """Not in the card's balance says nothing of what checking's bank has taken."""

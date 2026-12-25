@@ -18,7 +18,9 @@ its ``$0`` is drawn invisible, so it holds its space.
 The dashboard and the calendar leave the same payoff out (ruling#5174);
 their figures are
 :mod:`tests.test_services.test_a_card_payment_with_nothing_to_pay_is_not_listed`,
-and the last test here grades the pages.
+and the last test here grades the pages.  They leave out every other item with
+nothing to pay too (ruling#7018, :mod:`tests.test_services.test_nothing_to_pay`),
+where the grid prints its zero.
 """
 
 import re

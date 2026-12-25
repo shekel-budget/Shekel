@@ -14,7 +14,7 @@ from app.services.transaction_service import _settle
 from app.services.row_valuation import settled_contribution, settled_figure
 from app.utils.dates import display_today
 from app.services.cash_ledger import amounts_by_key, derived_amount_basis
-from tests._events import bought
+from tests._events import bought, payment_of
 from tests._test_helpers import NO_TAX_LAW
 from tests._test_helpers import (
     amount_basis_for,
@@ -73,7 +73,7 @@ class TestSettleTransactionTheVerb:
                 str(exc.value)
             )
             assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert txn.settled_on is None
+            assert payment_of(txn) is None
 
     def test_settle_amount_refuses_a_soft_deleted_row(
         self, app, seed_user, seed_periods,
@@ -211,7 +211,7 @@ class TestSettleTransactionTheVerb:
             with pytest.raises(ValidationError):
                 transaction_service.settle_transaction(txn)
 
-            assert txn.settled_on is None
+            assert payment_of(txn) is None
             assert txn.status_id == ref_cache.status_id(StatusEnum.CANCELLED)
 
     def test_income_takes_received_and_expense_takes_paid(

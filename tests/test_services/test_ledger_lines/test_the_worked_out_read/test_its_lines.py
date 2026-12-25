@@ -17,6 +17,7 @@ from app.services.ledger_lines import (
     loan_key,
 )
 from app.services.pay_calendar import calendar_for
+from tests._events import event_of
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_cash_transaction,
@@ -54,8 +55,7 @@ class TestTheLinesAreTheRules:
                 seed_user, seed_periods[0], Decimal("40.00"),
                 category=groceries,
             )
-            (movement,) = txn.entries
-            assert movement.settled_on == _TODAY
+            assert event_of(txn).happened_on == _TODAY
 
             lines = _budgeted(_read(seed_user))
 

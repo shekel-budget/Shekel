@@ -201,8 +201,8 @@ def mark_purchase_settled(db_session, account, entry, settled_on=None):
         account: The :class:`~app.models.account.Account` the purchase's parent
             transaction belongs to -- the account whose assertions decide
             whether the purchase is inside a declared balance.
-        entry: The :class:`~app.models.transaction_entry.TransactionEntry` to
-            settle.
+        entry: The purchase to settle: what :func:`tests._events.bought` handed
+            back, or its stored :class:`~app.models.transaction_entry.TransactionEntry`.
         settled_on: The day the bank took it.  Defaults to the entry's own
             ``purchased_on`` -- "it posted the day I bought it", the shape a
             same-day debit has.
@@ -221,9 +221,13 @@ def mark_purchase_settled(db_session, account, entry, settled_on=None):
     """
     # pylint: disable=import-outside-toplevel  -- same circular-dep
     # avoidance as the loan helpers in ``_loans.py``.
+    from app.models.transaction_entry import TransactionEntry
     from app.services.cash_ledger import reconciled_through
     from app.utils.dates import display_today
+    from tests._events import Event
 
+    if isinstance(entry, Event):
+        entry = db_session.get(TransactionEntry, entry.ref)
     settled_on = settled_on or entry.purchased_on
     # The guard asks the PRODUCTION rule, not a lookalike: if this helper
     # spelled the comparison itself it could come to disagree with the

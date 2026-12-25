@@ -12,7 +12,7 @@ from app.exceptions import ValidationError
 from app.models.account_opening import AccountOpening
 from app.services.cash_ledger import account_opening_fact, earliest_recorded_movement_day
 from app.services.opening_service import BooksOpening, apply_opening_restatement
-from tests._events import bought, paid
+from tests._events import bought, paid, payment_of
 from tests._test_helpers import (
     add_txn,
     create_settled_cash_transaction,
@@ -179,7 +179,9 @@ class TestTheTwoTiersAgree:
             with pytest.raises(ValidationError, match=r"already records money"):
                 apply_opening_restatement(
                     account=account,
-                    opening=BooksOpening(txn.settled_on, Decimal("1.00"), rewards=None),
+                    opening=BooksOpening(
+                        payment_of(txn).happened_on, Decimal("1.00"), rewards=None,
+                    ),
                 )
 
             # Nothing staged, so the transaction is still usable -- which it

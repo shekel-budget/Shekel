@@ -30,8 +30,8 @@ from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, transaction_service
+from tests._events import event, payment_of
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
@@ -46,7 +46,7 @@ def _a_settled_bill(seed_user, period):
     """Settle a $148.32 Electric bill through the verb; return it and its payment.
 
     Returns:
-        ``(row, covering_movement)``.
+        ``(row, payment)``.
     """
     row = generate_row_of(
         make_expense_template(
@@ -57,8 +57,7 @@ def _a_settled_bill(seed_user, period):
     )
     transaction_service.settle_transaction(row)
     db.session.commit()
-    (movement,) = row.covering_movements
-    return row, movement
+    return row, payment_of(row)
 
 
 class TestOwnershipIsTheMovementsOwn:
@@ -99,7 +98,7 @@ class TestOwnershipIsTheMovementsOwn:
         """The row's owner gets the 404 once the movement names someone else."""
         with app.app_context():
             _row, movement = _a_settled_bill(seed_user, seed_periods[0])
-            movement_id = movement.id
+            movement_id = movement.ref
             with pytest.raises(ValidationError):
                 # The control: the row's owner reaches the refusals.
                 self._call(door, movement_id, seed_user["user"].id)
@@ -113,7 +112,7 @@ class TestOwnershipIsTheMovementsOwn:
 
             with pytest.raises(NotFoundError):
                 self._call(door, movement_id, seed_user["user"].id)
-            assert db.session.get(TransactionEntry, movement_id) is not None
+            assert event(movement_id) is not None
 
     @pytest.mark.parametrize("door", ["update", "delete"])
     def test_the_rows_owner_moved_away_changes_nothing_for_the_movements_owner(
@@ -122,7 +121,7 @@ class TestOwnershipIsTheMovementsOwn:
         """The movement's owner still reaches the refusals when the ROW names another."""
         with app.app_context():
             row, movement = _a_settled_bill(seed_user, seed_periods[0])
-            movement_id = movement.id
+            movement_id = movement.ref
 
             self._plant(
                 "UPDATE budget.transactions SET user_id = :owner WHERE id = :id",
@@ -158,7 +157,7 @@ class TestAPaymentRecordIsRefusedFirst:
 
             with pytest.raises(ValidationError) as refused:
                 entry_service.update_entry(
-                    movement.id, seed_user["user"].id,
+                    movement.ref, seed_user["user"].id,
                     figure=typed(Decimal("1.00")),
                 )
 
@@ -166,9 +165,7 @@ class TestAPaymentRecordIsRefusedFirst:
             assert message.startswith("This is the payment record of Electric,")
             assert "has settled; its purchases are closed" not in message
             db.session.rollback()
-            assert db.session.get(
-                TransactionEntry, movement.id,
-            ).amount == Decimal("148.32")
+            assert event(movement.ref).amount == Decimal("148.32")
 
 
 class TestATransfersPaymentIsNamedByItsLeg:
@@ -301,7 +298,7 @@ class TestTheAdviceIsTheParentsOwn:
             _, movement = _a_settled_bill(seed_user, seed_periods[0])
 
             with pytest.raises(ValidationError) as refused:
-                entry_service.delete_entry(movement.id, seed_user["user"].id)
+                entry_service.delete_entry(movement.ref, seed_user["user"].id)
 
             message = str(refused.value)
             assert message.startswith(

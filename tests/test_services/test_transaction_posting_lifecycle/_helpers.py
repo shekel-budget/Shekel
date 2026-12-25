@@ -9,12 +9,12 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.services.ledger_lines import category_key
+from tests._events import bought
 from tests._ledger_reads import (
     account_net,
     ledger_net,
 )
 from tests._records_oracle import posted_purchase_effect, settled_transfer_effect
-from tests._test_helpers import purchase_row
 from app.services import cash_ledger
 
 
@@ -34,12 +34,12 @@ def _ledger_total(seed_user, key):
 
 
 def _add_purchase(txn, amount):
-    """Record one purchase on *txn* and return its stored row.
+    """Record one purchase on *txn* and return it.
 
     The envelope's state before it settles.  The tests that exercise the
     entry-mutation hook call ``entry_service`` themselves.
     """
-    return purchase_row(
+    return bought(
         txn, Decimal(amount), txn.pay_period.start_date, description="purchase",
     )
 

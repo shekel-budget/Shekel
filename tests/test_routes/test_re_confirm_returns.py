@@ -8,6 +8,7 @@ page opened again where the browser is sent.  The act itself is not repeated.
 
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from html.parser import HTMLParser
 
 import pytest
 
@@ -35,8 +36,38 @@ def _make_stale(client):
         session[FRESH_LOGIN_AT_KEY] = (datetime.now(timezone.utc) - _STALE).isoformat()
 
 
+class _PasswordForm(HTMLParser):
+    """The ``action`` of the page's form that holds the password box."""
+
+    def __init__(self):
+        super().__init__()
+        self.action = None
+        self._form = None
+
+    def handle_starttag(self, tag, attrs):
+        """Note each form's action, and keep the one the password box is in."""
+        attributes = dict(attrs)
+        if tag == "form":
+            self._form = attributes["action"]
+        elif tag == "input" and attributes.get("name") == "password":
+            self.action = self._form
+
+
+def _password_form_action(response):
+    """Return where the re-confirm page in *response* posts its password form."""
+    assert response.status_code == 200
+    form = _PasswordForm()
+    form.feed(response.get_data(as_text=True))
+    assert form.action is not None, "the re-confirm page renders no password form"
+    return form.action
+
+
 def _finish_re_confirm(client, bounced, user_id, password):
     """Follow *bounced* to ``/reauth`` and finish it; return where the browser is sent.
+
+    Each post goes where the page's own form says, as a browser's does.  A
+    wrong password and then a wrong code are refused first, so the page to
+    come back to outlives a refused try.
 
     Args:
         client: The signed-in browser.
@@ -50,10 +81,16 @@ def _finish_re_confirm(client, bounced, user_id, password):
     assert bounced.status_code == 302
     asked = bounced.headers["Location"]
     assert asked.startswith("/reauth")
-    assert client.get(asked).status_code == 200
-    done = client.post(asked, data={
-        "password": password, "totp_code": code_now(two_factor_secret_of(user_id)),
-    })
+    page = client.get(asked)
+    code = code_now(two_factor_secret_of(user_id))
+    for wrong in (
+        {"password": "not-it", "totp_code": code},
+        {"password": password, "totp_code": "000000" if code != "000000" else "000001"},
+    ):
+        page = client.post(_password_form_action(page), data=wrong)
+    done = client.post(
+        _password_form_action(page), data={"password": password, "totp_code": code},
+    )
     assert done.status_code == 302
     return done.headers["Location"]
 

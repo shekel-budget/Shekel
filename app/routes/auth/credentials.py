@@ -6,7 +6,7 @@ the MFA pending state that :mod:`~app.routes.auth.mfa` consumes, and the
 skip of that state on a trusted device), registration, and logout.  Each
 route registers against the shared ``auth_bp`` from
 :mod:`~app.routes.auth._bp`; the browser's standing, the sign-in
-completion, the open-redirect guard and the form-error flattener come from
+completion and the form-error flattener come from
 :mod:`~app.routes.auth._helpers`.
 """
 

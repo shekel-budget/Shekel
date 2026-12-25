@@ -433,7 +433,8 @@ def _complete_re_confirm(
     sign-in stamp and the record's thirty days do not move, because a
     re-confirm is not a sign-in (ruling#3069).  It lands on the page the
     re-confirm was asked for from, whoever the user is: Shekel writes there
-    only a page they already had open (step#2174).  With none it lands where a
+    only a page they had open, or one they opened and may see, since a role's
+    refusal comes before the re-confirm's (step#2174).  With none it lands where a
     sign-in lands the user (:func:`_landing_page`): an owner on the dashboard,
     and a companion on her own page, never on the owner's dashboard, which
     answers her 404.

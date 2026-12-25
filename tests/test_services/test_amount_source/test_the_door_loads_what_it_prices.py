@@ -52,8 +52,8 @@ from app.services.cash_ledger._input_graph import (
     _inputs_missing,
     _load_options,
 )
+from tests._events import planted
 from tests._test_helpers import (
-    add_entry,
     add_txn,
     capture_sql_statements,
 )
@@ -818,9 +818,9 @@ class TestThePlanDoorReadsAnExpensesPurchases:
             db.session, seed_user, seed_periods[1], "Paycheck", "2000.00",
             is_income=True, category_key="Salary",
         )
-        add_entry(
-            db.session, seed_user, paycheck, Decimal("500.00"),
-            seed_periods[1].start_date,
+        planted(
+            paycheck, Decimal("500.00"), seed_periods[1].start_date,
+            reason="the app records no purchase on an income row",
         )
         db.session.commit()
         basis = _basis_for(seed_user)

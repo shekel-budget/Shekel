@@ -16,6 +16,7 @@ from tests._test_helpers import generate_row_of, last_covered_day, make_expense_
 
 from ._helpers import (
     _make_entry,
+    _numbered_purchase,
     _OBSERVED_ON,
     _statement,
     _reconciled,
@@ -78,9 +79,9 @@ class TestTheSetIsGroupedByItsParent:
         with app.app_context():
             groceries = seed_entry_template["transaction"]
             gas = self._second_envelope(seed_user, seed_periods)
-            _outstanding_debit(groceries, seed_user, amount="40.00")
-            _outstanding_debit(groceries, seed_user, amount="60.00")
-            _outstanding_debit(gas, seed_user, amount="25.00")
+            _outstanding_debit(groceries, amount="40.00")
+            _outstanding_debit(groceries, amount="60.00")
+            _outstanding_debit(gas, amount="25.00")
             db.session.commit()
 
             result = self._resolve(seed_user)
@@ -149,8 +150,8 @@ class TestTheSetIsGroupedByItsParent:
             second = generate_row_of(
                 seed_entry_template["template"], seed_periods[1],
             )
-            _outstanding_debit(first, seed_user, amount="40.00")
-            _outstanding_debit(second, seed_user, amount="60.00")
+            _outstanding_debit(first, amount="40.00")
+            _outstanding_debit(second, amount="60.00")
             db.session.commit()
 
             result = self._resolve(seed_user)
@@ -190,12 +191,8 @@ class TestTheSetIsGroupedByItsParent:
         with app.app_context():
             groceries = seed_entry_template["transaction"]
             gas = self._second_envelope(seed_user, seed_periods)
-            _outstanding_debit(
-                groceries, seed_user, purchased_on=date(2026, 1, 8),
-            )
-            _outstanding_debit(
-                gas, seed_user, purchased_on=date(2026, 1, 2),
-            )
+            _outstanding_debit(groceries, purchased_on=date(2026, 1, 8))
+            _outstanding_debit(gas, purchased_on=date(2026, 1, 2))
             db.session.commit()
             assert gas.id > groceries.id
 
@@ -218,18 +215,11 @@ class TestTheSetIsGroupedByItsParent:
         """
         with app.app_context():
             groceries = seed_entry_template["transaction"]
-            entered_last = _outstanding_debit(
-                groceries, seed_user, amount="20.00",
-                purchased_on=date(2026, 1, 7), entry_id=900_002,
-            )
+            entered_last = _numbered_purchase(groceries, 900_002, "20.00", date(2026, 1, 7))
             first = _outstanding_debit(
-                groceries, seed_user, amount="30.00",
-                purchased_on=date(2026, 1, 3),
+                groceries, amount="30.00", purchased_on=date(2026, 1, 3),
             )
-            entered_first = _outstanding_debit(
-                groceries, seed_user, amount="40.00",
-                purchased_on=date(2026, 1, 7), entry_id=900_001,
-            )
+            entered_first = _numbered_purchase(groceries, 900_001, "40.00", date(2026, 1, 7))
             db.session.commit()
 
             result = self._resolve(seed_user)
@@ -572,14 +562,8 @@ class TestTheTransactionArm:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            _make_entry(
-                txn, seed_user["user"], amount="40.00",
-                purchased_on=_BEFORE_THE_STATEMENT,
-            )
-            _make_entry(
-                txn, seed_user["user"], amount="60.00",
-                purchased_on=_AFTER_THE_STATEMENT,
-            )
+            _make_entry(txn, amount="40.00", purchased_on=_BEFORE_THE_STATEMENT)
+            _make_entry(txn, amount="60.00", purchased_on=_AFTER_THE_STATEMENT)
             db.session.commit()
 
             assert txn.id not in self._offered(seed_user)
@@ -603,14 +587,8 @@ class TestTheTransactionArm:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            _make_entry(
-                txn, seed_user["user"], amount="40.00",
-                purchased_on=_BEFORE_THE_STATEMENT,
-            )
-            _make_entry(
-                txn, seed_user["user"], amount="60.00",
-                purchased_on=_OBSERVED_ON,
-            )
+            _make_entry(txn, amount="40.00", purchased_on=_BEFORE_THE_STATEMENT)
+            _make_entry(txn, amount="60.00", purchased_on=_OBSERVED_ON)
             db.session.commit()
 
             assert self._offered(seed_user)[txn.id].amount == Decimal("100.00")

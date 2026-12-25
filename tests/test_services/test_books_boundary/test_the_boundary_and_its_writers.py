@@ -27,6 +27,7 @@ from tests._test_helpers import (
     create_settled_cash_transaction,
     figure_source_columns,
     one_off_row_of,
+    purchase_row,
 )
 
 from ._helpers import _ONE_DAY, _books_open_on
@@ -256,18 +257,10 @@ class TestTheBulkWriterAsksForItself:
                 db.session, seed_user, seed_periods[0], "envelope", "40.00",
                 is_envelope=True,
             )
-            entry = TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=parent.id,
-                account_id=account.id,
-                owner_id=parent.user_id,
-                user_id=seed_user["user"].id,
-                amount=Decimal("10.00"),
-                description="ticked purchase",
-                purchased_on=opened_on - _ONE_DAY,
+            entry = purchase_row(
+                parent, Decimal("10.00"), opened_on - _ONE_DAY,
+                account=account, description="ticked purchase",
             )
-            db.session.add(entry)
-            db.session.flush()
 
             governing = cash_anchor_facts(account.id)[0]
             statement = Statement(

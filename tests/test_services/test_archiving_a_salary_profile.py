@@ -32,20 +32,20 @@ from app import ref_cache
 from app.enums import (
     AmountSourceEnum,
     MovementFigureSourceEnum,
-    SettledDayBasisEnum,
-    StatusEnum,
     TxnTypeEnum,
 )
 from app.extensions import db
 from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.models.transaction_template import TransactionTemplate
+from app.tax_law import LAW
+from tests._events import paid
 from tests._test_helpers import (
-    cover_bare_settled_row,
-    repriced_by_the_owner,
     capture_sql_statements,
     generate_row_of,
     make_every_period_rule,
+    NO_TAX_LAW,
+    repriced_by_the_owner,
     start_test_pay_list,
     leftover_answer_for,
 )
@@ -113,28 +113,6 @@ def _salary_profile(seed_user):
     return profile, template
 
 
-def _declared_row(template, period, *, status=StatusEnum.PROJECTED):
-    """Return the engine's row of *template* in *period*: derived, no figure.
-
-    (:func:`generate_row_of`, plan step balance:X-cf.)  The engine writes
-    Projected; any other *status* is laid on bare, which is the one axis the
-    settled case below is about.
-
-    Args:
-        template: The salary-linked definition.
-        period: The pay period the row is funded in.
-        status: Which status to give it.
-
-    Returns:
-        The flushed :class:`~app.models.transaction.Transaction`.
-    """
-    txn = generate_row_of(template, period)
-    if status is not StatusEnum.PROJECTED:
-        txn.status_id = ref_cache.status_id(status)
-        db.session.flush()
-    return txn
-
-
 def _archive(auth_client, profile):
     """Archive *profile* through the DOOR, and return its response.
 
@@ -195,7 +173,7 @@ class TestArchivingFreezesWhatItWasPricing:
         with app.app_context():
             profile, template = _salary_profile(seed_user)
             rows = [
-                _declared_row(template, period)
+                generate_row_of(template, period)
                 for period in seed_periods[:4]
             ]
             db.session.commit()
@@ -248,8 +226,8 @@ class TestArchivingFreezesWhatItWasPricing:
         """
         with app.app_context():
             profile, template = _salary_profile(seed_user)
-            row = _declared_row(template, seed_periods[0])
-            between = _declared_row(template, seed_periods[1])
+            row = generate_row_of(template, seed_periods[0])
+            between = generate_row_of(template, seed_periods[1])
             db.session.flush()
 
             profile.is_active = False
@@ -274,7 +252,7 @@ class TestArchivingFreezesWhatItWasPricing:
             )
 
     def test_a_SETTLED_row_is_frozen_too_and_its_money_is_untouched(
-        self, app, auth_client, db, seed_user, seed_periods,
+        self, app, auth_client, db, seed_user, seed_periods, tax_law,
     ):
         """A settled row's PLAN is a derivation like any other (ruling R-JB).
 
@@ -289,15 +267,12 @@ class TestArchivingFreezesWhatItWasPricing:
         """
         with app.app_context():
             profile, template = _salary_profile(seed_user)
-            settled = _declared_row(
-                template, seed_periods[0], status=StatusEnum.RECEIVED,
-            )
-            settled.settled_on = date(2026, 1, 5)
-            settled.settled_day_basis_id = ref_cache.settled_day_basis_id(
-                SettledDayBasisEnum.ENTERED,
-            )
-            db.session.flush()
-            cover_bare_settled_row(db.session, settled, Decimal("4000.00"))
+            settled = generate_row_of(template, seed_periods[0])
+            # Paid while no tax was taken, so at its $4,000.00 plan; the tax law
+            # then lowers the plan, so the record and the plan are two figures.
+            tax_law(NO_TAX_LAW)
+            paid(settled, on=date(2026, 1, 5))
+            tax_law(LAW)
             db.session.commit()
             basis = derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id)
             planned = amounts_by_key([settled], basis)[settled.id]
@@ -382,7 +357,7 @@ class TestArchivingFreezesWhatItWasPricing:
         with app.app_context():
             profile, template = _salary_profile(seed_user)
             first, refused, last = [
-                _declared_row(template, period)
+                generate_row_of(template, period)
                 for period in seed_periods[:3]
             ]
             refused.transaction_type_id = ref_cache.txn_type_id(
@@ -429,7 +404,7 @@ class TestTheFreezeResolvesOneBasisPerScenario:
         with app.app_context():
             profile, template = _salary_profile(seed_user)
             for period in seed_periods[:6]:
-                _declared_row(template, period)
+                generate_row_of(template, period)
             db.session.commit()
 
             frozen, statements = capture_sql_statements(
@@ -476,7 +451,7 @@ class TestReactivationNeedsNoCounterpart:
         with app.app_context():
             profile, template = _salary_profile(seed_user)
             future = seed_periods_today[8]
-            row = _declared_row(template, future)
+            row = generate_row_of(template, future)
             assert row.occurs_on == future.start_date, (
                 "the maintain pass reaches a row by the occurrence the engine "
                 "wrote on it; a PERIOD-unit rule's occurrence is the payday"
@@ -511,7 +486,7 @@ class TestReactivationNeedsNoCounterpart:
         with app.app_context():
             profile, template = _salary_profile(seed_user)
             past = seed_periods_today[0]
-            row = _declared_row(template, past)
+            row = generate_row_of(template, past)
             assert row.occurs_on == past.start_date
             db.session.commit()
 
@@ -549,7 +524,7 @@ class TestTheArchiveRouteFreezes:
         with app.app_context():
             profile, template = _salary_profile(seed_user)
             rows = [
-                _declared_row(template, period)
+                generate_row_of(template, period)
                 for period in seed_periods[:3]
             ]
             db.session.commit()

@@ -56,7 +56,7 @@ class TestCarryForwardEnvelopePartialSpend:
             template = _create_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
-            _add_entry(source, seed_user, "65.00")
+            _add_entry(source, "65.00")
             db.session.commit()
 
             count = carry_forward_service.carry_forward_unpaid(
@@ -115,11 +115,10 @@ class TestCarryForwardEnvelopePartialSpend:
             template = _create_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
-            _add_entry(source, seed_user, "40.00",
-                       description="Kroger debit")
-            _add_entry(source, seed_user, "25.00",
-                       description="Amazon on the card",
-                       account_id=add_card(seed_user).id)
+            _add_entry(source, "40.00", description="Kroger debit")
+            _add_entry(
+                source, "25.00", description="Amazon on the card", account=add_card(seed_user),
+            )
             db.session.commit()
 
             carry_forward_service.carry_forward_unpaid(
@@ -196,9 +195,8 @@ class TestCarryForwardEnvelopeOverspend:
             )
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
-            _add_entry(source, seed_user, "80.00")
-            _add_entry(source, seed_user, "40.00",
-                       description="Overspend purchase")
+            _add_entry(source, "80.00")
+            _add_entry(source, "40.00", description="Overspend purchase")
             db.session.commit()
 
             target_plan_before = _plan_of(target)
@@ -234,8 +232,8 @@ class TestCarryForwardEnvelopeOverspend:
             )
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
-            _add_entry(source, seed_user, "50.00")
-            _add_entry(source, seed_user, "50.00")
+            _add_entry(source, "50.00")
+            _add_entry(source, "50.00")
             db.session.commit()
 
             carry_forward_service.carry_forward_unpaid(
@@ -283,9 +281,7 @@ class TestCarryForwardEnvelopeRefundedBelowZero:
             )
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
-            _add_entry(
-                source, seed_user, "-50.00", description="Amazon refund",
-            )
+            _add_entry(source, "-50.00", description="Amazon refund")
             db.session.commit()
 
             carry_forward_service.carry_forward_unpaid(
@@ -327,10 +323,8 @@ class TestCarryForwardEnvelopeRefundedBelowZero:
             )
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
-            _add_entry(source, seed_user, "80.00")
-            _add_entry(
-                source, seed_user, "-30.00", description="Amazon refund",
-            )
+            _add_entry(source, "80.00")
+            _add_entry(source, "-30.00", description="Amazon refund")
             db.session.commit()
 
             carry_forward_service.carry_forward_unpaid(

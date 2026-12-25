@@ -18,14 +18,9 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.services import carry_forward_service, transaction_service
 from app.services.balance_at import BalanceContext
-from tests._test_helpers import (
-    figure_source_columns,
-    generate_row_of,
-    make_expense_template,
-)
+from tests._test_helpers import generate_row_of, make_expense_template, purchase_row
 from tests._two_factor_sign_in import sign_in_seed_companion
 
 _PURCHASED_ON = date(2026, 1, 5)
@@ -33,19 +28,14 @@ _PURCHASED_ON = date(2026, 1, 5)
 _OOB_CELL = re.compile(r'<div id="txn-cell-(\d+)" hx-swap-oob="true">')
 
 
-def _spend(row, seed_user, *amounts):
-    """Record a purchase of each of *amounts* on *row* and return them."""
+def _spend(row, *amounts):
+    """Record a purchase of each of *amounts* on *row* and return their stored rows."""
     entries = [
-        TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=row.id, account_id=row.account_id,
-            owner_id=row.user_id, user_id=seed_user["user"].id,
-            amount=Decimal(amount), description=f"Purchase of {amount}",
-            purchased_on=_PURCHASED_ON,
+        purchase_row(
+            row, Decimal(amount), _PURCHASED_ON, description=f"Purchase of {amount}",
         )
         for amount in amounts
     ]
-    db.session.add_all(entries)
     db.session.commit()
     return entries
 
@@ -70,7 +60,7 @@ def _carried(seed_user, seed_periods, *purchases):
     )
     source = generate_row_of(template, seed_periods[0])
     target = generate_row_of(template, seed_periods[1])
-    entries = _spend(source, seed_user, *purchases)
+    entries = _spend(source, *purchases)
     _carry(seed_user, seed_periods[0], seed_periods[1])
     assert source.rolled_into is target, "fixture: the carry is linked"
     return source, target, entries
@@ -165,7 +155,7 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
         with app.app_context():
             first, second, _ = _carried(seed_user, seed_periods, "65.00")
             third = generate_row_of(first.template, seed_periods[2])
-            _spend(second, seed_user, "50.00")
+            _spend(second, "50.00")
             _carry(seed_user, seed_periods[1], seed_periods[2])
 
             cells = _oob_cells(_post_purchase(auth_client, first, "10.00"))

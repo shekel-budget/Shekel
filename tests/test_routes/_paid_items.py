@@ -23,10 +23,10 @@ from app import ref_cache
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transaction_service, transfer_service
+from tests import _events
 from tests._cards import add_card, add_savings
 from tests._events import events_of, payment_of
 from tests._test_helpers import (
-    add_entry,
     add_txn,
     an_entered_day,
     create_transfer,
@@ -73,7 +73,7 @@ def envelope_with(seed_user, periods, bought=BOUGHT):
         periods[NOW],
     )
     for amount in bought:
-        add_entry(db.session, seed_user, row, Decimal(amount), payday_of(periods))
+        _events.bought(row, Decimal(amount), payday_of(periods))
     db.session.commit()
     return row
 

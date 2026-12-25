@@ -14,10 +14,10 @@ from app.enums import LedgerAccountClassEnum, StatusEnum
 from app.extensions import db as _db
 from app.models.transaction import Transaction
 from app.models.account import AccountAnchorHistory
-from app.models.transaction_entry import TransactionEntry
-from app.services import status_seam, transaction_service
+from app.services import transaction_service
 from app.services.ledger_lines import category_key, linked_key
 from app.utils.balance_predicates import balance_excluded_status_ids
+from tests._events import bought, reopened
 from tests._ledger_reads import (
     account_net,
     budgeted_nets_by_period,
@@ -28,9 +28,6 @@ from tests._test_helpers import (
     cancelled_by_hand,
     create_envelope_txn,
     create_settled_cash_transaction,
-    figure_source_columns,
-    settle_day_columns,
-    settlement_if_settling,
 )
 
 from ._helpers import (
@@ -242,11 +239,8 @@ class TestRevertedTransactionReconcilesAtZero:
                 _db.session, groceries_counter, scenario_id,
             ) == Decimal("50.00")
 
-            # Revert to Projected through the seam.
-            status_seam.apply_status_change(
-                txn, ref_cache.status_id(StatusEnum.PROJECTED),
-                settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.PROJECTED)),
-            )
+            # Revert to Projected.
+            reopened(txn)
             db.session.commit()
 
             assert account_net(
@@ -294,7 +288,6 @@ class TestAPostedPurchaseReconcilesUnderAnUnsettledParent:
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
-            user_id = seed_user["user"].id
             checking = seed_user["account"]
             period = seed_user["bootstrap_period"]
 
@@ -314,17 +307,9 @@ class TestAPostedPurchaseReconcilesUnderAnUnsettledParent:
                 seed_user, db.session, period, "Groceries", Decimal("100.00"),
             )
             txn.category_id = seed_user["categories"]["Groceries"].id
-            entry = TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-                user_id=user_id,
-                amount=Decimal("40.00"),
-                description="Kroger",
-                purchased_on=posted_on,
-                **settle_day_columns(posted_on),
+            bought(
+                txn, Decimal("40.00"), posted_on, bank_day=posted_on, description="Kroger",
             )
-            _db.session.add(entry)
-            _db.session.flush()
             db.session.commit()
 
             groceries_counter = category_key(
@@ -365,7 +350,6 @@ class TestACancelledEnvelopesDatedPurchaseStillCounts:
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
-            user_id = seed_user["user"].id
             checking = seed_user["account"]
             period = seed_user["bootstrap_period"]
             posted_on = _db.session.query(
@@ -376,15 +360,9 @@ class TestACancelledEnvelopesDatedPurchaseStillCounts:
             txn = create_envelope_txn(
                 seed_user, db.session, period, "Groceries", Decimal("100.00"),
             )
-            entry = TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-                user_id=user_id,
-                amount=Decimal("40.00"), description="Kroger",
-                purchased_on=posted_on, **settle_day_columns(posted_on),
+            bought(
+                txn, Decimal("40.00"), posted_on, bank_day=posted_on, description="Kroger",
             )
-            _db.session.add(entry)
-            _db.session.flush()
             db.session.commit()
             assert account_net(
                 _db.session, checking.id, scenario_id,
@@ -448,21 +426,13 @@ class TestASettledEnvelopesUndatedPurchasePostsNothing:
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
-            user_id = seed_user["user"].id
             checking = seed_user["account"]
             period = seed_user["bootstrap_period"]
 
             txn = create_envelope_txn(
                 seed_user, db.session, period, "Groceries", Decimal("200.00"),
             )
-            db.session.add(TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-                user_id=user_id,
-                amount=Decimal("65.00"), description="Kroger",
-                purchased_on=period.start_date,
-            ))
-            db.session.flush()
+            bought(txn, Decimal("65.00"), period.start_date, description="Kroger")
             transaction_service.settle_transaction(txn)
             db.session.commit()
             assert txn.status.is_settled

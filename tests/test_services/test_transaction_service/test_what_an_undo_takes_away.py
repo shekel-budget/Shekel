@@ -182,7 +182,7 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
         with app.app_context():
             template = _make_template(seed_user)
             txn = generate_row_of(template, seed_periods[0])
-            _make_entry(txn.id, seed_user["user"].id, "40.00", "Store A")
+            _make_entry(txn.id, "40.00", "Store A")
             db.session.flush()
 
             self._settle(txn)
@@ -201,7 +201,7 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
             assert txn.covering_movements == []
             assert settled_figure(txn) is None
 
-            _make_entry(txn.id, seed_user["user"].id, "12.50", "Store B")
+            _make_entry(txn.id, "12.50", "Store B")
             db.session.flush()
             # ``_make_entry`` inserts by parent ID rather than through the
             # relationship, so ``txn.entries`` is still the collection the
@@ -261,7 +261,7 @@ class TestAReplayedSettleIsANoOp:
         with app.app_context():
             template = _make_template(seed_user)
             txn = generate_row_of(template, seed_periods[0])
-            _make_entry(txn.id, seed_user["user"].id, "40.00", "Store A")
+            _make_entry(txn.id, "40.00", "Store A")
             db.session.flush()
 
             transaction_service.settle_transaction(txn)
@@ -294,7 +294,7 @@ class TestAReplayedSettleIsANoOp:
         with app.app_context():
             template = _make_template(seed_user)
             txn = generate_row_of(template, seed_periods[0])
-            _make_entry(txn.id, seed_user["user"].id, "40.00", "Store A")
+            _make_entry(txn.id, "40.00", "Store A")
             db.session.flush()
             # An INCOME row, so its type-correct settle target is Received and
             # the Paid it holds is the other member of the band.

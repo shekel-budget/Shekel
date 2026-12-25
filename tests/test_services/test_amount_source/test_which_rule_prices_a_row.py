@@ -26,6 +26,7 @@ from app.services.cash_ledger._rule_answers import _RULE_ANSWERS, _TRANSFER_RULE
 from app.services.cash_ledger._definition_cash import _DEFINITION_RULE_ANSWERS
 from app.services.obligations_aggregator import _TODAYS_PRICE_BY_RULE
 from app.models.transfer_template import TransferTemplate
+from tests._events import paid
 from tests._test_helpers import (
     add_txn,
     priced_alone,
@@ -472,8 +473,11 @@ class TestPricingReadsNoSTATUS:
         moved = _template_row(
             seed_periods[1], template,
         )
-        moved.status_id = ref_cache.status_id(status_enum)
-        db.session.flush()
+        if status_enum is StatusEnum.RECEIVED:
+            paid(moved)
+        else:
+            moved.status_id = ref_cache.status_id(status_enum)
+            db.session.flush()
         basis = _basis_for(seed_user)
 
         # Same template, two periods, so the figures are each period's own --

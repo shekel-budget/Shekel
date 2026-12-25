@@ -34,6 +34,8 @@ from app.services.statement_match import (
 )
 from app.services.statement_match._pairing import DAY_WINDOW
 
+from tests._events import event, in_balance
+
 from ._builders import (
     a_bank_line,
     a_basis,
@@ -50,6 +52,7 @@ from tests._test_helpers import (
     create_transfer,
     generate_row_of,
     last_covered_day,
+    settled_day_basis_id,
 )
 
 
@@ -427,9 +430,8 @@ class TestAReconciledDayIsABoundAndNotAnObservation:
             )
             purchase = a_purchase(
                 seed_user, parent, amount="18.64", purchased_on=made_on,
-                settled_on=asserted_for, reconciled_by=assertion,
-                settle_day_basis=SettledDayBasisEnum.ASSERTED,
             )
+            in_balance(assertion, event(purchase.id))
             db.session.commit()
 
             row = _candidate(seed_user, purchase.id, RowKind.PURCHASE)
@@ -461,11 +463,8 @@ class TestAReconciledDayIsABoundAndNotAnObservation:
             period = seed_user["bootstrap_period"]
             asserted_for = last_covered_day(period) + timedelta(days=30)
             assertion = an_assertion(seed_user, observed_on=asserted_for)
-            txn = a_transaction(
-                seed_user, name="Electricity", settled_on=asserted_for,
-                status=StatusEnum.DONE, reconciled_by=assertion,
-                settle_day_basis=SettledDayBasisEnum.ASSERTED,
-            )
+            txn = a_transaction(seed_user, name="Electricity")
+            in_balance(assertion, txn)
             db.session.commit()
 
             row = _settled_candidate(seed_user, txn)
@@ -540,9 +539,15 @@ class TestAReconciledDayIsABoundAndNotAnObservation:
             txn = a_transaction(
                 seed_user, name="Electricity", period=later,
                 settled_on=asserted_for, status=StatusEnum.DONE,
-                reconciled_by=assertion,
-                settle_day_basis=SettledDayBasisEnum.ASSERTED,
             )
+            # Ticked by hand: the list a balance opens offers no bill whose paycheck
+            # starts after its day, and a paid bill cannot be moved to a later one.
+            (payment,) = txn.covering_movements
+            for row in (txn, payment):
+                row.settled_day_basis_id = settled_day_basis_id(
+                    SettledDayBasisEnum.ASSERTED,
+                )
+                row.reconciled_by_id = assertion.id
             db.session.commit()
 
             row = _settled_candidate(seed_user, txn)

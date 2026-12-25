@@ -10,7 +10,8 @@ from app.enums import StatusEnum
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services.row_valuation import settled_figure
-from tests._test_helpers import figure_source_columns, generate_row_of
+from tests._events import bought
+from tests._test_helpers import generate_row_of, purchase_row
 from tests._two_factor_sign_in import sign_in_seed_companion
 
 from ._helpers import _make_template
@@ -172,15 +173,10 @@ class TestEntryIntegration:
             seed_user, companion_visible=True, track=True, name="Groceries",
         )
         txn = generate_row_of(template, seed_periods_today[0])
-        entry = TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-            user_id=seed_companion["user"].id,
-            amount=Decimal("30.00"),
-            description="Kroger",
-            purchased_on=date(2026, 1, 5),
+        entry = purchase_row(
+            txn, Decimal("30.00"), date(2026, 1, 5),
+            description="Kroger", by=seed_companion["user"],
         )
-        db.session.add(entry)
         db.session.commit()
 
         comp = sign_in_seed_companion(app)
@@ -200,15 +196,10 @@ class TestEntryIntegration:
             seed_user, companion_visible=True, track=True, name="Groceries",
         )
         txn = generate_row_of(template, seed_periods_today[0])
-        entry = TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-            user_id=seed_companion["user"].id,
-            amount=Decimal("30.00"),
-            description="Kroger",
-            purchased_on=date(2026, 1, 5),
+        entry = purchase_row(
+            txn, Decimal("30.00"), date(2026, 1, 5),
+            description="Kroger", by=seed_companion["user"],
         )
-        db.session.add(entry)
         db.session.commit()
 
         comp = sign_in_seed_companion(app)
@@ -348,18 +339,8 @@ class TestMarkDoneIntegration:
             seed_user, companion_visible=True, track=True, name="Groceries",
         )
         txn = generate_row_of(template, seed_periods_today[0])
-        db.session.add(TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id, user_id=seed_user["user"].id,
-            amount=Decimal("100.00"), description="Kroger",
-            purchased_on=date(2026, 1, 5),
-        ))
-        db.session.add(TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id, user_id=seed_user["user"].id,
-            amount=Decimal("50.00"), description="Walmart",
-            purchased_on=date(2026, 1, 6),
-        ))
+        bought(txn, Decimal("100.00"), date(2026, 1, 5), description="Kroger")
+        bought(txn, Decimal("50.00"), date(2026, 1, 6), description="Walmart")
         db.session.commit()
 
         comp = sign_in_seed_companion(app)

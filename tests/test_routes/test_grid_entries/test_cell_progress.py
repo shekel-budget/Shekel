@@ -22,8 +22,8 @@ class TestCellProgressDisplay:
         """
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("150.00"))
-            _add_entry(txn, seed_user, Decimal("80.00"))
+            _add_entry(txn, Decimal("150.00"))
+            _add_entry(txn, Decimal("80.00"))
             db.session.commit()
 
             resp = auth_client.get(f"/transactions/{txn.id}/cell")
@@ -39,8 +39,8 @@ class TestCellProgressDisplay:
         """
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("300.00"))
-            _add_entry(txn, seed_user, Decimal("230.00"))
+            _add_entry(txn, Decimal("300.00"))
+            _add_entry(txn, Decimal("230.00"))
             db.session.commit()
 
             resp = auth_client.get(f"/transactions/{txn.id}/cell")
@@ -58,7 +58,7 @@ class TestCellProgressDisplay:
         """
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("100.00"))
+            _add_entry(txn, Decimal("100.00"))
             db.session.commit()
 
             resp = auth_client.get(f"/transactions/{txn.id}/cell")
@@ -109,8 +109,8 @@ class TestCellProgressDisplay:
         """
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("200.00"))
-            _add_entry(txn, seed_user, Decimal("130.00"))
+            _add_entry(txn, Decimal("200.00"))
+            _add_entry(txn, Decimal("130.00"))
             db.session.flush()
 
             transaction_service.settle_transaction(txn)
@@ -154,8 +154,8 @@ class TestCellProgressTooltip:
         """
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("150.00"))
-            _add_entry(txn, seed_user, Decimal("80.00"))
+            _add_entry(txn, Decimal("150.00"))
+            _add_entry(txn, Decimal("80.00"))
             db.session.commit()
 
             resp = auth_client.get(f"/transactions/{txn.id}/cell")
@@ -173,8 +173,8 @@ class TestCellProgressTooltip:
         """
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("300.00"))
-            _add_entry(txn, seed_user, Decimal("230.00"))
+            _add_entry(txn, Decimal("300.00"))
+            _add_entry(txn, Decimal("230.00"))
             db.session.commit()
 
             resp = auth_client.get(f"/transactions/{txn.id}/cell")
@@ -188,7 +188,7 @@ class TestCellProgressTooltip:
         """Tooltip says '1 entry' (singular) for a single entry."""
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("100.00"))
+            _add_entry(txn, Decimal("100.00"))
             db.session.commit()
 
             resp = auth_client.get(f"/transactions/{txn.id}/cell")
@@ -203,9 +203,9 @@ class TestCellProgressTooltip:
         """Tooltip says '3 entries' (plural) for multiple entries."""
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("50.00"), description="Store A")
-            _add_entry(txn, seed_user, Decimal("60.00"), description="Store B")
-            _add_entry(txn, seed_user, Decimal("70.00"), description="Store C")
+            _add_entry(txn, Decimal("50.00"), description="Store A")
+            _add_entry(txn, Decimal("60.00"), description="Store B")
+            _add_entry(txn, Decimal("70.00"), description="Store C")
             db.session.commit()
 
             resp = auth_client.get(f"/transactions/{txn.id}/cell")
@@ -218,7 +218,7 @@ class TestCellProgressTooltip:
         """Tooltip omits CC note when no credit entries exist."""
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("200.00"))
+            _add_entry(txn, Decimal("200.00"))
             db.session.commit()
 
             resp = auth_client.get(f"/transactions/{txn.id}/cell")

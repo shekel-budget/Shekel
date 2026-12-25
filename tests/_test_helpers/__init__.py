@@ -104,7 +104,6 @@ from ._transfers import (
     create_settled_transfer,
     press_paid_on_transfer,
     create_settled_cash_transaction,
-    settle_cash_row,
     set_default_grid_account,
 )
 from ._salary_and_entries import (
@@ -112,11 +111,10 @@ from ._salary_and_entries import (
     DEFAULT_TEST_PAY,
     make_salary_profile,
     make_recurring_raise,
-    add_entry,
     mark_purchase_settled,
+    purchase_row,
 )
 from ._settle_days_and_sides import (
-    _UNSET_SETTLED_ON,
     settle_instant_on,
     default_settle_day,
     typed,
@@ -141,7 +139,6 @@ from ._settle_days_and_sides import (
 from ._rows import (
     add_txn,
     cancelled_by_hand,
-    cover_bare_settled_row,
     generate_row_of,
     one_off_row_of,
     generate_transfer_of,
@@ -190,6 +187,7 @@ from ._prices_and_rules import (
 )
 from ._templates import (
     create_envelope_txn,
+    create_spent_envelope,
     make_expense_template,
     make_income_template,
     make_projected_envelope_expense,

@@ -36,8 +36,8 @@ from app.services import (
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today, to_display_date
+from tests._events import bought
 from tests._test_helpers import (
-    add_entry,
     add_txn,
     create_account_of_type,
     create_envelope_txn,
@@ -307,9 +307,7 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
             before = _projected_end_balance(account, user_id, period)
             assert before == _PROJECTED_END
 
-            add_entry(
-                _db.session, seed_user, envelope, _PURCHASE, display_today(),
-            )
+            bought(envelope, _PURCHASE, display_today())
             _db.session.commit()
 
             assert _projected_end_balance(
@@ -349,9 +347,7 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
                 account, user_id, period,
             ) == _PROJECTED_END
 
-            add_entry(
-                _db.session, seed_user, envelope, _PURCHASE, display_today(),
-            )
+            bought(envelope, _PURCHASE, display_today())
             _db.session.commit()
             cash_anchor_service.apply_anchor_true_up(
                 account=account,
@@ -410,9 +406,7 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
                 account=account,
                 new_balance=_ANCHOR_AFTER,
             )
-            add_entry(
-                _db.session, seed_user, envelope, _PURCHASE, display_today(),
-            )
+            bought(envelope, _PURCHASE, display_today())
             _db.session.commit()
 
             # Before the tick the projection is the OLD defect's figure.

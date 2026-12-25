@@ -9,6 +9,7 @@ from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 
 from tests._cards import add_card
+from tests._events import event, in_balance
 from tests._test_helpers import (
     an_asserted_day,
     an_entered_day,
@@ -16,7 +17,6 @@ from tests._test_helpers import (
     settle_instant_on,
 )
 from app.services.settle_day import recorded_settle_day
-from app.services.settle_day_writer import record_settle_day
 from app.services.pay_calendar import calendar_for
 from app.services.money_moved import share_of
 from app.services.statement_match._valuation import recorded_row
@@ -28,13 +28,13 @@ class TestUpdateEntry:
     """Tests for PATCH /transactions/<txn_id>/entries/<entry_id>."""
 
     def test_update_amount(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """PATCH with new amount updates the entry, other fields unchanged."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(txn, seed_user, "50.00", "Kroger")
+            entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
                 f"/transactions/{txn.id}/entries/{entry.id}",
@@ -48,13 +48,13 @@ class TestUpdateEntry:
             assert entry.description == "Kroger"
 
     def test_update_description(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """PATCH with new description updates only that field."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(txn, seed_user, "50.00", "Kroger")
+            entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
                 f"/transactions/{txn.id}/entries/{entry.id}",
@@ -80,7 +80,7 @@ class TestUpdateEntry:
         with app.app_context():
             visa = add_card(seed_user, "Visa")
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(txn, seed_user, "50.00", "Kroger")
+            entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
                 f"/transactions/{txn.id}/entries/{entry.id}",
@@ -93,7 +93,7 @@ class TestUpdateEntry:
             assert entry.account_id == visa.id
 
     def test_update_validation_error_zero_amount(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """PATCH with amount=0 returns 422 validation error.
@@ -106,7 +106,7 @@ class TestUpdateEntry:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(txn, seed_user, "50.00", "Kroger")
+            entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
                 f"/transactions/{txn.id}/entries/{entry.id}",
@@ -117,13 +117,13 @@ class TestUpdateEntry:
             assert entry.amount == Decimal("50.00")
 
     def test_hx_trigger_balance_changed(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """PATCH returns HX-Trigger: balanceChanged header."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(txn, seed_user, "50.00", "Kroger")
+            entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
                 f"/transactions/{txn.id}/entries/{entry.id}",
@@ -152,13 +152,13 @@ class TestDeleteEntry:
     """Tests for DELETE /transactions/<txn_id>/entries/<entry_id>."""
 
     def test_delete_removes_from_database(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """DELETE removes the entry from the database."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(txn, seed_user, "50.00", "Kroger")
+            entry = _add_entry(txn, "50.00", "Kroger")
             entry_id = entry.id
 
             resp = auth_client.delete(
@@ -170,14 +170,14 @@ class TestDeleteEntry:
             assert db.session.get(TransactionEntry, entry_id) is None
 
     def test_delete_returns_updated_list(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """DELETE response contains updated list without the deleted entry."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry1 = _add_entry(txn, seed_user, "50.00", "Kroger")
-            _add_entry(txn, seed_user, "30.00", "Target")
+            entry1 = _add_entry(txn, "50.00", "Kroger")
+            _add_entry(txn, "30.00", "Target")
 
             resp = auth_client.delete(
                 f"/transactions/{txn.id}/entries/{entry1.id}",
@@ -199,13 +199,13 @@ class TestDeleteEntry:
             assert resp.status_code == 404
 
     def test_hx_trigger_balance_changed(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """DELETE returns HX-Trigger: balanceChanged header."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(txn, seed_user, "50.00", "Kroger")
+            entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.delete(
                 f"/transactions/{txn.id}/entries/{entry.id}",
@@ -214,13 +214,13 @@ class TestDeleteEntry:
             assert resp.headers.get("HX-Trigger") == "balanceChanged"
 
     def test_delete_last_entry_shows_empty_state(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """Deleting the last entry shows the empty state message."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(txn, seed_user, "50.00", "Kroger")
+            entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.delete(
                 f"/transactions/{txn.id}/entries/{entry.id}",
@@ -275,11 +275,9 @@ class TestTheDerivedPostedIndicator:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(
-                txn, seed_user, "50.00", "Kroger",
-                purchased_on=_PURCHASED_ON,
+            _add_entry(
+                txn, "50.00", "Kroger", purchased_on=_PURCHASED_ON, bank_day=_PURCHASED_ON,
             )
-            record_settle_day(entry, an_entered_day(_PURCHASED_ON))
             append_balance_assertion(
                 db.session, seed_user["account"],
                 Decimal("1000.00"), settle_instant_on(_ASSERTED_ON),
@@ -303,10 +301,7 @@ class TestTheDerivedPostedIndicator:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            _add_entry(
-                txn, seed_user, "50.00", "Kroger",
-                purchased_on=_PURCHASED_ON,
-            )
+            _add_entry(txn, "50.00", "Kroger", purchased_on=_PURCHASED_ON)
             append_balance_assertion(
                 db.session, seed_user["account"],
                 Decimal("1000.00"), settle_instant_on(_ASSERTED_ON),
@@ -339,11 +334,10 @@ class TestTheDerivedPostedIndicator:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(
-                txn, seed_user, "50.00", "Kroger",
-                purchased_on=_PURCHASED_ON,
+            _add_entry(
+                txn, "50.00", "Kroger", purchased_on=_PURCHASED_ON,
+                bank_day=_POSTED_AFTER_THE_STATEMENT,
             )
-            record_settle_day(entry, an_entered_day(_POSTED_AFTER_THE_STATEMENT))
             append_balance_assertion(
                 db.session, seed_user["account"],
                 Decimal("1000.00"), settle_instant_on(_ASSERTED_ON),
@@ -356,7 +350,7 @@ class TestTheDerivedPostedIndicator:
         assert self._OUTSTANDING not in body
 
     def test_the_cleared_toggle_route_is_gone(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """The deleted endpoint answers 404 -- no half-live write door.
@@ -368,7 +362,7 @@ class TestTheDerivedPostedIndicator:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _add_entry(txn, seed_user, "50.00", "Kroger")
+            entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
                 f"/transactions/{txn.id}/entries/{entry.id}/cleared",
@@ -409,16 +403,12 @@ class TestAnUntouchedSaveDoesNotLaunderTheDaysBASIS:
         An ``asserted`` day -- the day a BALANCE was asserted for, which is an
         upper bound -- plus the link naming that assertion.
         """
-        entry = _add_entry(
-            txn, seed_user, "18.64", "Food Lion",
-            purchased_on=self._MADE_ON,
-        )
+        entry = _add_entry(txn, "18.64", "Food Lion", purchased_on=self._MADE_ON)
         anchor = append_balance_assertion(
             db.session, seed_user["account"],
             Decimal("1000.00"), settle_instant_on(self._ASSERTED_FOR),
         )
-        record_settle_day(entry, an_asserted_day(self._ASSERTED_FOR))
-        entry.reconciled_by_id = anchor.id
+        in_balance(anchor, event(entry.id))
         db.session.commit()
         return entry
 

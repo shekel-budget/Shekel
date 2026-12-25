@@ -5,39 +5,26 @@
 from datetime import date
 from decimal import Decimal
 
-from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
-from tests._test_helpers import figure_source_columns
+from tests._test_helpers import purchase_row
 
 
 # ── Helper ────────────────────────────────────────────────────────
 
 
-def _make_entry(transaction, user, amount="50.00", description="Kroger",
-                purchased_on=None, account_id=None):
-    """Create an entry directly via ORM (bypasses service validation).
+def _make_entry(transaction, amount="50.00", description="Kroger",
+                purchased_on=date(2026, 1, 5), account=None):
+    """Record a purchase and return its stored row.
 
-    Used by tests that need pre-existing entries without re-testing
-    the full create_entry validation chain.  *account_id* is the account its
-    money moved on, the row's when ``None``: a card's puts it ON the card.
+    Used by tests that need a purchase to be there already.  *account* is the
+    account its money moved on, the row's when ``None``: a card puts it ON the
+    card.
     """
-    entry = TransactionEntry(
-        **figure_source_columns(),
-        transaction_id=transaction.id,
-        account_id=transaction.account_id if account_id is None else account_id,
-        owner_id=transaction.user_id,
-        user_id=user.id,
-        amount=Decimal(amount),
-        description=description,
-        purchased_on=purchased_on or date(2026, 1, 5),
+    return purchase_row(
+        transaction, Decimal(amount), purchased_on, account=account, description=description,
     )
-    db.session.add(entry)
-    db.session.flush()
-    return entry
 
 
-def _outstanding_debit(txn, seed_user, amount="50.00",
-                       purchased_on=date(2026, 1, 5)):
+def _outstanding_debit(txn, amount="50.00", purchased_on=date(2026, 1, 5)):
     """Attach one debit purchase with NO recorded posting day.
 
     Kept here for ``test_a_settled_rows_purchases.py``'s
@@ -47,7 +34,4 @@ def _outstanding_debit(txn, seed_user, amount="50.00",
     with no settle day, and building one is all it needs from the reconcile
     subject.
     """
-    return _make_entry(
-        txn, seed_user["user"], amount=amount,
-        description="Kroger", purchased_on=purchased_on,
-    )
+    return _make_entry(txn, amount=amount, description="Kroger", purchased_on=purchased_on)

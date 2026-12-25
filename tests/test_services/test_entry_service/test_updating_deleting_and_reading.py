@@ -29,7 +29,7 @@ class TestUpdateEntry:
         """Update amount on an existing entry."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _make_entry(txn, seed_user["user"], amount="50.00")
+            entry = _make_entry(txn, amount="50.00")
 
             updated = entry_service.update_entry(
                 entry.id, seed_user["user"].id, figure=typed(Decimal("75.00")),
@@ -50,7 +50,7 @@ class TestUpdateEntry:
         with app.app_context():
             card = add_card(seed_user)
             txn = seed_entry_template["transaction"]
-            entry = _make_entry(txn, seed_user["user"])
+            entry = _make_entry(txn)
 
             updated = entry_service.update_entry(
                 entry.id, seed_user["user"].id, on_card=True,
@@ -64,7 +64,7 @@ class TestUpdateEntry:
         """Update description field."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _make_entry(txn, seed_user["user"], description="Old")
+            entry = _make_entry(txn, description="Old")
 
             updated = entry_service.update_entry(
                 entry.id, seed_user["user"].id, description="New store",
@@ -78,7 +78,7 @@ class TestUpdateEntry:
         """Update purchased_on field."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _make_entry(txn, seed_user["user"])
+            entry = _make_entry(txn)
 
             new_date = date(2026, 1, 10)
             updated = entry_service.update_entry(
@@ -93,7 +93,7 @@ class TestUpdateEntry:
         """Update multiple fields in one call."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _make_entry(txn, seed_user["user"])
+            entry = _make_entry(txn)
 
             card = add_card(seed_user)
             updated = entry_service.update_entry(
@@ -113,7 +113,7 @@ class TestUpdateEntry:
         """ValidationError when no fields to update are provided."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _make_entry(txn, seed_user["user"])
+            entry = _make_entry(txn)
 
             with pytest.raises(ValidationError, match="No fields to update"):
                 entry_service.update_entry(entry.id, seed_user["user"].id)
@@ -124,7 +124,7 @@ class TestUpdateEntry:
         """ValidationError when unknown field names are passed."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _make_entry(txn, seed_user["user"])
+            entry = _make_entry(txn)
 
             with pytest.raises(ValidationError, match="Cannot update fields"):
                 entry_service.update_entry(
@@ -133,12 +133,12 @@ class TestUpdateEntry:
                 )
 
     def test_update_entry_rejects_other_user(
-        self, app, db, seed_user, seed_second_user, seed_entry_template,
+        self, app, db, seed_entry_template, seed_second_user,
     ):
         """NotFoundError when updating an entry the user does not own."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _make_entry(txn, seed_user["user"])
+            entry = _make_entry(txn)
 
             with pytest.raises(NotFoundError):
                 entry_service.update_entry(
@@ -264,10 +264,7 @@ class TestAFutureEntryDateIsRefused:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _make_entry(
-                txn, seed_user["user"],
-                purchased_on=display_today() - timedelta(days=2),
-            )
+            entry = _make_entry(txn, purchased_on=display_today() - timedelta(days=2))
             original = entry.purchased_on
             tomorrow = display_today() + timedelta(days=1)
 
@@ -287,7 +284,7 @@ class TestAFutureEntryDateIsRefused:
         """Correcting a date backwards -- the intended use of the picker."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _make_entry(txn, seed_user["user"])
+            entry = _make_entry(txn)
             corrected = display_today() - timedelta(days=3)
 
             updated = entry_service.update_entry(
@@ -305,10 +302,7 @@ class TestAFutureEntryDateIsRefused:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _make_entry(
-                txn, seed_user["user"], amount="50.00",
-                purchased_on=display_today(),
-            )
+            entry = _make_entry(txn, amount="50.00", purchased_on=display_today())
 
             updated = entry_service.update_entry(
                 entry.id, seed_user["user"].id, figure=typed(Decimal("75.00")),
@@ -328,7 +322,7 @@ class TestDeleteEntry:
         """Hard-delete an entry. Entry no longer exists in the database."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _make_entry(txn, seed_user["user"])
+            entry = _make_entry(txn)
             entry_id = entry.id
 
             result = entry_service.delete_entry(entry_id, seed_user["user"].id)
@@ -342,18 +336,18 @@ class TestDeleteEntry:
         """delete_entry returns the id of the row the purchase was filed under."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _make_entry(txn, seed_user["user"])
+            entry = _make_entry(txn)
 
             result = entry_service.delete_entry(entry.id, seed_user["user"].id)
             assert result == txn.id
 
     def test_delete_entry_rejects_other_user(
-        self, app, db, seed_user, seed_second_user, seed_entry_template,
+        self, app, db, seed_entry_template, seed_second_user,
     ):
         """NotFoundError when deleting an entry the user does not own."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _make_entry(txn, seed_user["user"])
+            entry = _make_entry(txn)
 
             with pytest.raises(NotFoundError):
                 entry_service.delete_entry(
@@ -382,12 +376,9 @@ class TestGetEntries:
             user = seed_user["user"]
 
             # Create entries out of chronological order.
-            _make_entry(txn, user, description="Third",
-                        purchased_on=date(2026, 1, 10))
-            _make_entry(txn, user, description="First",
-                        purchased_on=date(2026, 1, 3))
-            _make_entry(txn, user, description="Second",
-                        purchased_on=date(2026, 1, 7))
+            _make_entry(txn, description="Third", purchased_on=date(2026, 1, 10))
+            _make_entry(txn, description="First", purchased_on=date(2026, 1, 3))
+            _make_entry(txn, description="Second", purchased_on=date(2026, 1, 7))
 
             entries = entry_service.get_entries_for_transaction(
                 txn.id, user.id,

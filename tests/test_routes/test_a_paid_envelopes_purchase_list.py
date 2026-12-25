@@ -24,7 +24,6 @@ from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import (
     carry_forward_service,
     entry_service,
@@ -34,9 +33,9 @@ from app.services.balance_at import BalanceContext
 from app.services.row_valuation import settled_figure
 from tests._events import event, shown
 from tests._test_helpers import (
-    figure_source_columns,
     generate_row_of,
     make_expense_template,
+    purchase_row,
     resolved_amount,
     typed,
 )
@@ -61,14 +60,7 @@ def _envelopes(seed_user, periods, spent="57.96"):
     )
     source = generate_row_of(template, periods[0])
     target = generate_row_of(template, periods[1])
-    purchase = TransactionEntry(
-        **figure_source_columns(),
-        transaction_id=source.id, account_id=source.account_id,
-        owner_id=source.user_id, user_id=seed_user["user"].id,
-        amount=Decimal(spent), description="Kroger",
-        purchased_on=date(2026, 1, 5),
-    )
-    db.session.add(purchase)
+    purchase = purchase_row(source, Decimal(spent), date(2026, 1, 5), description="Kroger")
     db.session.commit()
     return source, target, purchase
 

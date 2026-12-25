@@ -95,7 +95,7 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
         txn = Transaction(
             **_derive_row_fields(
                 template, dating.of_an_added_row(occurrence, period),
-            )._asdict(),
+            ).columns(),
             # The OWNER sits here beside the other four rather than inside
             # ``DerivedRowFields`` (plan step ``pay_calendar:C13-a``), for the
             # reason stated above about ``occurs_on``: it is what the row IS,

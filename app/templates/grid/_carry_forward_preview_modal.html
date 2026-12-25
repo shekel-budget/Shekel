@@ -227,7 +227,7 @@
                         {% endif %}
                       {% endif %}
                       {# One batch can hold rows keeping their dates and rows taking
-                         new ones (rulings R-BAL33, ruling#2976). #}
+                         new ones (step#6536, ruling#2976). #}
                       {% if plan.due_after is not none %}
                         {% if plan.keeps_its_date %}
                           It keeps its date, {{ plan.due_after.strftime('%b %d, %Y') }}.

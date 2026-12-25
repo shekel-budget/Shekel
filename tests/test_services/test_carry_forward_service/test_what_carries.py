@@ -1,10 +1,12 @@
-"""What carry_forward_unpaid moves and what it leaves: a one-off re-placed through the one producer
-on the move (R-BAL33), the statuses, soft-deleted rows and other scenarios it leaves behind, and
+"""What carry_forward_unpaid moves and what it leaves: what a one-off is due once moved
+(step#6536), the statuses, soft-deleted rows and other scenarios it leaves behind, and
 the bulk UPDATE that re-checks status at the SQL tier (F-049 / C-22).
 """
 
 from datetime import timedelta
 from decimal import Decimal
+
+import pytest
 
 from app import ref_cache
 from app.enums import SettledDayBasisEnum, StatusEnum, TxnTypeEnum
@@ -63,20 +65,18 @@ def _place_kindle(seed_user, period, *, due_date=None, amount="162.25"):
     return row
 
 
-class TestAPeriodMoveRePlacesAOneOff:
-    """Ruling **R-BAL33** at carry-forward's move-whole arm (plan step X-bi-7b).
+class TestAOneOffCarriedForward:
+    """A one-off's date at carry-forward's move-whole arm (step#6536).
 
-    A one-off is due on its PLACED paycheck's start unless the owner stated a
-    day (R-BAL22), so the default follows the placement: a placed row carried
-    forward takes the target's start, an owner-stated day -- any date other
-    than the source paycheck's start, read by position -- stays, and
-    ``occurs_on`` follows the date either way (R-BAL25).  Found by leaf
+    One nobody gave a day is due on the first day of the paycheck it is in, so
+    carried forward it takes the target's; a day given stays, the source
+    paycheck's first day included.  Found by leaf
     7b-1's adversarial review: a one-off rolled to the next paycheck read
     OVERDUE on the dashboard pulse and late in ``payment_timeliness`` where
     the undated row it replaced sat on the *anytime this period* shelf.
     """
 
-    def test_a_default_dated_one_off_takes_the_target_paychecks_start(
+    def test_a_one_off_given_no_day_takes_the_target_paychecks_start(
         self, app, db, seed_user, seed_periods,
     ):
         """The Kindle walk: born 09-04, carried to 09-18, due 09-18.
@@ -91,7 +91,7 @@ class TestAPeriodMoveRePlacesAOneOff:
             source_start = derived_span(seed_periods[0]).start_date
             target_start = derived_span(seed_periods[1]).start_date
             assert row.due_date == source_start
-            assert row.occurs_on == source_start
+            assert row.stated_due_date is None
             account = seed_user["account"]
             before = balance_at.cash_balance_map(
                 account,
@@ -104,6 +104,8 @@ class TestAPeriodMoveRePlacesAOneOff:
                 seed_periods[0].id, seed_periods[1].id, seed_user["scenario"].id,
                 balance_ctx=BalanceContext.build(seed_user["user"].id),
             )
+            # Before the commit too, for what the batch goes on to read.
+            assert row.due_date == target_start
             db.session.commit()
 
             db.session.expire_all()
@@ -113,7 +115,8 @@ class TestAPeriodMoveRePlacesAOneOff:
             assert row.template_id is not None
             assert row.is_override is False
             assert row.due_date == target_start
-            assert row.occurs_on == target_start
+            assert row.stated_due_date is None
+            assert row.occurs_on is None
             assert resolved_amount(row) == Decimal("162.25")
             after = balance_at.cash_balance_map(
                 account,
@@ -128,13 +131,14 @@ class TestAPeriodMoveRePlacesAOneOff:
             assert after[seed_periods[0].id] - before[seed_periods[0].id] == Decimal("162.25")
             assert after[seed_periods[1].id] == before[seed_periods[1].id]
 
+    @pytest.mark.parametrize("days_in", [0, 6])
     def test_an_owner_dated_one_off_keeps_its_day(
-        self, app, db, seed_user, seed_periods,
+        self, app, db, seed_user, seed_periods, days_in,
     ):
-        """THE CONTROL: a date other than the source's start is the owner's."""
+        """A day the owner gave stays, a payday or any other."""
         with app.app_context():
             source_start = derived_span(seed_periods[0]).start_date
-            stated = source_start + timedelta(days=6)
+            stated = source_start + timedelta(days=days_in)
             row = _place_kindle(seed_user, seed_periods[0], due_date=stated)
             assert row.due_date == stated
 
@@ -587,11 +591,10 @@ class TestCarryForwardStatusRecheck:
         **BAL-493**).  The recurring sibling above keeps its flip; this row
         keeps its link and ``is_override = False``.
 
-        **Its DATE moves with it since plan step balance:X-bi-7b** (ruling
-        **R-BAL33**): the engine dated this row from its paycheck's start (an
-        every-paycheck cadence, dated on its payday), which reads as the R-BAL22
-        default, so the move re-places it on the target's start.  This case
-        asserted ``due_date == generated_due`` until then.
+        **It keeps the date its schedule gave it** (step#6536's first Decision):
+        a schedule gives a day as an owner does, a payday or not.  It moved to the
+        target's start while a payday was read as no day given, and no door clears a
+        bill's cadence (``schemas/validation/templates.py``).
         """
         with app.app_context():
             template = _create_template(
@@ -616,7 +619,7 @@ class TestCarryForwardStatusRecheck:
             assert txn.pay_period_id == seed_periods[1].id
             assert txn.template_id == template.id
             assert txn.is_override is False
-            assert txn.due_date == derived_span(seed_periods[1]).start_date
+            assert txn.due_date == derived_span(seed_periods[0]).start_date
             assert txn.occurs_on == txn.due_date
 
     def test_version_id_bumped_by_bulk_update(

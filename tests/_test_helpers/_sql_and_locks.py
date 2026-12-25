@@ -1,8 +1,12 @@
 """SQL and locks: captured statements, and the per-owner advisory write lock."""
 
 import gc
+import re
 
 from sqlalchemy import event
+
+_IN_PARENTHESES = re.compile(r"\([^()]*\)")
+_TABLE_READ = re.compile(r"\bFROM ([a-z_]+\.[a-z_]+)")
 
 
 def capture_sql_statements(fn):
@@ -73,6 +77,28 @@ def capture_sql_statements(fn):
         if collecting:
             gc.enable()
     return result, statements
+
+
+def without_parentheses(text):
+    """Return *text* with every parenthesised part taken out, however deeply nested.
+
+    What is left of a ``SELECT`` is its own words alone: a row of the plan is selected
+    with a look-up of its paycheck's first day in its select list
+    (``DueDatedMixin.payday``), whose ``FROM`` and ``WHERE`` come first in the text.
+    """
+    while (outside := _IN_PARENTHESES.sub("", text)) != text:
+        text = outside
+    return text
+
+
+def table_read(text):
+    """Return the table the ``SELECT`` *text* reads (``"budget.accounts"``), or ``None``.
+
+    Of several joined, the first.  Where it reads from a subquery alone, that one's
+    table.  ``None`` for a statement that reads no table.
+    """
+    found = _TABLE_READ.search(without_parentheses(text)) or _TABLE_READ.search(text)
+    return None if found is None else found.group(1)
 
 
 def took_advisory_lock(statements):

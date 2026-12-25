@@ -10,7 +10,6 @@ figures, and the screen's statements do not grow with the number of
 distinct definitions it offers.
 """
 
-import re
 from decimal import Decimal
 
 from app.extensions import db
@@ -28,6 +27,7 @@ from tests._test_helpers import (
     make_every_period_rule,
     make_expense_template,
     state_template_price,
+    table_read,
     leftover_answer_for,
 )
 
@@ -133,9 +133,6 @@ class TestAnUnpriceableItemIsItsOwnAnswer:
             )
 
 
-_TABLE_READ = re.compile(r"\bFROM ([a-z_]+\.[a-z_]+)")
-
-
 def _tables_offering(seed_user):
     """Return the tables checking's offer set reads, fresh after a commit, and its rows.
 
@@ -151,7 +148,7 @@ def _tables_offering(seed_user):
         lambda: candidates_for(seed_user["account"].id, calendar, basis),
     )
     return (
-        [_TABLE_READ.search(text).group(1) for text, _params in statements],
+        [table_read(text) for text, _params in statements],
         offered.rows,
     )
 

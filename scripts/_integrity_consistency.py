@@ -110,9 +110,10 @@ def check_data_consistency(session):
     # Two contracts, because a row that answers an
     # occurrence is unique on it, and a row that answers NONE
     # (``occurs_on IS NULL`` -- a carry-forward roll-forward, a one-time
-    # transfer) still holds its paycheck alone.  Both stay unique only WHERE
-    # ``is_override = FALSE``: an override sibling legally coexists with the
-    # rule-generated row for its target period.
+    # item given no day) still holds its paycheck alone.  Both stay unique only
+    # WHERE ``is_override = FALSE``: an override sibling legally coexists with the
+    # rule-generated row for its target period.  A row given no DAY is unique
+    # there overridden or not: nothing else tells it from another (step#6536).
     results.append(run_check(session, CheckSpec(
         "DC-06", "consistency", "critical",
         "Two generated rows answering one occurrence (or one paycheck, undated)",
@@ -133,7 +134,7 @@ def check_data_consistency(session):
         WHERE template_id IS NOT NULL
           AND occurs_on IS NULL
           AND is_deleted = FALSE
-          AND is_override = FALSE
+          AND (is_override = FALSE OR due_date IS NULL)
         GROUP BY template_id, scenario_id, pay_period_id
         HAVING COUNT(*) > 1
         UNION ALL
@@ -153,7 +154,7 @@ def check_data_consistency(session):
         WHERE transfer_template_id IS NOT NULL
           AND occurs_on IS NULL
           AND is_deleted = FALSE
-          AND is_override = FALSE
+          AND (is_override = FALSE OR due_date IS NULL)
         GROUP BY transfer_template_id, scenario_id, pay_period_id
         HAVING COUNT(*) > 1
         """,

@@ -1,62 +1,40 @@
 """
-Shekel Budget App -- a row of a definition is dated (plan step balance:X-bv-2)
+Shekel Budget App -- a row of a definition may state no due date (step#6536)
 
-One fact on both row tables (ruling **R-BAL17**, finding **BAL-463**,
-migration ``4d7123cd9803``)::
+Until step#6536 both row tables refused one (plan step balance:X-bv-2, ruling
+**R-BAL17**, finding **BAL-463**, migration ``4d7123cd9803``)::
 
     ck_transactions_template_row_needs_due_date
         template_id IS NULL OR due_date IS NOT NULL
     ck_transfers_template_row_needs_due_date
         transfer_template_id IS NULL OR due_date IS NOT NULL
 
-A row that names a recurring definition is unpriceable without a date: amount
-rule 3 resolves the definition's series *as of the row's own date*, ruling D5
-forbids the period's bounds as a substitute, and plan step X-bv closed the one
-producer of the undated row.  These constraints make the state unrepresentable
-rather than merely unproduced -- and the refusal arm
-``cash_ledger._definition_cash._stated_amount`` kept for that state is deleted
-with them, so these cases are the refusal's successor as well as the
-constraint's grading.  Each is exercised in every direction a writer could
-reach it from, on each table.
-
-**The three refusal cases of each class are what tell the two-term form from
-the withdrawn three-term one.**  ``... OR amount_source_id IS NULL OR due_date
-IS NOT NULL`` ADMITS an undated row that owns its figure and refuses only the
-declare that would derive it -- and every row built here OWNS its figure, so
-a mutation swapping that predicate in (model and migration) turns all six
-refusal cases and the migration round trip red and leaves only the four
-accepted-shape controls green (measured 2026-09-12).  That is what ruling
-R-BAL6 means by *invariant under the chooser's declare*: the declare touches
-neither column the CHECK names, so the CHECK cannot be what turns a button
-press into a 500.
+because amount rule 3 prices such a row from its definition's series *as of the
+row's own date*.  The rule made a one-time item given no date store its paycheck's
+first day as if its owner had given it.  Migration ``e5a91c7d3f28`` dropped both
+(**ruling#6883**), and the day a row is priced on is worked out where none is stated
+(``app/models/_due_date.py``).  So the cases that were refusals here store the row and
+say what day it shows.  A row naming no definition is still refused, by
+``template_id``'s own NOT NULL.
 
 Every row here is built BARE, for the reason ``test_settle_day_basis`` gives:
-the door helpers exist precisely to make the refused states unreachable, so a
-control routed through one would grade the helper and never the constraint.
+a control routed through a door helper would grade the helper and never the
+column.
 A bare ``Transfer`` is the shape ``test_amount_ownership``'s
 Core-insert probe and its ad-hoc arm use, while a transfer OF A DEFINITION
 anywhere else in the suite is the engine's (``generate_transfer_of``, plan
 step X-ch).  **The transfer link-arrival case assigns the link onto an
 existing row** (``xfer.transfer_template_id = ...``), which is the pattern
 ledger row BAL-480's closing census greps for: it is that census's one
-deliberate exception, because the UPDATE direction of a CHECK over the link
+deliberate exception, because what an empty date means once the link arrives
 cannot be graded any other way.  The transaction table has no such case
 since the family's cutover (plan step ``balance:X-bi-7d-2``): a bare row --
 no definition, no transfer, no credit source -- is unstorable, so nothing
 exists for a link to arrive on.
 
-**On the transaction table both facts are NOT NULLs since step#1034**
-(migration ``b7bf7238c785``, ruling#5811): it deleted the CC payback, the last
-row naming no definition, so ``template_id`` became NOT NULL in place of
-``ck_transactions_one_pricing_link``, and ``due_date`` NOT NULL in place of
-``ck_transactions_template_row_needs_due_date``, which then bound nothing.
-The transaction cases grade the NOT NULLs at head, each by the column its
-refusal names; the CHECK itself is graded where it lives, below that drop, by
-the migration round trip.
-
-The last class drives the migration's own ``downgrade()`` and ``upgrade()``
-over this test's private database clone, stepped down below step#1034's drop
-first, so the refusal the upgrade makes on a violating row is FIRED here, once
+The last class drives ``4d7123cd9803``'s own ``downgrade()`` and ``upgrade()`` over
+this test's private database clone, stepped down below step#1034's drop first, where
+both CHECKs stand, so the refusal the upgrade makes on a violating row is FIRED once
 per table, rather than left as the one path a green suite never runs.
 """
 # pylint: disable=redefined-outer-name  -- pytest fixture pattern
@@ -229,46 +207,42 @@ def _flush_refused_as_null(column):
     assert f'null value in column "{column}" of relation "transactions"' in str(exc.value)
 
 
-class TestATransactionOfADefinitionIsDated:
-    """Every transaction is dated: ``due_date`` NOT NULL since step#1034, from every side."""
+class TestATransactionMayStateNoDueDate:
+    """``budget.transactions.due_date`` is empty where nobody gave one."""
 
-    def test_an_undated_row_that_names_a_definition_is_refused_on_insert(
+    def test_a_row_given_no_date_is_stored_and_due_on_its_payday(
         self, app, db, seed_user, seed_periods,
     ):
-        """The state X-bv stopped producing cannot be stored by anything.
-
-        The row OWNS its figure, so the withdrawn three-term predicate would
-        have admitted it -- this is the case that distinguishes the ruling's
-        form from the one it replaced.
-        """
-        with app.app_context():
-            template = make_expense_template(db.session, seed_user)
-            db.session.add(_make_transaction(
-                seed_user, seed_periods,
-                template_id=template.id, due_date=None,
-            ))
-            _flush_refused_as_null("due_date")
-
-    def test_clearing_the_date_on_a_row_of_a_definition_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """The UPDATE direction, which is the route gate's backstop.
-
-        ``_gates._reject_generated_due_date_edit`` answers a PATCH with a
-        designed 400 before any statement is issued; this is what a writer
-        that is not the application meets instead.
-        """
+        """The column stays empty; the row shows its paycheck's first day."""
         with app.app_context():
             template = make_expense_template(db.session, seed_user)
             txn = _make_transaction(
                 seed_user, seed_periods,
-                template_id=template.id, due_date=date(2026, 3, 15),
+                template_id=template.id, stated_due_date=None,
             )
             db.session.add(txn)
             db.session.commit()
 
-            txn.due_date = None
-            _flush_refused_as_null("due_date")
+            assert txn.stated_due_date is None
+            assert txn.due_date == seed_periods[0].start_date
+
+    def test_clearing_the_date_puts_the_row_back_on_its_payday(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """The UPDATE direction: a day given on Mar 15, taken away."""
+        with app.app_context():
+            template = make_expense_template(db.session, seed_user)
+            txn = _make_transaction(
+                seed_user, seed_periods,
+                template_id=template.id, stated_due_date=date(2026, 3, 15),
+            )
+            db.session.add(txn)
+            db.session.commit()
+
+            txn.stated_due_date = None
+            db.session.commit()
+
+            assert txn.due_date == seed_periods[0].start_date
 
     def test_an_undated_row_that_names_no_link_at_all_is_refused(
         self, app, db, seed_user, seed_periods,
@@ -279,12 +253,10 @@ class TestATransactionOfADefinitionIsDated:
         was the control against over-refusal -- a link-less one-off could
         carry no date -- and the one-link CHECK read ``<= 1``.  The cutover
         minted every such row a definition and re-cut the CHECK to ``= 1``,
-        and step#1034 made that the column's own NOT NULL.  So the same row
-        is refused, and by the DEFINITION's column: PostgreSQL checks NOT
-        NULLs in column order, and ``template_id`` precedes ``due_date``.
+        and step#1034 made that the column's own NOT NULL.
         """
         with app.app_context():
-            txn = _make_transaction(seed_user, seed_periods, due_date=None)
+            txn = _make_transaction(seed_user, seed_periods, stated_due_date=None)
             db.session.add(txn)
             _flush_refused_as_null("template_id")
 
@@ -296,80 +268,69 @@ class TestATransactionOfADefinitionIsDated:
             template = make_expense_template(db.session, seed_user)
             txn = _make_transaction(
                 seed_user, seed_periods,
-                template_id=template.id, due_date=date(2026, 3, 15),
+                template_id=template.id, stated_due_date=date(2026, 3, 15),
             )
             db.session.add(txn)
             db.session.commit()
             assert txn.id is not None
 
 
-class TestATransferOfADefinitionIsDated:
-    """``ck_transfers_template_row_needs_due_date``, from every side.
+class TestATransferMayStateNoDueDate:
+    """``budget.transfers``, case for case with the transaction class above."""
 
-    The twin table, graded case for case with the transaction one above: the
-    transfer recurrence engine splats ``DerivedTransferFields`` (dated by
-    ``compute_due_date``) and the one-time branch of
-    ``routes/transfers/_instances`` writes the chosen paycheck's start, so
-    every producer of a linked transfer dates it, and ``_stated_amount``
-    prices a transfer through the same arm it prices a transaction.
-    """
-
-    def test_an_undated_transfer_that_names_a_definition_is_refused_on_insert(
+    def test_a_transfer_given_no_date_is_stored_and_due_on_its_payday(
         self, app, db, seed_user, seed_periods,
     ):
-        """An OWN-figure linked transfer with no date is refused on INSERT.
-
-        ``ck_transfers_adhoc_owns_amount`` admits an own figure beside a link,
-        so this row is legal in every respect but its date -- the three-term
-        form would have admitted it, and this is the case that tells the two
-        apart on this table.
-        """
-        with app.app_context():
-            savings = _savings(seed_user)
-            template = make_transfer_template(db.session, seed_user, savings)
-            db.session.add(_make_transfer(
-                seed_user, seed_periods, savings,
-                transfer_template_id=template.id, due_date=None,
-            ))
-            _flush_refused_by(_XFER_CONSTRAINT)
-
-    def test_clearing_the_date_on_a_transfer_of_a_definition_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """The UPDATE direction, the backstop of the transfer's PATCH door.
-
-        The door refuses the field through
-        ``routes/transfers/_gates._reject_generated_due_date_edit`` with a
-        designed 400 (keyed on ``recurs`` and ``is_placed`` since plan step
-        balance:X-ci-1; the second door went at X-bi-6-1); this is what a
-        writer that is not the application meets instead.
-        """
+        """The column stays empty; the transfer shows its paycheck's first day."""
         with app.app_context():
             savings = _savings(seed_user)
             template = make_transfer_template(db.session, seed_user, savings)
             xfer = _make_transfer(
                 seed_user, seed_periods, savings,
-                transfer_template_id=template.id, due_date=date(2026, 3, 15),
+                transfer_template_id=template.id, stated_due_date=None,
             )
             db.session.add(xfer)
             db.session.commit()
 
-            xfer.due_date = None
-            _flush_refused_by(_XFER_CONSTRAINT)
+            assert xfer.stated_due_date is None
+            assert xfer.due_date == seed_periods[0].start_date
 
-    def test_linking_an_undated_transfer_to_a_definition_is_refused(
+    def test_clearing_the_date_puts_the_transfer_back_on_its_payday(
         self, app, db, seed_user, seed_periods,
     ):
-        """The other UPDATE direction: the link cannot arrive without a date."""
+        """The UPDATE direction: a day given on Mar 15, taken away."""
         with app.app_context():
             savings = _savings(seed_user)
             template = make_transfer_template(db.session, seed_user, savings)
-            xfer = _make_transfer(seed_user, seed_periods, savings, due_date=None)
+            xfer = _make_transfer(
+                seed_user, seed_periods, savings,
+                transfer_template_id=template.id, stated_due_date=date(2026, 3, 15),
+            )
             db.session.add(xfer)
             db.session.commit()
 
+            xfer.stated_due_date = None
+            db.session.commit()
+
+            assert xfer.due_date == seed_periods[0].start_date
+
+    def test_an_undated_transfer_takes_its_payday_once_it_names_a_definition(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """What the empty date means turns on the definition alone."""
+        with app.app_context():
+            savings = _savings(seed_user)
+            template = make_transfer_template(db.session, seed_user, savings)
+            xfer = _make_transfer(seed_user, seed_periods, savings, stated_due_date=None)
+            db.session.add(xfer)
+            db.session.commit()
+
+            assert xfer.due_date is None
+
             xfer.transfer_template_id = template.id
-            _flush_refused_by(_XFER_CONSTRAINT)
+            db.session.commit()
+
+            assert xfer.due_date == seed_periods[0].start_date
 
     def test_an_undated_transfer_that_names_no_definition_is_accepted(
         self, app, db, seed_user, seed_periods,
@@ -377,7 +338,7 @@ class TestATransferOfADefinitionIsDated:
         """The control against over-refusal: an ad-hoc transfer may carry no date."""
         with app.app_context():
             savings = _savings(seed_user)
-            xfer = _make_transfer(seed_user, seed_periods, savings, due_date=None)
+            xfer = _make_transfer(seed_user, seed_periods, savings, stated_due_date=None)
             db.session.add(xfer)
             db.session.commit()
             assert xfer.id is not None
@@ -392,7 +353,7 @@ class TestATransferOfADefinitionIsDated:
             template = make_transfer_template(db.session, seed_user, savings)
             xfer = _make_transfer(
                 seed_user, seed_periods, savings,
-                transfer_template_id=template.id, due_date=date(2026, 3, 15),
+                transfer_template_id=template.id, stated_due_date=date(2026, 3, 15),
             )
             db.session.add(xfer)
             db.session.commit()
@@ -436,7 +397,7 @@ class TestTheMigrationRoundTrips:
             # upgrade refuses naming the transactions constraint.
             undated_txn = _make_transaction(
                 seed_user, seed_periods,
-                template_id=txn_template.id, due_date=None,
+                template_id=txn_template.id, stated_due_date=None,
             )
             db.session.add(undated_txn)
             db.session.commit()
@@ -461,7 +422,7 @@ class TestTheMigrationRoundTrips:
             # transaction, so the rollback is what un-binds it.
             undated_xfer = _make_transfer(
                 seed_user, seed_periods, savings,
-                transfer_template_id=xfer_template.id, due_date=None,
+                transfer_template_id=xfer_template.id, stated_due_date=None,
             )
             db.session.add(undated_xfer)
             db.session.commit()
@@ -488,13 +449,13 @@ class TestTheMigrationRoundTrips:
 
             db.session.add(_make_transaction(
                 seed_user, seed_periods,
-                template_id=txn_template.id, due_date=None,
+                template_id=txn_template.id, stated_due_date=None,
             ))
             _flush_refused_by(_TXN_CONSTRAINT)
             db.session.rollback()
 
             db.session.add(_make_transfer(
                 seed_user, seed_periods, savings,
-                transfer_template_id=xfer_template.id, due_date=None,
+                transfer_template_id=xfer_template.id, stated_due_date=None,
             ))
             _flush_refused_by(_XFER_CONSTRAINT)

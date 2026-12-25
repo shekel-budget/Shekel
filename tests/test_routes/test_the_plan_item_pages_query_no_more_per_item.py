@@ -214,8 +214,9 @@ def test_the_grids_items_load_what_the_page_reads_and_nothing_pricing_reads(
 
     The grid's own reads off a row are its definition (the row keys), its
     entries (the settled and retained maps, the purchase sums, the account
-    chips) and its period (which answer for money left over its item reads
-    there, a Decision on step#6530), and it reads nothing off a transfer but
+    chips) and its paycheck's first day (which answer for money left over its item
+    reads there, a Decision on step#6530), which is read in the row's own SELECT so
+    that no paycheck is (a Decision on step#6536).  It reads nothing off a transfer but
     the transfer's columns and joined relationships.  What pricing reads
     beneath them -- a definition's price series and salary link, a transfer's
     definition and period -- is the amount model's door's to load.  The session
@@ -239,7 +240,8 @@ def test_the_grids_items_load_what_the_page_reads_and_nothing_pricing_reads(
         for row in rows:
             unloaded = inspect(row).unloaded
             assert "template" not in unloaded and "entries" not in unloaded
-            assert "pay_period" not in unloaded
+            assert row.payday == seed_periods_today[4].start_date
+            assert "pay_period" in inspect(row).unloaded
             assert {"amount_versions", "salary_profiles"} <= (
                 inspect(row.template).unloaded
             )

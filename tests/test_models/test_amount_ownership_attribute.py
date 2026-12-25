@@ -83,7 +83,7 @@ def _row(seed_user, seed_periods, ownership=None, **overrides):
         "name": "Attribute control",
         "category_id": seed_user["categories"]["Rent"].id,
         "transaction_type_id": expense_type.id,
-        "due_date": seed_periods[0].start_date,
+        "stated_due_date": seed_periods[0].start_date,
         "occurs_on": seed_periods[0].start_date,
     }
     if ownership is not None:

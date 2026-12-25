@@ -14,8 +14,8 @@ posted -- and read back through the app's own readers:
 * the typed figure is the definition's ONE version, its first price, with no
   date (**R-BAL21**, step#5313); the row states no figure and RESOLVES to it;
 * the row is due on its paycheck's start where the form offers no date
-  (**R-BAL22**) and on the stated day where it does, and ``occurs_on``
-  records it (**R-BAL25**);
+  (**R-BAL22**) and on the stated day where it does, which the row states
+  alone (step#6536) and ``occurs_on`` records (**R-BAL25**);
 * the inline door's defaulted name reaches the definition;
 * the IDOR and loan refusals fire BEFORE anything is minted -- a refused
   create leaves no definition behind;
@@ -129,7 +129,7 @@ class TestTheInlineDoor:
             assert versions[0].effective_date is None
             assert Decimal(str(versions[0].amount)) == Decimal("162.25")
 
-    def test_the_row_is_due_on_its_paychecks_start_and_answers_it(
+    def test_the_row_is_due_on_its_paychecks_start_and_states_no_day(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """R-BAL22 / R-BAL25: the cell's forms offer no date."""
@@ -141,7 +141,7 @@ class TestTheInlineDoor:
 
             row = _the_row_named("Kayla's Kindle")
             assert row.due_date == seed_periods_today[4].start_date
-            assert row.occurs_on == row.due_date
+            assert (row.stated_due_date, row.occurs_on) == (None, None)
             assert row.pay_period_id == seed_periods_today[4].id
             assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             assert row.is_override is False

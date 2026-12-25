@@ -102,14 +102,21 @@ _BELOW = {
     },
 }
 
-#: What head holds: the two kept columns NOT NULL, nothing else.
-_HEAD = {
+#: What the revision leaves: the two kept columns NOT NULL, nothing else.
+_ABOVE = {
     "columns": {
         "transactions.due_date": ("NO", None),
         "transactions.template_id": ("NO", None),
     },
     "constraints": {},
     "indexes": {},
+}
+
+#: What head holds: the same, but that ``e5a91c7d3f28`` lets a due date be empty
+#: (step#6536, ruling#6883).
+_HEAD = {
+    **_ABOVE,
+    "columns": {**_ABOVE["columns"], "transactions.due_date": ("YES", None)},
 }
 
 
@@ -182,17 +189,17 @@ class TestTheSchemaEachWay:
     """
 
     def test_head_holds_none_of_the_old_shape(self, app):
-        """The template is built at head: the two columns NOT NULL, no flag, no link, no check."""
+        """The template is built at head: the definition NOT NULL, no flag, no link, no check."""
         with app.app_context():
             assert _catalog() == _HEAD
 
     def test_the_downgrade_restores_each_piece_and_the_upgrade_drops_it(self, app):
-        """Down is ``078c307c3932``'s catalog, by name and definition; up is head again."""
+        """Down is ``078c307c3932``'s catalog, by name and definition; up drops it again."""
         with app.app_context():
             _downgrade()
             assert _catalog() == _BELOW
             _upgrade()
-            assert _catalog() == _HEAD
+            assert _catalog() == _ABOVE
 
 
 @pytest.mark.usefixtures("below_the_old_credit_drop")
@@ -212,6 +219,7 @@ class TestTheUpgradeRefuses:
         with app.app_context():
             source = add_txn(
                 db.session, seed_user, seed_periods[0], "Groceries", "800.00",
+                due_date=seed_periods[0].start_date,
             )
             payback = plant_old_credit(source)
             db.session.commit()
@@ -225,6 +233,7 @@ class TestTheUpgradeRefuses:
         with app.app_context():
             envelope = add_txn(
                 db.session, seed_user, seed_periods[0], "Groceries", "100.00",
+                due_date=seed_periods[0].start_date,
             )
             db.session.commit()
             entry_id = db.session.execute(text(
@@ -247,10 +256,13 @@ class TestTheUpgradeRefuses:
     def test_with_neither_the_upgrade_runs(self, app, seed_user, seed_periods):
         """THE CONTROL: the same rows unflagged and unlinked, and the drops run."""
         with app.app_context():
-            add_txn(db.session, seed_user, seed_periods[0], "Groceries", "800.00")
+            add_txn(
+                db.session, seed_user, seed_periods[0], "Groceries", "800.00",
+                due_date=seed_periods[0].start_date,
+            )
             db.session.commit()
             _upgrade()
-            assert _catalog() == _HEAD
+            assert _catalog() == _ABOVE
 
 
 def _stage_transaction(seed_user, seed_periods, category_id):
@@ -258,7 +270,10 @@ def _stage_transaction(seed_user, seed_periods, category_id):
 
     Deleted, it still holds the key, which ``SET NULL`` would rewrite.
     """
-    row = add_txn(db.session, seed_user, seed_periods[0], "Old payback", "45.00")
+    row = add_txn(
+        db.session, seed_user, seed_periods[0], "Old payback", "45.00",
+        due_date=seed_periods[0].start_date,
+    )
     db.session.commit()
     db.session.execute(text(
         "UPDATE budget.transactions SET category_id = :cat, is_deleted = true "

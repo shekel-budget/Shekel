@@ -17,6 +17,7 @@ from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.models.amount_ownership import from_columns
 from app.models._derived_flag import DerivedFlag
+from app.models._due_date import DueDatedMixin
 from app.models._transaction_table_args import transaction_table_args
 from app.models.mixins import (
     OptimisticLockMixin,
@@ -24,12 +25,12 @@ from app.models.mixins import (
     SoftDeleteOverridableMixin,
     TimestampMixin,
 )
-from app.models.pay_period import PayPeriod
 from app.models.paycheck_leftover_choice import PaycheckLeftoverChoice
 from app.models.transaction_entry import TransactionEntry
 
 
 class Transaction(
+    DueDatedMixin,
     OptimisticLockMixin,
     SettleDatedMixin,
     SoftDeleteOverridableMixin,
@@ -378,23 +379,14 @@ class Transaction(
     # :attr:`visible_to_companion` read them there.
     # is_override and is_deleted are provided by SoftDeleteOverridableMixin.
     notes = db.Column(db.Text)
-    # EVERY ROW IS DATED, NOT NULL since step#1034.  A row of a definition
-    # always carried this date (plan step **X-bv-2**, rulings **R-BAL6** and
-    # **R-BAL17**, finding **BAL-463**), because amount rule 3 prices it from
-    # its definition's series as of THIS day, ruling **D5** forbids the pay
-    # period's bounds in its place, and an undated one cannot be priced at all.
-    # ``ck_transactions_template_row_needs_due_date`` held that while a row
-    # could name no definition; every row names one now (:attr:`template_id`),
-    # so migration ``b7bf7238c785`` made it this NOT NULL and dropped the CHECK.
-    # A one-off's row is due on its paycheck's start unless the owner states a
-    # day (ruling **R-BAL22**; the cutover at ``X-bi-7d-2`` dated every bare
-    # row so), or on a card today once that paycheck has started
-    # (**ruling#2965**, ``one_off.due_date_for``).
-    due_date = db.Column(db.Date, nullable=False)
+    # The day a row is DUE is ``DueDatedMixin``'s: :attr:`due_date`, which amount rule 3
+    # prices the row on (rulings **R-BAL6** and **R-BAL17**), over ``stated_due_date``,
+    # the day somebody gave it.  A one-off given none stores none (step#6536).
+    _definition_key = "template_id"
     # WHICH OCCURRENCE this row is: a GENERATED row's is the date the
     # template's cadence named when the recurrence engine wrote it (plan step
-    # **R17**, the first leaf of **R5**); a one-off's is its due date (ruling
-    # **R-BAL25**).  It is the row's IDENTITY under its definition, which is why it
+    # **R17**, the first leaf of **R5**); a one-off's is the due date somebody gave
+    # it (ruling **R-BAL25**).  It is the row's IDENTITY under its definition, which is why it
     # sits here beside ``template_id`` / ``pay_period_id`` / ``scenario_id``
     # (what the row IS) and deliberately NOT in
     # ``recurrence_engine._amounts.DerivedRowFields`` (what the definition
@@ -407,22 +399,20 @@ class Transaction(
     # named and the next whole-schedule pass wrote a second one -- measured on
     # a production clone 2026-08-27 at **8 rows / $1,482.93 from ONE pass**,
     # seven of them already Paid.  ``pay_period_id`` is the FUNDING and the
-    # owner may move it; this column is the cadence, and only re-placing a
-    # one-off's date rewrites it (``one_off.state_due_date``, and
-    # carry-forward's ``re_placed`` pass, which states the same rule in
-    # SQL).
+    # owner may move it; this column is the cadence, and only a new date on a
+    # one-off rewrites it (``one_off.state_dates``, and carry-forward's
+    # ``re_placed`` pass, which states the same rule in SQL).
     #
     # **NULL means the row answers no occurrence**, and that is a real state
     # rather than a gap -- so this is nullable where plan step R5's
-    # specification said ``NOT NULL``.  One live writer creates a
-    # template-linked row that answers no occurrence: ``carry_forward_service``
-    # rolls an unspent envelope into a fresh ``is_override`` row where the
-    # next paycheck holds none to take it.  The one-time transfer's producer
-    # (``one_time_transfer.place_one_time_transfer``), named here as a
-    # second, writes a TRANSFER and no row of this table, and that transfer
-    # records its due date as the occurrence it answers (ruling **R-BAL94**,
-    # :attr:`app.models.transfer.Transfer.occurs_on`); a one-off's row does
-    # the same (ruling **R-BAL25**).  **The envelope row is DATED
+    # specification said ``NOT NULL``.  Two live writers create a
+    # template-linked row that answers no occurrence.  ``one_off.place_row_of``
+    # does for a one-off nobody gave a day (step#6536): one given a day answers
+    # that day (ruling **R-BAL25**), as a one-time transfer does (ruling
+    # **R-BAL94**, :attr:`app.models.transfer.Transfer.occurs_on`).  And
+    # ``carry_forward_service`` rolls an unspent envelope into a fresh
+    # ``is_override`` row where the next paycheck holds none to take it.
+    # **That envelope row is DATED
     # since 2026-09-06** (``_execute._leftover_due_date``) and this column is
     # still NULL: a row priced by its definition resolves on its own due date,
     # but no occurrence names it.  On a production clone the backfill
@@ -437,14 +427,17 @@ class Transaction(
     # $26,000 where the correct answer is 11 / $5,500, at the unarchive
     # door on the developer's own data.
     occurs_on = db.Column(db.Date, nullable=True)
-    # The day a REPEATING row came onto the card it is on (**ruling#4836**).  A card
-    # counts a row from its date, so such a row is due the later of this day and the one
-    # its rule gives it (``recurrence.day_on_a_card``), and each regeneration works that
-    # date out again from here.  The recurrence engine writes it
-    # (``card_row_dates.RowDating``, which says which day it is).
+    # The day the row came onto the card it is on (**ruling#4836**).  A card counts a
+    # row from its date, so a repeating row is due the later of this day and the one its
+    # rule gives it (``due_days.day_on_a_card``), and each regeneration works that date
+    # out again from here; the recurrence engine writes it (``card_row_dates.RowDating``,
+    # which says which day it is).  A one-off nobody gave a day is due the later of this
+    # day and its paycheck's first (``due_days.day_a_row_shows``, step#6536): the door
+    # that adds or moves it writes this.
     #
-    # NULL where no card counts the row from a date its rule gives it: off a card, on an
-    # envelope, and on a row no rule dates (a one-off, whose date is its owner's).
+    # NULL where no card has counted the row from its date.  A repeating row off a card,
+    # or an envelope on one, holds none.  A one-off nobody gave a day keeps its own as it
+    # leaves the card or becomes an envelope, since that may be the day it is due.
     on_card_from = db.Column(db.Date, nullable=True)
     # The day the row's repeat gave it when it was WRITTEN (**ruling#5109**), which
     # nothing changes afterwards: not a move, not an edit of the repeat, not a card moving
@@ -804,8 +797,10 @@ class Transaction(
         doors fork on exactly this: the popover
         edits such a row's name, category, flags and price on its
         DEFINITION (**R-BAL23**) and restates its price in place
-        (**R-BAL29**); a period move re-places it (**R-BAL33**), at both
-        doors that move a row; its due date may move but not clear; its
+        (**R-BAL29**); off a card a period move keeps the due date it was
+        given, and one given none follows its paycheck (step#6536), where a
+        card dates it by **ruling#2976**, at both doors that move a row; its
+        due date may move but not clear; its
         delete disposes of the definition it was the last row of
         (**R-BAL27**, ``definition_delete.is_last_row_of_its_definition``).
         Each spelled ``template_id is not None and not recurs`` for itself
@@ -875,24 +870,6 @@ class Transaction(
             return None
         return self.leftover_choice
 
-    @property
-    def payday(self) -> date:
-        """The first day of the paycheck this row is in NOW.
-
-        ``row.pay_period`` keeps naming the old paycheck after
-        ``row.pay_period_id`` is written, until the row is expired, and the doors
-        that move a row ask what it takes in its new one before that: so it is
-        read only where it still names the column's, and the column's is fetched
-        where it does not.  Read through the row first because the row then HOLDS
-        its paycheck: the session keeps no hold of its own, and a page asking
-        each row several times fetched one paycheck once a question (the grid's
-        141 statements were 181, measured 2026-12-24 with every item changed).
-        """
-        period = self.pay_period
-        if period is None or period.id != self.pay_period_id:
-            period = db.session.get(PayPeriod, self.pay_period_id)
-        return period.start_date
-
     @DerivedFlag
     def visible_to_companion(self):
         """True if a companion of the owner may see this transaction.
@@ -917,8 +894,8 @@ class Transaction(
 
         Returns a positive integer for future due dates and a negative
         integer for overdue transactions.  Returns None when the transaction
-        is already settled (no action needed).  Every row carries a due date
-        (the column is NOT NULL: :attr:`due_date` says why).
+        is already settled (no action needed).  Every row shows a due date
+        (:attr:`due_date`), whether or not somebody gave it one.
         """
         if self.status is not None and self.status.is_settled:
             return None

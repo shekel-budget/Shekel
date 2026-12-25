@@ -614,6 +614,39 @@ def step_down_through_the_payment_rule(db_session):
     )
 
 
+#: step#6536's revision, whose ``downgrade()`` gives every row of a definition a due
+#: date again and puts back the rules requiring one.
+_EMPTY_DUE_DATE_REVISION_FILE = "e5a91c7d3f28_a_due_date_may_be_empty.py"
+
+
+def require_a_due_date_again(db_session):
+    """Run ``e5a91c7d3f28``'s downgrade: every row of a definition states a due date.
+
+    The suite's database is built at head, where a one-time item given no due date
+    stores none (step#6536).  Every revision below it reads the column as always
+    filled.  It does not come back up, for
+    :func:`step_down_through_the_transfer_column_drop`'s reason.
+
+    Args:
+        db_session: The test ``db.session``.  Committed.
+    """
+    run_migration_callable(
+        load_migration_module(_EMPTY_DUE_DATE_REVISION_FILE).downgrade, db_session,
+    )
+
+
+def let_a_due_date_be_empty(db_session):
+    """Run ``e5a91c7d3f28``'s upgrade: the due dates the app filled in are cleared.
+
+    Args:
+        db_session: The test ``db.session``, :func:`require_a_due_date_again` having run
+            on it.  Committed.
+    """
+    run_migration_callable(
+        load_migration_module(_EMPTY_DUE_DATE_REVISION_FILE).upgrade, db_session,
+    )
+
+
 def step_down_through_the_old_credit_drop(db_session):
     """Run the downgrades of ``41dcb2a1f33f`` and ``b7bf7238c785``: the old Credit shape back, empty.
 
@@ -632,8 +665,9 @@ def step_down_through_the_old_credit_drop(db_session):
     row goes back first (its task#5818), as ``flask db downgrade`` walks them:
     those revisions' rows are stored in it, and no enum member names it, so a
     case reads its id by name.  Before either,
-    :func:`step_down_through_the_payment_rule`: every revision down there
-    crossed rows holding a kept payment.
+    :func:`require_a_due_date_again` and :func:`step_down_through_the_payment_rule`:
+    every revision down there crossed rows that all stated a due date, and rows
+    holding a kept payment.
 
     It does not come back up, for
     :func:`step_down_through_the_transfer_column_drop`'s reason: each case's
@@ -642,6 +676,7 @@ def step_down_through_the_old_credit_drop(db_session):
     Args:
         db_session: The test ``db.session``.
     """
+    require_a_due_date_again(db_session)
     step_down_through_the_payment_rule(db_session)
     for filename in (_CREDIT_STATUS_REVISION_FILE, _OLD_CREDIT_DROP_REVISION_FILE):
         run_migration_callable(load_migration_module(filename).downgrade, db_session)

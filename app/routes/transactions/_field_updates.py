@@ -14,9 +14,9 @@ row's SHAPE.**  A one-off is a rule-less definition plus its placed row
 and land there through the one act the template edit form calls
 (:mod:`app.services.definition_edit`, ruling **R-BAL36**); a typed figure
 corrects the definition's price IN PLACE and never detaches the row
-(**R-BAL29**, **R-BAL37**); a period move RE-PLACES the row on the target
-paycheck's start unless the owner had stated a day (**R-BAL33**), and on a card
-by whether the bill was bought (**ruling#2976**); and a moved due date
+(**R-BAL29**, **R-BAL37**); a period move keeps the day somebody gave the row, and
+one given none follows its paycheck (step#6536), but on a card by whether the
+bill was bought (**ruling#2976**); and a moved due date
 carries ``occurs_on`` with it (**R-BAL25**).  A RECURRING
 definition's row keeps every act it had: a typed figure or a period move
 detaches it (OWN, ``is_override``), because that is a statement about one
@@ -43,12 +43,13 @@ from app.services import (
 from app.services.amount_ownership import state_own_amount
 from app.services.card_today import today_on_a_card
 from app.services.one_off import (
+    PlacedDates,
     RowToMove,
     another_row_answers,
-    due_date_after_move,
+    dates_after_move,
     holds_a_row_in,
     restate_price,
-    state_due_date,
+    state_dates,
 )
 from app.services.leftover_setting_service import (
     AnswerSave,
@@ -212,10 +213,7 @@ def _take_the_answer(
         answer_id=answer_id,
         type_id=txn.template.transaction_type_id,
         payday=txn.payday if target_period is None else target_period.start_date,
-        dated_row_id=(
-            txn.id if moves or data.get("due_date", txn.due_date) != txn.due_date
-            else None
-        ),
+        dated_row_id=txn.id if moves or "due_date" in data else None,
     )
 
 
@@ -252,41 +250,56 @@ def _write_the_rows_fields(txn: Transaction, data: dict, *, placed: bool) -> Non
             write.
     """
     for field, value in data.items():
-        if field in _SEAM_OWNED_FIELDS or (placed and field == "due_date"):
+        if field in _SEAM_OWNED_FIELDS:
+            continue
+        if field == "due_date":
+            # The form's word for it; the row states it under a name of its own.
+            if not placed:
+                txn.stated_due_date = value
             continue
         setattr(txn, field, value)
 
 
-def _place_the_date(
-    txn: Transaction,
-    data: dict,
-    *,
-    moving: RowToMove | None,
-    target_period: DerivedPeriod | None,
-):
-    """Act 2 of :func:`_apply_field_updates`: a placed row's date, guarded.
+def _dates_left(
+    txn: Transaction, data: dict, *,
+    moving: RowToMove | None, target_period: DerivedPeriod | None,
+) -> PlacedDates:
+    """Return the dates this save leaves placed *txn* with, read before any write.
 
-    The date is the owner's typed one, else the row's; a period move then
-    RE-PLACES it through ``one_off.due_date_after_move`` (rulings
-    **R-BAL33**, **ruling#2976**), and a changed date is written through
-    ``one_off.state_due_date`` (**R-BAL25**), the one writer that carries
-    ``occurs_on`` with it.  The two refusals are the ones act 2 of
-    :func:`_apply_field_updates` names, asked in the order the row would
-    meet the index: the target paycheck first (``one_off.holds_a_row_in``),
-    then the day (``one_off.another_row_answers``).
+    The date is the owner's typed one, else what the row holds; a period move
+    keeps or drops it by ``one_off.dates_after_move`` (**ruling#2976** on a
+    card).
 
     Args:
         txn: The placed row being edited.
-        data: The PATCH payload after act 0, read for ``due_date``.
-        moving: The row as this payload moves it, read at act 0; ``None``
-            when it does not.
-        target_period: The paycheck the row moves to; ``None`` unless
-            *moving*.
+        data: The PATCH payload, its ``due_date`` one typed.
+        moving: The row as this payload moves it; ``None`` when it does not.
+        target_period: The paycheck it moves to, read only where it does.
+    """
+    if moving is not None:
+        return dates_after_move(moving, target_period.start_date)
+    return PlacedDates(data.get("due_date", txn.stated_due_date), txn.on_card_from)
+
+
+def _refuse_a_sibling_met(
+    txn: Transaction, dates: PlacedDates, target_period: DerivedPeriod | None,
+):
+    """The end of act 0 of :func:`_apply_field_updates`: where a placed row may not go.
+
+    The target paycheck first (``one_off.holds_a_row_in``), then the day the row
+    would be due, given or not (``one_off.another_row_answers``).  **Before the
+    first write**: a row nobody gave a day is keyed on its paycheck, so with the new
+    one written the question's own query would flush it into the index.
+
+    Args:
+        txn: The placed row being edited.
+        dates: What the save leaves it with (:func:`_dates_left`).
+        target_period: The paycheck the row moves to; ``None`` when it does not.
 
     Returns:
-        A designed 400 response tuple, or ``None`` when the date was placed.
+        A designed 400 response tuple, or ``None`` when the row may go there.
     """
-    if moving is not None and holds_a_row_in(
+    if target_period is not None and holds_a_row_in(
         txn.template_id, txn.scenario_id, target_period.period_id,
         except_row_id=txn.id,
     ):
@@ -295,13 +308,10 @@ def _place_the_date(
             "That paycheck already holds this item's row, and an item "
             "holds one row per paycheck. Record into that row instead.",
         )
-    due = (
-        data.get("due_date", txn.due_date) if moving is None
-        else due_date_after_move(moving, target_period)
+    due = dates.shown_in(
+        txn.payday if target_period is None else target_period.start_date,
     )
-    if due == txn.due_date:
-        return None
-    if another_row_answers(
+    if due != txn.due_date and another_row_answers(
         txn.template_id, txn.scenario_id, due, except_row_id=txn.id,
     ):
         return _error_transaction_response(
@@ -309,7 +319,6 @@ def _place_the_date(
             "Another row of this item is already due that day, so "
             "this one cannot be. Pick a different day.",
         )
-    state_due_date(txn, due)
     return None
 
 
@@ -327,7 +336,7 @@ def _re_date_a_repeating_row(
         target_period: The paycheck it moves to.
     """
     re_dated = repeating_date_after_move(
-        txn, data.get("due_date", txn.due_date), target_period,
+        txn, data.get("due_date"), target_period,
     )
     if re_dated is not None:
         data["due_date"] = re_dated
@@ -383,9 +392,10 @@ def _row_to_move(
             is what its item says it is in the paycheck it moves to.
     """
     return RowToMove(
-        stated=data.get("due_date", txn.due_date),
-        held=txn.due_date,
-        source_start=txn.pay_period.start_date,
+        typed=data.get("due_date"),
+        given=txn.stated_due_date,
+        shown=txn.due_date,
+        on_card_from=txn.on_card_from,
         card_today=today_on_a_card(
             txn.account,
             is_envelope=(
@@ -444,12 +454,13 @@ def _apply_field_updates(
     0. **The reads the later acts need, made BEFORE the loop.**  ``recurs``
        and ``is_placed`` may lazy-load the template, and a load after the
        loop autoflushes the moved period with the flag still False (act 5);
-       the source paycheck's start is read off ``txn.pay_period`` while the
-       foreign key still names it (the same column
-       ``render_transaction_cell`` reads for the due caption, so the
-       response's own load serves it from the identity map), and whether a
-       card counts this row from its date, by the flag the save leaves it
-       with (**ruling#2976**).  NEW: for a
+       the day the row is due is read while the foreign key still names the
+       paycheck it leaves, which a row nobody gave a day takes its day from;
+       and whether a card counts this row from its date, by the flag the save
+       leaves it with (**ruling#2976**).  **The date the card was drawn with
+       is dropped first** (step#6536): its box posts on every save, so the day
+       the row is due already is no date typed, and stored it would become one
+       the owner gave.  NEW: for a
        placed row the ITEM fields (:data:`_ITEM_FIELDS`) are taken out of
        ``data`` here (:func:`_take_the_item_fields`), so the row loop never
        writes a definition's field onto the row (nor, until task#3097, did
@@ -470,20 +481,19 @@ def _apply_field_updates(
        re-run of N-183 on the transaction side).  A placed row's ``due_date``
        is excluded too: act 2 writes it.
     2. **NEW -- a placed row's DATE, through the one writer**
-       (``one_off.state_due_date``, ruling **R-BAL25**: the row answers its
-       own due date, so ``occurs_on`` moves with it).  The date is the
-       owner's typed one, else the row's; a period move then RE-PLACES it
-       (``one_off.due_date_after_move``, **R-BAL33**): the target
-       paycheck's start unless the date was not the source paycheck's start,
-       an owner-stated day read by position, and on a card by
-       **ruling#2976**.  **Two refusals guard it**
+       (``one_off.state_dates``, ruling **R-BAL25**: the row answers the day
+       somebody gave it, so ``occurs_on`` moves with it).  The date is the
+       owner's typed one, else what the row holds; a period move keeps the
+       day somebody gave, and a row with none follows its paycheck
+       (``one_off.dates_after_move``), but on a card by
+       **ruling#2976**.  **Two refusals guard it, asked at the end of act 0**
        (leaf 7b-3, found by adversarial review at this door): a period move
        into a paycheck that already holds a row of the definition
        (``one_off.holds_a_row_in``, R-BAL24's one row per paycheck), and a
-       day another row of the definition already answers
-       (``one_off.another_row_answers``, the occurrence index's own
-       predicate) -- each a designed 400 where the index alone gave a bare
-       *Invalid reference*.  Before act 3 and act 4 because both read the
+       day another row of the definition already takes
+       (``one_off.another_row_answers``) -- each a designed 400 where the
+       index alone gave a bare *Invalid reference*
+       (:func:`_refuse_a_sibling_met`).  Before act 3 and act 4 because both read the
        row's date -- the restate corrects the version it reads, and the
        propagation re-declares the row at it.  **Then the item's answer for
        money left over** (``leftover_setting_service.save_answer``), here
@@ -632,6 +642,8 @@ def _apply_field_updates(
         written.
     """
     # Act 0.
+    if data.get("due_date") == txn.due_date:
+        data.pop("due_date", None)
     chosen = _take_the_choice(data)
     recurs = txn.recurs
     placed = txn.is_placed
@@ -654,15 +666,25 @@ def _apply_field_updates(
     )
     if recurs and period_changed:
         _re_date_a_repeating_row(txn, data, target_period)
+    left = (
+        _dates_left(txn, data, moving=moving, target_period=target_period)
+        if placed else None
+    )
+    refused = None if left is None else _refuse_a_sibling_met(
+        txn, left, None if moving is None else target_period,
+    )
+    if refused is not None:
+        return refused
 
     # Act 1.
     _write_the_rows_fields(txn, data, placed=placed)
 
     # Act 2.
-    refused = (
-        _place_the_date(txn, data, moving=moving, target_period=target_period)
-        if placed else None
-    ) or _save_the_answer(txn, answered, held=held, target_period=target_period)
+    if left is not None:
+        state_dates(txn, left)
+    refused = _save_the_answer(
+        txn, answered, held=held, target_period=target_period,
+    )
     if refused is not None:
         return refused
 

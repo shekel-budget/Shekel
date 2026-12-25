@@ -118,9 +118,10 @@ class TestTheRowItWrites:
         assert row.template.category_id is None
         assert row.template.transaction_type_id == row.transaction_type_id
         assert row.template.name == row.name
-        # Dated at its paycheck's start (R-BAL22) and answering that day (R-BAL25).
-        assert row.due_date is not None
-        assert row.occurs_on == row.due_date
+        # The bank gave the day it posted and none it was due, so it states none,
+        # answers none and shows its paycheck's start (step#6536).
+        assert (row.stated_due_date, row.occurs_on) == (None, None)
+        assert row.due_date == row.pay_period.start_date
 
     def test_it_is_placed_by_the_POSTING_day(self, app, db, seed_user):
         """The residual's rule, not the purchase's: this row IS the movement.

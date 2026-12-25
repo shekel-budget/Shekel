@@ -405,7 +405,8 @@ class TestTheStatementMatches:
         is the app's own settle's, as :mod:`.test_the_conversion` settles one.
         """
         add_card(seed_user)
-        row = groceries(seed_user, seed_user["bootstrap_period"], due_date=None)
+        paycheck = seed_user["bootstrap_period"]
+        row = groceries(seed_user, paycheck, due_date=paycheck.start_date)
         a_later_period(seed_user)
         payback = plant_old_credit(row)
         line = a_bank_line(

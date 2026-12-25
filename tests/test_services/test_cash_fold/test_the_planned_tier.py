@@ -239,7 +239,7 @@ class TestThePlannedTier:
             seed_user, db.session, seed_periods[6], "Groceries",
             Decimal("200.00"),
         )
-        txn.due_date = date(2026, 4, 5)
+        txn.stated_due_date = date(2026, 4, 5)
         mark_purchase_settled(
             db.session, account, bought(txn, Decimal("120.00"), date(2026, 3, 19)),
         )
@@ -303,7 +303,7 @@ class TestThePlannedTier:
             seed_user, db.session, seed_periods[6], "Groceries",
             Decimal("200.00"),
         )
-        txn.due_date = date(2026, 4, 5)
+        txn.stated_due_date = date(2026, 4, 5)
         mark_purchase_settled(
             db.session, account, bought(txn, Decimal("120.00"), date(2026, 3, 19)),
         )

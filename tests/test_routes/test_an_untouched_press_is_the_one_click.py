@@ -320,6 +320,6 @@ class TestOnATransfer:
             seed_user, loan, seed_periods_today[_NOW], due_date=display_today(),
         )
         for xfer in pair:
-            xfer.due_date = began - timedelta(days=5)
+            xfer.stated_due_date = began - timedelta(days=5)
 
         self._assert_alike(auth_client, pair)

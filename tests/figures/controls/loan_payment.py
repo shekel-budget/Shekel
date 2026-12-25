@@ -11,12 +11,13 @@ from tests.figures.readings import of_families, raise_by
 _CENT = Decimal("0.01")
 
 #: The last payment on each loan, by the installment it pays: its transfer, the loan and what was
-#: paid.
+#: paid.  One nobody gave a day pays the installment its payday falls in.
 _LAST_PAYMENTS = """
 SELECT DISTINCT ON (t.to_account_id) t.id, t.to_account_id, t.settled_figure
 FROM budget.transfers t JOIN budget.transaction_entries e ON e.income_transfer_id = t.id
+JOIN budget.pay_periods p ON p.id = t.pay_period_id
 WHERE t.settled_figure IS NOT NULL AND e.settled_on IS NOT NULL AND NOT t.is_deleted
-ORDER BY t.to_account_id, t.due_date DESC, e.settled_on DESC, t.id DESC
+ORDER BY t.to_account_id, COALESCE(t.due_date, p.start_date) DESC, e.settled_on DESC, t.id DESC
 """
 _PAID = "UPDATE budget.transfers SET settled_figure = settled_figure + %s WHERE id = %s"
 

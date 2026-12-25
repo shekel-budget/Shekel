@@ -845,6 +845,7 @@ class TestTheUpgrade:
             )
             create_settled_cash_transaction(
                 seed_user, seed_periods[0], Decimal("12.00"),
+                due_date=seed_periods[0].start_date,
             )
             db.session.commit()
             assert db.session.execute(text(
@@ -874,6 +875,7 @@ class TestTheUpgrade:
             )
             ordinary = create_settled_cash_transaction(
                 seed_user, seed_periods[0], Decimal("12.00"),
+                due_date=seed_periods[0].start_date,
             )
             db.session.commit()
             ordinary_id = ordinary.id

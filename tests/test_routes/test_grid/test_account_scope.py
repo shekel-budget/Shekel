@@ -76,7 +76,7 @@ class TestAccountIdColumn:
         txn = Transaction(
             user_id=seed_periods_today[0].user_id,
             template_id=template.id,
-            due_date=seed_periods_today[0].start_date,
+            stated_due_date=seed_periods_today[0].start_date,
             pay_period_id=seed_periods_today[0].id,
             scenario_id=seed_user["scenario"].id,
             status_id=projected.id,

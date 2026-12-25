@@ -5,6 +5,8 @@ user's account, and a settled row whose money the cash fold cannot see.
 
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.ref import Status, TransactionType
 from app.models.scenario import Scenario
@@ -15,9 +17,12 @@ from app.services.auth_service import hash_password
 from app.services import account_service
 from tests._events import paid
 from tests._test_helpers import (
+    create_savings_account,
     definition_firing_twice_in_a_paycheck,
     generate_row_of,
+    generate_transfer_of,
     make_expense_template,
+    make_transfer_template,
     moved_by_the_owner,
     one_off_row_of,
     open_books_before_the_first_assertion,
@@ -223,8 +228,17 @@ class TestDataConsistency:
         dc06 = next(r for r in results if r.check_id == "DC-06")
         assert dc06.passed
 
-    def test_dc06_detects_true_duplicate(self, app, db, seed_user, seed_periods):
-        """Two undated NON-override rows in one paycheck are flagged.
+    @pytest.mark.parametrize(
+        "undated_too", [False, True],
+        ids=["not overridden", "overridden, given no day"],
+    )
+    def test_dc06_detects_true_duplicate(
+        self, app, db, seed_user, seed_periods, undated_too,
+    ):
+        """Two rows in one paycheck that nothing tells apart are flagged.
+
+        Two NON-override rows, or two given no day at all, which are the item's
+        own there whoever priced them (step#6536).
 
         The rows carry no ``occurs_on``, so the contract that holds them is the
         UNDATED half of plan step R17's split: a row answering no occurrence
@@ -232,9 +246,9 @@ class TestDataConsistency:
         (``idx_transactions_template_scenario_undated``).  The partial unique
         index blocks this at the DB tier, so (like the DC-02 test) the index is
         dropped to stage the corruption the check exists to catch -- a partial
-        restore or manual SQL is the real-world source.  The staged duplicate
-        is removed before the index is recreated (CREATE UNIQUE INDEX validates
-        existing rows).
+        restore or manual SQL is the real-world source.  It is not made again:
+        every case clones its own database, and the statement that made it here
+        was a second spelling of the schema.
 
         Both rows are the engine's, in the legacy undated shape the way
         REC-516's cases model it (generate, then clear the occurrence): the
@@ -247,45 +261,58 @@ class TestDataConsistency:
         )
         generated.occurs_on = None
         duplicate = generate_row_of(template, seed_periods[1])
+        if undated_too:
+            for row in (generated, duplicate):
+                row.stated_due_date = None
+                row.is_override = True
         db.session.flush()
 
         db.session.execute(db.text(
             "DROP INDEX budget.idx_transactions_template_scenario_undated"
         ))
-        try:
-            duplicate.occurs_on = None
-            duplicate.pay_period_id = generated.pay_period_id
-            db.session.flush()
+        duplicate.occurs_on = None
+        duplicate.pay_period_id = generated.pay_period_id
+        db.session.flush()
 
-            results = check_data_consistency(db.session)
-            dc06 = next(r for r in results if r.check_id == "DC-06")
-            assert not dc06.passed
-            assert dc06.detail_count == 1
-            assert dc06.details[0]["cnt"] == 2
-        finally:
-            # Remove the staged duplicate first -- recreating the
-            # unique index validates existing rows.
-            db.session.execute(
-                db.text("DELETE FROM budget.transactions WHERE id = :id"),
-                {"id": duplicate.id},
-            )
-            # **Drain the deferred constraint triggers before the DDL** (plan
-            # step X-f3c-2b).  The engine's INSERTs above queued an event for
-            # ``ck_movement_after_books_open``, and PostgreSQL refuses
-            # ``CREATE INDEX`` on a table that has pending trigger events
-            # ("cannot CREATE INDEX ... because it has pending trigger
-            # events").  Making them immediate runs the check now, inside the
-            # same transaction, which is also the honest thing: the rows this
-            # index is about to validate are the ones the trigger is about.
-            db.session.execute(db.text("SET CONSTRAINTS ALL IMMEDIATE"))
-            db.session.execute(db.text("""
-                CREATE UNIQUE INDEX idx_transactions_template_scenario_undated
-                ON budget.transactions (template_id, scenario_id, pay_period_id)
-                WHERE template_id IS NOT NULL
-                  AND occurs_on IS NULL
-                  AND is_deleted = FALSE
-                  AND is_override = FALSE
-            """))
+        results = check_data_consistency(db.session)
+        dc06 = next(r for r in results if r.check_id == "DC-06")
+        assert not dc06.passed
+        assert dc06.detail_count == 1
+        assert dc06.details[0]["cnt"] == 2
+
+    @pytest.mark.parametrize(
+        "undated_too", [False, True],
+        ids=["not overridden", "overridden, given no day"],
+    )
+    def test_dc06_detects_two_transfers_nothing_tells_apart(
+        self, app, db, seed_user, seed_periods, undated_too,
+    ):
+        """The same pair of ``budget.transfers``, whose index holds it by the same rule."""
+        savings = create_savings_account(
+            seed_user, db.session, "Savings", Decimal("0.00"),
+        )
+        template = make_transfer_template(
+            db.session, seed_user, savings, amount="200.00",
+        )
+        pair = [generate_transfer_of(template, period) for period in seed_periods[:2]]
+        if undated_too:
+            for transfer in pair:
+                transfer.stated_due_date = None
+                transfer.is_override = True
+        db.session.flush()
+
+        db.session.execute(db.text(
+            "DROP INDEX budget.idx_transfers_template_scenario_undated"
+        ))
+        for transfer in pair:
+            transfer.occurs_on = None
+            transfer.pay_period_id = seed_periods[0].id
+        db.session.flush()
+
+        results = check_data_consistency(db.session)
+        dc06 = next(r for r in results if r.check_id == "DC-06")
+        assert not dc06.passed
+        assert [(row["source"], row["cnt"]) for row in dc06.details] == [("transfers", 2)]
 
     def test_dc06_allows_two_rows_answering_different_occurrences(
         self, app, db, seed_user,

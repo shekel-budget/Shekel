@@ -11,9 +11,9 @@ module-level ``too-many-lines`` escape hatch having been withdrawn with it.  The
 340 lines of ``__table_args__`` came here verbatim: nothing reworded, reordered
 or dropped.  **The constraint that split was made for is the first member
 added since**: ``ck_transactions_template_row_needs_due_date`` (plan step
-X-bv-2, 2026-09-11; gone at step#1034, whose migration ``b7bf7238c785`` made
-``due_date`` NOT NULL), so the purity claim below is dated to the move and
-describes the 25 members that came across, not the tuple as it stands.
+X-bv-2, 2026-09-11; gone at step#1034), so the purity claim below is dated to
+the move and describes the 25 members that came across, not the tuple as it
+stands.
 
 **Why THIS seam.**  ``__table_args__`` is the one part of the model that is a
 VALUE rather than a declaration.  It names no attribute the class exposes, no
@@ -57,11 +57,6 @@ transaction_table_args = (
     ),
     db.Index("idx_transactions_template", "template_id"),
     db.Index("idx_transactions_account", "account_id"),
-    db.Index(
-        "idx_transactions_due_date",
-        "due_date",
-        postgresql_where=db.text("due_date IS NOT NULL"),
-    ),
     # WHAT A GENERATED ROW IS, stated as storage (plan step **R17**).  A
     # row answers ONE occurrence of its template's cadence; the pay period
     # is where that occurrence's money lands, which is a DERIVED placement
@@ -90,6 +85,11 @@ transaction_table_args = (
     # it would have dropped merely-re-priced rows out of a guarantee they
     # never used to lose.  Migration ``e7c3a1f9b482`` carries the full
     # argument, the measurement and why the undated index differs.
+    #
+    # The undated one covers a re-priced row too where it states NO DUE DATE
+    # (step#6536): that is a one-off nobody dated, known by its item and its
+    # paycheck, and its own figure makes it no less that one row.  What the
+    # exemption is left for is a repeating item's row carried in beside its own.
     db.Index(
         "idx_transactions_template_scenario_occurrence",
         "template_id", "scenario_id", "occurs_on",
@@ -108,7 +108,7 @@ transaction_table_args = (
             "template_id IS NOT NULL "
             "AND occurs_on IS NULL "
             "AND is_deleted = FALSE "
-            "AND is_override = FALSE"
+            "AND (is_override = FALSE OR due_date IS NULL)"
         ),
     ),
     db.CheckConstraint(

@@ -3,12 +3,12 @@
 The regression harness for plan step **balance:X-bi-6-1** (ruling
 **R-BAL87**): the grid draws a transfer as a LEG read off its parent in
 ``budget.transfers`` instead of as the shadow row in ``budget.transactions``
-it used to load.  None of the standing harnesses can see that change:
-``verify_balance_baseline`` walks the ``balance_at`` seam, which this leaf does
-not touch (no fold read changed); ``verify_render_surfaces`` reads status codes
-and body sizes, so it can say ``/grid`` still renders and that its body grew,
-and nothing about WHICH cells it drew or what each says.  Running only those
-two over this leaf would report "nothing moved" beside a byte count, which is
+it used to load.  None of the harnesses standing then could see that change:
+``verify_balance_baseline`` walked the ``balance_at`` seam, which this leaf did
+not touch (no fold read changed); ``verify_render_surfaces`` read status codes
+and body sizes, so it could say ``/grid`` still rendered and that its body grew,
+and nothing about WHICH cells it drew or what each says (both deleted at
+task#6487).  Running only those two over this leaf would have reported "nothing moved" beside a byte count, which is
 the free-pass shape ``docs/plans/verification.md`` standard 3 asks about.
 
 It answers *did anything a person reads move*, never *is the answer right*.
@@ -247,9 +247,10 @@ def main(out_path):
     """Write the snapshot for every grid view to *out_path*."""
     app = create_app()
     app.config["WTF_CSRF_ENABLED"] = False
-    # The probe FORGES a session rather than posting the login form, for the
-    # reason ``verify_render_surfaces`` gives: it has no password for the
-    # database it is pointed at, and every route below is a GET.
+    # The probe FORGES a session rather than posting the login form: it has no
+    # password for the database it is pointed at, and every route below is a
+    # GET.  Strong protection refuses a session no request minted
+    # (``forged_sign_in.py``).
     login_manager.session_protection = None
     with app.app_context():
         user = db.session.query(User).order_by(User.id).first()

@@ -16,9 +16,9 @@ written for C2-f1's next-paycheck question.  ``verify_savings_producers`` reads
 the ``/savings`` package (which the tracks tier delegates to, but through a
 reshaping this file is the only one that sees).  ``verify_anchor_surfaces``
 reads the anchor figures on both dashboard producers, so it overlaps the hero's
-``last_updated_date`` and nothing else.  ``verify_render_surfaces`` reads status
-codes and body sizes, so it can tell that ``/`` still renders and nothing about
-what it says.
+``last_updated_date`` and nothing else.  ``verify_render_surfaces`` (deleted at
+task#6487) read status codes and body sizes, so it could tell that ``/`` still
+rendered and nothing about what it said.
 
 **What it covers, and why each is here.**
 

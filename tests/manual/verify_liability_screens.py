@@ -8,8 +8,9 @@ and every reader that shows what a liability OWES moves onto the one ``owed``
 flip.  The ruling's own claim is "production's screens do not change", and this
 file is what grades it.
 
-**Why a fifth render harness.**  ``verify_render_surfaces.py`` records a status
-and a BYTE COUNT per route, which is blind to exactly this change: a figure
+**Why a fifth render harness.**  ``verify_render_surfaces.py`` (deleted at
+task#6487) recorded a status and a BYTE COUNT per route, blind to exactly this
+change: a figure
 whose sign flips from ``$176,719.77`` to ``-$176,719.77`` changes the length
 by one byte and a class toggle can change it by none.  ``verify_savings_producers.py``
 dumps the producers' RECORDS, and those are meant to change at CC-5-5c (a loan
@@ -29,7 +30,7 @@ listed here.
   the Balance Sheet (the posted ledger's Liabilities section) -- and the
   account CREATE form, whose "Opening Balance" is the first door plan step
   CC-5-5b changes;
-* every per-account surface ``verify_render_surfaces.py`` probes, for every
+* every per-account surface in :data:`ACCOUNT_ROUTES`, for every
   account (a route that does not apply to an account's kind answers 404 by
   design, recorded rather than treated as a failure), plus the loan page's
   balance hero and schedule, and the four forms that PRE-FILL a balance a
@@ -136,7 +137,7 @@ ROUTES = [
 LIABILITY_GRID_ROUTE = "/grid?account_id={}"
 
 #: The per-account GETs, formatted with each account id in turn: the cockpit
-#: tile, every surface ``verify_render_surfaces.py`` probes, the loan page's
+#: tile, the detail pages and their fragments, the loan page's
 #: balance hero and schedule, a credit card's own page with its band, its
 #: purchases, its cash back and its hero (step#1035 and step#1038; a card's
 #: ``/details`` redirects there since), and the four forms that pre-fill a
@@ -437,8 +438,8 @@ def main(out_path):
     app.config["WTF_CSRF_ENABLED"] = False
     # The probe FORGES a session rather than posting the login form, because it
     # has no password for the database it is pointed at, and strong protection
-    # refuses a session whose identifier was not minted inside a request -- the
-    # same scoping ``verify_render_surfaces.py`` states for its own forge.
+    # refuses a session whose identifier was not minted inside a request.  It is
+    # off in this process alone, and every route below is a GET.
     login_manager.session_protection = None
     user_id, account_ids, loan_ids, grid_liability_ids = _owner_ids(app)
     # The forge stops here, before the directory is made, when the app does not

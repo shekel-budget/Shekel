@@ -38,8 +38,8 @@ from app.services.cash_flow_set import (
     leg_accounts_shown,
     load_plan_items,
 )
-from app.services.grid_view_service import draws_blank, pays_nothing
 from app.services.money_moved import recorded_load
+from app.services.nothing_to_pay import has_nothing_to_pay
 from app.services.pay_calendar import PeriodWindow
 from app.services.status_seam import card_paid_on
 from app.services.transfer_legs import PlanItem, TransferLeg, cell_key
@@ -63,8 +63,8 @@ class SpanItems:
     Attributes:
         transactions: The plan ITEMS that can be drawn inside the span
             (:func:`query_transactions_for_range`) -- rows and, since leaf
-            ``balance:X-bi-6-1b``, transfer legs -- less the card payments
-            with nothing to pay (:func:`_with_something_to_pay`).
+            ``balance:X-bi-6-1b``, transfer legs -- less those with nothing
+            to pay (:func:`_with_something_to_pay`).
         figures: Each item's :class:`~app.services.calendar_day_flows
             .ItemFigures`, what it comes to in all and what it moves on the
             balance account, keyed by
@@ -81,8 +81,8 @@ class SpanItems:
             twelve months of the year overview read one answer.
         estimated: The ESTIMATED occurrences past the last saved paycheck,
             each drawn from the side the set shows (:func:`_estimated_flows`),
-            the items no row exists for there, less the same card payments;
-            empty for a span inside the saved schedule.
+            the items no row exists for there, less those priced at
+            ``$0.00``; empty for a span inside the saved schedule.
     """
 
     transactions: list[PlanItem]
@@ -129,16 +129,16 @@ def span_items(
 def _with_something_to_pay(
     items: list[PlanItem], figures: dict[int | tuple[int, int], ItemFigures],
 ) -> list[PlanItem]:
-    """Return *items* without the unpaid card payments that have nothing to pay.
+    """Return *items* without the unpaid ones that have nothing to pay.
 
-    **A day draws what will move or has moved** (ruling#5174), and a
+    **A day draws what will move or has moved** (ruling#5174, ruling#7018).  A
     card's payment is made for every payday whether or not the card owes
-    anything by then, so each paycheck it owed nothing in drew "Transfer to
-    Visa $0".  The grid's rule for the cell it leaves blank
-    (:func:`~app.services.grid_view_service.draws_blank`), so the payment is
-    back the moment it has a figure, and one marked Paid at ``$0.00``, a record
-    of paying nothing, is drawn.  Each one left out moved ``$0.00``, so no
-    day's, month's or year's figure changes.
+    anything by then, and an envelope spent whole and carried forward leaves an
+    empty row, so each drew a "$0" on its day.  The question every list of what
+    is due asks (:func:`~app.services.nothing_to_pay.has_nothing_to_pay`), so
+    an item is back the moment it has a figure, and one marked Paid at
+    ``$0.00``, a record of paying nothing, is drawn.  Each one left out moved
+    ``$0.00``, so no day's, month's or year's figure changes.
 
     Args:
         items: The span's loaded items.
@@ -149,7 +149,7 @@ def _with_something_to_pay(
     """
     return [
         item for item in items
-        if not draws_blank(item, figures[cell_key(item)].whole)
+        if not has_nothing_to_pay(item, figures[cell_key(item)].whole)
     ]
 
 
@@ -405,8 +405,9 @@ def _estimated_flows(
     scope is the rows': a transaction template's occurrence is on the member
     its rows live on, and a transfer template's is drawn from the side
     :func:`~app.services.cash_flow_set.leg_accounts_shown` names for a written
-    transfer (ruling ``credit_card:R-CC23``).  A card's payment estimated to
-    pay nothing is left out as its row is (:func:`_with_something_to_pay`).
+    transfer (ruling ``credit_card:R-CC23``).  One estimated at ``$0.00`` is
+    left out as its row would be (:func:`_with_something_to_pay`): it has no
+    row to be paid or to hold a purchase, so its price is the whole question.
 
     Args:
         cash_flow: The owner's cash-flow set; the CALLER owns its ownership
@@ -428,7 +429,7 @@ def _estimated_flows(
                 member.id not in leg_accounts_shown(cash_flow, flow.template)
             ):
                 continue
-            if pays_nothing(flow.template, flow.priced.cash):
+            if flow.priced.cash == 0:
                 continue
             shown.append(flow)
     return shown

@@ -90,6 +90,7 @@ from functools import partial
 from app.exceptions import PageOutOfDate
 from app.services import transaction_service, transfer_legs, transfer_service
 from app.services.cash_ledger import AmountBasis
+from app.services.nothing_to_pay import has_nothing_to_pay
 from app.services.reconcile_service import _rows
 from app.services.reconcile_service._offers import (
     NotInIt,
@@ -429,11 +430,12 @@ def outstanding_transfers(
     warning the panel printed for one went with the refusal it caught (plan
     step ``balance:X-bi-6-4d-2``).
 
-    **A leg worth ``$0.00`` is not offered** (task#2859), as the statement
-    review offers none (``statement_match._leg_valuation.leg_candidate``).  Only
-    a card's worked-out payment with nothing owed prices there, and it has no
-    money for a bank to have taken: its tick would be refused, whole save and
-    all (ruling **R-CC125**), and it alone would hold the true-up's prompt open.
+    **A leg with nothing to pay is not offered** (task#2859, ruling#7018,
+    :func:`~app.services.nothing_to_pay.has_nothing_to_pay`): a card's
+    worked-out payment with nothing owed, or a loan's once the loan is paid
+    off.  It has no money for a bank to have taken: its tick would be refused,
+    whole save and all (ruling **R-CC125**), and it alone would hold the
+    true-up's prompt open.
 
     Returns:
         One :class:`~._offers.OutstandingGroup` per offered leg, in
@@ -448,7 +450,7 @@ def outstanding_transfers(
     groups = []
     for leg in legs:
         amount = booked[leg.cell_key]
-        if amount == 0:
+        if has_nothing_to_pay(leg, amount):
             continue
         offer = OutstandingTransaction(
             key=leg.cell_key,
@@ -494,7 +496,8 @@ def said_not_in_it(
 
     Returns:
         One :class:`~._offers.NotInIt` a payment, oldest first; none off a card, and
-        none for one worth ``$0.00``, which :func:`outstanding_transfers` offers none of.
+        none for one with nothing to pay, which :func:`outstanding_transfers` offers
+        none of.
     """
     if statement.card_books_open_on is None:
         return ()
@@ -509,5 +512,5 @@ def said_not_in_it(
             dated=transfer_service.dated_from(leg.transfer),
         )
         for leg in legs
-        if booked[leg.cell_key] != 0
+        if not has_nothing_to_pay(leg, booked[leg.cell_key])
     )

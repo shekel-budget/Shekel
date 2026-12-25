@@ -734,6 +734,24 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
             )
         return owner.user_id
 
+    def is_its_own_place(self, place_in_line: int | None) -> bool:
+        """Whether the way it repeats now gives *place_in_line*, or an older way did.
+
+        A change of how often a definition repeats leaves the old repeat's bills at
+        places before :attr:`rhythm_starts_at_place`, or takes them out of the line
+        (**ruling#5684**), so either is a row this repeat did not write.
+
+        Args:
+            place_in_line: A row's place, or ``None`` for one in no line.
+
+        Returns:
+            ``True`` for a place at or past the one this repeat began at.
+        """
+        return (
+            place_in_line is not None
+            and place_in_line >= self.rhythm_starts_at_place
+        )
+
     def __repr__(self):
         return (
             f"<RecurrenceRule id={self.id} "

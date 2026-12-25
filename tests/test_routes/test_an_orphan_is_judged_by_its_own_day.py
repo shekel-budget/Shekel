@@ -102,7 +102,7 @@ class TestTheOpeningDoor:
                 opening=BooksOpening(first.due_date - _ONE_DAY, Decimal("0.00"), rewards=None),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
 
     def test_an_archived_definitions_hidden_orphan_is_refused_over(
         self, app, auth_client, db, seed_user, seed_periods,

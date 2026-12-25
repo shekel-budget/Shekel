@@ -72,10 +72,9 @@ each door's own words.
 
 This service is Flask-isolated per the project architecture rule: plain data
 in, a plain discriminant out, no ``request`` / ``session`` import.
-:func:`stage_account_opening` flushes nothing and commits nothing (its caller
-owns the transaction); :func:`apply_opening_restatement` owns its own, exactly
-as :func:`app.services.cash_anchor_service.apply_anchor_true_up` owns its own beside
-:func:`~app.services.anchor_service.stage_anchor_true_up`.
+:func:`stage_account_opening` flushes nothing and :func:`apply_opening_restatement`
+flushes what it wrote.  Neither commits: the caller owns the transaction, but for a
+restatement that changes nothing, which the second rolls back (ruling **R-EQ**).
 """
 
 import enum
@@ -150,15 +149,15 @@ class OpeningRestatementOutcome(enum.Enum):
     error, it is the state the caller asked for already standing.
 
     Members:
-        COMMITTED: A new :class:`~app.models.account_opening.AccountOpening`
-            row was appended and the commit succeeded.  (The account's posted
-            anchor corrections were re-based onto it too, until
+        RESTATED: A new :class:`~app.models.account_opening.AccountOpening`
+            row was appended and flushed, for the caller to commit.  (The
+            account's posted anchor corrections were re-based onto it too, until
             task#3076 deleted the stored ledger's re-sync.)
         UNCHANGED: The submission matched the opening that already GOVERNS, so
             nothing was written and the session was rolled back.
     """
 
-    COMMITTED = "committed"
+    RESTATED = "restated"
     UNCHANGED = "unchanged"
 
 
@@ -647,12 +646,17 @@ def stage_account_opening(
 def apply_opening_restatement(
     *, account: Account, opening: BooksOpening,
 ) -> OpeningRestatementOutcome:
-    """Restate what *account*'s books opened with, and commit.
+    """Restate what *account*'s books opened with, flushed and not committed.
 
     The owner-facing door (plan step **X-f3c-2b-2a**): bounds the day, appends
-    the restatement through :func:`stage_account_opening`, and commits.
+    the restatement through :func:`stage_account_opening`, and flushes it.
     Returns an :class:`OpeningRestatementOutcome` the caller translates into
     its rendered response.
+
+    **The caller commits** (finding#4882).  Books opening earlier admit bills the
+    later day left out, and the route adds those in the same transaction on a read
+    pass it opens after this returns (ruling **R-R38**), so the opening and the bills
+    are saved together or not at all.
 
     **The provenance is ``user_declared`` and this door cannot say otherwise.**
     Only the X-f3c-2a migration writes ``migration_derived``, and it is frozen
@@ -762,9 +766,9 @@ def apply_opening_restatement(
         )
         return OpeningRestatementOutcome.UNCHANGED
 
-    # The commit flushes the staged row.  The stored ledger's re-sync of every
-    # scenario stood here until task#3076: a books opening is
-    # per-ACCOUNT and scenario-free (ruling **R-GX**), and the worked-out
+    # Sent now, so whatever the caller reads next reads the new opening.  The
+    # stored ledger's re-sync of every scenario stood here until task#3076: a books
+    # opening is per-ACCOUNT and scenario-free (ruling **R-GX**), and the worked-out
     # ledger reads it in whichever scenario it is asked for.
-    db.session.commit()
-    return OpeningRestatementOutcome.COMMITTED
+    db.session.flush()
+    return OpeningRestatementOutcome.RESTATED

@@ -366,6 +366,7 @@ class TestTheDoorRefuses:
             opened_on, account_opening_fact(card.id).opening_equity,
             rewards=Decimal("3.00"),
         ))
+        db.session.commit()
         assert _cash_back(card) == Decimal("18.00")
 
         resp = _redeem(

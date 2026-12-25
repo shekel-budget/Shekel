@@ -281,7 +281,7 @@ class CardDetail:
         next_payment: The card's next payment
             (:func:`app.services.card_figures.next_payment`), the Recurring
             page's row at its figure; ``None`` for a card no payment names and
-            for one with no row dated from the pass's day on, whose tile draws
+            for one whose payment has none to come, whose tile draws
             no payment line.
     """
 

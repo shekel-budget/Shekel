@@ -34,19 +34,29 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import PageOutOfDate
 from app.extensions import db
-from app.models.statement_match import StatementMatch, StatementMatchMember
+from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from app.services import (
     entry_service,
     match_press,
     match_withdrawal,
     movement_removal,
+    status_seam,
     transaction_service,
     transfer_service,
 )
-from app.services.statement_match import accept_match, matched_subjects
 from app.services.transaction_service import settle_transaction
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
+from tests._events import (
+    bought,
+    event_of,
+    events_of,
+    match_on,
+    matched,
+    matches,
+    payment_of,
+)
+from tests._explained import lines_explained_on
 from tests._test_helpers import (
     an_entered_day,
     create_account_of_type,
@@ -55,13 +65,11 @@ from tests._test_helpers import (
     typed,
 )
 # Pylint: ``shekel-private-module-import`` -- the statement-match builders are
-# the one way a test stages a bank line, a scope and an accepted act as the
-# app does; the convention ``test_statement_reconcile`` keeps.
+# the one way a test stages a bank line and a bill as the app does; the
+# convention ``test_statement_reconcile`` keeps.
 # pylint: disable=shekel-private-module-import
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
-    a_scope,
-    a_submission,
     a_transaction,
     an_import,
 )
@@ -92,39 +100,32 @@ def _line(seed_user, amount, description):
     return line
 
 
-def _match(seed_user, line, *txns, transfers=()):
-    """Accept *line* against *txns* -- the act names each settled row's payment.
+def _match(line, *what):
+    """Match *line* to *what*, committed -- the act names each settled row's payment.
 
-    *transfers* are ticked as their legs on the scope's account (leaf
+    A transfer is ticked as its leg on the line's account (leaf
     ``balance:X-bi-6-4c-1``).
     """
-    scope = a_scope(seed_user)
-    accepted = accept_match(
-        a_submission(
-            scope, lines=[line], transactions=list(txns),
-            transfers=list(transfers),
-        ),
-        scope,
-    )
+    match = matched(line, *what)
     db.session.commit()
-    return accepted
+    return match
 
 
-def _what_its_page_names(movements):
-    """The lines a caption over *movements* names, as its page posts them back.
+def _what_its_page_names(txn):
+    """The lines *txn*'s popover names, as its page posts them back.
 
-    What the popovers read (``match_withdrawal.pending_for_movements``) and
-    send with the press since plan step ``credit_card:CC-5-4a-5`` (ruling
+    What the popover reads (``status_seam.pending_payment_withdrawal``) and
+    sends with the press since plan step ``credit_card:CC-5-4a-5`` (ruling
     **R-CC127**): the act refuses a press whose freed lines differ.
     """
     return match_press.Shown(
-        match_withdrawal.pending_for_movements(movements).line_ids,
+        status_seam.pending_payment_withdrawal(txn).line_ids,
     )
 
 
 def _record_zero(txn):
     """The popover's Actual box re-recorded at ``$0.00``, through its door."""
-    with match_press.Press(_what_its_page_names(txn.covering_movements)) as press:
+    with match_press.Press(_what_its_page_names(txn)) as press:
         transaction_service.apply_requested_status(
             txn, txn.status_id,
             stated=transaction_service.StatedRecord(figure=typed(Decimal("0.00"))),
@@ -148,24 +149,7 @@ def _undo(txn, shown):
 
 
 def _claimed_lines(seed_user):
-    return matched_subjects(seed_user["account"].id).lines
-
-
-def _side_records(xfer):
-    """The payment records *xfer*'s two sides hold, read by their own SQL.
-
-    Each side's record hangs off the TRANSFER since plan step
-    ``balance:X-bi-6-4d-2`` (ruling **R-BAL88**); the transfer cases read
-    their shadows' ``covering_movements`` until then (ruling **R-BAL167**
-    class 4).  A side holding none is left out.
-    """
-    return [
-        record for record in (
-            transfer_side_record(db.session, xfer.id, account_id)
-            for account_id in (xfer.from_account_id, xfer.to_account_id)
-        )
-        if record is not None
-    ]
+    return lines_explained_on(seed_user["account"].id)
 
 
 class _Events(logging.Handler):
@@ -212,22 +196,19 @@ class TestAZeroFigureTakesThePaymentOutOfItsMatch:
         with app.app_context():
             hotel = _settled(seed_user, "Hotel", "120.00")
             line = _line(seed_user, "-120.00", "HOTEL")
-            _match(seed_user, line, hotel)
+            _match(line, hotel)
             assert line.id in _claimed_lines(seed_user)
 
             _record_zero(hotel)
 
             db.session.expire_all()
-            assert db.session.query(StatementMatch).count() == 0
-            assert db.session.query(StatementMatchMember).count() == 0, (
-                "the line member goes with the withdrawn act"
-            )
-            assert not db.session.get(Transaction, hotel.id).covering_movements
+            assert not matches(), "the line member goes with the withdrawn act"
+            assert payment_of(hotel) is None
             assert line.id not in _claimed_lines(seed_user)
 
             motel = _settled(seed_user, "Motel", "120.00")
-            _match(seed_user, line, motel)
-            assert db.session.query(StatementMatch).count() == 1
+            _match(line, motel)
+            assert len(matches()) == 1
             assert line.id in _claimed_lines(seed_user)
 
     def test_the_withdrawal_is_logged_with_the_re_record_sentence(
@@ -236,12 +217,10 @@ class TestAZeroFigureTakesThePaymentOutOfItsMatch:
         """The seam's own event sentence: the row stays, only its payment went."""
         with app.app_context():
             hotel = _settled(seed_user, "Hotel", "120.00")
-            _match(seed_user, _line(seed_user, "-120.00", "HOTEL"), hotel)
+            line = _line(seed_user, "-120.00", "HOTEL")
+            _match(line, hotel)
 
-            payment_id = hotel.covering_movements[0].id
-            line_id = db.session.query(StatementMatchMember).filter(
-                StatementMatchMember.bank_statement_line_id.isnot(None),
-            ).one().bank_statement_line_id
+            payment_ref = payment_of(hotel).ref
             with _Events() as events:
                 _record_zero(hotel)
 
@@ -252,8 +231,8 @@ class TestAZeroFigureTakesThePaymentOutOfItsMatch:
             assert record.transaction_ids == [hotel.id], (
                 "the row that STAYED is named"
             )
-            assert record.transaction_entry_ids == [payment_id]
-            assert record.freed_line_ids == [line_id]
+            assert record.transaction_entry_ids == [payment_ref]
+            assert record.freed_line_ids == [line.id]
 
     def test_a_group_act_keeps_standing_and_loses_only_that_member(
         self, app, seed_user,
@@ -271,17 +250,16 @@ class TestAZeroFigureTakesThePaymentOutOfItsMatch:
             hotel = _settled(seed_user, "Hotel", "70.00")
             parking = _settled(seed_user, "Parking", "50.00")
             line = _line(seed_user, "-120.00", "HOTEL AND PARKING")
-            _match(seed_user, line, hotel, parking)
-            parking_payment_id = parking.covering_movements[0].id
+            _match(line, hotel, parking)
+            parking_payment_ref = payment_of(parking).ref
 
             _record_zero(hotel)
 
             db.session.expire_all()
-            (act,) = db.session.query(StatementMatch).all()
-            assert {
-                (member.bank_statement_line_id, member.transaction_entry_id)
-                for member in act.members
-            } == {(line.id, None), (None, parking_payment_id)}
+            (act,) = matches()
+            assert (act.line_ids, act.event_refs, act.transfer_ids) == (
+                {line.id}, {parking_payment_ref}, set(),
+            )
             assert line.id in _claimed_lines(seed_user)
 
 
@@ -305,32 +283,32 @@ class TestAnUndoTakesThePaymentOutOfItsMatch:
         with app.app_context():
             hotel = _settled(seed_user, "Hotel", "120.00")
             line = _line(seed_user, "-120.00", "HOTEL")
-            _match(seed_user, line, hotel)
-            payment_id = hotel.covering_movements[0].id
+            _match(line, hotel)
+            payment_ref = payment_of(hotel).ref
 
             with _Events() as events:
-                _undo(hotel, _what_its_page_names(hotel.covering_movements))
+                _undo(hotel, _what_its_page_names(hotel))
 
             db.session.expire_all()
             hotel = db.session.get(Transaction, hotel.id)
             assert not hotel.status.is_settled
-            assert hotel.entries == []
-            assert db.session.query(StatementMatch).count() == 0
+            assert not events_of(hotel)
+            assert not matches()
             assert line.id not in _claimed_lines(seed_user)
             (record,) = events.withdrawn()
             assert record.getMessage() == match_withdrawal.UNDONE
             assert record.transaction_ids == [hotel.id]
-            assert record.transaction_entry_ids == [payment_id]
+            assert record.transaction_entry_ids == [payment_ref]
             assert record.freed_line_ids == [line.id]
 
             settle_transaction(
                 hotel, settle_day=an_entered_day(_day(seed_user)),
             )
             db.session.commit()
-            (again,) = hotel.covering_movements
-            assert again.id != payment_id
+            again = payment_of(hotel)
+            assert again.ref != payment_ref
             assert again.amount == Decimal("120.00")
-            _match(seed_user, line, hotel)
+            _match(line, hotel)
             assert line.id in _claimed_lines(seed_user)
 
     @pytest.mark.parametrize("shown", [None, frozenset()])
@@ -341,8 +319,8 @@ class TestAnUndoTakesThePaymentOutOfItsMatch:
         with app.app_context():
             hotel = _settled(seed_user, "Hotel", "120.00")
             line = _line(seed_user, "-120.00", "HOTEL")
-            _match(seed_user, line, hotel)
-            payment_id = hotel.covering_movements[0].id
+            _match(line, hotel)
+            payment_ref = payment_of(hotel).ref
 
             with pytest.raises(PageOutOfDate):
                 _undo(hotel, None if shown is None else match_press.Shown(shown))
@@ -351,8 +329,10 @@ class TestAnUndoTakesThePaymentOutOfItsMatch:
             db.session.expire_all()
             hotel = db.session.get(Transaction, hotel.id)
             assert hotel.status.is_settled
-            (payment,) = hotel.covering_movements
-            assert (payment.id, payment.settled_on) == (payment_id, _day(seed_user))
+            payment = payment_of(hotel)
+            assert (payment.ref, payment.side.bank_day.day) == (
+                payment_ref, _day(seed_user),
+            )
             assert line.id in _claimed_lines(seed_user)
 
     def test_a_group_act_keeps_the_other_rows_payment(self, app, seed_user):
@@ -361,18 +341,17 @@ class TestAnUndoTakesThePaymentOutOfItsMatch:
             hotel = _settled(seed_user, "Hotel", "70.00")
             parking = _settled(seed_user, "Parking", "50.00")
             line = _line(seed_user, "-120.00", "HOTEL AND PARKING")
-            _match(seed_user, line, hotel, parking)
-            parking_payment_id = parking.covering_movements[0].id
+            _match(line, hotel, parking)
+            parking_payment_ref = payment_of(parking).ref
 
-            _undo(hotel, _what_its_page_names(hotel.covering_movements))
+            _undo(hotel, _what_its_page_names(hotel))
 
             db.session.expire_all()
-            (act,) = db.session.query(StatementMatch).all()
-            assert {
-                (member.bank_statement_line_id, member.transaction_entry_id)
-                for member in act.members
-            } == {(line.id, None), (None, parking_payment_id)}
-            assert db.session.get(Transaction, hotel.id).entries == []
+            (act,) = matches()
+            assert (act.line_ids, act.event_refs, act.transfer_ids) == (
+                {line.id}, {parking_payment_ref}, set(),
+            )
+            assert not events_of(hotel)
 
     def test_a_transfers_undo_frees_the_line_its_page_named(self, app, seed_user):
         """$200 to Savings, its checking side matched: undone, both records and the figure go.
@@ -392,7 +371,7 @@ class TestAnUndoTakesThePaymentOutOfItsMatch:
             db.session.commit()
             line = _line(seed_user, "-200.00", "TO SAVINGS")
             # The accept pays the Projected transfer and names its checking side.
-            _match(seed_user, line, transfers=[xfer])
+            _match(line, xfer)
             projected = ref_cache.status_id(StatusEnum.PROJECTED)
 
             with pytest.raises(PageOutOfDate):
@@ -400,10 +379,11 @@ class TestAnUndoTakesThePaymentOutOfItsMatch:
                     xfer.id, seed_user["user"].id, status_id=projected,
                 )
             db.session.rollback()
-            assert len(_side_records(xfer)) == 2
+            assert len(event_of(xfer).sides) == 2
             assert line.id in _claimed_lines(seed_user)
 
-            with match_press.Press(_what_its_page_names(_side_records(xfer))) as press:
+            shown = match_press.Shown(match_on(line.id).line_ids)
+            with match_press.Press(shown) as press:
                 transfer_service.update_transfer(
                     xfer.id, seed_user["user"].id, status_id=projected,
                     press=press,
@@ -411,9 +391,9 @@ class TestAnUndoTakesThePaymentOutOfItsMatch:
             db.session.commit()
 
             db.session.expire_all()
-            assert _side_records(xfer) == []
+            assert not events_of(xfer)
             assert xfer.settled_figure is None
-            assert db.session.query(StatementMatch).count() == 0
+            assert not matches()
             assert line.id not in _claimed_lines(seed_user)
 
 
@@ -436,8 +416,8 @@ class TestTheActWithdrawsWhatItsReadPrinted:
             hotel = _settled(seed_user, "Hotel", "70.00")
             parking = _settled(seed_user, "Parking", "50.00")
             line = _line(seed_user, "-120.00", "HOTEL AND PARKING")
-            accepted = _match(seed_user, line, hotel, parking)
-            act = db.session.get(StatementMatch, accepted.match_id)
+            _match(line, hotel, parking)
+            (act,) = db.session.query(StatementMatch).all()
             assert len(act.members) == 3
             payment = hotel.covering_movements[0]
 
@@ -459,10 +439,10 @@ class TestTheActWithdrawsWhatItsReadPrinted:
         with app.app_context():
             hotel = _settled(seed_user, "Hotel", "120.00")
             line = _line(seed_user, "-120.00", "HOTEL")
-            _match(seed_user, line, hotel)
+            _match(line, hotel)
             payment = hotel.covering_movements[0]
 
-            pending = match_withdrawal.pending_for_movements([payment])
+            pending = match_withdrawal.pending_for_movements([payment.id])
             with match_press.Press(match_press.Shown(pending.line_ids)) as press:
                 done = movement_removal.remove_movements(
                     [payment], seed_user["user"].id,
@@ -481,7 +461,7 @@ class TestEveryDoorWithdrawsTheActItself:
     """The act is GONE -- not merely hidden -- at each door that removes a movement.
 
     The older cases for these doors (``test_withdrawal``) assert the LINE is
-    no longer claimed, which ``matched_subjects``' leftover-match check
+    no longer claimed, which the claims reader's leftover-match check
     answers whether or not the act ran: an act left holding its line alone
     reads unclaimed through that check (finding **CC-363**'s state).  Plan
     step ``credit_card:CC-5-4a-4`` deletes the check (ruling **R-CC54**), so
@@ -498,39 +478,30 @@ class TestEveryDoorWithdrawsTheActItself:
                 seed_user, name="Groceries", amount="100.00", is_envelope=True,
             )
             db.session.commit()
-            purchase = entry_service.create_entry(
-                envelope.id, seed_user["user"].id, entry_service.EntryDetails(
-                    figure=typed(Decimal("25.00")), description="Kroger",
-                    purchased_on=_day(seed_user),
-                ),
+            purchase = bought(
+                envelope, Decimal("25.00"), _day(seed_user), description="Kroger",
             )
             db.session.commit()
-            line = _line(seed_user, "-25.00", "KROGER")
-            scope = a_scope(seed_user)
-            accepted = accept_match(
-                a_submission(scope, lines=[line], entries=[purchase]), scope,
-            )
-            db.session.commit()
+            _match(_line(seed_user, "-25.00", "KROGER"), purchase)
 
             # The X posts the lines its confirmation named (plan step
             # CC-5-4a-5, ruling R-CC127), read through the list's own twin.
-            shown = entry_service.purchase_removals([envelope])[purchase.id]
+            shown = entry_service.purchase_removals([envelope])[purchase.ref]
             with match_press.Press(match_press.Shown(shown.line_ids)) as press:
                 entry_service.delete_entry(
-                    purchase.id, seed_user["user"].id,
+                    purchase.ref, seed_user["user"].id,
                     press=press,
                 )
             db.session.commit()
 
-            assert db.session.get(StatementMatch, accepted.match_id) is None
-            assert db.session.query(StatementMatchMember).count() == 0
+            assert not matches()
 
     def test_a_hard_transfer_delete_withdraws_the_act_naming_its_leg(
         self, app, seed_user,
     ):
         """``transfer_service.delete_transfer(soft=False)``.
 
-        The page names the lines its transfer's side records free, where it
+        The page names the lines its transfer's match frees, where it
         read the Checking shadow's ``covering_movements`` until plan step
         ``balance:X-bi-6-4d-2`` (ruling **R-BAL167** class 4).
         """
@@ -545,18 +516,16 @@ class TestEveryDoorWithdrawsTheActItself:
                 seed_user["bootstrap_period"], Decimal("500.00"),
             )
             db.session.commit()
-            line = _line(seed_user, "-500.00", "TRANSFER")
-            accepted = _match(seed_user, line, transfers=[xfer])
+            match = _match(_line(seed_user, "-500.00", "TRANSFER"), xfer)
 
-            with match_press.Press(_what_its_page_names(_side_records(xfer))) as press:
+            with match_press.Press(match_press.Shown(match.line_ids)) as press:
                 transfer_service.delete_transfer(
                     xfer.id, seed_user["user"].id, soft=False,
                     press=press,
                 )
             db.session.commit()
 
-            assert db.session.get(StatementMatch, accepted.match_id) is None
-            assert db.session.query(StatementMatchMember).count() == 0
+            assert not matches()
 
 class TestTheEventFilesATransfersPaymentUnderItsTransfer:
     """Plan step ``balance:X-bi-6-4c-4`` (ruling **R-BAL160**): the event's parents.
@@ -580,9 +549,10 @@ class TestTheEventFilesATransfersPaymentUnderItsTransfer:
         movement.
 
         Returns:
-            The transfer.  It returned the expense shadow's id beside it,
-            for a failure message, until plan step ``balance:X-bi-6-4d-2``
-            made a transfer one row (ruling **R-BAL258**).
+            The transfer, and its match.  It returned the expense shadow's id
+            beside the transfer, for a failure message, until plan step
+            ``balance:X-bi-6-4d-2`` made a transfer one row (ruling
+            **R-BAL258**).
         """
         savings = create_account_of_type(
             seed_user, db.session, "Savings", "Savings",
@@ -594,25 +564,17 @@ class TestTheEventFilesATransfersPaymentUnderItsTransfer:
             seed_user["bootstrap_period"], Decimal("500.00"),
         )
         db.session.commit()
-        _match(
-            seed_user, _line(seed_user, "-500.00", "TRANSFER"),
-            transfers=[xfer],
-        )
-        return xfer
+        return xfer, _match(_line(seed_user, "-500.00", "TRANSFER"), xfer)
 
     def test_a_zero_figure_files_the_payment_under_the_transfer_alone(
         self, app, seed_user,
     ):
         """The transfer popover's ``$0.00``: no row leaves, so no row is named."""
         with app.app_context():
-            xfer = self._a_matched_transfer(seed_user)
+            xfer, match = self._a_matched_transfer(seed_user)
 
-            # The transfer's side records, where the payments under its
-            # shadows were read until plan step balance:X-bi-6-4d-2 (ruling
-            # R-BAL167 class 4).
-            payments = _side_records(xfer)
             with _Events() as events:
-                with match_press.Press(_what_its_page_names(payments)) as press:
+                with match_press.Press(match_press.Shown(match.line_ids)) as press:
                     transfer_service.update_transfer(
                         xfer.id, seed_user["user"].id,
                         figure=typed(Decimal("0.00")),
@@ -640,14 +602,10 @@ class TestTheEventFilesATransfersPaymentUnderItsTransfer:
         transfer one row (ruling **R-BAL258**).
         """
         with app.app_context():
-            xfer = self._a_matched_transfer(seed_user)
+            xfer, match = self._a_matched_transfer(seed_user)
 
-            # The transfer's side records, where the payments under its
-            # shadows were read until plan step balance:X-bi-6-4d-2 (ruling
-            # R-BAL167 class 4).
-            payments = _side_records(xfer)
             with _Events() as events:
-                with match_press.Press(_what_its_page_names(payments)) as press:
+                with match_press.Press(match_press.Shown(match.line_ids)) as press:
                     transfer_service.delete_transfer(
                         xfer.id, seed_user["user"].id, soft=False,
                         press=press,

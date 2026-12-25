@@ -23,15 +23,16 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import movement_account, status_seam, transaction_service
+from app.services import movement_account, transaction_service
 from app.services.cash_ledger import account_opening_fact
 from app.services.grid_view_service import drawn_status
 from app.utils.dates import display_today
 from tests._cards import DRAWN_CREDIT, add_card
+from tests._events import event_of, events_of
 from tests._test_helpers import (
     add_txn,
     create_account_via_service,
@@ -87,25 +88,26 @@ def _press(row, **kwargs):
 
 
 def _assert_untouched(row_id):
-    """Assert the row is still Projected and holds no movement."""
+    """Assert the row is still Projected and no money moved on it."""
     db.session.rollback()
     db.session.expire_all()
     row = db.session.get(Transaction, row_id)
     assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-    assert not row.entries
+    assert not events_of(row)
 
 
 class TestThePressPutsTheRowOnTheCard:
     """The row settles with its money moved on the card, and nothing else."""
 
     def test_the_row_is_paid_on_the_card_from_its_date(self, seed_user, seed_periods):
-        """$800 dated Jan 3: Paid, ONE movement of $800.00 on the card, dated Jan 3."""
+        """$800 dated Jan 3: Paid, ONE payment of $800.00 on the card, on Jan 3."""
         card = _card(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
 
         assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
-        assert row.settled_on == _JAN_3
-        assert [(m.account_id, m.amount) for m in row.entries] == [(card.id, _EIGHT_HUNDRED)]
+        payment = event_of(row)
+        assert payment.happened_on == _JAN_3
+        assert (payment.side.account_id, payment.amount) == (card.id, _EIGHT_HUNDRED)
 
     def test_the_card_owes_it_from_its_date_and_checking_does_not_move(
         self, seed_user, seed_periods,
@@ -143,15 +145,16 @@ class TestThePressPutsTheRowOnTheCard:
         assert _balances(seed_user, card, _JAN_10, _JAN_16) == (Decimal("200.00"), _ZERO)
 
     def test_a_second_press_changes_nothing(self, seed_user, seed_periods):
-        """A double click: the same one movement, the same day."""
+        """A double click: the same one payment, the same day."""
         _card(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
-        movement_id = row.entries[0].id
+        ref = event_of(row).ref
 
         row = _press(row)
 
-        assert [m.id for m in row.entries] == [movement_id]
-        assert row.settled_on == _JAN_3
+        payment = event_of(row)
+        assert payment.ref == ref
+        assert payment.happened_on == _JAN_3
 
     def test_a_row_paid_and_undone_goes_on_the_card(self, seed_user, seed_periods):
         """Paid on checking, undone, then Credit: one $800.00 payment, new, on the card.
@@ -163,7 +166,7 @@ class TestThePressPutsTheRowOnTheCard:
         row = _groceries(seed_user, seed_periods[0])
         transaction_service.settle_transaction(row)
         db.session.commit()
-        undone_id = row.entries[0].id
+        undone_ref = event_of(row).ref
         transaction_service.apply_requested_status(
             row, ref_cache.status_id(StatusEnum.PROJECTED),
         )
@@ -171,9 +174,9 @@ class TestThePressPutsTheRowOnTheCard:
 
         row = _press(row)
 
-        (payment,) = row.entries
-        assert payment.id != undone_id
-        assert (payment.account_id, payment.amount) == (card.id, _EIGHT_HUNDRED)
+        payment = event_of(row)
+        assert payment.ref != undone_ref
+        assert (payment.side.account_id, payment.amount) == (card.id, _EIGHT_HUNDRED)
 
 
 class TestTheDay:
@@ -185,7 +188,7 @@ class TestTheDay:
         ahead = display_today() + timedelta(days=10)
         row = _press(_groceries(seed_user, seed_periods[0], due_date=ahead))
 
-        assert row.settled_on == display_today()
+        assert event_of(row).happened_on == display_today()
 
     def test_a_day_inside_the_cards_opening_is_refused(self, seed_user, seed_periods):
         """Dated the day the card's books open: the opening already holds it, so refused."""
@@ -202,17 +205,14 @@ class TestTheDayTyped:
     """The day the popover's "Money moved on" box posts (task#3056)."""
 
     def test_a_typed_day_is_the_day_it_goes_on_the_card(self, seed_user, seed_periods):
-        """Dated Jan 3, Jan 5 typed: the row and its movement on the card are dated Jan 5."""
+        """Dated Jan 3, Jan 5 typed: its payment on the card happened on Jan 5."""
         card = _card(seed_user)
         jan_5 = date(2026, 1, 5)
         row = _press(_groceries(seed_user, seed_periods[0]), day=jan_5)
 
-        assert row.settled_on == jan_5
-        assert [(m.account_id, m.settled_on, m.amount) for m in row.entries] == [
-            (card.id, jan_5, _EIGHT_HUNDRED),
-        ]
-        assert row.settled_day_basis_id == ref_cache.settled_day_basis_id(
-            SettledDayBasisEnum.ENTERED,
+        payment = event_of(row)
+        assert (payment.side.account_id, payment.happened_on, payment.amount) == (
+            card.id, jan_5, _EIGHT_HUNDRED,
         )
 
     def test_a_typed_day_that_has_not_come_is_refused(self, seed_user, seed_periods):
@@ -268,8 +268,9 @@ class TestTheDayTyped:
         dec_30 = date(2025, 12, 30)
         row = _press(_groceries(seed_user, seed_periods[0], due_date=dec_30), day=dec_30)
 
-        assert row.settled_on == dec_30
-        assert [m.account_id for m in row.entries] == [card.id]
+        payment = event_of(row)
+        assert payment.happened_on == dec_30
+        assert payment.side.account_id == card.id
 
 
 class TestARowTrackingItsPurchases:
@@ -334,7 +335,8 @@ class TestWhichCard:
         _assert_untouched(row.id)
 
         row = _press(db.session.get(Transaction, row.id), card_account_id=second.id)
-        assert [(m.account_id, m.amount) for m in row.entries] == [(second.id, _EIGHT_HUNDRED)]
+        payment = event_of(row)
+        assert (payment.side.account_id, payment.amount) == (second.id, _EIGHT_HUNDRED)
 
     def test_a_row_on_a_card_goes_on_the_other_card(self, seed_user, seed_periods):
         """A row living on the Amex, with two cards and none named: on the Visa, the other one.
@@ -347,7 +349,8 @@ class TestWhichCard:
         db.session.commit()
         row = _press(_groceries(seed_user, seed_periods[0], account=amex))
 
-        assert [(m.account_id, m.amount) for m in row.entries] == [(visa.id, _EIGHT_HUNDRED)]
+        payment = event_of(row)
+        assert (payment.side.account_id, payment.amount) == (visa.id, _EIGHT_HUNDRED)
         assert drawn_status(row) == DRAWN_CREDIT
 
     def test_a_row_on_the_only_card_is_refused_in_words(self, seed_user, seed_periods):
@@ -475,8 +478,8 @@ class TestTheDoor:
         assert response.headers["HX-Trigger"] == "gridRefresh"
         assert "800.00" in response.get_data(as_text=True)
         db.session.expire_all()
-        movement = status_seam.covering_movement_of(db.session.get(Transaction, row.id))
-        assert (movement.account_id, movement.amount) == (card.id, _EIGHT_HUNDRED)
+        payment = event_of(row)
+        assert (payment.side.account_id, payment.amount) == (card.id, _EIGHT_HUNDRED)
 
     def test_a_companion_s_press_is_not_found(
         self, companion_client, seed_user, seed_periods,

@@ -80,10 +80,10 @@ make; it simply lives in a file both tiers can reach.
 "price the parent, draw the side"): a plan row, or a transfer.  A page draws
 the SIDES a transfer has on its two accounts and values each by its parent
 (:func:`~app.services.transfer_legs.parent_of`), so both legs of one transfer
-are read off one stored figure.  The one fact that lives in two tables, what a
-settled parent RECORDS, is :func:`_recorded_figure`, the module's one branch on
-the parent's table; the status gate, the exclusion arm and the settled-only
-refusal above it are each written once.  Until that ruling each had a leg twin
+are read off one stored figure.  The one fact that lives in two tables, what was
+recorded for a parent, is :func:`app.services.money_moved.spent_on`'s
+(step#6232); the status gate, the exclusion arm and the settled-only refusal
+above it are each written once.  Until that ruling each had a leg twin
 (``leg_settled_figure``, ``leg_fixed_contribution``,
 ``leg_settled_contribution``, ``leg_settled_amounts_by_key``) restating it arm
 for arm over a leg's parent.
@@ -92,9 +92,9 @@ Services-boundary discipline (``CLAUDE.md`` Architecture / B6-01): ORM rows in,
 ``Decimal`` out; no Flask import, no writes, and no query this module ISSUES.
 :func:`settled_figure` reads the ``entries`` relationship for EVERY settled
 row since plan step ``balance:X-bi-4b-1``, which lazy-loads if a caller did
-not eager-load it -- the same access ``status_seam.covered_cash_leg`` makes
+not eager-load it -- the same access ``money_moved.payment_of`` makes
 for a settled row, and the fold's own loader, the grid's and the companion's
-issue ``selectinload(Transaction.entries)`` so no routed caller pays for it
+load them (``money_moved.recorded_load``) so no routed caller pays for it
 per row.
 """
 
@@ -102,74 +102,12 @@ from collections.abc import Iterable
 from decimal import Decimal
 
 from app.exceptions import AmountUnresolvable
-from app.models.transfer import Transfer
+from app.services.money_moved import spent_on
 from app.services.transfer_legs import PlanItem, PlanParent, cell_key, parent_of
 from app.utils.balance_predicates import (
     is_balance_contributing,
     settled_status_ids,
 )
-
-
-def purchases_total(entries) -> Decimal:
-    """Return the sum of a row's purchases -- ALL of them, wherever their money moved.
-
-    The figure an envelope's close BOOKS (``transaction_service.
-    settle_from_entries``), and the one statement of it; since plan step
-    ``balance:X-bi-4b-1`` :func:`settled_figure` below is the same reduction
-    over the row's whole family, so the two cannot part on a row that holds
-    purchases alone.  A purchase on another account than the row's (a card
-    swipe in a checking envelope) counts too: the fold and the ledger read it
-    on its own account, never the row's, and the reconcile panel subtracts it
-    (:func:`~app.services.cash_ledger.off_statement_sum`), so removing it
-    here would take it out twice.
-
-    **It lives HERE rather than in ``entry_service``, where it was
-    ``compute_actual_from_entries``** (plan step X-au-c3).  Two reasons, and the
-    first is mechanical: :func:`settled_figure` below needs it, this module sits
-    under both the cash and loan tiers, and ``entry_service`` reached down
-    through ``posting_service`` into ``cash_ledger`` at that step -- so
-    importing it here would have closed a cycle.  The second is that the old name referred to
-    ``actual_amount``, a column this step removed; a helper named for a column
-    that no longer exists is a citation a reader cannot follow.
-
-    Pure: no database access, no ORM attribute beyond each entry's ``amount``.
-
-    Args:
-        entries: The row's :class:`~app.models.transaction_entry.TransactionEntry`
-            rows, in any order.
-
-    Returns:
-        Their summed ``amount`` as a ``Decimal`` -- ``Decimal("0")`` for an
-        empty sequence, which is the "no purchases recorded" answer rather than
-        a missing one.
-    """
-    return sum((entry.amount for entry in entries), Decimal("0"))
-
-
-def _recorded_figure(parent: PlanParent) -> "Decimal | None":
-    """Return what a SETTLED *parent* records as having moved, read off its own table.
-
-    **The recorded-figure fact, and its ONE branch on the parent's table**
-    (**ruling#1983**).  A plan row's record is its entries and the
-    figure is their sum (:func:`settled_figure` says why); a transfer stores
-    its figure once, on itself
-    (:attr:`~app.models.transfer.Transfer.settled_figure`, rulings
-    **R-BAL365**, **R-BAL366**), so both its legs read the one figure.  Every
-    rule above this -- the status gate, the exclusion arm, the settled-only
-    refusal -- is written once against a parent and branches on nothing.
-
-    Args:
-        parent: A :class:`~app.models.transaction.Transaction` (its
-            ``entries`` read) or a :class:`~app.models.transfer.Transfer`.
-
-    Returns:
-        The row's entry sum (``Decimal("0")`` for none), or the transfer's
-        stored figure (``0.00`` for a close of nothing, ``None`` when it
-        stores none).
-    """
-    if isinstance(parent, Transfer):
-        return parent.settled_figure
-    return purchases_total(parent.entries)
 
 
 def settled_figure(parent: PlanParent) -> "Decimal | None":
@@ -188,19 +126,15 @@ def settled_figure(parent: PlanParent) -> "Decimal | None":
     step ``balance:X-bi-4b-1``, ruling **R-BAL80**; the readers move here,
     the columns go at ``X-bi-4b-2``).  A bill's or a paycheck's money is its
     one covering movement (``status_seam._covering``, ruling **R-BAL39**; a
-    transfer's figure is the transfer's own, :func:`_recorded_figure`'s other
-    arm); an envelope's is its purchases; a close of nothing
-    holds no entry and records ``$0.00`` (ruling **R-BAL82**: a movement of
-    nothing is not one, so a ``$0.00`` close is a close with no entries).  One
-    kind-blind reduction, the same one :func:`purchases_total` performs for
-    the close that books it (and ``posting_reads.settled_figure_clause``
-    performed in SQL until task#3133 deleted it), over the same
-    rows the fold books one by one on their
-    own days (``money_moved.moved_on`` reads the movements
-    and nothing of the row, ruling **R-BAL80**; a card purchase is a row of
-    the record that moves no cash of its own, :func:`purchases_total` says
-    why) -- so the figure a screen shows and the money the balance counts
-    are read off ONE home.  Through ``X-bi-4a`` this read the
+    transfer's figure is the transfer's own); an envelope's is its purchases; a
+    close of nothing holds no entry and records ``$0.00`` (ruling **R-BAL82**: a
+    movement of nothing is not one, so a ``$0.00`` close is a close with no
+    entries).  One kind-blind reduction (:func:`app.services.money_moved.spent_on`),
+    the same one the close that books it reads, over the same rows the fold books
+    one by one on their own days (``money_moved.moved_on`` reads the movements and
+    nothing of the row, ruling **R-BAL80**; a card purchase is in the record and
+    moves no cash on the row's own account) -- so the figure a screen shows and the
+    money the balance counts are read off ONE home.  Through ``X-bi-4a`` this read the
     row's own ``settled_amount`` / ``settled_basis_id`` -- a ``derived`` or
     ``corrected`` record's stored figure, a ``purchases`` record's entry sum
     -- and REFUSED a settled row recording nothing; the columns were the
@@ -229,13 +163,13 @@ def settled_figure(parent: PlanParent) -> "Decimal | None":
             (``cash_ledger._input_graph.VALUATION``).
 
     Returns:
-        The recorded figure (:func:`_recorded_figure`) -- for a row the sum of
-        its entries, ``Decimal("0")`` for a settled row holding none -- or
-        ``None`` when *parent* is not settled.
+        What was recorded for it (:func:`app.services.money_moved.spent_on`),
+        ``Decimal("0")`` for a settled parent holding nothing, or ``None`` when
+        *parent* is not settled.
     """
     if parent.status_id not in settled_status_ids():
         return None
-    return _recorded_figure(parent)
+    return spent_on(parent)
 
 
 def settled_amounts_by_key(
@@ -376,7 +310,7 @@ def settled_contribution(parent: PlanParent) -> Decimal:
     raise there would make the screen permanently unreachable for the account
     with no in-app repair (finding **N-302**); for them the refusal was an
     ANSWER.  Since ruling **R-BAL81** all three read
-    ``status_seam.covered_cash_leg``, which raises nothing, so every reader
+    what was paid, which raises nothing, so every reader
     left is settled-only by its own query -- a claim the refusal states
     rather than a docstring asserts, and nowhere does it reach a user as a
     500.

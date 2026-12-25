@@ -432,17 +432,8 @@ def outstanding_set(
     # it at these two call sites by name.
     #
     # It is the read pass's own (task#2859), which holds the BASELINE pin and
-    # whose deriver prices a card's worked-out payment.  The pin matches the
-    # ground ``_rows.outstanding_scope`` gives for not filtering the offer set
-    # on ``scenario_id``.
-    #
-    # **A foreign-scenario row would RAISE out of this panel**, where the
-    # review pass one package over reports it instead
-    # (``_settle_price.settle_prices`` asks the settle composition's per-item
-    # form, which answers ``None`` for it, and the row goes to
-    # ``unpriceable``).
-    # The two passes answer it differently on purpose and neither is reachable
-    # today; stated so the next reader does not assume symmetry.
+    # whose deriver prices a card's worked-out payment.  Every row offered is in
+    # the same budget (:attr:`~._rows.Statement.scenario_id`).
     basis = ctx.amounts()
     # The purchase and transaction arms union on the parent ROW's id: both key
     # a ``budget.transactions`` id, so an envelope's purchases and its close
@@ -491,7 +482,7 @@ def record_reconciliation(
     2026-08-17).  It held because the purchase arm's scope required a PROJECTED
     parent and settling an envelope's close took that parent out of it, so the
     reversed order silently skipped every purchase ticked on a block whose close
-    was also ticked.  :func:`app.services.reconcile_service._purchases._outstanding_scope`
+    was also ticked.  :func:`app.services.reconcile_service._purchases._waiting`
     no longer requires a projected parent, so that cannot happen: a settled
     parent's purchases stay in scope, which is the whole point of the widening.
 
@@ -500,12 +491,11 @@ def record_reconciliation(
     envelope's settled figure is the sum of ALL its entries whatever their
     posting days, and the worked-out ledger reads the records the act leaves,
     not the order it wrote them in.  The ledger reconcile each arm ran until
-    task#3097 was idempotent and order-free too (the purchase arm's,
-    in what is now ``_refresh_stamped_purchases``, reconciled the whole family,
-    so both orders converged on the same legs).  A rule whose reason has been deleted
-    must not go on presenting itself as an invariant: the next reader would
-    defend it for a cause that no longer exists, which is the shape this arc's
-    own stale citations are made of.  If a later step finds a real dependency,
+    task#3097 was idempotent and order-free too (the purchase arm's reconciled
+    the whole family, so both orders converged on the same legs).  A rule whose
+    reason has been deleted must not go on presenting itself as an invariant: the
+    next reader would defend it for a cause that no longer exists, which is the
+    shape this arc's own stale citations are made of.  If a later step finds a real dependency,
     it belongs here with its measurement.
 
     It was two statements in a route handler until an adversarial review named

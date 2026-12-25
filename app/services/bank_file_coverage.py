@@ -20,7 +20,8 @@ second spelling of coverage, and would walk across a removed line's day.
 **A module of its own, outside** :mod:`app.services.statement_import` (step#1247):
 the interest a card charges at a close gives way to a file that shows none
 (:func:`charges_shown`), and that is read inside the balance seam, which the
-import package itself imports.  It reads models and nothing above them, so
+import package itself imports.  It reads models and the one reader of money that
+moved (:mod:`app.services.money_moved`), which stands below the balance seam too, so
 both sides reach the one reading.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, plain
@@ -40,7 +41,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from app.extensions import db
 from app.models.coverage_withdrawal import CoverageWithdrawal
 from app.models.statement_import import BankStatementLine, StatementImport
-from app.models.statement_match import StatementMatchMember
+from app.services.money_moved import lines_explaining_money_on
 from app.utils.money import ZERO
 
 _ONE_DAY = timedelta(days=1)
@@ -258,48 +259,16 @@ def merged_runs(
     return runs
 
 
-def lines_matched(account_id: int):
-    """Return the query naming *account_id*'s lines a match already claims.
-
-    One definition of "spoken for", because four questions rest on it: the
-    review screen's own list and the grid's count
-    (:func:`~app.services.statement_match._undisposed.undisposed`), the SKIP
-    door's refusal (:func:`~app.services.statement_match._undisposed
-    .answered_by_a_match`), which may not record a second answer for a line a
-    match has already answered, and whether every charge a file shows is
-    recorded (:func:`charges_shown`).  A count that answered a different
-    question from the list it links to would be a figure disagreeing with its
-    caption.
-
-    Args:
-        account_id: The account.
-
-    Returns:
-        The query of claimed ``bank_statement_line_id`` values.
-    """
-    # **Every line membership is a claim** (plan step
-    # ``credit_card:CC-5-4a-4``, ruling **R-CC54**): an act naming a line and
-    # no movement is unrepresentable now rather than filtered here, so this
-    # and ``_claims.matched_subjects`` read the members as they stand and
-    # cannot disagree about what "explained" means.
-    return (
-        db.session.query(StatementMatchMember.bank_statement_line_id)
-        .filter(
-            StatementMatchMember.account_id == account_id,
-            StatementMatchMember.bank_statement_line_id.isnot(None),
-        )
-    )
-
-
 @dataclass(frozen=True)
 class ChargesShown:
     """What an account's files say was charged to it: the days covered, and what is not recorded.
 
     Attributes:
         covered: The days its files cover together (:func:`covered_runs`).
-        not_recorded_on: The days holding a line of money out no match claims
-            (:func:`lines_matched`): one still to be explained, or one skipped,
-            which says only that the owner did not say what it was.
+        not_recorded_on: The days holding a line of money out that explains
+            nothing recorded (``money_moved.lines_explaining_money_on``): one
+            still to be explained, or one skipped, which says only that the
+            owner did not say what it was.
     """
 
     covered: "list[tuple[date, date]]"
@@ -339,7 +308,7 @@ def charges_shown(account_id: int) -> ChargesShown:
         .filter(
             BankStatementLine.account_id == account_id,
             BankStatementLine.amount < ZERO,
-            BankStatementLine.id.notin_(lines_matched(account_id)),
+            ~lines_explaining_money_on(account_id),
         )
         .distinct()
         .all()
@@ -356,7 +325,6 @@ __all__ = [
     "charges_shown",
     "coverage_by_import",
     "covered_runs",
-    "lines_matched",
     "merged_runs",
     "withdraw_coverage",
 ]

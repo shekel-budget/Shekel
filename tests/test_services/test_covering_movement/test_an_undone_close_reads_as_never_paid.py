@@ -20,9 +20,14 @@ from app.services.balance_at import BalanceContext
 from app.services.cash_ledger._amounts import _entry_aware_amount
 from app.services.dashboard_service._bills import _entry_progress_fields
 from app.services.dashboard_service._pulse import _row_still_due
-from app.services.entry_service import EntryDetails
-from app.services.entry_service._sums import build_entry_lists_dict, build_entry_sums_dict
+from app.services.entry_service import (
+    EntryDetails,
+    build_entry_lists_dict,
+    build_entry_sums_dict,
+)
 from app.services.pay_calendar import FiledRow, calendar_for
+from tests._events import event_of, events_of, payment_of
+from tests._paid_on import paid_on
 from tests._test_helpers import (
     create_savings_account,
     generate_row_of,
@@ -31,7 +36,7 @@ from tests._test_helpers import (
     typed,
 )
 
-from ._helpers import _bill, _settle, _revert, _only_movement, _legs_of, _settled_pair
+from ._helpers import _bill, _settle, _revert, _settled_pair
 
 
 def _undone_manual_close(seed_user, period, *, budget="100.00", close="120.00"):
@@ -42,10 +47,10 @@ def _undone_manual_close(seed_user, period, *, budget="100.00", close="120.00"):
     envelope = _bill(seed_user, period, budget, is_envelope=True)
     _settle(envelope, submitted=typed(Decimal(close)))
     db.session.flush()
-    assert _only_movement(envelope).amount == Decimal(close)
+    assert payment_of(envelope).amount == Decimal(close)
     _revert(envelope)
     db.session.flush()
-    assert envelope.entries == []
+    assert not events_of(envelope)
     return envelope
 
 
@@ -109,7 +114,7 @@ class TestAnUndoneCloseReadsAsNeverPaid:
             assert status_seam.recorded_settlement(envelope) == status_seam.Settlement(
                 None, None,
             )
-            assert envelope.covering_movements == []
+            assert not events_of(envelope)
 
     def test_the_dashboards_still_due_reads_the_whole_budget(
         self, app, seed_user, seed_periods,
@@ -126,7 +131,9 @@ class TestAnUndoneCloseReadsAsNeverPaid:
         with app.app_context():
             envelope = _undone_manual_close(seed_user, seed_periods[0])
             budgets = {envelope.id: Decimal("100.00")}
-            assert build_entry_sums_dict([envelope], budgets) == {}
+            assert build_entry_sums_dict(
+                [envelope], budgets, owner_accounts(envelope.user_id),
+            ) == {}
             periods = {
                 envelope.pay_period_id: calendar_for(
                     seed_user["user"].id,
@@ -137,7 +144,7 @@ class TestAnUndoneCloseReadsAsNeverPaid:
                 owner_accounts(envelope.user_id),
                 envelope.user_id,
             )
-            assert listed[envelope.id]["entries"] == []
+            assert listed[envelope.id].lines == []
             assert entry_service.get_entries_for_transaction(
                 envelope.id, seed_user["user"].id,
             ) == []
@@ -149,7 +156,6 @@ class TestAnUndoneCloseReadsAsNeverPaid:
             envelope = _undone_manual_close(seed_user, seed_periods[0])
             progress = _entry_progress_fields(envelope, Decimal("100.00"))
             assert progress["is_tracked"] is True
-            assert progress["entry_count"] == 0
             assert progress["entry_total"] is None
 
     def test_a_re_settle_after_one_real_purchase_offers_and_books_the_purchase(
@@ -166,7 +172,7 @@ class TestAnUndoneCloseReadsAsNeverPaid:
                 ),
             )
             db.session.flush()
-            assert sum(e.amount for e in envelope.entries) == Decimal("30.00")
+            assert sum(one.amount for one in events_of(envelope)) == Decimal("30.00")
             basis = planted_basis(envelope)
             assert priced_alone(
                 transaction_service.settle_amounts_by_key, envelope, basis,
@@ -182,7 +188,7 @@ class TestAnUndoneCloseReadsAsNeverPaid:
             # purchases, has no covering movement and is worth nothing of its
             # own (ruling R-BAL81).
             assert envelope.covering_movements == []
-            assert status_seam.covered_cash_leg(envelope, envelope.account_id) == Decimal("0")
+            assert paid_on(envelope, envelope.account_id) == Decimal("0")
             assert [
                 cash_ledger.movement_cash_leg(envelope, entry)
                 for entry in envelope.entries
@@ -196,11 +202,12 @@ class TestAnUndoneCloseReadsAsNeverPaid:
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
             _settle(envelope)
             db.session.flush()
-            close = _only_movement(envelope)
-            assert close.amount == Decimal("100.00")
+            assert payment_of(envelope).amount == Decimal("100.00")
             budgets = {envelope.id: Decimal("100.00")}
-            assert build_entry_sums_dict([envelope], budgets) == {}
-            assert _entry_progress_fields(envelope, Decimal("100.00"))["entry_count"] == 0
+            assert build_entry_sums_dict(
+                [envelope], budgets, owner_accounts(envelope.user_id),
+            ) == {}
+            assert _entry_progress_fields(envelope, Decimal("100.00"))["entry_total"] is None
             assert entry_service.get_entries_for_transaction(
                 envelope.id, seed_user["user"].id,
             ) == []
@@ -228,14 +235,14 @@ class TestAnUndoneCloseReadsAsNeverPaid:
                 status_id=ref_cache.status_id(StatusEnum.PROJECTED),
             )
             db.session.flush()
-            assert [leg.record for leg in _legs_of(xfer)] == [None, None]
+            assert not events_of(xfer)
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id, to_account_id=other.id,
             )
             db.session.flush()
-            assert [leg.record for leg in _legs_of(xfer)] == [None, None]
+            assert not events_of(xfer)
             transfer_service.settle_transfer(xfer.id, seed_user["user"].id)
             db.session.flush()
-            expense, income = _legs_of(xfer)
-            assert _only_movement(income).account_id == other.id
-            assert _only_movement(expense).account_id == seed_user["account"].id
+            assert [side.account_id for side in event_of(xfer).sides] == [
+                seed_user["account"].id, other.id,
+            ]

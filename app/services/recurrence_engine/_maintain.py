@@ -36,7 +36,7 @@ from sqlalchemy import select, union
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
+from app.services.money_moved import holds_money
 from app.services.recurrence_engine._amounts import (
     _derive_row_fields,
     _derive_unruled_fields,
@@ -238,8 +238,8 @@ def _rows_holding_owner_records(existing) -> set[int]:
     if not ids:
         return set()
     holding = set(db.session.scalars(union(
-        select(TransactionEntry.transaction_id).where(
-            TransactionEntry.transaction_id.in_(ids),
+        select(Transaction.id).where(
+            Transaction.id.in_(ids), holds_money(Transaction),
         ),
         select(Transaction.rolled_into_id).where(
             Transaction.rolled_into_id.in_(ids),
@@ -372,14 +372,14 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     # loop sees them, so a figure a human authored is never overwritten here.
     updated = []
     for row in work.update:
-        for field, value in derived.kept[row.id]._asdict().items():
+        for field, value in derived.kept[row.id].columns().items():
             setattr(row, field, value)
         updated.append(row)
 
     created = []
     for create in work.create_in:
         txn = Transaction(
-            **derived.added[create.occurs_on]._asdict(),
+            **derived.added[create.occurs_on].columns(),
             # The OWNER sits here rather than in ``DerivedRowFields``, and the
             # loop above is exactly why (plan step ``pay_calendar:C13-a``): it
             # ``setattr``s every derived field onto an EXISTING row, and a row
@@ -471,7 +471,7 @@ def propagate_to_unruled_definition(template, rows) -> "list[int]":
         reports: EMPTY for a transaction definition since ruling **R-CC36**.
     """
     for row in rows:
-        for field, value in _derive_unruled_fields(template, row)._asdict().items():
+        for field, value in _derive_unruled_fields(template, row).columns().items():
             setattr(row, field, value)
     db.session.flush()
     return []

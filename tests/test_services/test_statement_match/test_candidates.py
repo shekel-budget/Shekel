@@ -34,7 +34,7 @@ from app.services.statement_match import (
 )
 from app.services.statement_match._pairing import DAY_WINDOW
 
-from tests._events import event, in_balance
+from tests._events import in_balance, payment_of
 
 from ._builders import (
     a_bank_line,
@@ -79,8 +79,7 @@ def _settled_candidate(seed_user, txn):
     same questions of the same rows they asked through ``CC-5-3``, when the
     row itself was the candidate.
     """
-    (movement,) = txn.covering_movements
-    return _candidate(seed_user, movement.id, RowKind.SETTLEMENT)
+    return _candidate(seed_user, payment_of(txn).ref, RowKind.SETTLEMENT)
 
 
 class TestARowWorthItsPurchasesIsNeverOffered:
@@ -119,7 +118,7 @@ class TestARowWorthItsPurchasesIsNeverOffered:
         db.session.flush()
 
         assert _candidate(seed_user, envelope.id, RowKind.TRANSACTION) is None
-        offered = _candidate(seed_user, purchase.id, RowKind.PURCHASE)
+        offered = _candidate(seed_user, purchase.ref, RowKind.PURCHASE)
         assert offered is not None
         assert offered.cash_amount == Decimal("-25.00")
 
@@ -196,7 +195,7 @@ class TestTheWindowEachRowCarries:
             )
             db.session.commit()
 
-            row = _candidate(seed_user, purchase.id, RowKind.PURCHASE)
+            row = _candidate(seed_user, purchase.ref, RowKind.PURCHASE)
 
             assert row is not None
             assert row.expected_window == (made_on, made_on)
@@ -254,7 +253,7 @@ class TestEveryRowCarriesThePaycheckItIsBUDGETEDIn:
             )
             db.session.commit()
 
-            row = _candidate(seed_user, purchase.id, RowKind.PURCHASE)
+            row = _candidate(seed_user, purchase.ref, RowKind.PURCHASE)
 
             assert row is not None
             assert row.purchased_on == made_on
@@ -304,8 +303,8 @@ class TestAPurchaseNamesTheDEFINITIONItsEnvelopeIsARowOf:
         db.session.commit()
 
         rows = [
-            _candidate(seed_user, entry.id, RowKind.PURCHASE)
-            for entry in (first, second, other)
+            _candidate(seed_user, bought.ref, RowKind.PURCHASE)
+            for bought in (first, second, other)
         ]
 
         assert [row.parent_id for row in rows] == [
@@ -332,10 +331,11 @@ class TestAPurchaseNamesTheDEFINITIONItsEnvelopeIsARowOf:
             settled_on=seed_user["bootstrap_period"].start_date,
         )
         db.session.commit()
-        [payment] = paid.entries
 
         row = _candidate(seed_user, planned.id, RowKind.TRANSACTION)
-        settlement = _candidate(seed_user, payment.id, RowKind.SETTLEMENT)
+        settlement = _candidate(
+            seed_user, payment_of(paid).ref, RowKind.SETTLEMENT,
+        )
 
         assert planned.template_id is not None
         assert row.envelope_definition_id is None
@@ -373,7 +373,7 @@ class TestEveryRowCarriesTheCategoryItsMoneyIsFiledUnder:
             candidate.category_id for candidate in (
                 _candidate(seed_user, planned.id, RowKind.TRANSACTION),
                 _settled_candidate(seed_user, paid),
-                _candidate(seed_user, bought.id, RowKind.PURCHASE),
+                _candidate(seed_user, bought.ref, RowKind.PURCHASE),
             )
         ] == [
             categories[name].id for name in ("Rent", "Salary", "Car Payment")
@@ -431,13 +431,13 @@ class TestAReconciledDayIsABoundAndNotAnObservation:
             purchase = a_purchase(
                 seed_user, parent, amount="18.64", purchased_on=made_on,
             )
-            in_balance(assertion, event(purchase.id))
+            in_balance(assertion, purchase)
             db.session.commit()
 
-            row = _candidate(seed_user, purchase.id, RowKind.PURCHASE)
+            row = _candidate(seed_user, purchase.ref, RowKind.PURCHASE)
 
             assert row is not None
-            assert row.settle_day_basis is SettledDayBasisEnum.ASSERTED
+            assert row.bank_day.basis is SettledDayBasisEnum.ASSERTED
             # Made on the 1st, asserted for the 31st: the money moved somewhere
             # in those 30 days and the app cannot say where.
             assert row.expected_window == (made_on, asserted_for)
@@ -473,7 +473,7 @@ class TestAReconciledDayIsABoundAndNotAnObservation:
             # The FACT still travels -- it is the window rule that declines to
             # act on it -- so turning the arm on later is one predicate, not a
             # re-derivation.
-            assert row.settle_day_basis is SettledDayBasisEnum.ASSERTED
+            assert row.bank_day.basis is SettledDayBasisEnum.ASSERTED
             assert row.expected_window == (asserted_for, asserted_for)
             # What widening would have opened: a span in which
             # ``_days_outside`` scores every day zero, so same-amount lines
@@ -518,7 +518,7 @@ class TestAReconciledDayIsABoundAndNotAnObservation:
             row = _settled_candidate(seed_user, txn)
 
             assert row is not None
-            assert row.settle_day_basis is SettledDayBasisEnum.OBSERVED
+            assert row.bank_day.basis is SettledDayBasisEnum.OBSERVED
             assert row.expected_window == (settled_on, settled_on)
 
     def test_a_tick_EARLIER_than_the_row_s_own_period_keeps_the_point(
@@ -553,7 +553,7 @@ class TestAReconciledDayIsABoundAndNotAnObservation:
             row = _settled_candidate(seed_user, txn)
 
             assert row is not None
-            assert row.settle_day_basis is SettledDayBasisEnum.ASSERTED
+            assert row.bank_day.basis is SettledDayBasisEnum.ASSERTED
             # expected_on (the later period's start) is AFTER settled_on, so
             # the span would be inverted; the point stands instead.
             assert later.start_date > asserted_for
@@ -636,16 +636,11 @@ class TestEveryOFFEREDRowCanCarryItsOwnTokenBack:
 class TestTheCalendarIsTheOwnershipSCOPE:
     """A row this reader returns names a period the calendar was built from.
 
-    That property is what the SCAN's own ``pay_period_id`` filter buys, and
-    both arms carry it -- ``_transaction_candidates`` and
-    ``_purchase_candidates``.  ``_transaction_candidates`` also holds a Python
-    guard (``if period is None: return None``), so for that arm the filter is
-    defence in depth; ``_purchase_candidates`` has none, because
-    ``purchase_candidate`` declines no row (it reads the calendar for the
-    envelope's period since plan step ``bank_import:X-gz``, and a purchase is
-    dated by its own day whether or not that lookup answers), so there the
-    filter is the only thing keeping an undatable row out of a money-offering
-    set.
+    That property is the one constructor's (``_valuation.transaction_candidate``,
+    and ``leg_candidate`` for a transfer), which a planned row and a recorded one
+    are both built from: it answers nothing for a paycheck the calendar does not
+    carry.  Planned rows are also read by paycheck (``_candidates.planned_rows``),
+    which for them is defence in depth.
 
     **The scope is a PERIOD SET, not an owner comparison**, and it has been
     since pay-calendar plan step C4-a-4.  A first version of this docstring
@@ -716,11 +711,11 @@ class TestTheCalendarIsTheOwnershipSCOPE:
     def test_a_row_in_a_period_the_CALENDAR_LACKS_is_not_offered(
         self, app, seed_user,
     ):
-        """Neither arm offers a row the calendar it was scoped to cannot date.
+        """Neither a bill nor a purchase is offered in a paycheck the calendar lacks.
 
         **This replaces coverage plan step ``pay_calendar:C13-a`` removed.**
         The case it replaces fed the scan a FOREIGN-OWNER row, which the
-        composite keys now refuse, and with it gone both arms' period filters
+        composite keys now refuse, and with it gone what keeps such a row out
         could be deleted with this module green -- measured, 869 passed.
 
         The input is the one the keys still permit and the reconcile suite
@@ -731,22 +726,14 @@ class TestTheCalendarIsTheOwnershipSCOPE:
         scoped to.  Not hypothetical -- it is what a concurrent writer produces
         between a request's calendar read and its scan.
 
-        **What this case fires on, measured rather than claimed** (2026-09-02,
-        each filter deleted in turn):
+        **What this case fires on, measured rather than claimed** (2026-12-24,
+        each deleted in turn):
 
-        * ``_purchase_candidates``' filter -- **this case FAILS.**  That arm
-          has no guard behind it: ``purchase_candidate`` declines no row
-          (since plan step ``bank_import:X-gz`` it reads the calendar for
-          the envelope's period, but a purchase is dated by its own day and
-          the constructor stays total), so the filter is the only thing
-          keeping an undatable purchase out of a money-offering set.  This is
-          the arm that was uncovered.
-        * ``_transaction_candidates``' filter -- this case still passes, and
-          so does every other.  The guard at ``if period is None: return None``
-          declines the row anyway, so that filter is defence in depth and
-          cannot be graded through the public return AT ALL.  Saying so is the
-          point: a future reader who deletes it will see a green suite, and
-          this paragraph is the only warning there is.
+        * the constructor's ``if period is None: return None`` -- **this case
+          FAILS**: the purchase is offered in no paycheck.
+        * ``planned_rows``' filter by paycheck -- this case still passes, and
+          so does every other here.  The constructor declines the row anyway, so
+          for one account's own page that filter is defence in depth.
         """
         with app.app_context():
             later = a_later_period(seed_user)
@@ -776,7 +763,7 @@ class TestTheCalendarIsTheOwnershipSCOPE:
             offered = {(row.kind, row.row_id) for row in rows}
 
             assert (RowKind.TRANSACTION, bill.id) not in offered
-            assert (RowKind.PURCHASE, purchase.id) not in offered
+            assert (RowKind.PURCHASE, purchase.ref) not in offered
             # ...and the same reader DOES offer a row the short calendar holds,
             # so the assertions above cannot pass on an empty offer set.
             inside = a_transaction(seed_user, name="Electricity")

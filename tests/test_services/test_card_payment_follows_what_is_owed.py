@@ -35,6 +35,7 @@ from app.services.balance_at import (
 )
 from app.services.transaction_service import mark_as_credit
 from tests._cards import tick_the_purchases
+from tests._events import event_of
 from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
@@ -389,7 +390,7 @@ class TestCappedAtWhatIsOwed:
         template = _scheduled(seed_user, card)
         row = _row(template, _JAN_27)
         _settle(row, date(2026, 1, 20))
-        assert row.settled_figure == Decimal("800.00")
+        assert event_of(row).amount == Decimal("800.00")
 
         assert _price(template, _JAN_27, date(2026, 1, 21)) == Decimal("800.00")
 
@@ -782,7 +783,7 @@ class TestPricedRowsCount:
         later = _row(template, _JAN_30)
         assert moved.id < later.id
         moved.pay_period_id = seed_periods[3].id
-        moved.due_date = date(2026, 2, 20)
+        moved.stated_due_date = date(2026, 2, 20)
         db.session.commit()
         as_of = date(2026, 2, 25)
 

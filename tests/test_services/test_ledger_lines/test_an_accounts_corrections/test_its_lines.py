@@ -22,7 +22,7 @@ from app.services.ledger_lines import (
 # reaches the account half's rules, rather than asking for a re-export that would
 # exist only for a test.
 from app.utils.dates import display_today, to_display_date
-from tests._events import reopened
+from tests._events import payment_of, reopened
 from tests._ledger_reads import (
     account_net,
     filed_period_id,
@@ -387,8 +387,7 @@ class TestASettleDayMoveAcrossAnAssertion:
                     txn, txn.status_id, settle_day=an_entered_day(moved_to),
                 )
                 _db.session.commit()
-                movement, = txn.covering_movements
-                assert movement.settled_on == moved_to, (
+                assert payment_of(txn).happened_on == moved_to, (
                     "PRECONDITION: the door moved the movement's day"
                 )
                 assert read_both() == expected, f"moved to {moved_to}"

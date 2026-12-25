@@ -7,13 +7,13 @@ import pytest
 
 from app import ref_cache
 from app.services.cash_ledger import walk_cash_ledger
-from app.services.money_moved import moved_on
-from app.services.row_valuation import purchases_total, settled_figure
+from app.services.money_moved import moved_on, spent_on
+from app.services.row_valuation import settled_figure
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.services.ledger_lines import linked_key
 from app.utils.dates import display_today
-from tests._events import bought, paid
+from tests._events import bought, paid, payment_of
 from tests._ledger_reads import budgeted_nets_by_day
 from tests._test_helpers import (
     add_txn,
@@ -157,7 +157,7 @@ class TestSourceFactValuation:
         # reads it back.
         paid(txn, on=date(2026, 2, 1))
         assert settled_figure(txn) == Decimal("200.00")
-        assert purchases_total(list(txn.entries)) == Decimal("200.00")
+        assert spent_on(txn) == Decimal("200.00")
         db.session.commit()
 
         [purchase_fact] = moved_on(account.id, scenario.id)
@@ -285,7 +285,7 @@ class TestAttributionIsOneKey:
         )
         db.session.commit()
 
-        assert txn.settled_on == date(2026, 3, 3)
+        assert payment_of(txn).happened_on == date(2026, 3, 3)
         share, = _money_facts(moved_on(account.id, scenario.id))
         assert share.side.bank_day.civil == date(2026, 3, 3)
 
@@ -298,7 +298,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
     ):  # pylint: disable=unused-argument
         """Hiding a transfer changes nothing about the $80.00 that left checking.
 
-        The walk, ``movement_cash_leg`` and ``covered_cash_leg`` ask nothing of
+        The walk, ``movement_cash_leg`` and the one reader ask nothing of
         a movement's parent (step#6230), so inside the save that hides the
         transfer its payment is still worth ``-$80.00`` and checking reads
         ``1,000.00 - 80.00 = $920.00``, as it did before.  Every one of them
@@ -333,8 +333,8 @@ class TestTheWalkSeesOnlyItsOwnRows:
 
         from app.models.transaction_entry import TransactionEntry
         from app.services.cash_ledger import movement_cash_leg
-        from app.services.status_seam import covered_cash_leg
         from app.services.transfer_legs import TransferLeg
+        from tests._paid_on import paid_on
         from tests._test_helpers import refused_by_database_rule
 
         account, scenario = seed_user["account"], seed_user["scenario"]
@@ -371,7 +371,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
         ).one()
 
         assert leg.is_deleted is True
-        assert covered_cash_leg(leg, leg.account_id) == Decimal("-80.00")
+        assert paid_on(leg, leg.account_id) == Decimal("-80.00")
         assert leg.covering_movements, (
             "the leg must carry its payment or this grades nothing"
         )

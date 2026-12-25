@@ -13,7 +13,6 @@ import pytest
 from app.extensions import db
 from app.models.ref import Status, TransactionType
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services.balance_at import BalanceContext
 from app.services import (
     carry_forward_service,
@@ -21,7 +20,7 @@ from app.services import (
     transaction_service,
 )
 from app.exceptions import NotFoundError, ValidationError
-from tests._events import paid
+from tests._events import events_of, paid
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
@@ -537,7 +536,7 @@ class TestNegativePaths:
         Only projected transactions can be marked as credit. A done
         transaction (already paid) must not be retroactively put on credit,
         which would move money already spent onto the card (a phantom payback
-        until task#2929): refused, the row holds no movement.
+        until task#2929): refused, and no money moved on the row.
         """
         with app.app_context():
             txn = self._create_expense(
@@ -551,10 +550,8 @@ class TestNegativePaths:
             db.session.refresh(txn)
             assert txn.status.name == "Paid"
 
-            # No movement was written.
-            assert db.session.query(TransactionEntry).filter_by(
-                transaction_id=txn.id,
-            ).count() == 0
+            # No money moved.
+            assert not events_of(txn)
 
     def test_mark_credit_on_cancelled_transaction(self, app, db, seed_user, seed_periods):
         """Marking a 'cancelled' transaction as credit raises ValidationError.

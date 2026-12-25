@@ -313,7 +313,7 @@ class TestTheEditPathIsGuardedToo:
                 amount=Decimal("1200.00"), due_date=date(2026, 5, 1),
             )
             db.session.commit()
-            xfer.due_date = date(2026, 2, 1)
+            xfer.stated_due_date = date(2026, 2, 1)
             db.session.commit()
 
             # An edit that does not move the installment is unaffected.
@@ -338,7 +338,7 @@ class TestTheEditPathIsGuardedToo:
                 seed_user, checking, acct, seed_periods[8],
                 amount=Decimal("1200.00"), due_date=date(2026, 5, 1),
             )
-            xfer.due_date = date(2026, 2, 1)
+            xfer.stated_due_date = date(2026, 2, 1)
             db.session.commit()
 
             transfer_service.update_transfer(
@@ -458,7 +458,7 @@ class TestTheMoneyItProtects:
             db.session.commit()
             # Plant the pre-origination installment underneath the guard, which
             # is the only way this state can still arise (legacy data).
-            xfer.due_date = date(2026, 2, 1)
+            xfer.stated_due_date = date(2026, 2, 1)
             db.session.commit()
 
             bctx = BalanceContext.build(seed_user["user"].id)

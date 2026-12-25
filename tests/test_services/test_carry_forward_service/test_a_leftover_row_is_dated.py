@@ -15,8 +15,9 @@ from app.models.transaction import Transaction
 from app.services import carry_forward_service, recurrence_engine, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
-from app.services.one_off import state_due_date
+from app.services.one_off import PlacedDates, state_dates
 from app.services.row_valuation import settled_figure
+from tests._events import events_of
 from tests._test_helpers import (
     derived_span,
     generate_row_of,
@@ -215,18 +216,19 @@ class TestACarriedForwardLeftoverRowIsDated:
             assert source.pay_period_id == seed_periods[0].id
             assert source.status.is_settled is True
             assert settled_figure(source) == Decimal("30.00")
-            assert [entry.amount for entry in source.entries] == [Decimal("30.00")]
-            # The leftover's row: the definition's, placed on the target's
-            # start, answering it, $0.00 of its own and worth the leftover.
+            assert [one.amount for one in events_of(source)] == [Decimal("30.00")]
+            # The leftover's row: the definition's, given no day and so due on
+            # the target's start, $0.00 of its own and worth the leftover.
             target_start = derived_span(seed_periods[1]).start_date
             assert placed.pay_period_id == seed_periods[1].id
             assert placed.template_id == template.id
             assert placed.due_date == target_start
-            assert placed.occurs_on == target_start
+            assert placed.stated_due_date is None
+            assert placed.occurs_on is None
             assert placed.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             _assert_rolled_into(placed, "70.00", source, own="0.00")
             assert placed.amount_source_id is None
-            assert placed.entries == []
+            assert not events_of(placed)
 
     def test_a_rule_less_envelopes_leftover_tops_up_a_projected_sibling(
         self, app, db, seed_user, seed_periods,
@@ -262,15 +264,54 @@ class TestACarriedForwardLeftoverRowIsDated:
             _assert_rolled_into(sibling, "170.00", rows[0])
             assert rows[0].status.is_settled is True
 
+    @pytest.mark.parametrize("given", [0, 2], ids=["its payday", "two days on"])
+    def test_of_two_rows_there_the_earlier_day_shown_takes_the_money(
+        self, app, db, seed_user, seed_periods, given,
+    ):
+        """One of the two was given no day, so the day it shows is compared (step#6536).
+
+        The target holds two rows of the item: one given no day, due on its payday, and
+        one given *given* days after it.  Two days on, the undated one is earlier and
+        takes the $70.00.  On the payday the two are due together, and which one the
+        money is for is a guess, so it is refused as it always was.
+        """
+        with app.app_context():
+            template = _create_envelope_template(seed_user, name="Father's Day")
+            source, undated, dated = (
+                generate_row_of(template, period) for period in seed_periods[:3]
+            )
+            template.recurrence_rule = None
+            undated.stated_due_date = undated.occurs_on = None
+            day = undated.payday + timedelta(days=given)
+            dated.pay_period_id = undated.pay_period_id
+            dated.stated_due_date = dated.occurs_on = day
+            _add_entry(source, "30.00")
+            db.session.commit()
+            asked = (
+                seed_periods[0].id, seed_periods[1].id, seed_user["scenario"].id,
+            )
+            ctx = BalanceContext.build(seed_user["user"].id)
+
+            if given:
+                carry_forward_service.carry_forward_unpaid(*asked, balance_ctx=ctx)
+                db.session.commit()
+                assert source.rolled_into is undated
+            else:
+                (plan,) = carry_forward_service.preview_carry_forward(
+                    *asked, balance_ctx=ctx,
+                ).plans
+                assert plan.block_reason_code == (
+                    carry_forward_service.BLOCK_AMBIGUOUS_TARGETS
+                )
+
     def test_a_rule_less_envelope_whose_sibling_has_closed_is_refused(
         self, app, db, seed_user, seed_periods,
     ):
         """R-BAL44's one refusal: the target's row of the definition has finalised.
 
-        A second row there would answer the occurrence the closed one does
-        (R-BAL25: a placed row answers its paycheck's start), and the
-        occurrence index refuses it -- so the door refuses first, in its own
-        words, and the preview blocks with the same code.  A recurring
+        A second row there would be due on the day the closed one is, and an item
+        is due once a day (``one_off.another_row_answers``), so the door refuses
+        in its own words and the preview blocks with the same code.  A recurring
         definition in this state takes a fresh override row instead, which
         answers no occurrence; that arm is graded by its own cases above.
         """
@@ -328,7 +369,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             template.recurrence_rule = None
             _add_entry(source, "30.00")
             target_start = derived_span(seed_periods[1]).start_date
-            state_due_date(source, target_start)
+            state_dates(source, PlacedDates(target_start, None))
             db.session.commit()
             assert source.occurs_on == target_start
 

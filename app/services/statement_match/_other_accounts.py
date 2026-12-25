@@ -18,7 +18,8 @@ against the bank have no list in which to meet one of these rows, and no
 reader has to remember to leave them out.
 
 **Which rows** is each other account's own page's answer, read through the same
-three arms (:func:`~._candidates.read_rows`), and narrower in two ways:
+two loads (:func:`app.services.money_moved.recorded_on`,
+:func:`~._candidates.planned_rows`), and narrower in two ways:
 
 * a side of a TRANSFER is not here.  One with this account has a side on it,
   which is where a line is asked about it.  One between two OTHER accounts has
@@ -46,10 +47,12 @@ from typing import TYPE_CHECKING
 
 from app.extensions import db
 from app.models.account import Account
+from app.services.money_moved import explained, recorded_on
+from app.services.transfer_legs import TransferLeg
 
-from ._candidates import RowReach, read_rows
-from ._claims import matched_rows
-from ._subjects import CandidateRow
+from ._candidates import planned_rows
+from ._subjects import CandidateRow, RowKind
+from ._valuation import recorded_rows
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.services.cash_ledger import AmountBasis
@@ -123,22 +126,29 @@ def rows_on_other_accounts(
     )
     if not names:
         return RowsOnOtherAccounts(rows=(), unpriceable_count=0)
-    read = read_rows(
-        RowReach(
-            account_ids=names.keys(),
-            period_ids=calendar.saved_by_id().keys(),
-            planned_in=planned_in,
-        ),
-        calendar, basis,
+    shares = [
+        share for share in recorded_on(names.keys(), basis.scenario_id)
+        if not isinstance(share.plan, TransferLeg)
+    ]
+    taken = explained([share.side.id for share in shares])
+    account_of = {share.side.id: share.side.account_id for share in shares}
+    recorded = [
+        (account_of[row.row_id], row)
+        for row in recorded_rows(
+            (share for share in shares if share.side.id not in taken), calendar,
+        )
+    ]
+    planned, unpriceable = planned_rows(
+        names.keys(), planned_in, calendar, basis,
     )
-    matched = matched_rows(names.keys())
     return RowsOnOtherAccounts(
         rows=tuple(
             RowOnAnotherAccount(row=row, account_name=names[account_id])
             for account_id, row in (
-                *read.settlements, *read.transactions, *read.purchases,
+                *(at for at in recorded if at[1].kind is not RowKind.PURCHASE),
+                *planned,
+                *(at for at in recorded if at[1].kind is RowKind.PURCHASE),
             )
-            if not matched.claim(row)
         ),
-        unpriceable_count=len(read.unpriceable),
+        unpriceable_count=len(unpriceable),
     )

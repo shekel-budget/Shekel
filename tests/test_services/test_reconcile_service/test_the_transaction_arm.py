@@ -11,6 +11,7 @@ from app.services import account_service, reconcile_service, status_seam
 from app.services.pay_calendar import calendar_for
 from app.services.reconcile_service import SettleNoun
 from app.utils.dates import display_today
+from tests._events import payment_of
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import generate_row_of, last_covered_day, make_expense_template
 
@@ -225,7 +226,7 @@ class TestTheSetIsGroupedByItsParent:
             result = self._resolve(seed_user)
 
             assert [p.entry_id for p in result.groups[0].purchases] == [
-                first.id, entered_first.id, entered_last.id,
+                first.ref, entered_first.ref, entered_last.ref,
             ]
 
     def test_an_account_with_nothing_outstanding_reports_itself_empty(
@@ -344,7 +345,7 @@ class TestTheTransactionArm:
 
             db.session.expire_all()
             reloaded = db.session.get(Transaction, txn.id)
-            assert reloaded.settled_on == _OBSERVED_ON
+            assert payment_of(reloaded).side.bank_day.day == _OBSERVED_ON
             assert reloaded.status_id == ref_cache.status_id(StatusEnum.DONE)
 
     def test_a_tick_records_WHICH_statement_showed_the_row(
@@ -367,9 +368,9 @@ class TestTheTransactionArm:
             db.session.commit()
             db.session.expire_all()
 
-            reloaded = db.session.get(Transaction, txn.id)
-            assert reloaded.reconciled_by_id == statement.anchor_id
-            assert reloaded.settled_on == statement.observed_on
+            side = payment_of(db.session.get(Transaction, txn.id)).side
+            assert side.in_balance_id == statement.anchor_id
+            assert side.bank_day.day == statement.observed_on
 
     def test_a_row_that_is_not_yet_overdue_is_neither_offered_nor_settled(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -390,7 +391,7 @@ class TestTheTransactionArm:
             assert self._settle(seed_user, [txn.id], observed_on=early) == 0
 
             db.session.expire_all()
-            assert db.session.get(Transaction, txn.id).settled_on is None
+            assert not db.session.get(Transaction, txn.id).status.is_settled
 
     def test_the_bound_is_the_DUE_DATE_when_the_row_carries_one(
         self, app, db, seed_user, seed_periods,
@@ -476,7 +477,7 @@ class TestTheTransactionArm:
             ) == 0
 
             db.session.expire_all()
-            assert db.session.get(Transaction, txn.id).settled_on is None
+            assert not db.session.get(Transaction, txn.id).status.is_settled
 
     def test_another_accounts_row_is_neither_offered_nor_settled(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -510,6 +511,7 @@ class TestTheTransactionArm:
                     statement=reconcile_service.Statement(
                         calendar_for(seed_user["user"].id), other.id,
                         _statement(seed_user["account"].id),
+                        seed_user["scenario"].id,
                     ),
                     entry_ids=set(),
                     transaction_ids={txn.id},
@@ -519,7 +521,7 @@ class TestTheTransactionArm:
             ) == 0
 
             db.session.expire_all()
-            assert db.session.get(Transaction, txn.id).settled_on is None
+            assert not db.session.get(Transaction, txn.id).status.is_settled
 
     def test_a_soft_deleted_row_is_neither_offered_nor_settled(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -570,7 +572,7 @@ class TestTheTransactionArm:
 
             db.session.expire_all()
             reloaded = db.session.get(Transaction, txn.id)
-            assert reloaded.settled_on is None
+            assert not reloaded.status.is_settled
             assert status_seam.recorded_settlement(reloaded) is None
 
     def test_an_envelope_spent_only_BEFORE_the_statement_is_still_offered(

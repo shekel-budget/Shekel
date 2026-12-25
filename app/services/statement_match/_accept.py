@@ -89,10 +89,10 @@ subject -- and THREE until plan step ``credit_card:CC-5-4a-5``'s leaf
 5c-2c-1 deleted the refusal of an envelope named beside a purchase inside it
 (finding **CC-386**, ruling **R-CC144**, developer 2026-10-05, amending
 **bank_import:R-FY**): no door could reach it.  A row holding a purchase is
-worth ``$0.00`` to the offer and is never offered (ruling **R-BAL81**), a row
-whose payment an act names is claimed
-(:func:`~._claims.matched_subjects`), the two building doors name only
-the row they built, and a batch runs every match before any creation.
+worth ``$0.00`` to the offer and is never offered (ruling **R-BAL81**), a bill
+that has been paid is no candidate itself (:func:`~._valuation.repriced`), the
+two building doors name only the money they recorded, and a batch runs every
+match before any creation.
 :mod:`._resolve` and :mod:`._variance` each state theirs.)*
 
 **Every refusal fires before anything is written.**  The ids are re-derived
@@ -102,12 +102,9 @@ the screen showed, the two sides are checked against each other
 leaves the database exactly as it was without depending on the rollback, the
 same discipline ``statement_import.record_statement`` states for itself.
 
-**What is ALREADY CLAIMED is read by the ACT, never by the scope.**  Every
-refusal on this path that asks "is this already matched" takes a
-:class:`~._claims.MatchedSubjects` :func:`accept_match` read for this act
-alone, so a batch applying 215 items cannot hand its fourth item a row its
-third has just claimed.  One read serves the line refusal and the row refusal
-(:mod:`._resolve`), where there were two queries answering the same question.
+**What is ALREADY EXPLAINED is read by the ACT, never by the scope**, so a batch
+applying 215 items cannot hand its fourth item a line or a record its third has
+just matched (:mod:`._resolve`).
 
 **This door applies no DATE bound, and that asymmetry is deliberate.**  The
 proposer refuses to OFFER a pairing outside the row's own window
@@ -153,7 +150,8 @@ from app.models.statement_match import (
     StatementMatchMember,
 )
 from app.models.transaction import Transaction
-from app.services import status_seam
+from app.models.transfer import Transfer
+from app.services.transfer_legs import leg_of
 from app.services.transfer_service import BalanceAnswer
 from app.utils.log_events import (
     BUSINESS,
@@ -162,7 +160,6 @@ from app.utils.log_events import (
 )
 
 from ._cash_back_lines import reject_a_new_row, reject_not_a_redemption
-from ._claims import matched_subjects
 from ._creations import CreatedSubject
 from ._made_transfers import MadeTransfers
 from ._moving import TransferActs, move_members
@@ -182,11 +179,7 @@ from ._variance import (
 from ._resolve import resolve_lines, resolve_rows
 from ._scope import ReviewScope
 from ._submission import MatchSubmission
-from ._valuation import (
-    recorded_leg_payment,
-    repriced,
-    settlement_candidate,
-)
+from ._valuation import payment_row, repriced
 
 _logger = logging.getLogger(__name__)
 
@@ -466,32 +459,19 @@ def _record(
 
 
 def _as_recorded(row: CandidateRow, scope: ReviewScope) -> CandidateRow:
-    """Return *row* as the act will RECORD it: a ticked row as its movement.
+    """Return *row* as the act will RECORD it: a ticked plan as the payment it now holds.
 
-    Plan step ``credit_card:CC-5-4a-1``, ruling **R-CC43**.  A PURCHASE and
-    a SETTLEMENT are movements already and pass through.  A LEG is read back
-    the same way through its TRANSFER, whose door settled both sides: this
-    side's covering movement, reached as the leg's record
-    (:func:`~._valuation.recorded_leg_payment`, leaf
-    ``balance:X-bi-6-4c-1``); it hangs off the transfer by its side link since
-    plan step ``balance:X-bi-6-4d-2``, and off a shadow row until then.  A
-    TRANSACTION was
-    a Projected row when the screen offered it and
-    :func:`~._moving.move_members` has since settled it through its own
-    door, so it now holds exactly one covering movement carrying what the
-    settle booked (``status_seam._covering``); that movement is the subject
-    the act names, priced as :func:`~._valuation.settlement_candidate`
-    prices every settled record -- the same constructor the offer set would
-    have used had the row been settled when the screen was drawn.
+    Plan step ``credit_card:CC-5-4a-1``, ruling **R-CC43**.  Money already
+    recorded passes through.  A planned bill or transfer was one when the screen
+    offered it, and :func:`~._moving.move_members` has since settled it through
+    its own door, so it holds the payment that settle wrote; that payment is the
+    subject the act names, built by the constructor the offer set would have used
+    had the plan been paid when the screen was drawn.
 
-    **It reads back rather than assumes**, and it cannot fail to find the
-    movement on any path this door admits: a row the offer set prices at
-    ``0`` (one that settles from its purchases, or whose settle books
-    nothing) is never a candidate, and the bank's figure for a member is
-    refused at ``0`` before any settle runs
-    (:func:`~._variance.reject_unrecordable`).  A row settled with no
-    movement would be a broken seam invariant, so it raises rather than
-    records a member that names nothing.
+    **It reads back rather than assumes**, and it cannot fail to find the payment
+    on any path this door admits: a plan the offer set prices at ``0`` is never a
+    candidate, and the bank's figure for a member is refused at ``0`` before any
+    settle runs (:func:`~._variance.reject_unrecordable`).
 
     Args:
         row: A member :func:`~._moving.move_members` has just moved.
@@ -502,45 +482,22 @@ def _as_recorded(row: CandidateRow, scope: ReviewScope) -> CandidateRow:
         The member to record.
 
     Raises:
-        RuntimeError: When a settled row holds no covering movement, or its
-            movement is not a candidate of this screen -- both broken
-            invariants rather than owner-reachable states.
+        RuntimeError: When a settled plan holds no payment a match could name
+            (:func:`~._valuation.payment_row`): a broken invariant rather than a
+            state an owner can reach.
     """
-    if row.kind not in (RowKind.TRANSACTION, RowKind.LEG):
+    if row.kind.names_an_entry:
         return row
-    # The movements a settle wrote are staged and need their ids: the member
+    # The payments a settle wrote are staged and need their ids: the member
     # names one by id, and the drift check re-reads it by id.
     db.session.flush()
     if row.kind is RowKind.LEG:
-        recorded = recorded_leg_payment(
-            row.transfer_id, scope.calendar, scope.account_id,
+        plan = leg_of(
+            db.session.get(Transfer, row.transfer_id), scope.account_id,
         )
-        if recorded is None:
-            raise RuntimeError(
-                f"Transfer {row.transfer_id} settled through the matcher and "
-                f"its side on account {scope.account_id} is not a payment "
-                "candidate here: the leg was offered here and its record must "
-                "be here too."
-            )
-        return recorded
-    txn = db.session.get(Transaction, row.row_id)
-    movement = status_seam.covering_movement_of(txn)
-    if movement is None:
-        raise RuntimeError(
-            f"Transaction {txn.id} settled through the matcher and holds no "
-            "covering movement: the status seam writes one for every settle "
-            "that books a figure, and the offer set never names a row whose "
-            "settle books nothing."
-        )
-    recorded = settlement_candidate(movement, scope.calendar, scope.account_id)
-    if recorded is None:
-        raise RuntimeError(
-            f"Transaction {txn.id}'s covering movement {movement.id} is not "
-            f"a candidate on account {scope.account_id} after its own settle "
-            "on this screen: the row was offered here and its record must be "
-            "here too."
-        )
-    return recorded
+    else:
+        plan = db.session.get(Transaction, row.row_id)
+    return payment_row(plan, scope.calendar)
 
 
 @dataclass(frozen=True)
@@ -792,7 +749,7 @@ def record_match(
         TransferActs(
             moves=paying_days(scope, made, days),
             heard=heard_answers(
-                scope, rows, days.posts_on, landing, content.answers,
+                scope, rows, days, landing, content.answers,
             ),
         ),
     )
@@ -819,10 +776,9 @@ def record_match(
     # settle wrote, and that movement -- not the row -- is the member.  Read
     # back here, BEFORE the drift check, so the check grades the subjects
     # that will be written at the figures they will be written with.
-    members = [
-        _as_recorded(row, scope)
-        for row in (rows if minted is None else [*rows, minted])
-    ]
+    members = [_as_recorded(row, scope) for row in rows]
+    if minted is not None:
+        members.append(minted.payment)
     _reject_drifted_under_the_act(scope, lines, members, sides)
     match = _record(
         scope,
@@ -831,7 +787,7 @@ def record_match(
             rows=members,
             created=(
                 content.created if minted is None
-                else (*content.created, CreatedSubject.of(minted))
+                else (*content.created, minted.created)
             ),
         ),
         filed_at_import=filed_at_import,
@@ -876,8 +832,8 @@ def accept_match(
 
     The form door: it turns ids into scoped, priced subjects and hands them to
     :func:`record_match`.  Nothing a request posts can reach a row the review
-    screen could not have shown, because both sides come out of the same
-    *scope* the screen was rendered from and the same claims read for this act.
+    screen could not have shown, because both sides are read under the same
+    *scope* the screen was rendered from.
 
     Does NOT commit -- the caller owns the session boundary.
 
@@ -899,16 +855,13 @@ def accept_match(
     Raises:
         ValidationError: On any refusal of this door's or a settle door's.
     """
-    matched = matched_subjects(scope.account_id)
     return record_match(
         scope,
         MatchContent(
             # The lines AS THE SCREEN SHOWED THEM (ruling **R-BI14**): the
             # locked read, then the reviewed day reconciled against it.
-            lines=resolve_lines(
-                submission, scope.account_id, matched, for_write=True,
-            ),
-            rows=resolve_rows(submission, scope, matched),
+            lines=resolve_lines(submission, scope.account_id, for_write=True),
+            rows=resolve_rows(submission, scope),
             # **Nothing, and that is the form door's whole character**: it
             # names rows the owner already had.  The one row this act can
             # bring into existence is a GROUP's residual, and

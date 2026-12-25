@@ -5,7 +5,7 @@ days into the paycheck, pressed TRANSFER to Savings, makes a $500.00
 transfer; Savings' own +$500.00 line, two days later, matches its other side.
 Undoing Checking's act hands the record to Savings' act (ruling#5259), which
 only MATCHED the transfer.  So the record says it was handed
-(``StatementMatchCreation.inherited``), the act stays a MATCH, and what its
+(``Made.handed_on``), the act stays a MATCH, and what its
 undo removes or keeps is a transfer a Transfer press made, never a row this
 match created.
 """
@@ -13,10 +13,10 @@ match created.
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.statement_match import StatementMatchCreation
 from app.routes.accounts._statement_release import _release_report
 from app.services import statement_match, transfer_service
 from app.services.statement_match import RowKind, accepted_register
+from app.services.statement_match._acts import shares_named
 from app.services.statement_match._release import planned_removals
 from app.services.statement_match._removals import (
     InheritedTransfers,
@@ -26,7 +26,8 @@ from app.services.statement_match._sentence import for_accepted
 from app.services.statement_match._verbs import Verb
 
 from .._builders import a_bank_line, a_scope, a_submission, an_import
-from ._helpers import MOVED, a_day, a_savings, make, matches_of, transfers_of
+from tests._events import all_made
+from ._helpers import MOVED, a_day, a_savings, make, the_stored_match, transfers_of
 
 
 def _pressed(seed_user):
@@ -89,8 +90,9 @@ def _handed_to_savings(seed_user):
 
 
 def _record():
-    """Return the one record of a made transfer."""
-    return db.session.query(StatementMatchCreation).one()
+    """Return the one record of a made transfer, as stored now."""
+    (record,) = all_made()
+    return record
 
 
 def _verb_on(seed_user, account):
@@ -108,20 +110,17 @@ class TestTheHandOverSaysSo:
         self, app, db, seed_user,
     ):
         """False after the press and after Savings' match; true once on Savings' act."""
-        savings, _, made = _pressed(seed_user)
-        assert (_record().match_id, _record().inherited) == (
-            made.match_id, False,
-        )
-        accepted = _matched(
-            seed_user, savings, _savings_line(seed_user, savings),
-        )
-        assert _record().inherited is False
+        savings, line, made = _pressed(seed_user)
+        assert (_record().line_ids, _record().handed_on) == ({line.id}, False)
+        savings_line = _savings_line(seed_user, savings)
+        _matched(seed_user, savings, savings_line)
+        assert (_record().line_ids, _record().handed_on) == ({line.id}, False)
 
         _undo(seed_user, seed_user["account"], made.match_id)
 
         record = _record()
-        assert (record.match_id, record.account_id, record.inherited) == (
-            accepted.match_id, savings.id, True,
+        assert (record.line_ids, record.account_id, record.handed_on) == (
+            {savings_line.id}, savings.id, True,
         )
 
     def test_a_record_handed_TWICE_still_says_so(self, app, db, seed_user):
@@ -131,12 +130,12 @@ class TestTheHandOverSaysSo:
         act holding the record afterwards made it.
         """
         savings, line, accepted = _handed_to_savings(seed_user)
-        again = _matched(seed_user, seed_user["account"], line)
+        _matched(seed_user, seed_user["account"], line)
 
         _undo(seed_user, savings, accepted.match_id)
 
         record = _record()
-        assert (record.match_id, record.inherited) == (again.match_id, True)
+        assert (record.line_ids, record.handed_on) == ({line.id}, True)
         assert _verb_on(seed_user, seed_user["account"]) == (
             Verb.MATCH, "Matched",
         )
@@ -171,10 +170,10 @@ class TestItsUndoSaysWhoMadeTheTransfer:
         """Nothing this match created; one transfer a press made, +$500.00 on Savings."""
         savings, _, accepted = _handed_to_savings(seed_user)
         (transfer,) = transfers_of(seed_user)
-        (act,) = matches_of(seed_user)
+        act = the_stored_match()
         assert act.id == accepted.match_id
 
-        planned = planned_removals(act)
+        planned = planned_removals(act, shares_named((act,))[act.id])
 
         assert planned.made.rows == ()
         assert [
@@ -192,9 +191,9 @@ class TestItsUndoSaysWhoMadeTheTransfer:
     def test_the_pressing_acts_plan_is_all_its_own(self, app, db, seed_user):
         """The control: the press's own undo puts its transfer in the MADE share."""
         _pressed(seed_user)
-        (act,) = matches_of(seed_user)
+        act = the_stored_match()
 
-        planned = planned_removals(act)
+        planned = planned_removals(act, shares_named((act,))[act.id])
 
         assert planned.inherited.rows == ()
         # Checking stops recording the -$500.00 that left.

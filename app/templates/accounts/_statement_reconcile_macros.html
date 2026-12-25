@@ -807,7 +807,7 @@ under <strong>{{ add.income_category }}</strong>.
     {% if not row.agrees %}
     <p class="small mb-0">
       {{ row.label }} -- now dated
-      <span class="font-mono">{{ row.settled_on or 'not recorded' }}</span>,
+      <span class="font-mono">{{ row.bank_day.civil if row.bank_day else 'not recorded' }}</span>,
       not the bank's day.
     </p>
     {% endif %}

@@ -21,11 +21,9 @@ them three ledger rows:
   a month earlier.  A stored date does not move.
 * **D21** / **D24** -- the ``PERIOD`` unit's cycle phase was read from the
   ``offset_periods`` COLUMN on one path and derived from the rule's start period
-  on another.  It is now read off ``starts_on`` on every path, by
-  :func:`_derive_offset_periods`, and plan step R7c-c DROPPED the column it
-  used to be written to.  The value survives on
-  :class:`ResolvedRecurrence` -- ``_occurrence``'s period walk is its one
-  reader -- as a derivation rather than a stored fact.
+  on another.  Plan step R7c-c dropped the column and step#1084 the derived
+  value: ``starts_on`` is the phase, and ``_occurrence``'s paycheck walk counts
+  from it.
 
 **``starts_on`` has ONE meaning for every unit**, which is the whole content of
 the ruling: the first date a calendar cadence fires on, and the payday of the
@@ -70,22 +68,15 @@ authored spec and the owner's
 :class:`~app.services.pay_calendar.PayCalendar`, so every derivation below can
 be exercised at exact dates.
 
-The two derivations that are left
----------------------------------
+The one derivation that is left
+-------------------------------
 
-1. **The first occurrence** (:func:`_first_occurrence`).  For a calendar
-   cadence it IS ``spec.starts_on``: the caller named a date the cadence fires
-   on, and nothing about the owner's schedule can move it.  For the ``PERIOD``
-   unit the occurrences are PAYDAYS, so an authored date is normalised onto the
-   payday of the first paycheck that has not ENDED before it -- which is
-   :func:`app.services.recurrence._occurrence._period_walk`'s own first yield,
-   restated as a direct search rather than as a second opinion about it.
-
-2. **The cycle phase** (:func:`_derive_offset_periods`).  An
-   ``Every N Periods`` rule fires on the paycheck its first occurrence falls in
-   and every Nth after, so the phase is that paycheck's own ordinal modulo the
-   interval.  Nobody authors it and no template has ever rendered an input for
-   it; the column is written from this answer and read by nothing.
+**The first occurrence** (:func:`_first_occurrence`).  For a calendar cadence it
+IS ``spec.starts_on``: the caller named a date the cadence fires on, and nothing
+about the owner's schedule can move it.  For the ``PERIOD`` unit the occurrences
+are PAYDAYS, so an authored date is normalised onto the payday of the first
+paycheck that has not ENDED before it, which is the first payday of the very
+sequence :func:`app.services.recurrence._occurrence._period_walk` walks.
 
 ``end_date >= starts_on`` is NOT validated here.  It is a two-field comparison
 over values the FORM collects, so it belongs to the submission's validator
@@ -115,10 +106,9 @@ from app.enums import (
     RecurrenceUnitEnum,
 )
 from app.services.card_statement import DueDateSchedule
-from app.services.pay_calendar import DerivedPeriod, PayCalendar
+from app.services.pay_calendar import DerivedPeriod, PayCalendar, paydays_from
 from app.services.recurrence._closing import Closing
 from app.services.recurrence._frequency import (
-    Cadence,
     RecurrenceResolutionError,
     canonical_cadence,
 )
@@ -133,7 +123,7 @@ from app.services.recurrence._offer import (
     follows_card_due_dates,
     require_authorable_cadence,
 )
-from app.services.recurrence._card_days import CardDays, day_on_a_card
+from app.services.recurrence._card_days import CardDays
 from app.services.recurrence._row_day import date_row
 from app.services.recurrence._spec import (
     RecurrenceSpec,
@@ -141,6 +131,7 @@ from app.services.recurrence._spec import (
 )
 from app.utils.books_boundary import BooksDay, row_books_day
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
+from app.utils.due_days import day_on_a_card
 from app.utils.leftover import EnvelopePaychecks
 
 #: The floor ``ck_recurrence_rules_positive_max_per_month`` bounds its column
@@ -165,26 +156,25 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
     A computed value, never a row: it is what plan step R3's forward occurrence
     engine consumes and what the display describer words.  Since plan step
     R7c-b the columns behind it are AUTHORED rather than derived, so this value
-    is mostly a typed reading of them -- the two things it still computes are
-    the pay-period normalisation and the cycle phase, both stated in the module
-    docstring.
+    is mostly a typed reading of them -- the one thing it still computes is
+    the pay-period normalisation, stated in the module docstring.
 
-    Pylint: ``too-many-instance-attributes`` (14/7) -- the first ten are what
+    Pylint: ``too-many-instance-attributes`` (13/7) -- the first nine are what
     one recurrence means, read as a flat unit by a single consumer, and the
-    plan's END-state table (section 3) carries all but ``offset_periods``; the
-    ninth, ``max_per_month``, joined at plan step salary:R15-a as the
+    plan's END-state table (section 3) carries them; the
+    eighth, ``max_per_month``, joined at plan step salary:R15-a as the
     cadence's third value and is read flat for the reason ``interval_n`` and
-    ``unit`` are, and the tenth, ``weekday_reading``, at plan step
+    ``unit`` are, and the ninth, ``weekday_reading``, at plan step
     recurrence:R8-c as the third field the month coordinate is read from,
     flat beside ``nominal_day`` for the reason the next sentences give that
-    pair.  The eleventh and twelfth,
+    pair.  The tenth and eleventh,
     ``books_opened_on`` and ``envelopes`` (rulings **R-PC85**, **R-PC89**),
     are facts about the DEFINITION the read pass attaches as one
     ``balance_at._definition_books.DefinitionBooks`` value and lays here
     flat, each read on its own by the walk -- the floor by the comparison,
-    the flag by :meth:`books_day`.  The thirteenth, ``due_dates``, is a fact
+    the flag by :meth:`books_day`.  The twelfth, ``due_dates``, is a fact
     about the definition's DESTINATION the read pass attaches the same way
-    (plan step credit_card:CC-6), read by the walk alone; the fourteenth,
+    (plan step credit_card:CC-6), read by the walk alone; the thirteenth,
     ``card_days``, is a fact about its ROWS attached beside it
     (task#4849), read by :meth:`row_date` alone.  Pairing
     ``starts_on`` with ``nominal_day`` was weighed and rejected: it would make
@@ -200,14 +190,6 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
     meaning depends on a seed.
 
     Attributes:
-        offset_periods: The phase within the period cycle -- an
-            ``Every N Periods`` rule fires where
-            ``(period_index - offset_periods) % interval_n == 0``.  Derived
-            here from :attr:`starts_on` so the write door writes it from the
-            same call that produced the date, rather than running the
-            derivation twice and hoping the two agree.  **Nothing reads the
-            COLUMN it is written to** (plan ledger rows **D21** / **D24**);
-            plan step R7c-c drops it.
         interval_n: How many *unit*\\ s pass between occurrences.  Always the
             two-axis reading: 3 for Quarterly, 6 for Semi-Annual, the authored
             count for ``Every N Periods``, 1 elsewhere.
@@ -344,7 +326,6 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             composition.
     """
 
-    offset_periods: int
     interval_n: int
     unit: RecurrenceUnitEnum
     starts_on: date
@@ -467,7 +448,7 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         calendar cadence funded by the paycheck containing it, the funding
         payday for every other (plan steps recurrence:R5-a and R8-b, rulings
         **R-R94** / **R-R95**).  Then, on a card, no earlier than the day the
-        row came onto it (:func:`~app.services.recurrence.day_on_a_card` over
+        row came onto it (:func:`~app.utils.due_days.day_on_a_card` over
         :attr:`card_days`), as ``card_row_dates.RowDating`` dates the row it
         writes (task#4849; until then this read the first step alone, and
         finding#4848 is the rows that dropped).
@@ -673,9 +654,16 @@ def _first_occurrence(spec: RecurrenceSpec, calendar: PayCalendar) -> date:
     occurrence at all.  The paycheck the rule bills in is the first one that
     has not ENDED before that date -- which is exactly
     :func:`app.services.recurrence._occurrence._period_walk`'s own admission
-    test, so this is the walk's first yield stated as a direct search rather
-    than a second opinion about it.  A date BELOW the owner's first payday
-    names that first paycheck, because there is no earlier one to bill in.
+    test, so this is the first payday of the sequence that walk reads
+    (:func:`~app.services.pay_calendar.paydays_from`) rather than a second
+    opinion about it.
+
+    **A date below the owner's first RECORDED payday names a paycheck there
+    when they have stated a history that reaches it** (ruling#446, step#1084),
+    so "every 2 paychecks from 2026-01-20" keeps the paycheck of 01-15.  Below
+    every payday the calendar knows it names the first one, because there is no
+    earlier paycheck to bill in: the record's first for an owner who has stated
+    nothing.
 
     **What the normalisation does NOT keep is the authored date itself, and
     that is plan ledger row D39** (opened at plan step R7c-c, owned by R5).
@@ -689,12 +677,10 @@ def _first_occurrence(spec: RecurrenceSpec, calendar: PayCalendar) -> date:
     from the asymmetry this function removed, which is why it carries an id of
     its own rather than reopening **D6**.
 
-    ``span_containing`` rather than ``period_containing``, so the answer is
-    TOTAL: an authored date past the materialised horizon has no SAVED paycheck
-    to take a payday from, and a ``NOT NULL`` column has no shape for the
-    ``None`` that would leave.  The calendar projects the payday forward at the
-    owner's own cadence, which is the same answer the schedule will hold once
-    it extends.
+    The sequence projects past the materialised horizon, so the answer is
+    TOTAL: an authored date there has no SAVED paycheck to take a payday from,
+    and a ``NOT NULL`` column has no shape for the ``None`` that would leave.
+    It is the payday the schedule will hold once it extends.
 
     Args:
         spec: The authored recurrence.
@@ -712,8 +698,8 @@ def _first_occurrence(spec: RecurrenceSpec, calendar: PayCalendar) -> date:
     """
     if spec.unit is not RecurrenceUnitEnum.PERIOD:
         return spec.starts_on
-    opening = calendar.opening_bound()
-    if opening is None:
+    first = next(paydays_from(calendar, spec.starts_on), None)
+    if first is None:
         raise RecurrenceResolutionError(
             f"user {spec.user_id} has no pay periods, so a pay-period "
             f"recurrence has no first paycheck to name.  Registration "
@@ -721,62 +707,7 @@ def _first_occurrence(spec: RecurrenceSpec, calendar: PayCalendar) -> date:
             f"schedule here is a broken invariant rather than a state to "
             f"paper over."
         )
-    # ``max`` rather than a refusal below the opening payday: a paycheck-space
-    # rule whose authored date precedes every paycheck bills in the FIRST one,
-    # because there is no earlier paycheck for it to bill in.  Above the
-    # opening ``span_containing`` never answers ``None`` -- it does so only for
-    # an empty calendar or a day below that bound, and both are excluded here.
-    return calendar.span_containing(max(spec.starts_on, opening)).start_date
-
-
-def _derive_offset_periods(
-    cadence: Cadence, calendar: PayCalendar, starts_on: date,
-) -> int:
-    """Return the ``offset_periods`` phase a recurrence fires on.
-
-    A TOTAL function of the first occurrence: an ``Every N Periods`` rule fires
-    on the paycheck it starts in and every Nth paycheck after, so the phase is
-    that paycheck's own ordinal modulo the interval.  It is not a fact anyone
-    authors and it never was -- no template under ``app/templates/`` has ever
-    rendered an input for it -- and since plan step R7c-b it is not read back
-    off its column on any path either, which is plan ledger rows **D21** and
-    **D24**.
-
-    Applying the derivation on every write rather than only on create is what
-    closes defect **D1** -- the update path wrote the schema default
-    unconditionally, re-phasing every future occurrence of an
-    every-N-paychecks rule on an amount-only edit.
-
-    **A cadence of every ONE unit has phase 0 by construction**: every
-    paycheck qualifies, so ``index % 1`` is 0 for all of them.  Stating that
-    ahead of the derivation reproduces the closed-set rule this replaced
-    exactly -- ``Every Period`` returned 0 unconditionally while
-    ``Every N Periods`` with ``N = 1`` derived a 0, and the two-axis reading
-    cannot tell those apart because they are the same cadence.
-
-    ``span_containing`` cannot return ``None`` here: *starts_on* comes from
-    :func:`_first_occurrence`, which for this unit answers a payday at or above
-    the opening bound.
-
-    Args:
-        cadence: The recurrence's CANONICAL cadence, from
-            :func:`~app.services.recurrence._frequency.canonical_cadence`.  The
-            canonical one rather than the spec's own so that this phase and the
-            walk that reads it are derived from one pair; the substitution
-            never touches the ``PERIOD`` unit, so the value is the same either
-            way, and taking it from the same place is what keeps it so.
-        calendar: The owner's pay-period schedule.
-        starts_on: The rule's first occurrence, from :func:`_first_occurrence`.
-
-    Returns:
-        The phase, always in ``0 .. interval_n - 1``.
-    """
-    if cadence.unit is not RecurrenceUnitEnum.PERIOD or cadence.interval_n == 1:
-        # No other cadence reads the phase at all; 0 is its identity.
-        return 0
-    return (
-        calendar.span_containing(starts_on).period_index % cadence.interval_n
-    )
+    return first
 
 
 def resolve(spec: RecurrenceSpec, calendar: PayCalendar) -> ResolvedRecurrence:
@@ -790,8 +721,7 @@ def resolve(spec: RecurrenceSpec, calendar: PayCalendar) -> ResolvedRecurrence:
     Args:
         spec: What the caller authored.
         calendar: The owner's pay-period schedule, which a pay-period cadence's
-            first occurrence is normalised against and whose ordinals carry the
-            cycle phase.
+            first occurrence is normalised against.
 
     Returns:
         The complete, internally-consistent :class:`ResolvedRecurrence`.
@@ -843,17 +773,10 @@ def resolve(spec: RecurrenceSpec, calendar: PayCalendar) -> ResolvedRecurrence:
         spec.interval_n, spec.unit, spec.max_per_month,
     )
 
-    # The first occurrence first, because the phase is a function of it (the
-    # ordinal of the paycheck it falls in).  Deriving the two from separate
-    # inputs is what let a rule state two cadences before plan step R7b-4.
-    starts_on = _first_occurrence(spec, calendar)
     return ResolvedRecurrence(
-        offset_periods=_derive_offset_periods(
-            cadence, calendar, starts_on,
-        ),
         interval_n=cadence.interval_n,
         unit=cadence.unit,
-        starts_on=starts_on,
+        starts_on=_first_occurrence(spec, calendar),
         placement=spec.placement,
         shift=BusinessDayShiftEnum.NONE,
         # The AUTHORED half only: this function is pure, and deciding whether

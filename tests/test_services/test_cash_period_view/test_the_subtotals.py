@@ -254,9 +254,10 @@ class TestTheSubtotalsCountEveryAttributedRow:
             seed_user, db.session, seed_periods[2], "Groceries",
             Decimal("200.00"),
         )
-        txn.due_date = date(2026, 2, 10)
-        bought(txn, Decimal("120.00"), date(2026, 1, 31))
-        mark_purchase_settled(db.session, account, txn.entries[0])
+        txn.stated_due_date = date(2026, 2, 10)
+        mark_purchase_settled(
+            db.session, account, bought(txn, Decimal("120.00"), date(2026, 1, 31)),
+        )
         db.session.commit()
 
         figures = _view(

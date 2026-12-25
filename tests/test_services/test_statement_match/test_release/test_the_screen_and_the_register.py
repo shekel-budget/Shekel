@@ -7,21 +7,27 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event as sql_event
 
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, statement_match, status_seam, transaction_service
-from app.models.statement_match import StatementMatch, StatementMatchMember
-from app.services.statement_match import RowKind
+from app.services.statement_match import RowKind, accept_match
 
-from tests._test_helpers import an_entered_day, typed, leftover_answer_for
+from tests._events import event, payment_of
+from tests._test_helpers import (
+    an_entered_day,
+    create_savings_account,
+    create_settled_transfer,
+    leftover_answer_for,
+    typed,
+)
 
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
+    a_purchase,
     a_scope,
     a_submission,
     a_transaction,
@@ -30,6 +36,20 @@ from tests.test_services.test_statement_match._builders import (
 )
 
 from ._helpers import _record, _a_new_envelope, _release, _a_swipe, _a_submission
+
+
+def _statements_issued(read):
+    """Return how many statements *read* sends, over a session holding nothing loaded."""
+    db.session.flush()
+    db.session.expire_all()
+    seen = []
+    listener = lambda *args, **kwargs: seen.append(1)  # noqa: E731
+    sql_event.listen(db.engine, "before_cursor_execute", listener)
+    try:
+        read()
+    finally:
+        sql_event.remove(db.engine, "before_cursor_execute", listener)
+    return len(seen)
 
 
 class TestTheScreenNamesWhatTheUndoWouldRemove:
@@ -82,11 +102,11 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
         db.session.flush()
 
         for kind, row_id in promised:
-            model = (
-                TransactionEntry
-                if kind is statement_match.RowKind.PURCHASE else Transaction
+            left = (
+                event(row_id) if kind is statement_match.RowKind.PURCHASE
+                else db.session.get(Transaction, row_id)
             )
-            assert db.session.get(model, row_id) is None, (
+            assert left is None, (
                 f"the panel promised {kind} {row_id} would go and it did not"
             )
 
@@ -160,7 +180,7 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
         **The specimen was the ARCHIVE until plan step balance:X-am deleted
         that status, and a first attempt DELETED this case on the argument that
         no other container state reaches the arm.  That argument was false**,
-        and ``_subject_removal``'s own docstring said so on the same page:
+        and the undo's own docstring said so on the same page:
         *"the container this act created can be put beyond that afterwards, by
         being archived OR RE-CLOSED AT A STORED FIGURE."*  Two independent
         adversarial reviews caught it, and the path below was then driven end
@@ -210,7 +230,7 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
         assert {row.kind for row in group.removes.rows} == {
             RowKind.PURCHASE, RowKind.TRANSACTION,
         }
-        assert db.session.get(TransactionEntry, created.entry_id) is not None
+        assert event(created.entry_id) is not None
         assert db.session.get(Transaction, created.transaction_id) is not None
 
     def test_a_match_that_created_nothing_names_nothing(
@@ -281,25 +301,10 @@ class TestTheBulkPreviewDoesNotScaleWithTheAccount:
                 _a_swipe(seed_user, sequence=index, amount="-10.00"),
                 new_envelope=_a_new_envelope(seed_user, name=f"M{index}"),
             )
-        db.session.flush()
-        db.session.expire_all()
-        seen = []
-        listener = lambda *args, **kwargs: seen.append(1)  # noqa: E731
-        event.listen(db.engine, "before_cursor_execute", listener)
-        try:
-            statement_match.removals_by_match(
-                seed_user["user"].id, seed_user["account"].id,
-                {
-                    row.id for row in db.session.query(StatementMatch)
-                    .filter(
-                        StatementMatch.account_id
-                        == seed_user["account"].id,
-                    ).all()
-                },
-            )
-        finally:
-            event.remove(db.engine, "before_cursor_execute", listener)
-        return len(seen)
+        match_ids = {act.match_id for act in accepted_acts(seed_user)}
+        return _statements_issued(lambda: statement_match.removals_by_match(
+            seed_user["user"].id, seed_user["account"].id, match_ids,
+        ))
 
     def test_the_query_count_is_FLAT_in_the_number_of_acts(
         self, app, db, seed_user,
@@ -365,18 +370,9 @@ class TestTheAcceptedFoldDoesNotScaleWithTheAccount:
                 _a_swipe(seed_user, sequence=index, amount="-10.00"),
                 new_envelope=_a_new_envelope(seed_user, name=f"R{index}"),
             )
-        db.session.flush()
-        db.session.expire_all()
-        seen = []
-        listener = lambda *args, **kwargs: seen.append(1)  # noqa: E731
-        event.listen(db.engine, "before_cursor_execute", listener)
-        try:
-            statement_match.accepted_register(
-                seed_user["user"].id, seed_user["account"].id, None,
-            )
-        finally:
-            event.remove(db.engine, "before_cursor_execute", listener)
-        return len(seen)
+        return _statements_issued(lambda: statement_match.accepted_register(
+            seed_user["user"].id, seed_user["account"].id, None,
+        ))
 
     def test_the_query_count_is_FLAT_in_the_number_of_acts(
         self, app, db, seed_user,
@@ -394,6 +390,79 @@ class TestTheAcceptedFoldDoesNotScaleWithTheAccount:
         assert many <= few + 2, (
             f"folding 8 acts cost {many} statements where 2 cost {few}: the "
             f"register's fold is paying per act"
+        )
+
+    def test_matches_of_money_already_recorded_are_flat_too(
+        self, app, db, seed_user,
+    ):
+        """A bill's payment, a purchase and a transfer, one of each and then four.
+
+        The case above records its purchases from their lines, so what an act MADE
+        brings each record's plan in with it.  These acts made nothing, and each
+        record's plan reaches the fold only by the record's own link
+        (``transfer_legs.movement_parent_loads``).
+
+        **Shown to fire**: with that chain taken out of ``_acts._WHOLE_ACT`` the
+        four of each cost more than the one.
+        """
+        savings = create_savings_account(
+            seed_user, db.session, "Savings", Decimal("0.00"),
+        )
+        period = seed_user["bootstrap_period"]
+        day = period.start_date
+        statement = an_import(seed_user)
+
+        def match_one_of_each(ordinal):
+            bill = a_transaction(
+                seed_user, name=f"Bill {ordinal}", amount="10.00",
+                status=StatusEnum.DONE, settled_on=day,
+            )
+            envelope = a_transaction(
+                seed_user, name=f"Envelope {ordinal}", amount="50.00", is_envelope=True,
+            )
+            purchase = a_purchase(seed_user, envelope, amount="11.00", settled_on=day)
+            # No two one-off transfers of a paycheck share a figure.
+            sent = Decimal("20.00") + ordinal
+            transfer = create_settled_transfer(
+                seed_user, db.session, seed_user["account"], savings, period,
+                amount=sent, settled_on=day,
+            )
+            for amount, named in (
+                ("-10.00", {"transactions": [bill]}),
+                ("-11.00", {"entries": [purchase]}),
+                (str(-sent), {"transfers": [transfer]}),
+            ):
+                line = a_bank_line(
+                    seed_user, statement, amount=amount, posted_on=day,
+                    sequence_in_group=ordinal,
+                )
+                scope = a_scope(seed_user)
+                accept_match(a_submission(scope, lines=[line], **named), scope)
+
+        def fold():
+            return statement_match.accepted_register(
+                seed_user["user"].id, seed_user["account"].id, None,
+            )
+
+        match_one_of_each(0)
+        few = _statements_issued(fold)
+        for ordinal in range(1, 4):
+            match_one_of_each(ordinal)
+        many = _statements_issued(fold)
+
+        assert sorted(
+            (row.cash_amount, row.label) for act in fold().shown for row in act.rows
+        ) == [
+            *((Decimal(sent), "Transfer to Savings") for sent in (
+                "-23.00", "-22.00", "-21.00", "-20.00",
+            )),
+            *[(Decimal("-11.00"), "Kroger")] * 4,
+            *((Decimal("-10.00"), f"Bill {ordinal}") for ordinal in range(4)),
+        ]
+        assert all(act.agrees for act in fold().shown)
+        assert many <= few + 2, (
+            f"folding 12 acts cost {many} statements where 3 cost {few}: the "
+            f"register reads each record's plan on its own"
         )
 
 
@@ -423,7 +492,9 @@ class TestTheRegisterBoundsWhatItRenders:
             amount: The bank line's signed figure.
 
         Returns:
-            The accepted :class:`~app.services.statement_match.AcceptedMatch`.
+            ``(act, txn)``: the accepted
+            :class:`~app.services.statement_match.AcceptedMatch`, and the bill
+            its line paid.
         """
         statement = an_import(seed_user)
         day = seed_user["bootstrap_period"].start_date
@@ -441,7 +512,7 @@ class TestTheRegisterBoundsWhatItRenders:
             a_scope(seed_user),
         )
         db.session.flush()
-        return act
+        return act, txn
 
     def test_it_renders_the_LIMIT_and_says_what_it_withheld(
         self, app, db, seed_user,
@@ -464,6 +535,46 @@ class TestTheRegisterBoundsWhatItRenders:
         assert len(register.shown) == 1
         assert register.withheld_count == 2
 
+    def test_a_purchase_whose_bank_day_was_cleared_no_longer_agrees(
+        self, app, db, seed_user,
+    ):
+        """Matched to a line and then saved with no bank day: the list says it is off.
+
+        The amount still equals the line's, so the missing day is the one thing wrong.
+        """
+        day = seed_user["bootstrap_period"].start_date
+        envelope = a_transaction(
+            seed_user, name="Groceries", amount="50.00", is_envelope=True,
+        )
+        purchase = a_purchase(seed_user, envelope, amount="11.00", settled_on=day)
+        line = a_bank_line(seed_user, an_import(seed_user), amount="-11.00", posted_on=day)
+        scope = a_scope(seed_user)
+        accept_match(a_submission(scope, lines=[line], entries=[purchase]), scope)
+        db.session.commit()
+        (before,) = accepted_acts(seed_user)
+        assert before.agrees is True
+
+        entry_service.update_entry(purchase.ref, seed_user["user"].id, settle_day=None)
+        db.session.commit()
+
+        (after,) = accepted_acts(seed_user)
+        (row,) = after.rows
+        assert (row.label, row.bank_day, row.agrees) == ("Kroger", None, False)
+        assert after.agrees is False
+
+    def test_a_bill_renamed_since_it_was_matched_reads_by_its_name_now(
+        self, app, db, seed_user,
+    ):
+        """Its payment keeps the name it was paid under, which is not what the bill is called."""
+        _, bill = self._an_act(seed_user, 0)
+        bill.name = "Water and sewer"
+        db.session.commit()
+        assert payment_of(bill).description != "Water and sewer"
+
+        (shown,) = accepted_acts(seed_user)
+
+        assert [row.label for row in shown.rows] == ["Water and sewer"]
+
     def test_an_act_that_NO_LONGER_HOLDS_is_shown_however_old(
         self, app, db, seed_user,
     ):
@@ -474,7 +585,7 @@ class TestTheRegisterBoundsWhatItRenders:
         page exists to surface.  Its row is broken the way finding **N-349**
         names: something else deleted a row it named.
         """
-        doomed = self._an_act(seed_user, 0)
+        doomed, bill = self._an_act(seed_user, 0)
         for ordinal in (1, 2):
             self._an_act(seed_user, ordinal)
         # ...and the OLDEST act stops holding, by the hand edit the accepted
@@ -485,13 +596,8 @@ class TestTheRegisterBoundsWhatItRenders:
         # Developer confirmation 2026-09-21 (rule 5): "Confirm A, B and C as rule-5 re-expressions
         # under R-CC43 -- the member names the payment; a day moves through the seam that mirrors
         # it; a settled row is ticked as its payment."
-        member = db.session.query(StatementMatchMember).filter(
-            StatementMatchMember.match_id == doomed.match_id,
-            StatementMatchMember.transaction_entry_id.isnot(None),
-        ).one()
-        row = member.entry.transaction
         transaction_service.apply_requested_status(
-            row, row.status_id,
+            bill, bill.status_id,
             settle_day=an_entered_day(
                 seed_user["bootstrap_period"].start_date + timedelta(days=4),
             ),

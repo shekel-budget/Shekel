@@ -107,7 +107,7 @@ def _row(kind=RowKind.TRANSACTION, row_id=ENVELOPE_ID, parent_id=None):
     """Return one app row a proposal may name."""
     return CandidateRow(
         kind=kind, row_id=row_id, name="Groceries",
-        cash_amount=Decimal("-10.89"), settled_on=DAY, is_settled=False,
+        cash_amount=Decimal("-10.89"), bank_day=None,
         version_id=1, parent_id=parent_id,
     )
 

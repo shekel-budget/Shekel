@@ -39,13 +39,13 @@ is the three-bucket reservation formula"; tracing measured 18, and the
 correction is recorded at the step.
 
 The reservation formula under test (ruling **R-BAL77**, plan step
-``balance:X-bi-4a``; :func:`app.services.cash_ledger._carry.unspent_budget`)::
+``balance:X-bi-4a``; :attr:`app.services.planned_and_spent.PlannedAndSpent.left`)::
 
     impact = max(estimated - sum(purchases), 0)
 
 It was three buckets through plan step ``X-bi-3e``, ``max(estimated -
-posted_debit - card, unposted_debit)``, whose history ``unspent_budget``'s
-docstring keeps.
+posted_debit - card, unposted_debit)``: the un-dated purchases it kept back are
+money on its way now (:func:`app.services.money_moved.on_its_way`).
 
 **Which bucket a debit falls in is whether the BANK HAS TAKEN IT** (plan step
 X-f3b, ruling **R-FM**), and its history is four answers deep -- each a

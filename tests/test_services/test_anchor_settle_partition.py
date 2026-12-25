@@ -36,7 +36,7 @@ from app.services import (
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today, to_display_date
-from tests._events import bought
+from tests._events import bought, purchases_of
 from tests._test_helpers import (
     add_txn,
     create_account_of_type,
@@ -257,9 +257,9 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
         recorded = reconcile_service.record_settled_days(
             reconcile_service.Statement(
                 calendar_for(seed_user["user"].id), account.id,
-                cash_ledger.governing_anchor(account.id),
+                cash_ledger.governing_anchor(account.id), seed_user["scenario"].id,
             ),
-            {entry.id for entry in envelope.entries},
+            {purchase.ref for purchase in purchases_of(envelope)},
         )
         _db.session.commit()
         return recorded
@@ -356,7 +356,8 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
 
             # The true-up alone reconciles NOTHING (ruling R-DH (d)), so the
             # anchor has dropped and the reservation has not.
-            assert envelope.entries[0].settled_on is None
+            [purchase] = purchases_of(envelope)
+            assert purchase.side.bank_day is None
             assert _projected_end_balance(
                 account, user_id, period,
             ) == _PROJECTED_END - _PURCHASE
@@ -366,7 +367,8 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
             # The tick reconciled the purchase, which is what makes the two
             # moves cancel; asserting it here means a regression that stops
             # reconciling reports as itself rather than as a balance drift.
-            assert envelope.entries[0].settled_on is not None
+            [purchase] = purchases_of(envelope)
+            assert purchase.side.bank_day is not None
             assert _projected_end_balance(
                 account, user_id, period,
             ) == _PROJECTED_END

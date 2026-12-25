@@ -123,6 +123,7 @@ from app.models.account import Account
 from app.models.category import Category
 from app.models.statement_import import BankStatementLine
 from app.services.card_cash_back import Redemption, place_redemption
+from app.services.money_moved import share_of
 from app.services.pay_calendar import DerivedPeriod
 from app.services.scenario_resolver import require_baseline_scenario
 from app.services.settle_day import SettleDay
@@ -137,7 +138,6 @@ from app.utils.log_events import (
 from ._accept import MatchContent, record_match
 from ._adding import AddPass
 from ._bars import MerchantAnswers, reject_barred_line
-from ._claims import MatchedSubjects, matched_subjects
 from ._creations import (
     CreatedSubject,
     FiledUnder,
@@ -152,7 +152,7 @@ from ._resolve import load_lines
 from ._scope import ReviewScope
 from ._subjects import CandidateRow
 from ._uncategorized import MovementToRecord, mint_uncategorized
-from ._valuation import purchase_candidate
+from ._valuation import recorded_row
 
 _logger = logging.getLogger(__name__)
 
@@ -178,7 +178,6 @@ _IS_A_REFUND = (
 
 def _load_line(
     creation: IncomeCreation,
-    matched: MatchedSubjects,
     scope: ReviewScope,
     answers: MerchantAnswers,
 ) -> BankStatementLine:
@@ -227,8 +226,6 @@ def _load_line(
 
     Args:
         creation: What the owner submitted.
-        matched: What this account's matches have already claimed, as of this
-            act.
         scope: The pass, which is the ONE statement of which account's lines
             may be reached.
         answers: What the owner has said about this account's merchants and
@@ -243,8 +240,7 @@ def _load_line(
         ValidationError: On any of the three.
     """
     line = load_lines(
-        scope.account_id, frozenset({creation.line_id}), matched,
-        for_write=True,
+        scope.account_id, frozenset({creation.line_id}), for_write=True,
     )[0]
     if answers.pipeline_of(line) is LinePipeline.INCOME:
         return line
@@ -283,7 +279,7 @@ class _Recorded:
 
     Attributes:
         candidate: What the bank line IS, which the match names: the deposit's
-            row, or the redemption's entry.
+            payment, or the redemption's entry.
         created: Every row the arm brought into existence, which an undo takes
             back.
         transaction_id: The row holding the money
@@ -339,7 +335,7 @@ def _redeemed(
         ),
         scenario_id=require_baseline_scenario(scope.owner_id).id,
     )
-    candidate = purchase_candidate(placed.entry, scope.calendar)
+    candidate = recorded_row(share_of(placed.entry), scope.calendar)
     return _Recorded(
         candidate=candidate,
         created=created_with_its_row(candidate, placed.row, placed.row_placed),
@@ -351,10 +347,9 @@ def _redeemed(
 def _deposited(movement: MovementToRecord, scope: ReviewScope) -> _Recorded:
     """Record a deposit as what it is: a row of its own, settled on its day.
 
-    **Created AND named**, which is the purchase's asymmetry without its
-    exception: this row is what the bank line IS, and this act is the only
-    reason it exists, so an undo takes it back whole.  There is no container
-    beside it to leave out.
+    **The row is created and its payment is named**: this act is the only reason
+    either exists, so an undo takes the row back whole and its payment with it.
+    There is no container beside it to leave out.
 
     Args:
         movement: What the row records, as the door resolved it.
@@ -363,10 +358,10 @@ def _deposited(movement: MovementToRecord, scope: ReviewScope) -> _Recorded:
     Returns:
         The :class:`_Recorded`.
     """
-    candidate = mint_uncategorized(movement, scope)
+    minted = mint_uncategorized(movement, scope)
     return _Recorded(
-        candidate=candidate, created=(CreatedSubject.of(candidate),),
-        transaction_id=candidate.row_id,
+        candidate=minted.payment, created=(minted.created,),
+        transaction_id=minted.created.row_id,
     )
 
 
@@ -378,7 +373,7 @@ def _category_name(candidate: CandidateRow) -> "str | None":
     deposit, the Cash back item's for a redemption.
 
     Args:
-        candidate: The deposit's row, or the redemption's entry, whose
+        candidate: The deposit's payment, or the redemption's entry, whose
             category is its row's
             (:attr:`~._subjects.CandidateRow.category_id`).
 
@@ -455,11 +450,8 @@ def record_income_from_line(
             written.  A 400: every one is reachable by an ordinary owner
             working from a stale page.
     """
-    # ONE read of what this account's matches have claimed, for this act: the
-    # line refusal narrows with it.
     scope, answers = adds.scope, adds.review.answers
-    matched = matched_subjects(scope.account_id)
-    line = _load_line(creation, matched, scope, answers)
+    line = _load_line(creation, scope, answers)
     amount = Decimal(str(line.amount))
     # **A redemption whatever was answered** (step#1038): no stored answer is
     # read for one, so none can file it elsewhere.

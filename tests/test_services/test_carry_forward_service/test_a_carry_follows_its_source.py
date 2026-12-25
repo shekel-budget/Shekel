@@ -25,6 +25,7 @@ from app.services import (
 )
 from app.services.balance_at import BalanceContext
 from app.services.row_valuation import settled_figure
+from tests._events import purchases_of
 from tests._test_helpers import (
     definition_firing_twice_in_a_paycheck,
     generate_row_of,
@@ -119,7 +120,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             )
             _assert_rolled_into(target, "135.00", source)
 
-            entry_service.delete_entry(errant.id, seed_user["user"].id)
+            entry_service.delete_entry(errant.ref, seed_user["user"].id)
             db.session.commit()
 
             assert settled_figure(source) == Decimal("40.00")
@@ -147,7 +148,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             _assert_rolled_into(target, "942.04", source)
 
             entry_service.update_entry(
-                purchase.id, seed_user["user"].id,
+                purchase.ref, seed_user["user"].id,
                 figure=typed(Decimal("67.96")),
             )
             db.session.commit()
@@ -169,7 +170,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             )
 
             entry_service.update_entry(
-                purchase.id, seed_user["user"].id,
+                purchase.ref, seed_user["user"].id,
                 figure=observed(Decimal("62.40")),
             )
             db.session.commit()
@@ -253,7 +254,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             db.session.commit()
 
             assert settled_figure(source) == Decimal("20.00")
-            assert source.purchases == []
+            assert not purchases_of(source)
             _assert_rolled_into(target, "180.00", source)
 
 
@@ -270,7 +271,7 @@ class TestAFullySpentEnvelopeIsLinkedToo:
             )
             _assert_rolled_into(target, "100.00", source)
 
-            entry_service.delete_entry(errant.id, seed_user["user"].id)
+            entry_service.delete_entry(errant.ref, seed_user["user"].id)
             db.session.commit()
 
             _assert_rolled_into(target, "140.00", source)
@@ -302,7 +303,7 @@ class TestAFullySpentEnvelopeIsLinkedToo:
             assert target.pay_period_id == seed_periods[1].id
             _assert_rolled_into(target, "0.00", source, own="0.00")
 
-            entry_service.delete_entry(errant.id, seed_user["user"].id)
+            entry_service.delete_entry(errant.ref, seed_user["user"].id)
             db.session.commit()
 
             _assert_rolled_into(target, "40.00", source, own="0.00")
@@ -340,7 +341,7 @@ class TestAFullySpentEnvelopeIsLinkedToo:
             ):
                 _carry(seed_user, seed_periods[0], seed_periods[1])
             db.session.rollback()
-            assert source.settled_on is None
+            assert not source.status.is_settled
 
             transaction_service.settle_transaction(source)
             db.session.commit()

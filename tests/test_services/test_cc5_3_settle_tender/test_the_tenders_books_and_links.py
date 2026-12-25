@@ -10,7 +10,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
@@ -24,7 +24,7 @@ from app.services import (
 from app.services.cash_ledger import account_opening_fact
 from app.services.transaction_service import settle_transaction
 from tests._cards import add_savings
-from tests._events import event_of, in_balance, shown
+from tests._events import HowKnown, events_of, in_balance, shown
 from tests._test_helpers import an_entered_day, typed
 from tests.test_services.test_reconcile_service._helpers import _statement
 # Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
@@ -43,7 +43,7 @@ from ._helpers import (
     _ONE_DAY,
     _HOTEL,
     _hotel_bill,
-    _movement,
+    _payment,
     _revert,
     _per_day,
     _latest_anchor,
@@ -71,7 +71,7 @@ class TestTheBooksBoundaryIsTheTendersAccounts:
             on_checking = _hotel_bill(seed_user, seed_periods[0])
             settle_transaction(on_checking, settle_day=that_day)
             db.session.commit()
-            assert _movement(on_checking).settled_on == savings_opening
+            assert _payment(on_checking).happened_on == savings_opening
 
             on_savings = _hotel_bill(seed_user, seed_periods[0])
             with pytest.raises(ValidationError, match=r"books open on"):
@@ -81,8 +81,8 @@ class TestTheBooksBoundaryIsTheTendersAccounts:
             db.session.rollback()
             db.session.expire_all()
             fresh = db.session.get(Transaction, on_savings.id)
-            assert fresh.settled_on is None
-            assert fresh.covering_movements == []
+            assert not fresh.status.is_settled
+            assert not events_of(fresh)
 
     def test_a_correction_cannot_move_a_dated_payment_inside_the_tenders_opening(
         self, app, seed_user, seed_periods,
@@ -98,7 +98,7 @@ class TestTheBooksBoundaryIsTheTendersAccounts:
             )
             status_seam.record_clearing(txn, _latest_anchor(checking.id).id)
             db.session.commit()
-            anchor_id = _movement(txn).reconciled_by_id
+            anchor_id = _payment(txn).side.in_balance_id
             assert anchor_id is not None
 
             with pytest.raises(ValidationError, match=r"books open on"):
@@ -108,9 +108,9 @@ class TestTheBooksBoundaryIsTheTendersAccounts:
                 )
             db.session.rollback()
             db.session.expire_all()
-            movement = _movement(db.session.get(Transaction, txn.id))
-            assert movement.account_id == checking.id
-            assert movement.reconciled_by_id == anchor_id
+            payment = _payment(db.session.get(Transaction, txn.id))
+            assert payment.side.account_id == checking.id
+            assert payment.side.in_balance_id == anchor_id
             assert db.session.get(Transaction, txn.id).reconciled_by_id == anchor_id
 
     def test_a_day_move_and_a_tender_in_one_save_are_graded_on_the_day_the_payment_ends_with(
@@ -140,9 +140,9 @@ class TestTheBooksBoundaryIsTheTendersAccounts:
                 stated=transaction_service.StatedRecord(tender_account_id=savings.id),
             )
             db.session.commit()
-            movement = _movement(txn)
-            assert movement.account_id == savings.id
-            assert movement.settled_on == txn.settled_on == the_day_after.day
+            payment = _payment(txn)
+            assert payment.side.account_id == savings.id
+            assert txn.settled_on == payment.happened_on == the_day_after.day
 
             other = _hotel_bill(seed_user, seed_periods[0])
             settle_transaction(other, settle_day=the_day_after)
@@ -154,9 +154,9 @@ class TestTheBooksBoundaryIsTheTendersAccounts:
                 )
             db.session.rollback()
             db.session.expire_all()
-            movement = _movement(db.session.get(Transaction, other.id))
-            assert movement.account_id == other.account_id
-            assert movement.settled_on == the_day_after.day
+            payment = _payment(db.session.get(Transaction, other.id))
+            assert payment.side.account_id == other.account_id
+            assert payment.happened_on == the_day_after.day
 
 
 def _linked_here_and_paid_from_savings(seed_user, seed_periods):
@@ -187,7 +187,7 @@ def _linked_here_and_paid_from_savings(seed_user, seed_periods):
         transaction_service.apply_requested_status(txn, txn.status_id, stated=record)
         db.session.commit()
     assert txn.reconciled_by_id == anchor_id
-    assert _movement(txn).account_id == savings.id
+    assert _payment(txn).side.account_id == savings.id
     return txn
 
 
@@ -209,7 +209,7 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
         """
         with app.app_context():
             txn = _linked_here_and_paid_from_savings(seed_user, seed_periods)
-            assert _movement(txn).reconciled_by_id is None
+            assert _payment(txn).side.in_balance_id is None
             moved_to = seed_periods[0].start_date + timedelta(days=1)
 
             transaction_service.apply_requested_status(
@@ -219,8 +219,8 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
             db.session.commit()
 
             assert (txn.settled_on, txn.reconciled_by_id) == (moved_to, None)
-            movement = _movement(txn)
-            assert (movement.settled_on, movement.reconciled_by_id) == (moved_to, None)
+            payment = _payment(txn)
+            assert (payment.happened_on, payment.side.in_balance_id) == (moved_to, None)
 
     def test_a_basis_rise_on_a_linked_row_does_not_copy_its_link_onto_a_movement_elsewhere(
         self, app, seed_user, seed_periods,
@@ -238,16 +238,16 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
         with app.app_context():
             txn = _linked_here_and_paid_from_savings(seed_user, seed_periods)
             anchor_id = txn.reconciled_by_id
-            observed = ref_cache.settled_day_basis_id(SettledDayBasisEnum.OBSERVED)
-            assert _movement(txn).settled_day_basis_id != observed
+            payment = _payment(txn)
+            assert payment.side.bank_day.known is not HowKnown.BANK
 
-            shown(event_of(txn), Decimal("-50.00"), txn.settled_on)
+            shown(payment, Decimal("-50.00"), payment.side.bank_day.day)
             db.session.commit()
 
             assert txn.reconciled_by_id == anchor_id
-            movement = _movement(txn)
-            assert movement.settled_day_basis_id == observed
-            assert movement.reconciled_by_id is None
+            payment = _payment(txn)
+            assert payment.side.bank_day.known is HowKnown.BANK
+            assert payment.side.in_balance_id is None
 
     def test_an_undo_takes_a_linked_payment_on_another_account(
         self, app, seed_user, seed_periods,
@@ -264,17 +264,17 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
             txn = _hotel_bill(seed_user, seed_periods[0], account=add_savings(seed_user))
             settle_transaction(txn, tender_account_id=checking.id)
             db.session.commit()
-            movement = _movement(txn)
+            movement = status_seam.covering_movement_of(txn)
             # Written here because no list ticks it: a paid bill is offered on a card's
             # list alone.  The new tables hold it, a payment in a balance (step#6237).
             movement.reconciled_by_id = _latest_anchor(checking.id).id
             db.session.commit()
-            assert _movement(txn).reconciled_by_id is not None
+            assert _payment(txn).side.in_balance_id is not None
 
             _revert(txn)
 
             db.session.expire(txn)
-            assert txn.entries == []
+            assert not events_of(txn)
             assert txn.reconciled_by_id is None
 
     def test_an_echo_of_a_since_archived_tender_is_not_gated(
@@ -303,7 +303,7 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
                 stated=transaction_service.StatedRecord(tender_account_id=savings.id),
             )
             db.session.commit()
-            assert _movement(txn).account_id == savings.id
+            assert _payment(txn).side.account_id == savings.id
 
             _revert(txn)
             with pytest.raises(ValidationError, match=r"archived, so a payment"):
@@ -347,8 +347,10 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
             db.session.commit()
 
             assert accepted.settled_count == 1
-            movement = _movement(txn)
-            assert (movement.account_id, movement.settled_on) == (savings.id, bank_day)
+            payment = _payment(txn)
+            assert (payment.side.account_id, payment.side.bank_day.day) == (
+                savings.id, bank_day,
+            )
             scenario_id = seed_user["scenario"].id
             assert _per_day(savings.id, scenario_id) == {bank_day: -_HOTEL}
             assert bank_day not in _per_day(checking.id, scenario_id)
@@ -371,7 +373,7 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
             observed_on = seed_periods[0].start_date + timedelta(days=3)
             statement = reconcile_service.Statement(
                 pay_calendar.calendar_for(seed_user["user"].id), savings.id,
-                _statement(savings.id, observed_on),
+                _statement(savings.id, observed_on), seed_user["scenario"].id,
             )
             settled = reconcile_service.record_reconciliation(
                 reconcile_service.ReconcileSubmission(
@@ -382,6 +384,6 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
             )
             db.session.commit()
             assert settled == 1
-            movement = _movement(txn)
-            assert (movement.account_id, movement.amount) == (savings.id, _HOTEL)
+            payment = _payment(txn)
+            assert (payment.side.account_id, payment.amount) == (savings.id, _HOTEL)
             assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)

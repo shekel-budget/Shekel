@@ -24,7 +24,7 @@ def _left_over(seed_user, first, due, effective_from):
     """What a pass from *effective_from* says of a row first due *first* and due *due*."""
     schedule = GenerationSchedule.for_pass(BalanceContext.build(seed_user["user"].id))
     return schedule.is_left_over(
-        Transaction(first_due_on=first, due_date=due), effective_from,
+        Transaction(first_due_on=first, stated_due_date=due), effective_from,
     )
 
 

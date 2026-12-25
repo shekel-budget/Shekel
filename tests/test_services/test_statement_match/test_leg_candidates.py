@@ -26,6 +26,7 @@ case still read on a plain transfer is read by another passing case (the
 bill beside one, by ``test_candidates``).
 """
 
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 
@@ -42,9 +43,10 @@ from app.services import (
     statement_match,
     transfer_service,
 )
+from app.services.bank_line_days import day_made
+from app.services.money_moved import explained
 from app.services.statement_match import (
     CandidateRow,
-    Candidates,
     MatchSubmission,
     ReviewedLine,
     ReviewedRow,
@@ -52,15 +54,11 @@ from app.services.statement_match import (
     accepted_register,
     as_reviewed,
     candidates_for,
-    matched_subjects,
 )
-from app.services.statement_match._acts import acts_of, named_rows
-from app.services.statement_match._offers import day_made
-from app.services.statement_match._claims import (
-    MatchedSubjects,
-    unmatched_rows,
-)
+from app.services.statement_match._acts import acts_of, named_rows, shares_named
+from app.services.statement_match._claims import unexplained
 from app.services.statement_match._valuation import repriced
+from tests._events import event_of, events_of, payment_of, side_on
 from tests._test_helpers import (
     an_entered_day,
     create_transfer,
@@ -189,7 +187,7 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
             assert leg.transfer_id == transfer.id
             assert leg.parent_id is None
             assert leg.transaction_id is None
-            assert leg.settled_on is None and not leg.is_settled
+            assert leg.bank_day is None and not leg.is_settled
             assert leg.version_id == transfer.version_id
             assert leg.period.period_id == transfer.pay_period_id
             # ruling#5258: no other statement has shown it, so the bank's
@@ -241,32 +239,32 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
             (first.id, Decimal("-400.00")), (second.id, -_AMOUNT),
         ]
 
-    def test_a_leg_is_not_claimed_by_an_entry_sharing_its_id(self):
+    def test_a_leg_is_not_claimed_by_an_entry_sharing_its_id(
+        self, app, db, seed_user,
+    ):
         """A transfer's id and a movement's are separate sequences, so N names both.
 
-        An act on this account naming entry 7 claims entry 7 -- never transfer
-        7's leg, which only :attr:`MatchedSubjects.legs` claims.
+        A match naming record N takes record N off the offers, and never transfer
+        N's planned side.
         """
+        transfer = _a_transfer(seed_user)
+        line = a_bank_line(
+            seed_user, an_import(seed_user), amount="-250.00",
+            posted_on=seed_user["bootstrap_period"].start_date,
+        )
+        scope = a_scope(seed_user)
+        statement_match.accept_match(
+            a_submission(scope, lines=[line], transfers=[transfer]), scope,
+        )
+        (payment,) = _side_records(transfer, seed_user["account"].id)
         leg = CandidateRow(
-            kind=RowKind.LEG, row_id=7, name="Transfer to Savings",
-            cash_amount=-_AMOUNT, settled_on=None, is_settled=False,
-            version_id=1, transfer_id=7,
+            kind=RowKind.LEG, row_id=payment.id, name="Transfer to Savings",
+            cash_amount=-_AMOUNT, bank_day=None, version_id=1,
+            transfer_id=payment.id,
         )
-        offered = Candidates(
-            rows=[leg], unpriceable=(), transfer_sides=(leg,),
-        )
+        record = replace(leg, kind=RowKind.SETTLEMENT)
 
-        entry_seven = MatchedSubjects(
-            lines=frozenset(), transactions=frozenset(),
-            entries=frozenset({7}), legs=frozenset(),
-        )
-        leg_seven = MatchedSubjects(
-            lines=frozenset(), transactions=frozenset(),
-            entries=frozenset(), legs=frozenset({7}),
-        )
-
-        assert unmatched_rows(offered, entry_seven) == [leg]
-        assert unmatched_rows(offered, leg_seven) == []
+        assert unexplained([leg, record]) == [leg]
 
     def test_a_deleted_transfer_is_not_offered(self, app, db, seed_user):
         """The parent's soft delete takes both sides off every screen."""
@@ -317,6 +315,7 @@ class TestAPaidSideIsItsLegsRecord:
         (out,) = _of_transfer(_offered(seed_user, checking.id).rows, transfer)
         (into,) = _of_transfer(_offered(seed_user, savings.id).rows, transfer)
 
+        moved = event_of(transfer)
         out_movement = _side_records(transfer, checking.id)[0]
         into_movement = _side_records(transfer, savings.id)[0]
         assert (out.kind, out.row_id) == (RowKind.SETTLEMENT, out_movement.id)
@@ -325,12 +324,14 @@ class TestAPaidSideIsItsLegsRecord:
         )
         assert out.cash_amount == -_AMOUNT
         assert into.cash_amount == _AMOUNT
-        for side, movement in ((out, out_movement), (into, into_movement)):
+        for side, account, movement in (
+            (out, checking, out_movement), (into, savings, into_movement),
+        ):
             assert side.transfer_id == transfer.id
             assert side.parent_id is None
             assert side.transaction_id is None
-            assert side.settled_on == movement.settled_on
-            assert side.settle_day_basis is SettledDayBasisEnum.ENTERED
+            assert side.bank_day.civil == side_on(moved, account).bank_day.day
+            assert side.bank_day.basis is SettledDayBasisEnum.ENTERED
             assert side.is_settled
             assert side.version_id == movement.version_id + transfer.version_id
 
@@ -351,14 +352,14 @@ class TestAPaidSideIsItsLegsRecord:
         db.session.flush()
 
         payments = [
-            (row.transfer_id, row.settled_on) for row in
+            (row.transfer_id, row.bank_day.civil) for row in
             _offered(seed_user, seed_user["account"].id).rows
             if row.kind is RowKind.SETTLEMENT
         ]
 
         assert payments == [
             (early.id, start + timedelta(days=2)),
-            (None, bill.settled_on),
+            (None, payment_of(bill).happened_on),
             (late.id, start + timedelta(days=7)),
         ]
 
@@ -373,7 +374,7 @@ class TestAPaidSideIsItsLegsRecord:
         transfer = _a_transfer(seed_user)
         _settle(seed_user, transfer)
         undo_payment(transfer)
-        assert _side_records(transfer, seed_user["account"].id) == []
+        assert not events_of(transfer)
 
         offered = _offered(seed_user, seed_user["account"].id)
         (only,) = _of_transfer(offered.rows, transfer)
@@ -444,17 +445,13 @@ class TestAcceptingALeg:
 
         assert accepted.settled_count == 1
         assert transfer.status.is_settled
+        moved = event_of(transfer)
+        assert side_on(moved, seed_user["account"]).bank_day.day == bank_day
+        assert side_on(moved, savings).bank_day.day == bank_day
+        assert moved.amount == _AMOUNT
         out = _side_records(transfer, seed_user["account"].id)[0]
         into = _side_records(transfer, savings.id)[0]
-        assert out.settled_on == bank_day
-        assert into.settled_on == bank_day
-        assert (
-            (out.expense_transfer or out.income_transfer).settled_figure
-            == _AMOUNT
-            and (into.expense_transfer or into.income_transfer).settled_figure
-            == _AMOUNT
-        )
-        assert matched_subjects(seed_user["account"].id).entries == {out.id}
+        assert explained({out.id, into.id}) == {out.id}
 
     def test_one_of_several_legs_is_accepted_alone(self, app, db, seed_user):
         """The re-price narrows to the named transfer: its sibling stays planned."""
@@ -527,7 +524,7 @@ class TestAcceptingALeg:
         db.session.flush()
         (act,) = acts_of(seed_user["user"].id, checking.id)
 
-        assert named_rows(act) == ({(transfer.id, checking.id)}, set())
+        assert named_rows(shares_named((act,))[act.id]) == ({(transfer.id, checking.id)}, set())
         (group,) = accepted_register(
             seed_user["user"].id, checking.id, limit=None,
         ).shown
@@ -550,13 +547,9 @@ class TestAcceptingALeg:
         )
         checking_id = seed_user["account"].id
 
-        claims = matched_subjects(checking_id)
-        still = unmatched_rows(_offered(seed_user, checking_id), claims)
-        on_savings = unmatched_rows(
-            _offered(seed_user, savings.id), matched_subjects(savings.id),
-        )
+        still = unexplained(_offered(seed_user, checking_id).rows)
+        on_savings = unexplained(_offered(seed_user, savings.id).rows)
 
-        assert claims.legs == {transfer.id}
         assert _of_transfer(still, transfer) == []
         (payment,) = _side_records(transfer, savings.id)
         assert [(r.kind, r.row_id) for r in _of_transfer(on_savings, transfer)] == [
@@ -595,10 +588,9 @@ class TestASettledTransferHoldingNoRecordOffersNothing:
             transfer.id, seed_user["user"].id, submitted=typed(Decimal("0.00")),
         )
         db.session.flush()
-        assert transfer.status.is_settled and [
-            _side_records(transfer, account_id)
-            for account_id in (transfer.from_account_id, transfer.to_account_id)
-        ] == [[], []], "the plant: a Paid transfer holding no record on either side"
+        assert transfer.status.is_settled and not events_of(transfer), (
+            "the plant: a Paid transfer holding no record on either side"
+        )
 
         for account_id in (transfer.from_account_id, transfer.to_account_id):
             rows = _offered(seed_user, account_id).rows

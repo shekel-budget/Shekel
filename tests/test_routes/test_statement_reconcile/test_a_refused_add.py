@@ -13,7 +13,7 @@ from decimal import Decimal
 import pytest
 
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
+from tests._events import all_events
 from tests.test_routes._statement_forms import (
     reconcile_form_fields,
     reconcile_offerable,
@@ -87,9 +87,7 @@ def _box(card, line):
 def _amounts(db):
     """Return every purchase on the books, by amount."""
     db.session.expire_all()
-    return sorted(
-        entry.amount for entry in db.session.query(TransactionEntry)
-    )
+    return sorted(one.amount for one in all_events())
 
 
 def _pressed(auth_client, seed_user, fields, page):

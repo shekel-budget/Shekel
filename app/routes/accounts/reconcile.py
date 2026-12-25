@@ -68,7 +68,6 @@ from app.services import (
 from app.services.account_projection import is_revolving
 from app.services.account_resolver import holds_anchored_cash
 from app.services.balance_at import BalanceContext
-from app.services.pay_calendar import PayCalendar, calendar_for
 from app.utils.auth_helpers import require_owner
 from app.utils.digit_strings import parse_row_id, parse_row_ids
 from app.utils.error_fragments import flatten_schema_errors
@@ -328,7 +327,7 @@ def governing_statement(account: Account) -> "cash_ledger.AnchorPoint | None":
 
 
 def reconcile_statement(
-    account: Account, calendar: PayCalendar,
+    account: Account, ctx: BalanceContext,
 ) -> "reconcile_service.Statement | None":
     """Return the STATEMENT this account is being reconciled against.
 
@@ -339,25 +338,20 @@ def reconcile_statement(
     reported and builds its own from it (ruling R-CC79).  It pairs the
     governing assertion with the requester's pay calendar, which is what makes
     every row the panel offers datable and is the OWNERSHIP scope every arm
-    narrows by.
+    narrows by, and with the budget the pass is drawn for.
 
-    **The calendar comes from the caller and is not resolved here**, for
-    :func:`governing_statement`'s reason: the cash detail page already holds one
-    on its read pass (``ctx.calendar()``), and a second derivation inside one
-    render is two answers to "what are this owner's paydays".  That package
-    builds no read pass, so the HTTP tier is where that read belongs
-    (``pay_calendar:C11``).
+    **Both come off the caller's read pass and are not resolved here**, for
+    :func:`governing_statement`'s reason: the page already holds one, and a
+    second derivation inside one render is two answers to "what are this owner's
+    paydays".  That package builds no read pass, so the HTTP tier is where that
+    read belongs (``pay_calendar:C11``).
 
     An account carrying NO assertion answers ``None`` -- there is nothing for an
     offer to be inside of -- and its caller renders the panel's empty state.
-    On that path the caller has already paid for a calendar it does not use;
-    the state is fixture-only in production (``cash_ledger.governing_anchor``),
-    and resolving the calendar lazily would mean this value could not be built
-    in one expression.
 
     Args:
         account: The account to reconcile.  Caller owns the ownership check.
-        calendar: The requester's pay calendar.
+        ctx: The requester's read pass.
 
     Returns:
         The :class:`~app.services.reconcile_service.Statement`, or ``None`` for
@@ -366,7 +360,9 @@ def reconcile_statement(
     anchor = governing_statement(account)
     if anchor is None:
         return None
-    return reconcile_service.Statement(calendar, account.id, anchor)
+    return reconcile_service.Statement(
+        ctx.calendar(), account.id, anchor, ctx.scenario_id,
+    )
 
 
 def reconcile_context(
@@ -537,7 +533,7 @@ def prompt_fragment(
     context = reconcile_context(
         account, panel="reconcile-panel-modal",
         statement=reconcile_service.Statement(
-            ctx.calendar(), account.id, governing,
+            ctx.calendar(), account.id, governing, ctx.scenario_id,
         ),
         ctx=ctx,
     )
@@ -576,7 +572,7 @@ def reconcile_panel(account_id):
         "accounts/_reconcile_panel.html",
         **reconcile_context(
             account, panel=panel_id(account.id),
-            statement=reconcile_statement(account, ctx.calendar()),
+            statement=reconcile_statement(account, ctx),
             ctx=ctx,
         ),
     )
@@ -652,7 +648,9 @@ def record_reconciliation(account_id):
     # across the commit would be two answers to one question with a write
     # between them.  Nothing on this path creates or retires a payday, so the
     # one answer stays true for the whole request.
-    statement = reconcile_statement(account, calendar_for(current_user.id))
+    statement = reconcile_statement(
+        account, BalanceContext.build(current_user.id),
+    )
     if statement is None:
         # No balance has ever been asserted for this account, so there is
         # nothing for an offer to be inside of.  Unreachable through the UI

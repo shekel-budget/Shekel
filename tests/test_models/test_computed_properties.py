@@ -673,7 +673,7 @@ class TestPaycheckBreakdownTotals:
         assert expected == Decimal("-200.00")
 
 
-# ── Transaction.days_until_due / days_paid_before_due ──────────────
+# ── Transaction.days_until_due ─────────────────────────────────────
 
 
 class TestDaysUntilDue:
@@ -794,70 +794,3 @@ class TestSettleDayRefusesAnInstant:
         """
         assert reject_settle_instant(date(2026, 3, 4)) == date(2026, 3, 4)
         assert reject_settle_instant(None) is None
-
-
-class TestDaysPaidBeforeDue:
-    """Tests for Transaction.days_paid_before_due computed property."""
-
-    def _make_txn(self, seed_user, seed_periods, due_date_val, settled_on_val):
-        """Helper: a bill due on *due_date_val*, paid on *settled_on_val* or, for None, open."""
-        return add_txn(
-            db.session, seed_user, seed_periods[0], "Test Paid Timing", "100.00",
-            status_enum=(
-                StatusEnum.PROJECTED if settled_on_val is None else StatusEnum.DONE
-            ),
-            due_date=due_date_val, category_key="Groceries", settled_on=settled_on_val,
-        )
-
-    def test_days_paid_before_due_early(self, app, seed_user, seed_periods):
-        """Paid 3 days before due returns 3 (positive = early)."""
-        with app.app_context():
-            due = date(2026, 3, 15)
-            paid = date(2026, 3, 12)
-            txn = self._make_txn(seed_user, seed_periods, due, paid)
-            assert txn.days_paid_before_due == 3
-
-    def test_days_paid_before_due_late(self, app, seed_user, seed_periods):
-        """Paid 2 days after due returns -2 (negative = late)."""
-        with app.app_context():
-            due = date(2026, 3, 15)
-            paid = date(2026, 3, 17)
-            txn = self._make_txn(seed_user, seed_periods, due, paid)
-            assert txn.days_paid_before_due == -2
-
-    def test_days_paid_before_due_no_settle_day(self, app, seed_user, seed_periods):
-        """No settle day returns None -- an unsettled row's timeliness is moot."""
-        with app.app_context():
-            txn = self._make_txn(
-                seed_user, seed_periods,
-                due_date_val=date(2026, 3, 15),
-                settled_on_val=None,
-            )
-            assert txn.days_paid_before_due is None
-
-    def test_days_paid_before_due_is_exact_civil_date_arithmetic(
-        self, app, seed_user, seed_periods,
-    ):
-        """A settle ON the due date is on time (0), with no timezone in it.
-
-        **This test used to carry the F3 rule and no longer can, by
-        construction.**  It pinned an 8:05pm-Eastern settle -- stored as
-        2026-01-16 01:05 UTC -- reporting 0 against a 2026-01-15 due date,
-        because the property converted the instant to the display timezone
-        before truncating it; truncating in UTC reported -1, a day late by
-        wall-clock drift.  Plan step X-f1 removed the conversion along with the
-        instant: both operands are civil dates now and the subtraction is exact.
-
-        **The rule did not disappear, it MOVED to the write door**, which is the
-        only place an instant still becomes a day:
-        ``test_status_seam.py::TestApplyStatusChangeSettleDay::``
-        ``test_the_stamped_day_is_the_users_day_not_the_process_utc_day``
-        freezes the clock at an evening-Eastern instant and asserts the seam
-        records the Eastern day.  Naming that here matters: a reader who finds
-        this test looking for F3's coverage must be sent to where it lives, not
-        left thinking it was dropped.
-        """
-        with app.app_context():
-            due = date(2026, 1, 15)
-            txn = self._make_txn(seed_user, seed_periods, due, due)
-            assert txn.days_paid_before_due == 0

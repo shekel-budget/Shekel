@@ -221,6 +221,29 @@ class TestTheSettingShownBack:
         view = pay_period_view(DEVELOPER, 6, date(2026, 3, 1))
         assert (view.pay_date, view.period_end) == (date(2026, 3, 26), date(2026, 3, 20))
 
+    def test_a_history_stated_lists_its_paydays_and_the_box_keeps_one_the_form_takes(self):
+        """On 03-01 with paychecks said to begin in 2025: the next is 03-12, before the record.
+
+        03-26 less 14 is 03-12, whose period runs 02-21 (02-26 less 6, and a
+        day) to 03-06.  The Pay Date stays 03-26: it is posted with every save,
+        and the form refuses a stub from before the record.
+        """
+        stated = PayCalendar.from_paydays(
+            [(period.period_id, period.start_date) for period in DEVELOPER.periods],
+            (DEVELOPER_ERA,), user_id=1, history_opens_on=date(2025, 1, 1),
+        )
+        view = pay_period_view(stated, 6, date(2026, 3, 1))
+        assert view.upcoming[0] == UpcomingPaycheck(
+            date(2026, 3, 12), PaidDays(date(2026, 2, 21), date(2026, 3, 6)),
+        )
+        assert [paycheck.payday for paycheck in view.upcoming[1:]] == [
+            date(2026, 3, 26), date(2026, 4, 9),
+        ]
+        assert days_before_payday(stated, view.pay_date, view.period_end) == 6
+        assert view.pay_date == date(2026, 3, 26)
+        with pytest.raises(ValidationError, match="your pay record starts 2026-03-26"):
+            days_before_payday(stated, date(2026, 3, 12), date(2026, 3, 6))
+
     def test_a_holiday_payday_shown_back_re_saves_to_the_same_gap(self):
         """On 12-01-2030 the latest payday is the Wed 11-27 holiday one: 11-27 and 11-22 give 6."""
         calendar = _thanksgiving(BusinessDayShiftEnum.PRIOR)

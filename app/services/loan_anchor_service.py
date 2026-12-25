@@ -457,8 +457,7 @@ def _earliest_payment_moved_on(account: Account) -> date | None:
 
     **One refusal moved downstream with that read, and is gone.**  A
     settled payment whose movement carried no day (ruling R-BAL147's drift)
-    answered ``None`` here, where the walk-day read raised
-    :class:`~app.exceptions.UndatedSettleError`, and the walk's own refusal
+    answered ``None`` here, where the walk-day read raised, and the walk's own refusal
     stood behind it until plan step balance:X-bi-6-5's third leaf: the
     status-band rule refuses that state at commit, so a settled payment's
     movement carries its day.

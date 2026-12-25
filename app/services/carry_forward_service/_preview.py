@@ -19,23 +19,21 @@ from app.services.cash_ledger import (
     DefinitionDay,
     amounts_by_key,
     stated_prices,
-    unspent_budget,
 )
+from app.services.money_moved import purchases_of
 from app.services.pay_calendar import DerivedPeriod
-from app.services.row_valuation import purchases_total
+from app.services.planned_and_spent import planned_and_spent
 from app.services.transfer_legs import PlanItem, TransferLeg, cell_key, leg_of
 
+from ._carried_dates import _CarriedDate, _discrete_dates, _transfer_dates
 from ._context import (
     _build_carry_forward_context,
-    _CarriedDate,
     _CarryForwardContext,
     _classify_leftover_target,
-    _discrete_dates,
     _empty_rows,
     _is_finalised,
     _TargetKind,
     _TargetResolution,
-    _transfer_dates,
 )
 
 
@@ -70,7 +68,7 @@ BLOCK_AMBIGUOUS_TARGETS = "ambiguous_targets"
 BLOCK_CLOSED_TARGET = "closed_target"
 # A placed row or transfer that moves whole has nowhere to land: the target holds
 # a row of its definition, or another row answers the day the move would date it
-# (``_context._CarriedDate``).
+# (``_carried_dates._CarriedDate``).
 BLOCK_NOWHERE_TO_LAND = "nowhere_to_land"
 # A card's payoff row carried to an earlier paycheck than its own, which no
 # payoff row may move to (**ruling#4910**).
@@ -112,10 +110,9 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
             other), and a payoff row is one of its transfers, which the
             transfer door cancels where it would move any other.
         blocked: True if ``carry_forward_unpaid`` would refuse this
-            row (raising ``ValidationError`` and aborting the batch).  Two
-            things a transfer's move can meet are said only at the Confirm:
-            ruling R-C's refusal on a loan payment, and the undated index on a
-            transfer answering no occurrence, which finding#2992 owns.
+            row (raising ``ValidationError`` and aborting the batch).  One
+            thing a transfer's move can meet is said only at the Confirm:
+            ruling R-C's refusal on a loan payment.
         block_reason_code: Stable identifier for the block category
             when ``blocked`` is True; ``None`` otherwise.  See the
             ``BLOCK_*`` module constants.
@@ -125,6 +122,9 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
             ``sum(entries)`` of the source row
             -- the actual amount the source will settle at.  ``None``
             for every other plan.
+        holds_purchases: The same plans.  Whether anything was bought under it,
+            which an ``entries_sum`` of ``$0.00`` does not say: a purchase and
+            its whole refund come to nothing too.
         leftover: The same plans.  ``max(0, estimated - entries_sum)``
             -- the amount that would roll forward, or, of a returning one,
             that stays in checking.  ``None`` for every other plan.
@@ -147,9 +147,8 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
         beside_a_bill: Envelope-only.  True where the item is a bill in the
             target, so what rolls waits there on a line of its own
             (step#6530's Decision).
-        due_after: The date a PLACED row or transfer, or a repeating one on a card, is
-            left with (rulings **R-BAL33**, **R-BAL93**, **ruling#2976**,
-            **ruling#2991**), so the modal says which
+        due_after: The date a PLACED row or transfer, or a repeating one on a card,
+            shows once moved (**ruling#2976**, **ruling#2991**), so the modal says which
             rows keep their dates and which take new ones.  ``None`` for every
             other row, whose date the move does not write.
         payoff_says: Payoff-only.  Which payoff rows the batch cancels and which
@@ -157,7 +156,7 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
             (``transfer_service.PayoffMove.says``).  ``None`` for every other
             kind, and for a blocked one, whose ``block_reason`` says why.
 
-    Pylint: ``too-many-instance-attributes`` (14/7) -- this is a cohesive
+    Pylint: ``too-many-instance-attributes`` (15/7) -- this is a cohesive
     value record -- one source row's planned carry-forward action -- read
     flat by its sole consumer, the carry-forward preview modal, which
     iterates ``preview.plans`` and renders one list item per plan.  The
@@ -175,6 +174,7 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
     block_reason_code: Optional[str] = None
     block_reason: Optional[str] = None
     entries_sum: Optional[Decimal] = None
+    holds_purchases: bool = False
     leftover: Optional[Decimal] = None
     target_estimated_before: Optional[Decimal] = None
     target_estimated_after: Optional[Decimal] = None
@@ -475,18 +475,16 @@ def _build_envelope_plan(
     Returns:
         The plan, its destination fields at their defaults.
     """
-    entries_sum = purchases_total(source_txn.purchases)
-    # The leftover is the one producer's (``cash_ledger.unspent_budget``), the
-    # term the amount model adds to the target once the source is linked: its
-    # refund rule and its overspend floor (ruling bank_import:R-IK) are stated
-    # there once.
-    leftover = unspent_budget(budget, source_txn.purchases)
+    # What is left is the figure the amount model adds to the target once the
+    # source is linked (``cash_ledger._carry``): the one value answers both.
+    money = planned_and_spent(source_txn, budget)
     return CarryForwardPlan(
         item=source_txn,
         kind=kind,
         budget=budget,
-        entries_sum=entries_sum,
-        leftover=leftover,
+        entries_sum=money.spent,
+        holds_purchases=bool(purchases_of(source_txn)),
+        leftover=money.left,
     )
 
 
@@ -529,7 +527,7 @@ def _resolve_envelope_target_fields(
         ``base + leftover`` once the source is linked to it: the amount
         model adds the source's unspent budget to the row's own amount
         (``cash_ledger.amounts_by_key``), which is what *leftover* is
-        (``cash_ledger.unspent_budget``).  ``target_will_be_generated``
+        (:func:`_build_envelope_plan`).  ``target_will_be_generated``
         flags the three cases where a new row appears (engine-generated
         canonical, fresh override row, or a rule-less definition's row
         placed in the target, ruling **R-BAL44**) so the modal can word it
@@ -756,7 +754,7 @@ def _build_discrete_plan(
     A row of a recurring definition never blocks: the relaxed partial unique
     index allows the moved row to coexist with any rule-generated sibling in
     the target period.  A placed row is re-placed, and can have nowhere to land
-    (:func:`._context._discrete_dates`).
+    (:func:`._carried_dates._discrete_dates`).
 
     Args:
         source_txn: The row that would move whole.
@@ -779,9 +777,9 @@ def _build_transfer_plan(
     """Plan for a transfer: move whole.
 
     The mutating path delegates to ``transfer_service.update_transfer``
-    which moves the parent and both legs together.  A placed transfer is
-    re-placed there and can have nowhere to land
-    (:func:`._context._transfer_dates`); the target period's ownership and
+    which moves the parent and both legs together.  What a placed transfer is
+    due once moved is decided there, and it can have nowhere to land
+    (:func:`._carried_dates._transfer_dates`); the target period's ownership and
     ``is_override`` are both already validated upstream.
 
     **The subject is the TRANSFER since plan step balance:X-bi-6-4c-2**, and

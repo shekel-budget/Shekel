@@ -13,16 +13,18 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.recurrence_rule import RecurrenceRule
-from app.models.statement_match import StatementMatchCreation
+from app.models.statement_import import BankStatementLine
 from app.models.template_amount_version import TemplateAmountVersion
 from app.services import statement_match, transfer_service
 from app.services.statement_import import delete_import
+from app.services.statement_match._acts import shares_named
 from app.services.statement_match._release import planned_removals
 from app.services.statement_match._subjects import RowKind
 from app.services.statement_match._removals import ReleasedMatch
 from app.services.template_amount_service import amount_versions
 from app.routes.accounts._statement_release import _release_report
 
+from tests._events import Plan, all_made, matches
 from tests._form_controls import enabled_form_controls
 
 from .._builders import a_bank_line, a_scope, a_submission, an_import
@@ -33,7 +35,7 @@ from ._helpers import (
     balance_of,
     definitions_of,
     make,
-    matches_of,
+    the_stored_match,
     transfers_of,
 )
 
@@ -87,8 +89,9 @@ def _undo(seed_user, account, match_id):
 
 
 def _record():
-    """Return the one record of a made transfer, or ``None``."""
-    return db.session.query(StatementMatchCreation).one_or_none()
+    """Return the one record of a made transfer, as stored now."""
+    (record,) = all_made()
+    return record
 
 
 def _balances(seed_user, savings):
@@ -149,7 +152,7 @@ class TestWithNoOtherLineItGoes:
         assert db.session.query(TemplateAmountVersion).filter(
             TemplateAmountVersion.transfer_template_id.isnot(None),
         ).count() == 0
-        assert matches_of(seed_user) == []
+        assert not matches()
         assert savings.id is not None
 
         # One transfer removed, which Checking stops recording as -$500.00.
@@ -185,9 +188,9 @@ class TestWithNoOtherLineItGoes:
         """The act's band and the import page both name the transfer at -$500.00."""
         _, _, made = _pressed(seed_user)
         (transfer,) = transfers_of(seed_user)
-        (match,) = matches_of(seed_user)
+        match = the_stored_match()
 
-        planned = planned_removals(match)
+        planned = planned_removals(match, shares_named((match,))[match.id])
         folded = statement_match.removals_by_match(
             seed_user["user"].id, seed_user["account"].id, {made.match_id},
         )[made.match_id]
@@ -208,17 +211,19 @@ class TestItGoesWithTheLastLine:
     ):
         """Checking's line comes free; the transfer stays; Savings' act holds the record."""
         savings, _, made = _pressed(seed_user)
-        accepted, _ = _matched_on_savings(seed_user, savings)
+        _matched_on_savings(seed_user, savings)
+        [savings_line] = db.session.query(BankStatementLine).filter_by(account_id=savings.id)
         before = _balances(seed_user, savings)
 
         released = _undo(seed_user, seed_user["account"], made.match_id)
 
         (transfer,) = transfers_of(seed_user)
         assert len(definitions_of(seed_user)) == 1
-        assert [act.id for act in matches_of(seed_user)] == [accepted.match_id]
+        (match,) = matches()
+        assert (match.account_id, match.line_ids) == (savings.id, {savings_line.id})
         record = _record()
-        assert (record.match_id, record.account_id, record.transfer_id) == (
-            accepted.match_id, savings.id, transfer.id,
+        assert (record.line_ids, record.account_id, record.what) == (
+            {savings_line.id}, savings.id, Plan(transfer.id, is_transfer=True),
         )
         assert (released.removed_rows, released.kept_transfers) == (0, 1)
         # Nothing left the books: both sides still record the $500.00.
@@ -267,13 +272,13 @@ class TestMatchingTheOtherLineIsNotAnEdit:
         savings, _, _ = _pressed(seed_user)
         (transfer,) = transfers_of(seed_user)
         pressed_at = transfer.version_id
-        assert _record().created_version_id == pressed_at
+        assert _record().version == pressed_at
 
         _matched_on_savings(seed_user, savings)
 
         db.session.expire_all()
         assert transfer.version_id != pressed_at
-        assert _record().created_version_id == transfer.version_id
+        assert _record().version == transfer.version_id
 
     def test_the_match_never_writes_the_DEFINITION(self, app, db, seed_user):
         """task#5699: its revision stands, so the record's needs no restamp.
@@ -285,13 +290,13 @@ class TestMatchingTheOtherLineIsNotAnEdit:
         savings, _, _ = _pressed(seed_user)
         (definition,) = definitions_of(seed_user)
         pressed_at = definition.version_id
-        assert _record().created_definition_version_id == pressed_at
+        assert _record().definition_version == pressed_at
 
         _matched_on_savings(seed_user, savings)
 
         db.session.expire_all()
         assert definition.version_id == pressed_at
-        assert _record().created_definition_version_id == pressed_at
+        assert _record().definition_version == pressed_at
 
     def test_an_edit_made_BEFORE_the_match_is_not_restamped(
         self, app, db, seed_user,
@@ -305,7 +310,7 @@ class TestMatchingTheOtherLineIsNotAnEdit:
         _matched_on_savings(seed_user, savings)
 
         db.session.expire_all()
-        assert _record().created_version_id == pressed_at
+        assert _record().version == pressed_at
         assert transfer.version_id != pressed_at
 
     def test_so_the_last_undo_after_an_EARLIER_edit_keeps_it(
@@ -380,9 +385,11 @@ class TestOneMatchOverTwoMadeTransfers:
     @staticmethod
     def _record_of(transfer):
         """Return the record of the button's act naming *transfer*."""
-        return db.session.query(StatementMatchCreation).filter(
-            StatementMatchCreation.transfer_id == transfer.id,
-        ).one()
+        (record,) = [
+            made for made in all_made()
+            if made.what == Plan(transfer.id, is_transfer=True)
+        ]
+        return record
 
     def test_the_current_record_follows_and_the_stale_one_keeps_its_press(
         self, app, db, seed_user,
@@ -396,10 +403,10 @@ class TestOneMatchOverTwoMadeTransfers:
         # The match wrote both, and the rename had already moved the second.
         assert current.version_id != pressed_at[0]
         assert renamed.version_id != pressed_at[1]
-        assert self._record_of(current).created_version_id == (
+        assert self._record_of(current).version == (
             current.version_id
         )
-        assert self._record_of(renamed).created_version_id == pressed_at[1]
+        assert self._record_of(renamed).version == pressed_at[1]
 
     def test_so_the_last_undo_removes_the_unedited_one_and_keeps_the_renamed(
         self, app, db, seed_user,
@@ -438,8 +445,8 @@ class TestAnEditedTransferIsTheOwners:
         (transfer,) = transfers_of(seed_user)
         _rename(seed_user, transfer)
         before = _balances(seed_user, savings)
-        (match,) = matches_of(seed_user)
-        planned = planned_removals(match)
+        match = the_stored_match()
+        planned = planned_removals(match, shares_named((match,))[match.id])
         assert (planned.rows, planned.refusal) == ((), None)
 
         released = _undo(seed_user, seed_user["account"], made.match_id)
@@ -448,8 +455,8 @@ class TestAnEditedTransferIsTheOwners:
             "Rainy day savings",
         ]
         assert len(definitions_of(seed_user)) == 1
-        assert matches_of(seed_user) == []
-        assert _record() is None
+        assert not matches()
+        assert not all_made()
         assert (released.removed_rows, released.kept_transfers) == (0, 1)
         assert _balances(seed_user, savings) == before
 
@@ -459,14 +466,14 @@ class TestAnEditedTransferIsTheOwners:
         """A recurring definition's occurrence is not the one-time transfer the act made."""
         _, _, _ = _pressed(seed_user)
         (transfer,) = transfers_of(seed_user)
-        (match,) = matches_of(seed_user)
+        match = the_stored_match()
         with db.session.no_autoflush:
             transfer.template.recurrence_rule = RecurrenceRule(
                 starts_on=a_day(seed_user),
             )
-            assert transfer.version_id == _record().created_version_id
+            assert transfer.version_id == _record().version
 
-            planned = planned_removals(match)
+            planned = planned_removals(match, shares_named((match,))[match.id])
 
         assert (planned.rows, planned.kept_transfers) == ((), 1)
         db.session.rollback()
@@ -495,8 +502,8 @@ class TestAnEditOnTheTransfersPageIsTheOwners:
 
         assert [kept.id for kept in transfers_of(seed_user)] == [transfer.id]
         (definition,) = definitions_of(seed_user)
-        assert matches_of(seed_user) == []
-        assert _record() is None
+        assert not matches()
+        assert not all_made()
         assert (released.removed_rows, released.kept_transfers) == (0, 1)
         # Nothing left the books: Checking still -$500.00, Savings +$500.00.
         assert _balances(seed_user, savings) == before
@@ -560,12 +567,12 @@ class TestAnEditOnTheTransfersPageIsTheOwners:
         """Renamed there, then Savings matched, both undone: the last undo keeps it."""
         savings, _, made = _pressed(seed_user)
         (transfer,) = transfers_of(seed_user)
-        pressed_at = _record().created_definition_version_id
+        pressed_at = _record().definition_version
         _saved_on_the_page(auth_client, transfer, name="Rainy day savings")
 
         accepted, _ = _matched_on_savings(seed_user, savings)
 
-        assert _record().created_definition_version_id == pressed_at
+        assert _record().definition_version == pressed_at
         _undo(seed_user, seed_user["account"], made.match_id)
         released = _undo(seed_user, savings, accepted.match_id)
         assert [kept.id for kept in transfers_of(seed_user)] == [transfer.id]

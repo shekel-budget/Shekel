@@ -61,9 +61,9 @@ class TestAPurchaseIsAPostingSourceOfItsOwn:
                 seed_user, db.session, seed_periods[0], "Food",
                 Decimal("100.00"),
             )
-            entry = _add_purchase(txn, "40.00")
+            purchase = _add_purchase(txn, "40.00")
             db.session.commit()
-            entry_id = entry.id
+            entry_id = purchase.ref
 
             entry_service.update_entry(
                 entry_id, user_id, settle_day=an_entered_day(seed_periods[0].start_date),
@@ -99,10 +99,10 @@ class TestAPurchaseIsAPostingSourceOfItsOwn:
                 seed_user, db.session, seed_periods[0], "Food",
                 Decimal("100.00"),
             )
-            entry = _add_purchase(txn, "40.00")
+            purchase = _add_purchase(txn, "40.00")
             db.session.commit()
             entry_service.update_entry(
-                entry.id, user_id, settle_day=an_entered_day(seed_periods[0].start_date),
+                purchase.ref, user_id, settle_day=an_entered_day(seed_periods[0].start_date),
             )
             db.session.commit()
             old_category = category_key(
@@ -142,9 +142,9 @@ class TestAPurchaseIsAPostingSourceOfItsOwn:
                 seed_user, db.session, seed_periods[0], "Food",
                 Decimal("100.00"),
             )
-            entry = _add_purchase(txn, "40.00")
+            purchase = _add_purchase(txn, "40.00")
             db.session.commit()
-            entry_id, txn_id = entry.id, txn.id
+            entry_id, txn_id = purchase.ref, txn.id
             entry_service.update_entry(
                 entry_id, user_id, settle_day=an_entered_day(seed_periods[0].start_date),
             )
@@ -183,9 +183,9 @@ class TestAPurchaseIsAPostingSourceOfItsOwn:
                 seed_user, db.session, seed_periods[0], "Food",
                 Decimal("100.00"),
             )
-            entry = _add_purchase(txn, "40.00")
+            purchase = _add_purchase(txn, "40.00")
             db.session.commit()
-            entry_id = entry.id
+            entry_id = purchase.ref
             before = account_net(
                 db.session, checking.id, seed_user["scenario"].id,
             )

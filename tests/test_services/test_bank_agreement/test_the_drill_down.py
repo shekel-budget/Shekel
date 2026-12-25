@@ -8,7 +8,7 @@ import pytest
 from app.models.statement_import import BankStatementLine
 from app.services import bank_agreement, transaction_service
 from app.services.balance_at import BalanceContext
-from tests._events import bought, event_of, matched, paid
+from tests._events import bought, event_of, matched, paid, payment_of
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -93,11 +93,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
                     BankStatementLine.account_id == seed_user["account"].id,
                 ).order_by(BankStatementLine.id)
             ]
-            entry_ids = {
-                movement.id
-                for txn in (first, second)
-                for movement in txn.covering_movements
-            }
+            entry_ids = {payment_of(txn).ref for txn in (first, second)}
 
             detail = bank_agreement.day_detail(
                 seed_user["account"],
@@ -196,8 +192,8 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
         """Both flags, against a real accepted match.
 
         A FIRING control: with the flag hardcoded ``False`` the whole
-        ``matched_subjects`` claim read, both template branches and their copy
-        are dead, and the screen tells the owner nothing is explained when
+        read of what a match explains, both template branches and their copy are
+        dead, and the screen tells the owner nothing is explained when
         everything is.  The axis no other test in this package varies.
 
         The app-side member names the row's PAYMENT, its covering movement
@@ -270,7 +266,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
                 txn, settle_day=an_entered_day(date(2026, 3, 3)),
             )
             db.session.flush()
-            assert len(txn.covering_movements) == 1
+            assert payment_of(txn) is not None
             line = db.session.query(BankStatementLine).filter(
                 BankStatementLine.account_id == seed_user["account"].id,
             ).one()
@@ -292,7 +288,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
         """The two-subject split, which no other test reaches.
 
         A purchase is a cash fact in its own right, carrying an ``entry_id``,
-        so its name comes from ``transaction_entries.description`` and its
+        so its name comes from the purchase's own description and its
         match state from the ENTRY rather than the parent.  With the entry
         branch dead the row renders as ``(unnamed)`` -- and that branch is
         precisely what ``_rows_on``'s docstring names as the reason the lookup

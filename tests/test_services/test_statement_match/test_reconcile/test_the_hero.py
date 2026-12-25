@@ -100,7 +100,8 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         """
         return AgreementDay(
             day=day, bank_lines=Decimal("0.00"), recorded=Decimal("0.00"),
-            waiting=Decimal("0.00"), asserted=Decimal("0.00"),
+            waiting=Decimal("0.00"), early=Decimal("0.00"),
+            caught_up=Decimal("0.00"), asserted=Decimal("0.00"),
             app_balance=Decimal(books), waiting_through=Decimal("0.00"),
             bank_balance=None if bank is None else Decimal(bank),
         )
@@ -121,6 +122,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         """
         return AgreementDay(
             day=day, bank_lines=Decimal("0.00"), recorded=None, waiting=None,
+            early=None, caught_up=None,
             asserted=None, app_balance=None, waiting_through=None,
             bank_balance=None if bank is None else Decimal(bank),
         )
@@ -138,6 +140,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         """
         return AgreementDay(
             day=day, bank_lines=Decimal("0.00"), recorded=None, waiting=None,
+            early=None, caught_up=None,
             asserted=None, app_balance=Decimal(books),
             waiting_through=Decimal("0.00"),
             bank_balance=None if bank is None else Decimal(bank),
@@ -485,7 +488,7 @@ class TestACaptionCountsOnlyWhatItsTabCanDraw:
     ):
         """Skipping SILENTLY was the original defect (reviews, 2026-08-20).
 
-        Such an act goes on claiming its transactions in ``matched_subjects``,
+        Such an act goes on explaining its records (``money_moved.explained``),
         so those rows can never be matched again and no release control exists
         to free them.  The alarm moved from the fold to the counts read with
         the clause; what may not happen is that it stops being raised.

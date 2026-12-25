@@ -223,7 +223,7 @@ def render_card_page(account: Account, refused: RefusedSave | None = None) -> st
     context = {
         **reconcile_context(
             account, panel=panel_id(account.id),
-            statement=reconcile_statement(account, ctx.calendar()),
+            statement=reconcile_statement(account, ctx),
             ctx=ctx,
         ),
         **card_page_context(

@@ -16,16 +16,18 @@ from app import ref_cache
 from app.enums import SettledDayBasisEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.statement_match import StatementMatch
-from app.services import pay_calendar, status_seam
+from app.services import pay_calendar
 from app.services.statement_match import (
     RowKind,
     accept_match,
-    matched_subjects,
 )
+from app.services.statement_match._claims import unexplained
 from app.services.transaction_service import settle_transaction
 from app.services.ledger_lines import linked_key
+from tests._events import BankDay, HowKnown, Side, match_on, matches, payment_of
+from tests._explained import lines_explained_on, payment_is_explained
 from tests._ledger_reads import ledger_net
+from tests._paid_on import paid_on
 from tests._test_helpers import (
     an_entered_day,
     state_template_price,
@@ -45,13 +47,12 @@ from ._helpers import (
     _HOTEL,
     _card,
     _hotel_bill,
-    _movement,
+    _payment,
     _on_the_card,
     _first_day,
     _offered_for,
     _per_day,
     _accept,
-    _members_of,
     _savings,
 )
 
@@ -68,27 +69,27 @@ class TestThePaymentIsTheCardScreensCandidate:
             card = _card(seed_user)
             txn = _hotel_bill(seed_user, seed_user["bootstrap_period"])
             _on_the_card(txn, card, _first_day(seed_user))
-            movement = _movement(txn)
+            payment = _payment(txn)
 
             assert _offered_for(seed_user, checking, txn) == []
             (offered,) = _offered_for(seed_user, card, txn)
             assert offered.kind is RowKind.SETTLEMENT
-            assert offered.row_id == movement.id
+            assert offered.row_id == payment.ref
             assert offered.parent_id == txn.id
             assert offered.cash_amount == -_HOTEL
             assert offered.is_settled is True
-            assert offered.settled_on == txn.settled_on == movement.settled_on
-            assert offered.settle_day_basis is SettledDayBasisEnum.ENTERED
+            assert offered.bank_day.civil == txn.settled_on == payment.happened_on
+            assert offered.bank_day.basis is SettledDayBasisEnum.ENTERED
             assert offered.label == f"Hotel (budgeted on {checking.name})"
             # Both homes' counters (the review's L2: the row can change
             # without its movement changing).
-            assert offered.version_id == movement.version_id + txn.version_id
+            assert offered.version_id == payment.record.version + txn.version_id
             assert offered.purchased_on is None
             calendar = pay_calendar.calendar_for(seed_user["user"].id)
             assert offered.period == calendar.period_by_id(txn.pay_period_id)
             # The window is the ROW's: a point at its settle day, as the row's
             # own candidate carried through ``CC-5-3``.
-            assert offered.expected_window == (txn.settled_on, txn.settled_on)
+            assert offered.expected_window == (payment.happened_on, payment.happened_on)
 
     def test_accepting_it_on_the_card_dates_the_bill_by_the_cards_line(
         self, app, seed_user,
@@ -107,7 +108,7 @@ class TestThePaymentIsTheCardScreensCandidate:
             bank_day = settled_day + timedelta(days=2)
             txn = _hotel_bill(seed_user, seed_user["bootstrap_period"])
             _on_the_card(txn, card, settled_day)
-            movement_id = _movement(txn).id
+            payment_ref = _payment(txn).ref
             line = a_bank_line(
                 seed_user, an_import(seed_user, card), amount="-120.00",
                 posted_on=bank_day, description="GROCERIES",
@@ -118,21 +119,17 @@ class TestThePaymentIsTheCardScreensCandidate:
 
             db.session.expire_all()
             txn = db.session.get(type(txn), txn.id)
-            movement = _movement(txn)
+            payment = _payment(txn)
             assert accepted.corrected_count == 1 and accepted.settled_count == 0
-            assert txn.settled_on == bank_day
-            assert txn.settled_day_basis_id == ref_cache.settled_day_basis_id(
-                SettledDayBasisEnum.OBSERVED,
-            )
-            # The movement FOLLOWED the row: same id, the bank's day, still on
+            # The payment FOLLOWED the row: same ref, the bank's day, still on
             # the card, no clearing link written by the matcher (ruling R-FV).
-            assert movement.id == movement_id
-            assert movement.settled_on == bank_day
-            assert movement.account_id == card.id
-            assert movement.reconciled_by_id is None and txn.reconciled_by_id is None
+            assert payment.ref == payment_ref
+            assert payment.side == Side(
+                card.id, None, BankDay(bank_day, HowKnown.BANK),
+            )
             # The card's actual equals the bank; checking never moved.
-            assert status_seam.covered_cash_leg(txn, card.id) == -_HOTEL
-            assert status_seam.covered_cash_leg(txn, checking.id) == Decimal("0")
+            assert paid_on(txn, card.id) == -_HOTEL
+            assert paid_on(txn, checking.id) == Decimal("0")
             assert _per_day(card.id, scenario_id).get(bank_day) == -_HOTEL
             assert settled_day not in _per_day(card.id, scenario_id)
             assert _per_day(checking.id, scenario_id) == {}
@@ -178,17 +175,17 @@ class TestThePaymentIsTheCardScreensCandidate:
             db.session.commit()
             txn = _hotel_bill(seed_user, seed_user["bootstrap_period"])
             _on_the_card(txn, card, bank_day)
-            movement = _movement(txn)
-            assert movement.id != txn.id
+            payment = _payment(txn)
+            assert payment.ref != txn.id
             # The next row takes the movement's id (``setval`` with
             # ``is_called`` false hands out the given value next).
             db.session.execute(
                 db.text("SELECT setval(CAST(:seq AS regclass), :v, false)"),
-                {"seq": "budget.transactions_id_seq", "v": movement.id},
+                {"seq": "budget.transactions_id_seq", "v": payment.ref},
             )
             sharing = a_transaction(seed_user, name="Sharing", amount="10.00")
             db.session.commit()
-            assert sharing.id == movement.id and sharing.id != txn.id
+            assert sharing.id == payment.ref and sharing.id != txn.id
             assert sharing.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             line = a_bank_line(
                 seed_user, an_import(seed_user, card), amount="-120.00",
@@ -199,14 +196,11 @@ class TestThePaymentIsTheCardScreensCandidate:
             _accept(seed_user, card, [line], [txn])
 
             db.session.expire_all()
-            assert db.session.get(type(txn), txn.id).settled_on == bank_day + timedelta(days=1)
-            sharing = db.session.get(type(txn), movement.id)
+            assert _payment(txn).side.bank_day.day == bank_day + timedelta(days=1)
+            sharing = db.session.get(type(txn), payment.ref)
             assert sharing.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert sharing.settled_on is None
-            assert all(
-                db.session.get(type(txn), decoy.id).settled_on is None
-                for decoy in decoys
-            )
+            assert payment_of(sharing) is None
+            assert not any(decoy.status.is_settled for decoy in decoys)
             assert _offered_for(seed_user, checking, txn) == []
 
     def test_the_member_names_the_movement_on_the_cards_account(
@@ -229,20 +223,19 @@ class TestThePaymentIsTheCardScreensCandidate:
             )
             db.session.commit()
 
-            accepted = _accept(seed_user, card, [line], [txn])
+            _accept(seed_user, card, [line], [txn])
 
-            members = _members_of(accepted.match_id)
-            assert {m.account_id for m in members} == {card.id}
-            assert {m.transaction_entry_id for m in members} == {
-                None, _movement(txn).id,
-            }
-            assert {m.bank_statement_line_id for m in members} == {None, line.id}
-            claims = matched_subjects(card.id)
-            assert claims.entries == {_movement(txn).id}
-            assert claims.transactions == {txn.id}, (
-                "a row is claimed through its payment"
-            )
-            assert claims.lines == {line.id}
+            match = match_on(line.id)
+            assert match.account_id == card.id
+            assert match.event_refs == {_payment(txn).ref}
+            assert not match.transfer_ids
+            assert match.line_ids == {line.id}
+            assert payment_is_explained(txn)
+            assert lines_explained_on(card.id) == {line.id}
+            assert [
+                row for row in unexplained(a_scope(seed_user, card).candidates.rows)
+                if row.transaction_id == txn.id
+            ] == [], "a bill's one payment is matched, so the bill is offered no more"
 
     def test_the_register_reads_it_as_the_bill(
         self, app, seed_user,
@@ -269,7 +262,7 @@ class TestThePaymentIsTheCardScreensCandidate:
             (row,) = group.rows
             assert row.label == "Hotel"
             assert row.cash_amount == -_HOTEL
-            assert row.settled_on == bank_day
+            assert row.bank_day.civil == bank_day
             assert group.agrees is True
             assert group.created_every_row is False
 
@@ -306,7 +299,7 @@ class TestARowIsOfferedOnce:
             assert (offered.kind, offered.row_id) == (RowKind.TRANSACTION, txn.id)
             assert offered.cash_amount == Decimal("-160.00")
             assert offered.is_settled is False
-            assert offered.settled_on is None
+            assert offered.bank_day is None
             calendar = pay_calendar.calendar_for(seed_user["user"].id)
             period = calendar.period_by_id(txn.pay_period_id)
             assert offered.expected_window == (period.start_date, period.end_date)
@@ -333,18 +326,18 @@ class TestARowIsOfferedOnce:
             scope = a_scope(seed_user, checking)
             stale = a_submission(scope, lines=[line], transactions=[txn])
             assert {row.kind for row in stale.rows} == {RowKind.SETTLEMENT}
-            movement_version = _movement(txn).version_id
+            payment_version = _payment(txn).record.version
 
             txn.name = "Hotel (renamed)"
             db.session.commit()
 
-            assert _movement(txn).version_id == movement_version, (
-                "the rename touched the row alone; the movement did not move"
+            assert _payment(txn).record.version == payment_version, (
+                "the rename touched the row alone; the payment did not move"
             )
             with pytest.raises(ValidationError, match="reviewed against different"):
                 accept_match(stale, a_scope(seed_user, checking))
             db.session.rollback()
-            assert db.session.query(StatementMatch).count() == 0
+            assert not matches()
 
     def test_a_settled_row_on_its_own_screen_is_offered_as_its_payment_only(
         self, app, seed_user,
@@ -359,6 +352,6 @@ class TestARowIsOfferedOnce:
             (offered,) = _offered_for(seed_user, checking, txn)
 
             assert offered.kind is RowKind.SETTLEMENT
-            assert offered.row_id == _movement(txn).id
+            assert offered.row_id == _payment(txn).ref
             assert offered.label == "Hotel"
             assert offered.cash_amount == -_HOTEL

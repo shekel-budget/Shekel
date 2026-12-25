@@ -46,15 +46,14 @@ from typing import TYPE_CHECKING
 from app.extensions import db
 from app.models.statement_import import BankStatementLine
 from app.models.statement_line_skip import StatementLineSkip
-from app.models.statement_match import StatementMatchMember
-from app.services.bank_file_coverage import lines_matched
 from app.services.cash_ledger import (
     baseline_amount_basis,
     required_books_start,
 )
+from app.services.money_moved import lines_explaining_money_on
 
 from ._bars import CreationBars, is_a_holding_state
-from ._claims import matched_subjects, unclaimed
+from ._claims import unexplained
 from ._gaps import bounded_lines
 from ._offers import as_bank_line
 from ._propose import ProposedMatches, propose
@@ -73,30 +72,32 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._subjects import CandidateRow
 
 
-def answered_by_a_match(line_id: int, account_id: int) -> bool:
-    """Return whether an accepted match already answers one line.
+def matched_among(
+    line_ids: "frozenset[int]", account_id: int,
+) -> "frozenset[int]":
+    """Return which of *line_ids* an accepted match already answers.
 
-    Plan step ``bank_import:X-gj-4a``.  **The list predicate asked of ONE
-    line**, so the SKIP door and the screen that offered the card cannot come
-    to disagree about what "already answered" means -- which would be visible
-    to the owner as a control that refuses what the page offered.  Spelled here
-    rather than in :mod:`._skipping` so that module never names
-    :class:`~app.models.statement_match.StatementMatchMember` and there is one
-    place the membership clause lives.
+    :func:`skipped_among`'s twin for the other act that answers a line, asked by
+    each door before it answers one: a match, an ADD or a TRANSFER through
+    :func:`~._resolve.load_lines`, and a SKIP in :mod:`._skipping`.  The same
+    clause narrows the list the page draws (:func:`undisposed`), so a door cannot
+    refuse what the page offered.
 
     Args:
-        line_id: The bank line.
+        line_ids: The submitted ids.
         account_id: The account the route proved the caller owns.
 
     Returns:
-        Whether a live match claims it.
+        The subset a match answers, empty when none does.
     """
-    return bool(
-        db.session.query(
-            lines_matched(account_id)
-            .filter(StatementMatchMember.bank_statement_line_id == line_id)
-            .exists()
-        ).scalar()
+    if not line_ids:
+        return frozenset()
+    return frozenset(
+        line_id for (line_id,) in
+        db.session.query(BankStatementLine.id).filter(
+            BankStatementLine.id.in_(line_ids),
+            lines_explaining_money_on(account_id),
+        )
     )
 
 
@@ -109,15 +110,9 @@ def skipped(account_id: int):
     of what the store is for: a skip nothing reads is a line that comes back on
     the next visit.
 
-    **No "still names a row" clause here, and none in**
-    :func:`~app.services.bank_file_coverage.lines_matched` **either since plan
-    step ``credit_card:CC-5-4a-4``.**  A match could
-    outlive its subject until then -- destroying the last movement it named
-    left it claiming a line and asserting nothing -- so that reader asked
-    whether the claim survived; the movement's key refuses that now (ruling
-    **R-CC54**).  A skip names NO app row, so there was never anything for it
-    to outlive: it stands until the owner undoes it, or until its own line
-    goes (``fk_statement_line_skips_line_account``, ``ON DELETE CASCADE``).
+    A skip names NO app row, so there is nothing for it to outlive: it stands
+    until the owner undoes it, or until its own line goes
+    (``fk_statement_line_skips_line_account``, ``ON DELETE CASCADE``).
 
     Args:
         account_id: The account.
@@ -154,9 +149,8 @@ def skipped_among(
     -- ruling **R-HP** is the reason -- but a consequence nobody could observe
     is not a reason a reader can check.
 
-    **Read per ACT and never cached on the pass**, which is
-    :class:`~._claims.MatchedSubjects`' own rule for the same reason: a
-    batch's fourth item has to see what its third item wrote, and a value read
+    **Read per ACT and never cached on the pass**, as :func:`matched_among` is:
+    a batch's fourth item has to see what its third item wrote, and a value read
     once at the top of the pass could not.
 
     Args:
@@ -171,9 +165,8 @@ def skipped_among(
     # **NARROWED FROM** :func:`skipped` **rather than re-spelled.**  A clause
     # added to that reader later would reach :func:`undisposed` and silently
     # miss this refusal, which is the drift a module named for one statement
-    # of a predicate exists to prevent -- and :func:`answered_by_a_match` one
-    # function up already composes on its own base.  Named by adversarial
-    # design review 2026-09-02.
+    # of a predicate exists to prevent.  Named by adversarial design review
+    # 2026-09-02.
     rows = (
         skipped(account_id)
         .filter(StatementLineSkip.bank_statement_line_id.in_(line_ids))
@@ -186,13 +179,11 @@ def undisposed(account_id: int):
     """Return the clause admitting only lines no act has answered.
 
     **The one statement of ruling R-HP's "with none yet"**, so the pass and the
-    grid's badge cannot come to mean different things by it.  Two ``NOT IN``
-    terms rather than one over a union, because the two acts are two facts: a
-    reader looking for why a line is absent from the inbox is told which of them
-    answered it.  *A first draft also claimed each term "reaches its own table's
-    own index", which is unmeasured and half false --
-    ``budget.statement_match_members`` carries no index on ``account_id``.
-    Named by adversarial design review 2026-09-02.*
+    grid's badge cannot come to mean different things by it.  Two terms rather
+    than one over a union, because the two acts are two facts: a reader looking
+    for why a line is absent from the inbox is told which of them answered it.
+    Whether a match has is the one reader's clause
+    (:func:`app.services.money_moved.lines_explaining_money_on`).
 
     Args:
         account_id: The account.
@@ -202,7 +193,7 @@ def undisposed(account_id: int):
         .BankStatementLine`, ready to hand to ``filter``.
     """
     return db.and_(
-        BankStatementLine.id.notin_(lines_matched(account_id)),
+        ~lines_explaining_money_on(account_id),
         BankStatementLine.id.notin_(skipped(account_id)),
     )
 
@@ -418,7 +409,7 @@ def inbox_partition(
             :func:`awaiting_review_count` reads its own, because on the grid
             render nothing else holds them.
         sides: The account's transfer sides no accepted match has claimed, in
-            the order :attr:`~._transfer_sides.TransferSides.rows` gives.
+            the order :func:`~._transfer_sides.transfer_sides` gives.
             Called only where a line is held, so an account with none pays
             nothing for them; the page hands over the ones its offer set
             already holds, and the badge reads them alone.  Every side,
@@ -545,13 +536,9 @@ def awaiting_review_count(account_id: int, calendar: "PayCalendar") -> int:
         HoldingTest(
             rules=rules, bars=CreationBars.build(owner_id, account_id, rules),
         ),
-        lambda: unclaimed(
-            transfer_sides(
-                account_id, calendar, calendar.saved_by_id().keys(),
-                baseline_amount_basis(owner_id),
-            ).rows,
-            matched_subjects(account_id),
-        ),
+        lambda: unexplained(transfer_sides(
+            account_id, calendar, baseline_amount_basis(owner_id),
+        )),
     ).inbox)
 
 

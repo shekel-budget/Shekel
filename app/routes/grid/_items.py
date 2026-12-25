@@ -23,19 +23,20 @@ seam, not the window.
 
 from typing import NamedTuple
 
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import joinedload
 
 from app.models.transaction import Transaction
 from app.services.cash_flow_set import (
     Paychecks,
+    PlanBand,
     PlanScope,
-    StatusBand,
     load_plan_items,
 )
 from app.services.cash_ledger import (
     amounts_by_key,
     settled_amounts_by_key,
 )
+from app.services.money_moved import recorded_load
 from app.services.transfer_legs import PlanItem
 
 
@@ -89,11 +90,9 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
     (task#4569, ruling#4121 and ruling#4123): a row's ``template``,
     joined (the row keys read its name and whether it recurs,
     ``grid_view_service.build_row_keys``, and its rule rides the template's
-    own joined load), its ``entries`` (the settled map reads
+    own joined load), and its ``entries`` (the settled map reads
     a row's record, the entry sums its purchases, the phone card's purchase
-    list every one of them), and its ``pay_period``, joined, whose first day says
-    which answer for money left over an item with a dated change reads
-    (``Transaction.payday``, step#6530).  A transfer's reads are its
+    list every one of them).  A transfer's reads are its
     own columns and its ``lazy="joined"`` endpoints, status and category, so
     it takes none.  What pricing reads -- a definition's price series and
     salary link, a transfer's definition and period -- the amount model's
@@ -113,14 +112,13 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
             cash_flow=cash_flow,
             scenario_id=scenario_id,
             window=Paychecks(tuple(p.period_id for p in all_periods)),
-            band=StatusBand.EVERY,
+            band=PlanBand.EVERY,
             expenses_only=False,
             money_on_balance=False,
         ),
         (
             joinedload(Transaction.template),
-            joinedload(Transaction.pay_period),
-            selectinload(Transaction.entries),
+            recorded_load(),
         ),
         (),
     )

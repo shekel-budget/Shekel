@@ -32,10 +32,9 @@ from app.models.transfer import Transfer
 from app.services import cash_anchor_service, cash_ledger, transfer_service
 from app.services.liability_sign import owed
 from app.services.opening_service import BooksOpening, apply_opening_restatement
-from app.services.transfer_service import SideDay
 from app.utils.balance_predicates import is_projected
-from tests._events import BankDay, HowKnown, event_of, events_of
-from tests._test_helpers import an_observed_day, create_account_via_service
+from tests._events import BankDay, HowKnown, event_of, events_of, matched
+from tests._test_helpers import create_account_via_service
 from tests._form_controls import BrowserHoldsThePress, press
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _answer,
@@ -47,6 +46,9 @@ from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
 )
 from tests.test_routes.test_card_repeating_row_moved import _save
 from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_statement_reconcile.test_a_match_asks_about_a_payment import (
+    _cards_line,
+)
 from tests.test_services.test_card_payment_follows_what_is_owed import _balances
 from tests.test_services.test_card_payment_price import _card, _one_off, _spend
 from tests.test_services.test_card_reconcile_tick_keeps_its_date import (
@@ -282,7 +284,10 @@ class TestTheQuestionInThePopup:
     def test_yes_marks_it_paid_on_the_day_given(
         self, client, seed_user, card, extra, balance,
     ):
-        """Status left Projected and Jan 15 typed: Paid, on both accounts, Jan 15."""
+        """Status left Projected and Jan 15 typed: Paid, on both accounts, Jan 15.
+
+        The card's side is in the balance he said had it (a Decision on step#6768).
+        """
         response = _pressed(
             client, extra, "Save", balance_answer=_said(balance, True),
             balance_sent_on=_JAN_15.isoformat(),
@@ -291,9 +296,10 @@ class TestTheQuestionInThePopup:
         assert response.headers["HX-Trigger"] == "gridRefresh"
         assert extra.status_id == ref_cache.status_id(StatusEnum.DONE)
         assert extra.after_balance_id is None
-        assert [side.bank_day for side in event_of(extra).sides] == [
-            BankDay(_JAN_15, HowKnown.OWNER),
-        ] * 2
+        paying, on_the_card = event_of(extra).sides
+        assert paying.bank_day == BankDay(_JAN_15, HowKnown.OWNER)
+        assert on_the_card.bank_day == BankDay(_JAN_15, HowKnown.BALANCE)
+        assert on_the_card.in_balance_id == balance
         assert _ends_at(seed_user, card) == _IN_IT
 
     def test_no_and_paid(self, client, seed_user, card, extra, balance):
@@ -446,10 +452,14 @@ class TestThePayingAccountsList:
     """The question stands beside a payment's tick, once it is ticked."""
 
     @pytest.mark.parametrize("already_in", [True, False, None])
-    def test_ticked_at_the_figure_drawn(
+    def test_ticked_at_the_figure_drawn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self, client, seed_user, card, extra, balance, already_in,
     ):
-        """$200.00 as drawn, $800.00 typed for checking: owed as answered, refused unanswered."""
+        """$200.00 as drawn, $800.00 typed for checking: owed as answered, refused unanswered.
+
+        Pylint: ``too-many-arguments``, ``too-many-positional-arguments`` (6/5) -- the
+        scenario's fixtures and the answer.
+        """
         _checking_typed(seed_user, "800.00")
         listed = _List(client, seed_user["account"])
         assert _ASKS in _words(listed.page)
@@ -518,17 +528,20 @@ class TestTheCardsOwnLine:
     """The card's own file, which cannot date a payment before he sent it (ruling#6700)."""
 
     @pytest.mark.parametrize("line_day,reads", [(_JAN_16, _IN_IT), (_JAN_17, _NOT_IN_IT)])
-    def test_after_a_no(self, client, seed_user, card, extra, balance, line_day, reads):
-        """Dated before the balance it was in it after all; on its day it says no hour."""
+    def test_after_a_no(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self, client, seed_user, card, extra, balance, line_day, reads,
+    ):
+        """Dated before the balance it was in it after all; on its day it says no hour.
+
+        His No is kept either way, and the line is read against it (a Decision of
+        2026-12-24 on step#6768): undone, the No is what is left.
+
+        Pylint: ``too-many-arguments``, ``too-many-positional-arguments`` (7/5) -- the
+        scenario's fixtures, the day and the answer.
+        """
         _pressed(client, extra, "Paid", balance_answer=_said(balance, False))
-        transfer_service.update_transfer(
-            extra.id, extra.user_id, side_days=(SideDay(
-                card.id, an_observed_day(line_day),
-            ),),
-        )
+        matched(_cards_line(seed_user, card, line_day), extra)
         db.session.commit()
 
         assert _ends_at(seed_user, card) == reads
-        assert db.session.get(Transfer, extra.id).after_balance_id == (
-            None if reads is _IN_IT else balance
-        )
+        assert db.session.get(Transfer, extra.id).after_balance_id == balance

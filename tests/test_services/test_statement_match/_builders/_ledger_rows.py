@@ -1,5 +1,6 @@
 """The ledger's side of a match: a transaction, a purchase under one, and an asserted balance."""
 
+from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
@@ -7,14 +8,28 @@ from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.transaction_template import TransactionTemplate
+from app.utils.kinds_of_day import MovedOn
 from tests._test_helpers import (
+    an_entered_day,
     generate_row_of,
     make_every_period_rule,
     one_off_row_of,
-    purchase_row,
     state_template_price,
     leftover_answer_for,
 )
+
+
+def the_bank_day(day: date | None, basis=None) -> MovedOn | None:
+    """Return the bank's day a hand-built candidate row carries, ``None`` for no day.
+
+    Args:
+        day: The civil day the bank took the money, or ``None`` for money it has not
+            taken.
+        basis: How the day is known; ``None`` for one the owner typed.
+    """
+    if day is None:
+        return None
+    return MovedOn(day, an_entered_day(day).basis if basis is None else basis)
 
 
 def a_transaction(
@@ -162,9 +177,16 @@ def a_purchase(
         account: The account it was paid from; its envelope's by default.
 
     Returns:
-        The staged :class:`~app.models.transaction_entry.TransactionEntry`.
+        The purchase, as the :class:`~tests._events.Event` it is when this
+        returns: a case reads it again after an act, with
+        ``event(purchase.ref)``.
     """
-    return purchase_row(
+    # Pylint: ``import-outside-toplevel`` -- the package's acts import this package's
+    # statement builders.
+    # pylint: disable=import-outside-toplevel
+    from tests._events import bought
+
+    return bought(
         parent, Decimal(amount), purchased_on or seed_user["bootstrap_period"].start_date,
         bank_day=settled_on, description=description, account=account,
     )
@@ -178,8 +200,7 @@ def an_assertion(
     **What the reconcile panel's tick points a row at**, and the thing that
     makes a settle day a BOUND rather than an observation
     (:attr:`~app.services.statement_match.CandidateRow.expected_window`).  A
-    fixture cannot fake the link with a bare integer: ``fk_transaction_entries
-    _reconciled_by`` and its transaction twin reference
+    fixture cannot fake the link with a bare integer: the database holds it to
     ``account_anchor_history (account_id, id)``, so the assertion has to exist.
 
     Args:

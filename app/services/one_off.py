@@ -36,31 +36,25 @@ placing the row a rule-less envelope's leftover rolls into (**R-BAL44**).
   price stated later**: a $162.25 row due 01-18, made to repeat at $200.00 on
   12-22, stayed at $162.25, because the first price stood on 01-18 as if the
   owner had stated a change from that day.
-* **A one-off is due on its placed paycheck's START unless the owner states
-  a date** (**R-BAL22**), balance-neutral by construction because
-  ``DerivedPeriod.attribution_day`` already budgets an undated item to its
-  paycheck's start.  **On a card it is due today once that paycheck has
-  started** (**ruling#2965**), because a card's row counts from its date.
-  :func:`due_date_for` states both, and the transfer twin follows it for
-  its own transfer too: ``one_time_transfer.place_one_time_transfer`` asks
-  it, and the Transfers page's door resolves a card's day through it
-  (``routes/transfers/_instances.create_one_time_transfer``), so the two
-  spellings ``X-ci`` was to bring together are one since task#5266.  (The
-  spec also named ``carry_forward_service._leftover_due_date``; its
-  rule-less arm was deleted at 7a and it reads the cadence now.)
-* **The row records its own due date as the occurrence it answers**
-  (``occurs_on = due_date``, **R-BAL25**), so no row answers no occurrence
-  and ``recurrence:R19-b``'s NOT NULL binds on it.  Every later writer of
-  a placed row's date goes through :func:`state_due_date`, so the two
-  columns cannot part.
-* **A period move RE-PLACES the row** (**R-BAL33**, leaf 7b-2): moved to
-  another paycheck it takes that paycheck's start as its due date unless
-  its date was not its old paycheck's start -- an owner-stated day, read by
-  position -- which is R-BAL22's default following the placement
-  (:func:`due_date_after_move`).  Both doors that move a row take it:
-  carry-forward's move-whole arm and the popover's period move.  **On a card
-  the date says whether the row was bought** (**ruling#2976**, amending
-  R-BAL33): the same function states that too.
+* **A one-off given no day is saved with none, and is due on the first day of the
+  paycheck it is in** (step#6536; it stored that day until then, as if somebody had
+  given it).  The row shows it through one function
+  (:func:`~app.utils.due_days.day_a_row_shows`), balance-neutral by construction because
+  ``DerivedPeriod.attribution_day`` budgets a row to its paycheck either way.  **On a
+  card it is due the day it was added, once that paycheck has started**
+  (**ruling#2965**), because a card's row counts from its date: the door states that day
+  as the one the row came onto its card (``on_card_from``), never as one somebody gave.
+  A one-time transfer follows the same rule (``one_time_transfer``).
+* **The day somebody gave is also the occurrence the row answers** (``occurs_on``,
+  **R-BAL25**), and a row with none answers none: it is known by its item and its
+  paycheck.  Every later writer of a placed row's dates goes through
+  :func:`state_dates`, so the two columns cannot part.
+* **A period move keeps the day somebody gave** (:func:`dates_after_move`); a row with
+  none follows its paycheck.  Until step#6536 a move read by position which of the two
+  a row carried, and so moved a payday its owner had typed.  **On a card the date says
+  whether the row was bought** (**ruling#2976**): the same function states that too.
+  Every door that moves a row takes it: carry-forward's move-whole arm and the popover's
+  period move, and ``transfer_service._placed`` for a transfer.
 * **A typed figure on a one-off's ONLY row is RESTATED on the definition,
   in place** (**R-BAL29**, leaf 7b-2): the version the row's due date reads
   takes the figure, the series stays one version, and the row stays priced
@@ -102,20 +96,25 @@ owns the unit of work.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+
+from sqlalchemy import and_, or_
 
 from app import ref_cache
 from app.enums import AmountSourceEnum, StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
+from app.models.transfer import Transfer
 from app.services import template_amount_service
 from app.services.amount_ownership import declare_derived
+from app.services.card_row_dates import RowDates
 from app.services.pay_calendar import DerivedPeriod
-from app.services.recurrence import day_on_a_card
 from app.services.recurrence_engine import unruled_row_fields
+from app.utils.due_days import day_a_row_shows
 
 
 @dataclass(frozen=True)
@@ -175,133 +174,76 @@ class OneOffToPlace:  # pylint: disable=too-many-instance-attributes
     companion_visible: bool = False
 
 
-def due_date_for(
-    stated: "date | None",
-    period: DerivedPeriod,
-    *,
-    card_today: "date | None" = None,
-    rule_day: "date | None" = None,
-) -> date:
-    """Return the day a row placed in *period* is due (**R-BAL22**, **ruling#2965**).
+@dataclass(frozen=True)
+class PlacedDates:
+    """The dates a one-time row holds: what a save states about when it is due.
 
-    The one statement of the rule, for a row this module places and for the
-    transfer a one-time transfer definition places
-    (``one_time_transfer.place_one_time_transfer``, task#5266): the day the owner
-    stated; else, for a row the owner adds to a card or an extra payment into
-    one, today once the paycheck has started and otherwise its first day
-    (**ruling#2965**); else the paycheck's first day.  This is also the day amount
-    rule 3 prices the row on.
-
-    **Why a card differs.**  Off a card the default is balance-neutral:
-    ``DerivedPeriod.attribution_day`` budgets a row to its paycheck either way, and
-    an overdue one lands tomorrow (ruling R-G).  On a card a bill counts from this
-    date and a true-up includes the bills dated on or before it (ruling#2926).
-    Trued up to $0 on Jan 20, with a $100 bill added on Jan 22 to Jan
-    16's paycheck: dated Jan 16 the true-up holds it and the card reads $0.00, and
-    dated Jan 22 the card owes $100.00.  A paycheck that has ended still takes today:
-    the ruling says "once its paycheck has started".  An extra payment takes the same
-    day: no true-up holds one until it is marked paid
-    (``balance_at._cash_plan.own_day_on_a_card``), and its date is then the day the
-    card counts it from.
-
-    **The day of a true-up is inside it.**  A true-up closes its own day, so a bill
-    added on Jan 22 after a true-up dated Jan 22 is dated into it and the card does
-    not read it, as a bill dated any earlier day is not read.
-
-    **Who passes** *card_today*.  A door the owner adds a row at, and
-    :func:`due_date_after_move` for a row that follows its paycheck on a card, but not
-    for an envelope: no card counts from an envelope's date
-    (``balance_at._cash_plan.own_day_on_a_card``), and today's date on a row in an
-    older paycheck would refuse its own carry-forward.  Nothing else does.  A bank
-    line's row states the day the line posted on a card
-    (``statement_match._uncategorized``), because a line can be weeks old, and a
-    bank-born or carried-forward envelope's row takes the first day.
-
-    Args:
-        stated: The day the owner (or the bank) said it falls, or ``None``.
-        period: The paycheck the row is placed in.
-        card_today: The owner's day, resolved by the door because this module
-            reads no clock, for a row on a card; ``None`` for any other row.
-        rule_day: For a repeating row moved on a card, the day its rule dates its
-            occurrence in *period*.  It stands for the first day where it falls inside
-            *period*, which only the row's own paycheck can do for a rule dating a row on
-            its occurrence, and every other rule's answer is the first day already.
-
-    Returns:
-        The due date.
+    Attributes:
+        stated: The day somebody gave it, or ``None``.
+        on_card_from: The day it came onto its card, or ``None`` for one no card has
+            counted from its date.
     """
-    if stated is not None:
-        return stated
-    first_day = (
-        rule_day
-        if rule_day is not None and period.start_date <= rule_day <= period.end_date
-        else period.start_date
-    )
-    return day_on_a_card(first_day, card_today)
+
+    stated: "date | None"
+    on_card_from: "date | None"
+
+    def shown_in(self, payday: date) -> date:
+        """Return the day a row holding these is due, in the paycheck beginning *payday*."""
+        return day_a_row_shows(self.stated, payday, self.on_card_from)
 
 
 @dataclass(frozen=True)
 class RowToMove:
-    """A row leaving its paycheck, as :func:`due_date_after_move` reads it.
+    """A row leaving its paycheck, as :func:`day_kept_by_a_move` reads it.
 
-    **A parameter object because the producer is PUBLIC and reached from three
+    **A parameter object because the producer is PUBLIC and reached from four
     modules**, as :class:`OneOffToPlace` is: a signature that cannot be read at a call
     site is read wrong at each of them.
 
     Attributes:
-        stated: The date this save leaves on the row.  A form posts every control it
-            renders, so a date typed and the date it already held arrive alike, and
-            this is whichever arrived; with no date posted it is *held*.
-        held: The date the row has before this save.
-        source_start: The start of the paycheck it is leaving.
+        typed: The day typed in the save that moves it, or ``None``.  A form posts back
+            the date it was drawn with on every save, which is not one typed: the door
+            drops it.
+        given: The day somebody gave the row before this save, or ``None``.
+        shown: The day it is due before this save, given or not.
+        on_card_from: The day it came onto its card, or ``None``.
         card_today: The owner's day for a row a card counts from its date
             (:func:`~app.services.card_today.today_on_a_card`), resolved by the door
-            because this module reads no clock; ``None`` for any other row, which
-            takes ruling R-BAL33.  An envelope on a card is one of those: no card
-            counts from an envelope's date
+            because this module reads no clock; ``None`` for any other row.  An envelope
+            on a card is one of those: no card counts from an envelope's date
             (``balance_at._cash_plan.own_day_on_a_card``).
         is_extra_payment: Whether the row is a transfer rather than a bill, one-time or
             standing (ruling#2991).  Read only beside *card_today*.
-        rule_day: For a repeating row, the day its rule dates its occurrence in the
-            paycheck it is moving to; ``None`` for a one-time row.  Read only beside
-            *card_today*.
         was_envelope: Whether the row is an envelope in the paycheck it leaves
-            (step#6530).  No card counted it from *held*, so that day having passed
+            (step#6530).  No card counted it from *shown*, so that day having passed
             does not say it was bought.  Read only beside *card_today*.
     """
 
-    stated: date
-    held: date
-    source_start: date
+    typed: "date | None"
+    given: "date | None"
+    shown: date
+    on_card_from: "date | None" = None
     card_today: "date | None" = None
     is_extra_payment: bool = False
-    rule_day: "date | None" = None
     was_envelope: bool = False
 
 
-def due_date_after_move(row: RowToMove, target: DerivedPeriod) -> date:
-    """Return the day *row* is due once moved to *target*.
+def day_kept_by_a_move(row: RowToMove) -> "date | None":
+    """Return the day *row* is still due once moved, or ``None`` where it follows its paycheck.
 
-    **Off a card a period move re-places a one-off** (**R-BAL33**, **R-BAL93**):
-    :func:`due_date_for` applied after the move, so R-BAL22's default -- the
-    paycheck's start -- follows the placement, and an owner-stated day stays.
-    Which of the two the row carries is read BY POSITION: a date other than its
-    source paycheck's start is the owner's, since **R-BAL25** rejected a stored
-    marker; the miss (an owner who typed exactly the start day is moved to the
-    new start) is benign.  Worked: Kayla's Kindle, born in the paycheck starting
-    2026-09-04 (due 09-04 by default), carried forward to the 09-18 paycheck and
-    paid 09-20 -- due 09-18 and two days late, where the date the move left behind
-    read fourteen days overdue.  A typed 09-10 stays 09-10 and reads overdue
-    honestly.  The balance is identical under either date: a one-off's series is
-    flat (**R-BAL21**) and ``attribution_day`` budgets the row to its paycheck.
+    **A date typed in the same save stands**, on a card and off one.
 
-    **On a card the date decides money, so position cannot** (**ruling#2976**,
-    amending both).  A bill counts from its date and a true-up includes the bills
-    dated on or before it (ruling#2926), so the date says whether the bill was
-    bought, and three clauses read it in this order:
+    **Off a card the day somebody gave stands**, even its old paycheck's first day, and a
+    row with none follows its paycheck.  Worked: Kayla's Kindle, added with no date to the
+    paycheck starting 2026-09-04, carried forward to the 09-18 paycheck and paid 09-20, is
+    due 09-18 and two days late.  A typed 09-10, or a typed 09-04, stays and reads overdue
+    honestly.  The balance is identical under either date: a one-off's series is flat
+    (**R-BAL21**) and ``attribution_day`` budgets the row to its paycheck.
 
-    * **A date typed in the same save stands.**  It differs from the one the row held,
-      which is how it is told from the one every form re-posts.
+    **On a card the date decides money** (**ruling#2976**).  A bill counts from its date
+    and a true-up includes the bills dated on or before it (ruling#2926), so the date says
+    whether the bill was bought, whoever gave it:
+
     * **A bill whose date has passed keeps it**, because it was bought.  Checking
       starts at $1,000.  $100 dated Jan 16, $100 trued up Jan 20, Carry Forward Feb 1:
       it stays Jan 16, the true-up holds it, and checking is $900 on Feb 13.  Re-dated
@@ -310,78 +252,117 @@ def due_date_after_move(row: RowToMove, target: DerivedPeriod) -> date:
       moving a bill already bought does not delay its payment (ruling#2910).  **A row
       that was an envelope until this move was not bought by its day**, since no card
       counts from one, so it is the next clause's (step#6530).
-    * **Anything else follows its paycheck**, by :func:`due_date_for`: the new
-      paycheck's first day, or today if that paycheck has started.  A bill dated ahead
-      is still a plan: $100 dated Jan 30, $0 trued up Jan 20, moved on Jan 22 to Jan
-      16's paycheck, it reads Jan 22, Jan 30 pays $100, and checking is $900.  An
-      extra payment is not sent until marked, whatever date it reads: $800 trued up
-      Jan 20, $200 added Jan 22 to Jan 16's paycheck, moved to Jan 30's, $800 trued up
-      Jan 25, it reads Jan 30, Jan 30 pays $600, and checking is $200.  The ruling's
-      stated cost: this replaces a date typed on an extra payment earlier.  **The day of
-      a true-up is inside it**, as :func:`due_date_for` says: a bill taking today on the
-      day of a true-up is held by it.
+    * **Anything else follows its paycheck**: the new paycheck's first day, or today if
+      that paycheck has started.  A bill dated ahead is still a plan: $100 dated Jan 30,
+      $0 trued up Jan 20, moved on Jan 22 to Jan 16's paycheck, it reads Jan 22, Jan 30
+      pays $100, and checking is $900.  An extra payment is not sent until marked,
+      whatever date it reads: $800 trued up Jan 20, $200 added Jan 22 to Jan 16's
+      paycheck, moved to Jan 30's, $800 trued up Jan 25, it reads Jan 30, Jan 30 pays
+      $600, and checking is $200.  The ruling's stated cost: this replaces a date typed
+      on an extra payment earlier.
 
-    **A repeating row on a card takes the same clauses** (**ruling#2991**), and the
-    doors reach them through ``repeating_row_move``.  **Its own paycheck's day is the one
-    its rule gives it**, where that day falls inside the paycheck it is moving to
-    (**ruling#3038**): a one-time row's first day is its only default, and a repeating row
-    has another.  So a move there and back leaves it as it was, while that day is still
-    ahead; once it has passed the row takes today, as any row does.  A $100 bill due on the
-    5th, its price going to $120 from Feb 1, sits in Jan 30's paycheck dated Feb 5.  Moved
-    on Jan 22 to Feb 13's paycheck and back on Jan 25, it reads Feb 5 and $120, where the
-    first day would read Jan 30 and $100.
+    **A repeating row on a card takes the same clauses** (**ruling#2991**), through
+    ``repeating_row_move``, which says what day it takes where it follows its paycheck.
 
     Args:
         row: The row, its dates and what it is.
-        target: The paycheck it is moving to.
 
     Returns:
-        The row's due date after the move.
+        The day it keeps, or ``None``.
     """
+    if row.typed is not None:
+        return row.typed
     if row.card_today is None:
-        return due_date_for(
-            None if row.stated == row.source_start else row.stated, target,
-        )
-    if row.stated != row.held:
-        return row.stated
+        return row.given
     was_a_bill = not (row.is_extra_payment or row.was_envelope)
-    if was_a_bill and row.held <= row.card_today:
-        return row.held
-    return due_date_for(
-        None, target, card_today=row.card_today, rule_day=row.rule_day,
-    )
+    if was_a_bill and row.shown <= row.card_today:
+        return row.shown
+    return None
+
+
+def dates_after_move(row: RowToMove, payday: date) -> PlacedDates:
+    """Return the dates of one-time *row* once moved to the paycheck beginning *payday*.
+
+    **A passed bill's day is written as one given**, though nobody gave it: it says when
+    the bill was bought, and left empty it would become its new paycheck's first day and
+    count twice.  **A row that follows its paycheck comes onto the card again today**, so
+    that a paycheck already begun dates it today and not before the last true-up; and
+    where no card counts it, the day it came onto one goes, and it is due on its new
+    paycheck's first day.  **One given the very day it follows to keeps it as given**, and
+    the occurrence it answers with it: the move changes nothing about when it is due.
+
+    Args:
+        row: The row, its dates and what it is.
+        payday: The first day of the paycheck it moves to.
+
+    Returns:
+        Its :class:`PlacedDates`: :func:`day_kept_by_a_move`'s day, or none given.
+    """
+    kept = day_kept_by_a_move(row)
+    if kept is None:
+        followed = PlacedDates(None, row.card_today)
+        if followed.shown_in(payday) != row.given:
+            return followed
+        kept = row.given
+    return PlacedDates(kept, row.on_card_from)
+
+
+def day_answered(row: Transaction) -> "date | None":
+    """Return the day *row* takes from its item's other rows, or ``None``.
+
+    The occurrence it answers; for a one-time row nobody gave a day, the day it is due
+    all the same, since a repeat added to the item makes that its occurrence.  ``None``
+    for a repeating item's row that answers no occurrence, whose stated day is no claim.
+    :func:`another_row_answers` asks this of a table.
+
+    Args:
+        row: A row of a definition.
+
+    Returns:
+        The day.
+    """
+    if row.occurs_on is not None or row.stated_due_date is not None:
+        return row.occurs_on
+    return row.due_date
 
 
 def another_row_answers(
     definition_id: int, scenario_id: int, day: date, *,
     except_row_id: "int | None" = None,
 ) -> bool:
-    """Whether a live row of *definition_id* other than *except_row_id* already answers *day*.
+    """Whether a live row of *definition_id* other than *except_row_id* already takes *day*.
 
-    **The occurrence index's own predicate, stated once in the ORM**
-    (``idx_transactions_template_scenario_occurrence``: unique on
-    ``(template_id, scenario_id, occurs_on)`` over live rows, no status
-    term, ``is_override`` NOT excluded since ``X-au-h``).  Every writer that
-    dates a placed row asks it before writing, so a collision is a designed
-    refusal and never an ``IntegrityError`` a route renders as *Invalid
-    reference* or a batch dies on: the popover's date and period moves, the
-    bank door placing a row, carry-forward's re-placing and its leftover
-    placement.  Found by 7b-3's adversarial reviews at four of those writers.
+    :func:`day_answered`, asked of the table: a row whose occurrence is *day*, which is
+    the occurrence index's own predicate
+    (``idx_transactions_template_scenario_occurrence``: unique on ``(template_id,
+    scenario_id, occurs_on)`` over live rows, no status term, ``is_override`` NOT excluded
+    since ``X-au-h``), and a row nobody gave a day that is due on *day*, which no index
+    can see.  Every writer that dates or places a one-time row asks it before writing, so
+    a collision is a designed refusal and never an ``IntegrityError`` a route renders as
+    *Invalid reference* or a batch dies on: the popover's date and period moves, the bank
+    door placing a row, carry-forward's moves and its leftover placement.  Found by
+    7b-3's adversarial reviews at four of those writers.
 
     Args:
         definition_id: The rule-less definition.
         scenario_id: The scenario the rows are in.
-        day: The occurrence a row would answer (``occurs_on = due_date``,
-            **R-BAL25**).
-        except_row_id: The row being moved, which may answer *day* already.
+        day: The day a row would be due.
+        except_row_id: The row being moved, which may take *day* already.
 
     Returns:
-        ``True`` when the write would collide.
+        ``True`` when an item would be due twice on one day.
     """
     query = db.session.query(Transaction.id).filter(
         Transaction.template_id == definition_id,
         Transaction.scenario_id == scenario_id,
-        Transaction.occurs_on == day,
+        or_(
+            Transaction.occurs_on == day,
+            and_(
+                Transaction.occurs_on.is_(None),
+                Transaction.stated_due_date.is_(None),
+                Transaction.due_date == day,
+            ),
+        ),
         Transaction.is_deleted.is_(False),
     )
     if except_row_id is not None:
@@ -425,24 +406,62 @@ def holds_a_row_in(
     return query.first() is not None
 
 
-def state_due_date(row: Transaction, due: date) -> None:
-    """Write *due* onto *row* as its due date AND the occurrence it answers.
+def state_dates(row: Transaction, dates: PlacedDates) -> None:
+    """Write *dates* onto one-time *row*, and the occurrence it answers with them.
 
-    **The one ORM writer of a placed row's date** (**R-BAL25**: a one-off's
-    row records its own due date as the occurrence it answers, so
-    ``occurs_on = due_date`` is one fact in two columns).  :func:`place_row_of`
-    states both at birth from one local; every edit that moves the date
-    afterwards -- the popover's date input, a period move's re-placing --
-    goes through here so the pair cannot part.  (Carry-forward's bulk
-    UPDATE writes the pair in SQL, the one spelling that cannot reach an
-    ORM writer; it states the same two columns.)
+    **The one ORM writer of a placed row's dates** (**R-BAL25**: a one-off's row answers
+    the day somebody gave it, and none where nobody did, so the two columns are one
+    fact).  :func:`place_row_of` states them at birth from one local; every edit that
+    dates or moves the row afterwards goes through here so the pair cannot part.
+    (Carry-forward's bulk UPDATE writes the same columns in SQL, the one spelling that
+    cannot reach an ORM writer.)
+
+    **A day the row already states re-keys nothing**: a cleared cadence's survivor
+    answers the occurrence its cadence named, which need not be the day it is due.
 
     Args:
         row: A placed :class:`~app.models.transaction.Transaction`.
-        due: The day it is due, which is the occurrence it answers.
+        dates: What it holds from here on.
     """
-    row.due_date = due
-    row.occurs_on = due
+    if dates.stated != row.stated_due_date:
+        row.stated_due_date = dates.stated
+        row.occurs_on = dates.stated
+    row.on_card_from = dates.on_card_from
+
+
+def state_the_days_shown(rows: Iterable[Transaction | Transfer]) -> None:
+    """Give each of an item's *rows* the day it shows, once the item starts to repeat.
+
+    **An item with no date follows its paycheck; one that repeats is known by its dates**
+    (a Decision on step#6536).  A row answering no occurrence claims its whole paycheck
+    from the schedule and no pass brings it up to date
+    (:class:`~app.services._occurrence_claims.OccurrenceClaims`), so left alone it would
+    cost the item a row.  $50 paid in the paycheck starting Dec 18, no date, made to
+    repeat from Dec 31: the paid row takes Dec 18, and Dec 31's $50 is planned.
+
+    **Every row, whatever its state**: a paid, cancelled, deleted or hand-edited row
+    answers a date of the schedule as a planned one does.  What a row already states or
+    answers stands.  **A live row never takes a day another live row of the item
+    answers**, which the occurrence index holds one of: it states its day, answers none,
+    and so goes on claiming its paycheck.
+
+    Args:
+        rows: Every row of one definition, in the order they take their days.
+    """
+    rows = list(rows)
+    answered = {
+        (row.scenario_id, row.occurs_on) for row in rows if not row.is_deleted
+    }
+    for row in rows:
+        row.stated_due_date = row.due_date
+        if row.occurs_on is not None:
+            continue
+        claim = (row.scenario_id, row.stated_due_date)
+        if row.is_deleted:
+            row.occurs_on = row.stated_due_date
+        elif claim not in answered:
+            answered.add(claim)
+            row.occurs_on = row.stated_due_date
 
 
 def restate_price(row: Transaction, amount: Decimal) -> None:
@@ -495,6 +514,7 @@ def place_row_of(
     *,
     scenario_id: int,
     due_date: "date | None" = None,
+    on_card_from: "date | None" = None,
 ) -> Transaction:
     """Place a row of the rule-less *definition* in *period*.
 
@@ -504,7 +524,7 @@ def place_row_of(
     :func:`~app.services.recurrence_engine.unruled_row_fields`, the ONE
     statement the maintain twin re-declares them with; what is stated here
     is only what the row IS: whose, which definition's, which paycheck's,
-    which occurrence (its own due date, **R-BAL25**), which scenario, born
+    which occurrence (the day given, or none, **R-BAL25**), which scenario, born
     Projected and the owner's to move without a flag
     (``is_override = False``: a rule-less definition runs no pass to keep off
     the row, **R-BAL28**).
@@ -519,20 +539,24 @@ def place_row_of(
         period: The paycheck to place the row in, as the owner's calendar
             derived it.
         scenario_id: The scenario the row is placed in.
-        due_date: The day it falls, or ``None`` for the paycheck's start
-            (:func:`due_date_for`).  A door adding a row to a card has already
-            resolved today into this.
+        due_date: The day the owner or the bank gave it, or ``None`` where nobody did.
+        on_card_from: Today, for a row its owner adds to a card with no date
+            (:func:`~app.services.card_today.today_on_a_card`, **ruling#2965**).
+            ``None`` for any other: a bank line's row on a card states the day the line
+            posted, since a line can be weeks old, and no card counts from an envelope's
+            date.
 
     Returns:
         The placed, flushed :class:`~app.models.transaction.Transaction`.
     """
-    due = due_date_for(due_date, period)
     row = Transaction(
-        **unruled_row_fields(definition, due)._asdict(),
+        **unruled_row_fields(
+            definition, RowDates(due_date, on_card_from, None),
+        ).columns(),
         user_id=definition.user_id,
         template_id=definition.id,
         pay_period_id=period.period_id,
-        occurs_on=due,
+        occurs_on=due_date,
         scenario_id=scenario_id,
         status_id=ref_cache.status_id(StatusEnum.PROJECTED),
         is_override=False,
@@ -549,6 +573,7 @@ def place_one_off(
     *,
     scenario_id: int,
     due_date: "date | None" = None,
+    on_card_from: "date | None" = None,
 ) -> Transaction:
     """Mint a one-off's definition and place its row in *period*.
 
@@ -573,9 +598,8 @@ def place_one_off(
         scenario_id: The scenario the ROW is placed in -- the submitted one
             at the grid, the baseline for a bank-born row.  The definition
             carries none (**R-BAL26**).
-        due_date: The day it falls, or ``None`` for the paycheck's start
-            (:func:`due_date_for`).  A door adding a row to a card has already
-            resolved today into this.
+        due_date: As :func:`place_row_of` takes it.
+        on_card_from: Likewise.
 
     Returns:
         The placed, flushed :class:`~app.models.transaction.Transaction`;
@@ -594,19 +618,23 @@ def place_one_off(
     db.session.flush()
     template_amount_service.open_series(definition, spec.amount)
     return place_row_of(
-        definition, period, scenario_id=scenario_id, due_date=due_date,
+        definition, period, scenario_id=scenario_id,
+        due_date=due_date, on_card_from=on_card_from,
     )
 
 
 __all__ = [
     "OneOffToPlace",
+    "PlacedDates",
     "RowToMove",
     "another_row_answers",
-    "due_date_after_move",
-    "due_date_for",
+    "dates_after_move",
+    "day_answered",
+    "day_kept_by_a_move",
     "holds_a_row_in",
     "place_one_off",
     "place_row_of",
     "restate_price",
-    "state_due_date",
+    "state_dates",
+    "state_the_days_shown",
 ]

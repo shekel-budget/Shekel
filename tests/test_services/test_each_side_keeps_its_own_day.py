@@ -16,12 +16,11 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.services import transfer_service
-from app.services.settle_day import SettleDay
 from app.utils.dates import display_today
-from tests._events import in_balance, reopened, shown
+from tests._events import BankDay, HowKnown, event_of, events_of, in_balance, reopened, shown
 from tests._ledger_reads import (
     net_booked_by_day,
 )
@@ -31,8 +30,6 @@ from tests._test_helpers import (
     create_savings_account,
     create_transfer,
     open_books_before_the_first_assertion,
-    transfer_side_record,
-    transfer_side_settle_day,
     typed,
 )
 # Pylint: ``shekel-private-module-import`` -- the one way a test types a balance for a day
@@ -40,12 +37,20 @@ from tests._test_helpers import (
 # pylint: disable-next=shekel-private-module-import
 from tests.test_services.test_statement_match._builders import an_assertion
 
-BORROWED = SettledDayBasisEnum.BORROWED
-
 
 def _borrowed(day):
-    """Return *day* as a side holding no evidence of its own records it."""
-    return SettleDay(day=day, basis=BORROWED)
+    """Return *day* as a side holding no evidence of its own has it: worked out."""
+    return BankDay(day, HowKnown.WORKED_OUT)
+
+
+def _typed(day):
+    """Return *day* as a side has it whose day the owner typed."""
+    return BankDay(day, HowKnown.OWNER)
+
+
+def _posted(day):
+    """Return *day* as a side has it whose bank line shows it."""
+    return BankDay(day, HowKnown.BANK)
 
 
 def _transfer(seed_user, period):
@@ -62,30 +67,10 @@ def _transfer(seed_user, period):
     return xfer
 
 
-def _records(xfer):
-    """Return each side's payment record: ``(expense, income)``, freshly read.
-
-    Off the TRANSFER by its side links (ruling R-BAL167 class 4, plan step
-    balance:X-bi-6-4d-2); each record hung off its side's shadow until then.
-    """
-    db.session.expire_all()
-    return (
-        transfer_side_record(db.session, xfer.id, xfer.from_account_id),
-        transfer_side_record(db.session, xfer.id, xfer.to_account_id),
-    )
-
-
 def _days(xfer):
-    """Return each side's recorded day: ``(expense, income)``, off its record.
-
-    A side's day is its record's since plan step balance:X-bi-6-4d-2 (ruling
-    R-BAL167 class 4); it was read off each side's shadow until then.
-    """
-    db.session.expire_all()
-    return (
-        transfer_side_settle_day(db.session, xfer.id, xfer.from_account_id),
-        transfer_side_settle_day(db.session, xfer.id, xfer.to_account_id),
-    )
+    """Return each side's bank day: the paying account's, then the receiving one's."""
+    paying, receiving = event_of(xfer).sides
+    return paying.bank_day, receiving.bank_day
 
 
 class TestAPaidPress:
@@ -94,12 +79,7 @@ class TestAPaidPress:
     def test_both_sides_borrow_the_day_paid_was_pressed(
         self, app, seed_user, seed_periods_today,
     ):
-        """Both sides' records ``borrowed`` on the owner's today.
-
-        The shadows' days were asserted beside their movements' until plan
-        step balance:X-bi-6-4d-2; a side's day is its record's alone now
-        (ruling R-BAL167 class 1), which is what ``_days`` reads.
-        """
+        """Both sides' days are the owner's today, worked out and shown by nothing."""
         with app.app_context():
             xfer = _transfer(seed_user, seed_periods_today[3])
 
@@ -125,7 +105,7 @@ class TestAPaidPress:
 
             reopened(xfer)
             db.session.commit()
-            assert _days(xfer) == (None, None)
+            assert not events_of(xfer)
 
             transfer_service.settle_transfer(xfer.id, owner)
             db.session.commit()
@@ -155,7 +135,7 @@ class TestACorrection:
             )
             db.session.commit()
 
-            assert _days(xfer) == (an_entered_day(corrected), _borrowed(corrected))
+            assert _days(xfer) == (_typed(corrected), _borrowed(corrected))
             assert net_booked_by_day(db.session, xfer.scenario_id) == {
                 corrected: Decimal("300.00"),
             }
@@ -183,7 +163,7 @@ class TestACorrection:
             )
             db.session.commit()
 
-            assert _days(xfer) == (an_observed_day(left), an_entered_day(arrived))
+            assert _days(xfer) == (_posted(left), _typed(arrived))
             assert net_booked_by_day(db.session, xfer.scenario_id) == {
                 left: Decimal("300.00"), arrived: Decimal("300.00"),
             }
@@ -217,7 +197,7 @@ class TestACorrection:
             )
             db.session.commit()
 
-            assert _days(xfer)[1] == an_entered_day(day)
+            assert _days(xfer)[1] == _typed(day)
 
 
 class TestAFigureCorrection:
@@ -251,15 +231,15 @@ class TestAFigureCorrection:
                 ),),
             )
             db.session.commit()
-            assert _records(xfer)[0].reconciled_by_id == anchor.id
+            assert event_of(xfer).sides[0].in_balance_id == anchor.id
 
             transfer_service.update_transfer(
                 xfer.id, owner, figure=typed(Decimal("310.00")),
             )
             db.session.commit()
 
-            assert _days(xfer) == (an_observed_day(left), an_entered_day(arrived))
-            assert _records(xfer)[0].reconciled_by_id == anchor.id
+            assert _days(xfer) == (_posted(left), _typed(arrived))
+            assert event_of(xfer).sides[0].in_balance_id == anchor.id
 
 
 class TestASettleOverASettledTransfer:
@@ -290,4 +270,4 @@ class TestASettleOverASettledTransfer:
             ) is False
             db.session.commit()
 
-            assert _days(xfer) == (an_observed_day(day), _borrowed(day))
+            assert _days(xfer) == (_posted(day), _borrowed(day))

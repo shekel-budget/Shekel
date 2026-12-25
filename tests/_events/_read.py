@@ -17,8 +17,12 @@ from sqlalchemy import Row, inspect, or_, select
 from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
 from app.extensions import db
 from app.models.account import Account
-from app.models.ref import MovementFigureSource, SettledDayBasis
-from app.models.statement_match import StatementMatch, StatementMatchMember
+from app.models.ref import AccountType, MovementFigureSource, SettledDayBasis
+from app.models.statement_match import (
+    StatementMatch,
+    StatementMatchCreation,
+    StatementMatchMember,
+)
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
@@ -28,6 +32,7 @@ from ._values import (
     Event,
     HowKnown,
     Kind,
+    Made,
     Match,
     NotHeld,
     Plan,
@@ -79,7 +84,10 @@ def _stored(*where) -> list[Row]:
         select(
             *(getattr(TransactionEntry, name) for name in _COLUMNS),
             SettledDayBasis.name.label("basis"), MovementFigureSource.name.label("source"),
+            AccountType.has_revolving_credit.label("on_a_card"),
         )
+        .join(Account, Account.id == TransactionEntry.account_id)
+        .join(AccountType, AccountType.id == Account.account_type_id)
         .outerjoin(SettledDayBasis, SettledDayBasis.id == TransactionEntry.settled_day_basis_id)
         .outerjoin(
             MovementFigureSource, MovementFigureSource.id == TransactionEntry.figure_source_id,
@@ -102,10 +110,12 @@ def _bank_day(row: Row) -> BankDay | None:
         "where the app writes one"
     )
     known = _KNOWN[row.basis]
-    if known is HowKnown.OWNER and row.reconciled_by_id is not None:
+    if row.on_a_card and known is HowKnown.OWNER and row.reconciled_by_id is not None:
         # A tick on a card stores the item's own date as the owner's, beside the balance
-        # that held it, and nothing else stores the two together.  The balance is how that
-        # day is known (event_model.md 4.2, row 3).
+        # that held it, and a Yes that marks a payment Paid stores the day he gave the same
+        # way (step#6768).  Nothing stored tells the two apart, so the balance is how that
+        # day is known (event_model.md 4.2, row 3).  Off a card a tick stores the balance's
+        # own day as the balance's, and a day the owner stated comes before one (row 2).
         known = HowKnown.BALANCE
     return BankDay(row.settled_on, known)
 
@@ -352,3 +362,40 @@ def _match(members: list[Row]) -> Match:
 def match_on(line_id: int) -> Match | None:
     """The match holding the bank line *line_id*, or ``None`` while it is unmatched."""
     return next((match for match in matches() if line_id in match.line_ids), None)
+
+
+def all_made() -> tuple[Made, ...]:
+    """Every record of what a match created, whoever's it is, oldest first."""
+    lines: dict[int, set[int]] = defaultdict(set)
+    for match_id, line_id in db.session.execute(
+        select(StatementMatchMember.match_id, StatementMatchMember.bank_statement_line_id)
+        .where(StatementMatchMember.bank_statement_line_id.is_not(None))
+    ):
+        lines[match_id].add(line_id)
+    created = StatementMatchCreation.__table__.c
+    return tuple(
+        Made(
+            line_ids=frozenset(lines[row.match_id]),
+            account_id=row.account_id,
+            owner_id=row.user_id,
+            what=_what_was_made(row),
+            version=row.created_version_id,
+            definition_version=row.created_definition_version_id,
+            handed_on=row.inherited,
+        )
+        for row in db.session.execute(select(*created).order_by(created.id))
+    )
+
+
+def _what_was_made(row: Row) -> Plan | int:
+    """What the record *row* names, which is exactly one thing."""
+    if row.transfer_id is not None:
+        return Plan(row.transfer_id, is_transfer=True)
+    if row.transaction_id is not None:
+        return Plan(row.transaction_id)
+    return row.transaction_entry_id
+
+
+def made_by(line_id: int) -> tuple[Made, ...]:
+    """What the match holding the bank line *line_id* has a record of creating, oldest first."""
+    return tuple(made for made in all_made() if line_id in made.line_ids)

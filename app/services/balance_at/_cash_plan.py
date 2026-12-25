@@ -543,8 +543,9 @@ def _own_date(item: _PlanItem) -> "date | None":
     The DATE half of :func:`own_day_on_a_card`, whose bullets say why each kind
     has the date it has: a row and a dated transfer their ``due_date``, a swipe or
     a refund in flight the day it happened, and an envelope's unspent budget and an
-    undated transfer none.  Every row is dated (``Transaction.due_date`` is NOT
-    NULL), so the ``None`` date is a transfer's: an ad-hoc one may carry none.
+    undated transfer none.  A row or transfer of a definition always shows a day
+    (:attr:`~app.models._due_date.DueDatedMixin.due_date`), so the ``None`` date is an
+    ad-hoc transfer's.
     What the fold adds is that a transfer not marked paid is not counted from it; the
     reconcile tick asks only the date (:func:`tick_day_on_a_card`).
 
@@ -737,9 +738,8 @@ def tick_day_on_a_card(
     paycheck's last day offered it and the tick recorded Jan 18.
 
     **A worked-out payment is dated by its own date too** (:func:`dated_on_a_card`,
-    ruling#4823), the day that prices it: its row always has one
-    (``ck_transfers_template_row_needs_due_date``).  Its tick moves the card, as the
-    statement's day did: $800 owed from Jan 3, the
+    ruling#4823), the day that prices it: its repeat gives its row one.  Its tick
+    moves the card, as the statement's day did: $800 owed from Jan 3, the
     bank taking $500 of the Jan 16 payoff row, the card trued up to $300 on Jan
     20; ticked with $500 typed, the card owes $300 from Jan 16, where the
     statement's day left it owing $800 Jan 16-19.  It was dated by its paycheck's

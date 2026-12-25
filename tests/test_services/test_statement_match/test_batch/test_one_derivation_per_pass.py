@@ -7,11 +7,11 @@ from datetime import timedelta
 
 from app.enums import StatusEnum
 from app.extensions import db as _db
-from app.models.statement_match import StatementMatch
 from app.services import statement_match
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import MatchSubmission, Consent, ReviewedBatch
 
+from tests._events import event, matches
 from tests._test_helpers import purchases_of, count_amount_bases
 
 from tests.test_services.test_statement_match._builders import (
@@ -70,7 +70,7 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
             assert outcome.applied_count == 1
             assert outcome.refused_count == 1
             assert "no longer available" in outcome.refused[0].reason
-            assert db.session.query(StatementMatch).count() == 1
+            assert len(matches()) == 1
 
     def test_a_creation_cannot_target_an_envelope_a_match_claimed(
         self, app, db, seed_user,
@@ -182,7 +182,7 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
             assert outcome.applied_count == 1
             assert outcome.refused_count == 1
             assert "no longer available" in outcome.refused[0].reason
-            assert envelope.settled_on is None, (
+            assert not envelope.status.is_settled, (
                 "the envelope was matched against a figure the pass had "
                 "already moved"
             )
@@ -236,8 +236,8 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
             assert outcome.refused_count == 1
             assert outcome.refused[0].line_ids == (parent_line.id,)
             assert "no longer available" in outcome.refused[0].reason
-            assert purchase.settled_on == day
-            assert envelope.settled_on is None
+            assert event(purchase.ref).side.bank_day.day == day
+            assert not envelope.status.is_settled
 
 
 class TestTheScopeIsDerivedONCE:
@@ -368,7 +368,7 @@ class TestThePassHoldsONEAmountBasis:
 
         **The rows are PROJECTED deliberately, and that is what makes this
         control sharp.**  A settled row is valued at its covering movement
-        (``status_seam.covered_cash_leg``, ruling **R-BAL81**) and never
+        (``money_moved.payment_of``, ruling **R-BAL81**) and never
         reaches the resolver, so a pass of settled rows builds one basis
         whether or not this step shipped -- the assertion would hold over a
         broken tree.  Each of these prices.

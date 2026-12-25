@@ -124,9 +124,8 @@ class TestDayAssignment:
 
         The undated entry is the from-side leg of a transfer made without a
         due date (the transfer form leaves it optional); a leg's due date is
-        its parent's.  Every one-off is dated on its paycheck's start since
-        plan step balance:X-bi-7b, and the cutover (balance:X-bi-7d-2) dated
-        production's remaining undated one-offs the same way, so an undated
+        its parent's.  A one-off nobody gave a day is due on its paycheck's
+        start (step#6536), so an undated
         transfer is what still reaches the ``None`` arm of
         ``attribution_day`` at this door.  (A LEGACY link-less row was the
         specimen until that cutover.  The calendar has drawn a transfer as

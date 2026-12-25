@@ -57,11 +57,19 @@ balance.
 | the paycheck an item is planned for | the plan's pay period, written when it is planned and by the owner's own move, and by nothing else. Empty on a transfer made from a bank line, which nobody planned, until the owner moves it |
 | the paycheck the owner put a purchase in | the share, `counts_in`; empty when they did not say |
 | where a payment stays when its item is moved afterwards | the share, `left_in` (section 5) |
-| a one-off's due date | the plan; empty when the owner gave none, as on a transfer made from a bank line |
+| a one-off's due date | the plan; empty when the owner gave none, as on a transfer made from a bank line. One given its payday holds it, so the two can be told apart (step#6536) |
 | open, closed or cancelled | the plan. A bill's closing belongs to the payment that did it, and goes with it |
 
 **Worked out, and never stored:** what was spent, what is left, what is passed on, whether a
 paycheck is complete, which paycheck an unpaid item is in, and which paycheck a payment counts in.
+
+**The day an item with no due date shows is worked out too**, by one function
+(`app/utils/due_days.py`): the first day of its paycheck, or, on a card, the day it was added where
+that is later. It answers no date of any schedule, so its paycheck holds one of it. Off a card, a
+move leaves it following its paycheck, and keeps a day that was given. On a card a move goes by
+ruling#2976, whether or not a day was given: a bill whose day has passed keeps that day, written on
+it as it moves, or the card would count it again; a bill dated ahead, and an extra payment, take
+their new paycheck's. Once the item repeats, the day it showed becomes its due date.
 
 A month of a repeating item with no saved row (step#5221) has the paycheck its schedule gives it.
 
@@ -359,7 +367,7 @@ design settles.
 |---|---|
 | the grid and its subtotals | the plan's pay period (`balance_at/_item_cash.py`, `_cash_periods.py`) |
 | what is still due, on the dashboard | unpaid items by the plan's pay period, the current paycheck's and the next one's (`dashboard_service/_pulse.py`) |
-| the Spending report | settled items only, so an open envelope's purchases are missing (`spending_analysis.py`) |
+| the Spending report | the plan's due date, or its paycheck's first day without one; an open envelope's purchases count since step#6232 (`spending_analysis.py`) |
 | matching a bank line | an unpaid plan is looked for near the days of its own paycheck (`statement_match/_subjects.py`) |
 | the reconcile list, the companion's page | the plan's pay period |
 
@@ -369,8 +377,8 @@ design settles.
 
 - `app/services/carry_forward_service/`, its route and its window, and `app/services/carry_link.py`;
 - `transactions.rolled_into_id`, with its key, its checks and its index, and the refusal to take
-  back a leftover already spent (`reject_revert_of_a_spent_carry`). `unspent_budget`
-  (`app/services/cash_ledger/_carry.py`) stays: it is section 4's `left`;
+  back a leftover already spent (`reject_revert_of_a_spent_carry`). `left`
+  (`app/services/planned_and_spent.py`) stays: it is section 4's `left`;
 - `transaction_templates.is_envelope`, `Transaction.tracks_purchases` and the "Track individual
   purchases" checkbox, which the setting replaces (step#6530). step#6376 then lets an expense that
   is unpaid until paid take purchases;

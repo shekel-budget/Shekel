@@ -6,7 +6,6 @@ import pytest
 
 from app.exceptions import ValidationError
 from app.models.statement_line_skip import StatementLineSkip
-from app.models.statement_match import StatementMatch
 from app.services import statement_match
 from app.services.statement_match import (
     PurchaseCreation,
@@ -16,6 +15,7 @@ from app.services.statement_match import (
     unskip_line,
 )
 
+from tests._events import matches
 from tests.test_services.test_statement_match._builders import (
     add_purchase,
     a_bank_line,
@@ -40,7 +40,7 @@ class TestRecordingASkip:
 
         ``user_id`` is the one that is not derivable from anything else here,
         which is why the column exists at all -- the same argument ruling
-        **R-GT** makes for ``statement_matches.filed_at_import``.
+        **R-GT** makes for a match's ``filed_at_import``.
         """
         line = an_unexplained_outflow(seed_user)
         db.session.flush()
@@ -338,7 +338,7 @@ class TestTheExclusivityRunsBOTHWays:
         # today.  Counting the acts is what would catch that refusal being
         # relocated below the INSERT, which is the one mutation this case is
         # named for.  Named by adversarial test-quality review 2026-09-02.
-        assert db.session.query(StatementMatch).count() == 0
+        assert not matches()
         assert _money_snapshot(db, seed_user) == before
 
     def test_the_ADD_door_inherits_the_same_refusal(

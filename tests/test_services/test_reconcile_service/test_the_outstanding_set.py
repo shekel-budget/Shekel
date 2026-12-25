@@ -7,11 +7,10 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import account_service, reconcile_service
 from app.services.pay_calendar import PayCalendar, calendar_for
-from tests._events import event, paid, shown
-from tests._test_helpers import outstanding_set_of, purchase_row
+from tests._events import bought, event, paid, shown
+from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
     cancelled_by_hand,
     create_account_of_type,
@@ -38,7 +37,7 @@ class TestTheOutstandingSet:
     """``outstanding_set`` / ``record_settled_days`` -- ONE definition.
 
     The reconcile step's reader and its writer share
-    ``reconcile_service._purchases._outstanding_scope``, and that sharing is the security
+    ``reconcile_service._purchases._waiting``, and that sharing is the security
     property, not a tidiness one: a purchase the panel does not OFFER can never
     be stamped by a forged id, because the writer re-applies the same
     clauses to whatever ids arrive from the form.  So each clause is graded
@@ -97,13 +96,12 @@ class TestTheOutstandingSet:
             db.session.commit()
             statement = _statement(seed_user["account"].id)
 
-            assert self._reconcile(seed_user, [entry.id]) == 1
+            assert self._reconcile(seed_user, [entry.ref]) == 1
             db.session.commit()
-            db.session.expire_all()
 
-            reloaded = db.session.get(TransactionEntry, entry.id)
-            assert reloaded.reconciled_by_id == statement.anchor_id
-            assert reloaded.settled_on == statement.observed_on
+            side = event(entry.ref).side
+            assert side.in_balance_id == statement.anchor_id
+            assert side.bank_day.day == statement.observed_on
 
     def test_an_outstanding_debit_is_listed_and_stamped(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -120,13 +118,10 @@ class TestTheOutstandingSet:
             entry = _outstanding_debit(txn)
             db.session.commit()
 
-            assert self._listed(seed_user) == [entry.id]
-            assert self._reconcile(seed_user, [entry.id]) == 1
+            assert self._listed(seed_user) == [entry.ref]
+            assert self._reconcile(seed_user, [entry.ref]) == 1
 
-            db.session.expire_all()
-            assert db.session.get(
-                TransactionEntry, entry.id,
-            ).settled_on == _OBSERVED_ON
+            assert event(entry.ref).side.bank_day.day == _OBSERVED_ON
 
     def test_an_already_recorded_purchase_matches_nothing(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -139,19 +134,16 @@ class TestTheOutstandingSet:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = purchase_row(
+            entry = bought(
                 txn, Decimal("50.00"), _BEFORE_THE_STATEMENT,
                 bank_day=_BEFORE_THE_STATEMENT, description="Kroger",
             )
             db.session.commit()
 
             assert self._listed(seed_user) == []
-            assert self._reconcile(seed_user, [entry.id]) == 0
+            assert self._reconcile(seed_user, [entry.ref]) == 0
 
-            db.session.expire_all()
-            assert db.session.get(
-                TransactionEntry, entry.id,
-            ).settled_on == _BEFORE_THE_STATEMENT
+            assert event(entry.ref).side.bank_day.day == _BEFORE_THE_STATEMENT
 
     def test_a_purchase_made_after_the_statement_matches_nothing(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -171,12 +163,9 @@ class TestTheOutstandingSet:
             db.session.commit()
 
             assert self._listed(seed_user) == []
-            assert self._reconcile(seed_user, [entry.id]) == 0
+            assert self._reconcile(seed_user, [entry.ref]) == 0
 
-            db.session.expire_all()
-            assert db.session.get(
-                TransactionEntry, entry.id,
-            ).settled_on is None
+            assert event(entry.ref).side.bank_day is None
 
     def test_a_purchase_on_a_settled_parent_IS_offered(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -212,13 +201,10 @@ class TestTheOutstandingSet:
             paid(db.session.get(Transaction, txn.id))
             db.session.commit()
 
-            assert self._listed(seed_user) == [entry.id]
-            assert self._reconcile(seed_user, [entry.id]) == 1
+            assert self._listed(seed_user) == [entry.ref]
+            assert self._reconcile(seed_user, [entry.ref]) == 1
 
-            db.session.expire_all()
-            assert db.session.get(
-                TransactionEntry, entry.id,
-            ).settled_on == _OBSERVED_ON
+            assert event(entry.ref).side.bank_day.day == _OBSERVED_ON
 
     def test_a_purchase_on_a_cancelled_parent_is_still_offered(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -237,13 +223,10 @@ class TestTheOutstandingSet:
             entry = _outstanding_debit(txn)
             cancelled_by_hand(db.session, txn)
 
-            assert self._listed(seed_user) == [entry.id]
-            assert self._reconcile(seed_user, [entry.id]) == 1
+            assert self._listed(seed_user) == [entry.ref]
+            assert self._reconcile(seed_user, [entry.ref]) == 1
 
-            db.session.expire_all()
-            assert db.session.get(
-                TransactionEntry, entry.id,
-            ).settled_on == _OBSERVED_ON
+            assert event(entry.ref).side.bank_day.day == _OBSERVED_ON
 
     def test_another_accounts_purchase_matches_nothing(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -287,12 +270,9 @@ class TestTheOutstandingSet:
             db.session.commit()
 
             assert self._listed(seed_user) == []
-            assert self._reconcile(seed_user, [entry_b.id]) == 0
+            assert self._reconcile(seed_user, [entry_b.ref]) == 0
 
-            db.session.expire_all()
-            assert db.session.get(
-                TransactionEntry, entry_b.id,
-            ).settled_on is None
+            assert event(entry_b.ref).side.bank_day is None
 
     def test_a_card_swipe_in_a_checking_envelope_is_offered_on_the_CARDs_statement(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -327,9 +307,8 @@ class TestTheOutstandingSet:
             # Checking: not offered, not stamped -- the money never moved
             # through it.
             assert self._listed(seed_user) == []
-            assert self._reconcile(seed_user, [swipe.id]) == 0
-            db.session.expire_all()
-            assert db.session.get(TransactionEntry, swipe.id).settled_on is None
+            assert self._reconcile(seed_user, [swipe.ref]) == 0
+            assert event(swipe.ref).side.bank_day is None
 
             # The card: offered under its envelope's heading, and stamped.
             on_the_card = _reconciled(seed_user, account_id=card.id)
@@ -338,14 +317,11 @@ class TestTheOutstandingSet:
                 for group in outstanding_set_of(on_the_card).groups
                 for purchase in group.purchases
             ]
-            assert offered == [(txn.id, swipe.id)]
+            assert offered == [(txn.id, swipe.ref)]
             assert reconcile_service.record_settled_days(
-                on_the_card, {swipe.id},
+                on_the_card, {swipe.ref},
             ) == 1
-            db.session.expire_all()
-            assert db.session.get(
-                TransactionEntry, swipe.id,
-            ).settled_on == _BEFORE_THE_STATEMENT
+            assert event(swipe.ref).side.bank_day.day == _BEFORE_THE_STATEMENT
 
     def test_another_users_purchase_matches_nothing(
         self, app, db, seed_user, seed_second_user, seed_periods,
@@ -387,12 +363,9 @@ class TestTheOutstandingSet:
             db.session.commit()
 
             assert self._listed(seed_user) == []
-            assert self._reconcile(seed_user, [other_entry.id]) == 0
+            assert self._reconcile(seed_user, [other_entry.ref]) == 0
 
-            db.session.expire_all()
-            assert db.session.get(
-                TransactionEntry, other_entry.id,
-            ).settled_on is None
+            assert event(other_entry.ref).side.bank_day is None
 
     # **``test_the_OWNER_clause_is_load_bearing_on_its_own`` was DELETED at
     # plan step ``pay_calendar:C13-a``**, and this note is what a reader
@@ -434,15 +407,10 @@ class TestTheOutstandingSet:
             forged = _outstanding_debit(txn, amount="30.00", purchased_on=_AFTER_THE_STATEMENT)
             db.session.commit()
 
-            assert self._reconcile(seed_user, [good.id, forged.id]) == 1
+            assert self._reconcile(seed_user, [good.ref, forged.ref]) == 1
 
-            db.session.expire_all()
-            assert db.session.get(
-                TransactionEntry, good.id,
-            ).settled_on == _OBSERVED_ON
-            assert db.session.get(
-                TransactionEntry, forged.id,
-            ).settled_on is None
+            assert event(good.ref).side.bank_day.day == _OBSERVED_ON
+            assert event(forged.ref).side.bank_day is None
 
     def test_an_empty_submission_is_a_no_op(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -461,10 +429,7 @@ class TestTheOutstandingSet:
 
             assert self._reconcile(seed_user, []) == 0
 
-            db.session.expire_all()
-            assert db.session.get(
-                TransactionEntry, entry.id,
-            ).settled_on is None
+            assert event(entry.ref).side.bank_day is None
 
     def test_the_list_is_ordered_oldest_purchase_first(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -486,7 +451,7 @@ class TestTheOutstandingSet:
             db.session.commit()
 
             assert self._listed(seed_user) == [
-                first.id, entered_first.id, entered_last.id,
+                first.ref, entered_first.ref, entered_last.ref,
             ]
 
 
@@ -495,7 +460,7 @@ class TestARefundIsAnOutstandingPurchaseAndTheTallyNETS:
 
     Ruling **bank_import:R-II**, plan step ``bank_import:X-gj-2b-3``.  A refund
     IS a negative purchase, so one with no recorded posting day satisfies every
-    clause of ``_outstanding_scope`` -- debit, unsettled, made on or before the
+    clause of ``_waiting`` -- debit, unsettled, made on or before the
     statement day, under a projected parent on this account -- and the panel
     offers it.  ``OutstandingPurchase.amount`` claimed to be POSITIVE and was
     not.
@@ -527,7 +492,7 @@ class TestARefundIsAnOutstandingPurchaseAndTheTallyNETS:
             offered = outstanding_set_of(_reconciled(seed_user))
 
             assert sorted(self._listed(seed_user)) == sorted(
-                [charge.id, refund.id],
+                [charge.ref, refund.ref],
             ), "a refund with no posting day is outstanding like any purchase"
             assert offered.purchase_count == 2, (
                 "the COUNT is a count of ticks the owner has to make"
@@ -549,7 +514,7 @@ class TestARefundIsAnOutstandingPurchaseAndTheTallyNETS:
         with app.app_context():
             txn = seed_entry_template["transaction"]
             entry = _outstanding_debit(txn, amount="-45.00")
-            shown(event(entry.id), Decimal("45.00"), _BEFORE_THE_STATEMENT)
+            shown(entry, Decimal("45.00"), _BEFORE_THE_STATEMENT)
             db.session.commit()
 
             offered = outstanding_set_of(_reconciled(seed_user))
@@ -682,6 +647,7 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
                         _statement(
                             seed_user["account"].id, date(2026, 1, 20),
                         ),
+                        seed_user["scenario"].id,
                     ),
                 ).groups
                 if group.settle is not None
@@ -738,6 +704,7 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
                     self._short_calendar(seed_user, seed_periods[1].id),
                     seed_user["account"].id,
                     _statement(seed_user["account"].id, date(2026, 1, 20)),
+                    seed_user["scenario"].id,
                 ),
             ).groups
 

@@ -50,7 +50,6 @@ from app.services.cash_ledger import books_hold, required_books_start
 from app.services.one_off import (
     OneOffToPlace,
     another_row_answers,
-    due_date_for,
     holds_a_row_in,
     place_one_off,
     place_row_of,
@@ -540,7 +539,7 @@ def _placed_or_held(
     here is a definition with no offerable row in this paycheck.
 
     **Placed only where the paycheck holds NO row of the definition and no
-    row of it answers the paycheck's start** (``one_off.holds_a_row_in``,
+    row of it is due on the paycheck's start** (``one_off.holds_a_row_in``,
     ``one_off.another_row_answers``: R-BAL24's one row per paycheck and the
     occurrence index's own predicate, asked at the door as the placement
     asks them at the screen).  A cancelled, credited, match-claimed or
@@ -576,9 +575,7 @@ def _placed_or_held(
     scenario_id = require_baseline_scenario(act.scope.owner_id).id
     if holds_a_row_in(
         definition.id, scenario_id, period.period_id,
-    ) or another_row_answers(
-        definition.id, scenario_id, due_date_for(None, period),
-    ):
+    ) or another_row_answers(definition.id, scenario_id, period.start_date):
         raise ValidationError(
             f"This pay period already holds a row of {definition.name} that "
             f"cannot take a purchase, and an item holds one row per "
@@ -748,7 +745,7 @@ def close_container(
         # so.**  A first version justified this by calling a Projected `$0.00`
         # row "carry-forward bait that would roll a NEGATIVE leftover", which is
         # measurably FALSE -- an unspent budget is floored at zero by its one
-        # producer (``cash_ledger.unspent_budget``).  Found by adversarial
+        # producer (``planned_and_spent``).  Found by adversarial
         # design review 2026-08-19.
         #
         # The real reason is narrower and holds: this row records money that has

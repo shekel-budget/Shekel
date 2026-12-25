@@ -44,8 +44,7 @@ def _row(**overrides):
         "row_id": 2461,
         "name": "Geico",
         "cash_amount": Decimal("-178.32"),
-        "settled_on": None,
-        "is_settled": True,
+        "bank_day": None,
         "version_id": 3,
     }
     fields.update(overrides)

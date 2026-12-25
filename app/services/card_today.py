@@ -24,7 +24,7 @@ the engine's chooser asks it, and ``one_off`` imports the engine.
 
 **ruling#4836 and ruling#4837**: a repeating row saves the day it came onto its card
 (``on_card_from``) and is due the later of that day and the one its rule gives it.
-:func:`~app.services.recurrence.day_on_a_card` is that rule and :func:`rule_day_of_row` is
+:func:`~app.utils.due_days.day_on_a_card` is that rule and :func:`rule_day_of_row` is
 it read off a stored row, for every reader that asks what day a row's repeat gives it;
 which day a row came onto its card is :mod:`app.services.card_row_dates`'s.
 """
@@ -37,19 +37,17 @@ from app.models.transfer import Transfer
 from app.services.account_projection import is_revolving
 from app.services.pay_calendar import DerivedPeriod, PayCalendar, calendar_for
 from app.services.payoff_row import is_payoff_row
-from app.services.recurrence import (
-    compute_due_date,
-    day_on_a_card,
-    period_of_occurrence,
-)
+from app.services.recurrence import compute_due_date, period_of_occurrence
 from app.utils.dates import display_today
+from app.utils.due_days import day_on_a_card
 
 
 def today_on_a_card(account: Account, *, is_envelope: bool = False) -> date | None:
     """Return the owner's day when *account* is a card that counts the row, else ``None``.
 
-    What a door hands :mod:`app.services.one_off` as its ``card_today``, so that "is
-    this row on a card" is asked one way at every door.
+    What a door hands :mod:`app.services.one_off` as the day a row it adds came onto its
+    card, or as ``card_today`` for one it moves, so that "is this row on a card" is asked
+    one way at every door.
 
     Args:
         account: The account the row is on, or a transfer's destination, with its
@@ -70,7 +68,7 @@ def rule_day_of_row(row: Transaction | Transfer, period: DerivedPeriod) -> date:
 
     What the passes wrote, read back: the rule's day for the occurrence the row answers,
     no earlier than the day the row came onto its card
-    (:func:`~app.services.recurrence.day_on_a_card`).  A reader asking the rule alone
+    (:func:`~app.utils.due_days.day_on_a_card`).  A reader asking the rule alone
     would call a row the card dated a moved one.
 
     Args:
@@ -143,8 +141,10 @@ def date_left_by_a_move(row: Transaction | Transfer, calendar: PayCalendar) -> b
 
     **What it cannot tell.**  A row typed over and never moved reads ``True`` once its
     rule's funding is edited, because the paycheck the rule names moved out from under
-    it.  Its date box opens, which it need not use, and "use" hands back its figure and
-    leaves its date (:attr:`~app.services.use_the_template.UseRestore.keep_their_hold`).
+    it.  So does one filed in the first recorded paycheck, before step#1084, for a date
+    an earlier paycheck funds, which the rule now names no paycheck for.  Its date box
+    opens, which it need not use, and "use" hands back its figure and leaves its date
+    (:attr:`~app.services.use_the_template.UseRestore.keep_their_hold`).
 
     ``False`` for a row answering no occurrence, which has nothing to compare, and a row
     :func:`card_today_of_repeating_row` leaves alone.

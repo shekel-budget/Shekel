@@ -29,6 +29,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from datetime import date
 
     from app.services.pay_calendar import DerivedPeriod
+    from app.utils.kinds_of_day import MovedOn
 
 
 class RowKind(enum.Enum):
@@ -154,11 +155,12 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         cash_amount: Its SIGNED cash effect on this account -- positive INTO,
             the same convention ``bank_statement_lines.amount`` uses, so the
             comparison is a subtraction rather than a sign negotiation.
-        settled_on: The day the app currently records the money as having
-            moved, or ``None`` for a row that has not been settled at all.
-        is_settled: Whether the row is already in the settled band.  A match
-            SETTLES the first and CORRECTS the second, and which of the two a
-            proposal would do is the one thing a reviewer most needs told.
+        bank_day: The day the bank took the money and how that day is known
+            (:attr:`app.services.money_moved.Side.bank_day`), or ``None`` for a
+            plan and for a purchase the bank has not been seen to take.  How it
+            is known decides a window (:attr:`expected_window`): ``asserted`` is
+            the reconcile panel's UPPER BOUND, ``observed`` a day a bank
+            statement showed, ``entered`` the owner's own.
         transfer_id: The transfer when this candidate is one side of one --
             a LEG, or a SETTLEMENT that is a leg's payment -- else ``None``.
             Carried because a transfer settles through ``transfer_service``
@@ -178,7 +180,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             a bank's already, so this side cannot take a different one
             (:attr:`figure_is_correctable`): the two statements disagree, and
             nothing here can say which is wrong.  Read in one statement per
-            offer set (:func:`~._leg_valuation.matched_elsewhere`).
+            offer set (:func:`app.services.money_moved.other_sides_explained`).
         into_a_liability: Whether this row is one side of a transfer whose
             money goes INTO an account the owner owes on, a card or a loan
             (:func:`~app.services.account_category.is_liability_account` of
@@ -232,9 +234,8 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             placement, and a purchase's was on no field at all -- the row
             carried its purchase day under the name ``expected_on`` and its
             envelope's period nowhere, though the constructor had it in hand.
-            ``None`` only for a purchase whose period the calendar does not
-            carry, which the offer set's own scope makes unreachable; a
-            transaction's constructor declines such a row instead.
+            No constructor builds a row whose paycheck the calendar does not
+            carry (:mod:`._valuation`), so it is ``None`` for none of them.
         purchased_on: The day a PURCHASE was made, which is its budget clock
             (``transaction_entries.purchased_on``, NOT NULL, ruling **R-FW**);
             ``None`` for a transaction and for a SETTLEMENT, whose only
@@ -244,38 +245,14 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             :attr:`expected_on` and :attr:`expected_through` are DERIVED from
             these two rather than stored beside them, so the span the matcher
             bounds by and the placement the pane prints are one fact.
-        settle_day_basis: WHICH KIND of day :attr:`settled_on` is, read
-            straight off ``settled_day_basis_id``
-            (:class:`app.enums.SettledDayBasisEnum`): ``asserted`` is the
-            reconcile panel's UPPER BOUND, ``observed`` is a day a bank
-            statement showed, ``entered`` is the owner's own.  ``None`` exactly
-            when :attr:`settled_on` is.  The three settle days this package can
-            meet are not the same kind of fact and the difference decides a
-            window, which is why the basis travels rather than being re-derived
-            per asking site.  See :attr:`expected_window`.
-
-            **It was a BOOLEAN derived from ``reconciled_by_id`` until plan step
-            X-az** (finding **N-332**), and the column it was derived from
-            answered a different question -- WHICH statement was seen to show
-            this money, not what kind of day the row records.  The two agreed by
-            coincidence of the writers that existed: exact over the panel's
-            bound and the bank's observation, and BLIND to the third case, so a
-            day the owner typed read as a day the bank had shown.  Carrying the
-            basis is not a wider boolean, it is the fact itself.
-        version_id: WHICH REVISION of the row this is -- its
-            ``OptimisticLockMixin`` counter, read straight off the column.
-            Both matchable tables carry one, and SQLAlchemy advances it on
-            every ORM-emitted UPDATE of the row.  A SETTLEMENT carries the
-            MOVEMENT's counter plus its ROW's
-            (:func:`~._valuation.settlement_candidate`): the seam mirrors the
-            row's assertion onto the movement, and the row's counter sees
-            what the mirror does not (a reverted row moved to another
-            paycheck, a rename); both only rise, so the sum rises on any
-            change to either.  A LEG carries its TRANSFER's counter, and a
-            leg's payment the movement's plus the transfer's
-            (:func:`~._leg_valuation.leg_candidate`,
-            :func:`~._valuation.leg_settlement_candidate`): the transfer row
-            is where a leg's period, status and figure are edited.
+        version_id: WHICH REVISION of the row this is, which rises on every
+            save of anything the page shows of it.  A PURCHASE's is its own
+            (:attr:`app.services.money_moved.Share.version`) and a plan's is the
+            plan's.  A SETTLEMENT carries its own plus its plan's, a bill's or
+            a transfer's (:func:`~._valuation.recorded_rows`), because the page
+            calls it by the plan's name: a plan can be renamed or moved to
+            another paycheck without its payment changing, and both only rise,
+            so the sum rises on a change to either.
 
             **It is carried because a second module needs the fact and cannot
             ask for it.**  A review has two moments -- the screen states a correction, the owner
@@ -292,8 +269,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
     row_id: int
     name: str
     cash_amount: Decimal
-    settled_on: "date | None"
-    is_settled: bool
+    bank_day: "MovedOn | None"
     version_id: int
     transfer_id: "int | None" = None
     other_account_id: "int | None" = None
@@ -306,7 +282,18 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
     budgeted_on: "str | None" = None
     period: "DerivedPeriod | None" = None
     purchased_on: "date | None" = None
-    settle_day_basis: "SettledDayBasisEnum | None" = None
+
+    @property
+    def is_settled(self) -> bool:
+        """Return whether the bank is recorded as having taken this money.
+
+        A match SETTLES a row where this is ``False`` and CORRECTS one where it
+        is ``True``, and which of the two a proposal would do is the one thing a
+        reviewer most needs told.  A payment always holds a bank day
+        (``ck_transaction_entries_payment_record_is_dated``, step#6229), so it
+        is ``False`` for a plan, and for a purchase still on its way.
+        """
+        return self.bank_day is not None
 
     @property
     def label(self) -> str:
@@ -470,11 +457,11 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         settled, and stating it at each asking site is how a whole kind came to
         have no answer at all.
 
-        * a row settled by an OBSERVED day is a point: that ``settled_on`` is
+        * a row with an OBSERVED bank day is a point: that is
           the day a statement showed the money moving, and an observation beats
           a belief, so the projection is not consulted;
         * a PURCHASE settled by the RECONCILE PANEL spans ``purchased_on`` to
-          ``settled_on``, because that day is a BOUND and not an observation --
+          its bank day, because that day is a BOUND and not an observation --
           see the measurement below.  On a card the panel records the purchase
           day itself, ``entered`` (task#2958), so it is a point there, as an
           unticked purchase is.  A BILL ticked the same way keeps its
@@ -540,7 +527,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         read as a bank observation and got a point.  ``settled_day_basis_id`` is
         the fact itself, and the branch names the member it is about.  Measured on the
         developer's own dev database 2026-08-21: all 61 reconciled purchases on
-        Checking carry ``settled_on = 2026-08-18``, and **59 of them sit more
+        Checking carry the bank day ``2026-08-18``, and **59 of them sit more
         than** :data:`~._pairing.DAY_WINDOW` **days after their purchase day**
         (worst: 128).  So a point at ``settled_on`` put them out of reach of
         their own bank lines, every such line read as unexplained, and the
@@ -592,15 +579,16 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             a half-stated window is unconstructible rather than tightened.
         """
         first = self.expected_on
-        if self.settled_on is not None:
+        if self.bank_day is not None:
+            taken = self.bank_day.civil
             if (
                 self.kind is RowKind.PURCHASE
-                and self.settle_day_basis is SettledDayBasisEnum.ASSERTED
+                and self.bank_day.basis is SettledDayBasisEnum.ASSERTED
                 and first is not None
-                and first <= self.settled_on
+                and first <= taken
             ):
-                return (first, self.settled_on)
-            return (self.settled_on, self.settled_on)
+                return (first, taken)
+            return (taken, taken)
         if first is None:
             return None
         return (first, self.expected_through)
@@ -686,14 +674,7 @@ class Candidates:
             per-kind cutover
             (plan step ``balance:X-au-d``).  They are NOT candidates: a
             matcher that offered a row it could not price would be guessing.
-        transfer_sides: The transfer sides among :attr:`rows`, in the order a
-            payment line is offered them
-            (:attr:`~._transfer_sides.TransferSides.rows`, task#5273).  The
-            producer's own value rather than a filter over :attr:`rows`, so the
-            Reconcile page and the grid's badge, which reads the sides alone,
-            propose a payment line against one statement of them.
     """
 
     rows: "list[CandidateRow]"
     unpriceable: "tuple[tuple[RowKind, int], ...]"
-    transfer_sides: "tuple[CandidateRow, ...]"

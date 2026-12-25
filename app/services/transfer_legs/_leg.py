@@ -33,7 +33,6 @@ from app.models.ref import Status
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
-from app.utils.dates import days_paid_before_due
 
 
 #: The two label prefixes :func:`leg_label` composes with.  Published so the
@@ -388,55 +387,16 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
         What ``Transaction.covering_movements`` answers for a plan row --
         the status seam's movements -- asked of a leg, whose one possible movement
         is its :attr:`record` (a leg holds no purchase, :attr:`tracks_purchases`).
-        So ``status_seam.covered_cash_leg`` values a row's payment and a leg's
-        through ONE producer with no shape branch (leaf ``X-bi-6-4c-1``: the
-        statement register values every member by what the movement's
-        parent moves on the act's account).  Empty for a leg holding no
+        So ``money_moved.payment_of`` answers a row's payment and a leg's
+        through ONE producer with no shape branch.  Empty for a leg holding no
         movement (one never settled, or closed at ``$0.00``).
         """
         return () if self.record is None else (self.record,)
 
-    @property
-    def settled_on(self) -> date | None:
-        """The civil day this leg's money moved, or ``None``.
-
-        Read off the leg's RECORD -- its covering movement's ``settled_on``
-        (a record says where and when its side's money moved; the transfer
-        stores how much) -- and never off the parent: a leg whose money moved
-        carries a dated movement (ruling **R-BAL79**), a planned one none.  What
-        ``Transaction.settled_on`` states as a column for a row, for the
-        readers that ask both shapes when a bill was paid
-        (``spending_analysis.payment_timeliness_from_txns``), until step#6232
-        has them ask the one reader (:mod:`app.services.money_moved`), as every
-        balance does.
-
-        **One settled state has NO day here: the $0.00 close** (ruling
-        **R-BAL82**, a close with no movement), which a transfer reaches
-        through its popover's ``settled_amount`` of ``0.00``.  That is the
-        standing answer, not the interval's (ruling **R-BAL90**): nothing was
-        paid on any day, a transfer stores no day of its own, and the
-        timeliness metric asks the RECORD of a row and a leg alike since leaf
-        ``X-bi-6-4a`` (``spending_analysis._holds_a_record``), so a
-        $0.00-closed row stops counting as a timed bill too.
-        """
-        if self.record is None:
-            return None
-        return self.record.settled_on
-
-    @property
-    def days_paid_before_due(self) -> int | None:
-        """Days between the due date and the day the money moved, or ``None``.
-
-        :func:`app.utils.dates.days_paid_before_due` over this leg's two
-        days -- the ONE arithmetic ``Transaction.days_paid_before_due`` also
-        calls.
-        """
-        return days_paid_before_due(self.due_date, self.settled_on)
-
 
 #: A plan item as the display readers hold one: a plan row, or one side of a
 #: transfer read off its parent.  The grid's window, the dashboard's bills,
-#: the calendar's day cells and the Spending report's settled spend are each a
+#: the calendar's day cells and the Spending report's expenses are each a
 #: list of these since leaves ``X-bi-6-1`` and ``X-bi-6-1b``.
 PlanItem = Transaction | TransferLeg
 

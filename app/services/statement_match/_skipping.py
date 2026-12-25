@@ -82,7 +82,7 @@ from app.utils.log_events import (
 from ._accepted_view import REGISTER_LIMIT
 from ._offers import as_bank_line
 from ._resolve import locked_for_write
-from ._undisposed import answered_by_a_match
+from ._undisposed import matched_among
 from ._verbs import SKIP_SHUT_PAYS_AN_ACCOUNT
 from ._vocabulary import filed_merchants
 
@@ -334,12 +334,12 @@ def skip_line(line_id: int, owner_id: int, account_id: int) -> SkippedLine:
         )
 
     # **The pass's own predicate, asked of ONE line**
-    # (:func:`~._undisposed.answered_by_a_match`).  A second spelling here
+    # (:func:`~._undisposed.matched_among`).  A second spelling here
     # would be free to disagree with the list the screen drew the card from,
     # which is how a door comes to refuse what a screen offered -- and this one
     # refuses, so the disagreement would be visible to the owner as a button
     # that does not work.
-    if answered_by_a_match(line_id, account_id):
+    if matched_among(frozenset({line_id}), account_id):
         raise ValidationError(_ALREADY_MATCHED)
 
     # **The SOURCE's own observation, ruling R-JI, asked through the ONE

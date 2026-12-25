@@ -110,9 +110,10 @@ def check_data_consistency(session):
     # Two contracts, because a row that answers an
     # occurrence is unique on it, and a row that answers NONE
     # (``occurs_on IS NULL`` -- a carry-forward roll-forward, a one-time
-    # transfer) still holds its paycheck alone.  Both stay unique only WHERE
-    # ``is_override = FALSE``: an override sibling legally coexists with the
-    # rule-generated row for its target period.
+    # item given no day) still holds its paycheck alone.  Both stay unique only
+    # WHERE ``is_override = FALSE``: an override sibling legally coexists with the
+    # rule-generated row for its target period.  A row given no DAY is unique
+    # there overridden or not: nothing else tells it from another (step#6536).
     results.append(run_check(session, CheckSpec(
         "DC-06", "consistency", "critical",
         "Two generated rows answering one occurrence (or one paycheck, undated)",
@@ -133,7 +134,7 @@ def check_data_consistency(session):
         WHERE template_id IS NOT NULL
           AND occurs_on IS NULL
           AND is_deleted = FALSE
-          AND is_override = FALSE
+          AND (is_override = FALSE OR due_date IS NULL)
         GROUP BY template_id, scenario_id, pay_period_id
         HAVING COUNT(*) > 1
         UNION ALL
@@ -153,7 +154,7 @@ def check_data_consistency(session):
         WHERE transfer_template_id IS NOT NULL
           AND occurs_on IS NULL
           AND is_deleted = FALSE
-          AND is_override = FALSE
+          AND (is_override = FALSE OR due_date IS NULL)
         GROUP BY transfer_template_id, scenario_id, pay_period_id
         HAVING COUNT(*) > 1
         """,
@@ -212,8 +213,8 @@ def check_data_consistency(session):
     # row (ruling **R-BAL80**), and the settled stream admits a movement by
     # ITS OWN ``settled_on``.  So a row in the settled band with NO settle
     # day is money the balance may silently omit: the state the cash walk
-    # REFUSED loudly through ``X-bi-3e`` (``balance_predicates.settled_day``
-    # raised on a dateless settled row the fold read) and can no longer meet.
+    # REFUSED loudly through ``X-bi-3e`` (it raised on a dateless settled row
+    # the fold read) and can no longer meet.
     # It is no door's: the seam writes the status, the day and the movement in
     # one act and dates the movement on the row's day, and the cutover migration
     # ``ad573b07bede`` refused a dateless row and covered every other.  (A

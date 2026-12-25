@@ -204,8 +204,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         The parent is settled through ``status_seam.apply_status_change``
         rather than by assigning ``status_id``.  A raw assignment builds a
         settled row carrying no settle day and no covering movement -- one no
-        door in the app can create, which ``integrity_check`` DC-11 names and
-        ``balance_predicates.settled_day`` refuses to fold.
+        door in the app can create, which ``integrity_check`` DC-11 names.
         """
         with app.app_context():
             past = display_today() - timedelta(days=1)
@@ -353,7 +352,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         day, so ``ReconciledThrough.covers`` answers False, the reservation never
         drops, and the projection stays low by the whole purchase.  Worse, the
         row now fails the ``settled_on IS NULL`` clause of
-        ``reconcile_service._purchases._outstanding_scope``, so the panel can
+        ``reconcile_service._purchases._waiting``, so the panel can
         never offer it again -- the user cannot fix it from the surface that
         broke it.
         """

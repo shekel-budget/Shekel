@@ -395,7 +395,7 @@ class StatementMatchSchema(BaseSchema):
     #:
     #: * the DOMAIN bound exists where the offer set does.
     #:   :func:`~app.services.statement_match._resolve.resolve_rows` looks
-    #:   every submitted row up in the pass's own ``unmatched_rows`` and
+    #:   every submitted row up among the pass's own free offers and
     #:   refuses anything else BY NAME, and
     #:   :func:`~app.services.statement_match._resolve.load_lines` does the
     #:   same for lines.  A body cannot reach an account's history at all; it

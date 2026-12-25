@@ -312,7 +312,7 @@ class TestAOneTimeItemOnACard:
         ).status_code == 200
 
         assert self._owed(seed_user, card, _JAN_30) == Decimal("180.00")
-        assert (groceries.due_date, groceries.occurs_on) == (_JAN_30, _JAN_30)
+        assert (groceries.due_date, groceries.occurs_on) == (_JAN_30, None)
 
     def test_two_that_would_be_due_the_same_day_are_refused(
         self, groceries, auth_client, seed_user, seed_periods,

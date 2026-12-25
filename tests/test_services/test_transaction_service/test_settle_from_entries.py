@@ -57,7 +57,7 @@ class TestSettleFromEntriesExpense:
     ):
         """A purchase on a card contributes to actual_amount like any other.
 
-        Per ``purchases_total`` semantics, a purchase on a card counts
+        Per ``money_moved.spent_on``, a purchase on a card counts
         toward total spending for analytics; which account its money
         leaves is the purchase's own ``account_id``.
 

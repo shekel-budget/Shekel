@@ -87,10 +87,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from functools import partial
 
-from sqlalchemy.orm import selectinload
-
 from app.exceptions import PageOutOfDate
-from app.models.transfer import Transfer
 from app.services import transaction_service, transfer_legs, transfer_service
 from app.services.cash_ledger import AmountBasis
 from app.services.reconcile_service import _rows
@@ -208,6 +205,9 @@ def _settle_one(
     # statement nobody read in this act.  ``status_seam.record_side_clearing``
     # carries why that asymmetry is correct.
     transfer_service.record_leg_clearing(leg, statement.anchor.anchor_id)
+    # And the balance of the CARD's he says had it, where the tick is on the paying
+    # account's list: his own word about the other side, not this statement's.
+    transfer_service.record_yes(leg.transfer, answer)
     return corrected
 
 
@@ -295,9 +295,7 @@ def _in_scope(
     ``NotFoundError`` this route has no handler for, i.e. a 500 on a money
     door.
 
-    The loads are what the arm reads beside pricing: both endpoints, which
-    :attr:`~app.services.transfer_legs.TransferLeg.name` composes the block's
-    heading from.  What pricing a leg reads is the settle composition's to
+    What pricing a leg reads is the settle composition's to
     load (``transaction_service.settle_amounts_by_key``, step#4093,
     ruling#4121): the reader's one set ask loads it for every offered
     leg, and each settle the writer runs loads its own transfer's.  This
@@ -323,11 +321,8 @@ def _in_scope(
         leg for leg in transfer_legs.offerable_transfer_legs(
             statement.account_id,
             statement.owner_id,
+            statement.scenario_id,
             statement.offerable_period_ids,
-            options=(
-                selectinload(Transfer.from_account),
-                selectinload(Transfer.to_account),
-            ),
             transfer_ids=transfer_ids,
         )
         if _rows.lands_on_or_before(statement, leg)

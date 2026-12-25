@@ -14,7 +14,6 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from app.enums import StatementSourceEnum
-from app.models.transaction_entry import TransactionEntry
 from app.routes.accounts._statement_doors import submitted_batch
 from app.schemas.validation.statement_reconcile import reconcile_payload
 from app.schemas.validation.statements import StatementBatchSchema
@@ -26,6 +25,7 @@ from app.services.statement_match import (
     review_set,
 )
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER
+from tests._events import all_events, share_for
 from tests._cards import add_card
 from tests._test_helpers import create_account_of_type
 from tests.test_routes._statement_forms import (
@@ -92,7 +92,7 @@ def _is_ticked(document, line_id):
 def _token(purchase, version_id=1):
     """Return a logged purchase as the page must carry it: money leaving."""
     return ReviewedRow(
-        kind=RowKind.PURCHASE, row_id=purchase.id,
+        kind=RowKind.PURCHASE, row_id=purchase.ref,
         cash_amount=-purchase.amount, version_id=version_id,
     ).token
 
@@ -308,11 +308,8 @@ class TestPickingAnotherEnvelopeAsksAgain:
         )
 
         assert pressed.status_code == 200
-        filed = db.session.query(TransactionEntry).filter_by(
-            description=MERCHANT,
-        ).one()
-        assert filed.transaction_id == household.id
-        assert filed.amount == Decimal("54.12")
+        (filed,) = [one for one in all_events() if one.description == MERCHANT]
+        assert share_for(filed, household).amount == Decimal("54.12")
 
     @pytest.mark.parametrize("picked", ("", "new"))
     def test_an_envelope_that_holds_nothing_empties_the_list(
@@ -448,9 +445,7 @@ class TestARowOnAnotherAccountIsAskedAboutToo:
 
         def recorded():
             db.session.expire_all()
-            return sorted(
-                entry.amount for entry in db.session.query(TransactionEntry)
-            )
+            return sorted(one.amount for one in all_events())
 
         unanswered = reconcile_form_fields(page) + [("ok", str(line.id))]
         refused = _post(

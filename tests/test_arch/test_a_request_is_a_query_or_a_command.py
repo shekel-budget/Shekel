@@ -62,7 +62,7 @@ from app import db_transaction
 from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.user import UserSettings
-from tests._test_helpers import shift_id_of
+from tests._test_helpers import shift_id_of, table_read
 
 #: The statement that tells the audit triggers who is acting.  Matched as a
 #: FRAGMENT of the SQL rather than by patching
@@ -249,7 +249,7 @@ class TestAQueryIsOneSnapshot:
         monkeypatch.setattr(seam, "calendar_for", _recording_calendar_for)
 
         def _interleave(conn, cursor, statement, parameters, context, executemany):  # noqa: ARG001
-            if not armed[0] or "pay_periods" not in statement:
+            if not armed[0] or table_read(statement) != "budget.pay_periods":
                 return
             armed[0] = False
             self._append_a_payday_from_another_connection(

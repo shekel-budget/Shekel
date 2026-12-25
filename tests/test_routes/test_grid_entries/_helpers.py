@@ -20,6 +20,14 @@ from tests._test_helpers import (
 )
 
 
+def _owners_accounts(rows):
+    """Return the accounts of *rows*' owner, as every route passes them, empty for no row.
+
+    Every row here is one owner's (plan step credit_card:CC-5-2, task#3232).
+    """
+    return owner_accounts(rows[0].user_id) if rows else OwnerAccounts({})
+
+
 def _sums(rows):
     """``build_entry_sums_dict`` with the budget map its caller must supply.
 
@@ -40,7 +48,7 @@ def _sums(rows):
     budgets = {}
     for row in rows:
         budgets.update(fragment_amounts(row).budgets)
-    return build_entry_sums_dict(rows, budgets)
+    return build_entry_sums_dict(rows, budgets, _owners_accounts(rows))
 
 
 def _lists(rows):
@@ -68,7 +76,7 @@ def _lists(rows):
         rows: The rows to build entry-list contexts for.
 
     Returns:
-        The ``{txn_id: entry_list_view}`` mapping.
+        The ``{txn_id: PurchaseList}`` mapping.
     """
     budgets = {}
     periods = {}
@@ -78,13 +86,8 @@ def _lists(rows):
             FiledRow.for_row(row),
         )
         periods[period.period_id] = period
-    # The OWNER's accounts, as every route passes them (plan step
-    # credit_card:CC-5-2, task#3232): every row here is one
-    # owner's, and an empty list has no owner (the builder never reads them
-    # for it).
     return build_entry_lists_dict(
-        rows, budgets, periods,
-        owner_accounts(rows[0].user_id) if rows else OwnerAccounts(cash=(), cards=()),
+        rows, budgets, periods, _owners_accounts(rows),
         # The owner is looking, as on the grid (plan step CC-5-4a-5).
         rows[0].user_id if rows else None,
     )

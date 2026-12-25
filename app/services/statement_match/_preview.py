@@ -65,7 +65,6 @@ from decimal import Decimal
 from app.exceptions import ValidationError
 
 from ._cash_back_lines import leftover_refusal, reject_not_a_redemption
-from ._claims import matched_subjects
 from ._offers import MatchDays
 from ._payment_asks import PaymentAsk, drawn_asks
 from ._subjects import CandidateRow
@@ -365,15 +364,12 @@ def preview_hand_build(
     # crafted body (``resolve_rows`` refuses a consent naming a row the body
     # does not carry, correctly, at the door that WRITES).
     ticked = replace(submission, consent=None)
-    matched = matched_subjects(scope.account_id)
     try:
         # **NOT locked**: this is the preview, and a query request runs
         # in a READ ONLY transaction where PostgreSQL refuses every row
         # lock.  See :func:`~._resolve.load_lines`' ``for_write``.
-        lines = resolve_lines(
-            ticked, scope.account_id, matched, for_write=False,
-        )
-        rows = resolve_rows(ticked, scope, matched)
+        lines = resolve_lines(ticked, scope.account_id, for_write=False)
+        rows = resolve_rows(ticked, scope)
     except ValidationError as exc:
         # A line another match has claimed, a line whose day the bank has
         # restated (ruling **R-BI14**), or a row that moved since the page
@@ -429,7 +425,7 @@ def preview_hand_build(
     )
     # The door's own days, so a question drawn is one the door waits for.
     asks = drawn_asks(
-        scope, rows, MatchDays.of(lines).posts_on, options, submission.answers,
+        scope, rows, MatchDays.of(lines), options, submission.answers,
     )
     if not options:
         return HandTotals(

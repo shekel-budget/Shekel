@@ -23,13 +23,21 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.models.statement_match import StatementMatch
-from app.services import balance_at, entry_service
+from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services.money_moved import moved_on
-from app.services.statement_match import AddPass, accept_match
+from app.services.statement_match import AddPass
 from app.services.transaction_service import settle_transaction
 from app.utils.dates import display_today
+from tests._events import (
+    bought,
+    event,
+    events_of,
+    match_on,
+    matched,
+    payment_of,
+    purchases_of,
+)
 from tests._test_helpers import (
     an_entered_day,
     generate_row_of,
@@ -45,7 +53,6 @@ from tests.test_services.test_cc5_4a1_settlement_subject._helpers import (
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_scope,
-    a_submission,
     an_import,
     filed_by,
 )
@@ -76,13 +83,13 @@ def _reopened_lump(seed_user, home, tender):
         posted_on=bank_day, description="KROGER LUMP",
     )
     db.session.commit()
-    accepted = _accept(seed_user, tender, [lump_line], [envelope])
-    (paid,) = envelope.covering_movements
-    assert paid.account_id == tender.id, "precondition: the lump left *tender*"
+    _accept(seed_user, tender, [lump_line], [envelope])
+    assert payment_of(envelope).side.account_id == tender.id, (
+        "precondition: the lump left *tender*"
+    )
     undo_payment(envelope)
-    db.session.expire(envelope)
-    assert not envelope.covering_movements, "the undo takes the lump away"
-    assert db.session.get(StatementMatch, accepted.match_id) is None, (
+    assert not events_of(envelope), "the undo takes the lump away"
+    assert match_on(lump_line.id) is None, (
         "the undo withdraws the match that named the lump"
     )
     return envelope
@@ -187,10 +194,9 @@ def test_a_bank_line_files_into_the_reopened_envelope(app, seed_user, accounts):
             adds=AddPass.after_the_matches(scope, filed_at_import=False),
         )
         db.session.commit()
-        db.session.expire(envelope)
-        (purchase,) = envelope.purchases
+        (purchase,) = purchases_of(envelope)
         assert purchase.amount == Decimal("30.00")
-        assert purchase.settled_on == walmart.posted_on
+        assert purchase.side.bank_day.day == walmart.posted_on
         _assert_counted_once(seed_user, home, tender, before)
 
 
@@ -208,25 +214,16 @@ def test_a_purchase_under_the_reopened_envelope_matches(app, seed_user, accounts
         # adding it AND matching it: a `$30.00` counted beside the plan would
         # already be inside a reading taken after the add.
         before = _before(seed_user, home, tender)
-        entry_service.create_entry(
-            envelope.id, seed_user["user"].id,
-            entry_service.EntryDetails(
-                figure=typed(Decimal("30.00")), description="Kroger",
-                purchased_on=_first_day(seed_user),
-            ),
+        purchase = bought(
+            envelope, Decimal("30.00"), _first_day(seed_user), description="Kroger",
         )
         db.session.commit()
-        (purchase,) = envelope.purchases
         kroger = a_bank_line(
             seed_user, an_import(seed_user, home), amount="-30.00",
             posted_on=_first_day(seed_user), description="KROGER",
         )
         db.session.commit()
-        scope = a_scope(seed_user, home)
-        accept_match(
-            a_submission(scope, lines=[kroger], entries=[purchase]), scope,
-        )
+        matched(kroger, purchase)
         db.session.commit()
-        db.session.expire(purchase)
-        assert purchase.settled_on == kroger.posted_on
+        assert event(purchase.ref).side.bank_day.day == kroger.posted_on
         _assert_counted_once(seed_user, home, tender, before)

@@ -10,13 +10,24 @@ from __future__ import annotations
 from decimal import Decimal
 
 from app.extensions import db
-from app.services import pay_calendar, status_seam
+from app.services import pay_calendar
 from app.services.cash_ledger import derived_amount_basis
-from app.services.statement_match import candidates_for
+from app.services.money_moved import share_of
+from app.services.statement_match import accept_match, candidates_for
 from app.services.statement_match import RowKind, _accepted_view, _valuation
 from app.services.transaction_service import settle_transaction
 
+from tests._events import payment_of
 from tests._cards import add_savings
+from tests._paid_on import paid_on
+
+from tests.test_services.test_statement_match._builders import (
+    a_bank_line,
+    a_scope,
+    a_submission,
+    accepted_acts,
+    an_import,
+)
 
 from ._helpers import _HOTEL, _hotel_bill, _correct_tender
 
@@ -39,7 +50,7 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
         ).rows
         return [row for row in rows if row.transaction_id == txn.id]
 
-    def test_covered_cash_leg_is_the_movements_account_alone(
+    def test_the_payment_is_on_the_account_it_moved_through_alone(
         self, app, seed_user, seed_periods,
     ):
         """A Checking bill paid from Savings: `-120.00` on Savings, nothing on Checking."""
@@ -49,8 +60,8 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             txn = _hotel_bill(seed_user, seed_periods[0])
             settle_transaction(txn, tender_account_id=savings.id)
             db.session.commit()
-            assert status_seam.covered_cash_leg(txn, savings.id) == -_HOTEL
-            assert status_seam.covered_cash_leg(txn, checking.id) == Decimal("0")
+            assert paid_on(txn, savings.id) == -_HOTEL
+            assert paid_on(txn, checking.id) == Decimal("0")
 
     def test_a_bill_paid_elsewhere_leaves_the_checking_offer(
         self, app, seed_user, seed_periods,
@@ -81,12 +92,12 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
 
             assert self._offered_for(seed_user, checking.id, txn) == []
             (on_savings,) = self._offered_for(seed_user, savings.id, txn)
-            (movement,) = txn.covering_movements
+            paid = payment_of(txn)
             assert on_savings.kind is RowKind.SETTLEMENT
-            assert on_savings.row_id == movement.id
+            assert on_savings.row_id == paid.ref
             assert on_savings.cash_amount == -_HOTEL
             assert on_savings.is_settled is True
-            assert on_savings.settled_on == txn.settled_on
+            assert on_savings.bank_day.civil == paid.happened_on
             assert on_savings.label == f"{txn.name} (budgeted on {checking.name})"
             period = pay_calendar.calendar_for(
                 seed_user["user"].id,
@@ -110,10 +121,9 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
         asked for checking's, nothing -- which is also what the accept
         door's re-price answers for a payment re-pointed elsewhere since the
         screen offered it, so that act is refused rather than written
-        against the member key.  The accepted register's reader carries the
-        account for the same reason, for a member naming the payment -- the
-        one member shape since ``CC-5-4a-2`` (ruling **R-CC45**), which
-        deleted the row-member lines this case asserted beside it.  Through
+        against the member key.  The accepted register asks no account
+        (step#6233): the member key holds the record it names to the act's own
+        account, so it shows what the record moved.  Through
         ``CC-5-3`` this pinned the row-pricer's settled arm, which R-CC43
         deleted.
         Developer confirmation 2026-09-22 (rule 5): "Confirm all four groups -- all four are
@@ -131,33 +141,26 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             (movement,) = txn.covering_movements
             basis = derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id)
             calendar = pay_calendar.calendar_for(seed_user["user"].id)
-            on_savings = _valuation.settlement_candidate(
-                movement, calendar, savings.id,
+            (on_savings,) = self._offered_for(seed_user, savings.id, txn)
+            assert (on_savings.kind, on_savings.row_id, on_savings.cash_amount) == (
+                RowKind.SETTLEMENT, movement.id, -_HOTEL,
             )
-            assert on_savings is not None and on_savings.cash_amount == -_HOTEL
-            assert _valuation.settlement_candidate(
-                movement, calendar, checking.id,
-            ) is None
+            assert self._offered_for(seed_user, checking.id, txn) == []
             assert _valuation.repriced(on_savings, calendar, basis, savings.id) == on_savings
             assert _valuation.repriced(on_savings, calendar, basis, checking.id) is None
             register = _accepted_view._accepted_row  # pylint: disable=protected-access
-            assert register(movement, txn.settled_on, savings.id).cash_amount == -_HOTEL
-            assert register(movement, txn.settled_on, checking.id).cash_amount == Decimal("0")
+            shown = register(share_of(movement), payment_of(txn).happened_on)
+            assert (shown.cash_amount, shown.agrees) == (-_HOTEL, True)
 
-    def test_a_member_whose_tender_moved_reads_zero_on_the_register_and_at_re_pricing(
+    def test_a_payment_moved_elsewhere_leaves_its_match_and_is_refused_at_re_pricing(
         self, app, seed_user, seed_periods,
     ):
-        """The accepted register and the accept door's re-price agree: the match stops holding.
+        """The accepted register and the accept door's re-price agree: the match is over.
 
-        Graded on the member shape every act records since plan step
-        ``credit_card:CC-5-4a-1`` (ruling **R-CC43**: the payment) -- the one
-        shape since ``CC-5-4a-2`` re-keyed the acts before it and dropped the
-        row-member lines this case asserted beside it (ruling **R-CC45**).
-        Developer confirmation 2026-09-22 (rule 5): "Confirm all four groups -- all four are
-        rule-5 re-expressions under R-CC45."  And, for the four register(txn, ...) row-valuation
-        lines this deleted: "Confirm the 4 row-valuation lines -- deleting the 4 register(txn, ...)
-        lines is a rule-5 re-expression under R-CC45. The paired register(movement, ...) lines,
-        with the same -$120.00 / $0.00 figures, carry the assertion."
+        A match on Checking names the payment and shows it worth its ``-$120.00``.
+        Moved to Savings, it is money Checking never saw: it leaves the match, which
+        named nothing else, so the register lists none; and a page drawn before the
+        move is refused at its re-price.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -165,18 +168,25 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             txn = _hotel_bill(seed_user, seed_periods[0])
             settle_transaction(txn)
             db.session.commit()
-            (movement,) = txn.covering_movements
             calendar = pay_calendar.calendar_for(seed_user["user"].id)
             basis = derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id)
-            candidate = _valuation.settlement_candidate(
-                movement, calendar, checking.id,
+            (candidate,) = self._offered_for(seed_user, checking.id, txn)
+            (movement,) = txn.covering_movements
+            assert (candidate.kind, candidate.row_id) == (RowKind.SETTLEMENT, movement.id)
+            line = a_bank_line(
+                seed_user, an_import(seed_user), amount="-120.00",
+                posted_on=txn.settled_on, description="HOTEL",
             )
-            assert candidate is not None
-            register = _accepted_view._accepted_row  # pylint: disable=protected-access
-            assert register(movement, txn.settled_on, checking.id).cash_amount == -_HOTEL
+            scope = a_scope(seed_user, checking)
+            accept_match(a_submission(scope, lines=[line], transactions=[txn]), scope)
+            db.session.commit()
+            (act,) = accepted_acts(seed_user, checking)
+            assert [(row.label, row.cash_amount) for row in act.rows] == [("Hotel", -_HOTEL)]
+            assert act.agrees is True
             assert _valuation.repriced(candidate, calendar, basis, checking.id) is not None
 
-            _correct_tender(txn, savings.id)
+            _correct_tender(txn, savings.id, frees=[line])
 
-            assert register(movement, txn.settled_on, checking.id).cash_amount == Decimal("0")
+            assert accepted_acts(seed_user, checking) == ()
+            assert paid_on(txn, savings.id) == -_HOTEL
             assert _valuation.repriced(candidate, calendar, basis, checking.id) is None

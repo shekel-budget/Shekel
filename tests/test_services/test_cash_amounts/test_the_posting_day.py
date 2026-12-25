@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from app.services.cash_ledger._amounts import _entry_aware_amount
 from app.models.account import Account
-from tests._events import bought
+from tests._events import bought, event_of
 from tests._test_helpers import (
     create_envelope_txn,
     reassert_balance_on,
@@ -155,7 +155,7 @@ class TestTheRecordedPostingDay:
         ``settled_on`` being NULL is a FACT, not a gap (ruling R-DH (d)): it
         means the user has not seen this purchase on a statement, so the
         envelope keeps holding its whole budget back until they confirm the
-        money has left.  The column is asserted directly beside the figure so a
+        money has left.  The day is asserted directly beside the figure so a
         regression that started defaulting it fails as itself rather than as a
         balance drift.
         """
@@ -167,7 +167,7 @@ class TestTheRecordedPostingDay:
             bought(txn, Decimal("200.00"), _PURCHASED_ON)
             db.session.commit()
 
-            assert txn.entries[0].settled_on is None
+            assert event_of(txn).side.bank_day is None
             assert _held_back(txn) == (
                 Decimal("300.00"), Decimal("200.00"), Decimal("500.00"),
             )

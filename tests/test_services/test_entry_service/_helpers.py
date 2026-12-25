@@ -5,7 +5,7 @@
 from datetime import date
 from decimal import Decimal
 
-from tests._test_helpers import purchase_row
+from tests._events import bought
 
 
 # ── Helper ────────────────────────────────────────────────────────
@@ -13,13 +13,13 @@ from tests._test_helpers import purchase_row
 
 def _make_entry(transaction, amount="50.00", description="Kroger",
                 purchased_on=date(2026, 1, 5), account=None):
-    """Record a purchase and return its stored row.
+    """Record a purchase and return it.
 
     Used by tests that need a purchase to be there already.  *account* is the
     account its money moved on, the row's when ``None``: a card puts it ON the
     card.
     """
-    return purchase_row(
+    return bought(
         transaction, Decimal(amount), purchased_on, account=account, description=description,
     )
 

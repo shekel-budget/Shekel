@@ -14,8 +14,10 @@ wrote a row.  This module is about what changed and what must not have.
    one divergence.
 2. **Freshness.**  One derivation serves the whole pass, so an item must not be
    handed a row or an envelope an EARLIER item in the same pass has claimed.
-   That is what :func:`~app.services.statement_match.matched_subjects` being
-   re-read per act buys, and it is the arm a snapshot would silently break.
+   Each act asks the books for the rows and lines it names, and the offers are
+   read again between a press's matches and its adds
+   (:meth:`~app.services.statement_match.ReviewScope.after_the_matches`); a
+   snapshot would silently break either.
 3. **Failing loud.**  A broken invariant (a ``RuntimeError``) fails the request, not one item.
 
 **What the collision cases here fix in place is a REAL case**: on the

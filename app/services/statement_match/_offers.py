@@ -38,6 +38,10 @@ from datetime import date
 from typing import TYPE_CHECKING
 from decimal import Decimal
 
+from app.enums import SettledDayBasisEnum
+from app.services.bank_line_days import day_made, first_day_made, first_day_sent
+from app.services.settle_day import SettleDay
+
 from ._sides import MatchSides
 from ._subjects import CandidateRow, RowKind
 
@@ -183,43 +187,10 @@ class BankLine:  # pylint: disable=too-many-instance-attributes
     def happened_on(self) -> date:
         """Return the day the bank says this movement was MADE.
 
-        :func:`day_made`, read off this value; the rule and its reasons are
-        stated there once.
+        :func:`~app.services.bank_line_days.day_made`, read off this value; the
+        rule and its reasons are stated there once.
         """
         return day_made(self)
-
-
-def day_made(line) -> date:
-    """Return the day the bank says *line*'s money was MADE.
-
-    **THE ONE SPELLING** of the budget-clock day a bank line supports, since
-    plan step ``bank_import:X-f6b-2`` (ruling **bank_import:R-BI14**).  The
-    stated transaction day where the source states one, else the day it
-    posted -- which is the tightest bound the statement supports, since
-    money cannot clear before it moves.  **It is a fallback and not a claim
-    of equality**, which is exactly the distinction a line's
-    ``transaction_on`` is NULLABLE to express: callers that must write a day
-    get an answer here, and callers that need to know whether the bank
-    OBSERVED it read the fact itself.
-
-    **Structurally typed, like** :meth:`MatchDays.of`: *line* exposes
-    ``posted_on`` (a ``date``) and ``transaction_on`` (``date | None``),
-    which :class:`BankLine` and
-    :class:`~app.models.statement_import.BankStatementLine` both do, so one
-    rule serves the offer value the screen renders and the locked row the
-    door writes from.  *It was spelled three times until X-f6b-2* -- on
-    :attr:`BankLine.happened_on`, inside :meth:`MatchDays.of`, and as
-    ``_create._made_on`` -- and that step compares the day the screen showed
-    against the day the door derives, which is a comparison with no meaning
-    unless both sides are ONE derivation.
-
-    Args:
-        line: A bank line, in either shape.
-
-    Returns:
-        Its budget-clock day.
-    """
-    return line.transaction_on or line.posted_on
 
 
 def as_bank_line(row: "BankStatementLine") -> BankLine:
@@ -291,11 +262,21 @@ class MatchDays:
             against 06-10 leaves an impossibility uncorrected, which
             ``update_entry``'s own check (against the LATEST day) would not
             catch either.  Found by adversarial design review 2026-08-18.
+        sent_on: The day a payment into a card the lines show was sent, which says what
+            balances typed for the card already had it (step#6768).
     """
 
     posts_on: date
     happened_on: date
     posted_first: date
+    sent_on: date
+
+    @property
+    def settle_day(self) -> SettleDay:
+        """Return the day as the matched rows are settled on it: the bank showed it."""
+        return SettleDay(
+            day=self.posts_on, basis=SettledDayBasisEnum.OBSERVED, made_on=self.sent_on,
+        )
 
     @classmethod
     def of(cls, lines) -> "MatchDays":
@@ -307,9 +288,7 @@ class MatchDays:
                 ``transaction_on`` (``date | None``), which both
                 :class:`BankLine` and
                 :class:`~app.models.statement_import.BankStatementLine` do.
-                The idiom is
-                :func:`app.services.cash_ledger.unspent_budget`'s
-                -- one rule, stated once, over whichever of the two shapes the
+                One rule, stated once, over whichever of the two shapes the
                 caller already holds, rather than a conversion whose only job
                 is to satisfy an annotation.
 
@@ -318,8 +297,9 @@ class MatchDays:
         """
         return cls(
             posts_on=max(line.posted_on for line in lines),
-            happened_on=min(day_made(line) for line in lines),
+            happened_on=first_day_made(lines),
             posted_first=min(line.posted_on for line in lines),
+            sent_on=first_day_sent(lines),
         )
 
 
@@ -331,7 +311,7 @@ def corrected_purchase_day(
     **Ruling R-FW: the bank owns both of a purchase's days, but it corrects
     only the day it CONTRADICTS.**  A purchase carries the day it was made
     (``purchased_on``, the budget clock) beside the day the bank took the money
-    (``settled_on``, the cash clock).  Accepting a match asserts that this bank
+    (``bank_day``, the cash clock).  Accepting a match asserts that this bank
     line IS this purchase -- which asserts the purchase was made on or before
     the day the line posted.  Where the app's recorded day is AFTER that, the
     owner's own assertion has refuted it and it moves; where it is not, the
@@ -348,10 +328,9 @@ def corrected_purchase_day(
     contradicted moves exactly those 3, and every one is an impossibility
     rather than a disagreement.
 
-    **Only a PURCHASE has this second day.**  A transaction's ``settled_on`` is
-    its only clock, and its pay period -- not a date column -- is what says when
-    it was budgeted; a SETTLEMENT is that row's record and has the same one
-    clock (its stored ``purchased_on`` IS its settle day, ruling **R-BAL39**,
+    **Only a PURCHASE has this second day.**  A payment's bank day is its only
+    clock, and its plan's pay period -- not a date column -- is what says when
+    it was budgeted (its stored ``purchased_on`` IS its settle day, ruling **R-BAL39**,
     and the row's door moves both together).
 
     Args:
@@ -363,12 +342,11 @@ def corrected_purchase_day(
         contradicts nothing and the column must be left alone.
     """
     # ``expected_on is None`` is UNREACHABLE for a purchase and is stated
-    # anyway, which is the discipline ``_candidates._transaction_candidates``
-    # applies to its own shadow-parent clause: ``transaction_entries
-    # .purchased_on`` is NOT NULL and ``_purchase_candidates`` always fills the
-    # field, so the test can refuse no row today -- and without it a hand-built
-    # candidate would reach a ``None`` comparison and raise ``TypeError`` from
-    # inside a money path rather than declining.  Named by adversarial
+    # anyway: ``transaction_entries.purchased_on`` is NOT NULL and
+    # ``_valuation.recorded_rows`` always fills the field, so the test can
+    # refuse no row today -- and without it a hand-built candidate would reach
+    # a ``None`` comparison and raise ``TypeError`` from inside a money path
+    # rather than declining.  Named by adversarial
     # test-quality review 2026-08-18, which measured that deleting it changes
     # no test.
     if row.kind is not RowKind.PURCHASE or row.expected_on is None:
@@ -399,7 +377,7 @@ class MatchProposal:
         rows: The app rows it names.  One, or several where the app splits one
             movement.
         day_gap: The distance in days between the member rows' recorded
-            ``settled_on`` and the day this proposal would move them to, or
+            bank day and the day this proposal would move them to, or
             ``None`` when no member carries a day at all.  It is the field a
             reviewer scans: 0 confirms what the app already held, 8 corrects
             it, and ``None`` says the app never recorded the money as having

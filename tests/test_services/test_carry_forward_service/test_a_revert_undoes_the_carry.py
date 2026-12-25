@@ -27,6 +27,7 @@ from app.services import (
 from app.services.balance_at import BalanceContext
 from app.services.row_valuation import settled_figure
 from app.utils.balance_predicates import is_projected
+from tests._events import purchases_of
 from tests._test_helpers import (
     an_entered_day,
     generate_row_of,
@@ -153,7 +154,7 @@ class TestTheBudgetComesBackWhole:
 
             _assert_rolled_into(target, "100.00")
             assert _plan_of(source) == Decimal("100.00")
-            assert [entry.amount for entry in source.purchases] == [
+            assert [one.amount for one in purchases_of(source)] == [
                 Decimal("65.00"),
             ]
 
@@ -280,10 +281,10 @@ class TestAnEnvelopeThatCarriedNothingComesBack:
             db.session.commit()
             _assert_rolled_into(target, "100.00", source)
             errant = next(
-                entry for entry in source.purchases
-                if entry.amount == Decimal("40.00")
+                one for one in purchases_of(source)
+                if one.amount == Decimal("40.00")
             )
-            entry_service.delete_entry(errant.id, seed_user["user"].id)
+            entry_service.delete_entry(errant.ref, seed_user["user"].id)
             db.session.commit()
             db.session.expire_all()
 

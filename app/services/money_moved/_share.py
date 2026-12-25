@@ -64,6 +64,9 @@ class Side:
             it, and on the paying account for one its bank had yet to take
             (:attr:`app.services.transfer_legs.TransferLeg.after_balance_id`);
             ``None`` for every other side.
+        sent_on: The day the card's own bank line says a payment into it was sent
+            (step#6768, :mod:`._made`); ``None`` for a payment no line of the card's
+            shows, and for every other side.
     """
 
     id: int
@@ -71,6 +74,19 @@ class Side:
     bank_day: MovedOn | None
     balance_id: int | None
     after_balance_id: int | None
+    sent_on: date | None
+
+    @property
+    def in_balances_from(self) -> date | None:
+        """Return the first day a balance typed for the account has the money.
+
+        Where nobody said which does.  The day the bank took it, but for a payment into a
+        card that its line shows: the day it was sent, since the card's website drops then
+        and the line posts later (ruling#6700).  ``None`` exactly where :attr:`bank_day` is.
+        """
+        if self.sent_on is not None:
+            return self.sent_on
+        return None if self.bank_day is None else self.bank_day.civil
 
 
 @dataclass(frozen=True)
@@ -90,6 +106,8 @@ class Share:
         happened: The day it happened, and how that is known.
         name: What it is called: what the owner called a purchase, or the plan's
             name as it read when it was paid.
+        version: How many times it has been saved, which a form posts back so a
+            change made meanwhile in another tab is not written over.
     """
 
     side: Side
@@ -98,3 +116,4 @@ class Share:
     is_purchase: bool
     happened: HappenedDay
     name: str
+    version: int

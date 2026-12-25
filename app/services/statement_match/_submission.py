@@ -33,7 +33,7 @@ review -- ``posted_on`` and ``amount`` are how a re-import pairs an incoming
 line with a recorded one -- but the day the bank says it was MADE can: a
 re-import records a new SIGHTING, and a line's ``transaction_on`` is the
 earliest day any sighting states, so a source stating one where none did (or
-an earlier one) moves :func:`~._offers.day_made`, which is what
+an earlier one) moves :func:`~app.services.bank_line_days.day_made`, which is what
 :func:`~._offers.corrected_purchase_day` writes onto a matched purchase's
 ``purchased_on`` -- the one write releasing a match cannot undo.  Reproduced
 before the ruling: screen `2026-06-10`, door wrote `2026-06-08`.
@@ -71,10 +71,11 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
+from app.services.bank_line_days import day_made
 from app.services.transfer_service import BalanceAnswer
 from app.utils.digit_strings import parse_row_id
 
-from ._offers import BankLine, day_made
+from ._offers import BankLine
 from ._subjects import CandidateRow, RowKind
 
 
@@ -271,9 +272,9 @@ class ReviewedRow:
     def subject(self) -> "tuple[RowKind, int]":
         """Return the ``(kind, row_id)`` key this row is identified by.
 
-        The same pair :func:`~._claims.matched_subjects` and
-        :func:`~._claims.unmatched_rows` key on, so a submission, an offer
-        set and a claim all say WHICH ROW the same way.
+        The same pair the offers are looked up by
+        (:func:`~._resolve.resolve_rows`), so a submission and an offer set say
+        WHICH ROW the same way.
         """
         return (self.kind, self.row_id)
 
@@ -506,7 +507,7 @@ class ReviewedLine:
     one by exactly those), so they travel as the id does -- implied by it.
     What a re-import can change is the provenance the sightings state, and of
     that, ONE fact feeds a MONEY-CLOCK write: the day the bank says the money
-    was MADE (:func:`~._offers.day_made`), which :class:`~._offers.MatchDays`
+    was MADE (:func:`~app.services.bank_line_days.day_made`), which :class:`~._offers.MatchDays`
     folds into ``happened_on`` and :func:`~._offers.corrected_purchase_day`
     writes onto a purchase -- the write releasing a match cannot undo.  The
     card's summary prints that day beside the line (*made 2026-06-08* where
@@ -580,7 +581,7 @@ class ReviewedLine:
         :meth:`ReviewedRow.disagrees_with`'s twin, answering a SENTENCE for
         ruling **R-FZ(a)**'s reason: the owner learns WHAT moved.  The day
         is re-derived from the locked row by the same
-        :func:`~._offers.day_made` the door's own :class:`~._offers.MatchDays`
+        :func:`~app.services.bank_line_days.day_made` the door's own :class:`~._offers.MatchDays`
         reads, so the comparison and the write cannot come from two
         derivations.  Refuses on ANY difference, in either direction: a bank
         restating a day is evidence the owner has not reviewed, whichever way

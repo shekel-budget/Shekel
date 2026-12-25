@@ -165,12 +165,6 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # row, for the delete dialog that names it.  Non-producer on the same
     # ground: one row's part of one other row's amount, never a balance.
     "carried_on",
-    # ``_carry`` (the same step): an envelope's UNSPENT BUDGET, its budget less
-    # what it spent floored at zero, one row's figure from its own two inputs.
-    # Which entries are spend is the caller's: a projected envelope's
-    # purchases, everything a settled one recorded.  It reads no anchor, date
-    # or account: what a row's plan holds, never what a balance is.
-    "unspent_budget",
     # The estimate's price, as a SET door (plan step R16-b-2, ruling R-R67;
     # a set since step#4093, ruling#4162), and the classifier it
     # dispatches on: what each row a definition has NOT written yet would
@@ -269,7 +263,7 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # here from ``posting_service._signed_cash_leg`` -- stood here as a
     # non-producer until plan step ``balance:X-bi-4a`` deleted it under
     # ruling **R-BAL81**: a settled row is worth what its covering movement
-    # moves, ``status_seam.covered_cash_leg``, and the walk and the ledger
+    # moves, ``money_moved.payment_of``, and the walk and the ledger
     # read movements alone.  The two terms below outlive it for the reconcile
     # panel.)
     # One TERM of that rule ruling **R-FM** adds (plan step X-f3b) --
@@ -479,10 +473,10 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # showed a line, which is the recorded fact that replaced ``covers``'
     # date comparison on the cash side.  One ruling, because
     # they are one question at three surfaces:
-    # ``clearing_anchor_id`` names the assertion that cleared ONE line,
-    # ``named_anchor_id`` names it for a card's ticked purchase, which only
+    # ``named_anchor_id`` names the assertion ONE line's own link does, the whole
+    # rule of a card's ticked purchase, which only
     # its tick puts inside one (ruling#5060),
-    # ``anchor_holding`` asks it for money that moved, a payment into a card
+    # ``anchor_holding`` names the one that holds money that moved, a payment into a card
     # known to have come after one among it (task#5093, task#5130),
     # ``planned_anchor_holding`` for money a card counts from its date with no
     # record (step#6231), ``statement_coverage`` builds the rule from an account's
@@ -501,9 +495,10 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # ``ReconciledThrough.observed_day``, which the same argument admits: a day
     # is not a balance.
     "anchor_holding",
-    "clearing_anchor_id",
     "coverage",
     "coverage_for",
+    # The day an account counts a movement from (step#6768): a day, as ``day_of`` is.
+    "counted_from",
     "day_of",
     "named_anchor_id",
     "planned_anchor_holding",

@@ -36,6 +36,8 @@ from typing import NamedTuple
 
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.services.money_moved import spent_on
+from app.services.planned_and_spent import PlannedAndSpent, planned_and_spent
 from app.services.transfer_legs import PlanItem, PlanParent
 from app.utils.balance_predicates import is_balance_contributing, is_projected
 
@@ -46,7 +48,7 @@ from ._amount_source import (
     _resolve_transfer_amount,
     amounts_by_key,
 )
-from ._carry import Carry, _carries_into, unspent_budget
+from ._carry import Carry, _carries_into
 from ._input_graph import OWN_PRICING, PRICING
 from ._inputs import _first_refusal_raised, _priced_each, _refusals_as_none
 
@@ -223,15 +225,15 @@ def carried_on(source: Transaction, basis: AmountBasis) -> CarriedOn | None:
     if len(path) == 1:
         return None
     budgets = amounts_by_key(path, basis)
-    amount = unspent_budget(budgets[source.id], source.entries)
+    amount = planned_and_spent(source, budgets[source.id]).left
     for row in path[1:]:
         if amount == 0 or not is_balance_contributing(row):
             return None
         if is_projected(row):
             return CarriedOn(row, amount)
-        budget = budgets[row.id]
+        budget, spent = budgets[row.id], spent_on(row)
         amount = (
-            unspent_budget(budget, row.entries)
-            - unspent_budget(budget - amount, row.entries)
+            PlannedAndSpent(budget, spent).left
+            - PlannedAndSpent(budget - amount, spent).left
         )
     return None

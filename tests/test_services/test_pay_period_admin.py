@@ -49,6 +49,7 @@ from app.services.pay_calendar import PayCalendarError, calendar_for
 from app.services.pay_period_locks import PeriodLockReason
 from app.services.recurrence import RecurrenceSpec, author_rule
 from app.utils.dates import display_today
+from tests._events import event_of
 from tests._test_helpers import (
     record_paydays_across_a_hole,
     rhythm_of,
@@ -59,7 +60,6 @@ from tests._test_helpers import (
     create_settled_transfer,
     freeze_today,
     refused_by_database_rule,
-    transfer_side_record,
 )
 
 
@@ -259,11 +259,9 @@ class TestClassifyPeriodLock:
 
             assert f"transfer {xfer_id} " in str(caught.value)
             assert db.session.get(Transfer, xfer_id).is_deleted is False
-            assert [
-                transfer_side_record(db.session, xfer_id, account_id)
-                is not None
-                for account_id in (seed_user["account"].id, savings.id)
-            ] == [True, True]
+            assert [side.account_id for side in event_of(xfer).sides] == [
+                seed_user["account"].id, savings.id,
+            ]
 
     def test_cancelled_transaction_not_settled_lock(self, app, db, seed_user):
         """A Cancelled txn is not settled, so it does not SETTLED_TXN-lock.

@@ -36,10 +36,21 @@ is MEMBERSHIP** (ruling **R-GG**).
   when nothing is left in it and nothing has touched it since, and otherwise
   it simply stays.  **It never refuses**, because the container is not what
   the act is about and leaving one standing costs nothing: it budgets `0.00`,
-  holds nothing, and books nothing (an empty ``purchases`` settlement has no
-  covering movement, so ``covered_cash_leg`` reads ``0.00``), so it is an
-  ordinary row the owner
-  deletes in one click if they want it gone.
+  holds nothing, and books nothing (an envelope closed from no purchase holds
+  no payment), so it is an ordinary row the owner deletes in one click if they
+  want it gone.
+
+**What an undo takes back is read off what the act MADE, so its arms are by what
+was made and not by what a record is for** (step#6233).  What is left of the
+difference between a purchase and a bill is the difference between the acts that
+remove them:
+
+* a PURCHASE goes alone, through the purchase door, and its envelope may be
+  closed to it (:func:`_purchase_removal`);
+* a PLAN ROW goes with what was recorded for it, through the row's delete, so it
+  is priced by its payment (:func:`_plan_removal`);
+* a TRANSFER goes with its definition, unless another act still names its other
+  side (:mod:`._made_transfers`).
 
 **A TRANSFER the Transfer button made goes with the LAST bank line matched
 to it** (ruling#5259, step#5047).  The act's record names the transfer, and
@@ -65,7 +76,7 @@ purchase from a settled row only where the removal cannot change what that
 row's own close booked, and a container this act created can be put beyond
 that afterwards.  Measured on this step's own first build: the panel offered
 *"Undo removes 1 row"* over an archived container and the release then raised
-with the act already deleted from the session.  :func:`_subject_removal` asks
+with the act already deleted from the session.  :func:`_purchase_removal` asks
 that door's question (``entry_service.closed_purchases_refusal``) rather than
 discovering the answer halfway through, which is what keeps this module's
 promise a property rather than a hope.
@@ -113,13 +124,8 @@ from app.models.statement_match import (
     StatementMatchCreation,
 )
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
-from app.services import (
-    cash_ledger,
-    entry_service,
-    status_seam,
-    transaction_service,
-)
+from app.services import entry_service, transaction_service
+from app.services.money_moved import Share, payment_of, purchases_of, share_of
 from app.services.one_time_transfer import remove_one_time_transfer
 from app.utils.log_events import (
     BUSINESS,
@@ -127,7 +133,7 @@ from app.utils.log_events import (
     log_event,
 )
 
-from ._acts import acts_of, named_rows
+from ._acts import acts_of, named_rows, shares_named
 from ._made_transfers import transfer_plan
 from ._naming import unname_the_disposed_definition
 from ._removals import (
@@ -139,70 +145,6 @@ from ._removals import (
 from ._subjects import RowKind
 
 _logger = logging.getLogger(__name__)
-
-
-def _entry_cash(entry: TransactionEntry) -> Decimal:
-    """Return the cash the account stops recording if *entry* goes.
-
-    :func:`app.services.cash_ledger.movement_cash_leg`, asked of a row about
-    to be destroyed: its stored figure in its PARENT's direction, and
-    ``0.00`` under a row that no longer contributes to the balance at all
-    (a purchase the old CC flag marked was a second such shape until
-    step#1034, finding#2975).  It is the same producer
-    :func:`~._valuation.purchase_candidate` offers with and
-    :func:`~._accepted_view._accepted_row` grades a member by; this spelled
-    the three-clause rule for itself until plan step ``balance:X-bi-3b``.
-
-    Args:
-        entry: The purchase, with its parent transaction loaded.
-
-    Returns:
-        Its signed cash effect, positive INTO the account.
-    """
-    return cash_ledger.movement_cash_leg(entry.transaction, entry)
-
-
-def _subject_of(creation: StatementMatchCreation):
-    """Return the row a creation names, or ``None`` if it has gone.
-
-    A subject the database has already taken cascades its creation record
-    away, so a ``None`` here means the row went between this read and now --
-    nothing to remove and nothing to refuse.  A record of a TRANSFER never
-    reaches it: :func:`planned_removals` reads that arm first.
-
-    **It also answers ``None`` for a creation that has not been FLUSHED**, a
-    relationship not loading on a pending parent by default, where the
-    ``session.get`` this replaced would have found the row.  No caller can be
-    in that state: all three hold persistent acts read back by
-    :func:`~._acts.acts_of` or by :func:`release_match`'s own scoped query, and the
-    door that WRITES a creation flushes before anything reads one.  It is
-    stated because it is the one behaviour the change did not preserve
-    exactly, and a caller that ever builds a creation and asks for its
-    removals in the same breath would be told there is nothing to destroy.
-
-    **Through the creation's OWN relationship, which joins on the scope as
-    well as the id** (finding **bank_import:N-358**, plan step
-    ``bank_import:X-gf-2``).  It was ``db.session.get`` by primary key alone,
-    and two things follow from the change rather than one.  The scope is now
-    in the JOIN, so this cannot answer with another account's purchase or
-    another owner's row however it is called (a row's scope is its OWNER
-    since task#5051: a card's act makes its envelope on Checking).
-    And the answer is reachable from an eager
-    option on the act, so a bulk reader loads every subject with the acts
-    themselves instead of WARMING the identity map and then holding the warm
-    against SQLAlchemy's weak references -- which is a discipline two callers
-    had to keep and one of them did not.
-
-    Args:
-        creation: The creation record.
-
-    Returns:
-        The :class:`~app.models.transaction.Transaction` or
-        :class:`~app.models.transaction_entry.TransactionEntry`, or ``None``.
-    """
-    if creation.transaction_id is not None:
-        return creation.transaction
-    return creation.entry
 
 
 def _container_survives(
@@ -233,166 +175,155 @@ def _container_survives(
     """
     if container.version_id != creation.created_version_id:
         return True
-    # **Read off the COLLECTION, which every purchase write keeps current.**
-    # ``entry_service.create_entry`` expires the parent's ``entries`` and
-    # ``delete_entry``'s act takes the purchase out of them
-    # (``movement_removal.remove_movements``), so a loaded collection cannot
-    # be behind the database for the row this asks about.  Both doors' call
-    # to the CC payback's sync did the expiry until step#1034 deleted it.  A
-    # per-container SELECT was the first spelling and it made the
-    # bulk fold pay one query per container -- measured, 8 acts cost 18
-    # statements where 2 cost 12, which is the per-act cost :data:`~._acts._WHOLE_ACT`
-    # exists to remove.  The PURCHASES, never the family (ruling R-BAL68):
-    # what a container still HOLDS is what people recorded against it, and a
-    # covering movement, its own close, is not a reason to keep the line.
-    return any(entry.id not in going for entry in container.purchases)
+    # **Read off the row's loaded list, which every purchase write keeps
+    # current**: ``entry_service.create_entry`` expires it and the one removal act
+    # takes a purchase out of it (``movement_removal.remove_movements``).  A
+    # SELECT for each container was the first spelling, and it cost the bulk fold
+    # a query an act: measured, 8 acts took 18 statements where 2 took 12.  The
+    # PURCHASES alone (ruling R-BAL68): what a container still HOLDS is what
+    # people recorded against it, and its own close is no reason to keep it.
+    return any(
+        purchase.side.id not in going for purchase in purchases_of(container)
+    )
 
 
-def _subject_removal(
-    creation: StatementMatchCreation, subject, account_id: int,
+def _edited_since(label: str) -> str:
+    """Return the refusal for a record or a row the owner has changed since the act.
+
+    Args:
+        label: What the screen calls it.
+
+    Returns:
+        The sentence, with the way out.
+    """
+    return (
+        f'Undoing this match would remove "{label}", which it created -- '
+        f"but you have edited that row since, so it is your record now.  "
+        f"Delete it yourself if you want it gone, then undo the match.  "
+        f"Nothing was changed."
+    )
+
+
+def _purchase_removal(
+    creation: StatementMatchCreation, purchase: Share,
 ) -> "tuple[PlannedRemoval, str | None]":
-    """Return the removal for one created SUBJECT, and why it may be refused.
+    """Return the removal of a purchase the act made, and why it may be refused.
 
-    Two questions, and both have to be asked BEFORE anything is written:
+    Two questions, both asked BEFORE anything is written:
 
-    * has the owner EDITED the row since this act left it?  Then it is their
-      record and the undo refuses rather than taking it.
-    * would the door that removes it refuse anyway?  A purchase goes through
-      ``entry_service``, which admits removing one from a settled row only
-      where the row records its purchases as its figure (a ``purchases``
-      settlement; ruling **R-GG** amended by **R-BAL77**) -- and through plan
-      step ``X-bi-3e`` the container this act created could be put beyond
-      that afterwards, by being RE-CLOSED AT A STORED FIGURE: the owner
-      unticked *Track individual purchases* on the settled row and typed an
-      Actual.  **Measured on the first build of this step**: the panel offered
-      *"Undo removes 1 row"* over such a container and the release then
-      raised with the act already deleted from the session, which breaks this
-      package's promise that a refused act leaves the database exactly as it
-      was.  (The measurement was taken over an ARCHIVED container; plan step
-      **balance:X-am** deleted that status, and this sentence named the
-      stored-figure route beside it all along -- which is what caught an X-am
-      draft arguing the arm had become unreachable and deleting its test.)
-      Ruling **R-BAL78** (plan step ``balance:X-bi-4a``) refuses the typed
-      figure over purchases at the verb and the seam, so that route is
-      unrepresentable now and ``test_release``'s case grades the refusal;
-      the question is still asked here, because the answer is the door's and
-      not this module's to assume.
+    * has the owner EDITED it since this act left it?  Then it is their record.
+    * would the purchase door refuse to remove it?  It does where its envelope
+      has been closed at a fixed figure, which would not move with its purchases
+      (``entry_service.closed_purchases_refusal``).  Measured on this step's first
+      build: the panel offered *"Undo removes 1 row"* over such an envelope, and
+      the release raised with the act already deleted from the session.  Ruling
+      **R-BAL78** has since made a figure typed over purchases unrepresentable;
+      the question is still asked, because the answer is that door's and not this
+      module's to assume.
+
+    A purchase the act made is always one it names: the act that makes one names
+    that record alone, and an act that loses its last record is withdrawn.  So
+    this arm asks nothing about a container.
 
     Args:
-        creation: The creation record, carrying the revision this act left.
-        subject: The :class:`~app.models.transaction.Transaction` or
-            :class:`~app.models.transaction_entry.TransactionEntry` it names.
-        account_id: The act's account, the one a created ROW is valued ON
-            (ruling **R-CC40**): its covering movement is worth something to
-            this undo only while it is on the account the act was about.
+        creation: The record of its making, with the version this act left.
+        purchase: The purchase, as it stands now.
 
     Returns:
-        ``(row, refusal)`` -- what would be removed, and the sentence
-        explaining why it cannot be, or ``None``.
+        ``(row, refusal)``: what would be removed, and the sentence saying why it
+        cannot be, or ``None``.
     """
-    is_purchase = creation.transaction_entry_id is not None
-    label = (
-        f"{subject.transaction.name}: {subject.description}"
-        if is_purchase else subject.name
-    )
-    # **Nothing here can fail to price** (ruling **R-BAL81**): a purchase is
-    # worth its own movement and a row what its covering movement moves, and
-    # a movement's figure is stored.  A row this act minted settled and the
-    # owner has since REVERTED (the commonest edit) is worth ``0.00`` -- it
-    # holds no payment -- and the version test below refuses the
-    # undo as an edit, which is the sentence that tells them what to do.
-    # Through ``X-bi-4a``'s first cut the row arm read ``settled_family_leg``,
-    # which REFUSED a reverted row, and this caught the refusal so the review
-    # page could not raise (finding **N-302**'s shape) and stated the same
-    # edit sentence from the except arm -- with a second sentence, "the app
-    # can no longer work out what that row is worth", for a refusal with no
-    # edit behind it, a state no door could write.  Both arms are one path
-    # now, and the second sentence is gone with the refusal.
-    cash = (
-        _entry_cash(subject) if is_purchase
-        # The money a release takes out of the books sits on the row's
-        # covering movement (plan step **X-bi-3a**), which goes with the row
-        # -- valued on the act's account (plan step ``credit_card:CC-5-3``).
-        else status_seam.covered_cash_leg(subject, account_id)
-    )
+    label = f"{purchase.plan.name}: {purchase.name}"
     row = PlannedRemoval(
-        kind=RowKind.PURCHASE if is_purchase else RowKind.TRANSACTION,
-        row_id=subject.id,
+        kind=RowKind.PURCHASE,
+        row_id=purchase.side.id,
         label=label,
-        cash_amount=cash,
+        cash_amount=purchase.amount,
         is_container=False,
-        subject=subject,
+        subject=None,
     )
-    if subject.version_id != creation.created_version_id:
-        return row, (
-            f'Undoing this match would remove "{label}", which it created -- '
-            f"but you have edited that row since, so it is your record now.  "
-            f"Delete it yourself if you want it gone, then undo the match.  "
-            f"Nothing was changed."
-        )
-    blocked = (
-        entry_service.closed_purchases_refusal(subject.transaction)
-        if is_purchase else None
+    if purchase.version != creation.created_version_id:
+        return row, _edited_since(label)
+    blocked = entry_service.closed_purchases_refusal(purchase.plan)
+    if blocked is None:
+        return row, None
+    return row, (
+        f'Undoing this match would remove "{label}", which it created, '
+        f"and that is refused.  {blocked}"
     )
-    if blocked is not None:
-        return row, (
-            f'Undoing this match would remove "{label}", which it created, '
-            f"and that is refused.  {blocked}"
-        )
-    return row, None
 
 
-def _container_removal(
-    container: Transaction, account_id: int,
-) -> PlannedRemoval:
-    """Return the removal for an emptied CONTAINER.
+def _plan_removal(plan: Transaction, *, is_container: bool) -> PlannedRemoval:
+    """Return the removal of a plan row the act made, a SUBJECT or an emptied CONTAINER.
 
-    **The price is READ rather than assumed**, because what a row moves is the
-    cash ledger's answer and this module is not a second one: a container is
-    worth what its covering movement moves on the act's account (rulings
-    **R-BAL81**, **R-CC40**), and an
-    emptied ``purchases`` settlement has none, so it reads ``0.00``.  An
-    EDITED container never reaches here -- :func:`_container_survives` holds
-    it by its revision first -- and nothing here can refuse to price, a
-    movement's figure being stored.  Through ``X-bi-4a``'s first cut this
-    read ``settled_family_leg`` under a guard and returned ``None`` to keep a
-    container the amount model could not price (adversarial financial review
-    2026-08-24 named the call as the one left bare on the review page's
-    render, finding **N-302**'s shape); the only such container was a
-    reverted one, which the revision test already held.
+    **Priced by its PAYMENT**, because the row goes with it: that is what the
+    account stops recording.  Which account is not asked (step#6233): a match names
+    money on its own account alone, and a payment moved to another leaves the match
+    and moves its row's version, so the undo keeps that row
+    (:func:`_container_survives`) and never prices it.  Its purchases
+    are not in the figure, being records of their own: an emptied container's are
+    going beside it, each at its own amount, and counting them here would take
+    them out twice.  So a container is worth ``0.00``, and so is a residual the
+    owner has since put back to Projected, which :func:`planned_removals` refuses
+    as edited.
+
+    The price stays the plan's here while a bill can hold one payment only
+    (step#6239 ends that): undo removes the row and not one record of it.
 
     Args:
-        container: The budget line this act created, now holding nothing.
-        account_id: The act's account, the one the container is valued ON.
+        plan: The row.
+        is_container: Whether the act names it (a subject) or not.
 
     Returns:
-        Its :class:`PlannedRemoval`.
+        Its :class:`~._removals.PlannedRemoval`.
     """
+    payment = payment_of(plan)
     return PlannedRemoval(
-        kind=RowKind.TRANSACTION, row_id=container.id,
-        label=container.name,
-        cash_amount=status_seam.covered_cash_leg(container, account_id),
-        is_container=True, subject=container,
+        kind=RowKind.TRANSACTION,
+        row_id=plan.id,
+        label=plan.name,
+        cash_amount=payment.amount if payment is not None else Decimal("0.00"),
+        is_container=is_container,
+        subject=plan,
     )
+
+
+def _row_removal(
+    creation: StatementMatchCreation, plan: Transaction,
+) -> "tuple[PlannedRemoval, str | None]":
+    """Return the removal of a plan row the act made and names, and why it may be refused.
+
+    One question, where :func:`_purchase_removal` asks two: has the owner EDITED
+    the row since this act left it?  The delete that removes it has no refusal of
+    its own left to meet (:func:`_remove`).
+
+    Args:
+        creation: The record of its making, with the version this act left.
+        plan: The row, as it stands now.
+
+    Returns:
+        ``(row, refusal)``, as :func:`_purchase_removal` returns them.
+    """
+    row = _plan_removal(plan, is_container=False)
+    if plan.version_id != creation.created_version_id:
+        return row, _edited_since(row.label)
+    return row, None
 
 
 def _emptied_containers(
     containers: "list[tuple[Transaction, StatementMatchCreation]]",
     subjects: "list[PlannedRemoval]",
-    account_id: int,
 ) -> "list[PlannedRemoval]":
     """Return the removals of the created CONTAINERS this undo leaves empty.
 
     **Decided against the purchases that are actually going**, so a screen
     and a door that disagree about which purchases go cannot disagree about
     which envelopes follow them.  Each container stays where
-    :func:`_container_survives` says, and the rest go
-    (:func:`_container_removal`).
+    :func:`_container_survives` says, and the rest go (:func:`_plan_removal`).
 
     Args:
         containers: Each created container with its record.
         subjects: The subjects this undo removes.
-        account_id: The act's account, the one a container is valued on.
 
     Returns:
         The containers' removals, in the order given.
@@ -401,13 +332,13 @@ def _emptied_containers(
         row.row_id for row in subjects if row.kind is RowKind.PURCHASE
     }
     return [
-        _container_removal(container, account_id)
+        _plan_removal(container, is_container=True)
         for container, creation in containers
         if not _container_survives(container, creation, going)
     ]
 
 
-def planned_removals(match: StatementMatch) -> PlannedRemovals:
+def planned_removals(match: StatementMatch, named: list[Share]) -> PlannedRemovals:
     """Return what releasing *match* would take back, WITHOUT taking it.
 
     The one derivation the screen renders and the door acts on.  It reads and
@@ -416,6 +347,8 @@ def planned_removals(match: StatementMatch) -> PlannedRemovals:
 
     Args:
         match: The act, with its members and creations loaded.
+        named: The records it names (:func:`~._acts.shares_named`), which a reader
+            of many acts reads for all of them at once.
 
     Returns:
         Its :class:`PlannedRemovals`.  ``rows`` is empty for an act that
@@ -427,29 +360,28 @@ def planned_removals(match: StatementMatch) -> PlannedRemovals:
             rows=(), refusal=None, cash_amount=Decimal("0.00"),
             kept_containers=0,
         )
-    named_items, named_purchases = named_rows(match)
+    named_items, _ = named_rows(named)
     # A transfer the Transfer button made is its own arm
     # (:mod:`._made_transfers`), which never refuses: removed, it is a
     # subject like any other.
-    transfers = transfer_plan(match)
+    transfers = transfer_plan(match, named)
     subjects: "list[PlannedRemoval]" = list(transfers.removals)
     containers: "list[tuple[Transaction, StatementMatchCreation]]" = []
     refusal: "str | None" = None
     for creation in sorted(match.creations, key=lambda row: row.id):
-        if creation.transfer_id is not None:
+        # **Reached through the creation's OWN relationships, which join on its
+        # scope as well as its id** (finding **bank_import:N-358**), so none can
+        # answer with another owner's row.  ``None`` is a subject already gone,
+        # its record cascading with it: nothing to remove, nothing to refuse.
+        if creation.entry is not None:
+            row, blocked = _purchase_removal(creation, share_of(creation.entry))
+        elif creation.transaction is None:
             continue
-        subject = _subject_of(creation)
-        if subject is None:
+        elif creation.transaction_id not in named_items:
+            containers.append((creation.transaction, creation))
             continue
-        named = (
-            creation.transaction_entry_id in named_purchases
-            if creation.transaction_entry_id is not None
-            else creation.transaction_id in named_items
-        )
-        if not named:
-            containers.append((subject, creation))
-            continue
-        row, blocked = _subject_removal(creation, subject, match.account_id)
+        else:
+            row, blocked = _row_removal(creation, creation.transaction)
         subjects.append(row)
         refusal = refusal if refusal is not None else blocked
 
@@ -467,7 +399,7 @@ def planned_removals(match: StatementMatch) -> PlannedRemovals:
             kept_containers=0,
         )
 
-    kept = _emptied_containers(containers, subjects, match.account_id)
+    kept = _emptied_containers(containers, subjects)
     rows = (*subjects, *kept)
     return PlannedRemovals(
         rows=rows,
@@ -657,7 +589,7 @@ def release_match(
     # BEFORE anything is deleted, so a refusal leaves the act standing -- the
     # discipline :mod:`._accept` states for its own door, kept here without
     # depending on the caller's rollback.
-    planned = planned_removals(match)
+    planned = planned_removals(match, shares_named((match,))[match.id])
     if planned.refusal is not None:
         raise ValidationError(planned.refusal)
 
@@ -761,7 +693,8 @@ def removals_by_match(
     # is -- where the previous shape warmed the identity map and then had to
     # keep the returned list alive against its WEAK references, a rule two
     # callers had to know and one of them did not.
-    planned = {match.id: planned_removals(match) for match in matches}
+    named = shares_named(matches)
+    planned = {match.id: planned_removals(match, named[match.id]) for match in matches}
     return {
         match_id: removals for match_id, removals in planned.items()
         if removals.says_anything

@@ -75,6 +75,8 @@ from ._migrations import (
     refused_by_database_rule,
     constraint_name_from,
     load_migration_module,
+    let_a_due_date_be_empty,
+    require_a_due_date_again,
     step_down_through_the_old_credit_drop,
     step_down_through_the_payment_rule,
     step_down_through_the_transfer_column_drop,
@@ -182,6 +184,7 @@ from ._prices_and_rules import (
     transient_cadence_rule,
     _cadence_spec,
     make_cadence_rule,
+    walked_phase,
     rows_by_paycheck,
     WEEKLY_FIRST_ON_SEED_PERIODS,
 )
@@ -204,6 +207,8 @@ from ._loan_templates_and_assets import (
 )
 from ._sql_and_locks import (
     capture_sql_statements,
+    table_read,
+    without_parentheses,
     took_advisory_lock,
     advisory_lock_keys,
     OWNER_LOCK_BLOCK_TIMEOUT_MS,

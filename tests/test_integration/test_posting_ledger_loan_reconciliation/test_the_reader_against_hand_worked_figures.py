@@ -232,7 +232,7 @@ class TestDatedReaderAgainstHandWorkedFigures:
             # the CASH and the stored due date governs the INSTALLMENT, and
             # re-deriving one from the other is the defect that class pins.
             # On the transfer -- see ``_settle_late``.
-            early.due_date = date(2026, 3, 1)
+            early.stated_due_date = date(2026, 3, 1)
             db.session.commit()
             # The premise: the money HAS moved (its day is at or before today),
             # the installment it paid is NOT yet due, and it is period 2.

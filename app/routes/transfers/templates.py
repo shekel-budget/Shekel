@@ -36,6 +36,7 @@ from app.services import (
     card_payoff,
     category_service,
     template_amount_service,
+    transfer_service,
 )
 from app.services.card_terms import configured_card_ids
 from app.services.pay_calendar import DerivedPeriod, calendar_for
@@ -885,6 +886,8 @@ def _regenerate_and_commit_template(
     # and so does a refusal.
     if diverted is not None:
         return diverted
+    if before.had_recurrence_rule and not template.recurs:
+        transfer_service.undate_transfers_of_a_stopped_repeat(template)
 
     try:
         db.session.commit()

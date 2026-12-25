@@ -10,14 +10,13 @@ import re
 import pytest
 
 from app.models.statement_import import BankStatementLine, StatementImport
-from app.models.statement_match import StatementMatch as statement_match_model
-from app.models.transaction_entry import TransactionEntry
 from app.models.user import User, UserSettings
 from app.services import auth_service
+from tests._events import Plan, all_events, events_of, matches
 from tests._test_helpers import create_account_of_type, create_custom_debt
 from tests.test_services.test_statement_import import _csv_builder as build
 from tests.test_services.test_statement_import import _ofx_builder as ofx
-from tests.test_services.test_statement_match._builders import a_rule, a_transaction
+from tests.test_services.test_statement_match._builders import a_rule, a_transaction, accepted_acts
 
 from ._helpers import _ENTRIES, _payload, _flash_toasts, _upload
 
@@ -321,9 +320,7 @@ class TestTheImportPost:
             "filed 1 as purchases, -25.00 in total" in message
             for _, message in toasts
         ), toasts
-        assert db.session.query(TransactionEntry).filter(
-            TransactionEntry.transaction_id == envelope_id,
-        ).count() == 1
+        assert len(events_of(Plan(envelope_id))) == 1
         # ...and the act is on the page, with the control that takes it back.
         assert b'<i class="bi bi-signpost-split"></i> Filed at import' \
             in response.data
@@ -439,11 +436,11 @@ class TestTheImportPost:
         assert f"/accounts/{seed_user['account'].id}/statements/release" in (
             page
         )
-        match_id = db.session.query(statement_match_model.id).scalar()
+        (filed,) = accepted_acts(seed_user)
 
         response = auth_client.post(
             f"/accounts/{seed_user['account'].id}/statements/release",
-            data={"match_id": match_id},
+            data={"match_id": filed.match_id},
             follow_redirects=True,
         )
 
@@ -452,7 +449,7 @@ class TestTheImportPost:
         assert b"Import a statement" in response.data
         assert b"What the bank has told us" in response.data
         db.session.expire_all()
-        assert db.session.query(statement_match_model).count() == 0
+        assert not matches()
 
     def test_an_import_whose_rules_file_NOTHING_says_nothing_about_them(
         self, auth_client, db, seed_user,
@@ -475,7 +472,7 @@ class TestTheImportPost:
         # explanation of what a rule would do.
         assert b'<i class="bi bi-signpost-split"></i> Filed at import' \
             not in response.data
-        assert db.session.query(TransactionEntry).count() == 0
+        assert not all_events()
 
     def test_the_filing_is_COMMITTED_with_the_import(
         self, auth_client, db, seed_user,
@@ -504,10 +501,8 @@ class TestTheImportPost:
 
         db.session.expire_all()
         assert db.session.query(StatementImport).count() == 1
-        assert db.session.query(TransactionEntry).count() == 1
-        assert db.session.query(statement_match_model).filter(
-            statement_match_model.filed_at_import.is_(True),
-        ).count() == 1
+        assert len(all_events()) == 1
+        assert [match.filed_at_import for match in matches()].count(True) == 1
 
     def test_a_BUDGET_the_app_cannot_derive_still_records_the_bank_s_lines(
         self, auth_client, db, seed_user,
@@ -562,7 +557,7 @@ class TestTheImportPost:
         assert db.session.query(BankStatementLine).count() == 1
         assert db.session.query(StatementImport).count() == 1
         # ...and nothing was filed into the budget.
-        assert db.session.query(TransactionEntry).count() == 0
+        assert not all_events()
 
     def test_a_missing_file_is_refused_without_a_500(
         self, auth_client, db, seed_user,

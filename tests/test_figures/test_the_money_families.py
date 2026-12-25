@@ -305,14 +305,17 @@ class TestBankAgreement:
         opened = world.paydays[2]
         figures = (
             "bank_lines", "recorded", "waiting", "asserted", "app_balance", "waiting_through",
-            "bank_balance", "residue", "gap", "off_by",
+            "bank_balance", "residue", "gap", "off_by", "early", "caught_up",
         )
+        # The last two, ``early`` and ``caught_up``: no balance typed held money the bank
+        # posted later (step#6768).
         days = {
-            opened - _DAY: "0.00 None None None None None 2000.00 None None None",
-            opened: "0.00 None None None 2000.00 0.00 2000.00 None 0.00 0.00",
-            opened + _DAY: "-30.00 -30.00 0.00 0.00 1970.00 0.00 1970.00 0.00 0.00 0.00",
-            opened + 2 * _DAY: "-7.00 0.00 0.00 0.00 1970.00 0.00 1963.00 7.00 7.00 7.00",
-            opened + 3 * _DAY: "0.00 0.00 0.00 0.00 1970.00 0.00 1963.00 0.00 7.00 7.00",
+            opened - _DAY: "0.00 None None None None None 2000.00 None None None None None",
+            opened: "0.00 None None None 2000.00 0.00 2000.00 None 0.00 0.00 None None",
+            opened + _DAY: "-30.00 -30.00 0.00 0.00 1970.00 0.00 1970.00 0.00 0.00 0.00 0.00 0.00",
+            opened + 2 * _DAY:
+                "-7.00 0.00 0.00 0.00 1970.00 0.00 1963.00 7.00 7.00 7.00 0.00 0.00",
+            opened + 3 * _DAY: "0.00 0.00 0.00 0.00 1970.00 0.00 1963.00 0.00 7.00 7.00 0.00 0.00",
         }
         bank = read("bank")
         in_all = _under(bank, records.bills, "in-all")
@@ -419,7 +422,7 @@ class TestSpending:
         report, _ = spent
         assert _under(report, "scope") == {
             "account_id": str(world.checking), "account_name": "Checking",
-            "settled_only": "True", "window_label": _paycheck_called(world.paydays[1]),
+            "window_label": _paycheck_called(world.paydays[1]),
         }
 
     def test_an_owner_with_no_account_for_it_has_no_report(self, read, world, db):

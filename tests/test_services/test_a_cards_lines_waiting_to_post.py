@@ -157,7 +157,7 @@ class TestItStopsWaiting:
         owes $250.00 from Jan 20.
         """
         card, movement = _example(how, seed_user, seed_periods)
-        assert _tick(_statement(seed_user, card), purchases={movement.id}) == 1
+        assert _tick(_statement(seed_user, card), purchases={movement.ref}) == 1
 
         facts = _facts(seed_user, card, _JAN_18, _JAN_20)
 

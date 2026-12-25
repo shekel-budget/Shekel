@@ -6,9 +6,9 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services.statement_match import review_set
 
+from tests._events import all_events
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_purchase,
@@ -81,7 +81,7 @@ class TestAnActThatWouldTouchAHandMadeRowKeepsItsTick:
 
         **This case asserted that an inflow NEVER becomes a purchase until plan
         step ``bank_import:X-gj-2b-2``**, which was true only while
-        ``ck_transaction_entries_positive_amount`` forbade a negative one.  A
+        the database forbade a negative one.  A
         credit from a merchant whose rule names a SPENDING container is that
         rule's INVERSE -- a refund back into the same container (ruling
         **R-HT(a)**) -- so the same answer now places both directions.
@@ -359,7 +359,7 @@ class TestAMerchantCreditIsFILEDWhicheverSpendingAnswerItHas:
             db.session.flush()
 
             assert _story(filing)["filed"] == 0
-            assert db.session.query(TransactionEntry).count() == 0
+            assert not all_events()
 
             offered = review_set(a_scope(seed_user))
             assert [

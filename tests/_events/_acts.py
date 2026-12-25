@@ -33,6 +33,7 @@ from app.services.reconcile_service import (
     Statement,
     record_reconciliation,
 )
+from app.services.scenario_resolver import require_baseline_scenario
 from app.services.statement_match import ReviewScope, accept_match
 from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import settled_status_ids
@@ -185,12 +186,12 @@ def matched(
     """
     account = db.session.get(Account, line.account_id)
     scope = ReviewScope.build(BalanceContext.build(account.user_id), account.id)
-    rows = [_row_behind(one) for one in what]
-    transfers = [row for row in rows if isinstance(row, Transfer)]
+    offered = [_as_offered(one) for one in what]
+    transfers = [one for one in offered if isinstance(one, Transfer)]
     submitted = a_submission(
         scope, lines=[line],
-        transactions=[row for row in rows if isinstance(row, Transaction)],
-        entries=[row for row in rows if isinstance(row, TransactionEntry)],
+        transactions=[one for one in offered if isinstance(one, Transaction)],
+        entries=[one for one in offered if isinstance(one, Event)],
         transfers=transfers, residual=difference,
     )
     if already_in is not None:
@@ -266,7 +267,10 @@ def in_balance(
         ticks["transaction_ids"].add(what.id)
     owner_id = db.session.get(Account, balance.account_id).user_id
     landed = record_reconciliation(ReconcileSubmission(
-        statement=Statement(calendar_for(owner_id), balance.account_id, latest),
+        statement=Statement(
+            calendar_for(owner_id), balance.account_id, latest,
+            require_baseline_scenario(owner_id).id,
+        ),
         corrections={}, transfer_corrections={}, **ticks,
     ))
     assert landed == 1, f"the list for balance {balance.id} does not offer {what}"
@@ -368,13 +372,9 @@ def _closed_as_asked(
     return closing
 
 
-def _row_behind(
-    what: Event | Transaction | Transfer,
-) -> TransactionEntry | Transaction | Transfer:
-    """The stored row the match page offers *what* by."""
-    if not isinstance(what, Event):
+def _as_offered(what: Event | Transaction | Transfer) -> Event | Transaction | Transfer:
+    """What the match page offers *what* as: a purchase as itself, a payment as its plan."""
+    if not isinstance(what, Event) or what.kind is Kind.PURCHASE:
         return what
-    if what.kind is Kind.PURCHASE:
-        return db.session.get(TransactionEntry, what.ref)
     [share] = what.shares
     return db.session.get(Transfer if share.plan.is_transfer else Transaction, share.plan.id)

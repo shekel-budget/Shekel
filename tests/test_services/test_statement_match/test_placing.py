@@ -49,6 +49,7 @@ from app.services.statement_match import (
 from app.services.statement_match._placement import placements_for
 # pylint: disable-next=shekel-private-module-import
 from app.services.statement_match._sentence import for_placement
+from tests._events import events_of
 from tests._test_helpers import (
     is_an_envelope,
     leftover_answer_for,
@@ -134,7 +135,7 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
             assert [row.pay_period_id for row in rows] == sorted(
                 {row.pay_period_id for row in rows},
             ) and len(rows) == 2
-            assert [len(row.entries) for row in rows] == [1, 1]
+            assert [len(events_of(row)) for row in rows] == [1, 1]
             stored = db.session.query(MerchantRule).one()
             assert stored.template_id == definition.id
             assert stored.envelope_name is None and stored.category_id is None
@@ -183,8 +184,9 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
             assert len(rows) == 2
             placed = rows[1]
             assert placed.is_placed is True
-            assert placed.due_date == placed.occurs_on
-            assert [entry.amount for entry in placed.entries] == [Decimal("8.40")]
+            assert (placed.stated_due_date, placed.occurs_on) == (None, None)
+            assert placed.due_date == placed.pay_period.start_date
+            assert [one.amount for one in events_of(placed)] == [Decimal("8.40")]
             assert placed.status.is_settled is True
 
     def test_a_first_firing_converges_on_a_placed_envelope_of_that_name(
@@ -209,7 +211,7 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
 
             assert filing.outcome.envelopes_created == 0
             db.session.refresh(existing)
-            assert [entry.amount for entry in existing.entries] == [Decimal("31.56")]
+            assert [one.amount for one in events_of(existing)] == [Decimal("31.56")]
             stored = db.session.query(MerchantRule).one()
             assert stored.template_id == existing.template_id
             assert stored.envelope_name is None
@@ -250,7 +252,7 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
             ).count() == 1
             rows = _rows_of(existing.template_id)
             assert len(rows) == 2 and rows[0].id == existing.id
-            assert [len(row.entries) for row in rows] == [1, 1]
+            assert [len(events_of(row)) for row in rows] == [1, 1]
             assert db.session.query(MerchantRule).one().template_id == (
                 existing.template_id
             )
@@ -327,7 +329,7 @@ class TestThePlaceArmAtTheCreateDoor:
     def test_a_place_creation_places_the_definitions_row_in_the_lines_paycheck(
         self, app, db, seed_user,
     ):
-        """Dated at the paycheck's start, answering it, priced by the definition."""
+        """Given no day, so due on the paycheck's start, and priced by the definition."""
         with app.app_context():
             existing = a_one_off_envelope(seed_user, name="Amazon")
             definition_id = existing.template_id
@@ -350,7 +352,7 @@ class TestThePlaceArmAtTheCreateDoor:
             assert placed.template_id == definition_id
             assert placed.pay_period_id == later.id
             assert placed.due_date == later.start_date
-            assert placed.occurs_on == later.start_date
+            assert (placed.stated_due_date, placed.occurs_on) == (None, None)
             assert placed.estimated_amount is None
             assert resolved_amount(placed) == Decimal("0.00")
 

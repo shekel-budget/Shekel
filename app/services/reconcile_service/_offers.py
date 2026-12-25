@@ -447,9 +447,10 @@ class OutstandingPurchase:
 
     Attributes:
         entry_id: The ``budget.transaction_entries`` id, and the value the
-            tick posts back.  Re-scoped by
-            :func:`~app.services.reconcile_service.record_settled_days` rather
-            than trusted, so publishing it grants nothing.
+            tick posts back.
+            :func:`~app.services.reconcile_service.record_settled_days` looks for
+            it in the list as it then stands rather than trusting it, so
+            publishing it grants nothing.
         purchased_on: The day the purchase was MADE -- the budget clock, and
             what the row is captioned with.  Never the day it settled: a
             purchase in an envelope has no settle day, which is the definition,

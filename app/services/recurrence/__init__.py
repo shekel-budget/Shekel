@@ -123,10 +123,9 @@ What lives where
   value types hold.
 * ``_resolution`` -- :class:`RecurrenceSpec`, :class:`ResolvedRecurrence` and
   :func:`resolve`, the pure derivation of what a recurrence means AGAINST a
-  schedule.  Since plan step R7c-b that derivation is TWO things -- the
-  pay-period normalisation and the cycle phase -- because the first occurrence
-  is authored rather than reconstructed; the three anchor derivations that
-  used to live here are deleted with the columns they read.
+  schedule.  That derivation is ONE thing, the pay-period normalisation:
+  the first occurrence is authored rather than reconstructed (plan step
+  R7c-b), and it is the cycle phase too (step#1084).
 * ``_authoring`` -- the WRITE door: refuse the unresolvable, write the
   authored spec.  The only module here that holds a session.  The SCHEDULE it
   resolves against is :class:`~app.services.pay_calendar.PayCalendar`, loaded
@@ -162,7 +161,8 @@ What lives where
   would be dated; plan step R5-b re-examines it when the stored date splits.
 * ``_card_days`` -- the day a repeating row came onto its card, as the walk reads
   it (:class:`CardDays`, :class:`RowsComeOn`), and the one rule of what that day
-  does to the row's date (:func:`day_on_a_card`, ruling#4836 / ruling#4837).
+  does to the row's date (:func:`~app.utils.due_days.day_on_a_card`, ruling#4836 /
+  ruling#4837).
 * ``_reading`` -- the READ door: a stored rule's authored state, its
   occurrences, and the projection onto periods.  Its own module rather than a
   line in ``_authoring`` because reading is not writing -- and because
@@ -223,7 +223,6 @@ from app.services.recurrence._bounds import (
 from app.services.recurrence._card_days import (
     CardDays,
     RowsComeOn,
-    day_on_a_card,
 )
 from app.services.recurrence._frequency import (
     Cadence,
@@ -283,6 +282,7 @@ from app.services.recurrence._placement import (
     OccurrencePlacement,
     occurrence_placements,
     occurrence_walk,
+    paydays_taken,
     place,
     placements_below_the_books,
     projected_occurrence_placements,
@@ -395,7 +395,6 @@ __all__ = [
     "cadences_without_a_card",
     "canonical_cadence",
     "compute_due_date",
-    "day_on_a_card",
     "period_of_occurrence",
     "definition_recurs",
     "describe",
@@ -417,6 +416,7 @@ __all__ = [
     "month_reading_from_token",
     "occurrence_placements",
     "occurrence_walk",
+    "paydays_taken",
     "offerable_nominal_days",
     "offerable_weekday_readings",
     "occurrences",

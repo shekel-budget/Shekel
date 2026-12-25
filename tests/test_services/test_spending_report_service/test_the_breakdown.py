@@ -8,7 +8,7 @@ from decimal import Decimal
 from app.enums import StatusEnum
 from app.models.category import Category
 from app.services import match_withdrawal, movement_removal
-from app.services.row_valuation import settled_contribution
+from app.services.money_moved import spent_on
 from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import SpendingWindow, compute_spending_report
 from app.services.spending_report_service._breakdown import _build_breakdown, _totals_by_category
@@ -132,10 +132,10 @@ class TestBreakdown:
             )
 
     def test_window_filters_non_measured_rows(self, app, seed_user, seed_periods, db):
-        """Only settled expenses in the window count.
+        """Only expenses in the window that hold money count.
 
-        Seeds one settled expense (included) plus a projected, a cancelled, a
-        settled income, a deleted expense, and a settled expense in a
+        Seeds one paid expense (included) plus a projected, a cancelled, a
+        received income, a deleted expense, and a paid expense in a
         DIFFERENT period -- all excluded.  Spent total is the one row.  A row
         stored in Credit was excluded beside them until step#1034: no row
         stores Credit since (ruling#5552).
@@ -177,7 +177,7 @@ class TestBreakdown:
         """A month window keeps rows whose COALESCE(due_date, start) is in-month.
 
         seed_periods span Jan-May 2026.  A month=1 window keeps only the
-        January-attributed settled expenses.
+        January-attributed expenses.
         """
         with app.app_context():
             # period[0] starts 2026-01-02 (January); period[4] starts in Feb+.
@@ -272,10 +272,10 @@ class TestARefundReducesSpendRatherThanAddingToIt:
             )
             db.session.commit()
 
-            assert settled_contribution(ordinary) == Decimal("100.00")
-            assert settled_contribution(partly) == Decimal("70.00")
+            assert spent_on(ordinary) == Decimal("100.00")
+            assert spent_on(partly) == Decimal("70.00")
             # The one the ``abs()`` inverted.
-            assert settled_contribution(dominated) == Decimal("-86.67")
+            assert spent_on(dominated) == Decimal("-86.67")
 
             # 100.00 + 70.00 - 86.67.  Under the defect this read 256.67.
             assert _spent_total(
@@ -446,9 +446,9 @@ class TestTheShareIsASliceOfWhatMoved:
     def test_a_window_that_moved_nothing_has_no_shares(self):
         """The only base a sum of magnitudes can take that has no shares.
 
-        A category present and worth exactly ``0.00`` -- an envelope settled
-        with no purchases -- is the reachable shape, and the division is
-        skipped rather than raising.
+        A category present and worth exactly ``0.00`` -- a purchase and its
+        whole refund -- is the reachable shape, and the division is skipped
+        rather than raising.
         """
         rows = _build_breakdown(
             self._totals(("Food", "Groceries", "0.00")), {},

@@ -13,7 +13,9 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import cash_ledger, reconcile_service
 from app.services.pay_calendar import calendar_for
-from tests._test_helpers import leftover_answer_for, outstanding_set_of, purchase_row
+from app.services.scenario_resolver import require_baseline_scenario
+from tests._events import bought, event
+from tests._test_helpers import leftover_answer_for, outstanding_set_of
 from tests._test_helpers import (
     figure_source_columns,
     generate_row_of,
@@ -28,13 +30,13 @@ from tests.oracles.recurrence_baseline import MONTHLY
 
 def _make_entry(transaction, amount="50.00", description="Kroger",
                 purchased_on=date(2026, 1, 5), account=None):
-    """Record a purchase and return its stored row.
+    """Record a purchase and return it.
 
     *account* is the account the purchase's money moved through (plan step
     ``credit_card:CC-5-2``); the row's own when omitted, which is every case but
     the card swipe.
     """
-    return purchase_row(
+    return bought(
         transaction, Decimal(amount), purchased_on, account=account, description=description,
     )
 
@@ -58,7 +60,7 @@ def _numbered_purchase(transaction, entry_id, amount, purchased_on):
     )
     db.session.add(entry)
     db.session.flush()
-    return entry
+    return event(entry.id)
 
 
 _OBSERVED_ON = date(2026, 1, 10)
@@ -124,6 +126,7 @@ def _reconciled(seed_user, account_id=None, observed_on=_OBSERVED_ON,
     owner = seed_user["user"].id if owner_id is None else owner_id
     return reconcile_service.Statement(
         calendar_for(owner), account, _statement(account, observed_on),
+        require_baseline_scenario(owner).id,
     )
 
 
@@ -131,6 +134,15 @@ _BEFORE_THE_STATEMENT = date(2026, 1, 5)
 
 
 _AFTER_THE_STATEMENT = date(2026, 1, 12)
+
+
+def _offered_purchase_ids(statement):
+    """Return the ids of the purchases *statement*'s list offers a tick for."""
+    return [
+        purchase.entry_id
+        for group in outstanding_set_of(statement).groups
+        for purchase in group.purchases
+    ]
 
 
 def _outstanding_debit(txn, amount="50.00", purchased_on=_BEFORE_THE_STATEMENT):

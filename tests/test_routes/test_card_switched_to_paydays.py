@@ -427,18 +427,22 @@ class TestAnOldOneFinishedBeforeTheSwitch:
     ):
         """Its $800.00 goes back to both accounts and Jan 16's payment asks for it.
 
+        Its page tells him to undo it to change its plan only while an undo opens one.
         Paid, checking holds 1,000 - 800 = $200.00 and Jan 16's asks $0.00.  Undone, Jan
         16's asks the $800.00, once: checking is $200.00 again and the card is clear.
         """
         card, payment = owed
         row = self._paid(auth_client, payment, seed_periods, moved)
+        to_change = "undo the payment first."
+        page = f"/transfers/{row.id}/full-edit"
+        assert to_change in said(auth_client.get(page).get_data(as_text=True))
         assert _switched(auth_client, card) == [_SAVED]
         assert _status(row) is StatusEnum.DONE and is_an_old_payment(row)
         assert _figure(_row_on(payment, _JAN_16).id, seed_user) == _ZERO
 
-        button = undo_button(
-            auth_client.get(f"/transfers/{row.id}/full-edit").get_data(as_text=True),
-        )
+        drawn = auth_client.get(page).get_data(as_text=True)
+        assert to_change not in said(drawn)
+        button = undo_button(drawn)
         assert button.question.endswith(
             f"is removed from both accounts. {_FROM_BEFORE}, so it will be cancelled. "
             "The Jan 16 payment asks for what the card owes now."

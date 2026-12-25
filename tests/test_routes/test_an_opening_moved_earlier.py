@@ -117,7 +117,11 @@ def test_the_bill_left_out_is_added_and_the_balance_counts_it(
 
     page = _restated_by_its_form(auth_client, checking, _JAN_10)
 
-    assert _ONE_ADDED in page
+    # Said last: "that figure" is the opening's $1,000.00, which the message names first.
+    assert (
+        "Your balance is now that figure plus everything you have recorded since. Balances "
+        f"you typed are unchanged, and each is checked against it. {_ONE_ADDED}"
+    ) in page
     assert _due(bill)[:2] == [_JAN_18, _FEB_18]
     assert _held(seed_user, checking, _JAN_29) == Decimal("900.00")
     assert _opened_on(checking) == _JAN_10
@@ -131,7 +135,7 @@ def test_a_cards_bill_is_added_by_its_own_date(auth_client, seed_user):
 
     page = _restated_by_its_form(auth_client, card, _JAN_10)
 
-    assert _ONE_ADDED in page
+    assert f"restating those later balances is what clears it. {_ONE_ADDED}" in page
     assert _dates(bill)[0] == (_JAN_18, _JAN_18)
     assert _held(seed_user, card, _JAN_19) == Decimal("-100.00")
     assert _held(seed_user, card, _JAN_29) == Decimal("0.00")

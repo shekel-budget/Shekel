@@ -16,7 +16,7 @@ The payment is marked as in its balance straight through the status seam here, t
 test.  The pages that mark it are graded where they are.
 """
 
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 import pytest
@@ -32,13 +32,20 @@ from app.services.transfer_legs import transfer_sides
 from app.utils.kinds_of_day import MovedOn, ObservedOn
 from tests._events import matched
 from tests._ledger_reads import linked_key_of, linked_net_by_date
-from tests._test_helpers import an_entered_day, an_observed_day
+from tests._test_helpers import (
+    an_entered_day,
+    an_observed_day,
+    make_its_typed_balance_set_it,
+)
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import _checking_typed
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _balances,
     _scheduled,
     _true_up,
 )
+
+#: When a side built here was recorded, which no rule graded here reads.
+_RECORDED = datetime(2026, 1, 21, 12, 0, tzinfo=timezone.utc)
 from tests.test_services.test_card_payment_price import _card, _one_off, _price, _spent
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
@@ -74,6 +81,7 @@ def test_the_balance_that_holds_it_and_the_day_it_counts(
         id=1, account_id=1,
         bank_day=MovedOn(_JAN[bank_day], an_entered_day(_JAN[bank_day]).basis),
         balance_id=names, after_balance_id=not_in, sent_on=None,
+        recorded_at=_RECORDED,
     )
 
     assert _TYPED.anchor_holding(side) == held_by
@@ -97,6 +105,7 @@ def test_a_line_against_what_was_known(sent, not_in, held_by, counted):
         id=1, account_id=1,
         bank_day=MovedOn(_JAN[21], an_observed_day(_JAN[21]).basis),
         balance_id=None, after_balance_id=not_in, sent_on=_JAN[sent],
+        recorded_at=_RECORDED,
     )
 
     assert _TYPED.anchor_holding(side) == held_by
@@ -245,11 +254,9 @@ def test_a_statement_that_closed_between_the_two_days(seed_user, seed_periods):
     assert _price(template, _JAN[27], _JAN[22]) == Decimal("800.00")
 
 
-def test_the_same_on_the_account_that_paid(seed_user, seed_periods, card):
-    """$2,000.00 typed for checking on Jan 17 after the $200.00 had left it, posted Jan 18.
-
-    Checking holds the $2,000.00 on both days, and the $200.00 out is named on each.
-    """
+@pytest.fixture(name="paid_from_checking")
+def _the_payment_out_of_checking(seed_user, seed_periods, card):
+    """$2,000.00 typed for checking on Jan 17 after the $200.00 had left it, posted Jan 18."""
     checking = seed_user["account"]
     payment = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN[17])
     _checking_typed(seed_user, "2000.00", _JAN[17])
@@ -260,10 +267,34 @@ def test_the_same_on_the_account_that_paid(seed_user, seed_periods, card):
     db.session.commit()
     matched(_line_of(checking, _JAN[18]), payment)
     _names(payment, checking, 0)
+    return payment
+
+
+@pytest.mark.usefixtures("paid_from_checking")
+def test_the_same_on_an_account_that_paid(seed_user, card):
+    """Where a typed balance sets it, $2,000.00 on both days, the $200.00 named on each."""
+    account = make_its_typed_balance_set_it(seed_user["account"])
 
     assert [
         str(_balances(seed_user, card, _JAN[22], _JAN[day])[0]) for day in (17, 18, 21)
     ] == ["2000.00", "2000.00", "2000.00"]
-    report, days = _compared(seed_user, checking)
+    report, days = _compared(seed_user, account)
     assert report.disagreeing == []
     assert (days[17].early, days[18].caught_up) == (Decimal("-200.00"), Decimal("-200.00"))
+
+
+@pytest.mark.usefixtures("paid_from_checking")
+def test_checking_counts_it_from_its_banks_day(seed_user, card):
+    """Checking opened with $1,000.00 and holds it until the bank takes the $200.00 on Jan 18.
+
+    The $2,000.00 typed is a check and moves nothing (step#1226, ruling#5020), so whether it
+    already left out the $200.00 moves no day either: $1,000.00 on Jan 17, and
+    1,000 - 200 = $800.00 from Jan 18.  The books and the bank take it on one day.
+    """
+    assert [
+        str(_balances(seed_user, card, _JAN[22], _JAN[day])[0]) for day in (17, 18, 21)
+    ] == ["1000.00", "800.00", "800.00"]
+    report, days = _compared(seed_user, seed_user["account"])
+    assert report.disagreeing == []
+    assert (days[17].early, days[18].caught_up) == (_ZERO, _ZERO)
+    assert days[18].recorded == days[18].bank_lines == Decimal("-200.00")

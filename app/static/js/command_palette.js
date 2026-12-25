@@ -19,7 +19,7 @@
  *   - Add purchase -- envelope rows (opens the card, focuses the
  *     add-purchase amount input once the entries list loads)
  *   - Go to row  -- scrolls a row into view and sets the cell cursor
- *   - Update anchor balance -- opens the inline anchor editor
+ *   - Type your bank balance -- opens the inline anchor editor
  *   - Import bank statement / Review bank matches -- navigates to
  *     the statements and review pages, read off the grid's own
  *     bank door (its href and its data-review-url)
@@ -208,7 +208,7 @@
         if (document.getElementById('anchor-display')) {
             actions.push({
                 kind: 'anchor',
-                label: 'Update anchor balance',
+                label: 'Type your bank balance',
                 meta: 'account',
                 run: function () {
                     var anchor = document.getElementById('anchor-display');

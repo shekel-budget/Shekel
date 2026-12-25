@@ -39,6 +39,9 @@ class TestAccountingIdentityAtMultipleAsOf:
     ):
         """A Savings true-up between two settles ties out at five as-of dates.
 
+        Savings whose interest is estimated, which a typed balance sets; the
+        seeded Checking's is a check (step#1226) and books none.
+
         Savings anchored $500.00, every event on its own noon-UTC civil day so
         an entry-date fold reconstructs each as-of ledger:
 
@@ -69,7 +72,7 @@ class TestAccountingIdentityAtMultipleAsOf:
             user_id = seed_user["user"].id
             scenario_id = seed_user["scenario"].id
             savings = create_account_of_type(
-                seed_user, db.session, "Savings", "Ladder Savings",
+                seed_user, db.session, "HYSA", "Ladder Savings",
                 anchor_balance=Decimal("500.00"),
                 observed_on=_FIXTURE_OPENING,
             )
@@ -132,22 +135,24 @@ class TestArticulation:
     ):
         """A year's income net plus its equity corrections is the equity delta.
 
-        On the seeded Checking ($1000.00 opening, dated in a prior year), all in
-        year 2099:
+        On the seeded Checking ($1000.00 opening, dated in a prior year) and a card
+        that owed $400.00 when 2099 began, all in year 2099.  The card is what a
+        typed balance still corrects against equity; Checking's is a check
+        (step#1226):
 
-          - income  "Income: Salary"    $800.00  paid 2099-05-01
-          - expense "Family: Groceries" $300.00  paid 2099-05-02
-          - true-up asserting $1600.00 at 2099-05-03  (ledger_before =
-            1000 + 800 - 300 = 1500, so the equity correction delta is +100.00)
+          - income  "Income: Salary"    $800.00  paid 2099-05-01, into Checking
+          - expense "Family: Groceries" $300.00  paid 2099-05-02, on the card
+          - the card typed as owing $600.00 at 2099-05-03  (ledger_before =
+            -400 - 300 = -700, so the equity correction delta is +100.00)
 
         net income (2099)                 = 800 - 300              =  500.00
         windowed equity corrections(2099) = -(true-up equity -100) =  100.00
 
         Bounding sheets:
-          equity total as of 2098-12-31 (only the prior-year opening) = 1000.00
-          equity total as of 2099-12-31 (opening 1000 + true-up 100
-              + retained earnings 500)                               = 1600.00
-          equity delta = 1600 - 1000 = 600.00 = 500 (income) + 100 (corrections)
+          equity total as of 2098-12-31 (the openings, 1000 - 400)   =  600.00
+          equity total as of 2099-12-31 (openings 600 + true-up 100
+              + retained earnings 500)                               = 1200.00
+          equity delta = 1200 - 600 = 600.00 = 500 (income) + 100 (corrections)
 
         The identity relates three SEPARATELY-folded quantities over the one
         worked-out ledger (two reader equity totals, one reader net income, and
@@ -160,6 +165,12 @@ class TestArticulation:
             user_id = seed_user["user"].id
             scenario_id = seed_user["scenario"].id
             checking = seed_user["account"]
+            card = create_account_of_type(
+                seed_user, db.session, "Credit Card", "Articulation Card",
+                anchor_balance=Decimal("-400.00"),
+                observed_on=date(_Y - 1, 12, 30),
+            )
+            db.session.commit()
 
             create_settled_cash_transaction(
                 seed_user, seed_user["bootstrap_period"],
@@ -169,11 +180,11 @@ class TestArticulation:
             )
             create_settled_cash_transaction(
                 seed_user, seed_user["bootstrap_period"],
-                Decimal("300.00"), account=checking,
+                Decimal("300.00"), account=card,
                 category=seed_user["categories"]["Groceries"],
                 settled_on=date(_Y, 5, 2),
             )
-            _true_up_at(checking, "1600.00", _noon(_Y, 5, 3))
+            _true_up_at(card, "-600.00", _noon(_Y, 5, 3))
             db.session.commit()
 
             start_sheet = _reader_bs(user_id, date(_Y - 1, 12, 31))
@@ -187,6 +198,8 @@ class TestArticulation:
                 scenario_id, date(_Y, 1, 1), date(_Y, 12, 31),
             )
             # Hand-computed anchors for the three quantities.
+            assert start_sheet.equity.total == Decimal("600.00")
+            assert end_sheet.equity.total == Decimal("1200.00")
             assert income.net_income == Decimal("500.00")
             assert corrections == Decimal("100.00")
             assert equity_delta == Decimal("600.00")

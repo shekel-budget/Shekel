@@ -10,6 +10,7 @@ from decimal import Decimal
 
 from app.extensions import db as _db
 from app.models.account import Account, AccountAnchorHistory
+from app.models.account_opening import AccountOpening
 from app.models.ref import AccountType
 from app.models.scenario import Scenario
 from app.models.transaction import Transaction
@@ -81,6 +82,38 @@ def _latest_assertion(account_id: int) -> tuple[date, Decimal]:
         f"carries its origination row, so this is a broken fixture"
     )
     return row.observed_on, Decimal(str(row.anchor_balance))
+
+
+def _is_only_checked(account_id: int) -> bool:
+    """Return whether a balance typed for the account is a check that moves nothing.
+
+    By the type's own flags, in this oracle's SQL rather than the predicate the walk
+    asks (``account_projection.typed_balance_sets_it``): checking, and savings whose
+    interest is not estimated, carry none of the four (step#1226, ruling#5020).
+    """
+    return (
+        _db.session.query(Account.id)
+        .join(AccountType, Account.account_type_id == AccountType.id)
+        .filter(
+            Account.id == account_id,
+            AccountType.has_interest.is_(False),
+            AccountType.has_appreciation.is_(False),
+            AccountType.has_parameters.is_(False),
+            AccountType.has_revolving_credit.is_(False),
+        )
+        .first()
+    ) is not None
+
+
+def _opening_equity(account_id: int) -> Decimal:
+    """Return what the account's books opened with: its latest recorded opening's figure."""
+    return (
+        _db.session.query(AccountOpening.opening_equity)
+        .filter_by(account_id=account_id)
+        .order_by(AccountOpening.id.desc())
+        .limit(1)
+        .scalar()
+    )
 
 
 def _source_settled_day(txn) -> date:
@@ -177,7 +210,9 @@ def _assert_account_anchors_reconcile(scenario_id: int) -> None:
     For each of the scenario owner's non-loan real accounts, the worked-out net
     of its own line equals the latest anchor balance plus the independent
     post-assertion source effect -- the Step-5 absolute invariant, holding over
-    EVERY such account, not only the ones a given test hand-computes.  Amortizing
+    EVERY such account, not only the ones a given test hand-computes.  On one a
+    typed balance only checks, it equals the opening equity plus EVERY source's
+    effect, whatever was typed (:func:`_is_only_checked`).  Amortizing
     loans are excluded: their absolute invariant couples on the amortization
     split and is the loan oracle's job.  The trial balance is a global self-check
     on the read.
@@ -205,6 +240,17 @@ def _assert_account_anchors_reconcile(scenario_id: int) -> None:
         "(expected at least the Checking account)"
     )
     for account_id in account_ids:
+        if _is_only_checked(account_id):
+            opening = _opening_equity(account_id)
+            moved = _independent_post_assertion_source_effect(
+                account_id, scenario_id, date.min,
+            )
+            held = account_net(_db.session, account_id, scenario_id)
+            assert held == opening + moved, (
+                f"account {account_id}: linked ledger {held} != opening equity "
+                f"{opening} + every source's effect {moved} in scenario {scenario_id}"
+            )
+            continue
         latest_asserted_day, latest_anchor = _latest_assertion(account_id)
         ledger = account_net(_db.session, account_id, scenario_id)
         effect = _independent_post_assertion_source_effect(

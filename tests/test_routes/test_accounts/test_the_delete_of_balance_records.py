@@ -64,9 +64,10 @@ class TestItDeletesAnAccountHoldingOnlyBalanceRecords:
     def test_a_plain_accounts_opening_and_true_up_go_with_it(
         self, app, auth_client, seed_user,
     ):
-        """$350.00 opened, trued up to $400.00: the sheet loses $400.00 each side.
+        """$350.00 opened, $400.00 typed since: the sheet loses $350.00 each side.
 
-        Before: Assets ``1,000.00 + 400.00 = 1,400.00``.  After: the seeded
+        A balance typed for savings is a check (ruling#5020), so what it holds is what it
+        opened with.  Before: Assets ``1,000.00 + 350.00 = 1,350.00``.  After: the seeded
         Checking's ``1,000.00`` alone, on both sides of the identity.
         """
         with app.app_context():
@@ -82,7 +83,7 @@ class TestItDeletesAnAccountHoldingOnlyBalanceRecords:
             _db.session.commit()
             account_id = account.id
             before = _sheet(seed_user)
-            assert before.assets.total == Decimal("1400.00")
+            assert before.assets.total == Decimal("1350.00")
             assert before.tie_out.in_balance is True
 
             response = auth_client.post(

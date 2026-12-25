@@ -16,7 +16,11 @@ from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.cash_anchor_service import apply_anchor_true_up
 from app.services.balance_at import BalanceContext, cash_balance_at
 from app.utils.dates import display_today
-from tests._test_helpers import create_settled_cash_transaction, freeze_today
+from tests._test_helpers import (
+    create_settled_cash_transaction,
+    freeze_today,
+    make_its_typed_balance_set_it,
+)
 from app.services import cash_ledger
 
 from ._helpers import _make_checking_account
@@ -477,13 +481,16 @@ class TestBackDatedCashTrueUp:
           subtracted again
         * O+15 onward -- ``250.00 - 40.00 = 210.00``: the later spend rides on
           top of the assertion instead of being swallowed by it
+
+        The account is one a typed balance sets; checking's is a check, and the
+        same acts leave it at ``1,000.00 - 25.00 - 40.00`` (step#1226,
+        ``test_a_typed_balance_checks_checking.py``).
         """
         with app.app_context():
             opening, back_dated, _ = self._fixture_days(seed_user)
-            account = _make_checking_account(
+            account = make_its_typed_balance_set_it(_make_checking_account(
                 seed_user, anchor_balance="1000.00", observed_on=opening,
-            )
-            db.session.commit()
+            ))
             # One settle on each side of the day about to be asserted: the first
             # must be ABSORBED by the new assertion, the second must RIDE on it.
             # Without both, a fold that swallowed everything and a fold that

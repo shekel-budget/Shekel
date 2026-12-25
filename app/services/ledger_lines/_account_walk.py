@@ -153,7 +153,8 @@ def account_corrections(
     """Return a non-loan account's corrections: its opening, then each true-up measured.
 
     The framing of the read fold's replay: the opening equity first, then one
-    correction per assertion carrying the books' running total just before it.
+    correction per assertion that set the balance, carrying the books' running total
+    just before it.
     The corrections' cumulative effect plus what the books hold equals each
     asserted balance as of the day it is the closing balance for, and which
     assertion absorbs which source is the clearing rule's, asked once inside
@@ -177,14 +178,15 @@ def account_corrections(
             dispatch: the worked-out read walks a loan through its loan walk
             (:func:`._worked_out._is_loan`), and this framing is kind-blind.
         measured: One correction per assertion of *walk*, in its business-date
-            order, measured as the account's balance is.
+            order, measured as the account's balance is.  Empty for checking, whose
+            typed balances are checks (step#1226), and for an account nobody has
+            typed one for.
 
     Returns:
-        The :class:`AccountAnchorCorrection` list, chronological; empty for an
-        account with no assertion.
+        The :class:`AccountAnchorCorrection` list, chronological, its first the
+        opening: what the account opened with is in its books whether or not
+        anything was typed for it since.
     """
-    if not measured:
-        return []
     # The OPENING EQUITY is the first correction and it is not an assertion
     # (plan step X-f3c-2a, ruling R-GX): what the account held before its
     # records begin, read from ``budget.account_openings``.  Booking it here --

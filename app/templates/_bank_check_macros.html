@@ -1,0 +1,48 @@
+{% from "_money_macros.html" import money %}
+{# How the last check of an account against its bank came out, in the one set of words the
+   budget grid, the dashboard and the account's page share (ruling#7032, ruling#7035).
+
+   ``check`` is a ``services.bank_check.BankCheck``.  Which of the four things is said is
+   its own answer, never a sign or a day compared here:
+
+     your bank had $216.46 less on Dec 25    the last balance typed differs
+     matched your bank on Dec 25             it matches
+     last checked Dec 5                      it matched, and is older than the owner's setting
+     last checked Dec 22, by your bank file  a file imported since covers the day typed for
+#}
+{% macro check_words(check) -%}
+  {%- if check.read_through is not none -%}
+    last checked {{ check.read_through.strftime('%b %-d') }}, by your bank file
+  {%- elif check.apart -%}
+    your bank had <span class="font-mono">{{ money(check.last.apart) }}</span> {{ check.last.side }} on {{ check.last.day.strftime('%b %-d') }}
+  {%- elif check.is_old -%}
+    last checked {{ check.last.day.strftime('%b %-d') }}
+  {%- else -%}
+    matched your bank on {{ check.last.day.strftime('%b %-d') }}
+  {%- endif -%}
+{%- endmacro %}
+
+{# The line under a balance: the words, an icon so colour is never the only signal, and
+   what the figure above leaves out because the bank has not posted it. #}
+{% macro check_line(check) -%}
+<span class="check-line{% if check.warns %} check-line--off{% endif %}">
+  {%- if check.warns %}<i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> {% elif check.read_through is none %}<i class="bi bi-check-circle" aria-hidden="true"></i> {% endif -%}
+  {{ check_words(check) }}
+  {%- if check.not_posted != 0 %} &middot; <span class="font-mono">{{ money(check.not_posted) }}</span> not posted yet{% endif -%}
+</span>
+{%- endmacro %}
+
+{# Why the two can differ, one sentence for each direction (ruling#7032), shared by the
+   form before the save and the account's page after it.  ``bank_has_less`` arrives decided;
+   on a debt it means more is owed there. #}
+{% macro why_they_differ(bank_has_less, owes) -%}
+  {%- if owes and bank_has_less -%}
+    More is owed at your bank: a charge is not recorded here, or a payment you recorded has not arrived.
+  {%- elif owes -%}
+    Less is owed at your bank: a payment is not recorded here, or a charge you recorded has not posted.
+  {%- elif bank_has_less -%}
+    Your bank has less: something you spent is not recorded here, or money you recorded has not arrived.
+  {%- else -%}
+    Your bank has more: money that came in is not recorded here, or something you recorded has not left.
+  {%- endif -%}
+{%- endmacro %}

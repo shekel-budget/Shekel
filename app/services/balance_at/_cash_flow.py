@@ -30,15 +30,15 @@ from typing import TYPE_CHECKING
 from app import ref_cache
 from app.enums import AccountOpeningSourceEnum
 from app.models.account import Account
-from app.services.account_projection import AccountProjectionKind, classify_account
-from app.services.cash_ledger import CashOpeningFact
+from app.services.account_projection import is_revolving
+from app.services.cash_ledger import CashAnchorFact, CashOpeningFact
 from app.utils.dates import days_in_range, to_display_date
 from app.utils.money import ZERO, round_money
 
 
 from . import _cash_day_facts, _cash_fold, _cash_fold_what_if
 from ._cash_estimate import EstimatedFlow, past_the_last_saved_paycheck
-from ._assertions import BooksLine, lines_on
+from ._assertions import BooksLine, CashAnchorCorrection, lines_on
 from ._inputs import _require_scenario
 
 if TYPE_CHECKING:
@@ -139,8 +139,8 @@ def cash_balance_map(
 
     Args:
         account: The account whose cash-flow balance to project.  Its
-            ``user_id`` scopes the live salary override; its kind is NOT
-            consulted (ruling R-J).
+            ``user_id`` scopes the live salary override; its kind is asked
+            only what the fold asks (:mod:`._cash_fold`).
         ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
             Its ``as_of`` is the reader's NOW -- what decides a still-projected
             row cannot already have happened (ruling R-G) -- NOT a valuation
@@ -699,10 +699,12 @@ class CashAnchorHistory:
             optional, because the fold cannot answer at all without it
             (:func:`app.services.cash_ledger.account_opening_fact` raises), so
             a caller holding a history holds an opening.
-        reconcilable: ``True`` when this account's balance is recorded cash
-            alone, so the :attr:`CashAnchorRow.ledger` /
-            :attr:`~CashAnchorRow.correction` pair means something and the card
-            shows those columns.
+        reconcilable: ``True`` when each balance typed set this account's to its
+            figure over records that are all of what it holds, so the
+            :attr:`CashAnchorRow.ledger` / :attr:`~CashAnchorRow.correction` pair means
+            something and the card shows those columns: a credit card.  On checking a
+            typed balance corrects nothing (step#1226), and on an account whose value is
+            estimated the pair is its gain.
 
             **It cannot be derived from the rows, and that is a trap worth
             naming.**  ``any(row.correction is not None)`` looks equivalent and
@@ -714,9 +716,7 @@ class CashAnchorHistory:
             and it was sharper still: until plan step X-f3c-2a that single row
             was the OPENING, whose pair was suppressed outright, so the derived
             flag hid the columns on an account that reconciles perfectly well.
-            It is read from
-            :func:`~app.services.account_projection.classify_account`, stated
-            once, here.
+            It is read from the account's kind, stated once, here.
     """
 
     rows: "list[CashAnchorRow]"
@@ -779,6 +779,29 @@ def _opening_row(opening: CashOpeningFact) -> CashOpeningRow:
     )
 
 
+def _anchor_row(
+    typed: CashAnchorFact, booked: "CashAnchorCorrection | None",
+) -> CashAnchorRow:
+    """Return the history's row for one typed balance.
+
+    Args:
+        typed: The assertion.
+        booked: What it corrected, or ``None`` where the pair has no meaning on the
+            account (:attr:`CashAnchorHistory.reconcilable`).
+
+    Returns:
+        The :class:`CashAnchorRow`.
+    """
+    return CashAnchorRow(
+        observed_on=typed.observed_on.civil,
+        recorded_at=typed.asserted_at,
+        recorded_on=typed.recorded_on,
+        recorded=typed.anchor_balance,
+        ledger=None if booked is None else booked.balance_before,
+        correction=None if booked is None else booked.delta,
+    )
+
+
 def cash_anchor_history(
     account: Account, ctx: BalanceContext,
 ) -> CashAnchorHistory:
@@ -831,7 +854,6 @@ def cash_anchor_history(
         BaselineMissingError: When ``ctx`` carries no scenario.
     """
     _require_scenario(ctx)
-    reconcilable = classify_account(account) is AccountProjectionKind.PLAIN
     # Through the pass rather than ``walk_cash_ledger`` directly, which is the
     # spelling every other reading in this module uses.  Two
     # spellings of one dependency inside one module is how a memo on the fold
@@ -839,7 +861,13 @@ def cash_anchor_history(
     # and plan step **X-i4** put that memo on the pass, so every reading here
     # shares the one assembly it holds.
     folded = _cash_fold.assembled_fold(account, ctx)
-    corrections = folded.corrections
+    # A typed balance that only CHECKS the account corrected nothing, so it has no
+    # pair to show (step#1226); what the latest one is compared with is
+    # :func:`~._outstanding.cash_outstanding_difference`'s.
+    reconcilable = is_revolving(account)
+    booked = {
+        correction.anchor.anchor_id: correction for correction in folded.corrections
+    } if reconcilable else {}
     # **The opening is a ROW of its own, not a badge on a neighbour** (plan
     # step X-f3c-2b).  It was ``CashAnchorFact.is_opening`` -- the earliest
     # assertion by position -- until X-f3c-2a moved it onto "the assertion
@@ -851,28 +879,9 @@ def cash_anchor_history(
     # trying to say in the first place, and it can carry the one thing a
     # borrowed label never could -- whether a human stated the figure.
     opening = _opening_row(folded.walk.opening)
-    # ``booked`` rather than ``correction``: the walk's record and the row's
-    # field would otherwise share a name inside one expression, and
-    # ``correction=correction.delta`` reads as a self-reference.
     rows = [
-        CashAnchorRow(
-            observed_on=booked.observed_on.civil,
-            recorded_at=booked.anchor.asserted_at,
-            recorded_on=booked.anchor.recorded_on,
-            recorded=booked.anchor.anchor_balance,
-            # ONE condition now, where there were two (plan step X-f3c-2a):
-            # the OPENING row is no longer suppressed.  Its pair was hidden
-            # because the fold swallowed the opening's correction into its seed,
-            # so ``balance_before`` was the records summed from zero and the gap
-            # between them was opening EQUITY rather than a correction --
-            # publishing it would have said "the records were off by $689.16 the
-            # day the account opened", which is false.  With the equity a stored
-            # fact the pair means what the column headers say on every row: what
-            # the books held, and what the owner's declaration moved it by.
-            ledger=booked.balance_before if reconcilable else None,
-            correction=booked.delta if reconcilable else None,
-        )
-        for booked in reversed(corrections)
+        _anchor_row(typed, booked.get(typed.anchor_id))
+        for typed in reversed(folded.walk.anchor_facts)
     ]
     return CashAnchorHistory(
         rows=rows, opening=opening, reconcilable=reconcilable,

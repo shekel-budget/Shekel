@@ -11,8 +11,8 @@ What these cases pin, and each is a thing that could ship wrong on its own:
 
 * the DISPATCH -- an ``INTEREST`` account's true-up books to Interest Income,
   an ``INVESTMENT`` / ``APPRECIATING`` account's to Change in Value, and
-  a ``PLAIN`` account's stays on equity (unchanged, so the cutover X-f3c owns
-  it);
+  a card's stays on equity, and Checking's books nothing at all, because a balance
+  typed for it is a check (step#1226, ruling#5020);
 * the OPENING -- which books to equity for EVERY kind, because capital brought
   onto the books is not something earned;
 * BALANCE NEUTRALITY -- the linked leg, and therefore every balance the app
@@ -60,7 +60,7 @@ from tests._test_helpers import (
 # app really walks -- ``ref.account_types``' boolean flags -> ``classify_account``
 # -> the dispatch -> the chart row -- instead of starting halfway down it.
 _TRUE_UP_COUNTER_BY_TYPE = [
-    ("Checking", LedgerAccountKindEnum.ANCHOR_EQUITY,
+    ("Credit Card", LedgerAccountKindEnum.ANCHOR_EQUITY,
      LedgerAccountClassEnum.EQUITY),
     ("Money Market", LedgerAccountKindEnum.INTEREST_INCOME,
      LedgerAccountClassEnum.INCOME),
@@ -255,6 +255,27 @@ class TestTheTrueUpCounterLegNamesTheDifference:
                     Decimal("-150.00"),
             }
 
+    @pytest.mark.parametrize("type_name", ["Checking", "Savings"])
+    def test_a_balance_typed_for_checking_books_nothing(
+        self, app, db, seed_user, type_name,
+    ):
+        """$1,150.00 typed over a $1,000.00 opening: the books stay at $1,000.00.
+
+        A check against the records moves no money (ruling#5020), so the day it
+        was typed for books neither leg, and the $150.00 is nobody's income and
+        nobody's capital.
+        """
+        with app.app_context():
+            account = _opened_account(
+                seed_user, type_name, f"Checked {type_name}", "1000.00",
+            )
+            _true_up(account, "1150.00")
+
+            assert _correction_legs(account.id, _true_up_day()) == {}
+            assert ledger_net(
+                _db.session, linked_key(account), seed_user["scenario"].id,
+            ) == Decimal("1000.00")
+
     @pytest.mark.parametrize(
         "type_name,expected_kind,_expected_class", _TRUE_UP_COUNTER_BY_TYPE,
     )
@@ -395,8 +416,8 @@ class TestTheTrueUpCounterLegNamesTheDifference:
     ):
         """Balance neutrality: only the COUNTER side moved.
 
-        Two accounts differing ONLY in type -- one Checking (which still books
-        to equity), one Roth IRA (which now books a change in value) -- given
+        Two accounts differing ONLY in type -- one card (which books to
+        equity), one Roth IRA (which books a change in value) -- given
         identical openings and identical true-ups must carry identical linked
         ledgers.  That equality is what makes this step safe to ship without
         moving a figure the owner reads: every balance the app reports comes
@@ -404,7 +425,7 @@ class TestTheTrueUpCounterLegNamesTheDifference:
         """
         with app.app_context():
             plain = _opened_account(
-                seed_user, "Checking", "Neutral Checking", "1000.00",
+                seed_user, "Credit Card", "Neutral Card", "1000.00",
             )
             modelled = _opened_account(
                 seed_user, "Roth IRA", "Neutral Roth", "1000.00",
@@ -422,9 +443,9 @@ class TestTheTrueUpCounterLegNamesTheDifference:
 
 
 class TestARetypeRePointsTheTrueUp:
-    """An equity true-up re-points to the new counter once the account is re-typed."""
+    """A true-up is booked by the account's type of today, not the one it was typed under."""
 
-    def test_an_equity_trueup_re_points_to_unrealized_change(
+    def test_an_interest_trueup_re_points_to_unrealized_change(
         self, app, seed_user,
     ):
         """The true-up moves to the gain line and the linked leg does not move.
@@ -432,20 +453,19 @@ class TestARetypeRePointsTheTrueUp:
         The upgrade path this step shipped with: the migration seeds ref rows
         and moves no leg, because the stored ledger's reconcile read back EVERY
         leg of a correction key and drove it to the new target (until
-        task#3076).  Reproduced by booking the true-up while the account still
-        classifies as Checking, then re-typing it to a Roth IRA -- which is
-        exactly the state every production modelled account was in the moment
-        this code deployed.
+        task#3076).  Reproduced by booking the true-up while the account is a
+        Money Market, then re-typing it to a Roth IRA.  *(It was typed Checking
+        until step#1226, whose true-up booked to equity.)*
 
         Two things are asserted because either alone would pass a broken
-        implementation: the true-up's $150.00 leaves equity for the gain line, and
+        implementation: the true-up's $150.00 leaves interest for the gain line, and
         the linked ledger is UNCHANGED (the migration is balance-neutral).
         Since step#2914 both are graded on the worked-out read, which books the
         true-up by the account's current type.
         """
         with app.app_context():
             account = _opened_account(
-                seed_user, "Checking", "Re-pointed", "1000.00",
+                seed_user, "Money Market", "Re-pointed", "1000.00",
             )
             _true_up(account, "1150.00")
 
@@ -453,9 +473,12 @@ class TestARetypeRePointsTheTrueUp:
             equity = account_counter_key(
                 LedgerAccountKindEnum.ANCHOR_EQUITY, account.id,
             )
+            interest = account_counter_key(
+                LedgerAccountKindEnum.INTEREST_INCOME, account.id,
+            )
             linked = linked_key(account)
-            assert ledger_net(_db.session, equity, scenario_id) == (
-                Decimal("-1150.00")
+            assert ledger_net(_db.session, interest, scenario_id) == (
+                Decimal("-150.00")
             )
             linked_before = ledger_net(_db.session, linked, scenario_id)
 
@@ -469,6 +492,9 @@ class TestARetypeRePointsTheTrueUp:
             assert ledger_net(_db.session, gain, scenario_id) == (
                 Decimal("-150.00")
             )
+            assert ledger_net(_db.session, interest, scenario_id) == (
+                Decimal("0.00")
+            )
             # The opening stays on equity; only the true-up's $150.00 moved.
             assert ledger_net(_db.session, equity, scenario_id) == (
                 Decimal("-1000.00")
@@ -476,6 +502,37 @@ class TestARetypeRePointsTheTrueUp:
             assert ledger_net(_db.session, linked, scenario_id) == (
                 linked_before
             )
+
+    def test_checking_re_typed_as_an_investment_takes_the_balance_typed_for_it(
+        self, app, seed_user,
+    ):
+        """$1,150.00 typed over $1,000.00: $1,000.00 as Checking, $1,150.00 as a Roth IRA.
+
+        What a typed balance does is the type's to say.  Called Checking, the
+        account holds its records; told it is an investment, the owner's figure is
+        the only record of what it is worth, and the $150.00 is its gain.
+        """
+        with app.app_context():
+            account = _opened_account(
+                seed_user, "Checking", "Meant As A Roth", "1000.00",
+            )
+            _true_up(account, "1150.00")
+            scenario_id = seed_user["scenario"].id
+            assert ledger_net(
+                _db.session, linked_key(account), scenario_id,
+            ) == Decimal("1000.00")
+
+            _retype(account, "Roth IRA")
+
+            assert ledger_net(
+                _db.session, linked_key(account), scenario_id,
+            ) == Decimal("1150.00")
+            assert ledger_net(
+                _db.session,
+                account_counter_key(LedgerAccountKindEnum.UNREALIZED_CHANGE, account.id),
+                scenario_id,
+            ) == Decimal("-150.00")
+
 
 class TestTheStatementsReportTheDifference:
     """The two ways this change could have gone silently wrong."""

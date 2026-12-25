@@ -1,4 +1,5 @@
 {% from "_money_macros.html" import money %}
+{% from "_bank_check_macros.html" import why_they_differ %}
 {# The true-up form's DIFFERENCE preview (plan step X-f2-a, ruling R-EU).
 
    "Your records produce $X, you entered $Y, difference $Z" -- the sentence
@@ -8,10 +9,10 @@
 
    ``records`` is ``balance_at.records_balance_at`` -- what the account's
    RECORDED transactions add up to for that day, with the day's own assertion
-   NOT applied.  It is deliberately not the account's current balance: an
-   assertion resets the cash walk, so on a day the user has already declared,
-   the current balance IS their declaration and the difference would be zero by
-   construction.  See that function for the measurement.
+   NOT applied.  It is deliberately not the account's current balance: a card's typed
+   balance resets what is owed, so on a day already typed for, the difference would be
+   zero by construction, and checking's records hold a purchase its bank has not posted
+   that the balance typed does not.
 
    Rendered into ``#anchor-difference-<account id>`` inside the editor
    (``grid/_anchor_edit.html``), which fetches it when a box actually CHANGES --
@@ -35,10 +36,16 @@
                    modelled account, where a bank reconciliation is not the
                    question being asked.
      observed_on, records, recorded, verdict -- present whenever difference is.
+     only_checks -- whether the balance typed is only checked against the records
+                   (ruling#5020), whose sentences say what differs and not what moves.
+     owes       -- whether the account is a debt.
      on_top     -- Decimal or None, present whenever difference is.  On a card, the
                    purchases nobody has seen post by that day, which the records
                    above leave out and the balance does not hold (ruling#5060);
                    None where there are none, and on every other account.
+     not_posted -- Decimal or None, present whenever difference is.  On checking, what was
+                   spent by that day and not yet posted, taken off the records above
+                   because the available balance typed leaves it out (step#1226).
      waits_for  -- present where a card has unpaid payments the save must ask about
                    first (ruling#6697): how many.  What the records come to turns on the
                    answers, so no figure is drawn until each is given.
@@ -69,7 +76,7 @@
     <dd class="font-mono mb-0">{{ money(records) }}</dd>
   </div>
   <div class="d-flex justify-content-between gap-3">
-    <dt class="fw-normal text-body-secondary">You entered</dt>
+    <dt class="fw-normal text-body-secondary">{% if only_checks %}You typed{% else %}You entered{% endif %}</dt>
     <dd class="font-mono mb-0">{{ money(recorded) }}</dd>
   </div>
   <div class="d-flex justify-content-between gap-3 border-top pt-1 mt-1">
@@ -78,7 +85,9 @@
   </div>
   <div class="text-body-secondary fs-xs mt-1">
     as of {{ observed_on.strftime('%b %-d, %Y') }} &middot;
-    {% if verdict == DIFF_AGREES %}
+    {% if only_checks %}
+      {% if verdict == DIFF_AGREES %}They match.{% else %}{{ why_they_differ(verdict == DIFF_UNRECORDED_SPEND, owes) }}{% endif %}
+    {% elif verdict == DIFF_AGREES %}
       your records agree with this balance
     {% elif verdict == DIFF_UNRECORDED_SPEND %}
       spend Shekel has not recorded, or a payment that moved early
@@ -90,6 +99,12 @@
   <div class="text-body-secondary fs-xs mt-1">
     Purchases not ticked as posted by this day, {{ money(on_top) }}, count on top
     of this balance.
+  </div>
+  {% endif %}
+  {% if not_posted is not none %}
+  <div class="text-body-secondary fs-xs mt-1">
+    Your records here leave out {{ money(not_posted) }} you spent that your bank
+    had not posted by this day.
   </div>
   {% endif %}
 </dl>

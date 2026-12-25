@@ -110,32 +110,6 @@ def _create_small_loan(seed_user, db_session, name="Test Loan",
 # by construction.
 
 
-def _override_anchor(db_session, account, pay_period, anchor_balance):
-    """Replace ``account``'s current anchor with the given balance + period.
-
-    Thin wrapper over the shared :func:`tests._test_helpers.override_anchor`
-    (which stamps the assertion inside its own period -- see its docstring for
-    why that instant is load-bearing) plus this suite's commit boundary.
-    Required because the ``seed_user`` factory writes an origination anchor of
-    $1,000 against the seed_periods anchor period; tests reproducing symptom #1
-    need $614.29 on a chosen period.
-
-    Args:
-        db_session: SQLAlchemy session bound to the test database.
-        account: The :class:`~app.models.account.Account` whose anchor
-            should be overridden.
-        pay_period: The :class:`~app.models.pay_period.PayPeriod` the
-            new anchor is anchored against.
-        anchor_balance: The new anchor balance as a Decimal.
-    """
-    from tests._test_helpers import override_anchor  # pylint: disable=import-outside-toplevel
-
-    override_anchor(
-        db_session, account, pay_period, anchor_balance,
-    )
-    db_session.commit()
-
-
 #: The civil day every purchase :func:`_add_entry` writes is bought and settled
 #: on.  Named because the account's BOOKS must precede it (ruling **R-HG**,
 #: plan step X-f3c-2b) and two literals that have to agree are two a caller can
@@ -209,7 +183,6 @@ def _add_mortgage_account(
     # pylint: disable=import-outside-toplevel
     from datetime import date as _date
     from app.enums import AcctTypeEnum
-    from app.models.pay_period import PayPeriod
     from tests._test_helpers import create_loan_account
 
     return create_loan_account(

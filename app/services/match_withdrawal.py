@@ -226,9 +226,9 @@ def _acts_naming(entry_ids: "set[int]") -> "list[StatementMatch]":
 
     **A member names a MOVEMENT, so the going MOVEMENTS are the whole
     question** (plan step ``credit_card:CC-5-4a-2``, ruling **R-CC45**): a
-    row leaving the table takes its purchases and its payment with it
-    (:func:`_subject_ids`), and those are what an act names.  The going ROW
-    ids still matter to :func:`_summarise`, whose creations may name a row.
+    row leaving the table takes its purchases and its payment with it, and
+    those are what an act names.  The going ROW ids still matter to
+    :func:`_summarise`, whose creations may name a row.
 
     **Scoped by the SUBJECTS, and by nothing else** (plan step
     ``credit_card:CC-5-4a-1``).  A member is held to its movement's account

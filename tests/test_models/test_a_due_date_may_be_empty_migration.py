@@ -399,6 +399,27 @@ class TestADaySomebodyGaveIsKept:
 
         assert _stored(bill) == (typed, typed)
 
+    def test_a_payday_typed_in_the_save_that_moved_a_card_bill_there(self, items):
+        """The log reads it as the move's own date, and cleared it would show another day.
+
+        Moved to the second paycheck three days into it, its first day typed in the same
+        save: due that payday, on a card that counts it from the day it came.
+        """
+        bill = items.bill()
+        bill.template.account_id = bill.account_id = items.card().id
+        _db.session.commit()
+        there = items.periods[1]
+        _below()
+        items.act(bill, {
+            "pay_period_id": there.id, "due_date": there.start_date,
+            "occurs_on": there.start_date,
+            "on_card_from": there.start_date + timedelta(days=3),
+        })
+
+        _upgrade()
+
+        assert _stored(bill) == (there.start_date, there.start_date)
+
     def test_a_charge_a_bank_line_made_on_a_card(self, items):
         """The bank gave the day it posted, which is a payday here."""
         row = items.the_difference_a_card_line_made(items.card())

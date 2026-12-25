@@ -26,7 +26,8 @@ and the app's searches ask for the day a row SHOWS, which an empty date leaves t
 row's paycheck.  No search can use it (a Decision on step#6536).
 
 **What is cleared.**  A row of a definition with no repeat, deleted ones included, due on
-its paycheck's first day, unless somebody gave that day.  ``system.audit_log`` says who:
+its paycheck's first day, unless somebody gave that day or the row would show another
+without it.  ``system.audit_log`` says who:
 
 * **The last act that changed the date**, where one did.  The day was given if the act was
   a user's and was not a move into the paycheck that day begins.  Asked of the whole ACT,
@@ -45,7 +46,11 @@ its paycheck's first day, unless somebody gave that day.  ``system.audit_log`` s
 ``occurs_on`` stays on a transfer whose definition once repeated: it is the date the
 schedule gave that row, and says so if the repeat is put back.
 
-**No figure moves, and no date a page shows.**  A cleared row is due on the day it was.
+**No figure moves, and no date a page shows.**  A row is cleared only where the day it
+shows afterwards, the later of its paycheck's first day and the day it came onto its card,
+is the day it held.  A row that came onto a card after the payday it is due on keeps that
+date, whatever the log says: it cannot tell a payday typed in the save that moved a row from
+one the move wrote.
 
 **Measured** on 2026-12-24 on a copy of production's dump of that day: the upgrade
 clears 134 rows and 4 transfers.
@@ -171,6 +176,7 @@ def _clear_sql(table: str, definition: str) -> str:
         WHERE p.id = t.pay_period_id
           AND t.{definition} IS NOT NULL
           AND t.due_date = p.start_date
+          AND t.due_date = {_shown_day_sql("t")}
           AND NOT {_REPEATS_SQL[table]}
           AND NOT COALESCE(
               {_GIVEN_SINCE_SQL.format(table=table)}, {_MADE_WITH_A_DAY_SQL[table]}

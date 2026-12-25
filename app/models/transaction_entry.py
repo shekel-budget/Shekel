@@ -702,11 +702,10 @@ class TransactionEntry(
     # joins to 17).  The transfer endpoint move assigns it; the entry list
     # reads its name (plan step ``credit_card:CC-5-2``), and
     # ``movement_account``, ``entry_service`` and ``transaction_service`` ask
-    # whether it is a card.  A read is an identity-map hit for an active
-    # cash account or card of the owner's, which the page's
-    # ``movement_account.owner_accounts`` read has loaded (measured: a card
-    # swipe adds no statement to the grid render), and one load per
-    # distinct account per render otherwise.
+    # whether it is a card.  A read is an identity-map hit on a page that holds
+    # ``movement_account.owner_accounts``, every account of the owner's
+    # (measured: a swipe on a card, archived or not, adds no statement to the
+    # grid render), and otherwise one load each time nothing holds the account.
     account = db.relationship("Account", foreign_keys=[account_id])
     # The bank-line act naming this movement, as its member, or ``None``: at
     # most one (``uq_statement_match_members_entry``).  The member's own

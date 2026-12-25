@@ -123,20 +123,17 @@ and write nothing; :func:`re_point_movement` mutates the movement in place, take
 it out of its matches (which flushes) and never commits.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
-
-from sqlalchemy import or_
-from sqlalchemy.orm import contains_eager
+from functools import cached_property
 
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
 from app.models.account import Account
-from app.models.ref import AccountType
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import account_service, match_withdrawal
+from app.services import match_withdrawal
 from app.services.account_projection import is_revolving
 from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.match_press import Press
@@ -147,59 +144,74 @@ from app.utils.balance_predicates import settled_status_ids
 
 @dataclass(frozen=True)
 class OwnerAccounts:
-    """The accounts a movement under one owner's rows may name, by the act that names them.
+    """One owner's accounts: those a movement may name, and those one already does.
 
     Read once per request (:func:`owner_accounts`) for every row the page
-    draws, so the "Paid from" boxes, the Credit press and the CC tick are
-    drawn from one read of the owner's accounts, and the doors' gates read
-    the same producer for the one row they write.
+    draws, so the "Paid from" boxes, the Credit press, the CC tick and what
+    each purchase says it was paid from are drawn from one read of the
+    owner's accounts, and the doors' gates read the same producer for the one
+    row they write.
+
+    **It holds every account, an archived one too, because a movement names its
+    account by id and the session keeps no account that nothing holds**: asked
+    of the session, a card its owner has archived was one query for each envelope
+    with a purchase on it (step#6232).
 
     Attributes:
-        cash: The owner's ACTIVE accounts that hold cash, the types
-            ``ref.account_types.is_liquid`` marks, in account order
-            (``sort_order``, then ``id``): what "Paid from" lists after the
-            row's own account (ruling#3227).  Never a card.
-        cards: The owner's ACTIVE credit cards, in the same order: what
-            Credit and the CC tick may put money on (:func:`credit_cards`),
-            and what the box lists after the cash on money coming in
-            (ruling#3310) and on a row already paid (ruling#6496).
+        by_id: Every account of the owner's by its id, in account order
+            (``sort_order``, then ``id``).  A movement's account is always one:
+            ``fk_transaction_entries_owner_account``.
     """
 
-    cash: tuple[Account, ...]
-    cards: tuple[Account, ...]
+    by_id: Mapping[int, Account]
+
+    @cached_property
+    def cash(self) -> tuple[Account, ...]:
+        """The ACTIVE accounts that hold cash, in account order: never a card, nor a loan.
+
+        The types ``ref.account_types.is_liquid`` marks: what "Paid from" lists
+        after the row's own account (ruling#3227).
+        """
+        return tuple(
+            account for account in self.by_id.values()
+            if account.is_active
+            and account.account_type.is_liquid
+            and not account.account_type.has_amortization
+            and not is_revolving(account)
+        )
+
+    @cached_property
+    def cards(self) -> tuple[Account, ...]:
+        """The ACTIVE credit cards, in account order.
+
+        What Credit and the CC tick may put money on (:func:`credit_cards`), and
+        what the box lists after the cash on money coming in (ruling#3310) and
+        on a row already paid (ruling#6496).
+        """
+        return tuple(
+            account for account in self.by_id.values()
+            if account.is_active and is_revolving(account)
+        )
 
 
 def owner_accounts(owner_id: int) -> OwnerAccounts:
     """Return the ROW OWNER's :class:`OwnerAccounts`, in one query.
 
     Resolved for the row's OWNER whoever is looking (ruling **R-CC11**): a
-    companion records the owner's purchase on the owner's accounts.  A
-    liquid type is an Asset's (the account-type form refuses one otherwise)
-    and a revolving one a Liability's, so the two halves cannot share an
-    account; the cash half is partitioned off the cards anyway, so "never a
-    card" holds by construction rather than by the form.
+    companion records the owner's purchase on the owner's accounts.
 
     Args:
         owner_id: ``auth.users.id`` of the rows' owner.
 
     Returns:
-        The owner's cash accounts and cards, each in account order; both
-        empty for an owner with neither.
+        The owner's accounts; empty for an owner with none.
     """
     accounts = (
-        account_service.active_accounts_query(owner_id, amortizing=False)
-        .filter(or_(
-            AccountType.is_liquid.is_(True),
-            AccountType.has_revolving_credit.is_(True),
-        ))
-        .options(contains_eager(Account.account_type))
+        db.session.query(Account)
+        .filter_by(user_id=owner_id)
         .order_by(Account.sort_order, Account.id)
-        .all()
     )
-    return OwnerAccounts(
-        cash=tuple(account for account in accounts if not is_revolving(account)),
-        cards=tuple(account for account in accounts if is_revolving(account)),
-    )
+    return OwnerAccounts({account.id: account for account in accounts})
 
 
 def paid_from_accounts(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, ...]:
@@ -520,8 +532,8 @@ def tick_cards(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, ...]:
     return credit_cards(txn, owner)
 
 
-def purchase_card(row: PlanItem, account_id: int) -> Account | None:
-    """Return the card money recorded under *row* on *account_id* is ON, or ``None``.
+def purchase_card(row: PlanItem, account: Account) -> Account | None:
+    """Return the card money recorded under *row* on *account* is ON, or ``None``.
 
     **The one answer to "is this purchase on a card"** (task#3142, task#3143): the
     grid cell's and the phone card's "includes $X on CC"
@@ -546,18 +558,17 @@ def purchase_card(row: PlanItem, account_id: int) -> Account | None:
 
     Args:
         row: The plan row the money is recorded under.
-        account_id: The account it moved on.
+        account: The account it moved on.
 
     Returns:
-        The card's :class:`~app.models.account.Account`, or ``None``.
+        *account* where it is such a card, else ``None``.
     """
-    if account_id == row.account_id:
+    if account.id == row.account_id:
         return None
-    account = db.session.get(Account, account_id)
     return account if is_revolving(account) else None
 
 
-def has_money_on_a_card(txn: Transaction) -> bool:
+def has_money_on_a_card(txn: Transaction, owner: OwnerAccounts) -> bool:
     """Return whether any of *txn*'s money is on a credit card, moved or planned.
 
     What tells the delete dialog its money did not all leave "your account"
@@ -569,13 +580,14 @@ def has_money_on_a_card(txn: Transaction) -> bool:
 
     Args:
         txn: The row, with ``entries`` loaded or loadable.
+        owner: The row OWNER's :class:`OwnerAccounts`.
 
     Returns:
         ``True`` when the row is filed on a card or one of its movements, its
         own payment record included, is on one.
     """
     return is_revolving(txn.account) or any(
-        purchase_card(txn, share.side.account_id) is not None
+        purchase_card(txn, owner.by_id[share.side.account_id]) is not None
         for share in recorded_for(txn)
     )
 
@@ -701,7 +713,7 @@ def _named_card(txn: Transaction, card_account_id: int, *, what: str) -> Account
 
 @dataclass(frozen=True)
 class PurchaseChoices:
-    """What a purchase list's forms offer for a purchase under one row.
+    """What a purchase list's forms offer for a purchase under one row, and its lines name.
 
     One value for its two readers (the grid's every envelope and the purchase
     list's fragment, through ``entry_service.entry_list_view``), so neither
@@ -714,10 +726,13 @@ class PurchaseChoices:
             only when there are two or more (ruling **R-CC34**).
         cards: The cards the CC tick offers (:func:`tick_cards`): no tick
             when empty, a pick beside it when two or more.
+        by_id: Every account of the owner's (:attr:`OwnerAccounts.by_id`): what a
+            purchase already recorded was paid from, offered still or not.
     """
 
     accounts: tuple[Account, ...]
     cards: tuple[Account, ...]
+    by_id: Mapping[int, Account]
 
 
 def purchase_choices(txn: Transaction, owner: OwnerAccounts) -> PurchaseChoices:
@@ -732,4 +747,5 @@ def purchase_choices(txn: Transaction, owner: OwnerAccounts) -> PurchaseChoices:
     """
     return PurchaseChoices(
         accounts=paid_from_accounts(txn, owner), cards=tick_cards(txn, owner),
+        by_id=owner.by_id,
     )

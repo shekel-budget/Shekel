@@ -129,7 +129,9 @@ class TestAnUndoneCloseReadsAsNeverPaid:
         with app.app_context():
             envelope = _undone_manual_close(seed_user, seed_periods[0])
             budgets = {envelope.id: Decimal("100.00")}
-            assert build_entry_sums_dict([envelope], budgets) == {}
+            assert build_entry_sums_dict(
+                [envelope], budgets, owner_accounts(envelope.user_id),
+            ) == {}
             periods = {
                 envelope.pay_period_id: calendar_for(
                     seed_user["user"].id,
@@ -201,7 +203,9 @@ class TestAnUndoneCloseReadsAsNeverPaid:
             close = _only_movement(envelope)
             assert close.amount == Decimal("100.00")
             budgets = {envelope.id: Decimal("100.00")}
-            assert build_entry_sums_dict([envelope], budgets) == {}
+            assert build_entry_sums_dict(
+                [envelope], budgets, owner_accounts(envelope.user_id),
+            ) == {}
             assert _entry_progress_fields(envelope, Decimal("100.00"))["entry_total"] is None
             assert entry_service.get_entries_for_transaction(
                 envelope.id, seed_user["user"].id,

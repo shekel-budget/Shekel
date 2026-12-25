@@ -61,10 +61,12 @@ def _savings(seed_user, name="Rainy Day"):
     return create_account_of_type(seed_user, db.session, "Savings", name)
 
 
-def _envelope(seed_user, period, *, companion_visible=False, account=None):
+def _envelope(
+    seed_user, period, *, name="Groceries", companion_visible=False, account=None,
+):
     """A ``$500`` Groceries envelope in *period*, on checking unless told."""
     template = make_expense_template(
-        db.session, seed_user, amount="500.00", name="Groceries",
+        db.session, seed_user, amount="500.00", name=name,
         category_key="Groceries", is_envelope=True,
         companion_visible=companion_visible,
         **({} if account is None else {"account": account}),
@@ -159,6 +161,31 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
             assert [a.id for a in paid_from_accounts(on_card, owner)] == [
                 card.id, checking.id, savings.id,
             ]
+
+    def test_only_an_active_account_that_holds_cash_or_is_a_card_is_offered(
+        self, app, seed_user,
+    ):
+        """An archived one, a loan and a 401(k) are held, to name a purchase by, and never offered."""
+        del app
+        checking = seed_user["account"]
+        kinds = {
+            name: create_account_of_type(seed_user, db.session, kind, name)
+            for name, kind in (
+                ("Rainy Day", "Savings"), ("Old Savings", "Savings"),
+                ("Visa", "Credit Card"), ("Old Visa", "Credit Card"),
+                ("House", "Mortgage"), ("Retirement", "401(k)"),
+            )
+        }
+        for name in ("Old Savings", "Old Visa"):
+            kinds[name].is_active = False
+        db.session.commit()
+
+        owner = owner_accounts(seed_user["user"].id)
+
+        assert {account.name for account in owner.cash} == {checking.name, "Rainy Day"}
+        assert [account.name for account in owner.cards] == ["Visa"]
+        assert {account.name for account in owner.by_id.values()} == {checking.name, *kinds}
+        assert all(account.id == key for key, account in owner.by_id.items())
 
     def test_a_row_on_savings_offers_its_own_account_then_the_other_cash(
         self, app, seed_user, seed_periods_today,
@@ -579,15 +606,15 @@ class TestTheNamesAccountReadCostsNoQuery:
             f"{len(before)} statements without the swipe, {len(after)} with it"
         )
 
-    def test_a_swipe_on_an_archived_card_reads_its_account_once_per_render(
+    def test_a_swipe_on_an_archived_card_adds_no_statement_either(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The bound on the other side: an account OUTSIDE the set loads once, not per movement.
+        """An account no box offers is in the page's one read of the owner's accounts too.
 
-        A card archived after its swipes leaves the set, so nothing on the
-        page loaded it; the list's first read is one indexed query and the
-        second swipe's is an identity-map hit.  Two swipes, one statement
-        more than the render without them.
+        A card archived after its swipes leaves the set, and until step#6232 the
+        page then read it for itself, one statement more than the render without
+        the swipes.  ``owner_accounts`` holds every account of the owner's now, so
+        two swipes, in two envelopes, add none.
 
         **Both renders see the SAME archived card**: archiving changes the
         set and with it the page's own statement count (53 to 48 on the
@@ -599,7 +626,9 @@ class TestTheNamesAccountReadCostsNoQuery:
         with app.app_context():
             card = _card(seed_user)
             row = _envelope(seed_user, seed_periods_today[4])
-            _swipe(row, seed_user["user"].id, amount="15.00", description="Pharmacy")
+            other = _envelope(seed_user, seed_periods_today[4], name="Dining")
+            for each in (row, other):
+                _swipe(each, seed_user["user"].id, amount="15.00", description="Pharmacy")
             db.session.commit()
             card_id = card.id
             assert auth_client.post(f"/accounts/{card_id}/archive").status_code == 302
@@ -609,34 +638,21 @@ class TestTheNamesAccountReadCostsNoQuery:
             assert auth_client.post(f"/accounts/{card_id}/unarchive").status_code == 302
             _swipe(row, seed_user["user"].id, card=card)
             _swipe(
-                row, seed_user["user"].id, card=card,
+                other, seed_user["user"].id, card=card,
                 amount="20.00", description="Gas",
             )
             db.session.commit()
             assert auth_client.post(f"/accounts/{card_id}/archive").status_code == 302
             assert db.session.get(Account, card_id).is_active is False
             after = self._statements_for_grid(auth_client)
-        # Graded by the STATEMENT, not the count alone (the review of this
-        # leaf): the one extra statement is the account's load by primary
-        # key, bound to the card's id -- anything else with the same count
-        # would be a per-render read this test was misattributing.
+        # Told by the STATEMENTS, not the count alone (the review of the leaf that
+        # wrote this): one added and one gone would leave the count as it was.
         #
         # An expanded ``IN (...)`` bind list is FOLDED before the texts are
         # compared (plan step credit_card:CC-5-4a-5b, ruling R-CC133 under
         # rule 5, "Fold id lists"): the purchase list's one read of which
         # purchases a match names binds every purchase id on the page, so its
-        # text grows with them while it stays ONE statement per render --
-        # measured 1 id before the swipes and 3 after.  The count and the
-        # account-load attribution below are unchanged.
-        seen = [_folded(text) for text, _ in before]
-        extra = [
-            (text, params) for text, params in after
-            if _folded(text) not in seen
-        ]
-        assert len(after) == len(before) + 1 and len(extra) == 1, (
-            f"{len(before)} statements without the swipes, {len(after)} with two "
-            f"on an archived card; extra by text: {[t[:80] for t, _ in extra]}"
+        # text grows with them while it stays ONE statement per render.
+        assert sorted(_folded(text) for text, _ in after) == sorted(
+            _folded(text) for text, _ in before
         )
-        text, params = extra[0]
-        assert text.startswith("SELECT budget.accounts.") and "WHERE budget.accounts.id = " in text
-        assert dict(params) == {"pk_1": card_id}

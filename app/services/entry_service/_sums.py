@@ -30,7 +30,7 @@ from collections.abc import Iterable
 from decimal import Decimal
 
 from app.services.money_moved import Share, movement_figure_for, purchases_of
-from app.services.movement_account import purchase_card
+from app.services.movement_account import OwnerAccounts, purchase_card
 from app.services.planned_and_spent import planned_and_spent
 from app.utils.money import percent_complete
 
@@ -83,7 +83,7 @@ def purchase_amount(magnitude: Decimal, *, records_a_refund: bool) -> Decimal:
     return -magnitude if records_a_refund else magnitude
 
 
-def spent_on_a_card(purchases: Iterable[Share]) -> Decimal:
+def spent_on_a_card(purchases: Iterable[Share], owner: OwnerAccounts) -> Decimal:
     """Return how much of one envelope's spending is ON A CARD, for the cell's "on CC".
 
     **On a card is one rule** (task#3143,
@@ -91,24 +91,17 @@ def spent_on_a_card(purchases: Iterable[Share]) -> Decimal:
     its row lives on, which is where the CC tick files a purchase.  A ``$120.00`` tick
     in an ``$800.00`` envelope is ``120.00`` here, and the list marks that purchase.
 
-    The rule is asked once an account, not once a purchase, so a cell holding eight
-    card purchases reads the card once.
-
     Args:
         purchases: The row's purchases.
+        owner: The row OWNER's accounts.
 
     Returns:
         Their sum in the row's own direction, ``Decimal("0")`` where none is on a card.
     """
-    by_account: dict[int, list[Share]] = {}
-    for share in purchases:
-        by_account.setdefault(share.side.account_id, []).append(share)
     return sum(
         (
-            movement_figure_for(share.plan, share.amount)
-            for account_id, shares in by_account.items()
-            if purchase_card(shares[0].plan, account_id) is not None
-            for share in shares
+            movement_figure_for(share.plan, share.amount) for share in purchases
+            if purchase_card(share.plan, owner.by_id[share.side.account_id]) is not None
         ),
         Decimal("0"),
     )
@@ -117,6 +110,7 @@ def spent_on_a_card(purchases: Iterable[Share]) -> Decimal:
 def build_entry_sums_dict(
     transactions: list,
     budgets: dict[int, Decimal],
+    owner: OwnerAccounts,
 ) -> dict[int, dict]:
     """Build a {txn_id: sums_dict} mapping for transactions with purchases.
 
@@ -150,12 +144,7 @@ def build_entry_sums_dict(
 
     No write, and no database access beyond what is loaded on the
     Transaction objects (expects entries to be accessible, either via eager
-    load or lazy access) but for one: the "on CC" split reads the account of
-    each purchase off its row's account (:func:`spent_on_a_card`), a
-    primary-key load the session answers from its identity map when the
-    request has read that account already (the owner's active cash
-    accounts and cards, ``movement_account.owner_accounts``) and with one
-    ``SELECT`` per such account when it has not (an archived card).
+    load or lazy access).
 
     Args:
         transactions: List of Transaction objects with entries accessible.
@@ -164,6 +153,8 @@ def build_entry_sums_dict(
             :func:`~app.services.cash_ledger.amounts_by_key` call.  Indexed with
             ``[]``: a row missing from it is a caller that priced a different
             set, and a default here would be a fabricated budget.
+        owner: The rows' OWNER's accounts, whoever is looking (ruling
+            **R-CC11**), which say what is on a card.
 
     Returns:
         dict mapping transaction ID to {"credit": Decimal, "total": Decimal,
@@ -183,7 +174,7 @@ def build_entry_sums_dict(
         if purchases:
             money = planned_and_spent(txn, budgets[txn.id])
             result[txn.id] = {
-                "credit": spent_on_a_card(purchases),
+                "credit": spent_on_a_card(purchases, owner),
                 "total": money.spent,
                 "count": len(purchases),
                 "budget": money.planned,

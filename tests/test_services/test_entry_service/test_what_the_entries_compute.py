@@ -6,6 +6,7 @@ import pytest
 
 from app.services import entry_service
 from app.services.money_moved import share_of
+from app.services.movement_account import owner_accounts
 from tests._cards import add_card
 
 from ._helpers import _make_entry
@@ -37,12 +38,15 @@ class TestSpentOnACard:
         del app
         card = add_card(seed_user)
         txn = seed_entry_template["transaction"]
-        bought = [_make_entry(txn, amount=amount) for amount in amounts] + [
-            _make_entry(txn, amount=amount, account=card) for amount in on_the_card
+        bought = [
+            share_of(_make_entry(txn, amount=amount)) for amount in amounts
+        ] + [
+            share_of(_make_entry(txn, amount=amount, account=card))
+            for amount in on_the_card
         ]
 
         assert entry_service.spent_on_a_card(
-            [share_of(purchase) for purchase in bought],
+            bought, owner_accounts(txn.user_id),
         ) == Decimal(expected)
 
 

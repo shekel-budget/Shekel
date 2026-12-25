@@ -186,7 +186,8 @@ class _GridContext(NamedTuple):
             override outside the cash-flow set collapses the view to one
             account, while what a movement may name is the owner's whatever
             page it is recorded from, and the doors test against exactly
-            that.
+            that.  And every account a purchase drawn here was paid from, an
+            archived card among them.
         num_periods: Count of visible pay-period columns.
         start_offset: Offset added to the current period's
             ``period_index`` for the leftmost visible column.
@@ -509,13 +510,14 @@ def _build_entry_maps(
             one function rather than being resolved apart.
         owner: ``ctx.owner_accounts`` -- the owner's accounts, from which
             each envelope's add-purchase picker and CC tick are derived (plan
-            step ``credit_card:CC-5-2``, task#3232).
+            step ``credit_card:CC-5-2``, task#3232), and which say what is on
+            a card.
 
     Returns:
         The :class:`_GridEntryMaps` for this render.
     """
     return _GridEntryMaps(
-        entry_sums=build_entry_sums_dict(transactions, budgets),
+        entry_sums=build_entry_sums_dict(transactions, budgets, owner),
         # Pre-render context for the inline mobile entries list on envelope
         # cards.  Computed server-side rather than via per-card HTMX
         # ``hx-trigger="load"`` fan-out to keep one grid page load from

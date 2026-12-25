@@ -21,6 +21,7 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import cash_ledger, entry_service
 from app.services.balance_at import BalanceContext
+from app.services.movement_account import owner_accounts
 from app.services.transfer_legs import PlanItem, cell_key, side_legs
 from tests.figures.names import plan_name
 from tests.figures.owners import Owner
@@ -44,7 +45,8 @@ def read(owner: Owner) -> "Iterator[tuple[tuple[str, str], Decimal]]":
     for item, amount in cash_ledger.planned_deltas(items, basis).items():
         yield (plan_name(cell_key(item)), "held"), amount
     yield from _carried(cash_ledger.carries_by_key(items, basis))
-    for row_id, purchases in entry_service.build_entry_sums_dict(rows, budgeted).items():
+    sums = entry_service.build_entry_sums_dict(rows, budgeted, owner_accounts(owner.user_id))
+    for row_id, purchases in sums.items():
         for figure, amount in (
             ("spent", purchases["total"]), ("spent-on-cards", purchases["credit"]),
             ("left", purchases["left"] - purchases["over"]),

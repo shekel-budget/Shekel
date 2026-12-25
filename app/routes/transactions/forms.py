@@ -363,7 +363,7 @@ def render_full_edit(txn, *, page_refusal):
         ),
         # Money on a card did not leave "your account": the dialog says it
         # was spent (task#5095).
-        has_money_on_a_card=movement_account.has_money_on_a_card(txn),
+        has_money_on_a_card=movement_account.has_money_on_a_card(txn, owner),
         # **What the delete takes out of a LATER paycheck** (plan step
         # ``balance:X-ax``, **ruling#3979**): the unspent budget Carry
         # Forward Unpaid rolled on from this envelope goes with it, off a row

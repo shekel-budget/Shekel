@@ -22,7 +22,6 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from app.extensions import db
 from app.models.account import Account
 from app.services.account_projection import is_revolving
 from app.services.card_item import CardItemWords
@@ -189,7 +188,8 @@ def entry_list_view(
         money: The row's resolved amount beside everything recorded for it, which is more
             than *purchases* where one payment closed the envelope.
         period: The paycheck the row is filed in, as the owner's calendar derives it.
-        choices: What the forms offer a purchase under this row.
+        choices: What the forms offer a purchase under this row, and the accounts its
+            purchases were paid from.
         controls: What the list's controls may do and say, and to whom, covering at least
             *purchases*: one missing from it raises, since an X that says nothing over a
             matched purchase is the silent withdrawal ruling **R-CC80** forbids.
@@ -197,16 +197,10 @@ def entry_list_view(
     Returns:
         The list.
     """
-    # Each account once: the session keeps no account that nothing holds, so asking it per
-    # purchase would be a query per purchase.
-    accounts = {
-        account_id: db.session.get(Account, account_id)
-        for account_id in {share.side.account_id for share in purchases}
-    }
     return PurchaseList(
         lines=[
             _line(
-                share, accounts[share.side.account_id], period,
+                share, choices.by_id[share.side.account_id], period,
                 controls.removals[share.side.id],
             )
             for share in purchases
@@ -245,7 +239,7 @@ def _line(
         account_id=account.id,
         account_name=account.name,
         account_is_card=is_revolving(account),
-        on_a_card=purchase_card(share.plan, account.id) is not None,
+        on_a_card=purchase_card(share.plan, account) is not None,
         out_of_period=not period.covers(share.happened.day),
         removal=removal,
     )

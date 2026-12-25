@@ -7,6 +7,7 @@ than the one its row lives on, and whether it is the row's account at all.
 
 from datetime import timedelta
 from decimal import Decimal
+from functools import partial
 
 import pytest
 
@@ -14,8 +15,8 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.routes._render_helpers import fragment_amounts
 from app.services import entry_service
-from app.services.entry_service import build_entry_lists_dict, spent_on_a_card
-from app.services.money_moved import purchases_of
+from app.services.entry_service import build_entry_lists_dict, build_entry_sums_dict
+from app.services.money_moved import recorded_load
 from app.services.movement_account import owner_accounts
 from app.services.pay_calendar import FiledRow, calendar_for
 from tests._cards import add_card
@@ -27,14 +28,40 @@ from tests._test_helpers import capture_sql_statements
 from tests.test_events._plans import a_plan, day_of, savings_of
 
 
+def _lists(envelopes):
+    """Return a call that builds the list of each of *envelopes*, as a page shows their owner."""
+    owner_id = envelopes[0].user_id
+    periods = [
+        calendar_for(owner_id).require_period(FiledRow.for_row(row)) for row in envelopes
+    ]
+    return partial(
+        build_entry_lists_dict, envelopes, _budgets(envelopes),
+        {each.period_id: each for each in periods}, owner_accounts(owner_id), owner_id,
+    )
+
+
+def _cells(envelopes):
+    """Return a call that builds what the cell of each of *envelopes* says."""
+    return partial(
+        build_entry_sums_dict, envelopes, _budgets(envelopes),
+        owner_accounts(envelopes[0].user_id),
+    )
+
+
 def _list_of(envelope):
     """Return *envelope*'s purchase list as its owner is shown it."""
     db.session.commit()
-    period = calendar_for(envelope.user_id).require_period(FiledRow.for_row(envelope))
-    return build_entry_lists_dict(
-        [envelope], fragment_amounts(envelope).budgets, {period.period_id: period},
-        owner_accounts(envelope.user_id), envelope.user_id,
-    )[envelope.id]
+    return _lists([envelope])()[envelope.id]
+
+
+def _budgets(envelopes):
+    """Return what each of *envelopes* is planned at, by its row's id."""
+    return {row.id: fragment_amounts(row).budgets[row.id] for row in envelopes}
+
+
+def _on_cc(envelope):
+    """Return what *envelope*'s cell says is on CC."""
+    return _cells([envelope])()[envelope.id]["credit"]
 
 
 def _marks(line):
@@ -114,7 +141,7 @@ class TestItsAccount:
             ("Savings", False, False),
             ("Visa", True, True),
         ]
-        assert spent_on_a_card(purchases_of(groceries)) == Decimal("3.00")
+        assert _on_cc(groceries) == Decimal("3.00")
 
     def test_under_an_envelope_on_the_card_itself(self, app, seed_user):
         """Its money is on a card, and its form draws no tick, so it bears no card mark."""
@@ -125,34 +152,35 @@ class TestItsAccount:
         bought(dining, Decimal("19.50"), day_of(seed_user))
 
         assert [_marks(line) for line in _list_of(dining).lines] == [("Visa", True, False)]
-        assert spent_on_a_card(purchases_of(dining)) == Decimal("0")
+        assert _on_cc(dining) == Decimal("0")
 
 
-@pytest.mark.parametrize("asks", [
-    lambda envelope: spent_on_a_card(purchases_of(envelope)), _list_of,
-], ids=["the cell's sum", "the list"])
-def test_eight_purchases_on_a_card_read_it_as_often_as_one(app, seed_user, asks):
-    """The session forgets an account nothing refers to, so a read per purchase is a query each.
+@pytest.mark.parametrize("drawing", [_cells, _lists], ids=["the cells", "the lists"])
+def test_a_page_reads_no_account_again_for_what_it_draws(app, seed_user, drawing):
+    """The page's one read of the owner's accounts answers for every purchase it draws.
 
-    The card is archived, so no list of the owner's accounts holds it, and everything the
-    test made is dropped before each count.
+    Three envelopes of two purchases each on a card since archived, which the session forgets as
+    soon as nothing holds it: everything the test made is dropped before the page is built.
     """
     del app
     visa = add_card(seed_user)
-    ids = []
-    for name, purchases in (("Groceries", 1), ("Dining", 8)):
-        envelope = a_plan(seed_user, name, "500.00", is_envelope=True)
-        for _ in range(purchases):
+    envelopes = [
+        a_plan(seed_user, name, "500.00", is_envelope=True)
+        for name in ("Groceries", "Dining", "Gifts")
+    ]
+    for envelope in envelopes:
+        for _ in range(2):
             bought(envelope, Decimal("10.00"), day_of(seed_user), account=visa)
-        ids.append(envelope.id)
     visa.is_active = False
+    ids = [envelope.id for envelope in envelopes]
     db.session.commit()
+    db.session.expunge_all()
 
-    counts = []
-    for envelope_id in ids:
-        db.session.expunge_all()
-        envelope = db.session.get(Transaction, envelope_id)
-        _answer, statements = capture_sql_statements(lambda row=envelope: asks(row))
-        counts.append(len(statements))
+    draw = drawing(
+        db.session.query(Transaction).options(recorded_load())
+        .filter(Transaction.id.in_(ids)).all(),
+    )
+    drawn, statements = capture_sql_statements(draw)
 
-    assert counts[0] == counts[1] > 0
+    assert len(drawn) == 3
+    assert [text for text, _bound in statements if "FROM budget.accounts" in text] == []

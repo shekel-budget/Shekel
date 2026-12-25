@@ -578,7 +578,9 @@ def _graded(
     return _Movement(
         line=line, source=source, destination=destination,
         # The day every refusal above was asked of, OBSERVED: the bank
-        # showed it.
+        # showed it.  It leaves the day the line was made unsaid: that is weighed
+        # against the date a payment was planned for, to say which balance it came
+        # after, and this transfer's date is the line's own (step#6768).
         day=SettleDay(day=line.posted_on, basis=SettledDayBasisEnum.OBSERVED),
         period=period, due_on=due_on, scenario_id=scenario_id,
     )

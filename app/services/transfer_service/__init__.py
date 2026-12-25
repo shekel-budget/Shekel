@@ -97,6 +97,7 @@ from app.services.transfer_service._balance_question import (
     day_after_its_balance,
     days_a_statement_shows,
     record_balance_answer,
+    record_yes,
 )
 from app.services.transfer_service._card_dates import dated_from
 from app.services.transfer_service._create import (
@@ -175,6 +176,7 @@ __all__ = [
     "payoff_moves",
     "record_balance_answer",
     "record_payment_answers",
+    "record_yes",
     "restore_transfer",
     "record_leg_clearing",
     "reject_unmodeled_source",

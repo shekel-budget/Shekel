@@ -74,6 +74,7 @@ from app.services.transfer_service._balance_question import (
     key_after,
     may_be_in,
     read_spelled,
+    record_yes,
     records_reach,
     spelled,
 )
@@ -85,7 +86,6 @@ from app.services.transfer_service._paying_balance import (
     record_paying_answer,
     said_the_same,
 )
-from app.services.transfer_service._settle import record_leg_clearing
 from app.services.transfer_service._update import settle_transfer
 from app.utils.balance_predicates import is_projected
 from app.utils.money import ZERO
@@ -496,5 +496,5 @@ def _record(
     said_of_the_payer = paying_answer(transfer, said)
     transfer.after_balance_id = after_balance_id
     settle_transfer(transfer.id, transfer.user_id, side_days=sent)
-    record_leg_clearing(leg, balance.anchor_id)
+    record_yes(transfer, said)
     record_paying_answer(transfer, said_of_the_payer)

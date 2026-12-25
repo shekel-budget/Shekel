@@ -405,8 +405,9 @@ def dated_deltas(walk: CashLedgerWalk) -> list[tuple[date, Decimal]]:
     COUNTS FROM -- the cash twin of
     :func:`app.services.loan_ledger.dated_deltas`.  It RE-KEYS rather than
     re-values: each :class:`~app.services.money_moved.Share` already carries its
-    side's bank day and its own signed amount, so this list is those two read off
-    the value rather than a second statement of either.
+    own signed amount, and the account's clearing rule says the day it counts from
+    (:meth:`~._clearing.StatementCoverage.counted_from`), its side's bank day but for
+    money an earlier typed balance holds (step#6768).
 
     **It carries the money that moved alone since plan step X-f3c-1.**  It also
     emitted one step per assertion -- the jump that assertion's RESET booked
@@ -478,6 +479,7 @@ def dated_deltas(walk: CashLedgerWalk) -> list[tuple[date, Decimal]]:
         ``[(day, delta), ...]`` ascending by day.  Empty for a walk no money
         moved in.
     """
-    steps = [(share.side.bank_day.civil, share.amount) for share in walk.moved]
+    coverage = walk.coverage
+    steps = [(coverage.counted_from(share.side), share.amount) for share in walk.moved]
     steps.sort(key=lambda step: step[0])
     return steps

@@ -30,9 +30,11 @@ for both sides, under ONE press.
   so the books boundary refuses a day the account's books do not reach; a
   payment's purchase day IS its settle day (ruling **R-BAL39**), so
   ``purchased_on`` follows a day that moves;
-* the STATEMENT LINK -- released whenever the day moves (ruling **R-FL**: a
-  link records that a statement showed this money on that day); a day
-  re-stated on the SAME day keeps it, and raises the basis by
+* the STATEMENT LINK, which says a balance the owner typed already had the
+  money.  It outlives the bank's day (step#6768): a line can post after the
+  balance that had the payment, and says nothing against it.  A day the owner
+  types after that balance's own does, and ends it (:func:`_follow_day`).  A day
+  re-stated on the SAME day raises the basis by
   :func:`._covering.raises_basis`, never lowering a side's own evidence
   (``settle_day.is_evidence``);
 * NO RECORD on either side where nothing moved: a payment UNDONE, the transfer
@@ -74,6 +76,7 @@ from typing import TYPE_CHECKING, Optional
 from sqlalchemy.orm.attributes import flag_modified
 
 from app import ref_cache
+from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.settled_figure import SettledFigure
@@ -208,7 +211,9 @@ def sync_side_records(
         )
     _reject_days_before_books(written)
     if covers:
-        moved = [_cover_side(leg, day) for leg, day in written]
+        moved = [
+            _cover_side(leg, day, typed=_he_typed(day, days)) for leg, day in written
+        ]
     elif withdraws:
         moved = [_withdraw_sides(
             legs, press,
@@ -218,7 +223,10 @@ def sync_side_records(
             ),
         )]
     else:
-        moved = [_follow_day(leg.record, day) for leg, day in written]
+        moved = [
+            _follow_day(leg.record, day, typed=_he_typed(day, days))
+            for leg, day in written
+        ]
     _follow_figure(transfer, settlement, now_settled=now_settled)
     if any(moved):
         # ``status_id`` for the row arm's reason (``_covering._record_moved``):
@@ -280,7 +288,25 @@ def _state_figure(transfer, settlement: Settlement) -> None:
         transfer.settled_figure_pair = stated
 
 
-def _cover_side(leg: "TransferLeg", day: SettleDay) -> bool:
+def _he_typed(
+    day: SettleDay, days: "tuple[Optional[SettleDay], Optional[SettleDay]]",
+) -> bool:
+    """Return whether *day* is one the owner typed, for its own side or the other.
+
+    A borrowed day is as good as the one it follows: a card's side with no day of its
+    own takes the bank's day for checking, or the one he typed for checking.
+
+    Args:
+        day: One side's day.
+        days: Both sides' days in this act, which say whose day a borrowed one is.
+    """
+    word = SettledDayBasisEnum.ENTERED
+    if day.basis is not SettledDayBasisEnum.BORROWED:
+        return day.basis is word
+    return any(other is not None and other.basis is word for other in days)
+
+
+def _cover_side(leg: "TransferLeg", day: SettleDay, *, typed: bool) -> bool:
     """Ensure *leg*'s side holds one record, named for the side, on *day*.
 
     The record states no figure: the act's figure is the transfer's
@@ -300,7 +326,7 @@ def _cover_side(leg: "TransferLeg", day: SettleDay) -> bool:
     if record is not None:
         renamed = record.description != leg.name
         record.description = leg.name
-        return _follow_day(record, day) or renamed
+        return _follow_day(record, day, typed=typed) or renamed
     transfer = leg.transfer
     endpoint = _endpoint(leg)
     record = TransactionEntry(
@@ -316,7 +342,7 @@ def _cover_side(leg: "TransferLeg", day: SettleDay) -> bool:
         covers_settlement=True,
         description=leg.name,
     )
-    _follow_day(record, day)
+    _follow_day(record, day, typed=typed)
     # Appended to the side's list, the one list the leg's record is read off
     # and the one removal act takes a record out of
     # (``transfer_legs.side_movements``, ruling#1984).
@@ -325,16 +351,24 @@ def _cover_side(leg: "TransferLeg", day: SettleDay) -> bool:
     return True
 
 
-def _follow_day(record: TransactionEntry, day: SettleDay) -> bool:
-    """Bring *record*'s day pair and statement link to *day*; say whether it moved.
+def _follow_day(record: TransactionEntry, day: SettleDay, *, typed: bool) -> bool:
+    """Bring *record*'s day pair to *day*, and end what it says of a balance *day* denies.
 
     * The civil day DIFFERS -- a settle or a correction: the record takes the
-      pair, its purchase day follows it (ruling **R-BAL39**), and its statement
-      link is released (ruling **R-FL**).
+      pair, and its purchase day follows it (ruling **R-BAL39**).
     * The day is the SAME: the pair is re-stated only where *day* raises the
-      basis (:func:`~._covering.raises_basis`), and the link stands.
-    * Either way, evidence that the money moved before the balance the record says it
+      basis (:func:`~._covering.raises_basis`).
+    * The link to a balance that had the money ends where the owner types a later day
+      (:func:`_he_dates_it_after`).  *Any new day ended it until step#6768*, so
+      $200.00 in the $800.00 typed for Jan 17 came off a second time once the bank's
+      line of Jan 18 was matched: $600.00 owed.
+    * Evidence that the money moved before the balance the record says it
       was not yet out of ends that (:func:`_was_out_by_then`).
+
+    Args:
+        record: The side's record.
+        day: The day being written.
+        typed: Whether the owner typed it (:func:`_he_typed`).
 
     Returns:
         Whether the record's day pair or link netted a change.
@@ -345,11 +379,27 @@ def _follow_day(record: TransactionEntry, day: SettleDay) -> bool:
     if moves:
         record.purchased_on = day.day
     record_settle_day(record, day)
-    if moves:
+    if typed and _he_dates_it_after(record, day):
         record.reconciled_by_id = None
     if _was_out_by_then(record, day):
         record.after_balance_id = None
     return True
+
+
+def _he_dates_it_after(record: TransactionEntry, day: SettleDay) -> bool:
+    """Return whether *day* is after the balance *record* is linked to.
+
+    Args:
+        record: The side's record.
+        day: A day the owner typed.
+
+    Returns:
+        ``False`` too for a record linked to no balance.
+    """
+    if record.reconciled_by_id is None:
+        return False
+    named = db.session.get(AccountAnchorHistory, record.reconciled_by_id)
+    return day.day > named.observed_on
 
 
 def _was_out_by_then(record: TransactionEntry, day: SettleDay) -> bool:

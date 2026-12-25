@@ -441,19 +441,27 @@ class TestItMovesNoMoney:
         balance it is in.  A row's figure is the sum of its events
         (``settled_figure``), and it belongs in a comparison whose whole job
         is to prove that recording a statement moves nothing.
+
+        **A paid row's own day and balance link are compared beside its
+        payment's**: the app reads the row's copy too, its edit form for one,
+        and an import that moved it alone would leave every event as it was.
         """
         rows = [
-            (t.id, t.status_id, settled_figure(t),
-             t.estimated_amount, t.pay_period_id)
+            (t.id, t.status_id, t.settled_on, settled_figure(t),
+             t.estimated_amount, t.pay_period_id, t.reconciled_by_id)
             for t in db.session.query(Transaction)
             .order_by(Transaction.id).all()
         ]
         return rows, all_events()
 
     @staticmethod
-    def _in_balances():
-        """Return the balance each event's money is in, side by side."""
-        return [side.in_balance_id for one in all_events() for side in one.sides]
+    def _in_balances(db):
+        """Return the balance each row says it is in, and each side of each event."""
+        rows = db.session.query(Transaction).order_by(Transaction.id)
+        return (
+            [row.reconciled_by_id for row in rows],
+            [side.in_balance_id for one in all_events() for side in one.sides],
+        )
 
     def _ledger(self, db, seed_user):
         """Return the worked-out ledger's net per chart account and day."""
@@ -492,11 +500,11 @@ class TestItMovesNoMoney:
         self, app, db, seed_user, money_on_the_books,
     ):
         """Deciding which statement showed a line is the NEXT leaf's job."""
-        before = self._in_balances()
+        before = self._in_balances(db)
 
         _record(seed_user, _file())
 
-        assert self._in_balances() == before
+        assert self._in_balances(db) == before
 
     def test_no_settle_DAY_is_corrected(
         self, app, db, seed_user, money_on_the_books,
@@ -510,6 +518,7 @@ class TestItMovesNoMoney:
         _record(seed_user, _file())
 
         assert payment_of(money_on_the_books).happened_on == date(2026, 3, 3)
+        assert money_on_the_books.settled_on == date(2026, 3, 3)
 
 
 class TestItsDecisionIsReadable:

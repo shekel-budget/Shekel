@@ -246,7 +246,7 @@ class TestTheImportRecordsARedemption:
         assert (len(outcome.applied), outcome.refused) == (2, ())
         (row,) = db.session.query(Transaction).all()
         assert row.settled_on == _day(seed_user)
-        assert [entry.settled_on for entry in row.entries] == [
+        assert [one.side.bank_day.day for one in events_of(row)] == [
             _day(seed_user), _day(seed_user, 7),
         ]
 

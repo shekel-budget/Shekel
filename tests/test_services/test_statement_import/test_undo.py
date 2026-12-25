@@ -485,6 +485,7 @@ class TestItReleasesRatherThanOrphans:
 
         db.session.refresh(txn)
         assert payment_of(txn).side.bank_day.day == posted
+        assert txn.settled_on == posted, "the bill's own copy of the day"
         assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
 
     def test_the_released_rows_are_MATCHABLE_again(self, app, db, seed_user):

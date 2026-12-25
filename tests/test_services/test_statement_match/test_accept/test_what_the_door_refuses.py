@@ -631,7 +631,7 @@ class TestEveryOtherRefusalFires:
         with pytest.raises(ValidationError, match="already matched"):
             _submit(seed_user, lines=[line], transactions=[second])
 
-        assert payment_of(second) is None
+        assert not second.status.is_settled
 
     def test_a_second_match_on_one_row_is_refused(self, app, db, seed_user):
         """A matched row leaves the candidate set, so it cannot be claimed twice."""

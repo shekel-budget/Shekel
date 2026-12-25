@@ -148,7 +148,7 @@ class TestARefusedItemDoesNotCostTheOthers:
             ])
             db.session.flush()
 
-            assert all(payment_of(row) is None for row in bad_rows)
+            assert not any(row.status.is_settled for row in bad_rows)
             assert payment_of(good_row) is not None
             assert len(matches()) == 1
 

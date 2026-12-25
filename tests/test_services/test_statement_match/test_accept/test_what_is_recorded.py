@@ -181,8 +181,8 @@ class TestTheGroupMustSum:
         # sentence names the choice and both acts.
         assert "choose what to do with the difference" in str(caught.value)
         assert "row with no category" in str(caught.value)
-        assert payment_of(salary) is None
-        assert payment_of(allowance) is None
+        assert not salary.status.is_settled
+        assert not allowance.status.is_settled
 
     def test_a_group_that_sums_is_accepted(self, app, db, seed_user):
         """The control: the same shape, correct to the cent."""
@@ -243,6 +243,7 @@ class TestTheClearingLinkIsNotWritten:
         _submit(seed_user, lines=[line], transactions=[txn])
 
         assert payment_of(txn).side.in_balance_id is None
+        assert txn.reconciled_by_id is None, "the bill's own copy of the link"
 
     def test_moving_a_day_RELEASES_an_existing_link(self, app, db, seed_user):
         """The bank has just contradicted the day that link was recorded on.
@@ -257,12 +258,14 @@ class TestTheClearingLinkIsNotWritten:
         txn = a_transaction(seed_user, amount="180.00")
         in_balance(balance, txn)
         assert payment_of(txn).side.in_balance_id == balance.id
+        assert txn.reconciled_by_id == balance.id, "the bill's own copy of the link"
         line = a_bank_line(seed_user, statement, posted_on=bank_day)
 
         _submit(seed_user, lines=[line], transactions=[txn])
 
         assert payment_of(txn).side.bank_day.day == bank_day
         assert payment_of(txn).side.in_balance_id is None
+        assert txn.reconciled_by_id is None
 
 
 class TestReleasingAMatch:
@@ -316,6 +319,7 @@ class TestReleasingAMatch:
         )
 
         assert payment_of(txn).side.bank_day.day == bank_day
+        assert txn.settled_on == bank_day, "the bill's own copy of the day"
 
     def test_the_row_is_matchable_again(self, app, db, seed_user):
         """What a release restores is the QUESTION."""

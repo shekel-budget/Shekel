@@ -1,8 +1,8 @@
 """What a match created is read by the bank line, each fact from its own column.
 
 As :mod:`.test_reading` does for money that moved: the whole of what is read is checked against
-what the doors were asked for, and then ONE stored fact is changed by SQL, and that reading and
-no other has to change.
+what the doors were asked for.  The two counters and the handing on, which no key holds to
+another row, are then changed by SQL one at a time, and that reading and no other has to change.
 """
 
 from dataclasses import replace
@@ -14,7 +14,7 @@ from sqlalchemy import text
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services.statement_match import release_match
+from app.services.statement_match import accept_match, release_match
 from tests._events import Made, Plan, all_made, made_by, matched, purchases_of
 
 # Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank line and presses
@@ -23,6 +23,8 @@ from tests._events import Made, Plan, all_made, made_by, matched, purchases_of
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_purchase_in_a_minted_envelope,
+    a_scope,
+    a_submission,
     an_import,
 )
 from tests.test_services.test_statement_match.test_transfer._helpers import a_line, make
@@ -115,6 +117,41 @@ def test_a_record_handed_on_is_found_by_the_line_that_has_it(app, seed_user):
     assert made_by(theirs.id) == (replace(
         before, line_ids=frozenset({theirs.id}), account_id=savings.id, handed_on=True,
     ),)
+
+
+def test_a_match_of_two_lines_answers_for_each(app, seed_user):
+    """Bills of $70.00 and $50.00, lines of $80.00 and $45.00: a row was made for the $5.00."""
+    del app
+    bills = [
+        a_plan(seed_user, "Electric", Decimal("70.00")),
+        a_plan(seed_user, "Water", Decimal("50.00")),
+    ]
+    statement = an_import(seed_user)
+    first, second = (
+        a_bank_line(seed_user, statement, amount=amount, posted_on=day_of(seed_user, 2))
+        for amount in ("-80.00", "-45.00")
+    )
+    scope = a_scope(seed_user)
+    accept_match(a_submission(
+        scope, lines=[first, second], transactions=bills, residual="-5.00",
+    ), scope)
+
+    [made] = made_by(first.id)
+
+    assert made.line_ids == {first.id, second.id}
+    assert made.what not in {Plan(bill.id) for bill in bills}
+    assert made_by(second.id) == (made,)
+
+
+def test_every_record_is_told_oldest_first(app, seed_user):
+    """Two transfers made one after the other, the later on the earlier day."""
+    del app
+    savings, line, _, _ = _pressed(seed_user)
+    later = a_line(seed_user, amount="-75.00", posted_on=day_of(seed_user, 1))
+    make(seed_user, later, savings)
+    db.session.commit()
+
+    assert all_made() == made_by(line.id) + made_by(later.id)
 
 
 def test_a_match_of_what_was_there_made_nothing(app, seed_user):

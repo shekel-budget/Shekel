@@ -377,7 +377,7 @@ class TestTheThreeDoorsRefuseIt:
                 scope,
             )
 
-        assert payment_of(row) is None
+        assert not row.status.is_settled
 
     def test_a_group_entirely_AFTER_the_books_is_still_accepted(
         self, app, db, seed_user,

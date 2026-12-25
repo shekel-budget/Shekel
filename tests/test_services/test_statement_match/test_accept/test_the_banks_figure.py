@@ -242,7 +242,7 @@ class TestWhatAOneToOneMatchSTILLRefuses:
         with pytest.raises(ValidationError, match="not the same movement"):
             _submit(seed_user, lines=[line], transactions=[txn])
 
-        assert payment_of(txn) is None
+        assert not txn.status.is_settled
 
     def test_an_ENVELOPE_is_refused(self, app, db, seed_user):
         """Its figure IS its purchases, so it is not offered at all.

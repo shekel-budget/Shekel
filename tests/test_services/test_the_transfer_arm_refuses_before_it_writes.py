@@ -43,20 +43,25 @@ from app import ref_cache
 from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.statement_match import StatementMatch
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import (
     match_press,
-    match_withdrawal,
     status_seam,
     transfer_legs,
     transfer_service,
 )
-from app.services.settle_day import SettleDay, recorded_settle_day
-from app.services.statement_match import accept_match
+from app.services.settle_day import SettleDay
 from app.utils.dates import display_today
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
+from tests._events import (
+    BankDay,
+    HowKnown,
+    event_of,
+    events_of,
+    matched,
+    matches,
+)
 from tests._ledger_reads import account_net
 from tests._test_helpers import (
     an_entered_day,
@@ -75,8 +80,6 @@ from tests._test_helpers import (
 # pylint: disable=shekel-private-module-import
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
-    a_scope,
-    a_submission,
     an_import,
 )
 
@@ -151,12 +154,17 @@ def _closed_at_zero(seed_user, *, due_date=None):
         xfer.id, _owner(seed_user), submitted=typed(Decimal("0.00")),
     )
     db.session.commit()
-    assert _records(xfer.id) == (None, None)
+    assert not events_of(xfer)
     return xfer
 
 
+def _days(xfer):
+    """The day each side of *xfer* moved its money and how it is known, from-side first."""
+    return [side.bank_day for side in event_of(xfer).sides]
+
+
 def _matched(seed_user, xfer):
-    """Accept a checking bank line against *xfer*'s checking leg; return the act's id.
+    """Accept a checking bank line against *xfer*'s checking leg; return the match.
 
     The matcher settles the transfer as it accepts, so the act names the
     from-side's record.
@@ -166,19 +174,14 @@ def _matched(seed_user, xfer):
         posted_on=_day(seed_user), description="TRANSFER",
     )
     db.session.commit()
-    scope = a_scope(seed_user)
-    accepted = accept_match(
-        a_submission(scope, lines=[line], transfers=[xfer]), scope,
-    )
+    match = matched(line, xfer)
     db.session.commit()
-    return accepted.match_id
+    return match
 
 
-def _naming_its_line(record):
-    """A page's press that NAMES the line *record* is matched to."""
-    return match_press.Press(match_press.Shown(
-        match_withdrawal.pending_for_movements([record.id]).line_ids,
-    ))
+def _naming_the_line_of(match):
+    """A page's press that NAMES the line *match* holds."""
+    return match_press.Press(match_press.Shown(match.line_ids))
 
 
 def _withdrawals(caplog):
@@ -209,7 +212,7 @@ class TestADayTypedOnAZeroCloseIsRefused:
                 )
             db.session.rollback()
 
-            assert _records(xfer.id) == (None, None)
+            assert not events_of(xfer)
             assert _stored(xfer.id) == before
 
     def test_a_zero_correction_beside_a_typed_day_is_refused_too(
@@ -221,7 +224,7 @@ class TestADayTypedOnAZeroCloseIsRefused:
             owner = _owner(seed_user)
             transfer_service.settle_transfer(xfer.id, owner)
             db.session.commit()
-            kept = [record.id for record in _records(xfer.id)]
+            kept = event_of(xfer)
             before = _stored(xfer.id)
 
             with pytest.raises(ValidationError, match=_ZERO_CLOSE):
@@ -233,11 +236,8 @@ class TestADayTypedOnAZeroCloseIsRefused:
                 )
             db.session.rollback()
 
-            assert [record.id for record in _records(xfer.id)] == kept
-            # The figure is the TRANSFER's since plan step
-            # balance:X-bi-6-4d-2's 4d-4 half (ruling R-BAL366), where each
-            # record carried a copy until then.
-            assert db.session.get(Transfer, xfer.id).settled_figure == _AMOUNT
+            assert event_of(xfer) == kept
+            assert kept.amount == _AMOUNT
             assert _stored(xfer.id) == before
 
     def test_a_zero_settle_from_projected_beside_a_day_is_refused(
@@ -258,7 +258,7 @@ class TestADayTypedOnAZeroCloseIsRefused:
                 )
             db.session.rollback()
 
-            assert _records(xfer.id) == (None, None)
+            assert not events_of(xfer)
             assert _stored(xfer.id) == before
 
     def test_the_amount_the_bank_took_beside_a_day_dates_the_pair_by_it(
@@ -277,13 +277,10 @@ class TestADayTypedOnAZeroCloseIsRefused:
             )
             db.session.commit()
 
-            expense, income = _records(xfer.id)
-            assert recorded_settle_day(expense) == an_entered_day(day)
-            assert recorded_settle_day(income) == SettleDay(day=day, basis=BORROWED)
-            # The figure is the TRANSFER's since plan step
-            # balance:X-bi-6-4d-2's 4d-4 half (ruling R-BAL366), where each
-            # record carried a copy until then.
-            assert db.session.get(Transfer, xfer.id).settled_figure == _AMOUNT
+            assert _days(xfer) == [
+                BankDay(day, HowKnown.OWNER), BankDay(day, HowKnown.WORKED_OUT),
+            ]
+            assert event_of(xfer).amount == _AMOUNT
 
 
 class TestACorrectedZeroCloseIsNeverDatedAfterToday:
@@ -300,10 +297,8 @@ class TestACorrectedZeroCloseIsNeverDatedAfterToday:
             )
             db.session.commit()
 
-            guess = SettleDay(day=today, basis=BORROWED)
-            assert [recorded_settle_day(r) for r in _records(xfer.id)] == [
-                guess, guess,
-            ]
+            guess = BankDay(today, HowKnown.WORKED_OUT)
+            assert _days(xfer) == [guess, guess]
 
     def test_a_due_date_already_past_still_wins(self, app, seed_user):
         """R-BAL169 unchanged where the due date has come: both sides on it."""
@@ -317,10 +312,8 @@ class TestACorrectedZeroCloseIsNeverDatedAfterToday:
             )
             db.session.commit()
 
-            guess = SettleDay(day=due, basis=BORROWED)
-            assert [recorded_settle_day(r) for r in _records(xfer.id)] == [
-                guess, guess,
-            ]
+            guess = BankDay(due, HowKnown.WORKED_OUT)
+            assert _days(xfer) == [guess, guess]
 
 
 class TestTheArmRefusesEitherSideBeforeItWritesOne:
@@ -360,7 +353,7 @@ class TestTheArmRefusesEitherSideBeforeItWritesOne:
             db.session.rollback()
 
             assert staged == []
-            assert _records(xfer.id) == (None, None)
+            assert not events_of(xfer)
             assert _stored(xfer.id) == before
 
 
@@ -404,7 +397,7 @@ class TestASettleStatesWhatMoved:
             db.session.rollback()
 
             assert staged == []
-            assert _records(xfer.id) == (None, None)
+            assert not events_of(xfer)
             assert _stored(xfer.id) == before
 
 
@@ -450,7 +443,7 @@ class TestAHiddenTransferIsToldByItsName:
                 "Transfer to Cp2b Savings was deleted: a payment cannot be "
                 "recorded under it.  Reload the page."
             )
-            assert _records(xfer.id) == (None, None)
+            assert not events_of(xfer)
 
     def test_a_named_deleted_transfer_is_named_by_its_leg_label_too(
         self, app, seed_user,
@@ -493,24 +486,22 @@ class TestAPageThatNamesTheLineFreesIt:
         """The matched Checking record moves to the second checking account."""
         with app.app_context():
             xfer = _transfer(seed_user)
-            match_id = _matched(seed_user, xfer)
+            match = _matched(seed_user, xfer)
             elsewhere = _account(seed_user, "Checking", "Cp2b Second Checking")
             db.session.commit()
-            expense, _income = _records(xfer.id)
-            record_id = expense.id
+            record_id = _records(xfer.id)[0].id
 
             caplog.set_level(logging.INFO)
-            with _naming_its_line(expense) as press:
+            with _naming_the_line_of(match) as press:
                 transfer_service.update_transfer(
                     xfer.id, _owner(seed_user), from_account_id=elsewhere.id,
                     press=press,
                 )
             db.session.commit()
 
-            moved, _income = _records(xfer.id)
-            assert moved.id == record_id
-            assert moved.account_id == elsewhere.id
-            assert db.session.get(StatementMatch, match_id) is None
+            assert _records(xfer.id)[0].id == record_id
+            assert event_of(xfer).sides[0].account_id == elsewhere.id
+            assert not matches()
             assert len(_withdrawals(caplog)) == 1
 
     def test_the_occurrence_delete_frees_the_named_line(
@@ -519,18 +510,17 @@ class TestAPageThatNamesTheLineFreesIt:
         """The soft delete takes both records off and the named match with them."""
         with app.app_context():
             xfer = _transfer(seed_user)
-            match_id = _matched(seed_user, xfer)
-            expense, _income = _records(xfer.id)
+            match = _matched(seed_user, xfer)
 
             caplog.set_level(logging.INFO)
-            with _naming_its_line(expense) as press:
+            with _naming_the_line_of(match) as press:
                 transfer_service.delete_transfer(
                     xfer.id, _owner(seed_user), soft=True, press=press,
                 )
             db.session.commit()
 
-            assert _records(xfer.id) == (None, None)
-            assert db.session.get(StatementMatch, match_id) is None
+            assert not events_of(xfer)
+            assert not matches()
             assert db.session.get(Transfer, xfer.id).is_deleted is True
             assert len(_withdrawals(caplog)) == 1
 
@@ -582,7 +572,7 @@ class TestTheBandRuleRefusesAWriterAroundTheDoors:
                 db.session.commit()
             db.session.rollback()
 
-            assert None not in _records(xfer.id)
+            assert events_of(xfer)
 
     def test_re_linking_a_record_to_another_transfer_is_refused(
         self, app, seed_user,

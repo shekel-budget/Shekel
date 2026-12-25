@@ -13,7 +13,7 @@ from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.services.ledger_lines import linked_key
 from app.utils.dates import display_today
-from tests._events import bought, paid
+from tests._events import bought, paid, payment_of
 from tests._ledger_reads import budgeted_nets_by_day
 from tests._test_helpers import (
     add_txn,
@@ -285,7 +285,7 @@ class TestAttributionIsOneKey:
         )
         db.session.commit()
 
-        assert txn.settled_on == date(2026, 3, 3)
+        assert payment_of(txn).happened_on == date(2026, 3, 3)
         share, = _money_facts(moved_on(account.id, scenario.id))
         assert share.side.bank_day.civil == date(2026, 3, 3)
 

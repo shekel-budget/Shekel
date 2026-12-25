@@ -24,9 +24,9 @@ import pytest
 
 from app.exceptions import PageOutOfDate
 from app.extensions import db
-from app.models.statement_match import StatementMatch
 from app.services import match_press
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
+from tests._events import match_on
 from tests.test_services.test_cc5_4a5_shown_lines import (
     _Events,
     _matched_hotel,
@@ -52,7 +52,7 @@ class TestTheEventIsLoggedAtTheClose:
     def test_a_save_that_closes_logs_its_withdrawal_once(self, app, seed_user):
         """Hotel's $0.00 frees HOTEL -$120.00, which the page named: one event, at the close."""
         with app.app_context():
-            hotel, line, match_id = _matched_hotel(seed_user)
+            hotel, line = _matched_hotel(seed_user)
 
             with _Events() as events:
                 with match_press.Press(
@@ -63,12 +63,12 @@ class TestTheEventIsLoggedAtTheClose:
                 db.session.commit()
 
             assert len(_withdrawals(events)) == 1
-            assert db.session.get(StatementMatch, match_id) is None
+            assert match_on(line.id) is None
 
     def test_a_save_refused_after_the_call_logs_nothing(self, app, seed_user):
         """The same withdrawal, then the door fails: rolled back, and no event claims it happened."""
         with app.app_context():
-            hotel, line, match_id = _matched_hotel(seed_user)
+            hotel, line = _matched_hotel(seed_user)
 
             with _Events() as events:
                 with pytest.raises(_AfterTheCall):
@@ -80,7 +80,7 @@ class TestTheEventIsLoggedAtTheClose:
                 db.session.rollback()
 
             assert not _withdrawals(events)
-            assert db.session.get(StatementMatch, match_id) is not None
+            assert match_on(line.id) is not None
 
 
 class TestAnUnnamedLineStopsTheSaveAtOnce:
@@ -99,7 +99,7 @@ class TestAnUnnamedLineStopsTheSaveAtOnce:
         rollback then undid would still show here.
         """
         with app.app_context():
-            hotel, _line, match_id = _matched_hotel(seed_user)
+            hotel, line = _matched_hotel(seed_user)
 
             with _Events() as events:
                 with pytest.raises(PageOutOfDate):
@@ -109,11 +109,11 @@ class TestAnUnnamedLineStopsTheSaveAtOnce:
                         # words: never reached.
                         raise _AfterTheCall
 
-                assert db.session.get(StatementMatch, match_id) is not None
+                assert match_on(line.id) is not None
                 db.session.rollback()
 
             assert not _withdrawals(events)
-            assert db.session.get(StatementMatch, match_id) is not None
+            assert match_on(line.id) is not None
 
 
 class TestAPressIsOpenedOnceAroundOneSave:
@@ -122,7 +122,7 @@ class TestAPressIsOpenedOnceAroundOneSave:
     def test_a_press_never_opened_refuses_the_call(self, app, seed_user):
         """A withdrawal outside an open press is a door's bug: RuntimeError, nothing written."""
         with app.app_context():
-            hotel, line, match_id = _matched_hotel(seed_user)
+            hotel, line = _matched_hotel(seed_user)
 
             with pytest.raises(RuntimeError, match="outside an open press"):
                 _record_zero(
@@ -133,12 +133,12 @@ class TestAPressIsOpenedOnceAroundOneSave:
                 )
 
             db.session.rollback()
-            assert db.session.get(StatementMatch, match_id) is not None
+            assert match_on(line.id) is not None
 
     def test_a_closed_press_refuses_a_second_save(self, app, seed_user):
         """One press, one save: reusing it after its close fails loud."""
         with app.app_context():
-            hotel, line, match_id = _matched_hotel(seed_user)
+            hotel, line = _matched_hotel(seed_user)
             press = match_press.Press(match_press.Shown(frozenset({line.id})))
             with press:
                 pass  # a save that reached no match step: not graded
@@ -148,12 +148,12 @@ class TestAPressIsOpenedOnceAroundOneSave:
                     _record_zero(hotel, press=press)
 
             db.session.rollback()
-            assert db.session.get(StatementMatch, match_id) is not None
+            assert match_on(line.id) is not None
 
     def test_a_closed_press_handed_to_a_later_call_refuses_it(self, app, seed_user):
         """A press threaded past its ``with``: the next call fails loud, nothing withdrawn."""
         with app.app_context():
-            hotel, line, match_id = _matched_hotel(seed_user)
+            hotel, line = _matched_hotel(seed_user)
             press = match_press.Press(match_press.Shown(frozenset({line.id})))
             with press:
                 pass
@@ -161,6 +161,6 @@ class TestAPressIsOpenedOnceAroundOneSave:
             with pytest.raises(RuntimeError, match="outside an open press"):
                 _record_zero(hotel, press=press)
 
-            assert db.session.get(StatementMatch, match_id) is not None
+            assert match_on(line.id) is not None
             db.session.rollback()
-            assert db.session.get(StatementMatch, match_id) is not None
+            assert match_on(line.id) is not None

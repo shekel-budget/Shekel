@@ -23,10 +23,10 @@ import pytest
 
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, money_moved
 from app.services.money_moved import spent_on
 from app.services.cash_ledger import account_opening_fact
+from tests._events import event, events_of
 from tests._test_helpers import (
     an_entered_day,
     create_account_of_type,
@@ -60,7 +60,7 @@ def _envelope(seed_user, period):
 
 
 def _swipe(row, user_id, account_id=None, **overrides):
-    """Record a `$60.00` purchase against *row* through the door."""
+    """Record a `$60.00` purchase against *row* through the door, and return it."""
     details = entry_service.EntryDetails(**{
         "figure": typed(Decimal("60.00")),
         "description": "Kroger",
@@ -68,14 +68,7 @@ def _swipe(row, user_id, account_id=None, **overrides):
         "account_id": account_id,
         **overrides,
     })
-    return entry_service.create_entry(row.id, user_id, details)
-
-
-def _purchases_of(row_id):
-    """Return the purchases stored against *row_id*, straight off the table."""
-    return db.session.query(TransactionEntry).filter_by(
-        transaction_id=row_id,
-    ).all()
+    return event(entry_service.create_entry(row.id, user_id, details).id)
 
 
 class TestWhichAccountAPurchaseNames:
@@ -94,7 +87,7 @@ class TestWhichAccountAPurchaseNames:
             row = _envelope(seed_user, seed_periods[0])
             entry = _swipe(row, seed_user["user"].id)
             db.session.flush()
-            assert entry.account_id == row.account_id
+            assert entry.side.account_id == row.account_id
 
     def test_a_card_swipe_in_a_checking_envelope_is_a_movement_on_the_card(
         self, app, db, seed_user, seed_periods,
@@ -115,8 +108,8 @@ class TestWhichAccountAPurchaseNames:
             entry = _swipe(row, seed_user["user"].id, on_card=True)
             db.session.flush()
 
-            assert entry.account_id == card.id
-            assert entry.owner_id == row.user_id
+            assert entry.side.account_id == card.id
+            assert entry.record.owner_id == row.user_id
             assert row.account_id == seed_user["account"].id
             assert spent_on(row) == Decimal("60.00")
 
@@ -126,7 +119,7 @@ class TestWhichAccountAPurchaseNames:
                 seed_user["account"].id, scenario_id,
             )
             assert [(m.side.id, m.amount) for m in on_the_card] == [
-                (entry.id, Decimal("-60.00")),
+                (entry.ref, Decimal("-60.00")),
             ]
             assert on_checking == []
 
@@ -148,9 +141,9 @@ class TestWhichAccountAPurchaseNames:
             entry = _swipe(row, companion_id, on_card=True)
             db.session.flush()
 
-            assert entry.account_id == card.id
-            assert entry.owner_id == row.user_id
-            assert entry.user_id == companion_id
+            assert entry.side.account_id == card.id
+            assert entry.record.owner_id == row.user_id
+            assert entry.record.recorded_by_id == companion_id
 
 
 class TestWhatTheDoorRefuses:
@@ -167,7 +160,7 @@ class TestWhatTheDoorRefuses:
                     row, seed_user["user"].id,
                     account_id=second_user["account"].id,
                 )
-            assert _purchases_of(row.id) == []
+            assert not events_of(row)
 
     def test_a_missing_account_is_not_found_the_same_way(
         self, app, db, seed_user, seed_periods,
@@ -177,7 +170,7 @@ class TestWhatTheDoorRefuses:
             row = _envelope(seed_user, seed_periods[0])
             with pytest.raises(NotFoundError, match=r"^Account not found\.$"):
                 _swipe(row, seed_user["user"].id, account_id=999_999)
-            assert _purchases_of(row.id) == []
+            assert not events_of(row)
 
     def test_an_archived_account_is_refused(
         self, app, db, seed_user, seed_periods,
@@ -195,7 +188,7 @@ class TestWhatTheDoorRefuses:
             row = _envelope(seed_user, seed_periods[0])
             with pytest.raises(ValidationError, match=r"archived"):
                 _swipe(row, seed_user["user"].id, account_id=card.id)
-            assert _purchases_of(row.id) == []
+            assert not events_of(row)
 
     def test_a_card_other_than_the_rows_is_refused_naming_credit_and_cc(
         self, app, db, seed_user, seed_periods,
@@ -218,7 +211,7 @@ class TestWhatTheDoorRefuses:
                 ),
             ):
                 _swipe(row, seed_user["user"].id, account_id=card.id)
-            assert _purchases_of(row.id) == []
+            assert not events_of(row)
 
     def test_an_account_that_holds_no_cash_is_refused_per_kind(
         self, app, db, seed_user, seed_periods,
@@ -246,7 +239,7 @@ class TestWhatTheDoorRefuses:
                     ValidationError, match=r"not an account a purchase can be paid from",
                 ):
                     _swipe(row, seed_user["user"].id, account_id=account.id)
-            assert _purchases_of(row.id) == []
+            assert not events_of(row)
 
     def test_every_account_that_holds_cash_is_admitted_per_kind(
         self, app, db, seed_user, seed_periods,
@@ -276,11 +269,11 @@ class TestWhatTheDoorRefuses:
             for account in cash:
                 entry = _swipe(row, seed_user["user"].id, account_id=account.id)
                 db.session.flush()
-                assert entry.account_id == account.id
+                assert entry.side.account_id == account.id
                 assert [
                     (m.side.id, m.amount)
                     for m in money_moved.on_its_way(account.id, scenario_id)
-                ] == [(entry.id, Decimal("-60.00"))]
+                ] == [(entry.ref, Decimal("-60.00"))]
             assert money_moved.on_its_way(
                 seed_user["account"].id, scenario_id,
             ) == []
@@ -309,8 +302,8 @@ class TestWhatTheDoorRefuses:
             defaulted = _swipe(row, seed_user["user"].id)
             stated = _swipe(row, seed_user["user"].id, account_id=savings.id)
             db.session.flush()
-            assert defaulted.account_id == savings.id
-            assert stated.account_id == savings.id
+            assert defaulted.side.account_id == savings.id
+            assert stated.side.account_id == savings.id
 
     def test_the_tick_beside_another_account_is_refused_and_alone_files_on_the_card(
         self, app, db, seed_user, seed_periods,
@@ -331,11 +324,11 @@ class TestWhatTheDoorRefuses:
                     row, seed_user["user"].id,
                     account_id=card.id, on_card=True,
                 )
-            assert _purchases_of(row.id) == []
+            assert not events_of(row)
 
             ticked = _swipe(row, seed_user["user"].id, on_card=True)
             db.session.flush()
-            assert ticked.account_id == card.id
+            assert ticked.side.account_id == card.id
 
 
 class TestTheBooksBoundaryIsTheMovementsAccounts:
@@ -370,26 +363,24 @@ class TestTheBooksBoundaryIsTheMovementsAccounts:
             that_day = an_entered_day(cards_opening)
 
             entry_service.update_entry(
-                on_checking.id, owner_id, settle_day=that_day,
+                on_checking.ref, owner_id, settle_day=that_day,
             )
             db.session.flush()
-            assert on_checking.settled_on == cards_opening
+            assert event(on_checking.ref).side.bank_day.day == cards_opening
 
             with pytest.raises(ValidationError, match=r"books open on"):
                 entry_service.update_entry(
-                    on_the_card.id, owner_id, settle_day=that_day,
+                    on_the_card.ref, owner_id, settle_day=that_day,
                 )
-            # The refusal precedes the write, so the stored pair is untouched:
-            # re-read from the database rather than trusted in memory.
-            db.session.refresh(on_the_card)
-            assert on_the_card.settled_on is None
+            # The refusal precedes the write, so the stored pair is untouched.
+            assert event(on_the_card.ref).side.bank_day is None
 
             entry_service.update_entry(
-                on_the_card.id, owner_id,
+                on_the_card.ref, owner_id,
                 settle_day=an_entered_day(cards_opening + _ONE_DAY),
             )
             db.session.flush()
-            assert on_the_card.settled_on == cards_opening + _ONE_DAY
+            assert event(on_the_card.ref).side.bank_day.day == cards_opening + _ONE_DAY
 
 
 class TestTheUpdateDoorRefusesTheSameCombination:
@@ -412,8 +403,6 @@ class TestTheUpdateDoorRefusesTheSameCombination:
             entry = _swipe(row, owner_id, on_card=True)
             db.session.flush()
 
-            entry_service.update_entry(entry.id, owner_id, on_card=True)
+            entry_service.update_entry(entry.ref, owner_id, on_card=True)
             db.session.flush()
-            # Re-read from the database rather than trusted in memory.
-            db.session.refresh(entry)
-            assert entry.account_id == card.id
+            assert event(entry.ref).side.account_id == card.id

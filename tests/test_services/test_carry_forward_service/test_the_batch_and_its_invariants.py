@@ -17,6 +17,7 @@ from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.cash_ledger import contributions_by_key, derived_amount_basis
 from app.services.row_valuation import settled_figure
+from tests._events import payment_of
 from tests._test_helpers import (
     generate_row_of,
     make_income_template,
@@ -354,7 +355,7 @@ class TestCarryForwardEnvelopeIncomeFalse:
             # No settlement recorded: the discrete branch never calls
             # settle_from_entries.
             assert status_seam.recorded_settlement(source) is None
-            assert source.settled_on is None
+            assert payment_of(source) is None
 
             # No new rows generated in target -- the source itself is
             # the row in target now.

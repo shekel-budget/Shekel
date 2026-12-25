@@ -5,7 +5,7 @@ from decimal import Decimal
 import pytest
 
 from app.services import entry_service
-from app.services.money_moved import share_of
+from app.services.money_moved import purchases_of
 from app.services.movement_account import owner_accounts
 from tests._cards import add_card
 
@@ -38,15 +38,13 @@ class TestSpentOnACard:
         del app
         card = add_card(seed_user)
         txn = seed_entry_template["transaction"]
-        bought = [
-            share_of(_make_entry(txn, amount=amount)) for amount in amounts
-        ] + [
-            share_of(_make_entry(txn, amount=amount, account=card))
-            for amount in on_the_card
-        ]
+        for amount in amounts:
+            _make_entry(txn, amount=amount)
+        for amount in on_the_card:
+            _make_entry(txn, amount=amount, account=card)
 
         assert entry_service.spent_on_a_card(
-            bought, owner_accounts(txn.user_id),
+            purchases_of(txn), owner_accounts(txn.user_id),
         ) == Decimal(expected)
 
 

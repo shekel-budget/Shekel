@@ -32,13 +32,13 @@ from app.services.pay_period_locks import (
 )
 from app.utils.balance_predicates import is_projected
 from app.utils.dates import display_today
+from tests._events import events_of
 from tests._test_helpers import (
     add_txn,
     create_account_of_type,
     create_settled_transfer,
     create_transfer,
     rhythm_of,
-    transfer_side_record,
     typed,
 )
 
@@ -62,18 +62,6 @@ def _paid_500(seed_user, periods):
     )
     db.session.commit()
     return xfer
-
-
-def _side_records(xfer):
-    """The records the transfer's two sides hold, read by their own SQL.
-
-    From-side then to-side, ``None`` for a side holding none
-    (:func:`~tests._test_helpers.transfer_side_record`).
-    """
-    return [
-        transfer_side_record(db.session, xfer.id, account_id)
-        for account_id in (xfer.from_account_id, xfer.to_account_id)
-    ]
 
 
 class TestThePeriodLock:
@@ -158,7 +146,7 @@ class TestTheLockReadsTheTransfersOwnStatus:
             db.session.commit()
             db.session.expire_all()
             assert not is_projected(db.session.get(Transfer, xfer.id)) and (
-                _side_records(xfer) == [None, None]
+                not events_of(xfer)
             ), "the plant: a Paid transfer holding no record on either side"
             user_id = seed_user["user"].id
 

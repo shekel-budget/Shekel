@@ -11,11 +11,11 @@ from decimal import Decimal
 from app.enums import LedgerAccountClassEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services.balance_at import BalanceContext
 from app.services import carry_forward_service, entry_service
 from app.services.entry_service import EntryDetails
 from app.services.ledger_lines import linked_key
+from tests._events import event, events_of
 from tests._ledger_reads import (
     account_net,
     budgeted_nets_by_day,
@@ -109,12 +109,13 @@ class TestEnvelopePostingLifecycle:
         Two acts because the entry doors are two: the purchase is recorded, then
         the day it posted is.  Both move what the case grades.
         """
-        entry = _add_purchase(txn, amount)
+        purchase = _add_purchase(txn, amount)
         db.session.flush()
-        return entry_service.update_entry(
-            entry.id, seed_user["user"].id,
+        entry_service.update_entry(
+            purchase.ref, seed_user["user"].id,
             settle_day=an_entered_day(txn.pay_period.start_date + timedelta(days=1)),
         )
+        return event(purchase.ref)
 
     def test_entry_create_on_a_posted_envelope_books_the_purchase(
         self, app, seed_user, seed_periods,
@@ -183,9 +184,9 @@ class TestEnvelopePostingLifecycle:
             txn = create_envelope_txn(
                 seed_user, db.session, seed_periods[0], "Food", Decimal("100.00"),
             )
-            entry = self._posted_purchase(seed_user, txn, "40.00")
+            purchase = self._posted_purchase(seed_user, txn, "40.00")
             db.session.commit()
-            entry_id = entry.id
+            entry_id = purchase.ref
             groceries_ledger = _category_chart_key(
                 seed_user, "Groceries", LedgerAccountClassEnum.EXPENSE,
             )
@@ -194,13 +195,13 @@ class TestEnvelopePostingLifecycle:
             entry_service.update_entry(entry_id, user_id, on_card=True)
             db.session.commit()
 
-            moved = db.session.get(TransactionEntry, entry_id)
-            assert (moved.account_id, moved.settled_on) == (visa.id, None)
+            moved = event(entry_id)
+            assert (moved.side.account_id, moved.side.bank_day) == (visa.id, None)
             assert _ledger_total(seed_user, groceries_ledger) == Decimal("40.00")
             assert [
                 line.amount
                 for line in scenario_lines(db.session, seed_user["scenario"].id)
-                if line.key == linked_key(visa) and line.entry_date == moved.purchased_on
+                if line.key == linked_key(visa) and line.entry_date == moved.happened_on
             ] == [Decimal("-40.00")]
             assert account_net(
                 db.session, visa.id, seed_user["scenario"].id,
@@ -228,7 +229,7 @@ class TestEnvelopePostingLifecycle:
             self._posted_purchase(seed_user, txn, "40.00")
             doomed = self._posted_purchase(seed_user, txn, "30.00")
             db.session.commit()
-            doomed_id = doomed.id
+            doomed_id = doomed.ref
             groceries_ledger = _category_chart_key(
                 seed_user, "Groceries", LedgerAccountClassEnum.EXPENSE,
             )
@@ -296,10 +297,10 @@ class TestEnvelopePostingLifecycle:
             txn = create_envelope_txn(
                 seed_user, db.session, seed_periods[0], "Food", Decimal("100.00"),
             )
-            entry = _add_purchase(txn, "40.00")
+            purchase = _add_purchase(txn, "40.00")
             db.session.commit()
-            entry_id = entry.id
-            purchased_on = entry.purchased_on
+            entry_id = purchase.ref
+            purchased_on = purchase.happened_on
             txn_id = txn.id
             # **The balance is asserted for the purchase's own day, and this
             # case says so rather than inheriting it** (plan step X-f3c-2c).
@@ -313,7 +314,7 @@ class TestEnvelopePostingLifecycle:
             )
             db.session.commit()
 
-            updated = entry_service.update_entry(
+            entry_service.update_entry(
                 entry_id, user_id, settle_day=an_entered_day(purchased_on),
             )
             db.session.commit()
@@ -322,7 +323,7 @@ class TestEnvelopePostingLifecycle:
 
             # The fact really was recorded -- otherwise "the total did not move"
             # would be true of a no-op and prove nothing.
-            assert updated.settled_on == purchased_on
+            assert event(entry_id).side.bank_day.day == purchased_on
             # The purchase carries the money on the day the bank was seen to
             # take it; the envelope posts nothing of its own (a plan row has
             # no leg, ruling **R-BAL80**).
@@ -417,9 +418,7 @@ class TestDeleteReversesPostings:
             survivor = db.session.get(Transaction, txn_id)
             assert survivor is not None
             assert survivor.is_deleted is True
-            assert db.session.query(TransactionEntry).filter_by(
-                transaction_id=txn_id,
-            ).count() == 0
+            assert not events_of(survivor)
             assert _ledger_total(seed_user, groceries_ledger) == Decimal("0.00")
             assert account_net(
                 db.session, checking.id, scenario_id,

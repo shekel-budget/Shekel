@@ -7,6 +7,7 @@ from __future__ import annotations
 from sqlalchemy import text
 
 from app.extensions import db as _db
+from tests._events import Kind, Plan, events_of
 from tests._request_race import race_two_requests, signed_in_clients
 
 from ._helpers import (
@@ -61,15 +62,10 @@ _SAVE_REFUSED = (
 
 
 def _movements(row_id):
-    """Return ``[(amount, is the row's own payment record)]`` under *row_id*, oldest first."""
+    """Return ``[(amount, is it the row's own payment)]`` under *row_id*, oldest first."""
     return [
-        (str(amount), covers)
-        for amount, covers in _db.session.execute(
-            text("SELECT amount, covers_settlement "
-                 "FROM budget.transaction_entries "
-                 "WHERE transaction_id = :i ORDER BY id"),
-            {"i": row_id},
-        ).all()
+        (str(one.amount), one.kind is Kind.PAYMENT)
+        for one in events_of(Plan(row_id))
     ]
 
 

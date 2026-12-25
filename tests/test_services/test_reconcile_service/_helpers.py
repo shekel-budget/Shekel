@@ -14,7 +14,8 @@ from app.models.transaction_template import TransactionTemplate
 from app.services import cash_ledger, reconcile_service
 from app.services.pay_calendar import calendar_for
 from app.services.scenario_resolver import require_baseline_scenario
-from tests._test_helpers import leftover_answer_for, outstanding_set_of, purchase_row
+from tests._events import bought, event
+from tests._test_helpers import leftover_answer_for, outstanding_set_of
 from tests._test_helpers import (
     figure_source_columns,
     generate_row_of,
@@ -29,13 +30,13 @@ from tests.oracles.recurrence_baseline import MONTHLY
 
 def _make_entry(transaction, amount="50.00", description="Kroger",
                 purchased_on=date(2026, 1, 5), account=None):
-    """Record a purchase and return its stored row.
+    """Record a purchase and return it.
 
     *account* is the account the purchase's money moved through (plan step
     ``credit_card:CC-5-2``); the row's own when omitted, which is every case but
     the card swipe.
     """
-    return purchase_row(
+    return bought(
         transaction, Decimal(amount), purchased_on, account=account, description=description,
     )
 
@@ -59,7 +60,7 @@ def _numbered_purchase(transaction, entry_id, amount, purchased_on):
     )
     db.session.add(entry)
     db.session.flush()
-    return entry
+    return event(entry.id)
 
 
 _OBSERVED_ON = date(2026, 1, 10)

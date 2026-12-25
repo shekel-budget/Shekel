@@ -27,6 +27,7 @@ import pytest
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.services.transaction_service import settle_transaction
+from tests._events import events_of
 from tests._test_helpers import add_txn, an_entered_day, create_account_of_type
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _balances,
@@ -129,7 +130,7 @@ class TestOnlyMoneyComingInMayNameACard:
             "Credit puts a bill on a card, and CC puts a purchase on one."
         )
         db.session.rollback()
-        assert bill.covering_movements == []
+        assert not events_of(bill)
 
     def test_a_refund_into_an_account_that_holds_no_cash_is_refused_naming_the_cards(
         self, seed_user, seed_periods,
@@ -151,4 +152,4 @@ class TestOnlyMoneyComingInMayNameACard:
             "an HYSA or a money market account), or a credit card."
         )
         db.session.rollback()
-        assert refund.covering_movements == []
+        assert not events_of(refund)

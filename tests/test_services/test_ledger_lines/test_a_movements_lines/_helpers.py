@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from tests._test_helpers import purchase_row
+from tests._events import bought
 
 
 def _scenario_id(seed_user):
@@ -13,13 +13,13 @@ def _scenario_id(seed_user):
 
 
 def _add_txn_entry(txn, amount, *, account=None, bank_day=None):
-    """Record one purchase on *txn* and return its stored row.
+    """Record one purchase on *txn* and return it.
 
     *account* is the account the purchase's money moved on, the row's
     when ``None``; a card puts it on the card.  With no *bank_day* the
     purchase is un-dated: it books nothing until a case records its day.
     """
-    return purchase_row(
+    return bought(
         txn, Decimal(amount), txn.pay_period.start_date, account=account,
         bank_day=bank_day, description="purchase",
     )

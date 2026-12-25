@@ -14,9 +14,9 @@ from app.enums import BusinessDayShiftEnum
 from app.services import entry_service
 from app.services.pay_calendar import PayCalendar, calendar_for
 from app.services.recurrence import placed_periods, rule_occurrences
+from tests._events import bought, event
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._test_helpers import (
-    typed,
     an_entered_day,
     eras_of,
     make_cadence_rule,
@@ -374,19 +374,16 @@ class _TestRegenerateForTemplateMembers:
                 is recorded before it is observed to have posted).  A purchase
                 carrying one is a cash movement of its own -- ruling R-FM -- so
                 this is what gives the row ledger legs.
+
+        Returns:
+            The purchase, as :func:`tests._events.event` reads it.
         """
-        entry = entry_service.create_entry(
-            txn.id,
-            seed_user["user"].id,
-            entry_service.EntryDetails(
-                figure=typed(Decimal(amount)),
-                description="Kroger",
-                purchased_on=txn.pay_period.start_date,
-            ),
+        purchase = bought(
+            txn, Decimal(amount), txn.pay_period.start_date, description="Kroger",
         )
         if settled_on is not None:
             entry_service.update_entry(
-                entry.id, seed_user["user"].id, settle_day=an_entered_day(settled_on),
+                purchase.ref, seed_user["user"].id, settle_day=an_entered_day(settled_on),
             )
         db.session.flush()
-        return entry
+        return event(purchase.ref)

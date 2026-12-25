@@ -8,11 +8,11 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.statement_match import StatementMatchMember
-from app.services import match_press, match_withdrawal, transaction_service
+from app.services import match_press, status_seam, transaction_service
 from app.services.money_moved import moved_on
 from app.services.statement_match import accept_match
 from tests._cards import add_savings
+from tests._events import payment_of
 from tests._test_helpers import (
     create_account_of_type,
     generate_row_of,
@@ -55,19 +55,17 @@ def _hotel_bill(seed_user, period, *, account=None):
     return row
 
 
-def _movement(txn):
-    """Return the row's one covering movement, re-read from the database."""
-    db.session.expire(txn)
-    (movement,) = txn.covering_movements
-    return movement
+def _payment(txn):
+    """Return the row's one payment, as it is stored now."""
+    payment = payment_of(txn)
+    assert payment is not None, "expected one payment, got none"
+    return payment
 
 
 def _press_naming_its_lines(txn):
     """Return a press whose page named every bank line *txn*'s payment is matched to."""
     return match_press.Press(match_press.Shown(
-        match_withdrawal.pending_for_movements(
-            [movement.id for movement in txn.covering_movements],
-        ).line_ids,
+        status_seam.pending_payment_withdrawal(txn).line_ids,
     ))
 
 
@@ -132,11 +130,3 @@ def _accept(seed_user, account, lines, transactions):
     )
     db.session.commit()
     return accepted
-
-
-def _members_of(match_id):
-    return (
-        db.session.query(StatementMatchMember)
-        .filter(StatementMatchMember.match_id == match_id)
-        .all()
-    )

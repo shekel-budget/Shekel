@@ -14,13 +14,12 @@ from app.exceptions import NotFoundError, ValidationError
 from app import ref_cache
 from app.enums import RoleEnum
 from tests._cards import add_card
-from tests._events import paid
+from tests._events import event, events_of, paid, purchases_of
 from tests._test_helpers import (
     typed,
     generate_row_of,
     make_expense_template,
     make_income_template,
-    purchases_of,
     record_paydays_across_a_hole,
     rhythm_of,
 )
@@ -49,11 +48,12 @@ class TestCreateEntry:
             )
 
             assert entry.id is not None
-            assert entry.transaction_id == txn.id
-            assert entry.user_id == user.id
-            assert entry.amount == Decimal("50.00")
-            assert entry.description == "Kroger"
-            assert entry.purchased_on == date(2026, 1, 5)
+            [made] = events_of(txn)
+            assert made.ref == entry.id
+            assert made.record.recorded_by_id == user.id
+            assert made.amount == Decimal("50.00")
+            assert made.description == "Kroger"
+            assert made.happened_on == date(2026, 1, 5)
 
     def test_create_entry_on_the_card(self, app, db, seed_user, seed_entry_template):
         """A ticked purchase is filed ON the owner's card.
@@ -78,8 +78,9 @@ class TestCreateEntry:
                 ),
             )
 
-            assert entry.account_id == card.id
-            assert entry.amount == Decimal("75.00")
+            made = event(entry.id)
+            assert made.side.account_id == card.id
+            assert made.amount == Decimal("75.00")
 
     def test_create_entry_returns_flushed_id(
         self, app, db, seed_user, seed_entry_template,
@@ -264,7 +265,7 @@ class TestCreateEntry:
                 )
 
             # No PURCHASE was recorded; the row keeps only the seam's covering movement (X-bi-3a).
-            assert purchases_of(txn_id) == []
+            assert not purchases_of(txn)
 
     def test_create_entry_boundary_minimum_amount(
         self, app, db, seed_user, seed_entry_template,
@@ -280,7 +281,7 @@ class TestCreateEntry:
                     purchased_on=date(2026, 1, 5),
                 ),
             )
-            assert entry.amount == Decimal("0.01")
+            assert event(entry.id).amount == Decimal("0.01")
 
     def test_create_entry_boundary_large_amount(
         self, app, db, seed_user, seed_entry_template,
@@ -296,7 +297,7 @@ class TestCreateEntry:
                     purchased_on=date(2026, 1, 5),
                 ),
             )
-            assert entry.amount == Decimal("9999999999.99")
+            assert event(entry.id).amount == Decimal("9999999999.99")
 
     def test_create_entry_description_at_max_length(
         self, app, db, seed_user, seed_entry_template,
@@ -313,7 +314,7 @@ class TestCreateEntry:
                     purchased_on=date(2026, 1, 5),
                 ),
             )
-            assert len(entry.description) == 200
+            assert len(event(entry.id).description) == 200
 
 
 # ── Companion Ownership Tests ─────────────────────────────────────
@@ -341,7 +342,7 @@ class TestCompanionAccess:
             )
 
             assert entry.id is not None
-            assert entry.user_id == companion.id
+            assert event(entry.id).record.recorded_by_id == companion.id
 
     def test_create_entry_as_companion_on_different_owner(
         self, app, db, seed_second_user, seed_entry_template, seed_companion,

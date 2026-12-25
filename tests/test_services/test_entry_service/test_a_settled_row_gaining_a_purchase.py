@@ -6,18 +6,16 @@ from decimal import Decimal
 import pytest
 
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from app.exceptions import ValidationError
-from app.services import cash_ledger, money_moved, status_seam, transaction_service
+from app.services import cash_ledger, money_moved, transaction_service
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
-from tests._events import paid, planted
+from tests._events import event, events_of, paid, payment_of, planted, purchases_of
 from tests._paid_on import paid_on
 from tests._test_helpers import (
     typed,
     an_entered_day,
-    purchases_of,
 )
 
 from ._helpers import _make_entry
@@ -98,9 +96,7 @@ class TestASettledRowMayStillGAINAPurchase:
             db.session.flush()
 
             assert settled_figure(txn) == recorded_before + Decimal("30.00")
-            assert db.session.query(TransactionEntry).filter_by(
-                transaction_id=txn.id,
-            ).count() == 2
+            assert len(events_of(txn)) == 2
 
     def test_a_POSTED_addition_adds_its_own_movement_and_moves_nothing_else(
         self, app, db, seed_user, seed_entry_template,
@@ -132,7 +128,7 @@ class TestASettledRowMayStillGAINAPurchase:
             assert [
                 (item.side.id, item.amount)
                 for item in money_moved.on_its_way(account_id, scenario_id)
-            ] == [(held.id, Decimal("-50.00"))]
+            ] == [(held.ref, Decimal("-50.00"))]
             dated_before = [
                 (fact.side.bank_day.civil, fact.amount)
                 for fact in money_moved.moved_on(account_id, scenario_id)
@@ -155,7 +151,7 @@ class TestASettledRowMayStillGAINAPurchase:
             assert [
                 (item.side.id, item.amount)
                 for item in money_moved.on_its_way(account_id, scenario_id)
-            ] == [(held.id, Decimal("-50.00"))]
+            ] == [(held.ref, Decimal("-50.00"))]
             assert [
                 (fact.side.bank_day.civil, fact.amount)
                 for fact in money_moved.moved_on(account_id, scenario_id)
@@ -176,7 +172,7 @@ class TestASettledRowMayStillGAINAPurchase:
                 Transaction, seed_entry_template["transaction"].id,
             )
             self._close(txn)
-            assert len(txn.covering_movements) == 1
+            assert payment_of(txn) is not None
 
             with pytest.raises(ValidationError, match="records a fixed figure"):
                 entry_service.create_entry(
@@ -191,7 +187,7 @@ class TestASettledRowMayStillGAINAPurchase:
                 )
 
             # No purchase landed; the covering movement is not one (X-bi-3a).
-            assert purchases_of(txn.id) == []
+            assert not purchases_of(txn)
 
     def test_a_close_of_NOTHING_admits_a_new_purchase_and_then_records_it(
         self, app, db, seed_user, seed_entry_template,
@@ -217,7 +213,7 @@ class TestASettledRowMayStillGAINAPurchase:
                 stated=transaction_service.StatedRecord(figure=typed(Decimal("0.00"))),
             )
             db.session.flush()
-            assert txn.covering_movements == []
+            assert not events_of(txn)
             assert settled_figure(txn) == Decimal("0")
             account_id, scenario_id = txn.account_id, txn.scenario_id
             facts_before = sum(
@@ -237,7 +233,7 @@ class TestASettledRowMayStillGAINAPurchase:
             )
             db.session.flush()
 
-            assert purchases_of(txn.id) == [entry]
+            assert [one.ref for one in purchases_of(txn)] == [entry.id]
             assert settled_figure(txn) == Decimal("12.00")
             assert sum(
                 (fact.amount for fact in money_moved.moved_on(account_id, scenario_id)),
@@ -346,9 +342,7 @@ class TestASettledRowMayStillGAINAPurchase:
                 ),
             )
             db.session.flush()
-            assert db.session.query(TransactionEntry).filter_by(
-                transaction_id=txn.id,
-            ).count() == 2
+            assert len(events_of(txn)) == 2
 
             # Nothing dated on the row, so the settled stream holds nothing of
             # it; both purchases are in flight at their own figures.
@@ -404,8 +398,9 @@ class TestAPurchaseMayBeBornCarryingItsPostingDay:
             )
             db.session.flush()
 
-            assert entry.settled_on == posted
-            assert entry.purchased_on == posted - timedelta(days=2)
+            made = event(entry.id)
+            assert made.side.bank_day.day == posted
+            assert made.happened_on == posted - timedelta(days=2)
 
     def test_omitting_it_leaves_the_purchase_OUTSTANDING(
         self, app, db, seed_user, seed_entry_template,
@@ -426,7 +421,7 @@ class TestAPurchaseMayBeBornCarryingItsPostingDay:
             )
             db.session.flush()
 
-            assert entry.settled_on is None
+            assert event(entry.id).side.bank_day is None
 
     def test_a_posting_day_BEFORE_the_purchase_day_is_refused(
         self, app, db, seed_user, seed_entry_template,
@@ -455,9 +450,7 @@ class TestAPurchaseMayBeBornCarryingItsPostingDay:
                         settle_day=an_entered_day(display_today() - timedelta(days=1)),
                     ),
                 )
-            assert db.session.query(TransactionEntry).filter_by(
-                transaction_id=txn.id,
-            ).count() == 0
+            assert not events_of(txn)
 
     def test_a_FUTURE_posting_day_is_refused(
         self, app, db, seed_user, seed_entry_template,
@@ -482,6 +475,4 @@ class TestAPurchaseMayBeBornCarryingItsPostingDay:
                         settle_day=an_entered_day(display_today() + timedelta(days=1)),
                     ),
                 )
-            assert db.session.query(TransactionEntry).filter_by(
-                transaction_id=txn.id,
-            ).count() == 0
+            assert not events_of(txn)

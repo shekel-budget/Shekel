@@ -12,9 +12,9 @@ Projected, whose two records a revert had kept with no day.
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import transfer_service
+from tests._events import Plan, event_of, events_of
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
@@ -22,11 +22,7 @@ from tests._test_helpers import (
 
 
 def _a_paid_transfer(seed_user, seed_periods):
-    """A Paid $250.00 checking -> Rainy Day transfer, a record on each side.
-
-    Returns:
-        ``(transfer_id, its records' ids)``.
-    """
+    """The id of a Paid $250.00 checking -> Rainy Day transfer, a record on each side."""
     savings = create_account_of_type(
         seed_user, db.session, "Savings", "Rainy Day",
     )
@@ -36,27 +32,15 @@ def _a_paid_transfer(seed_user, seed_periods):
         seed_periods[0], amount=Decimal("250.00"),
     )
     db.session.commit()
-    held = (
-        db.session.query(TransactionEntry)
-        .filter(
-            (TransactionEntry.expense_transfer_id == transfer.id)
-            | (TransactionEntry.income_transfer_id == transfer.id),
-        )
-        .all()
-    )
-    assert len(held) == 2
-    return transfer.id, {m.id for m in held}
+    assert len(event_of(transfer).sides) == 2
+    return transfer.id
 
 
-def _gone(transfer_id, movement_ids):
-    """Assert the transfer and every one of *movement_ids* no longer exist."""
+def _gone(transfer_id):
+    """Assert the transfer and what moved on it no longer exist."""
     db.session.expire_all()
     assert db.session.get(Transfer, transfer_id) is None
-    assert (
-        db.session.query(TransactionEntry)
-        .filter(TransactionEntry.id.in_(movement_ids))
-        .count()
-    ) == 0
+    assert not events_of(Plan(transfer_id, is_transfer=True))
 
 
 class TestTheHardDeleteTakesEveryEntryTheTransferHolds:
@@ -67,13 +51,11 @@ class TestTheHardDeleteTakesEveryEntryTheTransferHolds:
     ):
         """Hard-deleting the Paid $250.00 transfer takes both records."""
         with app.app_context():
-            transfer_id, movement_ids = _a_paid_transfer(
-                seed_user, seed_periods,
-            )
+            transfer_id = _a_paid_transfer(seed_user, seed_periods)
 
             transfer_service.delete_transfer(
                 transfer_id, seed_user["user"].id, soft=False,
             )
             db.session.commit()
 
-            _gone(transfer_id, movement_ids)
+            _gone(transfer_id)

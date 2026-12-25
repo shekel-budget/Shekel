@@ -10,7 +10,6 @@ import pytest
 
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.services import transfer_service
 from app.services.statement_match import (
     RowKind,
@@ -18,6 +17,7 @@ from app.services.statement_match import (
 )
 from app.services.statement_match._claims import unexplained
 from app.services.transaction_service import settle_transaction
+from tests._events import matches
 from tests._explained import lines_explained_on
 from tests._test_helpers import (
     an_entered_day,
@@ -102,7 +102,7 @@ class TestTheRowsRefusalsApplyToItsPayment:
                 accept_match(submission, scope)
             db.session.rollback()
             # Savings' match alone: Checking's was refused.
-            assert db.session.query(StatementMatch).count() == 1
+            assert len(matches()) == 1
 
 
 class TestTheClaimsSeeARowThroughItsPayment:
@@ -138,7 +138,7 @@ class TestTheClaimsSeeARowThroughItsPayment:
 
             undo_payment(txn)
 
-            assert db.session.query(StatementMatch).count() == 0
+            assert not matches()
             for account in (checking, savings):
                 assert lines_explained_on(account.id) == set()
             (offered,) = [
@@ -185,4 +185,4 @@ class TestTheClaimsSeeARowThroughItsPayment:
             with pytest.raises(ValidationError, match="no longer available"):
                 accept_match(stale, a_scope(seed_user, checking))
             db.session.rollback()
-            assert db.session.query(StatementMatchMember).count() == 0
+            assert not matches()

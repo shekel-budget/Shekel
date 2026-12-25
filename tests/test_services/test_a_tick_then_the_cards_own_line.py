@@ -32,11 +32,9 @@ from werkzeug.datastructures import MultiDict
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, transaction_service
 from app.services.balance_at import BalanceContext, balance_at, records_balance_at
-from app.services.statement_match import accept_match
-from tests._events import BankDay, HowKnown, event
+from tests._events import BankDay, HowKnown, event, matched
 from tests._request_race import race_two_requests, signed_in_clients
 from tests._test_helpers import an_entered_day
 from tests.test_routes._statement_forms import form_fields, reconcile_form_fields
@@ -56,12 +54,10 @@ from tests.test_services.test_card_reconcile_tick_keeps_its_date import (
 )
 
 # Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
-# line, a scope and an accepted act as the app does (``tests._matched_payment``'s).
+# line as the app does (``tests._matched_payment``'s).
 # pylint: disable=shekel-private-module-import
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
-    a_scope,
-    a_submission,
     an_import,
 )
 
@@ -93,30 +89,18 @@ def _ticked(seed_user, seed_periods, kind):
     movement = _on_the_card(seed_user, seed_periods, card, kind)
     _true_up(card, "250.00", _JAN_20)
     _true_up(card, "305.00", _JAN_22)
-    assert _tick(_statement(seed_user, card), purchases={movement.id}) == 1
+    assert _tick(_statement(seed_user, card), purchases={movement.ref}) == 1
     return card, template, movement
 
 
-def _fresh(movement):
-    """*movement* as it is stored now."""
-    db.session.expire_all()
-    return db.session.get(TransactionEntry, movement.id)
-
-
-def _match(seed_user, card, movement, kind, *, posted_on):
+def _match(seed_user, card, movement, *, posted_on):
     """Import a $55.00 line of *card* posted on *posted_on* and match it to *movement*."""
     line = a_bank_line(
         seed_user, an_import(seed_user, account=card),
         amount="-55.00", posted_on=posted_on, description="PHARMACY",
     )
     db.session.commit()
-    scope = a_scope(seed_user, account=card)
-    movement = _fresh(movement)
-    members = (
-        {"entries": [event(movement.id)]} if kind == _PURCHASE
-        else {"transactions": [db.session.get(Transaction, movement.transaction_id)]}
-    )
-    accept_match(a_submission(scope, lines=[line], **members), scope)
+    matched(line, event(movement.ref))
     db.session.commit()
 
 
@@ -129,10 +113,11 @@ def _type_its_day(seed_user, movement, kind, day):
     typed = an_entered_day(day)
     if kind == _PURCHASE:
         entry_service.update_entry(
-            movement.id, seed_user["user"].id, settle_day=typed,
+            movement.ref, seed_user["user"].id, settle_day=typed,
         )
     else:
-        row = db.session.get(Transaction, movement.transaction_id)
+        [share] = movement.shares
+        row = db.session.get(Transaction, share.plan.id)
         transaction_service.apply_requested_status(
             row, row.status_id, settle_day=typed,
         )
@@ -175,7 +160,7 @@ class TestTheBanksLineDecidesOverTheTick:
         assert _owed_by_day(seed_user, card) == ["55.00", "305.00", "305.00", "305.00"]
         assert _paid_and_left(seed_user, template, kind) == ("305.00", "695.00")
 
-        _match(seed_user, card, movement, kind, posted_on=_JAN_18)
+        _match(seed_user, card, movement, posted_on=_JAN_18)
 
         assert _owed_by_day(seed_user, card) == ["55.00", "250.00", "250.00", "305.00"]
         assert _paid_and_left(seed_user, template, kind) == ("250.00", "750.00")
@@ -190,7 +175,7 @@ class TestTheBanksLineDecidesOverTheTick:
         """
         card, _, movement = _ticked(seed_user, seed_periods, kind)
 
-        _match(seed_user, card, movement, kind, posted_on=_JAN_21)
+        _match(seed_user, card, movement, posted_on=_JAN_21)
 
         assert _owed_by_day(seed_user, card) == ["0.00", "250.00", "305.00", "305.00"]
 
@@ -204,15 +189,13 @@ class TestTheBanksLineDecidesOverTheTick:
         movement = _on_the_card(seed_user, seed_periods, card, kind)
         _true_up(card, "250.00", _JAN_20)
         drawn = _statement(seed_user, card)
-        _match(seed_user, card, movement, kind, posted_on=_JAN_18)
-        matched = _fresh(movement).settled_day_basis_id
+        _match(seed_user, card, movement, posted_on=_JAN_18)
+        posted = event(movement.ref).side.bank_day
 
-        assert _tick(drawn, purchases={movement.id}) == 0
+        assert _tick(drawn, purchases={movement.ref}) == 0
 
-        movement = _fresh(movement)
-        assert (movement.settled_day_basis_id, movement.reconciled_by_id) == (
-            matched, None,
-        )
+        took = event(movement.ref).side
+        assert (took.bank_day, took.in_balance_id) == (posted, None)
         assert _owed(seed_user, card, _JAN_20) == Decimal("250.00")
 
 
@@ -228,7 +211,7 @@ def test_a_match_saved_while_the_tick_waits_keeps_its_day(
     would write the owner's word over the bank's.
     """
     card = _card(seed_user)
-    movement_id = _on_the_card(seed_user, seed_periods, card, _CREDIT).id
+    movement_id = _on_the_card(seed_user, seed_periods, card, _CREDIT).ref
     _true_up(card, "250.00", _JAN_20)
     line = a_bank_line(
         seed_user, an_import(seed_user, account=card),
@@ -273,7 +256,7 @@ class TestADayTypedAfterTheTick:
 
         _type_its_day(seed_user, movement, kind, _JAN_18)
 
-        assert _fresh(movement).reconciled_by_id is not None
+        assert event(movement.ref).side.in_balance_id is not None
         assert _owed_by_day(seed_user, card) == ["55.00", "305.00", "305.00", "305.00"]
 
     def test_a_purchases_posting_day_decides(self, seed_user, seed_periods):
@@ -282,7 +265,7 @@ class TestADayTypedAfterTheTick:
 
         _type_its_day(seed_user, movement, _PURCHASE, _JAN_19)
 
-        assert _fresh(movement).reconciled_by_id is None
+        assert event(movement.ref).side.in_balance_id is None
         assert _owed_by_day(seed_user, card) == ["0.00", "250.00", "250.00", "305.00"]
         assert _offers(seed_user, card).is_empty
 
@@ -296,11 +279,11 @@ class TestADayTypedAfterTheTick:
 
         _type_its_day(seed_user, movement, _CREDIT, _JAN_19)
 
-        assert _fresh(movement).reconciled_by_id is None
+        assert event(movement.ref).side.in_balance_id is None
         assert _owed_by_day(seed_user, card) == ["0.00", "305.00", "305.00", "360.00"]
         assert _offers(seed_user, card).purchase_total == Decimal("55.00")
 
-        assert _tick(_statement(seed_user, card), purchases={movement.id}) == 1
+        assert _tick(_statement(seed_user, card), purchases={movement.ref}) == 1
 
         assert _owed_by_day(seed_user, card) == ["0.00", "305.00", "305.00", "305.00"]
 
@@ -324,7 +307,7 @@ class TestTheListIsWhatCountsOnTop:
 
         assert _on_top(seed_user, card) == Decimal("0.00")
         assert _offers(seed_user, card).is_empty
-        assert _tick(_statement(seed_user, card), purchases={movement.id}) == 0
+        assert _tick(_statement(seed_user, card), purchases={movement.ref}) == 0
 
     @_BOTH_KINDS
     def test_a_list_drawn_before_a_later_tick_moves_nothing(
@@ -339,12 +322,12 @@ class TestTheListIsWhatCountsOnTop:
         _true_up(card, "250.00", _JAN_20)
         drawn = _statement(seed_user, card)
         _true_up(card, "305.00", _JAN_22)
-        assert _tick(_statement(seed_user, card), purchases={movement.id}) == 1
-        ticked_on = _fresh(movement).reconciled_by_id
+        assert _tick(_statement(seed_user, card), purchases={movement.ref}) == 1
+        ticked_on = event(movement.ref).side.in_balance_id
 
-        assert _tick(drawn, purchases={movement.id}) == 0
+        assert _tick(drawn, purchases={movement.ref}) == 0
 
-        assert _fresh(movement).reconciled_by_id == ticked_on
+        assert event(movement.ref).side.in_balance_id == ticked_on
         assert _owed_by_day(seed_user, card) == ["55.00", "305.00", "305.00", "305.00"]
 
     @_BOTH_KINDS
@@ -357,7 +340,7 @@ class TestTheListIsWhatCountsOnTop:
         assert _on_top(seed_user, card) == Decimal("-55.00")
         assert _offers(seed_user, card).purchase_total == Decimal("55.00")
 
-        assert _tick(_statement(seed_user, card), purchases={movement.id}) == 1
+        assert _tick(_statement(seed_user, card), purchases={movement.ref}) == 1
 
         assert _on_top(seed_user, card) == Decimal("0.00")
         assert _offers(seed_user, card).is_empty

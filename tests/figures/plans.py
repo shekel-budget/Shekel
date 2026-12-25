@@ -8,8 +8,9 @@ it.  Each has:
 * ``held``: what it still moves its account by, signed: an open envelope's unspent budget, and
   nothing once it is settled.
 
-An envelope that holds purchases also has ``spent``, ``spent-on-cards`` and ``left``, and a row an
-earlier envelope was carried into has ``carried-from-<that row>``.
+An envelope that holds purchases also has ``spent``, ``spent-on-cards`` and ``left``, below zero
+where more was spent than planned, and a row an earlier envelope was carried into has
+``carried-from-<that row>``.
 """
 
 from collections.abc import Iterator
@@ -23,9 +24,6 @@ from app.services.balance_at import BalanceContext
 from app.services.transfer_legs import PlanItem, cell_key, side_legs
 from tests.figures.names import plan_name
 from tests.figures.owners import Owner
-
-#: What ``entry_service.build_entry_sums_dict`` calls each figure of an envelope's purchases.
-_PURCHASES = {"spent": "total", "spent-on-cards": "credit", "left": "remaining"}
 
 
 def read(owner: Owner) -> "Iterator[tuple[tuple[str, str], Decimal]]":
@@ -47,8 +45,11 @@ def read(owner: Owner) -> "Iterator[tuple[tuple[str, str], Decimal]]":
         yield (plan_name(cell_key(item)), "held"), amount
     yield from _carried(cash_ledger.carries_by_key(items, basis))
     for row_id, purchases in entry_service.build_entry_sums_dict(rows, budgeted).items():
-        for figure, called in _PURCHASES.items():
-            yield (plan_name(row_id), figure), purchases[called]
+        for figure, amount in (
+            ("spent", purchases["total"]), ("spent-on-cards", purchases["credit"]),
+            ("left", purchases["left"] - purchases["over"]),
+        ):
+            yield (plan_name(row_id), figure), amount
 
 
 def _carried(carries_by_key: "dict") -> "Iterator[tuple[tuple[str, str], Decimal]]":

@@ -38,12 +38,11 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.ref import TransactionType
-from app.models.transaction_entry import TransactionEntry
 
 from tests._cards import add_card
+from tests._events import bought
 from tests._test_helpers import (
     current_pay_period,
-    figure_source_columns,
     generate_row_of,
     make_expense_template,
     one_off_row_of,
@@ -110,27 +109,13 @@ def _create_plain_txn_in_period(
     return txn
 
 
-def _add_entry(
-    txn, seed_user, amount, account_id=None, description="Purchase",
-):
-    """Add a purchase entry to a transaction (dated inside the period).
+def _add_entry(txn, amount, account=None):
+    """Record a purchase on a transaction (dated inside the period).
 
-    *account_id* is the account the purchase's money moved on, the row's
-    when ``None``; a card's puts it on the card.
+    *account* is the account the purchase's money moved on, the row's
+    when ``None``; a card puts it on the card.
     """
-    entry = TransactionEntry(
-        **figure_source_columns(),
-        transaction_id=txn.id,
-        account_id=txn.account_id if account_id is None else account_id,
-        owner_id=txn.user_id,
-        user_id=seed_user["user"].id,
-        amount=amount,
-        description=description,
-        purchased_on=txn.pay_period.start_date,
-    )
-    db.session.add(entry)
-    db.session.flush()
-    return entry
+    bought(txn, amount, txn.pay_period.start_date, account=account)
 
 
 # -- Route-level: progress display through the pulse STREET band -----
@@ -156,11 +141,9 @@ class TestDashboardEntryProgressDisplay:
             txn, _ = _create_tracked_txn_in_period(
                 seed_user, period, estimated=Decimal("500.00"),
             )
-            _add_entry(txn, seed_user, Decimal("150.00"))
-            _add_entry(txn, seed_user, Decimal("80.00"))
-            _add_entry(
-                txn, seed_user, Decimal("100.00"), account_id=add_card(seed_user).id,
-            )
+            _add_entry(txn, Decimal("150.00"))
+            _add_entry(txn, Decimal("80.00"))
+            _add_entry(txn, Decimal("100.00"), account=add_card(seed_user))
             db.session.commit()
 
             resp = auth_client.get("/dashboard")
@@ -225,8 +208,8 @@ class TestDashboardEntryProgressDisplay:
             txn, _ = _create_tracked_txn_in_period(
                 seed_user, period, estimated=Decimal("500.00"),
             )
-            _add_entry(txn, seed_user, Decimal("300.00"))
-            _add_entry(txn, seed_user, Decimal("250.00"))
+            _add_entry(txn, Decimal("300.00"))
+            _add_entry(txn, Decimal("250.00"))
             db.session.commit()
 
             resp = auth_client.get("/dashboard")
@@ -255,7 +238,7 @@ class TestDashboardEntryProgressDisplay:
             txn, _ = _create_tracked_txn_in_period(
                 seed_user, period, estimated=Decimal("500.00"),
             )
-            _add_entry(txn, seed_user, Decimal("200.00"))
+            _add_entry(txn, Decimal("200.00"))
             db.session.commit()
 
             resp = auth_client.get("/dashboard")
@@ -273,9 +256,7 @@ class TestDashboardEntryProgressDisplay:
             txn, _ = _create_tracked_txn_in_period(
                 seed_user, period, estimated=Decimal("500.00"),
             )
-            _add_entry(
-                txn, seed_user, Decimal("75.00"), account_id=add_card(seed_user).id,
-            )
+            _add_entry(txn, Decimal("75.00"), account=add_card(seed_user))
             db.session.commit()
 
             resp = auth_client.get("/dashboard")
@@ -301,8 +282,8 @@ class TestDashboardEntryProgressDisplay:
             txn, _ = _create_tracked_txn_in_period(
                 seed_user, period, estimated=Decimal("500.00"),
             )
-            _add_entry(txn, seed_user, Decimal("125.00"))
-            _add_entry(txn, seed_user, Decimal("75.00"))
+            _add_entry(txn, Decimal("125.00"))
+            _add_entry(txn, Decimal("75.00"))
             db.session.commit()
 
             resp = auth_client.get("/dashboard")
@@ -364,7 +345,7 @@ class TestDashboardRegressionWithEntries:
             tracked, _ = _create_tracked_txn_in_period(
                 seed_user, period, estimated=Decimal("500.00"),
             )
-            _add_entry(tracked, seed_user, Decimal("200.00"))
+            _add_entry(tracked, Decimal("200.00"))
             _create_plain_txn_in_period(
                 seed_user, period, name="Rent",
                 estimated=Decimal("1200.00"),
@@ -396,7 +377,7 @@ class TestDashboardRegressionWithEntries:
             txn, _ = _create_tracked_txn_in_period(
                 seed_user, period, estimated=Decimal("500.00"),
             )
-            _add_entry(txn, seed_user, Decimal("125.50"))
+            _add_entry(txn, Decimal("125.50"))
             db.session.commit()
 
             resp = auth_client.get(
@@ -420,7 +401,7 @@ class TestDashboardRegressionWithEntries:
             txn, _ = _create_tracked_txn_in_period(
                 seed_user, period, estimated=Decimal("500.00"),
             )
-            _add_entry(txn, seed_user, Decimal("200.00"))
+            _add_entry(txn, Decimal("200.00"))
             db.session.commit()
 
             resp = auth_client.get("/dashboard")

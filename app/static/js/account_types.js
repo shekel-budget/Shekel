@@ -25,7 +25,8 @@ document.addEventListener("DOMContentLoaded", function () {
   document.querySelectorAll(".acct-type-category").forEach(function (select) {
     var form = select.closest("form");
     select.addEventListener("change", function () { updateFlagVisibility(form); });
-    updateFlagVisibility(form);
+    // Not as the script runs: the browser's Back puts the category picked back later.
+    window.addEventListener("pageshow", function () { updateFlagVisibility(form); });
   });
   document.querySelectorAll(".acct-type-amort-cb").forEach(function (cb) {
     var form = cb.closest("form");

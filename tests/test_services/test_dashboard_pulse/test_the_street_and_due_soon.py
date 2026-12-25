@@ -5,9 +5,9 @@ due-soon rows and their stations, one per calendar day.
 from datetime import date
 
 from app.services import dashboard_service
-from tests._test_helpers import last_covered_day, dashboard_section
+from tests._test_helpers import add_txn, dashboard_section, last_covered_day
 
-from ._helpers import _CURRENT_IDX, _add_expense, _undated_transfer_out
+from ._helpers import _CURRENT_IDX, _undated_transfer_out
 
 
 # ── Street: period day-span and today's offset, shared basis ────────
@@ -51,13 +51,13 @@ class TestPulseStreet:
         """
         with app.app_context():
             current = seed_periods[_CURRENT_IDX]
-            _add_expense(
-                db.session, seed_user, current,
-                "Due on end", "10.00", due_date=last_covered_day(current),
+            add_txn(
+                db.session, seed_user, current, "Due on end", "10.00",
+                due_date=last_covered_day(current),
             )
-            _add_expense(
-                db.session, seed_user, current,
-                "Due on start", "20.00", due_date=current.start_date,
+            add_txn(
+                db.session, seed_user, current, "Due on start", "20.00",
+                due_date=current.start_date,
             )
             db.session.commit()
 
@@ -89,13 +89,13 @@ class TestPulseDueSoon:
         the current-period bill is in due_soon.
         """
         with app.app_context():
-            _add_expense(
-                db.session, seed_user, seed_periods[_CURRENT_IDX],
-                "Current bill", "100.00", due_date=date(2026, 3, 22),
+            add_txn(
+                db.session, seed_user, seed_periods[_CURRENT_IDX], "Current bill", "100.00",
+                due_date=date(2026, 3, 22),
             )
-            _add_expense(
-                db.session, seed_user, seed_periods[_CURRENT_IDX + 1],
-                "Next bill", "200.00", due_date=date(2026, 3, 30),
+            add_txn(
+                db.session, seed_user, seed_periods[_CURRENT_IDX + 1], "Next bill", "200.00",
+                due_date=date(2026, 3, 30),
             )
             db.session.commit()
 
@@ -116,9 +116,9 @@ class TestPulseDueSoon:
         dated rows.
         """
         with app.app_context():
-            _add_expense(
-                db.session, seed_user, seed_periods[_CURRENT_IDX],
-                "Dated bill", "100.00", due_date=date(2026, 3, 22),
+            add_txn(
+                db.session, seed_user, seed_periods[_CURRENT_IDX], "Dated bill", "100.00",
+                due_date=date(2026, 3, 22),
             )
             _undated_transfer_out(
                 db.session, seed_user, seed_periods[_CURRENT_IDX],
@@ -149,13 +149,13 @@ class TestPulseDueSoon:
     ):
         """Dated due-soon rows sort by due_date ascending."""
         with app.app_context():
-            _add_expense(
-                db.session, seed_user, seed_periods[_CURRENT_IDX],
-                "Late", "100.00", due_date=date(2026, 3, 25),
+            add_txn(
+                db.session, seed_user, seed_periods[_CURRENT_IDX], "Late", "100.00",
+                due_date=date(2026, 3, 25),
             )
-            _add_expense(
-                db.session, seed_user, seed_periods[_CURRENT_IDX],
-                "Early", "100.00", due_date=date(2026, 3, 15),
+            add_txn(
+                db.session, seed_user, seed_periods[_CURRENT_IDX], "Early", "100.00",
+                due_date=date(2026, 3, 15),
             )
             db.session.commit()
 
@@ -189,9 +189,9 @@ class TestPulseDueSoonStations:
         """
         with app.app_context():
             for name in ("A bill", "B bill", "C bill", "D bill"):
-                _add_expense(
-                    db.session, seed_user, seed_periods[_CURRENT_IDX],
-                    name, "10.00", due_date=date(2026, 3, 15),
+                add_txn(
+                    db.session, seed_user, seed_periods[_CURRENT_IDX], name, "10.00",
+                    due_date=date(2026, 3, 15),
                 )
             db.session.commit()
 
@@ -218,13 +218,13 @@ class TestPulseDueSoonStations:
         (day_offset 2) yield two stations ordered by day_offset [2, 9].
         """
         with app.app_context():
-            _add_expense(
-                db.session, seed_user, seed_periods[_CURRENT_IDX],
-                "Later", "10.00", due_date=date(2026, 3, 22),
+            add_txn(
+                db.session, seed_user, seed_periods[_CURRENT_IDX], "Later", "10.00",
+                due_date=date(2026, 3, 22),
             )
-            _add_expense(
-                db.session, seed_user, seed_periods[_CURRENT_IDX],
-                "Earlier", "10.00", due_date=date(2026, 3, 15),
+            add_txn(
+                db.session, seed_user, seed_periods[_CURRENT_IDX], "Earlier", "10.00",
+                due_date=date(2026, 3, 15),
             )
             db.session.commit()
 
@@ -244,9 +244,9 @@ class TestPulseDueSoonStations:
     ):
         """One dated bill -> a one-item station with extra_count 0."""
         with app.app_context():
-            _add_expense(
-                db.session, seed_user, seed_periods[_CURRENT_IDX],
-                "Solo", "10.00", due_date=date(2026, 3, 18),
+            add_txn(
+                db.session, seed_user, seed_periods[_CURRENT_IDX], "Solo", "10.00",
+                due_date=date(2026, 3, 18),
             )
             db.session.commit()
 
@@ -270,9 +270,9 @@ class TestPulseDueSoonStations:
         """
         with app.app_context():
             for name in ("First", "Second"):
-                _add_expense(
-                    db.session, seed_user, seed_periods[_CURRENT_IDX],
-                    name, "10.00", due_date=date(2026, 3, 22),
+                add_txn(
+                    db.session, seed_user, seed_periods[_CURRENT_IDX], name, "10.00",
+                    due_date=date(2026, 3, 22),
                 )
             db.session.commit()
 
@@ -295,9 +295,9 @@ class TestPulseDueSoonStations:
         this period" shelf renders.
         """
         with app.app_context():
-            _add_expense(
-                db.session, seed_user, seed_periods[_CURRENT_IDX],
-                "Dated", "10.00", due_date=date(2026, 3, 18),
+            add_txn(
+                db.session, seed_user, seed_periods[_CURRENT_IDX], "Dated", "10.00",
+                due_date=date(2026, 3, 18),
             )
             _undated_transfer_out(
                 db.session, seed_user, seed_periods[_CURRENT_IDX],

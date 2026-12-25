@@ -27,7 +27,6 @@ from app.exceptions import PayPeriodDiscardRequired, PayPeriodRemovalRefused
 from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import (
     carry_forward_service,
     pay_period_admin,
@@ -37,10 +36,10 @@ from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import calendar_for
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
+from tests._events import bought
 from tests._test_helpers import (
     cadence_payload,
     create_account_of_type,
-    figure_source_columns,
     generate_row_of,
     make_expense_template,
     record_paydays_across_a_hole,
@@ -59,15 +58,9 @@ def _carry(seed_user, source_period, target_period):
     db.session.commit()
 
 
-def _spend(seed_user, row, amount):
+def _spend(row, amount):
     """Record one purchase of *amount* on *row*, on its payday, and commit."""
-    db.session.add(TransactionEntry(
-        **figure_source_columns(),
-        transaction_id=row.id, account_id=row.account_id,
-        owner_id=row.user_id, user_id=seed_user["user"].id,
-        amount=Decimal(amount), description="Kroger",
-        purchased_on=row.pay_period.start_date,
-    ))
+    bought(row, Decimal(amount), row.pay_period.start_date, description="Kroger")
     db.session.commit()
 
 
@@ -85,7 +78,7 @@ def _carried(seed_user, periods, spent="40.00"):
     )
     source = generate_row_of(template, periods[0])
     target = generate_row_of(template, periods[1])
-    _spend(seed_user, source, spent)
+    _spend(source, spent)
     _carry(seed_user, periods[0], periods[1])
     assert source.rolled_into is target, "fixture: the carry is linked"
     assert resolved_amount(target) == Decimal("200.00") - Decimal(spent)
@@ -273,7 +266,7 @@ class TestTheOldEnvelopeLeaves:
         with app.app_context():
             first, second = _carried(seed_user, seed_periods)
             third = generate_row_of(first.template, seed_periods[2])
-            _spend(seed_user, second, spent)
+            _spend(second, spent)
             _carry(seed_user, seed_periods[1], seed_periods[2])
             assert resolved_amount(third) == Decimal(worth)
             payday = seed_periods[2].start_date.strftime("%b %-d")
@@ -492,7 +485,7 @@ class TestRemovingThePaychecksThemselves:
         """A purchase on the carried-into row makes it the owner's, said once."""
         with app.app_context():
             _source, target = _carried(seed_user, seed_periods)
-            _spend(seed_user, target, "5.00")
+            _spend(target, "5.00")
             db.session.commit()
 
             with pytest.raises(PayPeriodRemovalRefused) as refused:

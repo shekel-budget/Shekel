@@ -36,10 +36,9 @@ class TestSpentOnACard:
         """A purchase from the row's own account adds nothing."""
         del app
         card = add_card(seed_user)
-        txn, user = seed_entry_template["transaction"], seed_user["user"]
-        bought = [_make_entry(txn, user, amount=amount) for amount in amounts] + [
-            _make_entry(txn, user, amount=amount, account_id=card.id)
-            for amount in on_the_card
+        txn = seed_entry_template["transaction"]
+        bought = [_make_entry(txn, amount=amount) for amount in amounts] + [
+            _make_entry(txn, amount=amount, account=card) for amount in on_the_card
         ]
 
         assert entry_service.spent_on_a_card(

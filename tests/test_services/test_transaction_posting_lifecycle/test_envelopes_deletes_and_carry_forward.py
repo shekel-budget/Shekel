@@ -69,7 +69,7 @@ class TestEnvelopePostingLifecycle:
                 seed_user, db.session, seed_periods[0], "Food", Decimal("100.00"),
             )
             self._posted_purchase(seed_user, txn, "60.00")
-            _add_purchase(seed_user, txn, "40.00")
+            _add_purchase(txn, "40.00")
             db.session.commit()
             txn_id = txn.id
 
@@ -109,7 +109,7 @@ class TestEnvelopePostingLifecycle:
         Two acts because the entry doors are two: the purchase is recorded, then
         the day it posted is.  Both move what the case grades.
         """
-        entry = _add_purchase(seed_user, txn, amount)
+        entry = _add_purchase(txn, amount)
         db.session.flush()
         return entry_service.update_entry(
             entry.id, seed_user["user"].id,
@@ -298,7 +298,7 @@ class TestEnvelopePostingLifecycle:
             txn = create_envelope_txn(
                 seed_user, db.session, seed_periods[0], "Food", Decimal("100.00"),
             )
-            entry = _add_purchase(seed_user, txn, "40.00")
+            entry = _add_purchase(txn, "40.00")
             db.session.commit()
             entry_id = entry.id
             purchased_on = entry.purchased_on

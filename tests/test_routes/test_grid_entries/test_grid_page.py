@@ -10,9 +10,8 @@ import pytest
 from app.extensions import db
 from app.routes._render_helpers import fragment_basis
 from app.services.cash_ledger import own_amounts_by_key
-from app.services.settle_day_writer import record_settle_day
 
-from tests._test_helpers import an_entered_day, current_pay_period
+from tests._test_helpers import current_pay_period
 
 from ._helpers import _lists, _create_tracked_txn, _add_entry
 
@@ -42,11 +41,8 @@ class TestGridPageEntrySums:
                 seed_user, seed_periods_today, period_index=period_idx,
             )
             payday = seed_periods_today[period_idx].start_date
-            _add_entry(txn, seed_user, Decimal("180.00"), purchased_on=payday)
-            _add_entry(
-                txn, seed_user, Decimal("70.00"),
-                purchased_on=payday - timedelta(days=1),
-            )
+            _add_entry(txn, Decimal("180.00"), purchased_on=payday)
+            _add_entry(txn, Decimal("70.00"), purchased_on=payday - timedelta(days=1))
             db.session.commit()
 
             resp = auth_client.get("/grid")
@@ -104,12 +100,12 @@ class TestTheEntryListContextHasOneProducer:
 
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            inside = _add_entry(txn, seed_user, Decimal("150.00"))
-            outside = _add_entry(txn, seed_user, Decimal("80.00"))
-            unobserved = _add_entry(txn, seed_user, Decimal("20.00"))
             asserted_on = seed_periods_today[0].start_date
-            record_settle_day(inside, an_entered_day(asserted_on))
-            record_settle_day(outside, an_entered_day(asserted_on + timedelta(days=1)))
+            inside = _add_entry(txn, Decimal("150.00"), bank_day=asserted_on)
+            outside = _add_entry(
+                txn, Decimal("80.00"), bank_day=asserted_on + timedelta(days=1),
+            )
+            unobserved = _add_entry(txn, Decimal("20.00"))
             append_balance_assertion(
                 db.session, seed_user["account"],
                 Decimal("1000.00"), settle_instant_on(asserted_on),

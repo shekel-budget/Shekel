@@ -907,21 +907,12 @@ class SelectedCadence:
             read off the same :class:`~app.services.recurrence.CadenceReading`
             as the other two so the form cannot preselect a cadence and
             forget its ceiling.
-        ceiling_applies: Whether the ceiling control starts ENABLED -- the
-            preselected unit can put two occurrences in a month
-            (:func:`~app.services.recurrence.can_repeat_within_month`).  A
-            fact about the unit rather than the value: a paycheck rule with
-            no ceiling still renders an empty, enabled box, and a monthly
-            rule renders it disabled so the control posts nothing.  Served
-            here so the server renders the state the script would set,
-            which is what makes the form correct before any script runs.
     """
 
     unit_id: int
     interval_n: int
     placement_id: int
     max_per_month: int | None
-    ceiling_applies: bool
 
 
 def selected_cadence(reading: CadenceReading) -> SelectedCadence:
@@ -966,7 +957,6 @@ def selected_cadence(reading: CadenceReading) -> SelectedCadence:
         interval_n=reading.cadence.interval_n,
         placement_id=ref_cache.period_placement_id(reading.placement),
         max_per_month=reading.cadence.max_per_month,
-        ceiling_applies=can_repeat_within_month(reading.cadence.unit),
     )
 
 

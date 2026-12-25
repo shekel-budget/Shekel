@@ -2,9 +2,12 @@
 
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.category import Category
 from app.models.ref import TransactionType
+from tests._form_controls import rendered_form_controls
 from tests._test_helpers import one_off_row_of
 
 from ._helpers import _create_other_user_category
@@ -310,9 +313,8 @@ class TestCategoryGroupDropdown:
             assert '<option value="Home">' in html
             assert '<option value="Income">' in html
 
-            # Sentinel option for adding a new group.
-            assert '__new__' in html
-            assert "Add new group" in html
+            # The line for adding a new group, which names none.
+            assert '<option value="">+ Add new group</option>' in html
 
     def test_add_form_groups_sorted_alphabetically(self, app, auth_client, seed_user):
         """Dropdown options are sorted alphabetically, with 'Add new group' last."""
@@ -331,12 +333,12 @@ class TestCategoryGroupDropdown:
             family_pos = select_html.index('value="Family"')
             home_pos = select_html.index('value="Home"')
             income_pos = select_html.index('value="Income"')
-            new_pos = select_html.index('value="__new__"')
+            new_pos = select_html.index('value=""')
 
             assert auto_pos < credit_pos < family_pos < home_pos < income_pos < new_pos
 
     def test_add_to_existing_group_via_dropdown(self, app, auth_client, seed_user):
-        """Creating a category with an existing group name works via hidden input."""
+        """Creating a category under an existing group's name files it there."""
         with app.app_context():
             resp = auth_client.post("/categories", data={
                 "group_name": "Auto",
@@ -404,9 +406,10 @@ class TestCategoryGroupDropdown:
             resp = auth_client.get("/settings?section=categories")
             html = resp.data.decode()
 
-            # The add form select exists with only the sentinel option.
-            assert 'id="add-group-select"' in html
-            assert '__new__' in html
+            # The add form select exists with only the line for a new group.
+            select = html[html.index('id="add-group-select"'):]
+            assert select[:select.index("</select>")].count("<option") == 1
+            assert '<option value="">+ Add new group</option>' in html
 
             # The custom text field is visible (no d-none class on container).
             # When group_names is empty, the div should NOT have d-none.
@@ -430,28 +433,9 @@ class TestCategoryGroupDropdown:
             assert f'id="edit-group-select-{cat_a.id}"' in html
             assert f'id="edit-group-select-{cat_b.id}"' in html
 
-            # Both have their own hidden inputs.
-            assert f'id="edit-group-name-{cat_a.id}"' in html
-            assert f'id="edit-group-name-{cat_b.id}"' in html
-
             # Both have their own custom divs.
             assert f'id="edit-group-custom-{cat_a.id}"' in html
             assert f'id="edit-group-custom-{cat_b.id}"' in html
-
-    def test_add_form_hidden_input_name_is_group_name(self, app, auth_client, seed_user):
-        """Only the hidden input has name='group_name'; the select does not."""
-        with app.app_context():
-            resp = auth_client.get("/settings?section=categories")
-            html = resp.data.decode()
-
-            # The add form's select should NOT have name="group_name".
-            select_start = html.index('id="add-group-select"')
-            select_tag_start = html.rfind("<select", 0, select_start)
-            select_tag = html[select_tag_start:select_start + len('id="add-group-select"')]
-            assert 'name="group_name"' not in select_tag
-
-            # The hidden input has both the id and name.
-            assert 'id="add-group-name" name="group_name"' in html
 
     def test_group_dropdown_reflects_newly_created_group(self, app, auth_client, seed_user):
         """Creating a category with a new group adds it to the dropdown on next load."""
@@ -481,4 +465,45 @@ class TestCategoryGroupDropdown:
             assert "edit-group-select-" in html
             # Existing groups should appear as options.
             assert '<option value="Auto"' in html
-            assert '__new__' in html
+            assert '<option value="">+ Add new group</option>' in html
+
+
+class TestTheGroupPickedIsTheGroupSaved:
+    """What each form sends for a group, sent as a browser sends it (step#4991).
+
+    The list and the new group's box each post what they hold, and nothing holds a copy: a
+    hidden one posted the group the page opened on after the browser's Back had put another
+    choice back in the list.
+    """
+
+    @pytest.mark.parametrize("picked, typed, saved", [
+        pytest.param("Home", "", "Home", id="a-group-in-the-list"),
+        pytest.param("Home", "Pets", "Home", id="a-group-in-the-list-over-a-name-left-in-the-box"),
+        pytest.param("", "Pets", "Pets", id="a-new-group"),
+        pytest.param("", " Pets ", "Pets", id="a-new-group-typed-with-spaces"),
+        pytest.param("", "", None, id="neither"),
+        pytest.param("", "  ", None, id="a-new-group-of-spaces"),
+    ])
+    @pytest.mark.parametrize("door", ["add", "edit"])
+    def test_each_door(self, auth_client, seed_user, door, *, picked, typed, saved):
+        """The group in the list, or the one typed beside "+ Add new group"; else nothing."""
+        car = seed_user["categories"]["Car Payment"]
+        action = "/categories" if door == "add" else f"/categories/{car.id}/edit"
+        page = auth_client.get("/settings?section=categories").get_data(as_text=True)
+        drawn = rendered_form_controls(page, action)
+        assert (drawn["group_name"], drawn["new_group_name"]) == (["Auto"], [""])
+
+        answer = auth_client.post(action, data={
+            **drawn, "group_name": picked, "new_group_name": typed, "item_name": "Collar",
+        }, follow_redirects=True).get_data(as_text=True)
+
+        db.session.expire_all()
+        filed = [
+            category.group_name for category in
+            db.session.query(Category).filter_by(user_id=car.user_id, item_name="Collar")
+        ]
+        assert filed == ([] if saved is None else [saved])
+        assert ("Pets" in answer) == (saved == "Pets")
+        if saved is None:
+            assert "Please correct the highlighted errors" in answer or "cannot be blank" in answer
+            assert (car.group_name, car.item_name) == ("Auto", "Car Payment")

@@ -164,8 +164,10 @@
        POST" (this is read-only navigation, no state change).
        Submission is wired in `app/static/js/mobile_grid.js` via a
        delegated `change` listener (CSP-friendly per CLAUDE.md
-       "No inline scripts"). #}
-  <form action="{{ url_for('grid.index') }}" method="get" class="mb-3">
+       "No inline scripts").  A pick leaves for that period's page, so the
+       browser does not put it back after Back (`autocomplete="off"`): the
+       list would name a period this page does not show (step#4991). #}
+  <form action="{{ url_for('grid.index') }}" method="get" class="mb-3" autocomplete="off">
     <input type="hidden" name="periods" value="1">
     <select name="offset"
             class="form-select form-select-sm"

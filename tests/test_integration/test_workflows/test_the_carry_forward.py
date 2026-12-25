@@ -9,6 +9,7 @@ from app.models.ref import Status, TransactionType
 from app.models.transaction import Transaction
 from app.services import carry_forward_service
 from app.services.balance_at import BalanceContext
+from tests._events import paid
 from tests._test_helpers import one_off_row_of, resolved_amount
 
 
@@ -153,7 +154,6 @@ class TestCarryForwardEdgeCases:
         Carried-forward 'projected' transactions are appended, not merged.
         """
         with app.app_context():
-            done = db.session.query(Status).filter_by(name="Paid").one()
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
 
             # Create 2 existing 'done' transactions in the TARGET period.
@@ -169,7 +169,7 @@ class TestCarryForwardEdgeCases:
                     transaction_type_id=expense_type.id,
                     category_id=seed_user["categories"]["Rent"].id,
                 )
-                txn.status_id = done.id
+                paid(txn)
                 db.session.flush()
                 existing_ids.append(txn.id)
 
@@ -254,7 +254,10 @@ class TestCarryForwardEdgeCases:
                     transaction_type_id=expense_type.id,
                     category_id=seed_user["categories"]["Groceries"].id,
                 )
-                txn.status_id = status.id
+                if status is done:
+                    paid(txn)
+                else:
+                    txn.status_id = status.id
             db.session.commit()
 
             count = carry_forward_service.carry_forward_unpaid(
@@ -302,7 +305,10 @@ class TestCarryForwardEdgeCases:
                     transaction_type_id=expense_type.id,
                     category_id=seed_user["categories"]["Groceries"].id,
                 )
-                txn.status_id = status.id
+                if status is done:
+                    paid(txn)
+                else:
+                    txn.status_id = status.id
             db.session.commit()
 
             count = carry_forward_service.carry_forward_unpaid(

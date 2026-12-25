@@ -557,8 +557,8 @@ class TestWhatATickBooks:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            _make_entry(txn, seed_user["user"], amount="40.00")
-            _make_entry(txn, seed_user["user"], amount="60.00")
+            _make_entry(txn, amount="40.00")
+            _make_entry(txn, amount="60.00")
             db.session.commit()
 
             offer = self._offered(seed_user)[txn.id]
@@ -665,7 +665,7 @@ class TestWhatATickBooks:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            _make_entry(txn, seed_user["user"], amount="40.00")
+            _make_entry(txn, amount="40.00")
             db.session.commit()
 
             assert self._settle(
@@ -718,8 +718,8 @@ class TestWhatATickBooks:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            _make_entry(txn, seed_user["user"], amount="40.00")
-            _make_entry(txn, seed_user["user"], amount="60.00")
+            _make_entry(txn, amount="40.00")
+            _make_entry(txn, amount="60.00")
             db.session.commit()
 
             result = outstanding_set_of(_reconciled(seed_user))

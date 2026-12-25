@@ -12,22 +12,24 @@ from app.services import cash_ledger, dashboard_service
 from app.services.dashboard_service import _pulse
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
+from tests._events import bought
 from tests._test_helpers import (
-    one_off_row_of,
-    record_paydays_across_a_hole,
-    rhythm_of,
-    last_covered_day,
     account_never_asserted,
     add_anchor_history as _add_anchor_history,
+    add_txn,
     create_hysa_account,
     dashboard_section,
+    last_covered_day,
     make_investment_account,
+    one_off_row_of,
     reassert_balance_on,
+    record_paydays_across_a_hole,
+    rhythm_of,
     set_default_grid_account,
     settle_instant_on,
 )
 
-from ._helpers import _CURRENT_IDX, _TODAY, _add_expense, _add_tracked_expense, _add_entry
+from ._helpers import _CURRENT_IDX, _TODAY, _add_tracked_expense
 
 
 # ── Hero: balance, captions, staleness, next paycheck ───────────────
@@ -248,9 +250,8 @@ class TestHeroChartIdentity:
         """
         with app.app_context():
             current = seed_periods[_CURRENT_IDX]
-            _add_expense(
-                db.session, seed_user, current, "Rent", "300.00",
-                due_date=date(2026, 3, 18),
+            add_txn(
+                db.session, seed_user, current, "Rent", "300.00", due_date=date(2026, 3, 18),
             )
             one_off_row_of(
                 current,
@@ -264,9 +265,7 @@ class TestHeroChartIdentity:
             tracked = _add_tracked_expense(
                 db.session, seed_user, current, "Groceries", "150.00",
             )
-            _add_entry(
-                db.session, seed_user, tracked, "40.00", date(2026, 3, 17),
-            )
+            bought(tracked, Decimal("40.00"), date(2026, 3, 17))
             db.session.commit()
 
             result = dashboard_service.compute_pulse_section(
@@ -516,9 +515,9 @@ class TestOneClockPerRender:
         pass pinned to 2026-03-13, 4 days out from one pinned to 2026-03-20.
         """
         with app.app_context():
-            _add_expense(
-                db.session, seed_user, seed_periods[_CURRENT_IDX],
-                "Water Bill", "50.00", due_date=date(2026, 3, 24),
+            add_txn(
+                db.session, seed_user, seed_periods[_CURRENT_IDX], "Water Bill", "50.00",
+                due_date=date(2026, 3, 24),
             )
             db.session.commit()
 

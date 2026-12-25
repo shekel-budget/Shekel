@@ -31,8 +31,8 @@ class TestBuildEntrySumsDict:
         """Tracked txn with only debit entries: credit sum is Decimal('0')."""
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("100.00"))
-            _add_entry(txn, seed_user, Decimal("50.00"))
+            _add_entry(txn, Decimal("100.00"))
+            _add_entry(txn, Decimal("50.00"))
             db.session.commit()
 
             result = _sums([txn])
@@ -50,7 +50,7 @@ class TestBuildEntrySumsDict:
         with app.app_context():
             card = add_card(seed_user)
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("75.00"), account_id=card.id)
+            _add_entry(txn, Decimal("75.00"), account=card)
             db.session.commit()
 
             result = _sums([txn])
@@ -65,9 +65,9 @@ class TestBuildEntrySumsDict:
         with app.app_context():
             card = add_card(seed_user)
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("150.00"))
-            _add_entry(txn, seed_user, Decimal("80.00"))
-            _add_entry(txn, seed_user, Decimal("100.00"), account_id=card.id)
+            _add_entry(txn, Decimal("150.00"))
+            _add_entry(txn, Decimal("80.00"))
+            _add_entry(txn, Decimal("100.00"), account=card)
             db.session.commit()
 
             result = _sums([txn])
@@ -104,16 +104,14 @@ class TestBuildEntrySumsDict:
             txn1, _ = _create_tracked_txn(
                 seed_user, seed_periods_today, estimated=Decimal("500.00"),
             )
-            _add_entry(txn1, seed_user, Decimal("100.00"))
+            _add_entry(txn1, Decimal("100.00"))
 
             txn2, _ = _create_tracked_txn(
                 seed_user, seed_periods_today, period_index=1,
                 estimated=Decimal("300.00"),
             )
-            _add_entry(txn2, seed_user, Decimal("250.00"))
-            _add_entry(
-                txn2, seed_user, Decimal("50.00"), account_id=add_card(seed_user).id,
-            )
+            _add_entry(txn2, Decimal("250.00"))
+            _add_entry(txn2, Decimal("50.00"), account=add_card(seed_user))
             db.session.commit()
 
             result = _sums([txn1, txn2])
@@ -144,8 +142,8 @@ class TestBuildEntrySumsDict:
         """
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("150.00"))
-            _add_entry(txn, seed_user, Decimal("80.00"))
+            _add_entry(txn, Decimal("150.00"))
+            _add_entry(txn, Decimal("80.00"))
             db.session.commit()
 
             sums = _sums([txn])[txn.id]
@@ -164,7 +162,7 @@ class TestBuildEntrySumsDict:
         """
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("600.00"))
+            _add_entry(txn, Decimal("600.00"))
             db.session.commit()
 
             sums = _sums([txn])[txn.id]
@@ -196,8 +194,8 @@ class TestBuildEntryListsDict:
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
             payday = seed_periods_today[0].start_date
-            _add_entry(txn, seed_user, Decimal("150.00"), purchased_on=payday)
-            _add_entry(txn, seed_user, Decimal("80.00"), purchased_on=payday)
+            _add_entry(txn, Decimal("150.00"), purchased_on=payday)
+            _add_entry(txn, Decimal("80.00"), purchased_on=payday)
             db.session.commit()
 
             result = _lists([txn])
@@ -249,12 +247,11 @@ class TestBuildEntryListsDict:
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
             payday = seed_periods_today[0].start_date
             inside = _add_entry(
-                txn, seed_user, Decimal("10.00"),
-                description="On the payday", purchased_on=payday,
+                txn, Decimal("10.00"), description="On the payday", purchased_on=payday,
             )
             outside = _add_entry(
-                txn, seed_user, Decimal("20.00"), description="The day before",
-                purchased_on=payday - timedelta(days=1),
+                txn, Decimal("20.00"),
+                description="The day before", purchased_on=payday - timedelta(days=1),
             )
             db.session.commit()
 
@@ -282,7 +279,7 @@ class TestBuildEntryListsDict:
         """
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("10.00"))
+            _add_entry(txn, Decimal("10.00"))
             db.session.commit()
             budgets = fragment_amounts(txn).budgets
 
@@ -328,7 +325,7 @@ class TestBuildEntryListsDict:
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
             for amount in amounts:
-                _add_entry(txn, seed_user, Decimal(amount))
+                _add_entry(txn, Decimal(amount))
             db.session.commit()
 
             assert _lists([txn])[txn.id].remaining == Decimal(remaining)
@@ -405,13 +402,13 @@ class TestBuildEntryListsDict:
             txn1, _ = _create_tracked_txn(
                 seed_user, seed_periods_today, estimated=Decimal("500.00"),
             )
-            _add_entry(txn1, seed_user, Decimal("100.00"))
+            _add_entry(txn1, Decimal("100.00"))
 
             txn2, _ = _create_tracked_txn(
                 seed_user, seed_periods_today, period_index=1,
                 estimated=Decimal("300.00"),
             )
-            _add_entry(txn2, seed_user, Decimal("250.00"))
+            _add_entry(txn2, Decimal("250.00"))
             db.session.commit()
 
             result = _lists([txn1, txn2])

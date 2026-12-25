@@ -23,7 +23,8 @@ from werkzeug.datastructures import MultiDict
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.services import transaction_service
-from tests._test_helpers import add_entry, add_txn, create_account_via_service
+from tests._events import bought
+from tests._test_helpers import add_txn, create_account_via_service
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought
@@ -74,7 +75,7 @@ def _opened_jan_20(seed_user, seed_periods, kind, held):
         _bought(seed_user, seed_periods, account, _JAN_18)
     else:
         row = _envelope(seed_user, seed_periods[1], "500.00", on_card=account)
-        add_entry(db.session, seed_user, row, Decimal("55.00"), _JAN_18)
+        bought(row, Decimal("55.00"), _JAN_18)
         db.session.commit()
     return account
 
@@ -150,7 +151,7 @@ class TestTheBalanceForm:
     def test_checking_names_none(self, auth_client, seed_user, seed_periods):
         """$55.00 bought from checking and not posted: no line about counting on top."""
         row = _envelope(seed_user, seed_periods[1], "500.00")
-        add_entry(db.session, seed_user, row, Decimal("55.00"), _JAN_18)
+        bought(row, Decimal("55.00"), _JAN_18)
         db.session.commit()
         words = _words(_preview(auth_client, seed_user["account"], _JAN_20, "1000.00"))
 
@@ -251,7 +252,7 @@ class TestTheCardsList:
         """
         checking = seed_user["account"]
         row = _envelope(seed_user, seed_periods[1], "500.00")
-        add_entry(db.session, seed_user, row, Decimal("55.00"), _JAN_18)
+        bought(row, Decimal("55.00"), _JAN_18)
         _true_up(checking, "-1000.00", _JAN_20)
 
         words = _words(_list(auth_client, checking))
@@ -562,10 +563,8 @@ class TestThePurchaseRow:
     ):
         """One not posted and one posted Jan 18, from checking."""
         row = _envelope(seed_user, seed_periods[1], "500.00")
-        add_entry(db.session, seed_user, row, Decimal("30.00"), _JAN_17)
-        add_entry(
-            db.session, seed_user, row, Decimal("55.00"), _JAN_18, settled_on=_JAN_18,
-        )
+        bought(row, Decimal("30.00"), _JAN_17)
+        bought(row, Decimal("55.00"), _JAN_18, bank_day=_JAN_18)
         db.session.commit()
 
         assert self._titles(auth_client, row) == [

@@ -3,8 +3,8 @@
  *
  * 1. Custom priority toggle: shows/hides the custom priority section
  *    based on strategy radio selection.
- * 2. Order serialization: before form submission, serializes the
- *    priority dropdowns into the hidden custom_order input.
+ * 2. Custom order: puts the priority dropdowns, read as one order, into
+ *    the request the form is about to send.
  * 3. Balance chart: renders a multi-line Chart.js chart from data-*
  *    attributes after HTMX swaps in the results partial.
  */
@@ -12,38 +12,34 @@ document.addEventListener("DOMContentLoaded", function () {
     var radios = document.querySelectorAll("[data-strategy-radio]");
     var customSection = document.getElementById("custom-priority-section");
     var form = document.getElementById("strategy-form");
-    var orderInput = document.getElementById("custom-order-input");
 
-    if (!radios.length || !customSection || !form || !orderInput) {
+    if (!radios.length || !customSection || !form) {
         return;
     }
 
-    // Toggle custom priority section visibility.
+    // Show the priority list only beside Custom.  By the class the template
+    // hides it with: Bootstrap's d-none is !important, so an inline style
+    // never showed it (finding#6795).
     function updateCustomVisibility() {
         var selected = document.querySelector("[data-strategy-radio]:checked");
-        if (selected && selected.value === "custom") {
-            customSection.style.display = "";
-        } else {
-            customSection.style.display = "none";
-        }
+        customSection.classList.toggle("d-none", !selected || selected.value !== "custom");
     }
 
     for (let i = 0; i < radios.length; i++) {
         radios[i].addEventListener("change", updateCustomVisibility);
     }
-    updateCustomVisibility();
+    // Not as the script runs: the browser's Back puts the strategy picked back later.
+    window.addEventListener("pageshow", updateCustomVisibility);
 
-    // Before HTMX sends the form, serialize the custom order.
+    // Into the request itself: htmx has read the form by the time it fires this,
+    // so a box written here would go out with the NEXT press (finding#6795).
     document.body.addEventListener("htmx:configRequest", function (evt) {
         if (evt.detail.elt !== form && !form.contains(evt.detail.elt)) {
             return;
         }
 
         var selected = document.querySelector("[data-strategy-radio]:checked");
-        if (!selected || selected.value !== "custom") {
-            orderInput.value = "";
-            return;
-        }
+        if (!selected || selected.value !== "custom") return;
 
         // Build priority -> account_id map from the select dropdowns.
         var selects = document.querySelectorAll("[data-custom-priority]");
@@ -61,7 +57,7 @@ document.addEventListener("DOMContentLoaded", function () {
         for (let k = 0; k < entries.length; k++) {
             ids.push(entries[k].accountId);
         }
-        orderInput.value = ids.join(",");
+        evt.detail.parameters.custom_order = ids.join(",");
     });
 });
 

@@ -186,7 +186,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             )
             source = generate_row_of(template, seed_periods[0])
             template.recurrence_rule = None
-            _add_entry(source, seed_user, "30.00")
+            _add_entry(source, "30.00")
             db.session.commit()
             source_id = source.id
             assert source.is_placed is True
@@ -239,7 +239,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             source = generate_row_of(template, seed_periods[0])
             sibling = generate_row_of(template, seed_periods[1])
             template.recurrence_rule = None
-            _add_entry(source, seed_user, "30.00")
+            _add_entry(source, "30.00")
             db.session.commit()
             sibling_id = sibling.id
 
@@ -281,8 +281,8 @@ class TestACarriedForwardLeftoverRowIsDated:
             source = generate_row_of(template, seed_periods[0])
             sibling = generate_row_of(template, seed_periods[1])
             template.recurrence_rule = None
-            _add_entry(source, seed_user, "30.00")
-            _add_entry(sibling, seed_user, "5.00")
+            _add_entry(source, "30.00")
+            _add_entry(sibling, "5.00")
             db.session.commit()
             transaction_service.settle_transaction(sibling, submitted=None)
             db.session.commit()
@@ -326,7 +326,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             )
             source = generate_row_of(template, seed_periods[0])
             template.recurrence_rule = None
-            _add_entry(source, seed_user, "30.00")
+            _add_entry(source, "30.00")
             target_start = derived_span(seed_periods[1]).start_date
             state_due_date(source, target_start)
             db.session.commit()

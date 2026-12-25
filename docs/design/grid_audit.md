@@ -235,3 +235,7 @@ typed in.
 | Paid and cancelled cards (`_paid_item_macros.html`, `_cancelled_item_macros.html`) | The day as a fact, with no box | The same | Leave |
 | The forms that add an item | No due date box | The same | Leave |
 | The grid cell's caption (`grid_view_service.due_captions_by_key`) | The due day where it is not the paycheck's own | The same: a day that says nothing new stays quiet, given or not | Leave |
+
+**Josh's picks (ruling#7006):** the words beside the box's name, small, only where no date was given
+("none given, shows as due Dec 31"); a date is taken back by emptying the box, with no button and no
+words saying so.

@@ -21,10 +21,12 @@ from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.pay_schedule import PaySchedule
+from app.models.recurrence_rule import RecurrenceRule
 from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext
 from app.services.card_terms import load_card_term_versions, set_terms
 from app.services.generation_schedule import GenerationSchedule
+from app.services.pay_history_write import set_history_opening
 from app.services.transfer_recurrence import generate_for_template
 from tests._test_helpers import (
     constraint_name_from,
@@ -276,6 +278,45 @@ class TestTheBackfill:
         run_migration_callable(PLACES.upgrade, db.session)
 
         assert _places("transactions", [first, third]) == {first: 1, third: 2}
+
+
+    def test_a_start_before_the_first_paycheck_refuses_until_the_day_said_is_cleared(
+        self, seed_user, seed_periods,
+    ):
+        """Starts Dec 19, the paychecks said to have begun Jun 1, 2025: Jan 2's place is unknown.
+
+        With the day cleared the line opens on Jan 2, its 1st.  Said again in Settings, the app
+        starts the line there, so both bills keep the place they were given.
+        """
+        user_id = seed_user["user"].id
+        expense = make_expense_template(db.session, seed_user)
+        rows = [generate_row_of(expense, seed_periods[k]).id for k in (0, 1)]
+        rule_id = expense.recurrence_rule.id
+        expense.recurrence_rule.starts_on = date(2025, 12, 19)
+        schedule = db.session.query(PaySchedule).filter_by(user_id=user_id).one()
+        schedule.history_opens_on = date(2025, 6, 1)
+        db.session.commit()
+        run_migration_callable(PLACES.downgrade, db.session)
+
+        with pytest.raises(
+            RuntimeError, match=f"recurrence rule {rule_id} starts 2025-12-19",
+        ):
+            run_migration_callable(PLACES.upgrade, db.session)
+        db.session.rollback()
+        assert not _has_place_column()
+
+        db.session.execute(sqlalchemy.text(
+            "UPDATE budget.pay_schedule SET history_opens_on = NULL WHERE user_id = :owner"
+        ), {"owner": user_id})
+        db.session.commit()
+        run_migration_callable(PLACES.upgrade, db.session)
+        assert _places("transactions", rows) == dict(zip(rows, (1, 2)))
+
+        db.session.expire_all()
+        set_history_opening(user_id, date(2025, 6, 1))
+        db.session.commit()
+        rule = db.session.get(RecurrenceRule, rule_id)
+        assert (rule.starts_on, rule.starts_at_place) == (date(2026, 1, 2), 1)
 
 
 @pytest.mark.usefixtures("app")

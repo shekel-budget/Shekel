@@ -273,6 +273,32 @@ class TestALimitWhereThePaychecksBeganEarlier:
         ) == {date(2026, 1, 16): 1, date(2026, 2, 13): 3}
 
 
+class TestAStartBeforeTheFirstSavedPayday:
+    """A line from an earlier payday the app never saved is refused; first saved Jan 16."""
+
+    @pytest.mark.parametrize("began", [date(2025, 6, 1), date(2026, 1, 1)])
+    def test_begun_before_it_is_refused(self, began):
+        """From Jan 2, so Jan 16's is the 2nd: the saved paydays alone would say the 1st."""
+        rule = rule_of("period", date(2026, 1, 2), history_opens_on=began)
+
+        with pytest.raises(
+            # Pylint: ``protected-access`` -- the migration's own refusal type,
+            # which its backfill gathers by class.
+            PLACES._Refused,  # pylint: disable=protected-access
+            match=f"rule {RULE_ID} starts 2026-01-02, .* begun {began}, .* 2026-01-16",
+        ):
+            _places(rule, {date(2026, 1, 16)}, paydays=_PAYDAYS[1:])
+
+    @pytest.mark.parametrize("began", [None, date(2026, 1, 16)])
+    def test_no_earlier_paycheck_said_is_placed(self, began):
+        """Nothing said, or begun on the first saved payday: the line opens there, its 1st."""
+        rule = rule_of("period", date(2026, 1, 2), history_opens_on=began)
+
+        assert _places(
+            rule, {date(2026, 1, 16), date(2026, 1, 30)}, paydays=_PAYDAYS[1:],
+        ) == {date(2026, 1, 16): 1, date(2026, 1, 30): 2}
+
+
 class TestTheOtherTwoRefusals:
     """The two other shapes the walk refuses, each beside the shape it lets through."""
 

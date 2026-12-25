@@ -113,13 +113,17 @@ outright, the defect ``48e2c7ee593d`` records.  Every unit is walked:
 A per-month ceiling admits a month's first N of the rule's own occurrences, or
 for a paycheck rule its first N paydays of the month on the owner's calendar.
 
-**Three shapes are refused rather than guessed**, each named, with nothing
-changed.  The first two turn on paydays the schedule's era grid works out, which
+**Four shapes are refused rather than guessed**, each named, with nothing
+changed.  The first three turn on paydays the schedule's era grid works out, which
 this module does not copy:
 
 * a paycheck rule whose start falls after its owner's last saved payday without
   being one, holding a row dated on that payday: whether its line starts there or
   at the next projected payday depends on where the last saved paycheck ends;
+* a paycheck rule that starts before its owner's first saved payday, holding a
+  dated row, where the owner has said their paychecks began before it: the live
+  walk starts on one of those earlier paydays (step#1084), so its first place is
+  there and the first saved payday's is a later one (step#5216, its task#6943);
 * a paycheck rule with a per-month ceiling, holding a dated row, whose line names
   a payday in the month of its owner's first saved one, where the owner has said
   their paychecks began before it (``budget.pay_schedule.history_opens_on``): the
@@ -363,6 +367,13 @@ class _Refused(Exception):
     """A rule whose places this module cannot work out; the message names it."""
 
 
+#: What to do about a rule refused for the paydays before the first saved one.
+_CLEAR_THE_DAY = (
+    "Clear the day under \"When did these paychecks start?\" in Settings, run the "
+    "upgrade again, and save the day once more afterwards."
+)
+
+
 def _paycheck_walk(rule: _Rule, paydays: list[date], held: set[date]):
     """Yield a paycheck rule's paydays: the first from its start, then every Nth.
 
@@ -383,10 +394,21 @@ def _paycheck_walk(rule: _Rule, paydays: list[date], held: set[date]):
     Raises:
         _Refused: When the start falls after the last saved payday without
             being one and a row holds that payday: the last paycheck's end is
-            the era grid's, which this module does not copy.
+            the era grid's, which this module does not copy.  When it falls
+            before the first saved payday of an owner whose paychecks are said
+            to have begun before it: so are the paydays from there to it.
     """
     if not paydays:
         return
+    began = rule.history_opens_on
+    if began is not None and max(began, rule.starts_on) < paydays[0]:
+        raise _Refused(
+            f"recurrence rule {rule.rule_id} starts {rule.starts_on}, and its "
+            f"owner's paychecks are said to have begun {began}, both before their "
+            f"first saved payday {paydays[0]}.  Which place that payday has in its "
+            f"line depends on the ones before it, which the pay schedule's grid "
+            f"decides and this migration does not copy.  {_CLEAR_THE_DAY}"
+        )
     anchor = max(rule.starts_on, paydays[0])
     first = None
     for position, payday in enumerate(paydays):
@@ -559,9 +581,7 @@ def _ceilinged(rule: _Rule, walk, paydays: list[date]):
                     f"saved payday {paydays[0]}.  Which paydays of that month it "
                     f"takes depends on the ones before the first saved, which the "
                     f"pay schedule's grid decides and this migration does not "
-                    f"copy.  Clear the day under \"When did these paychecks "
-                    f"start?\" in Settings, run the upgrade again, and save the "
-                    f"day once more afterwards."
+                    f"copy.  {_CLEAR_THE_DAY}"
                 )
             in_month = sum(
                 1 for payday in paydays

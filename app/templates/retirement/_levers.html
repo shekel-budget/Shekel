@@ -69,7 +69,7 @@
                 aria-label="Decrease extra contribution by 25 dollars">-</button>
         <input type="number" id="lever-contribution" name="contribution"
                class="lever-param js-lever-input" step="0.01" min="0" max="100000"
-               placeholder="what-if" hx-preserve="true"
+               placeholder="what-if" hx-preserve="true" autocomplete="off"
                value="{{ "%.2f"|format(c.entered) if c.entered is not none else "" }}"
                aria-label="Extra contribution per paycheck (dollars)">
         <button type="button" data-step="25" data-step-target="lever-contribution"
@@ -90,7 +90,7 @@
                 aria-label="Decrease the delay by one month">-</button>
         <input type="number" id="lever-months" name="months"
                class="lever-param js-lever-input" step="1" min="0" max="180"
-               placeholder="what-if" hx-preserve="true"
+               placeholder="what-if" hx-preserve="true" autocomplete="off"
                value="{{ r.entered if r.entered is not none else "" }}"
                aria-label="Retirement delay (months)">
         <button type="button" data-step="1" data-step-target="lever-months"

@@ -282,11 +282,9 @@ def test_categories_edit_button_uses_data_action(auth_client):
     assert 'data-action="cat-edit-cancel"' in body
     assert 'data-action="cat-group-change"' in body
     # The Add Category form's group dropdown also uses cat-group-change.
-    # data-custom-id and data-hidden-id are required peers; assert
-    # at least one of each appears (template emits one per row plus
-    # one for the add form).
+    # data-custom-id names its required peer, the new group's box; the
+    # template emits one per row plus one for the add form.
     assert "data-custom-id=" in body
-    assert "data-hidden-id=" in body
 
 
 def test_x_content_type_options_nosniff(auth_client):

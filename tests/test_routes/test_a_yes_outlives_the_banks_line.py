@@ -14,18 +14,21 @@ and $800.00 typed for Jan 17.  Its own line posts Jan 18.  By hand:
 * already in it: the card owes the $800.00, on Jan 17 and after;
 * not in it: 800 - 200 = $600.00 from Jan 18.
 
-**Checking's**: $2,000.00 typed for Jan 17, and its own line posts Jan 18.  Already out of it,
-checking holds $2,000.00; not yet, 2,000 - 200 = $1,800.00.
+**Checking's**: its records hold $2,000.00, the same is typed for Jan 17, and its own line posts
+Jan 18.  It holds 2,000 - 200 = $1,800.00 from Jan 18 whatever he says, a balance typed for it
+being a check (ruling#5020, step#1226).  What he says decides what the $2,000.00 leaves
+unexplained: already out of it, 2,000 - 1,800 = $200.00; not yet, nothing.
 
 **The line says the money was sent on Jan 18 too** unless a case says otherwise, after the
 balance, so nothing but his answer keeps the payment in it.  *The failing control* is the
-tree before the task: $600.00 and $1,800.00 for every Yes.
+tree before the task: $600.00 for every Yes, and nothing unexplained.
 
 Every press posts what the page rendered.
 """
 
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -37,7 +40,7 @@ from app.services import cash_ledger, transfer_service
 from app.services.statement_match import release_match
 from app.services.transfer_service import SideDay
 from tests._events import matched
-from tests._test_helpers import an_observed_day
+from tests._test_helpers import an_observed_day, left_unexplained, restate_opening_equity
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _answered,
     _window,
@@ -146,6 +149,16 @@ class _Owner:
     def has(self, *days):
         """What checking holds at the end of each of *days*, read on Jan 22."""
         return [str(self._holds(day)[0]) for day in days]
+
+    def leaves(self):
+        """What the last balance typed for checking leaves unexplained, read on Jan 22."""
+        db.session.expire_all()
+        return str(left_unexplained(self.checking, _JAN[22]))
+
+    def types_what_checking_holds(self):
+        """$2,000.00 typed for checking for Jan 17, which its records hold too; its id."""
+        restate_opening_equity(db.session, self.checking, Decimal("2000.00"))
+        return _balance_typed(self.seed, "2000.00", _JAN[17])
 
     def _holds(self, day):
         """Both accounts' balances at the end of *day*."""
@@ -453,16 +466,23 @@ class TestTheCardsFileAgainstANo:
     def test_the_paying_balance_is_still_asked_about(self, owner):
         """Sent Jan 16 and posted Jan 17, and checking's bank had yet to take it that day.
 
-        2,000 - 200 = $1,800.00.  The question stands under the card's Yes.
+        So the $2,000.00 still held it, and nothing is unexplained.  The question stands
+        under the card's Yes.
         """
-        checking = _balance_typed(owner.seed, "2000.00", _JAN[17])
+        checking = owner.types_what_checking_holds()
         _in_the_popup(owner, False)
         owner.matches(owner.card, owner.line(owner.card, posted=17, sent=16))
         assert _asked(owner.client, owner.payment) == _said(checking, True)
+        assert owner.leaves() == "200.00"
 
         owner.presses("Save", paying_balance_answer=_said(checking, False))
 
+        assert owner.leaves() == "0.00"
         assert owner.has(22) == ["1800.00"]
+
+
+#: What checking holds at the end of Jan 17, 18 and 22, its bank taking the $200.00 on Jan 18.
+_TAKEN_JAN_18 = ["2000.00", "1800.00", "1800.00"]
 
 
 class TestThePayingBalance:
@@ -471,15 +491,15 @@ class TestThePayingBalance:
     @pytest.fixture(name="checking")
     def _paying_balance(self, owner):
         """$2,000.00 typed for checking for Jan 17; its id."""
-        return _balance_typed(owner.seed, "2000.00", _JAN[17])
+        return owner.types_what_checking_holds()
 
-    @pytest.mark.parametrize(("already_out", "has"), [
-        pytest.param(True, ["2000.00", "2000.00", "2000.00"], id="already out"),
-        pytest.param(False, ["2000.00", "1800.00", "1800.00"], id="not yet"),
+    @pytest.mark.parametrize(("already_out", "leaves"), [
+        pytest.param(True, "200.00", id="already out"),
+        pytest.param(False, "0.00", id="not yet"),
     ])
     @pytest.mark.parametrize("door", ["popup", "window", "the card's line"])
-    def test_what_he_said_of_it(self, owner, checking, door, already_out, has):
-        """2,000, or 2,000 - 200 = 1,800 from the day its bank took it."""
+    def test_what_he_said_of_it(self, owner, checking, door, already_out, leaves):
+        """It stands past the line: 2,000 - 1,800 = 200 unexplained, or nothing."""
         if door == "window":
             window = _window(owner.client, owner.card, "800.00", _JAN[17])
             assert _answered(
@@ -501,7 +521,8 @@ class TestThePayingBalance:
                 )
         owner.matches(owner.checking, owner.line(owner.checking))
 
-        assert owner.has(17, 18, 22) == has
+        assert owner.leaves() == leaves
+        assert owner.has(17, 18, 22) == _TAKEN_JAN_18
         assert owner.owes(17, 18, 22) == ["800.00", "800.00", "800.00"]
 
     @pytest.mark.usefixtures("checking")
@@ -514,7 +535,8 @@ class TestThePayingBalance:
         assert response.status_code == 200
         owner.matches(owner.checking, owner.line(owner.checking))
 
-        assert owner.has(17, 18, 22) == ["2000.00", "2000.00", "2000.00"]
+        assert owner.leaves() == "200.00"
+        assert owner.has(17, 18, 22) == _TAKEN_JAN_18
 
 
 #: What the $200.00 owes at the end of Jan 17, 18 and 22 with the payment in the $800.00.
@@ -609,20 +631,21 @@ class TestThePopupAfterTheLine:
         assert _chosen(owner.client, owner.payment) is None
 
     def test_what_he_said_of_the_paying_balance(self, owner):
-        """Already out of $2,000.00, its line of Jan 18 matched, then changed: 1,800."""
-        checking = _balance_typed(owner.seed, "2000.00", _JAN[17])
+        """Already out of $2,000.00, its line of Jan 18 matched, then changed: all explained."""
+        checking = owner.types_what_checking_holds()
         balance = _typed(owner.card, "800.00", _JAN[17])
         owner.presses(
             "Save", balance_answer=_said(balance, True), balance_sent_on="2026-01-17",
             paying_balance_answer=_said(checking, True),
         )
         owner.matches(owner.checking, owner.line(owner.checking))
-        assert owner.has(17, 18, 22) == ["2000.00", "2000.00", "2000.00"]
+        assert owner.leaves() == "200.00"
         assert _asked(owner.client, owner.payment) == _said(checking, True)
 
         owner.presses("Save", paying_balance_answer=_said(checking, False))
 
-        assert owner.has(17, 18, 22) == ["2000.00", "1800.00", "1800.00"]
+        assert owner.leaves() == "0.00"
+        assert owner.has(17, 18, 22) == _TAKEN_JAN_18
         assert _asked(owner.client, owner.payment) is None
 
 

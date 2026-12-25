@@ -131,10 +131,9 @@ _CATEGORY_CLASSES = frozenset(
 # to equity -- ``TestTrueUpCounterKindIsTotal`` is what turns that into a test
 # failure rather than a production surprise.
 #
-# ``PLAIN`` stays on equity on purpose and it is the only arm that is not
-# final: classifying an ordinary cash account's unexplained difference
-# automatically is exactly what ruling **R-FN** refuses, so it flips at plan
-# step X-f3c, when that difference becomes a transaction the user accepts.
+# ``PLAIN`` is a card's arm: a balance typed for checking books no correction
+# (step#1226, ruling#5020), and a card's unexplained difference is classified as
+# nothing in particular, which is what ruling **R-FN** asks.
 _TRUEUP_COUNTER_KINDS = {
     AccountProjectionKind.PLAIN: LedgerAccountKindEnum.ANCHOR_EQUITY,
     AccountProjectionKind.INTEREST: LedgerAccountKindEnum.INTEREST_INCOME,

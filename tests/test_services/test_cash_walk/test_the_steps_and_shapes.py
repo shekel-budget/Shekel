@@ -9,6 +9,7 @@ from tests._test_helpers import (
     account_never_asserted,
     create_settled_cash_transaction,
     freeze_today,
+    make_its_typed_balance_set_it,
 )
 
 from ._helpers import (
@@ -45,9 +46,9 @@ class TestTheWalkReadsNoClock:
         db.session.commit()
 
         freeze_today(monkeypatch, date(2026, 2, 15))
-        early = dated_deltas(walk_cash_ledger(account.id, scenario.id))
+        early = dated_deltas(walk_cash_ledger(account, scenario.id))
         freeze_today(monkeypatch, date(2030, 12, 31))
-        late = dated_deltas(walk_cash_ledger(account.id, scenario.id))
+        late = dated_deltas(walk_cash_ledger(account, scenario.id))
         assert early == late
 
 
@@ -73,7 +74,7 @@ class TestDegenerateShapes:
         )
         db.session.commit()
 
-        walk = walk_cash_ledger(account.id, scenario.id)
+        walk = walk_cash_ledger(account, scenario.id)
         assert walk.moved == []
         assert walk.anchor_facts == []
         assert dated_deltas(walk) == []
@@ -94,7 +95,8 @@ class TestDegenerateShapes:
         That quantity is ``budget.account_openings`` now, so the correction is
         a correction.*
         """
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
 
         facts = cash_anchor_facts(account.id)
         # **The account's OWN origination is the first assertion, and this case
@@ -134,7 +136,8 @@ class TestTheStepsReconstructTheReplay:
         """
         # The day of the last event, the second settle.
         freeze_today(monkeypatch, date(2026, 4, 1))
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         period = seed_periods[0]
         _opened_at(account, _instant(2026, 1, 1))
         create_settled_cash_transaction(
@@ -167,7 +170,8 @@ class TestTheStepsReconstructTheReplay:
         replay in insertion order -- $700.00 then $800.00 -- so the LAST one
         wins and the walk ends on $800.00, not $700.00.
         """
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         same = _instant(2026, 3, 1, 9, 0, 0)
         _assert_balance(account, Decimal("700.00"), same)
         _assert_balance(account, Decimal("800.00"), same)
@@ -195,7 +199,8 @@ class TestTheStepsReconstructTheReplay:
         Graded at the balance as well as at the steps, because the step-level
         assertion alone cannot see a day boundary drawn between them.
         """
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         period = seed_periods[0]
         _opened_at(account, _instant(2026, 1, 1))
         create_settled_cash_transaction(
@@ -207,7 +212,7 @@ class TestTheStepsReconstructTheReplay:
         )
         db.session.commit()
 
-        walk = walk_cash_ledger(account.id, scenario.id)
+        walk = walk_cash_ledger(account, scenario.id)
         shared = date(2026, 3, 1)
         assert [
             delta for day, delta in _money_steps(walk) if day == shared

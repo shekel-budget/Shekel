@@ -11,7 +11,12 @@ from app.enums import CompoundingFrequencyEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.utils.dates import display_today
-from tests._test_helpers import all_periods
+from tests._test_helpers import (
+    all_periods,
+    append_balance_assertion,
+    create_account_of_type,
+    settle_instant_on,
+)
 from app.models.interest_params import InterestParams
 from app.models.ref import AccountType
 from app.services import account_service, balance_at, pay_period_service
@@ -722,14 +727,13 @@ class TestTheBalanceHistoryCard:
             assert "Correction" not in html
             assert "nothing here to reconcile against" in html
 
-    def test_a_plain_account_shows_them(
+    def test_checking_shows_what_was_typed_alone(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The non-vacuity control for the case above.
+        """A balance typed for checking corrects nothing, so its rows name no correction.
 
-        Same route, same fixture shape, only the KIND differs -- so the missing
-        columns there are a property of the account rather than of the card
-        never rendering them at all.
+        It is a check (ruling#5020), and the difference it leaves is shown for the
+        latest one alone, by the Outstanding difference card.
         """
         with app.app_context():
             acct_id = seed_user["account"].id
@@ -737,6 +741,34 @@ class TestTheBalanceHistoryCard:
 
             html = auth_client.get(
                 f"/accounts/{acct_id}/balance-history",
+            ).data.decode()
+
+            assert "$1,500.00" in html
+            assert "Ledger" not in html
+            assert "Correction" not in html
+
+    def test_a_card_shows_them(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """The non-vacuity control for the two cases above.
+
+        Same route, same fixture shape, only the KIND differs -- so the missing
+        columns there are a property of the account rather than of the card
+        never rendering them at all.
+        """
+        with app.app_context():
+            card = create_account_of_type(
+                seed_user, db.session, "Credit Card", "Visa",
+                anchor_balance=Decimal("-1000.00"),
+            )
+            append_balance_assertion(
+                db.session, card, Decimal("-1500.00"),
+                settle_instant_on(display_today()),
+            )
+            db.session.commit()
+
+            html = auth_client.get(
+                f"/accounts/{card.id}/balance-history",
             ).data.decode()
 
             assert "Ledger" in html
@@ -764,12 +796,17 @@ class TestTheBalanceHistoryCard:
         CONSTRUCTION -- nothing precedes an opening for a correction to be
         measured against, which is the opposite of the suppression above.
 
-        So the dashes are EXPECTED here, and exactly two of them; the seeded
-        account's own declaration agrees with the books it opened, so its
-        assertion row publishes a ``$0.00`` correction -- a figure, not a dash.
+        So the dashes are EXPECTED here, and exactly two of them; the card's own
+        declaration agrees with the books it opened, so its assertion row publishes
+        a ``$0.00`` correction -- a figure, not a dash.  The account is a credit
+        card, the one kind whose rows still carry the pair (step#1226).
         """
         with app.app_context():
-            acct_id = seed_user["account"].id
+            acct_id = create_account_of_type(
+                seed_user, db.session, "Credit Card", "Visa",
+                anchor_balance=Decimal("-1000.00"),
+            ).id
+            db.session.commit()
 
             html = auth_client.get(
                 f"/accounts/{acct_id}/balance-history",

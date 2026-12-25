@@ -159,10 +159,10 @@ the money the bank took (:mod:`app.services.money_moved`, step#6231) -- and
 :mod:`._clearing` answers which assertion
 CLEARED each source (ruling **R-FL**), falling to the first assertion dated on
 or after it where no statement is recorded as having shown it (ruling R-DH).
-**What an assertion then DOES to a running total is not here** and has not been
-since plan step X-f3c-1: that is a policy an account's KIND decides (ruling
-**R-FO**), this package is kind-blind (ruling **R-J**), and the replay lives in
-``balance_at._assertions`` beside the total it is a policy about.  The seam's
+**Whether an assertion SETS the account's balance or only checks it is the walk's
+to say** (:attr:`~._walk.CashLedgerWalk.typed_balance_sets_it`, step#1226), read off
+the account once; the replay of the ones that set it lives in
+``balance_at._assertions`` beside the running total they step.  The seam's
 read fold TAKES these facts, and since plan step X-c2b2 every cash figure on
 every screen is that fold sampled at a date.  The worked-out ledger is the
 second consumer, as the stored ledger's writer was from task#2525:

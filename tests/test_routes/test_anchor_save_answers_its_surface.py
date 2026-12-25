@@ -161,7 +161,7 @@ class TestTheSaveAnswersWithTheOpenersDisplay:
             ),
             pytest.param(
                 "dashboard", _checking, "1234.56", Decimal("1234.56"),
-                'id="balance-display"', "$1,234.56", id="dashboard",
+                'id="balance-display"', "$1,000.00", id="dashboard",
             ),
             pytest.param(
                 "accounts", _card, "1200.00", Decimal("-1200.00"),
@@ -169,7 +169,7 @@ class TestTheSaveAnswersWithTheOpenersDisplay:
             ),
             pytest.param(
                 "accounts", _checking, "1234.56", Decimal("1234.56"),
-                'id="acct-balance-', "$1,234.56", id="cockpit-checking",
+                'id="acct-balance-', "$1,000.00", id="cockpit-checking",
             ),
             # The hero reads the MODELLED balance, which accrues growth past
             # the assertion to the period's end (ruling R-Y), so it shows no
@@ -181,7 +181,7 @@ class TestTheSaveAnswersWithTheOpenersDisplay:
             ),
             pytest.param(
                 "cash", _checking, "1234.56", Decimal("1234.56"),
-                'id="cash-balance-hero"', "$1,234.56", id="cash",
+                'id="cash-balance-hero"', "$1,000.00", id="cash",
             ),
             # A card's hero is its own page's since step#1035: the figure, then
             # the word at half size (ruling#5673).
@@ -204,6 +204,10 @@ class TestTheSaveAnswersWithTheOpenersDisplay:
         cockpit both show what the card owes, the page as ``$1,200.00 owed``
         (ruling#5542, amending R-CC57's held figure there), its word at half
         size (ruling#5673).
+
+        Checking's dashboard, cockpit and own page show the ``$1,000.00`` its
+        records hold: a balance typed for it is a check, and moves nothing
+        (ruling#5020).
         """
         with app.app_context():
             account_id = build(seed_user)

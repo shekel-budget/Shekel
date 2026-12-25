@@ -394,8 +394,9 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
         """A true-up of each projection kind, and a loan's opening, true-up and split.
 
         The census says every correction was booked, so no rule's absence
-        reads as a pass: Checking's opening; each other account's opening and
-        true-up; and the loan's opening, true-up and one payment's split.  And
+        reads as a pass: Checking's opening and, checked at another figure, no
+        true-up (step#1226); each other account's opening and true-up; and the
+        loan's opening, true-up and one payment's split.  And
         the rules' lines with the payment's own two movements' are the whole
         read, so a family the read adds cannot sit outside this.
         """
@@ -407,9 +408,9 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
                     anchor_balance=Decimal("1000.00"),
                     observed_on=display_today() - timedelta(days=3),
                 )
-                for type_name in ("Savings", "Money Market", "Roth IRA", "Property")
+                for type_name in ("Credit Card", "Money Market", "Roth IRA", "Property")
             ]
-            for account in accounts:
+            for account in (seed_user["account"], *accounts):
                 _assert_on(account, "1150.00", days_after_opening=1, seconds=1)
             loan = create_loan_with_trueup(
                 seed_user, _db.session,

@@ -560,32 +560,19 @@ class TestTransactionNameRows:
                 f"&account_id={account.id}"
             )
             assert resp.status_code == 200
-            # Hand-computed under the fold (ruling R-DH (a)): the true-up
-            # asserts $5,000.00 and the paycheck (+$2,000.00) and electric bill
-            # (-$500.00) are recorded on that SAME civil day, so the assertion
-            # -- the day's closing balance -- already contains them.  The
-            # carried-forward $150.00 rent is still projected, so ruling R-G
-            # lands it tomorrow, inside the current period.  The groceries are
-            # on the card, so none of the $300.00 leaves checking now, and the
-            # card's payoff row this period pays the $0.00 it owed the day
-            # before the period began.
-            # 5000 - 150 = $4,850.00, then the next period's payoff row pays
-            # the $300.00 on the card: 4,850 - 300 = $4,550.00.
-            #
-            # These figures moved twice: $4,850 / $4,550 before plan step
-            # X-c2b2's cutover, $6,350 / $6,050 at it, and back at ruling R-DH
-            # (2026-07-31).  The cutover read "the row was recorded after the
-            # anchor" as "the money moved after the anchor", but the settle was
-            # stamped at the CLICK and the assertion carried no date at all, so
-            # on the real workflow -- true up, then tick off what already
-            # cleared -- that inference is backwards.  It rendered the
-            # developer's own grid at -$4,021.37 against a true -$19.95.
-            # Finding cash D1 survives for the case that is actually about
-            # money: a settle dated a LATER DAY than the assertion still rides
-            # on top (pinned in ``test_cash_walk``).  See
-            # ``docs/audits/balance_architecture/archive/anchor_settle_partition.md``.
-            assert b"$4,850" in resp.data
-            assert b"$4,550" in resp.data
+            # By hand (ruling#5020): checking opened with $1,000.00 and the
+            # $5,000.00 typed is a check, which moves nothing.  The bank has the
+            # paycheck and has taken the electric bill, 1,000 + 2,000 - 500 =
+            # 2,500; the carried-forward $150.00 rent is still projected, so
+            # ruling R-G lands it tomorrow, inside the current period.  The
+            # groceries are on the card, so none of the $300.00 leaves checking
+            # now, and the card's payoff row this period pays the $0.00 it owed
+            # the day before the period began.
+            # 2,500 - 150 = $2,350.00, then the next period's payoff row pays
+            # the $300.00 on the card: 2,350 - 300 = $2,050.00.  They read
+            # $4,850 / $4,550 until step#1226, off the $5,000.00.
+            assert b"$2,350" in resp.data
+            assert b"$2,050" in resp.data
 
     def test_grid_row_ordering_is_deterministic(
         self, app, auth_client, seed_user, seed_periods_today,

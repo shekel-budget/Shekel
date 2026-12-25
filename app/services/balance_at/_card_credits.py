@@ -304,9 +304,8 @@ def _recorded_credits(
     Returns:
         One :class:`_Credit` per dated movement worth more than zero.
     """
-    coverage = walk.coverage
     counted = [
-        (share, coverage.counted_from(share.side))
+        (share, walk.counted_from(share.side))
         for share in walk.moved if share.amount > ZERO
     ]
     return [

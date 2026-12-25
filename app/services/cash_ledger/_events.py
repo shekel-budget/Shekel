@@ -3,10 +3,10 @@
 A cash account's balance is a fold over two kinds of fact.  One is **money that
 moved**, which :mod:`app.services.money_moved` reads for every reader alike.
 The other is here: an **ASSERTION**, the owner declaring "my real balance is now
-$X", one :class:`~app.models.account.AccountAnchorHistory` row.  What an
-assertion then does to a running total is the seam's
-(``balance_at._assertions``), because it differs by account kind and this
-package asks no kind (ruling **R-J**).
+$X", one :class:`~app.models.account.AccountAnchorHistory` row.  Whether one sets the
+account's balance or only checks it is the walk's to say
+(:attr:`~._walk.CashLedgerWalk.typed_balance_sets_it`), and the facts here are the
+same either way.
 
 **Still-projected plans are not facts of either kind** (ruling **R-G**): a plan
 cannot have already happened, so the day it lands depends on the READER's day,
@@ -100,10 +100,11 @@ class CashAnchorFact:
             :attr:`observed_on`'s job with :attr:`asserted_at` breaking a tie.
         account_id: The ``budget.accounts`` id the assertion belongs to.
         anchor_balance: The asserted balance, LEDGER-NATIVE sign: an
-            owed-as-negative liability anchor stays negative.  The walk never
-            branches on account class (ruling R-J), and neither does the fold
-            above it; classifying asset vs liability belongs to the net-worth
-            consumers.
+            owed-as-negative liability anchor stays negative.  Classifying asset
+            vs liability belongs to the net-worth consumers; the one thing the
+            walk asks of its account's kind is whether this figure SETS the
+            balance or checks it
+            (:attr:`~._walk.CashLedgerWalk.typed_balance_sets_it`, step#1226).
         observed_on: The civil day this balance was TRUE (ruling R-DH) -- the
             business date the whole partition turns on.  Money the bank took on
             or before it (:attr:`app.services.money_moved.Side.bank_day`) is
@@ -276,12 +277,10 @@ def _anchor_facts_by_account(
         db.session.query(AccountAnchorHistory)
         .filter(
             AccountAnchorHistory.account_id.in_(account_ids),
-            # THE RESET reads the owner's levels and nothing else, until the
-            # flip (plan step ``balance:X-bj-1``, ruling **R-JN**): a bank
-            # statement's placement sits in the same relation since that
-            # step and is an observation that moves no balance (ruling
-            # **R-IS**), so replaying it here would move money at a step
-            # that moves none.  One spelling, deleted with the reset.
+            # The owner's typed balances and nothing else (plan step
+            # ``balance:X-bj-1``, ruling **R-JN**): a bank statement's
+            # placement sits in the same relation and is an observation
+            # that moves no balance (ruling **R-IS**).
             owner_declared_clause(),
         )
         .order_by(

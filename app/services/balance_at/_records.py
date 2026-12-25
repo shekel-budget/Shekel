@@ -37,7 +37,7 @@ from app.services.cash_ledger import CashAnchorFact, CashLedgerWalk
 from app.utils.money import ZERO, round_money
 
 from . import _cash_fold
-from ._assertions import CardLine, assertion_corrections, on_top_by
+from ._assertions import CardLine, assertion_corrections, held_by_then, on_top_by
 from ._cash_flow import _require_civil_date
 from ._cash_steps import card_lines
 from ._inputs import _require_scenario
@@ -109,10 +109,14 @@ def records_balance_at(
     NOT what the app currently reports, which after a balance is recorded for a
     day IS that recorded balance.
 
-    **The distinction exists because the fold applies an assertion as a RESET**
+    **On checking, where a typed balance is a check, it is what the balance could hold**
+    (:func:`~._assertions.held_by_then`, step#1226), the figure the account page
+    compares it with once it is saved.  What follows is of a credit card, whose typed
+    balance sets what it owes.
+
+    **The distinction exists there because the fold applies an assertion as a RESET**
     (``balance_at._assertions``: ``running = anchor.anchor_balance``, merged
-    into the step list by ``_cash_steps._actual_steps`` for EVERY account kind
-    today -- plan step X-f3c-5 is what stops merging it for the PLAIN ones).
+    into the step list by ``_cash_steps._actual_steps``).
     So :func:`~._cash_flow.cash_balance_at` on a day that already carries an
     assertion answers with that assertion, and a difference measured against it
     is zero by construction -- or worse, on a CORRECTION it is the gap between
@@ -180,6 +184,10 @@ def records_balance_at(
         # (S6-03).
         return None
     walk, laid_on = _typed_for(account, ctx, as_of)
+    if not walk.typed_balance_sets_it:
+        return RecordsBalance(
+            balance=round_money(held_by_then(walk, laid_on, as_of)), on_top=ZERO,
+        )
     of_the_day = [
         correction for correction in assertion_corrections(walk, laid_on)
         if correction.observed_on.civil == as_of

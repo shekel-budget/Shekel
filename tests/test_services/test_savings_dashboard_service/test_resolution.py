@@ -23,11 +23,11 @@ from tests._test_helpers import (
     current_pay_period,
     make_projected_envelope_expense,
     open_books_before_the_first_assertion,
+    restate_opening_equity,
 )
 
 from ._helpers import (
     _create_small_loan,
-    _override_anchor,
     _PURCHASE_DAY,
     _add_entry,
     _add_mortgage_account,
@@ -53,7 +53,8 @@ class TestCanonicalProducerRouting:
 
         Reproduction of symptom #1 (audit 05_symptoms.md):
 
-          - Real checking anchor 614.29 on the current pay period.
+          - Checking holds 614.29: it opened with 660.00, and the cleared
+            purchases below took 45.71 of it.
           - One Projected envelope expense ``estimated_amount = 500.00``
             on the same period (so the entries-aware reservation applies).
           - Three CLEARED debit entries 20.00 + 15.71 + 10.00 = 45.71.
@@ -65,31 +66,25 @@ class TestCanonicalProducerRouting:
           uncleared_debit = 0
           sum_credit      = 0
           checking_impact = max(500.00 - 45.71 - 0, 0) = 454.29
-          anchor_period_balance = 614.29 + 0 - 454.29 = 160.00
+          current period's balance = 614.29 + 0 - 454.29 = 160.00
 
         Both the grid and the savings dashboard MUST return
         Decimal("160.00") -- one seam entry, ``balance_at.cash_balance_map``,
         read twice.  Pre-Commit-6, /savings returned Decimal("114.29") via the
         silent-degrade seam.
 
-        The $160.00 survives the basis change at plan step X-c2b2 for a reason
-        this fixture makes plain: the account holds ONE asserted balance and the
-        only row is still PROJECTED, so the fold has the same assertion to
-        replay and the same entries-aware reservation to hold back.  The two
-        bases diverge only where money has SETTLED, and nothing here has.
+        *The 614.29 was a balance typed for the period until step#1226, where a
+        balance typed for checking stopped setting it (ruling#5020).*
         """
         with app.app_context():
-            # Current period == anchor period: seed_periods_today
-            # places today in period 4 of a 10-period biweekly window.
+            # seed_periods_today places today in period 4 of a 10-period
+            # biweekly window.
             current_period = current_pay_period(
                 seed_user["user"].id
             )
             assert current_period is not None
-            _override_anchor(
-                db.session,
-                seed_user["account"],
-                current_period,
-                Decimal("614.29"),
+            restate_opening_equity(
+                db.session, seed_user["account"], Decimal("660.00"),
             )
 
             txn = make_projected_envelope_expense(
@@ -237,7 +232,7 @@ class TestCanonicalProducerRouting:
 
         Assert-unchanged: the regression-safety guarantee that
         accounts with no envelope entries see byte-identical balances
-        pre- and post-Commit-6.  Verified directly: with an anchor of
+        pre- and post-Commit-6.  Verified directly: with checking holding
         614.29 and a single Projected $500 expense on the current
         period and NO entries, the entry-aware formula collapses to
         ``max(500.00 - 0 - 0, 0) = 500.00``, so the current balance
@@ -249,18 +244,15 @@ class TestCanonicalProducerRouting:
 
           cleared_debit = 0; uncleared_debit = 0; sum_credit = 0
           checking_impact = max(500.00 - 0 - 0, 0) = 500.00
-          anchor_period_balance = 614.29 + 0 - 500.00 = 114.29
+          current period's balance = 614.29 + 0 - 500.00 = 114.29
         """
         with app.app_context():
             current_period = current_pay_period(
                 seed_user["user"].id
             )
             assert current_period is not None
-            _override_anchor(
-                db.session,
-                seed_user["account"],
-                current_period,
-                Decimal("614.29"),
+            restate_opening_equity(
+                db.session, seed_user["account"], Decimal("614.29"),
             )
 
             make_projected_envelope_expense(

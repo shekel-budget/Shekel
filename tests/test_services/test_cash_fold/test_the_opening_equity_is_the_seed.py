@@ -16,6 +16,7 @@ from tests._test_helpers import (
     create_savings_account,
     create_settled_cash_transaction,
     freeze_today,
+    make_its_typed_balance_set_it,
 )
 
 from ._helpers import _LATE_AS_OF, _instant, _fold, _BOOKS_OPEN_ON, _opened_at
@@ -37,7 +38,7 @@ def _recorded_steps(account, scenario):
     :meth:`TestTheOpeningEquityIsTheSeed.test_the_fold_is_the_seed_plus_the_steps_and_nothing_else`
     a check on the SEED rather than on a cancellation.*
     """
-    walk = walk_cash_ledger(account.id, scenario.id)
+    walk = walk_cash_ledger(account, scenario.id)
     return sorted(
         dated_deltas(walk) + [
             (correction.observed_on.civil, correction.delta)
@@ -333,7 +334,8 @@ class TestTheOpeningEquityIsTheSeed:
         """
         # The day of the last record.
         freeze_today(monkeypatch, date(2026, 4, 1))
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         _opened_at(account, _instant(2026, 2, 1), books_open_on=_BOOKS_OPEN_ON)
         create_settled_cash_transaction(
             seed_user, seed_periods[0], Decimal("500.00"),

@@ -39,6 +39,7 @@ from tests._test_helpers import (
     generate_row_of,
     insert_origination_rate,
     make_expense_template,
+    make_its_typed_balance_set_it,
 )
 
 from ._helpers import _TODAY, _budgeted, _read
@@ -126,7 +127,11 @@ def _delete_purchase(purchase):
 
 
 def _checked_today(checking):
-    """Add a $5,000.00 balance check on *checking*, observed today; flush."""
+    """Add a $5,000.00 balance check on *checking*, observed today; flush.
+
+    The cases that call it make the seeded Checking an account its typed balance sets,
+    since on Checking one corrects nothing (step#1226) and there is no true-up to move.
+    """
     _db.session.add(AccountAnchorHistory(
         account_id=checking.id, anchor_balance=Decimal("5000.00"),
         observed_on=_TODAY, recorded_on=_TODAY,
@@ -171,7 +176,7 @@ class TestASourceThatLeftHasNoLine:
         Credit press settles the row on its card.
         """
         with app.app_context():
-            checking = seed_user["account"]
+            checking = make_its_typed_balance_set_it(seed_user["account"])
             txn = _bill(seed_user, seed_periods[0])
             _checked_today(checking)
             before = _read(seed_user)
@@ -240,7 +245,7 @@ class TestASourceThatLeftHasNoLine:
         removes it; either way the whole read is the one from before it.
         """
         with app.app_context():
-            checking = seed_user["account"]
+            checking = make_its_typed_balance_set_it(seed_user["account"])
             envelope = _envelope(seed_user, seed_periods[0], "200.00")
             _checked_today(checking)
             before = _read(seed_user)
@@ -285,7 +290,7 @@ class TestAMovedSettleDayIsReadWhereItLands:
         second time the read is asked, after a true-up it must now restore.
         """
         with app.app_context():
-            checking = seed_user["account"]
+            checking = make_its_typed_balance_set_it(seed_user["account"])
             txn = _bill(seed_user, seed_periods[0])
             _db.session.add(AccountAnchorHistory(
                 account_id=checking.id, anchor_balance=Decimal("5000.00"),

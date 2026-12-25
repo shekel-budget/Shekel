@@ -5,20 +5,14 @@ The replay this module owns lived inside
 :func:`app.services.cash_ledger.walk_cash_ledger` until then, and moving it here
 is not a tidy-up: it is what makes the CUTOVER expressible.
 
-**An assertion's effect on a balance is a POLICY, and the policy differs by
-account kind.**  Ruling **R-FO** keeps the RESET for the modelled kinds -- an
-IRA has no record of a price movement to discard, so the user's declaration is
-the only fact and re-deriving the correction on every read IS mark-to-market --
-while plan step **X-f3c** deletes it for the PLAIN ones, where the recorded
-movements are the fact and an assertion is a CHECK against them (ruling
-**R-FN**).  Two answers, one question.
-
-The walk could state neither.  Ruling **R-J** makes it kind-blind, so it cannot
-branch; and while it hardcoded the reset it imposed the modelled kinds' answer
-on the cash ones, which is exactly the coupling that made the cutover a rewrite
-of a leaf instead of a deletion in a fold.  So the replay lives HERE, beside the
-running total it is a policy about, and each fold applies what its own kind
-needs: :mod:`._cash_fold` for PLAIN, :mod:`._asset_fold` for the modelled kinds.
+**An assertion either SETS the balance or CHECKS it, and the account's walk says
+which** (:attr:`~app.services.cash_ledger.CashLedgerWalk.typed_balance_sets_it`,
+step#1226).  It sets it on an account whose value is estimated -- an IRA has no record
+of a price movement to discard, so the user's declaration is the only fact and
+re-deriving the correction on every read IS mark-to-market (ruling#100) -- and on a
+card.  On checking it checks: the recorded movements are the balance (ruling#5020), so
+:func:`assertion_corrections` books nothing there, and what is typed is compared with
+what it could hold (:func:`held_by_then`).
 
 **The worked-out ledger reads this replay through the seam's public door**
 (``ledger_lines._worked_out._account_lines``, task#2648): each of
@@ -439,7 +433,7 @@ def _lines(
     for share in walk.moved:
         waiting = _waits_to_post(share, on_a_card=on_a_card)
         lines.append(_Line(
-            day=coverage.counted_from(share.side),
+            day=walk.counted_from(share.side),
             taken_on=share.side.bank_day.civil,
             amount=share.amount, waiting=waiting,
             held_by=None if waiting
@@ -612,10 +606,7 @@ def on_top_by(
     Returns:
         The :class:`OnTop`, each sum signed into the account.
     """
-    typed_by_then = {
-        anchor.anchor_id for anchor in walk.anchor_facts
-        if anchor.observed_on.civil <= day
-    }
+    typed_by_then = _typed_by(walk, day)
     on_top = [
         line for line in _lines(walk, card_lines)
         if line.day <= day and line.held_by not in typed_by_then
@@ -627,6 +618,48 @@ def on_top_by(
             (line.amount for line in on_top if line.came_after), _ZERO_MONEY,
         ),
         purchase_ids=frozenset(line.movement_id for line in purchases),
+    )
+
+
+def held_by_then(
+    walk: CashLedgerWalk,
+    card_lines: Iterable[CardLine] | None,
+    day: date,
+) -> Decimal:
+    """Return what the account's opening and the lines in a balance typed by *day* come to.
+
+    What a balance typed for *day* is compared with: the opening, and every line of the
+    books an assertion dated by then holds.  A line it is known not to hold is left out,
+    as :func:`on_top_by` names it, and money said to be already out of it that the bank
+    took later is in.  $2,000.00 typed for checking on Jan 17 with $200.00 on its way to
+    a card already out of it, taken Jan 18, over $2,200.00 of records: they come to
+    $2,000.00, though the account holds $2,200.00 until the 18th.
+
+    Asked only of a day the walk carries an assertion FOR, as :func:`on_top_by` is.
+
+    Args:
+        walk: The account's walk, carrying an assertion dated *day*.
+        card_lines: As :func:`assertion_corrections`.
+        day: The assertion's day.
+
+    Returns:
+        The sum, exact and signed into the account.
+    """
+    typed_by_then = _typed_by(walk, day)
+    return walk.opening.opening_equity + sum(
+        (
+            line.amount for line in _lines(walk, card_lines)
+            if line.held_by in typed_by_then
+        ),
+        _ZERO_MONEY,
+    )
+
+
+def _typed_by(walk: CashLedgerWalk, day: date) -> frozenset[int]:
+    """Return the ids of the balances typed for *day* or an earlier one."""
+    return frozenset(
+        anchor.anchor_id for anchor in walk.anchor_facts
+        if anchor.observed_on.civil <= day
     )
 
 
@@ -698,13 +731,12 @@ def assertion_corrections(
     ``money_moved.moved_on`` returns the money that moved in the bank's order,
     which keeps the replay reproducible.  Neither is load-bearing for WHICH assertion absorbs what.
 
-    **It is not the whole of what an assertion means, and plan step X-f3c is
-    why.**  A caller applying these deltas to its step list has chosen the RESET
-    (ruling R-S, "an assertion always wins"), which is correct for the modelled
-    kinds and is what the cutover deletes for the PLAIN ones.  A PLAIN caller
-    after that step still asks for these corrections -- the difference between
-    what the user declared and what the records hold is the RESIDUAL it
-    displays -- and simply does not book them as steps.
+    **There are none on an account a typed balance only checks** (step#1226,
+    ruling#5020): checking, and savings whose interest is not estimated
+    (:attr:`~app.services.cash_ledger.CashLedgerWalk.typed_balance_sets_it`).  Its
+    balance is its opening and its records, so every caller booking these books
+    nothing there, and none has to know which accounts those are.  What such an
+    account's typed balance is compared with is :func:`held_by_then`'s.
 
     **A true-up includes a card's unmarked row dated on or before it**
     (ruling#2926).  Such a row is a step on the running total from its own date, so
@@ -754,8 +786,10 @@ def assertion_corrections(
     Returns:
         One :class:`CashAnchorCorrection` per assertion, in the walk's
         business-date order, so ``[0]`` is the OPENING.  Empty for a walk with
-        no assertions.
+        no assertions, and for an account a typed balance only checks.
     """
+    if not walk.typed_balance_sets_it:
+        return []
     cleared: dict[int, Decimal] = {}
     for line in _lines(walk, card_lines):
         if line.held_by is not None:

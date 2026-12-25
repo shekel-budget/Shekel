@@ -49,6 +49,7 @@ from ._accounts import (
     create_account_via_service,
     create_account_of_type,
     create_custom_debt,
+    make_its_typed_balance_set_it,
 )
 from ._migrations import (
     _C4C_REVISION_FILE,
@@ -155,6 +156,7 @@ from ._owner_edits import (
     definition_firing_twice_in_a_paycheck,
 )
 from ._anchors import (
+    left_unexplained,
     require_assertion_instant,
     observed_day_of,
     add_anchor_history,
@@ -166,6 +168,7 @@ from ._anchors import (
     governing_opening_row,
     _governing_opening_day,
     restate_account_opening,
+    restate_opening_equity,
     append_balance_assertion,
     assert_pay_period_invariants,
 )

@@ -653,10 +653,9 @@ def earliest_assertion_day(account_id: int) -> "date | None":
         func.min(AccountAnchorHistory.observed_on)
     ).filter(
         AccountAnchorHistory.account_id == account_id,
-        # The first level the fold RESETS at is the owner's earliest; a bank
-        # placement resets nothing until the flip, so it bounds nothing here
-        # (plan step ``balance:X-bj-1``; the same interim narrowing every
-        # cash reader composes, deleted with the reset).
+        # The bound is the owner's earliest typed balance; a bank placement
+        # is no typed balance, so it bounds nothing here (plan step
+        # ``balance:X-bj-1``; the narrowing every cash reader composes).
         owner_declared_clause(),
     ).scalar()
 

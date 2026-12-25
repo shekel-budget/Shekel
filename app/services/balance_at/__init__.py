@@ -95,9 +95,7 @@ kill.
   **R-FN**): the owner's latest declared balance beside what the account's
   books produce for that same day -- opening equity plus every posting through
   it, with no assertion applied -- which is ONE figure per account rather than
-  the per-assertion plug that telescopes.  It is the post-cutover balance
-  function evaluated today, so what it measures is what plan step X-f3c-5's
-  flip will leave unexplained.  See :mod:`._outstanding`.
+  the per-assertion plug that telescopes.  See :mod:`._outstanding`.
   :func:`cash_last_record_on` is not a balance either: it is the latest
   day on or before NOW the books hold a record (a settled row or a
   true-up), which is where the bank comparison's drawn days end when the

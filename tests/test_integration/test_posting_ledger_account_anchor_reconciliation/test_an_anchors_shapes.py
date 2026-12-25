@@ -1,5 +1,8 @@
 """The shapes an anchor takes: pre-anchor absorption, two same-day true-ups, a negatively anchored
 liability, a zero delta, and a back-dated true-up that re-bases the ledger.
+
+Each is an account its typed balance SETS: savings whose interest is estimated, with no rate
+recorded so nothing accrues, or a card.  On checking a typed balance books nothing (step#1226).
 """
 
 from __future__ import annotations
@@ -72,7 +75,7 @@ class TestPreAnchorAbsorption:
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             savings = create_account_of_type(
-                seed_user, db.session, "Savings", "PreAnchor Savings",
+                seed_user, db.session, "HYSA", "PreAnchor Savings",
                 anchor_balance=Decimal("500.00"),
             )
             db.session.commit()
@@ -128,7 +131,7 @@ class TestTwoSameDayTrueUps:
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             savings = create_account_of_type(
-                seed_user, db.session, "Savings", "Twice Trued Savings",
+                seed_user, db.session, "HYSA", "Twice Trued Savings",
                 anchor_balance=Decimal("500.00"),
             )
             db.session.commit()
@@ -290,7 +293,7 @@ class TestBackDatedTrueUpReBasesTheLedger:
             scenario_id = seed_user["scenario"].id
             opening_day = display_today() - timedelta(days=40)
             savings = create_account_of_type(
-                seed_user, db.session, "Savings", "Back-dated Savings",
+                seed_user, db.session, "HYSA", "Back-dated Savings",
                 anchor_balance=Decimal("1000.00"), observed_on=opening_day,
             )
             db.session.commit()
@@ -364,7 +367,7 @@ class TestBackDatedTrueUpReBasesTheLedger:
             # fixture that records movements, wrong for one whose subject is
             # the day.
             savings = create_account_via_service(
-                seed_user, db.session, "Savings", "Pre-opening Savings",
+                seed_user, db.session, "HYSA", "Pre-opening Savings",
                 anchor_balance=Decimal("1000.00"), observed_on=opening_day,
             )
             db.session.commit()

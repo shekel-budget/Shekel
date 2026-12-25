@@ -62,8 +62,7 @@ from app.utils.books_boundary import first_movement_day
 from app.utils.money import ZERO, round_money
 
 from . import _cash_fold
-from ._assertions import on_top_by
-from ._fold import sample_cumulative
+from ._assertions import held_by_then, on_top_by
 from ._inputs import _require_scenario
 
 if TYPE_CHECKING:
@@ -347,76 +346,14 @@ def cash_outstanding_difference(
     on_top = on_top_by(
         folded.walk, folded.card_lines, governing.observed_on.civil,
     )
-    purchases, payments = round_money(on_top.purchases), round_money(on_top.payments)
     return CashOutstandingDifference(
         opened_on=folded.walk.opening.opened_on,
         opening_equity=round_money(folded.walk.opening.opening_equity),
         asserted_on=governing.observed_on.civil,
         asserted=round_money(governing.anchor_balance),
-        books=(
-            _books_balance_at(folded, governing.observed_on.civil) - purchases - payments
-        ),
-        on_top=purchases,
-        paid_since=payments,
+        books=round_money(held_by_then(
+            folded.walk, folded.card_lines, governing.observed_on.civil,
+        )),
+        on_top=round_money(on_top.purchases),
+        paid_since=round_money(on_top.payments),
     )
-
-
-def _books_balance_at(
-    folded: "_cash_fold.AssembledCashFold", day: date,
-) -> Decimal:
-    """Return what *folded*'s account's BOOKS produce at *day*, a card's unposted purchases in.
-
-    ``opening equity + SUM(postings <= day)``, and every word of that is plan
-    step **X-f3c-5**'s balance function for a PLAIN account -- built here one
-    step early so the difference it leaves can be shown before the flip lands.
-
-    **Three tiers go in and only ONE comes out, which is what makes it
-    different from** :func:`~._cash_fold.balances_at`.  That reading samples
-    the seed, the recorded steps, the assertion RESETS and the still-projected
-    plan; this one samples the seed and the recorded steps alone, a card's rows on
-    their dates among them.  Dropping the
-    resets is the whole point (ruling **R-FN**: an assertion is a CHECK, and
-    this is what it is checked against).  Dropping the PLAN is the definition
-    rather than an optimisation: the BOOKS are what the account has RECORDED,
-    and what it is projected to hold is a different question this figure must
-    not answer.  **A card's unmarked row counted from its date is in the books**
-    (ruling#2926): nothing further need be recorded for that bill, so a
-    declared balance holding it is no difference.  **So is a redemption the card
-    made by itself** (task#6167): the balance declared off its site is net of it, so
-    $1,250.00 bought, $25.00 redeemed and $1,225.00 declared is no difference.  **And
-    the interest worked out for its closes** (step#1247), which that balance holds
-    from the closing day: $800.00 bought, $19.94 charged and $819.94 declared is none
-    either.  A purchase nobody has seen post
-    is in them too, and in no declared balance (ruling#5060), so the caller
-    takes it back out before comparing: $250.00 declared over $250.00 of posted
-    records and a $55.00 purchase not ticked is no difference, where this alone
-    reads $305.00.
-
-    *A first draft justified the omission by arguing it changed nothing -- that
-    ruling R-G clamps a still-projected row to ``as_of + 1`` and an assertion's
-    day has already happened.  That is true only for a pass reading at TODAY.*
-    :meth:`~._context.BalanceContext.build` *takes an ``as_of``, and a pass
-    pinned to a past one clamps the plan to a day that can precede the latest
-    assertion -- so the two readings would then differ, and an argument that
-    the choice is free would be false exactly where it was load-bearing.  The
-    choice is not free; it is correct.*
-
-    **It reads** :attr:`~._cash_fold.AssembledCashFold.recorded_steps`, **a second
-    build of those steps for this pass, and that is deliberate rather than
-    overlooked.**  The assembly already merged them with the assertion corrections
-    into one sorted list (:func:`~._cash_steps.running_steps`), so there is no
-    recorded tier left on the record to read back.  They are a PURE function of
-    the walk and the plan, so building them twice cannot produce two answers; what
-    it costs is one list build and one sort over the account's settled rows (354 on
-    the real Checking account).
-
-    Args:
-        folded: The account's :class:`~._cash_fold.AssembledCashFold`.
-        day: The civil day to value the books at.
-
-    Returns:
-        The cent-quantized ``Decimal``.  A day before every posting reads the
-        opening equity flat -- the honest fold of an empty prefix, and the same
-        totality every other reading in this package has.
-    """
-    return sample_cumulative(folded.seed, folded.recorded_steps, [day])[day]

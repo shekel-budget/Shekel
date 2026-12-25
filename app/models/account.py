@@ -232,11 +232,11 @@ class AccountAnchorHistory(AccountScopedMixin, CreatedAtMixin, db.Model):
     does state its day rests on no line, so nothing withdraws it
     (**ruling#5117**).  A level STANDS when no release names it.
 
-    **What reads which rows, until the flip.**  The cash fold still RESETS at
-    the owner's levels and at nothing else (``X-f3c-5`` deletes that reset),
-    so every cash-side reader composes
-    :func:`app.utils.balance_predicates.owner_declared_clause` -- one
-    predicate, deleted with the reset.  The bank walk
+    **What reads which rows.**  A typed balance is the owner's level alone: what
+    the cash fold resets at where one sets the account's balance, and what
+    checking's records are compared with where it only checks them (step#1226).
+    So every cash-side reader composes
+    :func:`app.utils.balance_predicates.owner_declared_clause`.  The bank walk
     (``statement_import.fold_bank_balances``) anchors on STANDING BANK levels
     only, permanently: ``anchor + sum(lines)`` is exact only from the bank's
     own posted end-of-day figure, and a typed number may hold pending items.

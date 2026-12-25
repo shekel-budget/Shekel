@@ -237,9 +237,9 @@ class TestTransactionReversal:
              movement; category now B): cash -100 / B +100.
 
         Final books: category A nets to **zero**, category B carries the
-        +100.00 expense, and Checking's net sits on its $1000.00 opening (the
-        period-start-dated -100 is before the origination assertion, which
-        absorbs it).
+        +100.00 expense, and Checking nets ``1000.00 - 100.00 = 900.00``: the
+        period-start-dated -100 is before the $1,000.00 typed for it, which is a
+        check and absorbs nothing (step#1226, ruling#5020).
         """
         with app.app_context():
             period = seed_user["bootstrap_period"]
@@ -259,8 +259,7 @@ class TestTransactionReversal:
             _db.session.commit()
 
             # 3. Re-settle with the new category, on the day it first settled
-            #    (period start, pre-assertion) so the absorption arithmetic
-            #    above still holds; the seam writes a new movement.
+            #    (period start); the seam writes a new movement.
             paid(txn, on=period.start_date)
             _db.session.commit()
 
@@ -276,7 +275,7 @@ class TestTransactionReversal:
             ) == Decimal("100.00")
             assert account_net(
                 _db.session, seed_user["account"].id, _scenario_id(seed_user),
-            ) == Decimal("1000.00")
+            ) == Decimal("900.00")
 
     def test_recategorize_while_settled_posts_cashless_reclassification(
         self, app, db, seed_user,
@@ -287,8 +286,7 @@ class TestTransactionReversal:
         Then recategorize to B (Rent) while STILL settled (no revert).  The
         amount is unchanged, so the cash line is unchanged; the category line
         moves: A nets to zero, B carries the +100 expense, and Checking's net
-        stays on its $1000.00 opening (the pre-assertion -100 absorbed by the
-        opening).
+        stays on ``1000.00 - 100.00 = 900.00``.
         """
         with app.app_context():
             period = seed_user["bootstrap_period"]
@@ -318,4 +316,4 @@ class TestTransactionReversal:
             ) == Decimal("100.00")
             assert account_net(
                 _db.session, seed_user["account"].id, _scenario_id(seed_user),
-            ) == Decimal("1000.00")
+            ) == Decimal("900.00")

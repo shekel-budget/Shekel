@@ -41,6 +41,7 @@ from tests._form_controls import press
 from tests._test_helpers import (
     cadence_payload,
     make_every_period_rule,
+    restate_opening_equity,
     state_template_price,
 )
 from tests.test_routes._statement_forms import reconcile_offerable
@@ -282,7 +283,7 @@ class TestBothExamples:
         self, client, seed_user, card, extra, already_in, payoff_asks, checking,
     ):
         """ruling#6503: 2,000 - 200 - 800 where it was sent, 2,000 - 200 - 600 where not."""
-        _checking_typed(seed_user, "2000.00", _JAN_2)
+        restate_opening_equity(db.session, seed_user["account"], Decimal("2000.00"))
         payoff = _payoff(seed_user, card)
 
         window = _window(client, card, "800.00")

@@ -197,7 +197,11 @@ class TestTheBalanceHero:
     def test_checking_states_its_balance_as_it_did(
         self, auth_client, seed_user, seed_periods,
     ):
-        """Checking's page and its revert read "$440.00"; the hook keeps the held one."""
+        """Checking's page and its revert read "$450.00"; the hook keeps the held one.
+
+        By hand, what it opened with less its purchase: ``500.00 - 50.00``.  The
+        ``440.00`` typed for it is a check, and moves nothing (ruling#5020).
+        """
         stated = _account(seed_user, seed_periods, _CHECKING)
 
         for page in (
@@ -208,18 +212,19 @@ class TestTheBalanceHero:
             ),
         ):
             hero = _hero(page, "cash-balance-hero")
-            assert _words(hero) == "$440.00"
-            assert "balance: $440." in hero
-            assert 'data-current-balance="440.00"' in hero
+            assert _words(hero) == "$450.00"
+            assert "balance: $450." in hero
+            assert 'data-current-balance="450.00"' in hero
             assert "nw-hero__num--neg" not in hero
 
     def test_a_custom_debt_states_its_held_balance(
         self, auth_client, seed_user, seed_periods,
     ):
-        """A custom debt's cash page and its revert read "-$1,000.00", as its band does.
+        """A custom debt's cash page and its revert read "-$990.00", as its band does.
 
-        Held ``-1,000.00`` in negative ink, with no word (R-CC57); the editor
-        the hero opens still asks the amount owed (R-CC52).
+        Held ``-900.00 - 90.00 = -990.00`` in negative ink, with no word (R-CC57); the
+        ``-1,000.00`` recorded for it is a check, as checking's is (ruling#5020).  The
+        editor the hero opens still asks the amount owed (R-CC52).
         """
         stated = _account(seed_user, seed_periods, _CUSTOM_DEBT)
 
@@ -231,9 +236,9 @@ class TestTheBalanceHero:
             ),
         ):
             hero = _hero(page, "cash-balance-hero")
-            assert _words(hero) == "-$1,000.00"
-            assert "balance: -$1,000." in hero
-            assert 'data-current-balance="-1000.00"' in hero
+            assert _words(hero) == "-$990.00"
+            assert "balance: -$990." in hero
+            assert 'data-current-balance="-990.00"' in hero
             assert "nw-hero__num--neg" in hero
 
     @pytest.mark.usefixtures("seed_periods")
@@ -255,13 +260,11 @@ class TestTheBalanceHistory:
     @pytest.mark.parametrize(
         "case", [
             (_OWING, "card", ["$1,000.00 owed", "$990.00 owed", "$10.00"],
-             "$900.00 owed", _CARD_FOOTER, _CHECKING_FOOTER),
+             "$900.00 owed", (_CARD_FOOTER,)),
             (_IN_CREDIT, "card", ["$60.00 credit", "$50.00 credit", "-$10.00"],
-             "$80.00 credit", _CARD_FOOTER, _CHECKING_FOOTER),
-            (_CHECKING, "details", ["$440.00", "$450.00", "-$10.00"], "$500.00",
-             _CHECKING_FOOTER, _CARD_FOOTER),
-            (_CUSTOM_DEBT, "details", ["-$1,000.00", "-$990.00", "-$10.00"],
-             "-$900.00", _CHECKING_FOOTER, _CARD_FOOTER),
+             "$80.00 credit", (_CARD_FOOTER,)),
+            (_CHECKING, "details", ["$440.00"], "$500.00", ()),
+            (_CUSTOM_DEBT, "details", ["-$1,000.00"], "-$900.00", ()),
         ], ids=["owing", "in_credit", "checking", "custom_debt"],
     )
     def test_each_figure_reads_in_the_pages_words(
@@ -271,10 +274,11 @@ class TestTheBalanceHistory:
 
         The page is the account's own: a card's since step#1035, checking's
         and a custom debt's the cash detail page.  *case* is the account, its
-        page's path, the Jan 20 row's three cells, the opening's cell, the
-        footer it reads and the one it does not.
+        page's path, the Jan 20 row's cells, the opening's cell and which of the
+        two sentences explaining a correction it reads: a card's rows alone carry
+        one, a balance typed for the others being a check (ruling#5020).
         """
-        account, page, row, opening, footer, other = case
+        account, page, row, opening, explains = case
         stated = _account(seed_user, seed_periods, account)
 
         for card_html in (
@@ -284,8 +288,9 @@ class TestTheBalanceHistory:
             assert _jan_20_row(card_html) == row
             assert _opening_cell(card_html) == opening
             words = _words(card_html)
-            assert footer in words
-            assert other not in words
+            assert tuple(
+                footer for footer in (_CARD_FOOTER, _CHECKING_FOOTER) if footer in words
+            ) == explains
 
 
 class TestTheOutstandingDifference:

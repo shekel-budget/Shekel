@@ -19,6 +19,7 @@ from tests._test_helpers import (
     current_pay_period,
     generate_row_of,
     make_expense_template,
+    restate_opening_equity,
 )
 from app.models.amount_ownership import AmountOwnership
 
@@ -482,25 +483,14 @@ class TestHeroCaptions:
     ):
         """A negative as-of-today balance renders -$X.XX, never $-X.XX.
 
-        Anchor $100.00, a $500.00 projected expense due TODAY drives the
-        as-of-today balance to 100.00 - 500.00 = -$400.00.  The shared
+        Checking holds $100.00, and a $500.00 projected expense due TODAY drives
+        the as-of-today balance to 100.00 - 500.00 = -$400.00.  The shared
         money macro must place the sign before the dollar symbol.
         """
         with app.app_context():
             cur = current_pay_period(seed_user["user"].id)
             account = seed_user["account"]
-            # The assertion IS the anchor since ruling R-EH; the cache column
-            # this used to set beside it is deleted.  The row added below is
-            # dated yesterday and the seeded origination on the owner's
-            # bootstrap day years earlier, so this one GOVERNS -- which is what
-            # the figure below is computed from.
-            #
-            # *It used to delete the origination first, to make this the
-            # account's only assertion.  The table is append-only since plan
-            # step X-f3c-2c, and superseding is what an owner does anyway.*
-            _add_anchor_history(
-                db.session, account, "100.00", days_ago=1,
-            )
+            restate_opening_equity(db.session, account, Decimal("100.00"))
             _add_txn(
                 db.session, seed_user, cur, "Big Bill", "500.00",
                 due_date=date.today(),

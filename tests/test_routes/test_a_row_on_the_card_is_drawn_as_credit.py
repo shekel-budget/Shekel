@@ -399,7 +399,7 @@ class TestTheSave:
         assert response.status_code == 200
         after = _fresh(row.id)
         payment = payment_of(after)
-        assert payment.happened_on == day_before
+        assert after.settled_on == payment.happened_on == day_before
         assert after.status_id == _status(StatusEnum.DONE)
         assert (payment.side.account_id, payment.amount) == (card.id, _EIGHT_HUNDRED)
 

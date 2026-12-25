@@ -90,7 +90,7 @@ tests/test_models/test_the_old_credit_shape_goes.py: tests a migration, and plan
 tests/test_models/test_the_record_is_its_movements.py: tests a migration, and plants the rows it finds
 tests/test_models/test_transaction_constraints.py: lays the settle-day columns of a paid row that holds no payment
 tests/test_models/test_transfer_side_links.py: tests the keys and checks of a transfer side's payment
-tests/test_routes/test_a_row_on_the_card_is_drawn_as_credit.py: checks that a save which changes nothing leaves a paid bill's own day as it was
+tests/test_routes/test_a_row_on_the_card_is_drawn_as_credit.py: checks a paid bill's own day beside its payment's, after a save that corrects the day and one that changes nothing
 tests/test_routes/test_a_typed_payoff_asks_about_the_balance.py: checks that a refused tick leaves no figure stored on the open transfer
 tests/test_routes/test_accounts/test_reconcile_panel.py: checks that a refused save, a box posted for an unticked row and another account's row leave the row's own day alone, which the app still reads
 tests/test_routes/test_accounts/test_reconcile_writes.py: checks the day an envelope itself was closed, which is no payment's day

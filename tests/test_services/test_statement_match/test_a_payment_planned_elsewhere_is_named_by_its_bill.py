@@ -47,7 +47,9 @@ def _a_payment_from_checking(db, seed_user, bill_name):
         settle_day=an_entered_day(seed_user["bootstrap_period"].start_date + timedelta(days=2)),
     )
     db.session.commit()
-    return payment_of(bill)
+    payment = payment_of(bill)
+    assert payment is not None, "the plant: Paid recorded the money that left Checking"
+    return payment
 
 
 def _an_amazon_line(db, seed_user, amount):

@@ -177,8 +177,9 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
         purchase = a_purchase(
             seed_user, envelope, amount="18.64", purchased_on=made_on,
         )
-        in_balance(assertion, purchase)
-        return event(purchase.ref)
+        ticked = in_balance(assertion, purchase)
+        assert ticked.side.in_balance_id == assertion.id, "the plant: ticked on that balance"
+        return ticked
 
     def test_a_line_on_the_bound_itself_raises_the_basis_to_observed(
         self, app, db, seed_user,

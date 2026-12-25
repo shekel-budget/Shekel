@@ -473,14 +473,14 @@ class TestWhatCountsForADeposit:
         received = payment_of(a_transaction(
             seed_user, name=name, amount=amount, income=True,
             status=StatusEnum.RECEIVED, settled_on=DAY, account=savings,
-        ))
+        )).ref
         line = a_line(
             seed_user, seed_user["account"], amount="15.00",
             merchant="Some Fund",
         )
 
         assert _found(held_as(seed_user, seed_user["account"], line)) == ([
-            (received.ref, Decimal(amount), savings.name),
+            (received, Decimal(amount), savings.name),
         ] if asked else [])
 
     @pytest.mark.parametrize("paid", [True, False])

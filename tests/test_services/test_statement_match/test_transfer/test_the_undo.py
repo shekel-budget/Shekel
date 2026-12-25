@@ -13,6 +13,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.recurrence_rule import RecurrenceRule
+from app.models.statement_import import BankStatementLine
 from app.models.template_amount_version import TemplateAmountVersion
 from app.services import statement_match, transfer_service
 from app.services.statement_import import delete_import
@@ -210,6 +211,7 @@ class TestItGoesWithTheLastLine:
         """Checking's line comes free; the transfer stays; Savings' act holds the record."""
         savings, _, made = _pressed(seed_user)
         _matched_on_savings(seed_user, savings)
+        [savings_line] = db.session.query(BankStatementLine).filter_by(account_id=savings.id)
         before = _balances(seed_user, savings)
 
         released = _undo(seed_user, seed_user["account"], made.match_id)
@@ -217,10 +219,10 @@ class TestItGoesWithTheLastLine:
         (transfer,) = transfers_of(seed_user)
         assert len(definitions_of(seed_user)) == 1
         (match,) = matches()
-        assert match.account_id == savings.id
+        assert (match.account_id, match.line_ids) == (savings.id, {savings_line.id})
         record = _record()
         assert (record.line_ids, record.account_id, record.what) == (
-            match.line_ids, savings.id, Plan(transfer.id, is_transfer=True),
+            {savings_line.id}, savings.id, Plan(transfer.id, is_transfer=True),
         )
         assert (released.removed_rows, released.kept_transfers) == (0, 1)
         # Nothing left the books: both sides still record the $500.00.

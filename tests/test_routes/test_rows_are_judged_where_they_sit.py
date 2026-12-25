@@ -157,7 +157,7 @@ class TestTheOldAccountsRestatement:
                 opening=BooksOpening(first_due - _ONE_DAY, Decimal("0.00"), rewards=None),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
 
     def test_a_moved_off_definitions_rule_is_not_read(
         self, app, db, seed_user, seed_periods, monkeypatch,
@@ -193,7 +193,7 @@ class TestTheOldAccountsRestatement:
                 ),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
 
     def test_a_hidden_row_its_schedule_drops_names_no_pass(
         self, app, auth_client, db, seed_user, seed_periods,
@@ -247,7 +247,7 @@ class TestTheOldAccountsRestatement:
                 opening=BooksOpening(first_due - _ONE_DAY, Decimal("0.00"), rewards=None),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
 
 
 class TestTheEditDoor:
@@ -475,7 +475,7 @@ class TestEachArmOfTheDoors:
                 opening=BooksOpening(first.due_date, Decimal("0.00"), rewards=None),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
 
     def test_an_envelope_orphan_is_refused_on_its_paychecks_last_day(
         self, app, db, seed_user, seed_periods,
@@ -536,7 +536,7 @@ class TestEachArmOfTheDoors:
                 opening=BooksOpening(first.due_date, Decimal("0.00"), rewards=None),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
 
 
 class TestAFloorlessDefinitionIsNotWalked:

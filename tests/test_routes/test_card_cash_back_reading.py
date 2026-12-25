@@ -65,6 +65,7 @@ def _card(seed_user, periods):
         opened_on, account_opening_fact(card.id).opening_equity,
         rewards=Decimal("3.00"),
     ))
+    db.session.commit()
     return card, opened_on
 
 
@@ -330,6 +331,7 @@ class TestAReadingTheBooksNoLongerHold:
             four_back, account_opening_fact(card.id).opening_equity,
             rewards=Decimal("3.00"),
         ))
+        db.session.commit()
 
         check = _check(auth_client, card)
 

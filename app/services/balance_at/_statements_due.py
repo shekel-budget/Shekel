@@ -85,8 +85,8 @@ class PaymentsThrough:
         held: What the card holds by the end of the day of the payments dated
             from the pass's day on, ascending (one per day,
             :class:`NextCardPayment`).
-        after: The first it takes in after that day; ``None`` when the plan
-            holds no row it takes in later.
+        after: The first it takes in after that day, saved or estimated;
+            ``None`` for a payment with none to come (an archived one).
     """
 
     held: "tuple[NextCardPayment, ...]"

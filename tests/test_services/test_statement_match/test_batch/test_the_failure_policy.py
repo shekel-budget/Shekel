@@ -19,10 +19,14 @@ from app.services.statement_match import (
     refused_matches,
 )
 
+from tests._cards import add_card
 from tests._events import event, matches, payment_of
+from tests._test_helpers import create_transfer, restate_account_opening
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_purchase,
+    a_scope,
+    a_submission,
     a_transaction,
     an_import,
 )
@@ -98,6 +102,43 @@ class TestARefusedItemDoesNotCostTheOthers:
             assert "do not add up" in outcome.refused[0].reason
             assert outcome.refused[0].line_ids == (bad_line.id,)
             assert outcome.applied[0].line_ids == (good_line.id,)
+
+    def test_a_payment_the_cards_opening_refuses_does_not_say_nothing_was_saved(
+        self, app, db, seed_user,
+    ):
+        """The bill matched beside it is saved, so only the payment is said to be refused.
+
+        $250.00 left checking on the period's fourth day, and the card's books open two
+        days later: that balance already holds it.  The sentence ended "Nothing was
+        saved", which is the reconcile page's to say, where one refusal saves nothing.
+        """
+        with app.app_context():
+            good_line, good_row, _, _ = self._good_and_bad(seed_user)
+            day = seed_user["bootstrap_period"].start_date + timedelta(days=3)
+            card = add_card(seed_user)
+            restate_account_opening(db.session, card, day + timedelta(days=2))
+            payment = create_transfer(
+                seed_user, seed_user["account"], card, seed_user["bootstrap_period"],
+                amount=Decimal("250.00"),
+            )
+            db.session.flush()
+            line = a_bank_line(
+                seed_user, an_import(seed_user), amount="-250.00", posted_on=day,
+            )
+
+            outcome = _batch(seed_user, matches=[
+                a_submission(a_scope(seed_user), lines=[line], transfers=[payment]),
+                _match(seed_user, lines=[good_line], transactions=[good_row]),
+            ])
+
+            assert [item.line_ids for item in outcome.applied] == [(good_line.id,)]
+            [refused] = outcome.refused
+            assert refused.line_ids == (line.id,)
+            assert refused.reason.startswith(
+                f"Money cannot have moved on {day.isoformat()}: Visa's books open on "
+            )
+            assert refused.reason.endswith(f"The payment is {payment.name}.")
+            assert "Nothing was saved" not in refused.reason
 
     def test_the_page_is_told_which_match_was_refused(
         self, app, db, seed_user,

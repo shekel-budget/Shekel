@@ -55,7 +55,7 @@ class TestTheWriter:
                 opening=BooksOpening(new_day, Decimal("742.00"), rewards=None),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
             rows = _openings(account)
             assert len(rows) == standing + 1
             # The superseded row, unchanged in both of its facts.
@@ -186,7 +186,7 @@ class TestTheWriter:
                 ),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
             assert _opening_count(account) == before + 1
             promoted = account_opening_fact(account.id)
             assert promoted.source_id == ref_cache.account_opening_source_id(
@@ -219,7 +219,7 @@ class TestTheWriter:
                 ),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
             assert _opening_count(account) == before + 1
 
     def test_the_EQUITY_alone_changing_is_a_restatement(
@@ -239,7 +239,7 @@ class TestTheWriter:
                 ),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
             assert account_opening_fact(account.id).opening_equity == (
                 standing.opening_equity + Decimal("0.01")
             )
@@ -346,7 +346,7 @@ class TestTheDaysItRefuses:
                 opening=BooksOpening(display_today(), Decimal("5.00"), rewards=None),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
             assert account_opening_fact(account.id).opened_on == display_today()
 
     def test_the_day_a_movement_is_recorded_ON_is_refused(
@@ -393,7 +393,7 @@ class TestTheDaysItRefuses:
                 ),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
 
     def test_a_day_AFTER_an_asserted_balance_is_refused(
         self, app, db, seed_user, seed_periods,
@@ -451,7 +451,7 @@ class TestTheDaysItRefuses:
                 opening=BooksOpening(first, Decimal("55.00"), rewards=None),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
             assert account_opening_fact(account.id).opened_on == first
 
     def test_it_is_NOT_bounded_by_the_owners_pay_calendar(
@@ -478,7 +478,7 @@ class TestTheDaysItRefuses:
                 opening=BooksOpening(before_the_calendar, Decimal("11.00"), rewards=None),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
             assert account_opening_fact(account.id).opened_on == (
                 before_the_calendar
             )

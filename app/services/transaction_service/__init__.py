@@ -75,6 +75,7 @@ NINE leaves, cut by what each DECIDES rather than by size:
 * :mod:`._card_day` -- the day money put on a CARD is dated, by Credit or by
   a Paid whose payment lands on the card (task#3234,
   ruling#3225): one leaf both read, since ``._credit`` enters the settle verb;
+  and why an unpaid row can't be dated by its card's opening (finding#3037);
 * :mod:`._delete` -- what REMOVING a row means: the sequence and its order,
   which existed twice until plan step ``bank_import:X-gb`` gave the delete
   route and ``statement_match``'s undo one verb to share.
@@ -82,7 +83,11 @@ NINE leaves, cut by what each DECIDES rather than by size:
 **The public surface is this module and ``__all__`` is it.**
 """
 
-from app.services.transaction_service._card_day import credit_day
+from app.services.transaction_service._card_day import (
+    credit_day,
+    kept_out_of_the_opening,
+    reject_a_new_row_the_opening_holds,
+)
 from app.services.transaction_service._credit import (
     credit_offered,
     credit_opens_the_popover_by_key,
@@ -138,9 +143,11 @@ __all__ = [
     "preview_deletion",
     "fixed_settle_amount",
     "is_correction",
+    "kept_out_of_the_opening",
     "mark_as_credit",
     "offerable_status_ids",
     "payment_leaves_in_credit",
+    "reject_a_new_row_the_opening_holds",
     "reject_mismatched_settled_status",
     "reject_unsettleable",
     "settle_amounts_by_key",

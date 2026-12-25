@@ -97,6 +97,7 @@ does not populate is a red test rather than a silently empty paycheck.
 from app.routes._retained_notice import flash_retained_notice
 from app.services.balance_at import BalanceContext
 from app.services.period_population import (
+    add_rows_of_an_account,
     bring_active_templates_into_line,
     populate_periods_from_active_templates,
 )
@@ -135,6 +136,23 @@ def populate_new_periods(user_id, new_periods):
         return 0
     return populate_periods_from_active_templates(
         BalanceContext.build(user_id), period_ids,
+    )
+
+
+def add_rows_an_earlier_opening_admits(account):
+    """Open a pass and add the recurring rows *account*'s later opening had left out.
+
+    Called after the earlier opening is flushed, in the same transaction and never
+    before: a pass opened first holds the later opening, and would leave them out again.
+
+    Args:
+        account: The :class:`~app.models.account.Account` whose books now open earlier.
+
+    Returns:
+        How many rows were added.
+    """
+    return add_rows_of_an_account(
+        BalanceContext.build(account.user_id), account.id, display_today(),
     )
 
 

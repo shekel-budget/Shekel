@@ -491,6 +491,15 @@ def update_entry(
     moves_to = tick_edit(
         entry, valid_updates.get("on_card"), valid_updates.get("card_account_id"),
     )
+    # The edit that makes a recorded clearing fact FALSE: the owner moving the day it
+    # was seen on.  It releases it below; see the comment there for why releasing
+    # rather than refusing.  Asked of what was SUBMITTED, before the day the save's
+    # other changes leave: a corrected date moves a ticked purchase's day with it and
+    # contradicts no tick (``_details.day_with_a_new_date``), and the CC tick's move
+    # releases the link in the one write of the account.
+    releases_the_link = (
+        _posting_day_after(entry, valid_updates) != entry.settled_on
+    )
     # The posting day the save's other changes leave, BEFORE the two day rules
     # below, so they are checked on the result.
     valid_updates |= posting_day_update(
@@ -522,13 +531,6 @@ def update_entry(
     # would otherwise carry through -- of which production has none.
     _reject_future_posting_day(resulting_posting_day)
 
-    # The edit that makes a recorded clearing fact FALSE: the day moving.  It
-    # releases it below; see the comment there for why releasing rather than
-    # refusing.  A move releases it too, in the one write of the account.
-    releases_the_link = (
-        "settle_day" in valid_updates
-        and resulting_posting_day != entry.settled_on
-    )
     # **The tick's MOVE, before the loop** (task#3142): through the
     # one write of a movement's account, which grades the day the purchase
     # ends with on the new account's books, withdraws every match naming it
@@ -599,8 +601,8 @@ def update_entry(
     # back to UNKNOWN, where the date rule answers it exactly as it did before
     # any of this shipped.  Re-ticking on the next statement records it again.
     #
-    # It fires on ANY move of the DAY, including to ``None``, which is also what
-    # ``ck_transaction_entries_cleared_needs_settle_day`` requires.
+    # It fires on ANY day SUBMITTED that is not the stored one, including ``None``,
+    # which is also what ``ck_transaction_entries_cleared_needs_settle_day`` requires.
     #
     # **It does NOT fire when only the BASIS moves** (plan step **X-az**).  The
     # link records that a named statement was seen to show this purchase ON a
@@ -610,7 +612,7 @@ def update_entry(
     # panel had recorded as an upper bound -- the day is unchanged, the basis
     # rises from ``asserted`` to ``observed``, and releasing the link there
     # would drop a true observation for a write that strengthened it.  The
-    # predicate above compares ``resulting_posting_day`` with the stored day for
+    # predicate above compares the submitted DAY with the stored one for
     # exactly that reason, where a naive ``valid_updates["settle_day"] !=
     # <the stored pair>`` would compare the BASIS too and release on a
     # confirmation.

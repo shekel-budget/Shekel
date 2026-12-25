@@ -171,10 +171,14 @@ document.body.addEventListener("htmx:afterSwap", function(event) {
   // this handler runs, so contains(issuer) is false there too -- also
   // a keep-open, which is correct.  When the issuer is unknown
   // (requestConfig absent), keep the card open rather than guessing.
+  // An answer that landed among the page's messages says why nothing was
+  // saved (error_fragments.refused_with_a_message), so the card stays open
+  // holding what was typed.
   if (typeof activePopover !== 'undefined' && activePopover) {
     const requestConfig = event.detail.requestConfig;
     const issuer = requestConfig && requestConfig.elt;
     if (issuer && activePopover.contains(issuer)
+        && event.target.id !== "anchor-ack-mount"
         && !activePopover.contains(event.target)) {
       closeFullEdit();
     }

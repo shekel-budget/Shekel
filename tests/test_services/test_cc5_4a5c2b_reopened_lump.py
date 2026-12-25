@@ -31,6 +31,7 @@ from app.services.statement_match import AddPass, accept_match
 from app.services.transaction_service import settle_transaction
 from app.utils.dates import display_today
 from tests._test_helpers import (
+    an_entered_day,
     generate_row_of,
     make_expense_template,
     typed,
@@ -38,7 +39,6 @@ from tests._test_helpers import (
 )
 from tests.test_services.test_cc5_4a1_settlement_subject._helpers import (
     _accept,
-    _entered,
     _first_day,
     _savings,
 )
@@ -68,7 +68,7 @@ def _reopened_lump(seed_user, home, tender):
     db.session.commit()
     settle_transaction(
         envelope, submitted=typed(Decimal("120.00")),
-        settle_day=_entered(bank_day), tender_account_id=tender.id,
+        settle_day=an_entered_day(bank_day), tender_account_id=tender.id,
     )
     db.session.commit()
     lump_line = a_bank_line(

@@ -22,13 +22,14 @@ from app.services.settle_day_writer import record_settle_day
 from tests._test_helpers import (
     account_never_asserted,
     add_txn,
+    an_entered_day,
     create_account_of_type,
     create_settled_cash_transaction,
     figure_source_columns,
     one_off_row_of,
 )
 
-from ._helpers import _ONE_DAY, _books_open_on, _entered
+from ._helpers import _ONE_DAY, _books_open_on
 
 
 class TestTheBoundaryItself:
@@ -135,7 +136,7 @@ class TestTheOneOrmWriter:
             )
             before = (row.settled_on, row.settled_day_basis_id)
             with pytest.raises(ValidationError, match=r"books open on"):
-                record_settle_day(row, _entered(opened_on))
+                record_settle_day(row, an_entered_day(opened_on))
             assert (row.settled_on, row.settled_day_basis_id) == before
 
     def test_a_purchase_cannot_be_settled_on_the_opening_day(
@@ -165,7 +166,7 @@ class TestTheOneOrmWriter:
                 purchased_on=_books_open_on(account) - _ONE_DAY,
             )
             with pytest.raises(ValidationError, match=r"books open on"):
-                record_settle_day(entry, _entered(_books_open_on(account)))
+                record_settle_day(entry, an_entered_day(_books_open_on(account)))
             assert entry.settled_on is None
 
     def test_CLEARING_a_settle_day_is_never_bounded(
@@ -215,7 +216,7 @@ class TestTheOneOrmWriter:
             with pytest.raises(ValidationError, match=r"books open on"):
                 status_seam.apply_status_change(
                     row, done,
-                    settle_day=_entered(_books_open_on(account)),
+                    settle_day=an_entered_day(_books_open_on(account)),
                     settlement=status_seam.Settlement.from_settle(
                         Decimal("10.00"), None,
                     ),

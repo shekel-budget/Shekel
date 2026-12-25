@@ -7,11 +7,10 @@ from decimal import Decimal
 
 from app.enums import (
     LedgerAccountClassEnum,
-    SettledDayBasisEnum,
 )
 from app.services import statement_match
 from app.services.pay_calendar import calendar_for
-from app.services.settle_day import SettleDay, recorded_settle_day
+from app.services.settle_day import recorded_settle_day
 from app.services.statement_match._valuation import purchase_candidate
 from app.services.statement_match._landing import corrected_figure
 
@@ -24,7 +23,7 @@ from tests.test_services.test_statement_match._builders import (
     a_transaction,
     an_import,
 )
-from tests._test_helpers import last_covered_day, resolved_amount
+from tests._test_helpers import an_observed_day, last_covered_day, resolved_amount
 
 from ._helpers import _submit, _minted, _uncategorized_net, _payroll
 
@@ -229,9 +228,7 @@ class TestTheReceiptNamesIt:
         db.session.flush()
         for row in (salary, allowance):
             (payment,) = row.covering_movements
-            assert recorded_settle_day(payment) == SettleDay(
-                day=bank_day, basis=SettledDayBasisEnum.OBSERVED,
-            )
+            assert recorded_settle_day(payment) == an_observed_day(bank_day)
         scope = a_scope(seed_user)
 
         outcome = statement_match.apply_reviewed(

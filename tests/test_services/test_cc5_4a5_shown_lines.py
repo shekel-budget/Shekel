@@ -26,7 +26,6 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import SettledDayBasisEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.statement_match import StatementMatch
@@ -37,10 +36,9 @@ from app.services import (
     transaction_service,
     transfer_service,
 )
-from app.services.settle_day import SettleDay
 from app.services.statement_match import accept_match, release_match
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
-from tests._test_helpers import create_account_of_type, create_transfer, typed
+from tests._test_helpers import an_entered_day, create_account_of_type, create_transfer, typed
 
 # Pylint: ``shekel-private-module-import`` -- the statement-match builders are
 # the one way a test stages a bank line, a scope and an accepted act as the
@@ -65,9 +63,7 @@ def _hotel(seed_user):
     txn = a_transaction(seed_user, name="Hotel", amount="120.00")
     db.session.commit()
     transaction_service.settle_transaction(
-        txn, settle_day=SettleDay(
-            day=_day(seed_user), basis=SettledDayBasisEnum.ENTERED,
-        ),
+        txn, settle_day=an_entered_day(_day(seed_user)),
     )
     db.session.commit()
     return txn

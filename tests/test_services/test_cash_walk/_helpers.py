@@ -120,7 +120,7 @@ def _corrections(account, scenario):
     another, so a kind-blind walk could state neither).  Every figure this
     package's cases assert is unchanged by that move, which is what makes it a move.
     """
-    walk = walk_cash_ledger(account.id, scenario.id)
+    walk = walk_cash_ledger(account, scenario.id)
     return {
         correction.anchor.asserted_at: (
             correction.balance_before,
@@ -164,7 +164,7 @@ def _running_balance(account, scenario):
     last assertion FACT + the post-assertion ``moved``, so this helper
     is a convenience rather than the only statement of the total.
     """
-    walk = walk_cash_ledger(account.id, scenario.id)
+    walk = walk_cash_ledger(account, scenario.id)
     return walk.opening.opening_equity + sum(
         (delta for _day, delta in dated_deltas(walk)),
         Decimal("0.00"),
@@ -218,7 +218,7 @@ def _replay_terminal_balance(account, scenario):
     sharing the assertion's day is inside the closing balance, so only a
     strictly later day rides on top.
     """
-    walk = walk_cash_ledger(account.id, scenario.id)
+    walk = walk_cash_ledger(account, scenario.id)
     if not walk.anchor_facts:
         return Decimal("0.00")
     last = walk.anchor_facts[-1]

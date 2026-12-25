@@ -24,6 +24,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
 from app.routes.accounts._bp import accounts_bp
+from app.routes.accounts._type_change import balances_held, say_what_moved
 from app.services.account_params import ensure_type_params
 from app.services.account_projection import classify_account
 from app.services.balance_at import BalanceContext
@@ -142,13 +143,18 @@ def update_account_type(type_id):
     # worked-out ledger -- the second crossing vector (C4 adversarial review
     # M2), with no ``account_type_id`` change for the account-update guard to
     # see.
-    failure = _validate_account_type_boundary_edit(
-        account_type, data,
-        BalanceContext.build(current_user.id, as_of=display_today()),
-    )
+    before_the_write = BalanceContext.build(current_user.id, as_of=display_today())
+    failure = _validate_account_type_boundary_edit(account_type, data, before_the_write)
     if failure is not None:
         flash(failure[0], failure[1])
         return redirect(url_for("settings.show", section="account-types"))
+
+    affected_accounts = (
+        db.session.query(Account)
+        .filter_by(account_type_id=type_id, user_id=current_user.id)
+        .all()
+    )
+    held = balances_held(affected_accounts, before_the_write)
 
     for field in ("name", "category_id", "has_parameters", "has_amortization",
                   "has_interest", "is_pretax", "is_liquid", "icon_class",
@@ -169,14 +175,8 @@ def update_account_type(type_id):
     # changed, and the seeder's idempotence is what makes that right: deciding
     # which changed would mean a second copy of ``classify_account``'s branch
     # order, which is the second answer to one question this package deletes.
-    # The query autoflushes the dirtied type, and ``classify_account`` reads
-    # each account's ``account_type`` relationship -- that same session-held
-    # row -- so it sees the new flags.
-    affected_accounts = (
-        db.session.query(Account)
-        .filter_by(account_type_id=type_id, user_id=current_user.id)
-        .all()
-    )
+    # ``classify_account`` reads each account's ``account_type`` relationship --
+    # the session-held row the loop above wrote to -- so it sees the new flags.
     for account in affected_accounts:
         ensure_type_params(account, classify_account(account))
 
@@ -195,6 +195,7 @@ def update_account_type(type_id):
         account_type.name, account_type.id, current_user.id,
     )
     flash(f"Account type '{account_type.name}' updated.", "success")
+    say_what_moved(affected_accounts, held)
     return redirect(url_for("settings.show", section="account-types"))
 
 

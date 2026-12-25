@@ -1,38 +1,26 @@
 """
 Shekel Budget App -- The Outstanding difference card's routes
 
-Plan step **balance:X-f3c-3**: what an account's own books cannot explain,
-beside whether an imported bank statement has checked the days it accumulated
-over.  Its context builder, its DOM-id helper, and the HTMX fragment the card
-re-fetches itself through.
+What an account's records cannot explain of the last balance typed for it, beside
+whether an imported bank statement has checked the days it accumulated over.  Its
+context builder, its DOM-id helper, and the HTMX fragment the card re-fetches itself
+through.
 
-**It moves no money and offers no act.**  The figure is the INSTRUMENT plan
-step X-f3c-4's acceptance act needs -- the act that books the difference as an
-uncategorized transaction is the NEXT leaf, and it will hang its control on
-this card.  Building the card one step early is what lets the developer see
-the figure, and the evidence behind it, before anything offers to move it.
-
-**Why it is not in :mod:`app.routes.accounts.history`.**  That module owns the
-balance-history card -- the RECORD of every balance an owner has declared --
-and its own template says what it is: *"a link rather than an editor keeps this
-card what its own module says it is, a RECORD and not a write door"*.  X-f3c-4
-puts a money-moving control on the outstanding difference, so the figure wants
-a surface that can hold one, and the cut is the same one
-:mod:`app.routes.accounts.difference` and :mod:`app.routes.accounts.reconcile`
-already made out of ``anchor``: the record, the task and the write door are
-different subjects.
+**It moves no money and offers no act.**  On checking the records are the balance and
+this is all a typed balance does (ruling#5020): it stands until a file imported since
+covers its day.
 
 **ONE service call, and no composition here.**
-:func:`app.services.outstanding_difference.outstanding_difference` resolves
-both halves -- what the books cannot explain, and whether an imported statement
-accounts for the days it accumulated over -- because the span the verdict must
-be about is the DIFFERENCE's own.  A route that called the two producers
-separately would hold a figure and a span as independent arguments and could
-pair them wrongly, which is the shape finding **N-354** closed one layer down.
+:func:`app.services.outstanding_difference.outstanding_difference` resolves the figure,
+whether an imported statement accounts for the days it accumulated over, and whether the
+bank has answered it since, because the span the verdict must be about is the
+DIFFERENCE's own.  A route that called the producers separately would hold a figure and a
+span as independent arguments and could pair them wrongly (finding **N-354**).
 
-**``detail`` could not take this card either** -- it stood at 917 of pylint's
-1000-line ceiling before this step, which findings **N-152**, **N-156** and
-**N-201** rule against shaving prose to fit.
+**Apart from** :mod:`app.routes.accounts.history`, which owns the record of every balance
+typed, as :mod:`app.routes.accounts.difference` and
+:mod:`app.routes.accounts.reconcile` stand apart from ``anchor``: the record, the task
+and the write door are different subjects.
 
 Services boundary: this module owns the HTTP-shaped concerns (the ownership
 check, the verdict NAME, the fragment render) and reads every figure from that
@@ -59,13 +47,17 @@ from app.services import (
     liability_sign,
     outstanding_difference as service,
 )
+from app.services.account_projection import typed_balance_sets_it
 from app.utils.auth_helpers import require_owner
 from app.utils.money import ZERO
 
 
 @dataclass(frozen=True)
-class _StatedFigures:
+class _StatedFigures:  # pylint: disable=too-many-instance-attributes
     """The Outstanding difference card's figures in the page's words (ruling#5542).
+
+    Pylint: ``too-many-instance-attributes`` (8/7) -- one field for each figure the card
+    prints, which its template reads one line at a time.
 
     Crossed once, from the held figures the verdict is decided on.  On a card's
     page every balance is what it owes and the difference keeps its sign in
@@ -83,6 +75,8 @@ class _StatedFigures:
             an amount paid, positive in both signs.
         paid_out: The payments out of the account the books leave out, which its bank
             had not taken by the balance; an amount paid, the same way.
+        not_posted: What was spent that the bank had not posted by that day, taken off
+            the books; an amount spent, positive.
         amount: The outstanding difference, recorded minus books in the page's
             sign: on a card, positive when the owner says more is owed than
             the records account for.
@@ -94,6 +88,7 @@ class _StatedFigures:
     on_top: Decimal
     paid_in: Decimal
     paid_out: Decimal
+    not_posted: Decimal
     amount: Decimal
 
 
@@ -105,7 +100,8 @@ def _stated(
     Each balance through :func:`app.services.liability_sign.worded_balance` and
     each difference through :func:`~app.services.liability_sign.page_figure`,
     the one flip.  ``paid_since`` crosses nothing: it is an amount paid, and which way
-    it went says which sentence the card prints.
+    it went says which sentence the card prints.  Nor does ``not_posted``, which only an
+    account that holds money has.
 
     Args:
         account: The account the difference is about.
@@ -124,6 +120,7 @@ def _stated(
         on_top=liability_sign.page_figure(account_type, difference.on_top),
         paid_in=max(difference.paid_since, ZERO),
         paid_out=max(-difference.paid_since, ZERO),
+        not_posted=-difference.not_posted,
         amount=liability_sign.page_figure(account_type, difference.amount),
     )
 
@@ -182,14 +179,17 @@ def outstanding_context(
         ``verdicts`` (the three names, so the template compares against THEM
         rather than against re-typed literals), ``owes`` (whether the account
         is a debt, whose sentences say what is OWED;
-        :func:`app.services.liability_sign.asks_owed`), ``panel_id`` and
-        ``account_id``.  **The FIGURES are ``figures``, in the page's words**
-        (ruling#5542, amending R-CC57 for a card's page): a card's balances are
-        what it owes, positive, and its difference keeps its sign in owed
-        terms.  Every other page keeps the held figures (R-CC57), a custom
-        debt's too, whose sentences still say what is owed (``owes``).  The
-        verdict is decided on the held ``difference``, which the card still
-        reads for its days and its flags.
+        :func:`app.services.liability_sign.asks_owed`), ``only_checks`` (whether the
+        balance typed is only checked against the records, whose card asks "Does your
+        bank agree?", ruling#7032), ``panel_id`` and ``account_id``.
+
+        **The FIGURES are ``figures``, in the page's words** (ruling#5542,
+        amending R-CC57 for a card's page): a card's balances are what it owes,
+        positive, and its difference keeps its sign in owed terms.  Every other
+        page keeps the held figures (R-CC57), a custom debt's too, whose
+        sentences still say what is owed (``owes``).  The verdict is decided on
+        the held ``difference``, which the card still reads for its days and its
+        flags.
 
         **``difference`` is ``None`` for an account this question does not
         apply to**, and the template renders nothing at all then: an account
@@ -197,10 +197,13 @@ def outstanding_context(
         brokerage compounding -- is not being reconciled against a bank
         statement, and the same subtraction there is its GAIN (ruling
         **R-FO**, finding **N-213**).  The cash detail page serves those kinds
-        too, so the card has to be able to not exist.
+        too, so the card has to be able to not exist.  **And for a balance the bank has
+        answered** (:attr:`~app.services.outstanding_difference
+        .OutstandingDifference.bank_has_answered`, ruling#5020): the file imported since
+        says what that day held, and the day-by-day comparison reads it.
     """
     resolved = service.outstanding_difference(account, ctx)
-    if resolved is None:
+    if resolved is None or resolved.bank_has_answered:
         return {
             "difference": None,
             "panel_id": _panel_id(account.id),
@@ -215,6 +218,7 @@ def outstanding_context(
         # own words rather than rendering a zero-of-zero tally.
         "reconciliation": resolved.reconciliation,
         "verdicts": DIFF_VERDICT_NAMES,
+        "only_checks": not typed_balance_sets_it(account),
         "owes": liability_sign.asks_owed(account.account_type),
         "panel_id": _panel_id(account.id),
         "account_id": account.id,

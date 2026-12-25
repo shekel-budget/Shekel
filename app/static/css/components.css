@@ -596,3 +596,21 @@
   z-index: 2;
   background-color: var(--shekel-surface);
 }
+
+/* =============================================
+   CHECK LINE (how the last check against the bank came out)
+   The quiet line under a balance on the budget grid and the account's
+   page (_bank_check_macros.html, ruling#7032).  A difference or an old
+   check takes the warning colour beside its icon.
+   ============================================= */
+.check-line {
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--shekel-text-secondary);
+}
+
+.check-line--off {
+  color: var(--shekel-warning);
+  font-weight: 600;
+}

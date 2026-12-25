@@ -27,7 +27,9 @@ Cancel URL off the rendered Cancel button, so the screen-to-display map is
 exercised end to end rather than restated here.  Each save MOVES the governing
 balance and leaves nothing outstanding, so neither the acknowledgement nor the
 reconcile prompt rides along, and the whole body is the primary fragment plus,
-on the grid alone, the out-of-band "as of" caption.
+on the grid alone, the out-of-band "as of" caption.  On Checking, where a balance
+typed only checks the records, what follows it on every screen is whether they
+match (ruling#7032), and the grid's cell holds the day itself.
 """
 
 import re
@@ -42,7 +44,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.investment_params import InvestmentParams
 from app.services import cash_ledger
-from tests._test_helpers import create_account_of_type
+from tests._test_helpers import all_periods, create_account_of_type, create_hysa_account
 
 #: What an htmx request carries; the cell GETs redirect without it.
 _HX = {"HX-Request": "true"}
@@ -50,6 +52,9 @@ _HX = {"HX-Request": "true"}
 #: The grid's out-of-band caption, the one fragment a grid save adds after its
 #: primary one (``grid/_anchor_as_of_oob.html``).
 _AS_OF_OOB = '<small class="text-muted" id="anchor-as-of" hx-swap-oob="true">'
+
+#: How the message that a balance typed matches the records, or does not, arrives.
+_MESSAGE = '<div hx-swap-oob="beforeend:#anchor-ack-mount">'
 
 
 class _EditorForm(HTMLParser):
@@ -111,6 +116,13 @@ def _checking(seed_user):
     return seed_user["account"].id
 
 
+def _hysa(seed_user):
+    """Savings whose interest is estimated, holding ``$1,000.00``: a typed balance sets it."""
+    return create_hysa_account(
+        seed_user, db.session, all_periods(seed_user["user"].id)[0], Decimal("1000.00"),
+    ).id
+
+
 def _card(seed_user):
     """A committed Credit Card owing ``$1,000.00`` (held ``-1,000.00``)."""
     card = create_account_of_type(
@@ -156,12 +168,16 @@ class TestTheSaveAnswersWithTheOpenersDisplay:
         ("revert", "build", "typed", "held", "marker", "shows"),
         [
             pytest.param(
-                None, _checking, "1234.56", Decimal("1234.56"),
+                None, _hysa, "1234.56", Decimal("1234.56"),
                 'id="anchor-display"', "$1,235", id="grid",
             ),
             pytest.param(
+                None, _checking, "1234.56", Decimal("1234.56"),
+                'id="anchor-cell"', "$1,000.00", id="grid-checking",
+            ),
+            pytest.param(
                 "dashboard", _checking, "1234.56", Decimal("1234.56"),
-                'id="balance-display"', "$1,234.56", id="dashboard",
+                'id="balance-display"', "$1,000.00", id="dashboard",
             ),
             pytest.param(
                 "accounts", _card, "1200.00", Decimal("-1200.00"),
@@ -169,7 +185,7 @@ class TestTheSaveAnswersWithTheOpenersDisplay:
             ),
             pytest.param(
                 "accounts", _checking, "1234.56", Decimal("1234.56"),
-                'id="acct-balance-', "$1,234.56", id="cockpit-checking",
+                'id="acct-balance-', "$1,000.00", id="cockpit-checking",
             ),
             # The hero reads the MODELLED balance, which accrues growth past
             # the assertion to the period's end (ruling R-Y), so it shows no
@@ -181,7 +197,7 @@ class TestTheSaveAnswersWithTheOpenersDisplay:
             ),
             pytest.param(
                 "cash", _checking, "1234.56", Decimal("1234.56"),
-                'id="cash-balance-hero"', "$1,234.56", id="cash",
+                'id="cash-balance-hero"', "$1,000.00", id="cash",
             ),
             # A card's hero is its own page's since step#1035: the figure, then
             # the word at half size (ruling#5673).
@@ -204,6 +220,10 @@ class TestTheSaveAnswersWithTheOpenersDisplay:
         cockpit both show what the card owes, the page as ``$1,200.00 owed``
         (ruling#5542, amending R-CC57's held figure there), its word at half
         size (ruling#5673).
+
+        Checking's grid cell, dashboard, cockpit and own page show the ``$1,000.00`` its
+        records hold: a balance typed for it is a check, and moves nothing
+        (ruling#5020).
         """
         with app.app_context():
             account_id = build(seed_user)
@@ -227,7 +247,9 @@ class TestTheSaveAnswersWithTheOpenersDisplay:
                 "the save's primary fragment is not its screen's display"
             )
             tail = body[len(drawn):]
-            if revert is None:
+            if build is _checking:
+                assert tail.strip().startswith(_MESSAGE)
+            elif revert is None:
                 # The caption template opens on a newline after its comment.
                 assert tail.lstrip().startswith(_AS_OF_OOB)
             else:

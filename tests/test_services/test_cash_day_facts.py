@@ -34,6 +34,8 @@ opens with a $1000.00 assertion.
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.enums import StatusEnum
 from app.models.account_opening import AccountOpening
 from app.models.ref import AccountType
@@ -45,6 +47,7 @@ from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
     freeze_today,
+    make_its_typed_balance_set_it,
     open_books_before_the_first_assertion,
 )
 from tests.test_services.test_cash_fold._helpers import _instant
@@ -112,7 +115,17 @@ def _series(seed_user, first_day, last_day):
 
 
 class TestTheThreeTiersSumToTheDaysMovement:
-    """The identity, and what breaks it."""
+    """The identity, and what breaks it.
+
+    On an account whose typed balance sets it, which is what gives the ASSERTED tier
+    anything to hold: on Checking it is zero every day (step#1226,
+    ``test_a_typed_balance_checks_checking.py``).
+    """
+
+    @pytest.fixture(autouse=True)
+    def _an_account_its_typed_balance_sets(self, seed_user):
+        """Every case here reads the seeded account, made one of those kinds."""
+        make_its_typed_balance_set_it(seed_user["account"])
 
     def test_a_settled_row_lands_wholly_in_RECORDED(
         self, app, seed_user, seed_periods, db, monkeypatch,
@@ -198,7 +211,7 @@ class TestTheThreeTiersSumToTheDaysMovement:
             db.session.commit()
 
             walk = cash_ledger.walk_cash_ledger(
-                account.id,
+                account,
                 get_baseline_scenario(seed_user["user"].id).id,
             )
             opening = assertion_corrections(walk, None)[0]
@@ -235,7 +248,7 @@ class TestTheThreeTiersSumToTheDaysMovement:
         """
         with app.app_context():
             walk = cash_ledger.walk_cash_ledger(
-                seed_user["account"].id,
+                seed_user["account"],
                 get_baseline_scenario(seed_user["user"].id).id,
             )
             opening = assertion_corrections(walk, None)[0]
@@ -292,7 +305,7 @@ class TestTheThreeTiersSumToTheDaysMovement:
             db.session.commit()
 
             opening = cash_ledger.walk_cash_ledger(
-                seed_user["account"].id,
+                seed_user["account"],
                 get_baseline_scenario(seed_user["user"].id).id,
             ).anchor_facts[0]
             first, last = opening.observed_on.civil, date(2026, 4, 30)
@@ -352,7 +365,9 @@ class TestTheThreeTiersSumToTheDaysMovement:
             # grade nothing.  Opening an account on the calendar's first day
             # puts the opening where a reader can ask about it, which is what
             # ``account_service.create_account`` does in production.
-            account = _account_opened_on(db, seed_user, seed_periods[0].start_date)
+            account = make_its_typed_balance_set_it(
+                _account_opened_on(db, seed_user, seed_periods[0].start_date),
+            )
             opening_day = seed_periods[0].start_date
             # **Recorded AFTER the origination, and stated rather than
             # implied.**  ``create_account`` stamps its assertion's
@@ -373,7 +388,7 @@ class TestTheThreeTiersSumToTheDaysMovement:
             db.session.commit()
 
             reread = cash_ledger.walk_cash_ledger(
-                account.id,
+                account,
                 get_baseline_scenario(seed_user["user"].id).id,
             )
             second = assertion_corrections(reread, None)[1]
@@ -410,6 +425,7 @@ class TestItCannotDisagreeWithTheBalanceSeriesBesideIt:
         """
         # The day the balance is stated, after the rent is paid.
         freeze_today(monkeypatch, date(2026, 4, 8))
+        make_its_typed_balance_set_it(seed_user["account"])
         with app.app_context():
             _settled(
                 db, seed_user, seed_periods[6], "Rent", "500.00",
@@ -490,7 +506,7 @@ class TestTheDayTheAccountsBooksOpen:
             db.session.commit()
 
             governing = cash_ledger.walk_cash_ledger(
-                account.id, get_baseline_scenario(seed_user["user"].id).id,
+                account, get_baseline_scenario(seed_user["user"].id).id,
             ).opening
             series = balance_at.cash_daily_facts_series(
                 account,

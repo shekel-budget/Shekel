@@ -26,6 +26,7 @@ from tests._test_helpers import (
     create_envelope_txn,
     create_settled_transfer,
     freeze_today,
+    make_its_typed_balance_set_it,
     settle_instant_on,
     transfer_side_record,
 )
@@ -312,7 +313,7 @@ class TestTheAccountWalk:
         """
         with app.app_context():
             savings = _make_account(seed_user, "500.00")
-            checking = seed_user["account"]
+            checking = make_its_typed_balance_set_it(seed_user["account"])
             origin = _origin_day(savings)
             transfer = create_settled_transfer(
                 seed_user, _db.session, checking, savings,
@@ -370,7 +371,7 @@ class TestTheAccountWalk:
         and the pair would stay on the unlinked answer.
         """
         with app.app_context():
-            checking = seed_user["account"]
+            checking = make_its_typed_balance_set_it(seed_user["account"])
             scenario_id = seed_user["scenario"].id
             period = seed_user["bootstrap_period"]
             posted_on = _origin_day(checking) + timedelta(days=1)

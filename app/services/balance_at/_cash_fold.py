@@ -93,7 +93,7 @@ LATEST assertion and sums only the still-Projected rows forward, so:
   true-up is taken to hold (ruling#2926).
 
 **TOTAL over every date and every account.**  No date is refused and no account
-is: an account with no assertion history folds from a zero seed over whatever
+is: an account with no assertion history folds from its opening over whatever
 facts it has, a date before every event reads the seed, and a future date
 answers.  That totality is what deletes a partial producer's need to be composed
 with a seed, a flag or a fallback -- and every such composition is a new producer
@@ -107,10 +107,11 @@ cash-flow view, whose balance must reconcile with the transaction rows rendered
 beside it whatever the account.  What keeps a LOAN out of that view is a gate at
 the SOURCE -- ``resolve_grid_account`` (plan step A1) and ``resolve_analytics_cash_flow_set``
 (X-a1; ``resolve_analytics_account`` until CC-4-3) -- not a refusal in here, which would
-reintroduce exactly the partiality above.  **The one thing it asks of an account's
-type** is whether it is revolving, and only to date a plan row
-(:mod:`._cash_plan`, ruling#2926): a card still classifies PLAIN and rides this
-fold, and the walk itself stays kind-blind.
+reintroduce exactly the partiality above.  **Two things are asked of an account's
+type**: whether it is revolving, and only to date a plan row
+(:mod:`._cash_plan`, ruling#2926), since a card still classifies PLAIN and rides this
+fold; and whether a balance typed for it sets it or only checks it, which its walk
+carries (step#1226).
 
 **WIRED since plan step X-c2b2.**  Every cash figure the app renders is one of
 these three readings: the seam's three cash-flow entries
@@ -287,7 +288,8 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
             :class:`~._context.BalanceContext` was built on; and since plan step
             **X-f3c-1** the replay is a POLICY rather than a property of the
             facts (see :mod:`._assertions`), so a second caller of it would be a
-            second place the policy could differ.
+            second place the policy could differ.  Empty on checking, where a
+            typed balance corrects nothing (step#1226).
         plan: The account's :class:`~._cash_plan._CashPlan` (its still-Projected rows, the
             day each lands on, and the live override map).
         day_nets: The PLANNED tier's per-day nets, row by row: a card's
@@ -378,22 +380,12 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
         return card_lines(self.plan, self.redemptions, self.card_payments.charges)
 
     @property
-    def recorded_steps(self) -> "list[tuple[date, Decimal]]":
-        """What the account's books hold, ascending by date.
-
-        :func:`~._cash_steps.recorded_steps` over :attr:`card_lines`.
-        """
-        return sorted(
-            recorded_steps(self.walk, self.card_lines), key=lambda step: step[0],
-        )
-
-    @property
     def row_steps(self) -> "list[tuple[date, Decimal]]":
         """What the account's recorded and own-dated ROWS move, on their days.
 
-        :attr:`recorded_steps` less a card's automatic redemptions (ruling#5802) and
-        its worked-out interest (step#1247), which are no row: what a reader grouping
-        rows by the day each moved adds.
+        :func:`~._cash_steps.recorded_steps` less a card's automatic redemptions
+        (ruling#5802) and its worked-out interest (step#1247), which are no row: what a
+        reader grouping rows by the day each moved adds.
         """
         return recorded_steps(self.walk, card_lines(self.plan, (), ()))
 
@@ -562,8 +554,8 @@ def assembled_fold(
     Args:
         account: The account to value.  Must belong to ``ctx.user_id``, which is
             REFUSED rather than trusted.  Its ``id`` scopes the walk and the
-            plan; its KIND is not consulted (ruling R-J).  Must be attached to
-            ``db.session``.
+            plan; its KIND is asked only the two things the module docstring
+            names.  Must be attached to ``db.session``.
         ctx: The read pass.  Its
             :meth:`~._context.BalanceContext.amounts` carries the scenario whose
             rows are folded and the derivations they are priced through, and its
@@ -663,9 +655,8 @@ def _assemble(
 
     Args:
         account: The account to value.  Its ``id`` scopes the walk and the plan;
-            its KIND is not consulted (ruling R-J), and its type is asked only
-            whether it is revolving (:mod:`._cash_plan`).  Must be attached to
-            ``db.session``.
+            its KIND is asked only the two things the module docstring names.
+            Must be attached to ``db.session``.
         basis: The read pass's
             :class:`~app.services.cash_ledger.AmountBasis`
             (:meth:`~app.services.balance_at.BalanceContext.amounts`).  It
@@ -700,7 +691,7 @@ def _assemble(
         RuntimeError: A planned row names a pay period *calendar* does not
             hold (:meth:`~app.services.pay_calendar.PayCalendar.require_period`).
     """
-    walk = walk_cash_ledger(account.id, basis.scenario_id)
+    walk = walk_cash_ledger(account, basis.scenario_id)
     # No row's WORTH reads the walk since plan step X-f3b (ruling **R-FM**): a
     # purchase carrying a posting day is a movement in the walk itself, so the
     # reservation reads the purchase and the clearing rule is only ever asked
@@ -790,9 +781,7 @@ def _pricing_over(
     **The RESET policy** (plan step X-f3c-1): each true-up's correction, measured with
     a card's lines dated by it in (:func:`~._assertions.assertion_corrections`;
     ruling#2926, ruling#5060), then the running total those corrections and lines
-    step, which the payments and closes are priced off.  It is what the walk itself
-    used to do; it moved out because what an assertion does to a running total differs
-    by account kind (ruling R-FO) and the walk may not consult one (ruling R-J).
+    step, which the payments and closes are priced off.
 
     One function for the real fold and for the same books with no automatic
     redemption (:func:`_payments_unredeemed`): a redemption in the books moves the

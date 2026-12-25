@@ -16,20 +16,15 @@ holding a walk therefore cannot reach a balance from a public leaf name, which
 is why the walk needs no call fence (plan step D-fold's ruling, restated for
 cash).
 
-**What an ASSERTION does to a running balance is not stated here, and that is
-the step's point.**  This module replayed the assertions itself until plan step
-X-f3c-1: it seeded at zero and, per assertion in business-date order, advanced
-by everything that assertion cleared, recorded the correction, then RESET the
-running balance to the asserted value.  That reset is a POLICY, and the policy
-is not the same for every account -- ruling **R-FO** keeps it for the modelled
-kinds (an IRA has no record of a price movement to discard, so the assertion is
-the only fact and the reset IS mark-to-market) and plan step X-f3c deletes it
-for the PLAIN ones (where the records are the fact and an assertion is a CHECK).
-A walk that consulted the account's kind would break ruling **R-J**, and a walk
-that hardcoded one kind's answer -- which is what it did -- silently imposed it
-on the other.  So the replay moved to
-:mod:`app.services.balance_at._assertions`, beside the running total it is a
-policy ABOUT, and each fold applies the policy its own kind needs.
+**Whether a typed balance SETS the account's balance is a fact of the walk**
+(:attr:`CashLedgerWalk.typed_balance_sets_it`, step#1226), read off the account
+once, where the walk is assembled.  On most kinds it does: an IRA has no record of a
+price moving, so what is typed is the only fact there is (ruling#100).  On
+checking it does not: the records are the balance and what is typed is a check
+against them (ruling#5020).  The two things a typed balance can move both ask the
+walk, so no reader decides it again: the corrections it books, replayed in
+:mod:`app.services.balance_at._assertions` beside the running total they step, and
+the day money it held counts from (:meth:`CashLedgerWalk.counted_from`).
 
 **Takes no as-of, and reads no clock.**  Its output is a function of the
 account's data ALONE, which is what makes it re-derivable; deciding which facts
@@ -97,8 +92,10 @@ from datetime import date
 from decimal import Decimal
 
 from app.models.account import Account
+from app.services.account_projection import typed_balance_sets_it
 from app.services.money_moved import (
     Share,
+    Side,
     by_account,
     moved_for_owner,
     moved_on,
@@ -125,8 +122,7 @@ class CashLedgerWalk:
 
     Carries no as-of, because the walk takes none: it is the account's FACTS,
     whole, and a reader bounds them to a date.  It carries no running balance
-    either -- what an assertion DOES to one is a policy of the fold
-    (:mod:`app.services.balance_at._assertions`), not a property of the facts.
+    either: folding one is the seam's (:mod:`app.services.balance_at`).
 
     Attributes:
         moved: The money the bank took through the account
@@ -152,11 +148,16 @@ class CashLedgerWalk:
             optional: :func:`~._openings.account_opening_fact` raises for an
             account carrying no record, because a balance folded from a
             fabricated level is worse than no balance at all.
+        typed_balance_sets_it: Whether an assertion RESETS the account's balance to
+            the figure typed, or is a check that moves nothing
+            (:func:`~app.services.account_projection.typed_balance_sets_it`,
+            step#1226).
     """
 
     moved: list[Share]
     anchor_facts: list[CashAnchorFact]
     opening: CashOpeningFact
+    typed_balance_sets_it: bool
 
     @property
     def reconciled_through(self) -> ReconciledThrough:
@@ -220,8 +221,29 @@ class CashLedgerWalk:
         """
         return statement_coverage(self.anchor_facts)
 
+    def counted_from(self, side: Side) -> date:
+        """Return the day the account's balance counts *side*'s money from.
 
-def walk_cash_ledger(account_id: int, scenario_id: int) -> CashLedgerWalk:
+        The bank's day, and on an account whose typed balance sets it, the day of an
+        earlier typed balance that already held the money
+        (:meth:`~._clearing.StatementCoverage.counted_from`, step#6768).  On one a
+        typed balance only checks, the bank's day whatever was typed (step#1226):
+        $200.00 sent to a card, already out of the $2,000.00 typed for checking on Jan
+        17 and taken by its bank on Jan 18, leaves checking on Jan 18, as the bank's own
+        balance has it.
+
+        Args:
+            side: A side of the account the bank was seen to take.
+
+        Returns:
+            The civil day.
+        """
+        if not self.typed_balance_sets_it:
+            return side.bank_day.civil
+        return self.coverage.counted_from(side)
+
+
+def walk_cash_ledger(account: Account, scenario_id: int) -> CashLedgerWalk:
     """Return an account's money moved and its balance assertions, in order.
 
     ONE load of the two fact sets a cash balance is folded from, bound together
@@ -230,14 +252,12 @@ def walk_cash_ledger(account_id: int, scenario_id: int) -> CashLedgerWalk:
 
     **It stopped computing a running balance at plan step X-f3c-1.**  It seeded
     at zero and, per assertion, advanced by everything that assertion cleared,
-    recorded the correction, then reset the running total to the asserted value.
-    Every word of that is the RESET policy, which ruling **R-FO** keeps for the
-    modelled account kinds and plan step X-f3c deletes for the PLAIN ones -- so
-    stating it in a kind-blind walk (ruling **R-J**) imposed one kind's answer
-    on the other.  The replay lives in
+    recorded the correction, then reset the running total to the asserted value,
+    on every account alike.  The replay lives in
     :func:`app.services.balance_at._assertions.assertion_corrections` now, next
-    to the running total it is a policy about, and this function returns the
-    facts that replay reads.
+    to the running total it steps, and this function returns the facts that replay
+    reads, whether the account has one among them
+    (:attr:`CashLedgerWalk.typed_balance_sets_it`).
 
     **Every assertion is loaded, not just the latest**, and that half of the
     cutover this walk still carries.  The shipping projection read only the
@@ -250,7 +270,8 @@ def walk_cash_ledger(account_id: int, scenario_id: int) -> CashLedgerWalk:
     Reads only (no writes, no commit).
 
     Args:
-        account_id: The account whose facts to load.
+        account: The account whose facts to load, its ``account_type`` loaded or
+            loadable.
         scenario_id: The budget scenario whose money moved to load.
             Assertions are per-ACCOUNT (``AccountAnchorHistory`` carries no
             scenario), so the same assertions accompany every scenario's own
@@ -260,11 +281,9 @@ def walk_cash_ledger(account_id: int, scenario_id: int) -> CashLedgerWalk:
 
     Returns:
         A :class:`CashLedgerWalk` (money moved + assertion facts, both
-        chronological).  Both lists are EMPTY when the account carries no
-        assertion history -- production-unreachable (migration ``cfb15e782f86``
-        plus the account factory guarantee an opening row), and returned rather
-        than raised because a walk of no facts is honestly empty; the caller that
-        must distinguish "no account" asks the account row, never this emptiness.
+        chronological).  Either list may be empty: an account nothing has moved
+        through, or one nobody has typed a balance for, whose balance is its opening
+        and its records all the same.
     """
     # The OPENING is loaded first and unconditionally (plan step X-f3c-2a).
     # It is the level the fold starts from, so an account missing it has no
@@ -272,13 +291,15 @@ def walk_cash_ledger(account_id: int, scenario_id: int) -> CashLedgerWalk:
     # not honest here: it would silently re-level every figure on the account
     # to zero.  :func:`~._openings.account_opening_fact` raises instead.
     return _walk_of(
-        account_opening_fact(account_id),
-        cash_anchor_facts(account_id),
-        moved_on(account_id, scenario_id),
+        account,
+        account_opening_fact(account.id),
+        cash_anchor_facts(account.id),
+        moved_on(account.id, scenario_id),
     )
 
 
 def _walk_of(
+    account: Account,
     opening: CashOpeningFact,
     anchors: list[CashAnchorFact],
     moved: list[Share],
@@ -288,24 +309,22 @@ def _walk_of(
     The ONE assembly of a :class:`CashLedgerWalk`, for the account door
     (:func:`walk_cash_ledger`) and the owner's (:func:`owner_cash_records`),
     so the two hand a fold the same walk for the same account
-    (**ruling#2623**).  An account carrying no assertion walks no money: both
-    lists are empty, as :func:`walk_cash_ledger` documents, and this is the
-    one place that says so -- both doors load the money and hand it
-    here, so neither states the rule as a load it skips (an account with no
-    assertion is production-unreachable, so the load it costs is a
-    fixture's).
+    (**ruling#2623**), and the one place that asks what a balance typed for the
+    account does to it (step#1226).
 
     Args:
-        opening: The account's governing opening.
+        account: The account, with ``account_type`` loaded or loadable.
+        opening: Its governing opening.
         anchors: Its assertions, in business-date order.
         moved: The money the bank took through it, in the bank's order.
 
     Returns:
         The account's :class:`CashLedgerWalk`.
     """
-    if not anchors:
-        return CashLedgerWalk([], [], opening)
-    return CashLedgerWalk(moved, anchors, opening)
+    return CashLedgerWalk(
+        moved=moved, anchor_facts=anchors, opening=opening,
+        typed_balance_sets_it=typed_balance_sets_it(account),
+    )
 
 
 @dataclass(frozen=True)
@@ -388,12 +407,13 @@ def owner_cash_records(
     return OwnerCashRecords(
         moved=moved,
         walks={
-            account_id: _walk_of(
-                openings[account_id],
-                anchors.get(account_id, []),
-                slices.get(account_id, []),
+            account.id: _walk_of(
+                account,
+                openings[account.id],
+                anchors.get(account.id, []),
+                slices.get(account.id, []),
             )
-            for account_id in account_ids
+            for account in accounts
         },
     )
 
@@ -405,19 +425,16 @@ def dated_deltas(walk: CashLedgerWalk) -> list[tuple[date, Decimal]]:
     COUNTS FROM -- the cash twin of
     :func:`app.services.loan_ledger.dated_deltas`.  It RE-KEYS rather than
     re-values: each :class:`~app.services.money_moved.Share` already carries its
-    own signed amount, and the account's clearing rule says the day it counts from
-    (:meth:`~._clearing.StatementCoverage.counted_from`), its side's bank day but for
-    money an earlier typed balance holds (step#6768).
+    own signed amount, and the walk says the day it counts from
+    (:meth:`CashLedgerWalk.counted_from`), its side's bank day but for money an
+    earlier typed balance holds where one sets the account's balance (step#6768).
 
     **It carries the money that moved alone since plan step X-f3c-1.**  It also
-    emitted one step per assertion -- the jump that assertion's RESET booked
-    over the records -- which made every caller's step list depend on a policy
-    this package no longer states (see :func:`walk_cash_ledger`).  A fold whose
-    account kind treats an assertion as a reset asks
-    :func:`app.services.balance_at._assertions.assertion_corrections` for those
-    steps and merges them onto these; a fold whose kind treats an assertion as a
-    CHECK (plan step X-f3c) merges nothing, and this list is the whole recorded
-    tier.
+    emitted one step per assertion, the jump that assertion's RESET booked over the
+    records.  Those are
+    :func:`app.services.balance_at._assertions.assertion_corrections`' now, which the
+    fold merges onto these; on an account a typed balance only checks there are none,
+    and this list is the whole recorded tier.
 
     **These are the amounts the ledger books on the account's own LINKED
     line, in the same sign -- NOT their negatives.**  The loan twin says
@@ -479,7 +496,6 @@ def dated_deltas(walk: CashLedgerWalk) -> list[tuple[date, Decimal]]:
         ``[(day, delta), ...]`` ascending by day.  Empty for a walk no money
         moved in.
     """
-    coverage = walk.coverage
-    steps = [(coverage.counted_from(share.side), share.amount) for share in walk.moved]
+    steps = [(walk.counted_from(share.side), share.amount) for share in walk.moved]
     steps.sort(key=lambda step: step[0])
     return steps

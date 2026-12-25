@@ -1,0 +1,48 @@
+{% from "_money_macros.html" import money %}
+{# Whether the bank and the records match, after a balance is typed for an account it only
+   checks (ruling#7032).  ``routes/accounts/_check_message.py`` says when it comes.
+
+   Out-of-band into ``#anchor-ack-mount`` (``base.html``), appended for the reason
+   ``_anchor_recorded_toast.html`` states, and shown by the same ``data-toast-auto-show``
+   handler.  A difference is no error: it wears the raised surface with a warning edge, so
+   it does not read as a save that failed.
+
+   Expected context:
+     account     -- the Account the balance was typed for.
+     compared    -- services.bank_check.Compared.
+     typed       -- the balance as the owner typed it: the amount owed on a debt.
+     on_the_page -- whether the account's page compares this balance, so there is a card to
+                    go to: an older one than the last is compared nowhere but here. #}
+<div hx-swap-oob="beforeend:#anchor-ack-mount">
+  <div class="toast {% if compared.agrees %}text-bg-success{% else %}toast--apart{% endif %}"
+       role="status" aria-atomic="true" data-bs-delay="9000" data-toast-auto-show>
+    <div class="d-flex">
+      <div class="toast-body">
+        {% if compared.agrees %}
+        <div class="fw-semibold">
+          <i class="bi bi-check-circle" aria-hidden="true"></i>
+          Your bank and your records match
+        </div>
+        <div>{{ account.name }} &middot; <span class="font-mono">{{ money(typed) }}</span>{% if compared.owes %} owed{% endif %}</div>
+        <div>as of {{ compared.day.strftime('%b %-d, %Y') }}</div>
+        {% else %}
+        <div class="fw-semibold">
+          <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+          Your bank and your records differ
+        </div>
+        <div>{{ account.name }} &middot; you typed <span class="font-mono">{{ money(typed) }}</span>{% if compared.owes %} owed{% endif %} for {{ compared.day.strftime('%b %-d, %Y') }}</div>
+        <div>
+          <span class="font-mono">{{ money(compared.apart) }}</span> {{ compared.side }} than your records.
+          Your balance has not changed.
+        </div>
+        {% if on_the_page %}
+        <div><a href="{{ url_for('accounts.cash_detail', account_id=account.id) }}#outstanding-difference-{{ account.id }}" class="link-body-emphasis">See the difference</a></div>
+        {% endif %}
+        {% endif %}
+      </div>
+      <button type="button"
+              class="btn-close {% if compared.agrees %}btn-close-white {% endif %}me-2 m-auto"
+              data-bs-dismiss="toast" aria-label="Close"></button>
+    </div>
+  </div>
+</div>

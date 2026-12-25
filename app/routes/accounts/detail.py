@@ -50,6 +50,8 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -85,6 +87,7 @@ from app.services import (
 )
 from app.services.account_projection import is_revolving
 from app.services.balance_at import BalanceContext
+from app.services.bank_check import BankCheck, bank_check
 from app.utils.account_validation import (
     _appreciation_params_schema,
     _interest_params_schema,
@@ -99,7 +102,6 @@ from app.utils.period_projections import (
 if TYPE_CHECKING:
     # Typing-only imports for the per-page helper signatures (lazy strings
     # via ``from __future__ import annotations``; no runtime cost).
-    from app.services.cash_ledger import AnchorPoint
     from app.services.pay_calendar import (
         DerivedPeriod,
         PayCadence,
@@ -123,20 +125,17 @@ _CHART_LABEL_FORMAT = "%b %-d"
 def _current_period_balance(
     balances: dict[int, Decimal],
     current_period: DerivedPeriod | None,
-    anchor: AnchorPoint | None,
+    standing: Decimal | None,
 ) -> Decimal | None:
-    """Return the current-period projected balance, else the anchor balance.
+    """Return the current-period projected balance, else what the account stands at.
 
     The page hero figure: the projected balance at the current period
-    when one exists, otherwise the resolved anchor balance (E-19),
-    otherwise ``None``.
+    when one exists, otherwise *standing*, which is ``None`` where the
+    owner has no pay periods at all.
     """
-    current_bal = (
-        balances.get(current_period.period_id) if current_period else None
-    )
-    if current_bal is None and anchor is not None:
-        current_bal = anchor.balance
-    return current_bal
+    if current_period is None:
+        return standing
+    return balances.get(current_period.period_id, standing)
 
 
 def _interest_params(account: Account) -> InterestParams:
@@ -345,7 +344,7 @@ def _cash_projection(
     is_interest: bool,
     balance_ctx: BalanceContext,
     all_periods: PeriodWindow,
-) -> "tuple[dict[int, Decimal], dict[int, Decimal], AnchorPoint | None]":
+) -> tuple[dict[int, Decimal], dict[int, Decimal]]:
     """Produce the per-period balances (and interest) for a cash account.
 
     The single balance-production site (Level-1 Commit 8), on the cash FOLD
@@ -361,9 +360,7 @@ def _cash_projection(
     * plain cash accounts read the cash-flow ``balance_at.cash_balance_map``
       (pure transaction running-balance).
 
-    The anchor is resolved via the dated ``AccountAnchorHistory`` SoT for the
-    hero caption and the current-period fallback.  Returns empty maps and a
-    ``None`` anchor for a plain account with no pay periods, so the template
+    Returns empty maps for a plain account with no pay periods, so the template
     renders cleanly.
 
     **The no-baseline arm of both guards is gone** (plan step X-v2, ruling
@@ -373,14 +370,12 @@ def _cash_projection(
     returned a fabricated ``$0.00`` and the loan page returned a 500.
 
     Returns:
-        ``(balances, interest_by_period, anchor)``.  ``interest_by_period``
+        ``(balances, interest_by_period)``.  ``interest_by_period``
         is always empty for a plain account.
     """
     balances: dict[int, Decimal] = {}
     interest_by_period: dict[int, Decimal] = {}
-    anchor: AnchorPoint | None = None
     if is_interest:
-        anchor = cash_ledger.resolve_anchor(account)
         # ONE walk for both figures.  Asking the seam twice (the balance
         # map, then the interest map) folded the account's whole cash
         # event stream twice per render once the accrual's base became
@@ -391,8 +386,49 @@ def _cash_projection(
         )
     elif all_periods:
         balances = balance_at.cash_balance_map(account, balance_ctx)
-        anchor = cash_ledger.resolve_anchor(account)
-    return balances, interest_by_period, anchor
+    return balances, interest_by_period
+
+
+@dataclass(frozen=True)
+class _Standing:
+    """What an account stands at today, and what its caption says of a typed balance.
+
+    Attributes:
+        balance: What it stands at: the balance typed where that is its balance, and
+            what its records come to where it only checks them (ruling#5020).  ``None``
+            for an owner with no pay periods.
+        typed_on: The day the balance typed was for, where it is the balance.
+        check: How the last check against the bank came out, where it only checks.
+    """
+
+    balance: Decimal | None
+    typed_on: date | None
+    check: BankCheck | None
+
+
+def _standing(account: Account, ctx: BalanceContext, is_interest: bool) -> _Standing:
+    """Return what *account* stands at today.
+
+    Args:
+        account: The account.
+        ctx: The page's read pass.
+        is_interest: Whether it earns interest the app estimates.
+
+    Returns:
+        The :class:`_Standing`.
+    """
+    if not is_interest and not ctx.reported_periods():
+        return _Standing(balance=None, typed_on=None, check=None)
+    check = bank_check(account, ctx, current_user.settings)
+    if check is not None:
+        return _Standing(
+            balance=balance_at.cash_balance_at(account, ctx, ctx.as_of),
+            typed_on=None, check=check,
+        )
+    anchor = cash_ledger.resolve_anchor(account)
+    return _Standing(
+        balance=anchor.balance, typed_on=anchor.observed_on, check=None,
+    )
 
 
 def _cash_detail_context(account: Account, ctx: BalanceContext) -> dict:
@@ -409,8 +445,7 @@ def _cash_detail_context(account: Account, ctx: BalanceContext) -> dict:
     plain cash accounts read the cash-flow ``balance_at.cash_balance_map``.
     Both seam entries are the cash FOLD sampled at period ends (plan step
     X-c2b2), so this module calls no balance producer directly.  The
-    anchor is resolved via the dated ``AccountAnchorHistory`` SoT (E-19,
-    Commit 4) for the hero caption and the current-period fallback; the ``no
+    hero caption and the current-period fallback are :func:`_standing`'s; the ``no
     pay periods`` empty-state guard is kept (a freshly-registered user with no
     generated periods) and the templates render cleanly when ``balances`` is
     empty.  The ``scenario is None`` guard beside it went at plan step X-v2 --
@@ -438,11 +473,14 @@ def _cash_detail_context(account: Account, ctx: BalanceContext) -> dict:
         CompoundingFrequency.query.all() if is_interest else []
     )
 
-    balances, interest_by_period, anchor = _cash_projection(
+    balances, interest_by_period = _cash_projection(
         account, is_interest, ctx, all_periods,
     )
+    standing = _standing(account, ctx, is_interest)
 
-    current_balance = _current_period_balance(balances, current_period, anchor)
+    current_balance = _current_period_balance(
+        balances, current_period, standing.balance,
+    )
     chart_json, has_chart = _build_chart(all_periods, balances, current_period)
 
     return {
@@ -462,7 +500,8 @@ def _cash_detail_context(account: Account, ctx: BalanceContext) -> dict:
         # the engine treats the balance as Jan 1's closing balance.  The
         # template renders a plain date, so no timezone conversion applies --
         # the day is already the user's.
-        "anchor_as_of": anchor.observed_on if anchor is not None else None,
+        "anchor_as_of": standing.typed_on,
+        "check": standing.check,
         "horizons": _build_horizons(
             current_balance, current_period, all_periods, balances, calendar,
         ),
@@ -622,6 +661,7 @@ def render_cash_balance_hero(account: Account) -> str | None:
         "accounts/_cash_balance_hero.html",
         account=account,
         current_balance=context["current_balance"],
+        check=context["check"],
     )
 
 

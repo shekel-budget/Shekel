@@ -35,7 +35,7 @@ from app.utils.dates import display_today
 from tests._cards import add_card, add_savings
 from tests._form_controls import press
 from tests._popups import bills_popup, recorded
-from tests._test_helpers import add_anchor_history, add_txn
+from tests._test_helpers import add_anchor_history, add_txn, left_unexplained
 
 
 #: This paycheck in ``seed_periods_today``.
@@ -120,17 +120,19 @@ class TestBesideAPress:
 
         assert recorded(bill.id)[2:] == (savings.id, _days_ago(2))
 
-    @pytest.mark.parametrize("typed, reads", [
-        ({"credit_on": 4}, "1000.00"), ({}, "950.00"),
+    @pytest.mark.parametrize("typed, unexplained", [
+        ({"credit_on": 4}, "50.00"), ({}, "0.00"),
     ])
     def test_a_balance_typed_since_already_holds_the_payment(
-        self, auth_client, seed_user, bill, typed, reads,
+        self, auth_client, seed_user, bill, typed, unexplained,
     ):
         """The Decision's example: ``$50.00`` paid four days ago, ``$1,000.00`` typed since.
 
+        Checking opened with ``$1,000.00`` and holds ``1,000 - 50 = $950.00`` whichever day
+        the payment takes, a balance typed for it being a check (step#1226, ruling#5020).
         Dated four days ago the payment is inside the ``$1,000.00`` typed two days ago, which
-        stays what checking holds.  Dated today, as the untouched press is, it comes out after
-        it: ``$1,000.00 - $50.00 = $950.00``.
+        is then ``$50.00`` more than the records hold.  Dated today, as the untouched press
+        is, it comes out after it, and nothing is unexplained.
         """
         checking = seed_user["account"]
         add_anchor_history(db.session, checking, Decimal("1000.00"), days_ago=2)
@@ -144,7 +146,8 @@ class TestBesideAPress:
         db.session.expire_all()
         assert cash_balance_at(
             checking, BalanceContext.build(seed_user["user"].id), display_today(),
-        ) == Decimal(reads)
+        ) == Decimal("950.00")
+        assert left_unexplained(checking) == Decimal(unexplained)
 
     @_MARKS_IT_PAID
     def test_a_card_picked_is_not_read(self, auth_client, seed_user, bill, says, status):

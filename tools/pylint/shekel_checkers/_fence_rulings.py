@@ -446,6 +446,10 @@ _FENCED_MODULE_RULINGS = {
         # (task#3530): ``is_revolving`` of the account its money goes to, a
         # yes or no that dates and sums nothing.
         "pays_a_card",
+        # Whether a balance typed for the account becomes its balance
+        # (step#1226): the kind and the revolving flag, a yes or no that
+        # reads no balance typed and no record.
+        "typed_balance_sets_it",
     })),
     # The loan WALK leaf (plan step B1, renamed ``_fold`` -> ``_walk`` at D-fold):
     # the event stream, the split, and the one running-balance replay over them,

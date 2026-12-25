@@ -29,7 +29,7 @@
      hx-get="{{ url_for('accounts.anchor_form', account_id=pulse.hero.account_id, revert='dashboard') }}"
      hx-target="#balance-display"
      hx-swap="outerHTML"
-     title="Click to update balance"
+     title="{% if pulse.hero.check %}Click to type what your bank shows{% else %}Click to update balance{% endif %}"
      role="button" tabindex="0">{{ money(pulse.hero.balance) }}</div>
 {% else %}
 <div id="balance-display" class="pulse-hero__num font-mono text-muted">

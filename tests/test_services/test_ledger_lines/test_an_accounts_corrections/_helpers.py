@@ -23,10 +23,15 @@ from tests._test_helpers import (
 
 
 def _make_account(
-    seed_user, balance, type_name="Savings", name="Anchor Acct",
+    seed_user, balance, type_name="HYSA", name="Anchor Acct",
     observed_on=None,
 ):
     """Create an account with a controlled opening anchor; commit; return it.
+
+    Savings whose interest is estimated by default, because what these cases grade is
+    what a typed balance corrects, and one typed for checking or for savings that
+    estimates none corrects nothing (step#1226, ruling#5020).  No rate is recorded, so
+    nothing accrues.  Its true-ups book against its interest income (ruling#100).
 
     An account that has ALREADY EXISTED: its books are opened before anything
     a fixture here could date, so a settle may be recorded before the account's

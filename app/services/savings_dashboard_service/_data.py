@@ -13,6 +13,7 @@ from app.models.interest_params import InterestParams
 from app.models.ref import AccountType
 from app.services import cash_ledger
 from app.services.account_category import is_liability_account
+from app.services.account_projection import typed_balance_sets_it
 from app.services.balance_at import BalanceContext
 from app.services.liability_sign import owed
 from app.services.projection_inputs import (
@@ -183,7 +184,9 @@ def _load_archived_accounts(
 
     Archived accounts do not receive balance projections, engine calls,
     or goal calculations -- they are historical.  A non-debt's drawer figure is
-    the last balance the user asserted for it; a DEBT's is what it owes today
+    the last balance the user asserted for it, or, where a typed balance only checks
+    the account, what its records come to by the tile's rule (ruling#5020:
+    :class:`~.._types.ArchivedAccount`); a DEBT's is what it owes today
     (ruling **R-CC67**, with R-CC53 for a loan; ledger row CC-362, plan step
     credit_card:CC-5-5c).
 
@@ -242,7 +245,11 @@ def _load_archived_accounts(
         if is_liability_account(acct)
         else ArchivedAccount(
             account=acct,
-            last_anchor_balance=cash_ledger.resolve_anchor(acct).balance,
+            last_balance=(
+                cash_ledger.resolve_anchor(acct).balance
+                if typed_balance_sets_it(acct)
+                else tile_balance_on(acct, ctx, ctx.as_of)
+            ),
         )
         for acct in accounts
     ]

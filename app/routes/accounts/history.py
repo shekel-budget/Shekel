@@ -31,6 +31,7 @@ from app.models.account import Account
 from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts._cash_page import load_cash_account_or_404
 from app.services import balance_at, liability_sign
+from app.services.account_projection import typed_balance_sets_it
 from app.utils.auth_helpers import require_owner
 
 #: How many assertions the card shows before the disclosure (developer ruling
@@ -220,7 +221,9 @@ def balance_history_context(
         ``total`` (every assertion the account carries, so the header can name
         what is NOT shown), ``reconcilable`` (whether the ledger / correction
         columns mean anything for this account -- see
-        :class:`app.services.balance_at.CashAnchorHistory`), ``panel_id``, and
+        :class:`app.services.balance_at.CashAnchorHistory`), ``only_checks`` (whether
+        each balance typed only checked the records, whose card is the plain list of
+        them ruling#7032 asks for), ``panel_id``, and
         ``account_id`` for the opening row's restatement link.
 
         **``total`` counts assertions and the opening is NOT one of them**
@@ -249,6 +252,7 @@ def balance_history_context(
         "owes": liability_sign.page_speaks_owed(account.account_type),
         "total": len(history.rows),
         "reconcilable": history.reconcilable,
+        "only_checks": not typed_balance_sets_it(account),
         "panel_id": _panel_id(account.id),
         # The opening row's "Restate" link needs the account to build its
         # href, and the card is passed to the template under ONE name (see

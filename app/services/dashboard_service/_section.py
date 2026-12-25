@@ -28,11 +28,6 @@ if TYPE_CHECKING:
     # this module already reaches through ``BalanceContext``.
     from app.services.pay_calendar import DerivedPeriod
 
-# Anchor-staleness fallback when the user has no settings row.  Shared
-# with ``_pulse._anchor_is_stale`` (the rebuild surfaces the staleness
-# signal on the hero's "last updated" caption).
-_DEFAULT_STALENESS_DAYS = 14
-
 
 @dataclass(frozen=True)
 class DashboardSection:

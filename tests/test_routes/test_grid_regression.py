@@ -435,54 +435,29 @@ class TestPaydayWorkflowRegression:
              period's first day; the card's payoff row pays it in the future
              period, where the press wrote a payback until task#2929)
 
-        Hand-calculated balances after all steps (the FOLD, ruling R-DH (a)):
+        Hand-calculated balances after all steps (the FOLD, ruling#5020):
 
-          Current period (assertion = $5,000, asserted THIS civil day):
-              received income ($2,000) -- settled the SAME day as the
-                                          assertion, so it is inside it
-              done expense ($500) -- same day, so inside it too
+          Current period (opened with $1,000; the $5,000 typed is a check,
+          and moves nothing):
+              received income ($2,000) -- the bank has it
+              done expense ($500) -- the bank has taken it
               credit expense ($300) -- on the card, so none of it leaves
                                        checking now
               the card's payoff row ($0.00) -- what the card owed the day
                                        before the period's first day
               carried-forward expense ($150) -- still projected, so ruling R-G
                                        lands it at as_of + 1, inside this period
-            balance = 5,000 - 150 = $4,850
+            balance = 1,000 + 2,000 - 500 - 150 = $2,350
 
           Future period:
               the card's payoff row ($300) -- what the card owes the day
                                        before it, the $300 put on it
-            balance = 4,850 - 300 = $4,550
+            balance = 2,350 - 300 = $2,050
 
-        **These figures moved TWICE, and the second move is ruling R-DH (a)
-        (2026-07-31) overturning the first.**  They were $4,850 / $4,550 before
-        plan step X-c2b2's cutover, went to $6,350 / $6,050 at it, and are back.
-        The cutover's reasoning was that the anchor was asserted in step 1
-        BEFORE the paycheck was marked received in step 2, so it could not have
-        reflected it -- $2,500 of real money "lost" at the moment the user
-        recorded it (finding cash D1).  That reasoning reads the ORDER OF TWO
-        CLICKS as chronology, and on real data it is wrong far more often than
-        right: the settle day was ``db.func.now()`` at the click and the assertion
-        has no date column at all, so the user's actual workflow -- read the
-        bank, enter the anchor, then tick off what already cleared -- files
-        every one of those settles AFTER an anchor that already contains them.
-        Measured across four months of the developer's Checking account, 65 of
-        139 settled rows land within an hour of an assertion; absorbing them
-        cuts the correction the model must plug from ``$40,554.34`` gross /
-        ``-$6,998.90`` net to ``$14,286.82`` / ``-$940.06``.  Live, the instant
-        partition rendered the grid at ``-$4,021.37`` against a hand-computed
-        ``-$19.95``.
-
-        **Finding cash D1 is NARROWED, not reopened.**  A settle dated a LATER
-        DAY than the assertion still rides on top of it -- that is the real
-        shape of "money the app loses", and
-        ``test_cash_walk.test_the_assertions.TestEveryAssertionIsReplayed
-        .test_three_assertions_each_reset_the_running_balance`` pins it (a
-        -$300.00 settle on 04-01 reduces a $900.00 assertion made 03-01).  What
-        R-DH removed is the SAME-DAY claim, which was never a fact about money.
-
-        Full trace and measurements:
-        ``docs/audits/balance_architecture/archive/anchor_settle_partition.md``.
+        **They read $4,850 / $4,550 until step#1226**, where the $5,000 typed set
+        the balance and took in every row of its own day (ruling R-DH (a)).  On an
+        account a typed balance sets it still does:
+        ``test_cash_walk/test_the_assertions.py``.
         """
         with app.app_context():
             income_type = (
@@ -639,5 +614,5 @@ class TestPaydayWorkflowRegression:
             assert resp.status_code == 200
 
             # See hand calculation in docstring above.
-            assert b"$4,850" in resp.data
-            assert b"$4,550" in resp.data
+            assert b"$2,350" in resp.data
+            assert b"$2,050" in resp.data

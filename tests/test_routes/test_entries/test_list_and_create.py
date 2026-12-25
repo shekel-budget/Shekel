@@ -2,6 +2,7 @@
 picked and never typed, and the add form's account.
 """
 
+import html
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -785,7 +786,9 @@ class TestTheAddFormNamesAnAccount:
             assert b"not both" in resp.data
             # The way out it names is one the form has: "Paid from" lists no
             # card (ruling#3227; task#5095).
-            assert "back to the first account in its list" in resp.get_data(as_text=True)
+            assert (
+                'set "Paid from" back to Checking; if it did not, untick CC.'
+            ) in html.unescape(resp.get_data(as_text=True))
             assert db.session.query(TransactionEntry).filter_by(
                 transaction_id=txn.id,
             ).count() == 0

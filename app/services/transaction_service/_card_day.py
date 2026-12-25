@@ -32,10 +32,8 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services.account_projection import is_revolving
-from app.services.balance_at import card_books_open_on
 from app.services.settle_day import SettleDay
 from app.services.status_seam import booked_tender_id
-from app.utils.books_boundary import first_movement_day
 from app.utils.dates import display_today
 
 
@@ -137,34 +135,3 @@ def settle_day_on_a_card(txn: Transaction, tender: int | None) -> SettleDay | No
     if not is_revolving(db.session.get(Account, booked_tender_id(txn, tender))):
         return None
     return credit_settle_day(txn)
-
-
-def past_the_opening(txn: Transaction, card: Account, *, act: str) -> str:
-    """Return what an act dating *txn*'s money inside *card*'s opening balance can do instead.
-
-    The card company leaves a pending charge out of the balance it shows, so the
-    opening typed may not hold one bought by then (ruling#5060 and
-    ruling#5061), and only the owner knows.  Dated the day after, it counts on top
-    until it is ticked.  The act names that day itself, because the day it had
-    is the one just refused, and on the opening day it waits for tomorrow, as a
-    bill moved onto the card that day does (ruling#4879): money cannot have
-    moved on a day that has not come (ruling **R-EJ**).
-
-    Said by the two acts that put a payment on a card: a Credit press
-    (``._credit.mark_as_credit``) and a "Paid from" correction
-    (``._door._correction_for_status``).
-
-    Args:
-        txn: The row whose money goes on the card.
-        card: The card it goes on.
-        act: What the owner does again, in the words before the day.
-
-    Returns:
-        The refusal's last sentence.
-    """
-    first_day = first_movement_day(card_books_open_on(card))
-    tomorrow = " tomorrow" if display_today() < first_day else ""
-    return (
-        f"If that balance left {txn.name} out, {act}{tomorrow} with "
-        f'{first_day.isoformat()} or later under "Money moved on".'
-    )

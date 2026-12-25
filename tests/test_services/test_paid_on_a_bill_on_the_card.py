@@ -156,14 +156,23 @@ class TestPaidWithItsCardPicked:
         """Dated the day the Visa's books open: inside its opening already, so refused.
 
         Today's date would have charged it a second time: the opening balance
-        holds it, and the movement would count it again from today.
+        holds it, and the movement would count it again from today.  It is told what
+        a Credit press is, which it was not until step#4602: what to do if the
+        balance typed left the bill out.
         """
         card = _card(seed_user)
         opened_on = account_opening_fact(card.id).opened_on
         row = _groceries(seed_user, seed_periods[0], account=card, due_date=opened_on)
 
-        with pytest.raises(ValidationError, match=f"Money cannot have moved on {opened_on}"):
+        with pytest.raises(ValidationError) as refused:
             transaction_service.settle_transaction(row)
+        assert str(refused.value).startswith(
+            f"Money cannot have moved on {opened_on}: Visa's books open on {opened_on}"
+        )
+        assert str(refused.value).endswith(
+            f"If that balance left this out, date it {opened_on + timedelta(days=1)} or "
+            "later, once that day has come."
+        )
         db.session.rollback()
         db.session.expire_all()
         row = db.session.get(Transaction, row.id)

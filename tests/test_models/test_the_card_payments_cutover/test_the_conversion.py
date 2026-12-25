@@ -32,8 +32,8 @@ from sqlalchemy.exc import DBAPIError
 from app.extensions import db
 from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service
-from app.services.statement_match import matched_subjects
 from tests._cards import add_card
+from tests._explained import lines_explained_on
 from tests.test_models._default_amount_drop import take_the_first_prices_dates_away
 
 from ._helpers import (
@@ -183,8 +183,8 @@ class TestAPayment:
             checking.id: (JAN_12, "observed", checking_line.id),
             card.id: (JAN_8, "observed", card_line.id),
         }
-        assert card_line.id in matched_subjects(card.id).lines
-        assert checking_line.id in matched_subjects(checking.id).lines
+        assert card_line.id in lines_explained_on(card.id)
+        assert checking_line.id in lines_explained_on(checking.id)
 
     def test_it_sits_in_the_paycheck_it_left_checking_in(self, seed_user, seed_periods):
         """The Visa shows it Jan 14, in the Jan 2 paycheck; Checking Jan 17, in the Jan 16 one.

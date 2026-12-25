@@ -262,8 +262,8 @@ class StatementMatchMember(db.Model):
     VISIBLE; losing bank lines was not.  A match with no line left asserts nothing about
     a bank, so :func:`~app.services.statement_match._accepted_view
     .accepted_groups` could not render it and no release button could ever
-    exist for it -- while ``matched_subjects`` reads the members directly and
-    went on reporting its app rows as already matched, so those rows could
+    exist for it -- while the reader of what a line explains reads the members
+    directly and went on reporting its app rows as already matched, so those rows could
     never be offered or matched again.  MEASURED on a production clone
     2026-08-20: deleting one import took 361 lines and left the act standing
     with 0 line members and 1 app-row member.  Nothing reached that state

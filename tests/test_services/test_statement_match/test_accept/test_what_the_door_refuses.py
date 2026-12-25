@@ -125,7 +125,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
 
         The two rows a match can name are built by DIFFERENT constructors, so a
         control over transactions alone grades one of them: found by a mutation
-        sweep 2026-08-23, where hardcoding ``purchase_candidate``'s revision
+        sweep 2026-08-23, where hardcoding the purchase constructor's revision
         left every test passing.  It matters because a purchase is the row
         ruling **R-GE** lets a match re-price -- 2 of the developer's own
         10 near misses are purchases under a settled envelope.

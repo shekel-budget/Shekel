@@ -471,8 +471,8 @@ def accepted_counts(owner_id: int, account_id: int) -> AcceptedCounts:
     open, so the operator is told whenever anyone looks; and it is the only
     reader that sees the whole set, the fold now being unable to receive one.
     Skipping SILENTLY was the original defect (two adversarial reviews,
-    2026-08-20) -- such an act goes on claiming its transactions in
-    ``matched_subjects``, so those rows can never be matched again and no
+    2026-08-20) -- such an act goes on explaining its records
+    (``money_moved.explained``), so those can never be matched again and no
     release control exists to free them -- and RAISING would take the screen
     down for the account with no in-app repair, which is finding **N-302**'s
     shape.

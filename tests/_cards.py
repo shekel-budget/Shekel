@@ -31,6 +31,7 @@ from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.grid_view_service import DrawnStatus
 from app.services.pay_calendar import calendar_for
+from app.services.scenario_resolver import require_baseline_scenario
 from tests._test_helpers import (
     create_account_of_type,
     current_pay_period,
@@ -214,6 +215,7 @@ def tick_the_purchases(card: Account) -> None:
     """
     statement = reconcile_service.Statement(
         calendar_for(card.user_id), card.id, cash_ledger.governing_anchor(card.id),
+        require_baseline_scenario(card.user_id).id,
     )
     offered = {
         purchase.entry_id

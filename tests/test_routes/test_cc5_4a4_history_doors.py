@@ -57,8 +57,8 @@ from app.services.pay_period_locks import (
     PeriodLockReason,
     classify_schedule_locks,
 )
-from app.services.statement_match import matched_subjects
 from app.utils.archive_helpers import HeldMovements
+from tests._explained import lines_explained_on
 from tests._test_helpers import (
     create_loan_account,
     add_entry,
@@ -559,7 +559,7 @@ class TestTheRowDoorsSoftArm:
             assert db.session.get(Transaction, row.id).is_deleted is True
             assert db.session.get(TransactionEntry, created.entry_id) is None
             assert db.session.get(StatementMatch, created.match_id) is None
-            assert line.id not in matched_subjects(seed_user["account"].id).lines
+            assert line.id not in lines_explained_on(seed_user["account"].id)
             assert _settled_cash(seed_user) == cash_with_purchase + Decimal("40.00")
 
     def test_the_rendered_dialog_names_the_line_it_frees(

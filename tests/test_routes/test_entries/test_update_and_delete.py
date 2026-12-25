@@ -18,7 +18,8 @@ from tests._test_helpers import (
 from app.services.settle_day import recorded_settle_day
 from app.services.settle_day_writer import record_settle_day
 from app.services.pay_calendar import calendar_for
-from app.services.statement_match._valuation import purchase_candidate
+from app.services.money_moved import share_of
+from app.services.statement_match._valuation import recorded_row
 
 from ._helpers import _PURCHASED_ON, _ASSERTED_ON, _POSTED_AFTER_THE_STATEMENT, _add_entry
 
@@ -462,8 +463,8 @@ class TestAnUntouchedSaveDoesNotLaunderTheDaysBASIS:
 
             db.session.expire_all()
             saved = db.session.get(TransactionEntry, entry.id)
-            assert purchase_candidate(
-                saved, calendar_for(seed_user["user"].id),
+            assert recorded_row(
+                share_of(saved), calendar_for(seed_user["user"].id),
             ).expected_window == (
                 self._MADE_ON, self._ASSERTED_FOR,
             )

@@ -126,7 +126,11 @@ from ._offers import MatchDays, merchant_label
 from ._subjects import CandidateRow, RowKind
 from ._sides import MatchSides
 from ._scope import ReviewScope
-from ._uncategorized import MovementToRecord, mint_uncategorized
+from ._uncategorized import (
+    MintedRow,
+    MovementToRecord,
+    mint_uncategorized,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -680,11 +684,11 @@ def mint(
     scope: ReviewScope,
     lines,
     days: MatchDays,
-) -> CandidateRow:
+) -> MintedRow:
     """Record the movement a group's rows do not account for.
 
-    Ruling **R-FN**'s ordinary accepted row, returned as the match member that
-    makes the group add up.
+    Ruling **R-FN**'s ordinary accepted row, whose payment is the match member
+    that makes the group add up.
 
     **The ROW is minted by :func:`~._uncategorized.mint_uncategorized` and not
     here** (plan step ``bank_import:X-gf-1``, ruling **bank_import:R-GW**).  Every clause of
@@ -714,14 +718,13 @@ def mint(
         days: The days the match writes, derived once for the whole act.
 
     Returns:
-        The new row as a :class:`~._subjects.CandidateRow`, so the caller can
-        record it as a member exactly like every other one.
+        The new row as :func:`~._uncategorized.mint_uncategorized` returns it.
 
     Raises:
-        RuntimeError: When the candidate constructor refuses the row just
-            created, which is the shared writer's contract.
+        RuntimeError: When the row just created holds no payment a match could
+            name, which is the shared writer's contract.
     """
-    candidate = mint_uncategorized(
+    minted = mint_uncategorized(
         MovementToRecord(
             name=_named_for(lines),
             signed_amount=difference,
@@ -735,10 +738,10 @@ def mint(
         "A matched group's difference was recorded as an uncategorized row.",
         user_id=scope.owner_id,
         account_id=scope.account_id,
-        transaction_id=candidate.row_id,
+        transaction_id=minted.created.row_id,
         pay_period_id=period.period_id,
         amount=str(difference),
         posts_on=days.posts_on.isoformat(),
         line_count=len(lines),
     )
-    return candidate
+    return minted

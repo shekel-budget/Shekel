@@ -220,10 +220,10 @@ class TestTheOfferableLegLoader:
             owner = seed_user["user"].id
 
             (out_leg,) = transfer_legs.offerable_transfer_legs(
-                seed_user["account"].id, owner, period_ids, options=(),
+                seed_user["account"].id, owner, seed_user["scenario"].id, period_ids,
             )
             (in_leg,) = transfer_legs.offerable_transfer_legs(
-                savings.id, owner, period_ids, options=(),
+                savings.id, owner, seed_user["scenario"].id, period_ids,
             )
 
             assert (out_leg.transfer.id, out_leg.is_income) == (
@@ -252,7 +252,7 @@ class TestTheOfferableLegLoader:
                 return {
                     leg.transfer.id
                     for leg in transfer_legs.offerable_transfer_legs(
-                        account, owner, period_ids, options=(),
+                        account, owner, seed_user["scenario"].id, period_ids,
                         transfer_ids=transfer_ids,
                     )
                 }
@@ -308,7 +308,7 @@ class TestTheOfferableLegLoader:
 
             assert transfer_legs.offerable_transfer_legs(
                 seed_user["account"].id, seed_user["user"].id,
-                {seed_periods[0].id}, options=(),
+                seed_user["scenario"].id, {seed_periods[0].id},
             ) == []
 
     def test_a_dated_record_under_a_projected_transfer_is_refused_at_commit(

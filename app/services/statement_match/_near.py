@@ -258,7 +258,7 @@ def _is_a_near_miss(line: BankLine, row: CandidateRow) -> bool:
       which :func:`~._propose._least_cost_pairing` compensates for by ORDERING
       its rows, a compensation no scoring pass has.  Measured on the
       developer's own account: **59 of 61** reconciled purchases share
-      ``settled_on = 2026-08-18`` with purchase days up to 128 days earlier,
+      a bank day of ``2026-08-18`` with purchase days up to 128 days earlier,
       so their spans overlap wholesale.  Reproduced: two `Walmart` purchases
       of `-52.10` (made 04-01) and `-52.15` (made 06-20) against a `-52.12`
       line posted 06-20 both score day-distance 0, and the rank picked the
@@ -299,11 +299,9 @@ def _is_a_near_miss(line: BankLine, row: CandidateRow) -> bool:
     within half a percent of the line cannot have the opposite sign: were the
     signs opposite, ``|line - row|`` would be ``|line| + |row| > |line|``,
     which fails the bound outright.  Both magnitudes are non-zero --
-    ``ck_bank_statement_lines_amount_real_nonzero`` for the line, and the two
-    readers that build candidates decline a row worth nothing
-    (``_candidates._transaction_candidates`` through ``transaction_candidate``,
-    and ``_candidates._purchase_candidates`` through its own ``if
-    entry.amount``).
+    ``ck_bank_statement_lines_amount_real_nonzero`` for the line, and every
+    constructor of a candidate declines a row worth nothing
+    (:mod:`._valuation`, :mod:`._leg_valuation`).
 
     Args:
         line: The recorded bank line.

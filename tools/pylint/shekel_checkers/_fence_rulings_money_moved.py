@@ -34,7 +34,10 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     # Everything recorded on some accounts, and a few records read again by id
     # (step#6233): the same loads for the match page, which offers each on its own.
     "recorded_on",
+    "transferred_on",
     "shares_of",
+    # The one payment recorded for a plan in hand (step#6232, step#6233).
+    "payment_of",
     # One movement already in hand as the share it is, for a caller that holds the
     # row (the card's reconcile list).
     "share_of",

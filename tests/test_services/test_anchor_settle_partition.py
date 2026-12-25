@@ -257,7 +257,7 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
         recorded = reconcile_service.record_settled_days(
             reconcile_service.Statement(
                 calendar_for(seed_user["user"].id), account.id,
-                cash_ledger.governing_anchor(account.id),
+                cash_ledger.governing_anchor(account.id), seed_user["scenario"].id,
             ),
             {entry.id for entry in envelope.entries},
         )

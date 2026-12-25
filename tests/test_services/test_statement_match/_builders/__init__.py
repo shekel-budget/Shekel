@@ -23,6 +23,7 @@ from ._ledger_rows import (
     a_purchase,
     an_assertion,
     an_unpriced_bill,
+    the_bank_day,
 )
 from ._statement_rows import (
     an_import,

@@ -371,7 +371,7 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
             observed_on = seed_periods[0].start_date + timedelta(days=3)
             statement = reconcile_service.Statement(
                 pay_calendar.calendar_for(seed_user["user"].id), savings.id,
-                _statement(savings.id, observed_on),
+                _statement(savings.id, observed_on), seed_user["scenario"].id,
             )
             settled = reconcile_service.record_reconciliation(
                 reconcile_service.ReconcileSubmission(

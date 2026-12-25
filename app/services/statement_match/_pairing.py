@@ -46,9 +46,9 @@ def day_distance(row: CandidateRow, posted_on: date) -> "int | None":
         treating one as zero would rank an unsettled row above a settled one
         that is genuinely a day out.
     """
-    if row.settled_on is None:
+    if row.bank_day is None:
         return None
-    return abs((row.settled_on - posted_on).days)
+    return abs((row.bank_day.civil - posted_on).days)
 
 
 def within_window(row: CandidateRow, line: BankLine) -> bool:

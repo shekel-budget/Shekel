@@ -703,6 +703,7 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
                         _statement(
                             seed_user["account"].id, date(2026, 1, 20),
                         ),
+                        seed_user["scenario"].id,
                     ),
                 ).groups
                 if group.settle is not None
@@ -759,6 +760,7 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
                     self._short_calendar(seed_user, seed_periods[1].id),
                     seed_user["account"].id,
                     _statement(seed_user["account"].id, date(2026, 1, 20)),
+                    seed_user["scenario"].id,
                 ),
             ).groups
 

@@ -44,9 +44,10 @@ from app.services import (
     transaction_service,
     transfer_service,
 )
-from app.services.statement_match import accept_match, matched_subjects
+from app.services.statement_match import accept_match
 from app.services.transaction_service import settle_transaction
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
+from tests._explained import lines_explained_on
 from tests._test_helpers import (
     an_entered_day,
     create_account_of_type,
@@ -148,7 +149,7 @@ def _undo(txn, shown):
 
 
 def _claimed_lines(seed_user):
-    return matched_subjects(seed_user["account"].id).lines
+    return lines_explained_on(seed_user["account"].id)
 
 
 def _side_records(xfer):
@@ -481,7 +482,7 @@ class TestEveryDoorWithdrawsTheActItself:
     """The act is GONE -- not merely hidden -- at each door that removes a movement.
 
     The older cases for these doors (``test_withdrawal``) assert the LINE is
-    no longer claimed, which ``matched_subjects``' leftover-match check
+    no longer claimed, which the claims reader's leftover-match check
     answers whether or not the act ran: an act left holding its line alone
     reads unclaimed through that check (finding **CC-363**'s state).  Plan
     step ``credit_card:CC-5-4a-4`` deletes the check (ruling **R-CC54**), so

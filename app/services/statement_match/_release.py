@@ -149,7 +149,7 @@ def _entry_cash(entry: TransactionEntry) -> Decimal:
     ``0.00`` under a row that no longer contributes to the balance at all
     (a purchase the old CC flag marked was a second such shape until
     step#1034, finding#2975).  It is the same producer
-    :func:`~._valuation.purchase_candidate` offers with and
+    :func:`~._valuation.recorded_rows` offers with and
     :func:`~._accepted_view._accepted_row` grades a member by; this spelled
     the three-clause rule for itself until plan step ``balance:X-bi-3b``.
 

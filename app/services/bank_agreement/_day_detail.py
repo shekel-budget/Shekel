@@ -28,7 +28,7 @@ from app.models.statement_import import BankStatementLine
 from app.models.statement_match import StatementMatchMember
 from app.models.transaction_entry import TransactionEntry
 from app.services import balance_at
-from app.services.statement_match import matched_subjects
+from app.services.money_moved import explained
 
 #: What a row the owner gave no name reads as in the drill-down.
 _UNNAMED = "(unnamed)"
@@ -214,10 +214,8 @@ def _rows_on(
     movement is named by it (:attr:`app.services.money_moved.Side.id`; the
     fold reads movements and no row, ruling **R-BAL80**), and every app-side
     match member names a movement (rulings **R-CC43**, **R-CC45**), so the
-    match state is the line's own movement, asked of the
-    ONE claims producer (:func:`~app.services.statement_match
-    .matched_subjects`, its ``entries``) rather than a second query over the
-    members that could drift from the review screen's.
+    match state is the line's own movement, asked where the review screen asks it
+    (:func:`app.services.money_moved.explained`).
 
     **A card's unmarked row counted from this day is listed too**, since the day's
     ``recorded`` holds it (ruling#2926).  It names no movement and reads
@@ -235,13 +233,13 @@ def _rows_on(
         line.movement_id for line in lines if line.movement_id is not None
     }
     names = _movement_names(movement_ids)
-    claimed = matched_subjects(account.id).entries if movement_ids else set()
+    matched = explained(movement_ids)
     rows = [
         DayRow(
             entry_id=line.movement_id,
             amount=line.amount,
             description=_name_of(line, names),
-            matched=line.movement_id in claimed,
+            matched=line.movement_id in matched,
             waiting=line.waiting,
         )
         for line in lines

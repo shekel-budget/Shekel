@@ -30,10 +30,11 @@ from app.services import status_seam, transaction_service
 from app.services.entry_service import EntryDetails, create_entry
 from app.services.grid_view_service import drawn_status
 from app.services.match_press import NOTHING_SHOWN, Press, Shown
-from app.services.statement_match import accept_match, matched_subjects
+from app.services.statement_match import accept_match
 from app.utils.dates import display_today
 from tests._cards import DRAWN_CREDIT, DRAWN_PAID, add_card, add_savings
 from tests._events import BankDay, HowKnown, events_of, payment_of
+from tests._explained import lines_explained_on
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -270,7 +271,7 @@ def _matched(seed_user, row, account):
     scope = a_scope(seed_user, account)
     accept_match(a_submission(scope, lines=[line], transactions=[row]), scope)
     db.session.commit()
-    assert matched_subjects(account.id).lines == {line.id}, "precondition: matched"
+    assert lines_explained_on(account.id) == {line.id}, "precondition: matched"
     return line
 
 
@@ -299,7 +300,7 @@ class TestAMatchedPayment:
         payment = _payment(row.id)
         assert (payment.side.account_id, payment.amount) == (accounts[now].id, _EIGHTY)
         assert payment.side.bank_day == BankDay(_JAN_3, HowKnown.BANK)
-        assert matched_subjects(accounts[was].id).lines == set()
+        assert lines_explained_on(accounts[was].id) == set()
 
     def test_a_page_that_did_not_name_the_line_moves_nothing(
         self, seed_user, seed_periods,
@@ -315,7 +316,7 @@ class TestAMatchedPayment:
 
         db.session.rollback()
         assert _payment(row.id) == before
-        assert matched_subjects(seed_user["account"].id).lines == {line.id}
+        assert lines_explained_on(seed_user["account"].id) == {line.id}
 
 
 class TestWhatIsRefused:

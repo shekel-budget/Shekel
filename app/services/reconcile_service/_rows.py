@@ -134,11 +134,15 @@ class Statement:
             says (plan step **X-az**) -- but on a card, where a tick records the
             item's own day (:meth:`settle_day_of`; task#2958, and
             ruling#3046 for a payment into the card).
+        scenario_id: The budget the list is drawn for, the owner's real one
+            (a Decision on step#6233): what is offered is that budget's plans
+            and the money recorded for them.
     """
 
     calendar: PayCalendar
     account_id: int
     anchor: AnchorPoint
+    scenario_id: int
 
     @property
     def owner_id(self) -> int:
@@ -200,7 +204,7 @@ class Statement:
         ``require_period``'s own docstring states: *where the precondition is
         carried by the QUERY, the total form is honest; where it rests on two
         reads agreeing, it is not.*  It is also the shape
-        ``statement_match._candidates._transaction_candidates`` already has,
+        ``statement_match._candidates.planned_rows`` already has,
         for the same reason and at the same scale.
 
         **The state it makes inexpressible is REACHABLE, which is why this is
@@ -477,6 +481,7 @@ def outstanding_scope(statement: Statement) -> list:
     * PROJECTED -- a settled row has already been recorded, and a
       Cancelled row is not money this account owes.
     * contributing and not soft-deleted -- the shared gate above.
+    * it is in the statement's budget (:attr:`Statement.scenario_id`);
     * the parent period is one of :attr:`Statement.offerable_period_ids` --
       ownership, and the SQL superset of the landing-day bound, as ONE clause.
       **It was a correlated subquery on ``pay_periods.user_id`` and
@@ -484,14 +489,6 @@ def outstanding_scope(statement: Statement) -> list:
       the calendar now, which is what makes :func:`attributed_on`'s span
       lookup total rather than merely unlikely to refuse.  That property, and
       the reachable state it closes, are on :attr:`Statement.owned_period_ids`.
-
-    Not scoped by ``scenario_id``, for the same reason
-    :func:`app.services.reconcile_service._purchases._outstanding_scope` is
-    not: Phase 1 is baseline-only, so ``account_id`` fully isolates the set
-    today, and when what-if scenarios land the callers must thread an
-    operating-scenario context into EVERY arm.  One deferral, stated once per
-    scope rather than differently per arm -- the transfer arm's loader takes
-    no scenario for the same reason (``transfer_legs.offerable_transfer_legs``).
 
     Args:
         statement: The statement being reconciled.
@@ -502,6 +499,7 @@ def outstanding_scope(statement: Statement) -> list:
     """
     return [
         Transaction.account_id == statement.account_id,
+        Transaction.scenario_id == statement.scenario_id,
         is_projected_clause(Transaction),
         balance_contributing_clause(),
         Transaction.pay_period_id.in_(statement.offerable_period_ids),

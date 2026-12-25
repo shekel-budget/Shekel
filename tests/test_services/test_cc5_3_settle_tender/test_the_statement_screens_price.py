@@ -86,7 +86,7 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             assert on_savings.row_id == movement.id
             assert on_savings.cash_amount == -_HOTEL
             assert on_savings.is_settled is True
-            assert on_savings.settled_on == txn.settled_on
+            assert on_savings.bank_day.civil == txn.settled_on
             assert on_savings.label == f"{txn.name} (budgeted on {checking.name})"
             period = pay_calendar.calendar_for(
                 seed_user["user"].id,
@@ -131,13 +131,11 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             (movement,) = txn.covering_movements
             basis = derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id)
             calendar = pay_calendar.calendar_for(seed_user["user"].id)
-            on_savings = _valuation.settlement_candidate(
-                movement, calendar, savings.id,
+            (on_savings,) = self._offered_for(seed_user, savings.id, txn)
+            assert (on_savings.kind, on_savings.row_id, on_savings.cash_amount) == (
+                RowKind.SETTLEMENT, movement.id, -_HOTEL,
             )
-            assert on_savings is not None and on_savings.cash_amount == -_HOTEL
-            assert _valuation.settlement_candidate(
-                movement, calendar, checking.id,
-            ) is None
+            assert self._offered_for(seed_user, checking.id, txn) == []
             assert _valuation.repriced(on_savings, calendar, basis, savings.id) == on_savings
             assert _valuation.repriced(on_savings, calendar, basis, checking.id) is None
             register = _accepted_view._accepted_row  # pylint: disable=protected-access
@@ -168,10 +166,8 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             (movement,) = txn.covering_movements
             calendar = pay_calendar.calendar_for(seed_user["user"].id)
             basis = derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id)
-            candidate = _valuation.settlement_candidate(
-                movement, calendar, checking.id,
-            )
-            assert candidate is not None
+            (candidate,) = self._offered_for(seed_user, checking.id, txn)
+            assert (candidate.kind, candidate.row_id) == (RowKind.SETTLEMENT, movement.id)
             register = _accepted_view._accepted_row  # pylint: disable=protected-access
             assert register(movement, txn.settled_on, checking.id).cash_amount == -_HOTEL
             assert _valuation.repriced(candidate, calendar, basis, checking.id) is not None

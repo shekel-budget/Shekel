@@ -21,10 +21,11 @@ from app.services import pay_calendar, status_seam
 from app.services.statement_match import (
     RowKind,
     accept_match,
-    matched_subjects,
 )
+from app.services.statement_match._claims import unexplained
 from app.services.transaction_service import settle_transaction
 from app.services.ledger_lines import linked_key
+from tests._explained import lines_explained_on, payment_is_explained
 from tests._ledger_reads import ledger_net
 from tests._test_helpers import (
     an_entered_day,
@@ -77,8 +78,8 @@ class TestThePaymentIsTheCardScreensCandidate:
             assert offered.parent_id == txn.id
             assert offered.cash_amount == -_HOTEL
             assert offered.is_settled is True
-            assert offered.settled_on == txn.settled_on == movement.settled_on
-            assert offered.settle_day_basis is SettledDayBasisEnum.ENTERED
+            assert offered.bank_day.civil == txn.settled_on == movement.settled_on
+            assert offered.bank_day.basis is SettledDayBasisEnum.ENTERED
             assert offered.label == f"Hotel (budgeted on {checking.name})"
             # Both homes' counters (the review's L2: the row can change
             # without its movement changing).
@@ -237,12 +238,12 @@ class TestThePaymentIsTheCardScreensCandidate:
                 None, _movement(txn).id,
             }
             assert {m.bank_statement_line_id for m in members} == {None, line.id}
-            claims = matched_subjects(card.id)
-            assert claims.entries == {_movement(txn).id}
-            assert claims.transactions == {txn.id}, (
-                "a row is claimed through its payment"
-            )
-            assert claims.lines == {line.id}
+            assert payment_is_explained(txn)
+            assert lines_explained_on(card.id) == {line.id}
+            assert [
+                row for row in unexplained(a_scope(seed_user, card).candidates.rows)
+                if row.transaction_id == txn.id
+            ] == [], "a bill's one payment is matched, so the bill is offered no more"
 
     def test_the_register_reads_it_as_the_bill(
         self, app, seed_user,
@@ -306,7 +307,7 @@ class TestARowIsOfferedOnce:
             assert (offered.kind, offered.row_id) == (RowKind.TRANSACTION, txn.id)
             assert offered.cash_amount == Decimal("-160.00")
             assert offered.is_settled is False
-            assert offered.settled_on is None
+            assert offered.bank_day is None
             calendar = pay_calendar.calendar_for(seed_user["user"].id)
             period = calendar.period_by_id(txn.pay_period_id)
             assert offered.expected_window == (period.start_date, period.end_date)

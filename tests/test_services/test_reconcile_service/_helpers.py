@@ -13,6 +13,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import cash_ledger, reconcile_service
 from app.services.pay_calendar import calendar_for
+from app.services.scenario_resolver import require_baseline_scenario
 from tests._test_helpers import outstanding_set_of, leftover_answer_for
 from tests._test_helpers import (
     figure_source_columns,
@@ -118,6 +119,7 @@ def _reconciled(seed_user, account_id=None, observed_on=_OBSERVED_ON,
     owner = seed_user["user"].id if owner_id is None else owner_id
     return reconcile_service.Statement(
         calendar_for(owner), account, _statement(account, observed_on),
+        require_baseline_scenario(owner).id,
     )
 
 

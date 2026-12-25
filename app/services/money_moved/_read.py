@@ -226,6 +226,27 @@ def recorded_on(
     )
 
 
+def transferred_on(account_id: int, scenario_id: int) -> list[Share]:
+    """Return *account_id*'s side of each transfer that moved money, either way.
+
+    The part of :func:`recorded_on` a bank line that pays another of the owner's
+    accounts could be, read without the rest: the grid's badge asks it on every
+    page.  :func:`reached_by_transfer` is the arriving half.
+
+    Args:
+        account_id: The account the money is on.
+        scenario_id: The budget scenario its transfers are in.
+
+    Returns:
+        One :class:`~._share.Share` per transfer, its ``plan`` the
+        :class:`~app.services.transfer_legs.TransferLeg` on this account,
+        ascending by side.
+    """
+    return _side_shares(
+        _on_account(account_id), _in_scenario(Transfer, scenario_id),
+    )
+
+
 def shares_of(side_ids: Collection[int]) -> dict[int, Share]:
     """Return the shares of the sides named, as they are stored now.
 

@@ -85,12 +85,12 @@ the next pass.
 **Each item FLUSHES before the next is validated**, and that is what makes one
 shared derivation safe rather than merely fast: the destination re-ask above
 reads the rows as the database holds them, and so does every act's read of
-what is already matched (:func:`~._claims.matched_subjects`).
+what a line already explains (:func:`~._claims.unexplained`).
 
 **The matches run first for a second reason** (card step#4856): what an ADD
 and a TRANSFER are checked against is the review as the matches LEFT it
-(:func:`_review_after_the_matches`), read once for the pass.  A row this
-press matched to one line can no longer be another, and one whose match was
+(:func:`_after_the_matches`), the offers read again, once for the pass.  A bill
+this press matched to one line can no longer be another, and one whose match was
 refused still can.
 
 **Every LINE lock FIRST, in ONE order, before any arm runs** (plan step
@@ -495,9 +495,9 @@ def _apply_matches(tally, batch: ReviewedBatch, scope: ReviewScope) -> None:
         ))
 
 
-def _review_after_the_matches(
+def _after_the_matches(
     batch: ReviewedBatch, scope: ReviewScope, review: ReviewSet | None,
-) -> ReviewSet | None:
+) -> "tuple[ReviewScope, ReviewSet | None]":
     """Return the ONE reading of the books every ADD and TRANSFER is checked against.
 
     **After the matches and before the first ADD**, which is what makes the
@@ -515,14 +515,16 @@ def _review_after_the_matches(
         review: See :func:`apply_reviewed`.
 
     Returns:
-        The review, or ``None`` where no arm asks it.
+        The pass as those arms take it, its offers read again where a match ran
+        (:meth:`~._scope.ReviewScope.after_the_matches`), and the review of it,
+        ``None`` where no arm asks it.
     """
     if not (batch.creations or batch.incomes or batch.transfers):
-        return None
-    # A match this pass has just landed changed what the caller read.
-    if review is None or batch.matches:
-        return review_set(scope)
-    return review
+        return scope, None
+    if batch.matches:
+        left = scope.after_the_matches()
+        return left, review_set(left)
+    return scope, review_set(scope) if review is None else review
 
 
 def _apply_adds(
@@ -539,7 +541,7 @@ def _apply_adds(
         batch: What the owner ticked, or an import filed.
         scope: The pass's derived offer set.
         review: The review as the matches left it
-            (:func:`_review_after_the_matches`), ``None`` exactly where the
+            (:func:`_after_the_matches`), ``None`` exactly where the
             pass holds no ADD and no TRANSFER.
     """
     if not batch.creations and not batch.incomes:
@@ -674,7 +676,7 @@ def _apply_transfers(
         batch: What the owner ticked.
         scope: The pass's derived offer set.
         review: The review as the matches left it
-            (:func:`_review_after_the_matches`), never ``None`` where the
+            (:func:`_after_the_matches`), never ``None`` where the
             pass holds a TRANSFER.
     """
     for creation in batch.transfers:
@@ -777,9 +779,9 @@ def apply_reviewed(
     lock_lines(scope.account_id, batch.line_ids)
     tally = Tally(applied=[], refused=[])
     _apply_matches(tally, batch, scope)
-    after = _review_after_the_matches(batch, scope, review)
-    _apply_adds(tally, batch, scope, after)
-    _apply_transfers(tally, batch, scope, after)
+    left, after = _after_the_matches(batch, scope, review)
+    _apply_adds(tally, batch, left, after)
+    _apply_transfers(tally, batch, left, after)
     # **LAST, and the module header says why**: a line a match in this
     # same pass has just answered must lose the skip rather than the
     # match, which is the 2026-08-19 precedence ruling one verb over.

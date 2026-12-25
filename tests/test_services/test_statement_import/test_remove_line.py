@@ -43,8 +43,8 @@ from app.services.statement_import import (
     remove_line,
 )
 from app.services.statement_import._reads import orphan_merchants_by_import
-from app.services.statement_match import matched_subjects
 
+from tests._explained import lines_explained_on, payment_is_explained
 from tests._test_helpers import capture_sql_statements
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -233,9 +233,7 @@ class TestTheMatchIsReleasedWhole:
         assert removal.match_released is True
         assert removal.freed_lines == 0
         assert db.session.query(StatementMatch).count() == 0
-        assert txn.id not in matched_subjects(
-            seed_user["account"].id,
-        ).transactions
+        assert not payment_is_explained(txn)
 
     def test_a_match_naming_TWO_lines_frees_the_other_and_says_so(
         self, app, db, seed_user,
@@ -269,7 +267,7 @@ class TestTheMatchIsReleasedWhole:
         assert removal.freed_lines == 1
         assert db.session.query(StatementMatch).count() == 0
         assert _rows(db, "budget.bank_statement_lines", "id", kept.id) == 1
-        assert matched_subjects(seed_user["account"].id).lines == frozenset()
+        assert lines_explained_on(seed_user["account"].id) == frozenset()
 
     def test_a_row_the_review_CREATED_goes_with_it_and_is_previewed(
         self, app, db, seed_user,

@@ -48,8 +48,8 @@ from app.services.statement_import import (
     record_statement,
 )
 from app.services.statement_import._balance import bank_levels
-from app.services.statement_match import matched_subjects
 
+from tests._explained import lines_explained_on, payment_is_explained
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_scope,
@@ -443,7 +443,7 @@ class TestItReleasesRatherThanOrphans:
 
         A match with no line asserts nothing about a bank, so the review screen
         cannot render it and no release button ever exists for it -- while
-        ``matched_subjects`` reads the member rows directly and goes on
+        ``money_moved.explained`` reads the member rows directly and goes on
         reporting its rows as claimed.  Measured on a production clone
         2026-08-20, deleting an import by hand left exactly that: an act with 0
         line members and 1 transaction member.
@@ -497,13 +497,12 @@ class TestItReleasesRatherThanOrphans:
         line = a_bank_line(seed_user, statement, amount="-180.00")
         txn = a_transaction(seed_user, amount="180.00")
         _match(seed_user, line, txn)
-        assert txn.id in matched_subjects(seed_user["account"].id).transactions
+        assert payment_is_explained(txn)
 
         _undo(seed_user, statement.id)
 
-        claimed = matched_subjects(seed_user["account"].id)
-        assert txn.id not in claimed.transactions
-        assert claimed.lines == frozenset()
+        assert not payment_is_explained(txn)
+        assert lines_explained_on(seed_user["account"].id) == frozenset()
 
     def test_a_match_spanning_TWO_imports_is_released_whole(
         self, app, db, seed_user,
@@ -539,7 +538,7 @@ class TestItReleasesRatherThanOrphans:
         assert removal.matches_released == 1
         assert db.session.query(StatementMatch).count() == 0
         assert _rows(db, "budget.bank_statement_lines", "id", kept.id) == 1
-        assert matched_subjects(seed_user["account"].id).lines == frozenset()
+        assert lines_explained_on(seed_user["account"].id) == frozenset()
 
 
 class TestThePairingOutlivesNoImportThatTaughtIt:

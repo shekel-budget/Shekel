@@ -3,7 +3,7 @@
 import pytest
 import sqlalchemy.exc
 
-from app.services.statement_match import matched_subjects
+from tests._explained import payment_is_explained
 from tests._test_helpers import load_migration_module
 
 from ._helpers import (
@@ -27,7 +27,7 @@ class TestAMatchMayNotLoseItsBankLines:
 
     Losing BANK LINES was not visible.  A match with no line asserts nothing
     about a bank, so ``accepted_groups`` cannot render it and no release button
-    ever exists for it, while ``matched_subjects`` reads the member rows
+    ever exists for it, while the reader of what a match explains reads the member rows
     directly and goes on reporting its transactions as already matched -- which
     takes those rows out of every future proposal, permanently and invisibly.
     MEASURED on a production clone 2026-08-20, before the constraint changed:
@@ -200,7 +200,7 @@ class TestTheMigrationRepairsWhatTheConstraintCannotSee:
         """MONEY-ADJACENT: this is what the deletion is FOR.
 
         A lineless act is invisible on the review screen and yet still claims
-        its transactions through ``matched_subjects``, so those rows can never
+        its records (``money_moved.explained``), so those rows can never
         be offered or matched again.  Freeing them is the point of removing it,
         not a side effect.
 
@@ -215,12 +215,10 @@ class TestTheMigrationRepairsWhatTheConstraintCannotSee:
         lineless = _a_match(db, seed_user)
         _a_member(db, lineless, transaction_entry_id=payment.id)
         db.session.flush()
-        assert txn.id in matched_subjects(seed_user["account"].id).transactions
+        assert payment_is_explained(txn)
 
         db.session.execute(db.text(self._REPAIR))
         db.session.flush()
         db.session.expire_all()
 
-        assert txn.id not in matched_subjects(
-            seed_user["account"].id,
-        ).transactions
+        assert not payment_is_explained(txn)

@@ -370,7 +370,7 @@ def corrected_figure(
     **A PURCHASE stores its figure directly** -- its cash is its stored
     amount in its PARENT's direction
     (:func:`~app.services.cash_ledger.movement_cash_leg`, read by
-    :func:`~._valuation.purchase_candidate`) -- so its correction is that
+    :func:`~._valuation.recorded_rows`) -- so its correction is that
     rule INVERTED, :func:`~app.services.cash_ledger.movement_figure_for`:
     ``-bank_cash`` under an expense row, which every purchase this arm can
     reach today sits under.

@@ -38,8 +38,9 @@ from app.services import entry_service, money_moved, transaction_service
 from app.services.cash_ledger import account_opening_fact
 from app.services.row_valuation import settled_figure
 from app.services.settle_day_writer import record_settle_day
-from app.services.statement_match import accept_match, matched_subjects
+from app.services.statement_match import accept_match
 from tests._cards import add_card
+from tests._explained import lines_explained_on
 from tests._test_helpers import an_entered_day, create_account_of_type, typed
 from tests.test_routes.test_cc5_4a3_captions import _claimed, _day
 from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import (
@@ -559,7 +560,7 @@ class TestAMatchedPurchaseNamesItsLineFirst:
 
             assert response.status_code == 200, response.get_data(as_text=True)
             assert _stored(swipe.id)[0] == txn.account_id
-            assert line.id not in matched_subjects(visa.id).lines
+            assert line.id not in lines_explained_on(visa.id)
 
 
 class TestTheMoveIsOneWrite:

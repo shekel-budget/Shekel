@@ -9,9 +9,10 @@ from app.enums import (
     LedgerAccountClassEnum,
 )
 from app.services import statement_match
+from app.services.money_moved import share_of
 from app.services.pay_calendar import calendar_for
 from app.services.settle_day import recorded_settle_day
-from app.services.statement_match._valuation import purchase_candidate
+from app.services.statement_match._valuation import recorded_row
 from app.services.statement_match._landing import corrected_figure
 
 from tests.test_services.test_statement_match._builders import (
@@ -54,7 +55,7 @@ class TestTheSHAPESAGroupCanTake:
             seed_user, name="Groceries", amount="60.00", is_envelope=True,
         )
         # A purchase stores a positive figure; its CASH effect is the
-        # negation (``_valuation.purchase_candidate``), so this contributes
+        # negation (``money_moved``'s figure for it), so this contributes
         # -60.00 to the app side.
         purchase = a_purchase(
             seed_user, envelope, amount="60.00", purchased_on=bank_day,
@@ -324,7 +325,7 @@ class TestCorrectingAPurchaseOntoTheBanksFigure:
     """``corrected_figure`` inverts the purchase candidate's own negation.
 
     Plan step ``bank_import:X-gj-2b``, ruling **R-II**.  A purchase's cash is
-    ``-entry.amount`` (:func:`~._valuation.purchase_candidate`), so the figure
+    ``-entry.amount`` (``money_moved``'s figure for it), so the figure
     that moves its cash onto the bank's is ``-bank_cash``.
 
     **It was ``abs(bank_cash)``, and the two agree only for an OUTFLOW.**
@@ -352,8 +353,8 @@ class TestCorrectingAPurchaseOntoTheBanksFigure:
             )
             db.session.flush()
 
-            row = purchase_candidate(
-                purchase, calendar_for(seed_user["user"].id),
+            row = recorded_row(
+                share_of(purchase), calendar_for(seed_user["user"].id),
             )
             assert row.cash_amount == Decimal("-60.00")
 
@@ -378,8 +379,8 @@ class TestCorrectingAPurchaseOntoTheBanksFigure:
             )
             db.session.flush()
 
-            row = purchase_candidate(
-                refund, calendar_for(seed_user["user"].id),
+            row = recorded_row(
+                share_of(refund), calendar_for(seed_user["user"].id),
             )
             assert row.cash_amount == Decimal("28.29")
 

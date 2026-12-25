@@ -432,17 +432,8 @@ def outstanding_set(
     # it at these two call sites by name.
     #
     # It is the read pass's own (task#2859), which holds the BASELINE pin and
-    # whose deriver prices a card's worked-out payment.  The pin matches the
-    # ground ``_rows.outstanding_scope`` gives for not filtering the offer set
-    # on ``scenario_id``.
-    #
-    # **A foreign-scenario row would RAISE out of this panel**, where the
-    # review pass one package over reports it instead
-    # (``_settle_price.settle_prices`` asks the settle composition's per-item
-    # form, which answers ``None`` for it, and the row goes to
-    # ``unpriceable``).
-    # The two passes answer it differently on purpose and neither is reachable
-    # today; stated so the next reader does not assume symmetry.
+    # whose deriver prices a card's worked-out payment.  Every row offered is in
+    # the same budget (:attr:`~._rows.Statement.scenario_id`).
     basis = ctx.amounts()
     # The purchase and transaction arms union on the parent ROW's id: both key
     # a ``budget.transactions`` id, so an envelope's purchases and its close

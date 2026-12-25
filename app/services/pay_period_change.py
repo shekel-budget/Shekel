@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 
 from app.services import pay_era_write, pay_rhythm
-from app.services.pay_calendar import PayCalendar
+from app.services.pay_calendar import PayCalendar, PayCalendarError
 from app.services.pay_period_lines import LinesPlan, PaydayMove, planned
 
 
@@ -142,6 +142,10 @@ def with_its_lines(
     Returns:
         The change to apply.  One that leaves no payday moves no line: there is no payday
         for it to start on.
+
+    Raises:
+        PayCalendarError: A change that keeps a paycheck or its bills, of a schedule the
+            application cannot derive.
     """
     surviving = [pair for pair in current if pair[0] not in change.retiring]
     if not surviving and not change.recording:
@@ -157,12 +161,18 @@ def with_its_lines(
             history_opens_on=None,
         )
 
+    try:
+        before = _calendar(current, eras) if current else None
+    except PayCalendarError:
+        if surviving or keeps_bills:
+            raise
+        # A reset repairs a schedule the app cannot derive
+        # (``pay_period_write.owner_period_ids``), and goes on without its old paydays.
+        before = None
     return replace(change, lines=planned(
         change.user_id,
         PaydayMove(
-            # Not derived where nothing is kept: a reset repairs a schedule that may
-            # not be derivable (``pay_period_write.owner_period_ids``).
-            before=_calendar(current, eras) if surviving or keeps_bills else None,
+            before=before,
             after=_calendar([*surviving, *recording], change.eras_after(eras)),
             kept=frozenset(payday for _period_id, payday in surviving),
         ),

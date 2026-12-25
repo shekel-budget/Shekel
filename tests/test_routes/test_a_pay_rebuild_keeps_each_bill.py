@@ -43,6 +43,7 @@ _JAN_2 = date(2026, 1, 2)
 _JAN_16 = date(2026, 1, 16)
 _JAN_30 = date(2026, 1, 30)
 _JAN_31 = date(2026, 1, 31)
+_FEB_1 = date(2026, 2, 1)
 _FEB_2 = date(2026, 2, 2)
 _FEB_13 = date(2026, 2, 13)
 _FEB_16 = date(2026, 2, 16)
@@ -209,6 +210,26 @@ class TestAPaydayMoves:
 
         assert (3, _FEB_13, _MAR_2) in _line(bill)
         assert [place for place, _day, _payday in _line(bill)] == [1, 2, 3, 4, 5, 6, 7]
+
+    @pytest.mark.parametrize("drop", ["delete", "cancel"])
+    def test_the_same_rebuild_again_changes_nothing(
+        self, auth_client, seed_user, kind, drop,
+    ):
+        """Mar 13's, not wanted, is in Mar 16's paycheck after the first and after the second."""
+        bill = _by_paycheck(seed_user, kind, _JAN_16)
+        gone = _row_of(bill, _MAR_13)
+        if drop == "delete":
+            _delete(auth_client, gone)
+        else:
+            door = "transfers/instance" if kind == "transfer" else "transactions"
+            assert auth_client.post(f"/{door}/{gone.id}/cancel").status_code == 200
+
+        _rebuild(auth_client, _FEB_2)
+        once = _line(bill), _line(bill, deleted=True)
+        assert (5, _MAR_13, _MAR_16) in once[0] + once[1]
+        _rebuild(auth_client, _FEB_2)
+
+        assert (_line(bill), _line(bill, deleted=True)) == once
 
     def test_a_monthly_bill_goes_where_its_date_falls(
         self, auth_client, seed_user, kind,
@@ -378,6 +399,23 @@ class TestTheRhythmChanges:
         )
         row = _rows(bill)[typed_id]
         assert (row.place_in_line, row.occurs_on) == (4, _FEB_13)
+
+    def test_a_bill_put_in_a_paycheck_by_hand_stays_in_the_one_that_covers_it(
+        self, auth_client, seed_user, seed_periods, kind,
+    ):
+        """Apr 1's, put in Apr 10's paycheck, with pay made monthly on the 1st: Apr 1's pays it.
+
+        May 1's would pay it beside its own.
+        """
+        bill = _monthly(seed_user, kind, date(2026, 4, 1))
+        april = _move(auth_client, _row_of(bill, date(2026, 4, 1)), seed_periods[7])
+
+        _rebuild(auth_client, _FEB_1, cadence_kind="monthly", day_of_month="1")
+
+        assert _line(bill)[:2] == [
+            (1, date(2026, 4, 1), date(2026, 4, 1)), (2, date(2026, 5, 1), date(2026, 5, 1)),
+        ]
+        assert april.place_in_line == 1
 
     def test_a_start_still_to_come_is_the_first_payday_on_or_after_it(
         self, auth_client, seed_user, kind,

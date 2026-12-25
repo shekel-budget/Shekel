@@ -603,7 +603,8 @@ def reset_pay_periods(user_id, new_start_date, num_periods, rhythm):
       3. Bulk-DELETE every transaction, transfer and pay period; audit
          triggers still fire.  Anchor history does not go (ruling R-EO), and
          neither do the recurrence rules: one that repeats by paycheck starts on
-         the first new payday on or after its old start (task#5692), or keeps a
+         the payday that took its old start's place
+         (``pay_period_lines.PaydayMove``), or keeps a
          start before them all.  Every era goes too, by the
          writer's own rule rather than a cascade (plan step C17-a).
       4. Generate the fresh schedule from ``new_start_date``, minting its

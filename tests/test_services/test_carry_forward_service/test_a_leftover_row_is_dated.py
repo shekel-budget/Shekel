@@ -284,7 +284,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             day = undated.payday + timedelta(days=given)
             dated.pay_period_id = undated.pay_period_id
             dated.stated_due_date = dated.occurs_on = day
-            _add_entry(source, seed_user, "30.00")
+            _add_entry(source, "30.00")
             db.session.commit()
             asked = (
                 seed_periods[0].id, seed_periods[1].id, seed_user["scenario"].id,

@@ -112,10 +112,9 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
             other), and a payoff row is one of its transfers, which the
             transfer door cancels where it would move any other.
         blocked: True if ``carry_forward_unpaid`` would refuse this
-            row (raising ``ValidationError`` and aborting the batch).  Two
-            things a transfer's move can meet are said only at the Confirm:
-            ruling R-C's refusal on a loan payment, and the undated index on a
-            transfer answering no occurrence, which finding#2992 owns.
+            row (raising ``ValidationError`` and aborting the batch).  One
+            thing a transfer's move can meet is said only at the Confirm:
+            ruling R-C's refusal on a loan payment.
         block_reason_code: Stable identifier for the block category
             when ``blocked`` is True; ``None`` otherwise.  See the
             ``BLOCK_*`` module constants.

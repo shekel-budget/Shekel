@@ -58,6 +58,7 @@ import pytest
 
 from app.services.card_statement import (
     CycleWindow,
+    close_charged_on,
     cycle_containing,
     due_date_for,
     last_close_before,
@@ -386,6 +387,26 @@ class TestTheStatementSequence:
             date(2026, 1, 13), date(2026, 2, 10), date(2026, 3, 13),
             date(2026, 4, 12),
         ]
+
+
+class TestTheCloseAChargeIsFor:
+    """The close an interest charge dated a day is for (step#1247's Decision)."""
+
+    @pytest.mark.parametrize(("day", "closes"), [
+        (date(2026, 2, 5), date(2026, 2, 5)),
+        (date(2026, 2, 6), date(2026, 2, 5)),
+        # Two days before a close is that close's, and three the one before it.
+        (date(2026, 2, 3), date(2026, 2, 5)),
+        (date(2026, 2, 2), date(2026, 1, 5)),
+        # Nearer the next close, and the last one's all the same.
+        (date(2026, 1, 21), date(2026, 1, 5)),
+        (date(2026, 2, 20), date(2026, 2, 5)),
+        (date(2026, 3, 2), date(2026, 2, 5)),
+        (date(2026, 3, 3), date(2026, 3, 5)),
+    ])
+    def test_the_last_one_or_one_within_two_days(self, day, closes):
+        """Due the 27th, 22 days after a close on the 5th."""
+        assert close_charged_on(_one(due_day=27, days=22), day) == closes
 
 
 class TestTheDueDateIsTheClosePlusTheDays:

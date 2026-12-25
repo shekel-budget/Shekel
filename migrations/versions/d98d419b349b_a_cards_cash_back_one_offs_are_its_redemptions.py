@@ -42,8 +42,8 @@ was, for the bank's merchant.  It moves under the item's row for the same
 paycheck, made here where the paycheck holds none: named, filed and priced as
 the item is, due on the paycheck's first day (``one_off.place_row_of``), Paid,
 and closed on the day of the earliest redemption it takes.  A card with no
-item is given one first, as ``card_cash_back.cash_back_item_for`` makes it:
-named ``CASH_BACK_ITEM_NAME``, an expense envelope with no category, not shown
+item is given one first, as ``card_item.card_item_for`` makes it:
+named as ``CARD_ITEM_WORDS`` names it, an expense envelope with no category, not shown
 to a companion, its first price ``NO_PRICE``, and its ``card_cash_back_items``
 link.  A first price has no date (``7c2e9f4b1d60``, step#5313), so neither
 direction here writes one.  The emptied one-offs are then deleted, rows and definitions, as a
@@ -107,7 +107,7 @@ loses the item's own name, and any note on its rows, which the restored shape
 has no place for.
 
 **Imports from ``app``**, where this chain's revisions are often
-self-contained: the item's name and price (``app.services.card_cash_back``),
+self-contained: the item's name and price (``app.services.card_item``),
 the source words (``app.services.statement_match``) and the reference names
 (``app.enums``).  Each is the value the application holds, so the rows this
 revision moves are the ones the import calls cash back, and the item it makes
@@ -122,11 +122,12 @@ import sqlalchemy as sa
 
 from app.enums import (
     AmountSourceEnum,
+    CardItemKindEnum,
     MovementFigureSourceEnum,
     StatusEnum,
     TxnTypeEnum,
 )
-from app.services.card_cash_back import CASH_BACK_ITEM_NAME, NO_PRICE
+from app.services.card_item import CARD_ITEM_WORDS, NO_PRICE
 from app.services.statement_match import SOURCE_WORDS
 
 
@@ -603,7 +604,8 @@ def _make_items(bind, rows: list) -> int:
     ).scalars().all()
     for card in cards:
         item = bind.execute(sa.text(_MAKE_ITEM_SQL), {
-            **_names("expense"), "name": CASH_BACK_ITEM_NAME, "card": card,
+            **_names("expense"), "card": card,
+            "name": CARD_ITEM_WORDS[CardItemKindEnum.CASH_BACK].name,
         }).one()
         bind.execute(sa.text(_FIRST_PRICE_SQL), {
             "definition": item.id, "amount": NO_PRICE,

@@ -29,6 +29,7 @@ from app.routes._render_helpers import (
     render_transaction_cell,
 )
 from app.services import grid_view_service
+from app.services.card_payment_notes import payment_notes_by_key
 from app.services.entry_service import (
     build_entry_lists_dict,
     build_entry_sums_dict,
@@ -251,9 +252,7 @@ def render_mobile_card(
         txn=item,
         budgets=budgets,
         settled=amounts.settled,
-        redemption_notes=grid_view_service.redemption_notes_by_key(
-            [item], read_pass,
-        ),
+        payment_notes=payment_notes_by_key([item], read_pass),
         entry_sums=build_entry_sums_dict([item], budgets),
         entry_lists=entry_lists,
         can_edit=can_edit,

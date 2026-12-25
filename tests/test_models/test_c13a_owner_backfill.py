@@ -31,6 +31,10 @@ from sqlalchemy.exc import IntegrityError
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db as _db
+from tests._card_items import (
+    down_past_the_card_items,
+    up_past_the_card_items,
+)
 from tests._test_helpers import (
     bare_expense_template,
     one_off_row_of,
@@ -75,6 +79,7 @@ _M_CHOICE = load_migration_module("d4b7e1a90c36_one_paycheck_can_differ.py")
 
 def _downgrade_c13a(session):
     """Run this revision's ``downgrade`` after its newer dependents'."""
+    down_past_the_card_items(session)
     _run(_M_CHOICE.downgrade, session)
     _run(_M_ITEM.downgrade, session)
     _run(_M_CARD.downgrade, session)
@@ -89,6 +94,7 @@ def _upgrade_c13a(session):
     _run(_M_CARD.upgrade, session)
     _run(_M_ITEM.upgrade, session)
     _run(_M_CHOICE.upgrade, session)
+    up_past_the_card_items(session)
 
 _KEYS = (
     "fk_transactions_user_id",

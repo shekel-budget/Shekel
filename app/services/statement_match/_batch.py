@@ -600,11 +600,16 @@ def _apply_creations(tally, batch: ReviewedBatch, adds: AddPass) -> None:
         # ``CreatedPurchase.records_a_refund``, which the create door resolved
         # through ``_rules.is_inflow`` while it held the line, so nothing here
         # tests a sign.
-        if recorded.records_a_refund:
-            tally.refunded += 1
-        else:
-            tally.recorded += 1
-        tally.envelopes += 1 if recorded.envelope_created else 0
+        # **One of the card's own charges is in none of the three**
+        # (step#1247): no purchase, no refund, and the row its item placed is
+        # no envelope of the owner's.  The outcome counts it off the applied
+        # item below (:attr:`~._outcome.BatchOutcome.charged_under`).
+        if recorded.card_item is None:
+            if recorded.records_a_refund:
+                tally.refunded += 1
+            else:
+                tally.recorded += 1
+            tally.envelopes += 1 if recorded.envelope_created else 0
         tally.applied.append(AppliedItem(
             line_ids=line_ids, summary=created_summary(recorded),
             # **NEGATED, onto the bank's convention.**
@@ -623,6 +628,9 @@ def _apply_creations(tally, batch: ReviewedBatch, adds: AddPass) -> None:
             # the applied items, so it names the merchant the locked row held
             # and not the one the page's derivation hydrated before the lock.
             merchant=recorded.merchant,
+            charge_item=(
+                None if recorded.card_item is None else recorded.envelope_label
+            ),
         ))
 
 

@@ -95,7 +95,6 @@ from ._balance import (
     bank_balance_on,
     bank_levels,
     bank_record,
-    covered_runs,
     fold_bank_balances,
 )
 from ._errors import (
@@ -187,7 +186,6 @@ __all__ = [
     "bank_levels",
     "bank_record",
     "carries_running_balance",
-    "covered_runs",
     "delete_import",
     "fold_bank_balances",
     "fresh_ordinals",

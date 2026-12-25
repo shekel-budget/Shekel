@@ -41,7 +41,7 @@ from app.services.statement_match import (
     rules_worth_offering,
 )
 from app.services.statement_match._outcome import FiledMerchant
-from app.services.statement_match._rules import offerable_templates
+from app.services.statement_match._offerable import offerable_templates
 from tests.test_services.test_statement_match._builders import (
     answered,
     a_bank_line,
@@ -361,7 +361,7 @@ class TestAnAnswerTheRuleDoorWouldREFUSEIsNotOffered:
         self, app, db, seed_user,
     ):
         """The second arm, which the register's own control does not cover."""
-        _, first, second = _two_swipes(seed_user, db)
+        _, first, _ = _two_swipes(seed_user, db)
         scope = a_scope(seed_user)
         accepts = _accepts(db, seed_user)
         category_id = next(iter(accepts.category_ids))

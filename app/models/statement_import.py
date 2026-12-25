@@ -145,7 +145,7 @@ class StatementImport(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
                         a file showing no line still covers its range.  This
                         is what coverage reads, less each day a line removed
                         on its own took out of it
-                        (``statement_import._coverage``, ruling#5438), and
+                        (``bank_file_coverage``, ruling#5438), and
                         what bounds a placed level
                         (``budget.level_lies_within_file``).
                         *They were ``period_start`` / ``period_end`` -- the

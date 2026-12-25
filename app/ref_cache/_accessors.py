@@ -26,6 +26,7 @@ from app.enums import (
     AcctTypeEnum,
     AmountSourceEnum,
     CalcMethodEnum,
+    CardItemKindEnum,
     CardPaymentModeEnum,
     CompoundingFrequencyEnum,
     FilingStatusEnum,
@@ -692,6 +693,45 @@ def card_payment_mode_member(mode_id):
     """
     require_init()
     return cache().enum_members[CardPaymentModeEnum].get(mode_id)
+
+
+def card_item_kind_id(member):
+    """Return the integer primary key for a CardItemKindEnum member.
+
+    WHICH of a card's own items a definition is (step#1247), stamped on
+    ``budget.card_items.kind_id`` -- always via the integer ID, never the
+    string ``name``.
+
+    Args:
+        member: A ``CardItemKindEnum`` member
+                (e.g. ``CardItemKindEnum.CASH_BACK``).
+
+    Returns:
+        int -- the ``ref.card_item_kinds.id`` value.
+
+    Raises:
+        RuntimeError: If the cache has not been initialized.
+        KeyError: If *member* is not a valid CardItemKindEnum member.
+    """
+    require_init()
+    return cache().enum_ids[CardItemKindEnum][member]
+
+
+def card_item_kind_member(kind_id):
+    """Return the CardItemKindEnum member for a stored id, or None.
+
+    :func:`card_item_kind_id`'s inverse, for the doors that hold a definition
+    and ask which of its card's items it is, for the reason
+    :func:`card_payment_mode_member` gives.
+
+    Args:
+        kind_id: A ``ref.card_item_kinds`` primary key.
+
+    Returns:
+        The member, or ``None`` when no row carries that id.
+    """
+    require_init()
+    return cache().enum_members[CardItemKindEnum].get(kind_id)
 
 
 def leftover_answer_id(member: LeftoverAnswerEnum) -> int:

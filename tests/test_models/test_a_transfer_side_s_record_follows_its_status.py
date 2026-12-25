@@ -28,10 +28,9 @@ import pytest
 from sqlalchemy import text
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db as _db
 from app.models.transaction_entry import TransactionEntry
-from app.services.settle_day import SettleDay
 from app.side_band_infrastructure import (
     ALL_ARMS,
     BAND_ARM,
@@ -40,6 +39,7 @@ from app.side_band_infrastructure import (
     apply_side_band_infrastructure,
 )
 from tests._test_helpers import (
+    an_observed_day,
     create_account_of_type,
     create_transfer,
     load_migration_module,
@@ -133,9 +133,7 @@ def _record(xfer, seed_user, *, income=False):
         purchased_on=day,
         covers_settlement=True,
         settled_on=day,
-        settled_day_basis_id=SettleDay(
-            day=day, basis=SettledDayBasisEnum.OBSERVED,
-        ).basis_id,
+        settled_day_basis_id=an_observed_day(day).basis_id,
     )
     _db.session.add(entry)
     return entry

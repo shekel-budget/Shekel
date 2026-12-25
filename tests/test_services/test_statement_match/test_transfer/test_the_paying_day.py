@@ -27,7 +27,7 @@ from app.services.settle_day import SettleDay, recorded_settle_day
 from app.utils.dates import display_today
 
 from tests._events import shown
-from tests._test_helpers import undo_payment
+from tests._test_helpers import an_entered_day, an_observed_day, undo_payment
 
 from .._builders import a_scope, a_submission
 from ._helpers import (
@@ -163,10 +163,8 @@ class TestMatchingThePayingLineMovesIt:
 
         assert recorded_settle_day(
             side_record(transfer, seed_user["account"]),
-        ) == SettleDay(day=EVE, basis=SettledDayBasisEnum.OBSERVED)
-        assert recorded_settle_day(side_record(transfer, card)) == SettleDay(
-            day=PAYDAY, basis=SettledDayBasisEnum.OBSERVED,
-        )
+        ) == an_observed_day(EVE)
+        assert recorded_settle_day(side_record(transfer, card)) == an_observed_day(PAYDAY)
         assert transfer.status_id == ref_cache.status_id(StatusEnum.DONE)
 
     def test_in_ONE_paycheck_only_its_due_day_moves(
@@ -224,7 +222,7 @@ class TestMatchingThePayingLineMovesIt:
             transfer.id, seed_user["user"].id,
             side_days=(transfer_service.SideDay(
                 seed_user["account"].id,
-                SettleDay(day=date(2026, 1, 28), basis=SettledDayBasisEnum.ENTERED),
+                an_entered_day(date(2026, 1, 28)),
             ),),
         )
         db.session.commit()
@@ -347,7 +345,7 @@ class TestWhatAMatchLeavesWhereItIs:
         assert _placed(transfer) == (seed_periods[2].id, PAYDAY, PAYDAY)
         assert recorded_settle_day(
             side_record(transfer, seed_user["account"]),
-        ) == SettleDay(day=EVE, basis=SettledDayBasisEnum.OBSERVED)
+        ) == an_observed_day(EVE)
         assert recorded_settle_day(side_record(transfer, card)) == SettleDay(
             day=EVE, basis=SettledDayBasisEnum.BORROWED,
         )

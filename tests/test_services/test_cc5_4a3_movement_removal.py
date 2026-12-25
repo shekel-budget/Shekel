@@ -31,7 +31,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.exceptions import PageOutOfDate
 from app.extensions import db
 from app.models.statement_match import StatementMatch, StatementMatchMember
@@ -44,11 +44,11 @@ from app.services import (
     transaction_service,
     transfer_service,
 )
-from app.services.settle_day import SettleDay
 from app.services.statement_match import accept_match, matched_subjects
 from app.services.transaction_service import settle_transaction
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
 from tests._test_helpers import (
+    an_entered_day,
     create_account_of_type,
     create_transfer,
     transfer_side_record,
@@ -77,9 +77,7 @@ def _settled(seed_user, name, amount):
     txn = a_transaction(seed_user, name=name, amount=amount)
     db.session.commit()
     settle_transaction(
-        txn, settle_day=SettleDay(
-            day=_day(seed_user), basis=SettledDayBasisEnum.ENTERED,
-        ),
+        txn, settle_day=an_entered_day(_day(seed_user)),
     )
     db.session.commit()
     return txn
@@ -326,9 +324,7 @@ class TestAnUndoTakesThePaymentOutOfItsMatch:
             assert record.freed_line_ids == [line.id]
 
             settle_transaction(
-                hotel, settle_day=SettleDay(
-                    day=_day(seed_user), basis=SettledDayBasisEnum.ENTERED,
-                ),
+                hotel, settle_day=an_entered_day(_day(seed_user)),
             )
             db.session.commit()
             (again,) = hotel.covering_movements

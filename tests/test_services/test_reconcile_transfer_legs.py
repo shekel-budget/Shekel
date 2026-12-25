@@ -49,7 +49,7 @@ from app.services import (
 from app.services.balance_at import BalanceContext
 from app.services.settle_day import SettleDay, recorded_settle_day
 from app.utils.dates import display_today
-from tests._test_helpers import outstanding_set_of
+from tests._test_helpers import an_asserted_day, outstanding_set_of
 from tests._test_helpers import (
     create_transfer,
     generate_row_of,
@@ -397,9 +397,7 @@ class TestATickStatesItsOwnSide:
                 transfer_side_record(db.session, transfer.id, account_id)
                 for account_id in (seed_user["account"].id, savings.id)
             )
-            assert recorded_settle_day(ticked) == SettleDay(
-                day=_OBSERVED_ON, basis=SettledDayBasisEnum.ASSERTED,
-            )
+            assert recorded_settle_day(ticked) == an_asserted_day(_OBSERVED_ON)
             assert ticked.reconciled_by_id is not None
             assert recorded_settle_day(far) == SettleDay(
                 day=_OBSERVED_ON, basis=SettledDayBasisEnum.BORROWED,

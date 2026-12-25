@@ -23,7 +23,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
@@ -31,10 +31,9 @@ from app.models.transaction_entry import TransactionEntry
 from app.services import status_seam, transaction_service
 from app.services.grid_view_service import DrawnStatus, drawn_status
 from app.services.ledger_lines import linked_key
-from app.services.settle_day import SettleDay
 from tests._cards import DRAWN_CREDIT, DRAWN_PAID
 from tests._ledger_reads import ledger_net
-from tests._test_helpers import typed
+from tests._test_helpers import an_entered_day, typed
 from tests.test_services.test_card_payment_follows_what_is_owed import _balances, _true_up
 from tests.test_services.test_card_payment_price import _card
 from tests.test_services.test_card_reconcile_tick_keeps_its_date import _statement, _tick
@@ -62,7 +61,7 @@ def _undo(row):
 def _paid_on(row, day):
     """Mark *row* Paid with nothing named, as the one-click tick does, on *day*."""
     transaction_service.settle_transaction(
-        row, settle_day=SettleDay(day=day, basis=SettledDayBasisEnum.ENTERED),
+        row, settle_day=an_entered_day(day),
     )
     db.session.commit()
     db.session.expire_all()

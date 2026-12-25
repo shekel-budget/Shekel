@@ -24,8 +24,8 @@ REPO = Path(__file__).resolve().parents[2]
 
 #: Each arc, by the slug its tracker label carries, with that label's colour beside it, so
 #: no arc's colour hangs on its place in a list (ruling#2219: each label's colour is
-#: its own).  ``tooling`` is ruling#2179's, so ``balance`` is no catch-all; its scope is
-#: ``docs/plans/implementation_plan_tooling.md``'s, and its colour the developer's.
+#: its own).  The plan server holds no arcs any more (ruling#6816): this list is the old GitHub
+#: tracker's, read by its code alone, and goes with it (step#4282).
 ARC_COLORS = {
     "balance": "0e8a16",
     "recurrence": "1d76db",

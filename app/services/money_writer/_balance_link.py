@@ -8,7 +8,7 @@ from collections.abc import Collection
 
 from app.services.cash_ledger import cash_anchor_facts
 
-from ._records import raise_plans_version, records
+from ._records import raise_plans_version, records, transfer_of
 
 
 def in_balance(side_ids: Collection[int], balance_id: int) -> frozenset[int]:
@@ -30,6 +30,9 @@ def in_balance(side_ids: Collection[int], balance_id: int) -> frozenset[int]:
     ]
     for record in changed:
         record.reconciled_by_id = balance_id
+        if transfer_of(record) is not None:
+            # A bill's popup neither shows nor posts this, so its version stands.
+            raise_plans_version(record)
     return frozenset(record.id for record in changed)
 
 

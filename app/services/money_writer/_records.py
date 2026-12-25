@@ -2,6 +2,7 @@
 
 from collections.abc import Collection
 
+from sqlalchemy import inspect
 from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.orm.util import identity_key
 
@@ -54,7 +55,7 @@ def raise_plans_version(record: TransactionEntry) -> None:
     match made is taken back only while its version stands, so an envelope a purchase had
     raised would outlive the undo that should remove it.
 
-    ``status_id`` is written again at its own value: the one column every caller has loaded.
+    ``status_id`` is written again at its own value.
 
     Args:
         record: A record this act changed.
@@ -62,5 +63,9 @@ def raise_plans_version(record: TransactionEntry) -> None:
     plan = transfer_of(record)
     if plan is None and record.covers_settlement:
         plan = record.transaction
-    if plan is not None:
-        flag_modified(plan, "status_id")
+    if plan is None:
+        return
+    if "status_id" in inspect(plan).unloaded:
+        # A commit let the plan's columns go, and only one that is held can be flagged.
+        db.session.refresh(plan, ["status_id"])
+    flag_modified(plan, "status_id")

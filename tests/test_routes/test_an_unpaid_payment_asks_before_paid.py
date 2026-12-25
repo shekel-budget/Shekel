@@ -427,6 +427,7 @@ class TestTheRecordsStartMovedBack:
         apply_opening_restatement(
             account=card, opening=BooksOpening(_JAN_2, Decimal("-100.00"), rewards=None),
         )
+        db.session.commit()
         return card, row, cash_ledger.governing_anchor(card.id).anchor_id
 
     @pytest.mark.parametrize("already_in, reads", [

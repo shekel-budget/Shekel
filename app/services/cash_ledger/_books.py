@@ -202,11 +202,11 @@ def reject_movement_before_books_open(
     # (``opening_service.stage_account_opening``) only ever stages, and BOTH
     # of its entrances emit the row before anything else reads: a
     # restatement's opening INSERT is sent by ``apply_opening_restatement``'s
-    # own commit, the door's next act (the posting reconcile's first query
-    # sent it, statement 10 after the INSERT's 9, measured 2026-09-29, until
-    # task#3076 deleted that re-sync), and an origination's is
-    # statement 4 of ``create_account``, sent through the autoflush of
-    # ``stage_anchor_true_up``'s first read,
+    # own flush, the door's next act (its commit until finding#4882, and the
+    # posting reconcile's first query, statement 10 after the INSERT's 9,
+    # measured 2026-09-29, until task#3076 deleted that re-sync), and an
+    # origination's is statement 4 of ``create_account``, sent through the
+    # autoflush of ``stage_anchor_true_up``'s first read,
     # ``cash_ledger.governing_anchor``, at 5 (measured 2026-09-29, statement
     # by statement).  *That read sends it since plan
     # step ``balance:X-bn`` deleted ``stage_anchor_true_up``'s advisory-lock

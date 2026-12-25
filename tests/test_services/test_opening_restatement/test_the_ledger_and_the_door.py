@@ -276,7 +276,7 @@ class TestTheDoorRefusesAMatchedLineItWouldSwallow:
                 ),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
             assert account_opening_fact(
                 account.id,
             ).opened_on == early - timedelta(days=1)

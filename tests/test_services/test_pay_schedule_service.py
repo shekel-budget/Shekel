@@ -18,8 +18,8 @@ since* (plan step ``pay_calendar:C17-a``, ruling **R-PC58**).  What matters:
     owner unrepresentable (``fk_pay_periods_schedule``) and deleted the arm
     with them, closing findings **P8** and **P35**.
   * ``resolve_schedule`` answers every era and the history bound from one
-    load (plan step **balance:X-bh-2**), and ``set_history_opening`` is the
-    one writer of the bound.
+    load (plan step **balance:X-bh-2**); the bound's one writer is graded in
+    ``test_pay_history_write.py``.
 
 See ``docs/plans/implementation_plan_pay_calendar.md``.
 """
@@ -33,7 +33,6 @@ from sqlalchemy.exc import IntegrityError
 from app import ref_cache
 from app.enums import BusinessDayShiftEnum
 from app.exceptions import ValidationError
-from app.models.pay_period import PayPeriod
 from app.models.pay_era import CADENCE_DAYS_MIN
 from app.models.pay_schedule import PaySchedule
 from app.services.pay_rhythm import FixedDays
@@ -42,11 +41,10 @@ from app.services.pay_calendar import (
     PayCalendar,
     PayCalendarError,
     calendar_for,
-    paydays_in_month_through,
 )
 from app.services import (
     pay_era_write,
-    pay_period_admin,
+    pay_history_write,
     pay_period_write,
     pay_schedule_service,
 )
@@ -70,7 +68,7 @@ class TestGetSchedule:
 
 
 class TestTheEraDoors:
-    """``ensure_schedule_row`` creates the row once; ``mint_era`` and ``retire_eras`` own the eras."""
+    """``ensure_schedule_row`` makes one row; ``mint_era`` and ``retire_eras`` own the eras."""
 
     def test_ensure_schedule_row_creates_the_row_with_rolling_defaults(
         self, app, bare_user,
@@ -120,7 +118,7 @@ class TestTheEraDoors:
             )
             assert facts.rhythm == rhythm_of(14, BusinessDayShiftEnum.PRIOR)
 
-    def test_a_second_era_is_a_second_row_and_the_LATEST_answers(
+    def test_a_second_era_is_a_second_row_and_the_latest_answers(
         self, app, db, bare_user,
     ):
         """Two eras, ascending; the rhythm every reader takes is the latest's.
@@ -399,7 +397,7 @@ class TestResolveSchedule:
         user_id = bare_user["user"].id
         with app.app_context():
             mint_fixture_era(user_id, date(2026, 1, 2), 10)
-            pay_schedule_service.set_history_opening(
+            pay_history_write.set_history_opening(
                 user_id, date(2024, 3, 1),
             )
 
@@ -408,7 +406,7 @@ class TestResolveSchedule:
             assert facts.rhythm.cadence.days == 10
             assert facts.history_opens_on == date(2024, 3, 1)
 
-    def test_resolve_cadence_is_its_HALF_and_not_a_second_answer(
+    def test_resolve_cadence_is_its_half_and_not_a_second_answer(
         self, app, bare_user,
     ):
         """One derivation, two doors, so a change to either moves both.
@@ -464,7 +462,7 @@ class TestResolveSchedule:
             assert facts.rhythm.cadence.days == 9
             assert facts.history_opens_on is None
 
-    def test_no_row_answers_NO_FACTS_rather_than_a_pair_of_nones(
+    def test_no_row_answers_no_facts_rather_than_a_pair_of_nones(
         self, app, bare_user,
     ):
         """The companion's shape: no row, so no facts -- ONE absence, not two.
@@ -489,7 +487,7 @@ class TestResolveSchedule:
                 bare_user["user"].id,
             ) is None
 
-    def test_a_stated_history_beside_NO_cadence_is_UNCONSTRUCTIBLE(self):
+    def test_a_stated_history_beside_no_cadence_is_unconstructible(self):
         """The pair no ``budget.pay_schedule`` row can produce, refused by the TYPE.
 
         The defect plan step C4-d removes, graded at the value rather than at
@@ -520,7 +518,7 @@ class TestResolveSchedule:
                 history_opens_on=impossible.history_opens_on,
             )
 
-    def test_the_facts_value_names_the_CALENDAR_columns(self, app, db, bare_user):
+    def test_the_facts_value_names_the_calendar_columns(self, app, db, bare_user):
         """``ScheduleFacts.of`` is where "which columns" is stated.
 
         The rolling configuration lives on the same row and is deliberately
@@ -544,7 +542,7 @@ class TestResolveSchedule:
             )
             assert not hasattr(facts, "rolling_enabled")
 
-    def test_a_row_holding_no_era_has_NO_FACTS(self, app, bare_user):
+    def test_a_row_holding_no_era_has_no_facts(self, app, bare_user):
         """The one state plan step C17-a adds to ``None``: a row and no rhythm.
 
         ``ScheduleFacts`` is the facts of an owner who holds an era -- the
@@ -559,314 +557,6 @@ class TestResolveSchedule:
             assert pay_schedule_service.ScheduleFacts.of(row) is None
             assert pay_schedule_service.resolve_schedule(user_id) is None
             assert pay_schedule_service.resolve_cadence(user_id) is None
-
-
-class TestSetHistoryOpening:
-    """The one writer of ``history_opens_on`` (ruling **balance:R-IA**)."""
-
-    def test_it_stores_the_day(self, app, bare_user):
-        """The ordinary write, and the CONTROL for the refusals below."""
-        user_id = bare_user["user"].id
-        with app.app_context():
-            mint_fixture_era(user_id, date(2026, 1, 2), 14)
-
-            row = pay_schedule_service.set_history_opening(
-                user_id, date(2024, 6, 1),
-            )
-
-            assert row.history_opens_on == date(2024, 6, 1)
-            assert pay_schedule_service.get_schedule(
-                user_id,
-            ).history_opens_on == date(2024, 6, 1)
-
-    def test_None_is_a_WRITE_and_clears_a_stored_day(self, app, bare_user):
-        """Clearing the field is a real user action, not a skipped input.
-
-        It is how an owner says "I have been paid this way longer than the
-        app needs to know", and a door that treated the empty box as "no
-        change" would make the field unclearable -- which is the defect
-        ``_clear_nullable_empties`` exists to prevent one tier up.
-        """
-        user_id = bare_user["user"].id
-        with app.app_context():
-            mint_fixture_era(user_id, date(2026, 1, 2), 14)
-            pay_schedule_service.set_history_opening(user_id, date(2024, 6, 1))
-
-            pay_schedule_service.set_history_opening(user_id, None)
-
-            assert pay_schedule_service.get_schedule(
-                user_id,
-            ).history_opens_on is None
-
-    def test_it_leaves_the_cadence_and_the_rolling_config_alone(
-        self, app, bare_user,
-    ):
-        """A door of its own, so saving one fact never restates another."""
-        user_id = bare_user["user"].id
-        with app.app_context():
-            mint_fixture_era(user_id, date(2026, 1, 2), 9)
-            pay_schedule_service.set_rolling(
-                user_id, enabled=True, target_periods=13,
-            )
-
-            pay_schedule_service.set_history_opening(user_id, date(2024, 6, 1))
-            row = pay_schedule_service.get_schedule(user_id)
-
-            assert pay_schedule_service.resolve_cadence(user_id) == FixedDays(9)
-            assert row.rolling_enabled is True
-            assert row.rolling_target_periods == 13
-
-    def test_an_owner_with_no_schedule_row_is_refused(self, app, bare_user):
-        """A floor bounds a rhythm, and there is no rhythm without a cadence."""
-        with app.app_context():
-            with pytest.raises(ValidationError, match="Generate a pay-period"):
-                pay_schedule_service.set_history_opening(
-                    bare_user["user"].id, date(2024, 6, 1),
-                )
-
-    def test_a_day_outside_the_apps_calendar_is_REFUSED_not_500(
-        self, app, bare_user,
-    ):
-        """``ck_pay_schedule_history_opens_range`` as a 400, not an IntegrityError.
-
-        An HTML date input accepts a five-digit-year typo, so the value the
-        CHECK refuses arrives from an ordinary form rather than from an
-        attack.  A refusal the surface can render is the difference between a
-        message and a stack trace.
-        """
-        user_id = bare_user["user"].id
-        with app.app_context():
-            mint_fixture_era(user_id, date(2026, 1, 2), 14)
-
-            with pytest.raises(ValidationError, match="2100-12-31"):
-                pay_schedule_service.set_history_opening(
-                    user_id, date(9999, 1, 1),
-                )
-
-            assert pay_schedule_service.get_schedule(
-                user_id,
-            ).history_opens_on is None
-
-    def test_a_day_after_the_first_recorded_payday_is_refused(
-        self, app, db, bare_user,
-    ):
-        """Paychecks cannot have begun after the first one the app holds.
-
-        Measured against ``min(start_date)`` rather than the lowest
-        ``period_index``: the two agree only while the index is in date order,
-        and that is a stored column plan step C4-c dropped.
-        """
-        user_id = bare_user["user"].id
-        with app.app_context():
-            pay_period_write.record_paydays(
-                user_id=user_id,
-                first_payday=date(2026, 3, 1),
-                num_periods=4,
-                rhythm=rhythm_of(14),
-            )
-            db.session.flush()
-
-            with pytest.raises(ValidationError, match="2026-03-01"):
-                pay_schedule_service.set_history_opening(
-                    user_id, date(2026, 3, 2),
-                )
-
-    def test_a_day_ON_the_first_recorded_payday_is_ACCEPTED(
-        self, app, db, bare_user,
-    ):
-        """THE CONTROL, and it is an ordinary owner rather than an edge.
-
-        A floor on the opening payday means "count nothing below the record",
-        which is what somebody whose first payday has not happened yet states
-        (``pay_calendar:R-PC14``).  Without this case the refusal above would
-        pass against a door that refused every day beside a schedule.
-        """
-        user_id = bare_user["user"].id
-        with app.app_context():
-            pay_period_write.record_paydays(
-                user_id=user_id,
-                first_payday=date(2026, 3, 1),
-                num_periods=4,
-                rhythm=rhythm_of(14),
-            )
-            db.session.flush()
-
-            row = pay_schedule_service.set_history_opening(
-                user_id, date(2026, 3, 1),
-            )
-
-            assert row.history_opens_on == date(2026, 3, 1)
-
-
-class TestTheHistoryRefusalsAreOneRuleEach:
-    """Both refusals are functions because two doors ask them.
-
-    Registration asks them of the payday its FORM states, before the ``User``
-    row exists; :func:`set_history_opening` asks them of the payday the
-    schedule RECORDS.  These grade the rules directly, where the cases above
-    grade them through the write door.
-    """
-
-    @pytest.mark.parametrize("day", [None, date(2000, 1, 1), date(2100, 12, 31)])
-    def test_the_window_refusal_passes_the_ends_and_the_null(self, day):
-        """``None`` passes -- it is the column's ordinary value, not a gap."""
-        pay_schedule_service.reject_out_of_range_history_opening(day)
-
-    @pytest.mark.parametrize("day", [date(1999, 12, 31), date(2101, 1, 1)])
-    def test_the_window_refusal_names_the_offending_day(self, day):
-        """A message a surface can render verbatim."""
-        with pytest.raises(ValidationError, match=day.isoformat()):
-            pay_schedule_service.reject_out_of_range_history_opening(day)
-
-    @pytest.mark.parametrize(("opening", "payday"), [
-        (None, date(2026, 3, 1)),
-        (date(2026, 3, 1), None),
-        (date(2026, 3, 1), date(2026, 3, 1)),
-        (date(2026, 2, 28), date(2026, 3, 1)),
-    ])
-    def test_the_ordering_refusal_passes_absence_and_equality(
-        self, opening, payday,
-    ):
-        """Either side absent is nothing to contradict; equality is ordinary."""
-        pay_schedule_service.reject_history_opening_after_payday(
-            opening, payday,
-        )
-
-    def test_the_ordering_refusal_names_both_days(self):
-        """The owner is told what they said AND what it conflicts with."""
-        with pytest.raises(ValidationError) as caught:
-            pay_schedule_service.reject_history_opening_after_payday(
-                date(2026, 3, 2), date(2026, 3, 1),
-            )
-
-        assert "2026-03-02" in str(caught.value)
-        assert "2026-03-01" in str(caught.value)
-
-
-class TestAStoredOpeningCanBeSTRANDEDByAReset:
-    """The one route that outlives the rule, enumerated rather than assumed.
-
-    ``history_opens_on <= the first recorded payday`` is checked at both write
-    doors and is NOT an invariant the database can hold -- it spans two tables.
-    ``/pay-periods/reset`` wipes every pay period and rebuilds from a stated
-    day without touching ``budget.pay_schedule``, so a floor that was legal
-    when it was written can end up above the record.
-
-    **The direction matters and is the half that is easy to get backwards.**
-    Only a reset to an EARLIER first payday can do it: the floor was already at
-    or below the old opening, so an opening that moves UP stays above the floor
-    and nothing is contradicted.  An adversarial review of plan step
-    balance:X-bh-2 caught a docstring naming the opposite direction, which is
-    the same as not having enumerated the route at all.
-
-    These grade the whole consequence: the value SURVIVES, the rhythm goes
-    inert rather than wrong, the recorded paydays below it are still counted,
-    and the settings card will refuse the value it renders -- which is a real
-    cost, stated here so it is a known state rather than a surprise.
-    """
-
-    @staticmethod
-    def _stranded(db_session, bare_user):
-        """Write a legal floor, then reset the schedule to an earlier payday."""
-        user_id = bare_user["user"].id
-        pay_period_write.record_paydays(
-            user_id=user_id, first_payday=date(2026, 3, 1),
-            num_periods=4, rhythm=rhythm_of(14),
-        )
-        db_session.flush()
-        pay_schedule_service.set_history_opening(user_id, date(2026, 2, 1))
-        db_session.flush()
-
-        pay_period_admin.reset_pay_periods(
-            user_id, date(2025, 1, 1), 4, rhythm_of(14),
-        )
-        db_session.flush()
-        return user_id
-
-    def test_the_reset_moves_the_opening_below_the_stored_floor(
-        self, app, db, bare_user,
-    ):
-        """THE PREMISE, asserted before anything is concluded from it.
-
-        Without this the three cases below could pass on a reset that never
-        moved the opening at all.
-        """
-        with app.app_context():
-            user_id = self._stranded(db.session, bare_user)
-
-            opening = min(
-                period.start_date
-                for period in db.session.query(PayPeriod).filter_by(
-                    user_id=user_id,
-                ).all()
-            )
-            assert opening == date(2025, 1, 1)
-            assert pay_schedule_service.get_schedule(
-                user_id,
-            ).history_opens_on == date(2026, 2, 1) > opening
-
-    def test_the_stated_value_SURVIVES_the_reset(self, app, db, bare_user):
-        """Reset does not clear it, and must not: it is the owner's statement.
-
-        A rebuild retires every era and mints its own (plan step
-        ``pay_calendar:C17-a``), and never writes the schedule row at all --
-        so the rebuild cannot clobber this column.  *The reason named the
-        rhythm upsert's conflict set until that step moved the rhythm off the
-        row; the conclusion was unchanged and its premise was not, which is
-        why this case asserts the outcome rather than the mechanism.*
-        Silently dropping a fact the owner entered would be worse than
-        carrying a stale one.
-        """
-        with app.app_context():
-            user_id = self._stranded(db.session, bare_user)
-
-            assert pay_schedule_service.get_schedule(
-                user_id,
-            ).history_opens_on == date(2026, 2, 1)
-
-    def test_the_rhythm_goes_INERT_rather_than_wrong(self, app, db, bare_user):
-        """The backward half empties; the RECORD is untouched.
-
-        This is what makes the stranded state safe rather than a money defect:
-        the floor bounds the projection only, so the four recorded 2025
-        paydays are still counted and nothing below them is invented.
-        """
-        with app.app_context():
-            user_id = self._stranded(db.session, bare_user)
-            calendar = calendar_for(user_id)
-
-            # January 2025 opens the rebuilt record: 01-01, 01-15, 01-29.
-            assert paydays_in_month_through(
-                calendar, date(2025, 1, 31),
-            ) == (date(2025, 1, 1), date(2025, 1, 15), date(2025, 1, 29))
-            # And nothing is projected below it, because the floor is above.
-            assert paydays_in_month_through(calendar, date(2024, 12, 31)) == ()
-
-    def test_the_stranded_value_can_no_longer_be_RE_SAVED(
-        self, app, db, bare_user,
-    ):
-        """The cost, stated rather than discovered by an owner.
-
-        The settings card pre-fills the stored day, and submitting it back
-        unchanged is refused -- correctly, since it now contradicts the
-        record.  The message names both days, so the owner is told what to
-        change rather than left to guess; clearing the box also works.
-        """
-        with app.app_context():
-            user_id = self._stranded(db.session, bare_user)
-
-            with pytest.raises(ValidationError) as caught:
-                pay_schedule_service.set_history_opening(
-                    user_id, date(2026, 2, 1),
-                )
-
-            assert "2026-02-01" in str(caught.value)
-            assert "2025-01-01" in str(caught.value)
-            # Clearing it is always available.
-            pay_schedule_service.set_history_opening(user_id, None)
-            assert pay_schedule_service.get_schedule(
-                user_id,
-            ).history_opens_on is None
 
 
 class TestTheRhythmIsAPairAndIsJudgedAsOne:
@@ -954,7 +644,7 @@ class TestTheRhythmIsAPairAndIsJudgedAsOne:
             )
             assert row.shift_id == ref_cache.business_day_shift_id(shift)
 
-    def test_shortening_the_cadence_WHILE_switching_the_convention_off_passes(
+    def test_shortening_the_cadence_while_switching_the_convention_off_passes(
         self, app, db, bare_user,
     ):
         """The regression this whole design exists for: judge the END state.
@@ -989,7 +679,7 @@ class TestTheRhythmIsAPairAndIsJudgedAsOne:
                 user_id,
             ).rhythm == rhythm_of(2, BusinessDayShiftEnum.NONE)
 
-    def test_lengthening_the_cadence_WHILE_switching_one_on_passes(
+    def test_lengthening_the_cadence_while_switching_one_on_passes(
         self, app, db, bare_user,
     ):
         """The mirror of the case above, and the other order's hole.
@@ -1084,7 +774,7 @@ class TestTheEraRule:
             (), date(2026, 5, 1), rhythm_of(14),
         ) == era_of(date(2026, 5, 1), 14)
 
-    def test_a_batch_on_the_covering_eras_grid_at_its_rhythm_mints_NOTHING(
+    def test_a_batch_on_the_covering_eras_grid_at_its_rhythm_mints_nothing(
         self,
     ):
         """The continuation -- every extend and rolling top-up -- writes no era.
@@ -1110,7 +800,7 @@ class TestTheEraRule:
             self._FACTS.eras, date(2026, 5, 1), rhythm_of(7, BusinessDayShiftEnum.PRIOR),
         ) == era_of(date(2026, 5, 1), 7, BusinessDayShiftEnum.PRIOR)
 
-    def test_a_first_payday_OFF_the_covering_grid_mints_an_era(self):
+    def test_a_first_payday_off_the_covering_grid_mints_an_era(self):
         """A phase corrected going forward is a new era at the corrected day.
 
         2026-05-02 is one day past a 7-day grid day, at the same 7-day
@@ -1121,7 +811,7 @@ class TestTheEraRule:
             self._FACTS.eras, date(2026, 5, 2), rhythm_of(7),
         ) == era_of(date(2026, 5, 2), 7)
 
-    def test_the_covering_era_is_the_LATEST_on_or_before_the_day(self):
+    def test_the_covering_era_is_the_latest_on_or_before_the_day(self):
         """A day inside the FIRST era is judged against the first era's rhythm.
 
         2026-02-27 sits between the two eras' days and is eight weeks past
@@ -1136,7 +826,7 @@ class TestTheEraRule:
             self._FACTS.eras, date(2026, 2, 27), rhythm_of(7),
         ) == era_of(date(2026, 2, 27), 7)
 
-    def test_a_day_before_every_era_is_the_EARLIEST_eras(self):
+    def test_a_day_before_every_era_is_the_earliest_eras(self):
         """The earliest era runs backward below the record, so it covers the day."""
         assert pay_era_write.era_to_mint(
             self._FACTS.eras, date(2025, 12, 19), rhythm_of(14),
@@ -1189,7 +879,7 @@ class TestTheStoredConventionReachesTheCalendar:
             assert calendar_for(user_id).eras == facts.eras
             assert calendar_for(user_id).eras[-1].rhythm == facts.rhythm
 
-    def test_an_UNMODELLED_id_is_refused_rather_than_read_as_none(
+    def test_an_unmodelled_id_is_refused_rather_than_read_as_none(
         self, app, db, bare_user,
     ):
         """A convention this application cannot name is an error, not ``none``.

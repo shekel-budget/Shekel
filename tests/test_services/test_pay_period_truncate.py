@@ -64,6 +64,7 @@ from tests._test_helpers import (
     restate_account_opening,
     seam_cash_balance_at,
 )
+from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from app.models.amount_ownership import AmountOwnership
 
@@ -577,7 +578,7 @@ class TestTruncateDiscardGate:
             user_id = seed_user["user"].id
             template = make_expense_template(db.session, seed_user)
             populate_in_a_fresh_pass(user_id, {p.id for p in periods})
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             db.session.commit()
             kept = db.session.query(Transaction).filter_by(
                 pay_period_id=periods[2].id,
@@ -614,7 +615,7 @@ class TestTruncateDiscardGate:
         """A template transfer is regenerable, so it does not trip the gate.
 
         The discard gate counts a transfer once on its own table and asks it
-        what it asks a row (``pay_period_gates._regenerable``), so a template
+        what it asks a row (``pay_period_discards.regenerable``), so a template
         transfer needs no confirmation.  Its two shadow rows carried
         ``template_id IS NULL`` until plan step balance:X-bi-6-4d-2 deleted
         them, so a naive ``template_id IS NULL`` gate would have flagged every

@@ -9,8 +9,7 @@ from __future__ import annotations
 from datetime import date
 
 from app.enums import StatusEnum
-from app.utils.dates import display_today
-from app.services import pay_period_write, pay_schedule_service
+from app.services import pay_history_write, pay_period_write, pay_schedule_service
 from app.routes import settings as settings_routes
 from tests._test_helpers import rhythm_of, add_txn, all_periods, record_paydays_across_a_hole
 
@@ -95,7 +94,7 @@ class TestOwnerOnlyAndUi:
         with app.app_context():
             user_id = seed_user["user"].id
             _future_periods(db.session, seed_user, count=3)
-            pay_schedule_service.set_history_opening(user_id, date(2023, 6, 3))
+            pay_history_write.set_history_opening(user_id, date(2023, 6, 3))
             db.session.commit()
 
             resp = auth_client.get("/settings?section=pay-periods")
@@ -109,7 +108,7 @@ class TestOwnerOnlyAndUi:
         """THE CONTROL: the prefill is read, not a literal in the template."""
         with app.app_context():
             _future_periods(db.session, seed_user, count=3)
-            pay_schedule_service.set_history_opening(
+            pay_history_write.set_history_opening(
                 seed_user["user"].id, None,
             )
             db.session.commit()
@@ -183,7 +182,7 @@ class TestTheManageListIsTheDerivation:
     DERIVATION rules against each other instead.*
     """
 
-    def test_the_label_ends_a_period_at_the_NEXT_PAYDAY(
+    def test_the_label_ends_a_period_at_the_next_payday(
         self, app, db, auth_client, seed_user,
     ):
         """A period's label ends the day before its successor's payday.

@@ -94,8 +94,13 @@ period count
 does not populate is a red test rather than a silently empty paycheck.
 """
 
+from app.routes._retained_notice import flash_retained_notice
 from app.services.balance_at import BalanceContext
-from app.services.period_population import populate_periods_from_active_templates
+from app.services.period_population import (
+    bring_active_templates_into_line,
+    populate_periods_from_active_templates,
+)
+from app.utils.dates import display_today
 
 
 def populate_new_periods(user_id, new_periods):
@@ -131,3 +136,18 @@ def populate_new_periods(user_id, new_periods):
     return populate_periods_from_active_templates(
         BalanceContext.build(user_id), period_ids,
     )
+
+
+def bring_rows_into_line(user_id):
+    """Bring every active template's rows into line with a pay calendar just rebuilt.
+
+    Called after :func:`populate_new_periods`, in the same transaction and on a pass of
+    its own, so it reads the rows that call wrote.  Any row it leaves alone because its
+    owner has records against it is named to them, as an edit names one.
+
+    Args:
+        user_id: The owning user's id.
+    """
+    flash_retained_notice(bring_active_templates_into_line(
+        BalanceContext.build(user_id), display_today(),
+    ))

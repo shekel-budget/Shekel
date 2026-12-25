@@ -17,11 +17,13 @@ from app.extensions import db
 from app.models.paycheck_line import PaycheckLine
 from app.models.recurrence_rule import RecurrenceRule
 from app.models.ref import CalcMethod, PaycheckLineKind
+from app.models.transaction import Transaction
 from app.schemas.validation import PaycheckLineCreateSchema
 from app import ref_cache
-from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
+from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum, TxnTypeEnum
 from app.services.pay_calendar import calendar_for
 from app.services.payroll_basis import PayrollBasis
+from tests._test_helpers import one_off_row_of
 
 from ._helpers import (
     _create_profile,
@@ -292,6 +294,49 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             assert basis.line_applies_on(added, date(2026, 1, 2)) is True
             assert basis.line_applies_on(added, date(2026, 1, 16)) is False
             assert basis.line_applies_on(added, date(2026, 1, 30)) is True
+
+    def test_a_first_cadence_takes_in_no_bill_of_the_same_number(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """A line and a one-time bill share an id: the line's first repeat leaves the bill alone.
+
+        A bill's rows are found by its definition's id (:mod:`app.services.line_start`), and a
+        paycheck line writes none.  The $80.00 bill is due Jan 30, which every other paycheck
+        from Jan 2 names.
+        """
+        with app.app_context():
+            profile = _create_profile(seed_user)
+            bill = one_off_row_of(
+                seed_periods[2], name="Gift", amount=Decimal("80.00"),
+                user_id=seed_user["user"].id, account_id=seed_user["account"].id,
+                scenario_id=seed_user["scenario"].id,
+                transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+                due_date=seed_periods[2].start_date,
+            )
+            db.session.commit()
+            bill_id, definition_id = bill.id, bill.template_id
+            # The suite numbers each table from its own million, so the shared id is set here;
+            # production numbers every table from 1.
+            line = _a_line(profile, "Health")
+            line.id = definition_id
+            db.session.commit()
+
+            auth_client.post(
+                f"/salary/lines/{definition_id}/edit",
+                data=_line_form("Health", **_cadence_payload(
+                    RecurrenceUnitEnum.PERIOD, PeriodPlacementEnum.CONTAINING_DATE,
+                    interval="2", ceiling="",
+                )),
+                follow_redirects=True,
+            )
+
+            db.session.expire_all()
+            line = db.session.get(PaycheckLine, definition_id)
+            assert line.recurrence_rule.interval_n == 2
+            bill = db.session.get(Transaction, bill_id)
+            assert (bill.occurs_on, bill.place_in_line, bill.first_due_on) == (
+                seed_periods[2].start_date, None, None,
+            )
 
     def test_edit_twenty_four_to_twelve_reauthors_the_same_rule(
         self, app, auth_client, seed_user, seed_periods,

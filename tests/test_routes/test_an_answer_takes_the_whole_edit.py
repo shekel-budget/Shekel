@@ -237,14 +237,14 @@ class TestTheDatesMoved:
         assert _live_dates(template) == _ON_THE_10TH
         assert _checking(seed_user, _MAR_31) == Decimal("500.00")
 
-    def test_a_noted_row_followed_stays_at_the_new_price_and_the_page_says_so(
+    def test_a_noted_row_followed_moves_with_its_note_at_the_new_price(
         self, auth_client, seed_user, kind,
     ):
-        """ruling#4961: the note is the owner's, so Mar 3 stays, at $250.00.
+        """The note is the owner's and belongs to March's bill, which is now due Mar 10.
 
-        Beside Mar 10 at $250.00, so March sends $500.00 and checking ends it at
-        1,000 - 250 - 250 - 250 = $250.00.  The page said the row "kept the value it already
-        had" and that nothing on it was changed; its amount had gone from $300.00 to $250.00.
+        ruling#5682: what was done to an occurrence goes with it when its date moves.  Until
+        then the row stayed on Mar 3 (ruling#4961) beside a second March bill on Mar 10, and
+        March sent $500.00.  Paid once, checking ends March at 1,000 - 250 - 250 = $500.00.
         """
         template = _paying(seed_user, kind)
         row = _row_of(template, _MAR_3)
@@ -254,16 +254,13 @@ class TestTheDatesMoved:
             auth_client, template, _follow(row), amount="250.00", starts_on="2026-02-10",
         )
 
-        kept = _row_of(template, _MAR_3)
-        assert (kept.id, kept.is_override, kept.notes) == (row.id, False, "call them")
-        assert _reads(kept, _JAN_10) == Decimal("250.00")
-        assert _live_dates(template) == sorted([_MAR_3, *_ON_THE_10TH])
-        assert _checking(seed_user, _MAR_31) == Decimal("250.00")
-        assert (
-            f"1 upcoming instance was {LEFT_IN_PLACE}. Its amount still follows the item "
-            "you changed, so a new price in effect on the due date applies."
-        ) in page
-        assert "Nothing was changed" not in page
+        moved = _row_of(template, _MAR_10)
+        assert (moved.id, moved.is_override, moved.notes) == (row.id, False, "call them")
+        assert _reads(moved, _JAN_10) == Decimal("250.00")
+        assert _live_dates(template) == _ON_THE_10TH
+        assert _checking(seed_user, _MAR_31) == Decimal("500.00")
+        # Nothing was left behind, so the page does not say something was.
+        assert LEFT_IN_PLACE not in page
 
 
 @pytest.mark.usefixtures("on_jan_10", "seed_periods")
@@ -273,7 +270,10 @@ class TestEverythingElseTheEditChanged:
     def test_a_transfer_takes_its_name_category_and_destination(
         self, auth_client, seed_user,
     ):
-        """Mar 3 typed to $300.00 and followed: $250.00 to the new savings, renamed."""
+        """Mar 3 typed to $300.00, followed and moved: $250.00 to the new savings, renamed.
+
+        Whether it moves is a question of its own (task#6540).
+        """
         template = _paying(seed_user, "transfer")
         other = _savings(seed_user, "Holiday")
         category = seed_user["categories"]["Rent"]
@@ -281,7 +281,8 @@ class TestEverythingElseTheEditChanged:
         _type_over(auth_client, row, "300.00")
 
         _answered(
-            auth_client, template, _follow(row), amount="250.00", name="Holiday money",
+            auth_client, template, {**_follow(row), f"conflict_account_{row.id}": "use"},
+            amount="250.00", name="Holiday money",
             to_account_id=str(other.id), category_id=str(category.id),
         )
 
@@ -323,11 +324,12 @@ class TestARowItsOwnerPutSomewhere:
     def test_a_bills_row_kept_on_its_old_account(
         self, auth_client, seed_user, dates_moved,
     ):
-        """"Keep on Checking" with "Follow": held there at $250.00 while Mar 3 stands.
+        """"Keep on Checking" with "Follow": held there at $250.00, its date moved or not.
 
-        With the dates moved, Mar 10's row on savings is March's, and Mar 3's goes; it was
-        left on checking, held for good.  Every other row is on savings either way, so
-        checking ends March at 1,000 - 250 = $750.00, or at $1,000.00.
+        With the dates moved, March's bill is the same row, now due Mar 10, and it is on
+        checking because its owner said so (ruling#5682: what was done to an occurrence
+        goes with it).  Every other row is on savings either way, so checking ends March at
+        1,000 - 250 = $750.00.
         """
         template = _paying(seed_user, "bill")
         savings = _savings(seed_user)
@@ -343,21 +345,19 @@ class TestARowItsOwnerPutSomewhere:
 
         if dates_moved:
             assert _live_dates(template) == _ON_THE_10TH
-            assert _checking(seed_user, _MAR_31) == Decimal("1000.00")
-        else:
-            kept = _row_of(template, _MAR_3)
-            assert (kept.id, kept.account_id, kept.is_override) == (
-                row.id, seed_user["account"].id, True,
-            )
-            assert _reads(kept, _JAN_10) == Decimal("250.00")
-            assert _checking(seed_user, _MAR_31) == Decimal("750.00")
+        kept = _row_of(template, _MAR_10 if dates_moved else _MAR_3)
+        assert (kept.id, kept.account_id, kept.is_override) == (
+            row.id, seed_user["account"].id, True,
+        )
+        assert _reads(kept, _JAN_10) == Decimal("250.00")
+        assert _checking(seed_user, _MAR_31) == Decimal("750.00")
 
     @pytest.mark.usefixtures("on_mar_7", "seed_periods")
     def test_a_row_the_new_accounts_books_hold(self, auth_client, seed_user):
-        """The new account opens Mar 5, so the page leaves Mar 3's row where it is.
+        """The new account opens Mar 5, after Mar 3; March's bill moves to Mar 10 with it.
 
-        The bill moves to the 10th from March, after those books opened.  Followed, Mar 3's
-        row has no date left, so it goes, and March is paid once from the new account.
+        Where it is due once the save has moved it is after those books opened, so the page
+        offers to move it (ruling#5682), and March is paid once, from the new account.
         """
         template = _bill(seed_user, seed_user["account"], _MAR_3, price="200.00")
         later = _account_opened_on(seed_user, "Later", _MAR_5)
@@ -365,7 +365,8 @@ class TestARowItsOwnerPutSomewhere:
         _type_over(auth_client, row, "300.00")
 
         _answered(
-            auth_client, template, _follow(row),
+            auth_client, template,
+            {**_follow(row), f"conflict_account_{row.id}": "use"},
             amount="250.00", account_id=str(later.id), starts_on="2026-03-10",
         )
 
@@ -397,7 +398,7 @@ class TestARowItsOwnerPutSomewhere:
     def test_a_leftover_kept_on_its_old_account(
         self, auth_client, seed_user, seed_periods,
     ):
-        """Jan 30's bill, moved unpaid into Feb 13's paycheck, its own over.
+        """Jan 30's bill, moved unpaid into Feb 13's paycheck and typed over, its own over.
 
         The bill goes to savings, on the 10th, at $120.00.  No pass deletes a row left over
         from an ended paycheck (ruling#4960), so this one stays at $100.00, its price
@@ -406,6 +407,7 @@ class TestARowItsOwnerPutSomewhere:
         template = _bill(seed_user, seed_user["account"], _JAN_30)
         savings = _savings(seed_user)
         row = _move(auth_client, _row_of(template, _JAN_30), seed_periods[3])
+        _type_over(auth_client, row, "130.00")
 
         _answered(
             auth_client, template,
@@ -426,7 +428,8 @@ class TestARowItsOwnerPutSomewhere:
     def test_a_leftover_moved_on_a_card(self, auth_client, seed_user, seed_periods):
         """Jan 30's $100.00 charge, moved to Feb 13's paycheck and typed as charged Feb 13.
 
-        The card is trued up at $0.00 on Feb 10, so it owes the $100.00 from Feb 13.
+        Typed over at $130.00 too, and followed.  The card is trued up at $0.00 on Feb 10,
+        so it owes the $100.00 from Feb 13.
         Followed with the dates moved, the charge keeps its typed date: put back on Jan 30
         it would be inside the true-up, and the card would owe it nowhere.
         """
@@ -435,9 +438,12 @@ class TestARowItsOwnerPutSomewhere:
         _true_up(card, "0.00", _FEB_10)
         row = _move(auth_client, _row_of(template, _JAN_30), seed_periods[3])
         assert _save(auth_client, row, due_date=_FEB_13.isoformat()).status_code == 200
+        _type_over(auth_client, row, "130.00")
 
+        # The box opens on Feb 28, "the 30th", which a browser clears with the date typed.
         _answered(
             auth_client, template, _follow(row), amount="120.00", starts_on="2026-03-10",
+            repeats_on="",
         )
 
         kept = _row_of(template, _JAN_30)
@@ -479,33 +485,43 @@ class TestARefusedSaveUndoesTheAnswers:
     """The refusal is asked of the rows as the answers leave them, and takes them back."""
 
     @pytest.mark.usefixtures("on_feb_14")
-    def test_a_followed_row_the_save_would_count_twice_is_refused(
+    def test_a_followed_row_the_new_account_would_count_twice_stays_where_it_is(
         self, auth_client, seed_user, seed_periods,
     ):
-        """Jan 30's $200.00 to savings, unpaid in Feb 13's paycheck; the transfer moves.
+        """Jan 30's $200.00 to savings, typed over in Feb 13's paycheck; the transfer moves.
 
-        It goes to an account opened Feb 10, on the 10th from March.  Held, the row stays
-        on savings and the save may be asked about; followed, it goes with its transfer and
-        is left over from an ended paycheck, so it would sit at Jan 30 inside the new
-        account's opening and be counted there twice.  Graded before the answer, it passed.
+        It goes to an account opened Feb 10, on the 10th from March.  Left over from an ended
+        paycheck the row stays on Jan 30, inside the new account's opening, and would be
+        counted there twice.  So the page offers no move and says why, and followed for its
+        amount it is $200.00 again, Jan 30's price, still to savings and still held there.
+        Until task#6540 following it sent it with its transfer, and the save was refused.
         """
         savings = _savings(seed_user)
         template = _standing(seed_user, savings, _JAN_30)
         row = _move(auth_client, _row_of(template, _JAN_30), seed_periods[3])
+        _type_over(auth_client, row, "210.00")
         later = _account_opened_on(seed_user, "Later", _FEB_10)
+        edit = {
+            "amount": "250.00", "to_account_id": str(later.id), "starts_on": "2026-03-10",
+        }
 
-        page = _answered(
-            auth_client, template, _follow(row),
-            amount="250.00", to_account_id=str(later.id), starts_on="2026-03-10",
-        )
+        asked = " ".join(html.unescape(
+            _edit(auth_client, template, **edit).data.decode(),
+        ).split())
+        assert (
+            "Stays on Checking → Savings: Later's books open Feb 10, 2026, "
+            "so moving it there would count it twice."
+        ) in asked
+        assert f"conflict_account_{row.id}" not in asked
+        page = _answered(auth_client, template, _follow(row), **edit)
 
-        assert "This change cannot be saved" in page
-        assert "due 2026-01-30, and Later's books open 2026-02-10" in page
+        assert "This change cannot be saved" not in page
         kept = _row_of(template, _JAN_30)
         assert (kept.id, kept.to_account_id, kept.is_override) == (
             row.id, savings.id, True,
         )
-        assert template.to_account_id == savings.id
+        assert _reads(kept, _FEB_14) == Decimal("200.00")
+        assert template.to_account_id == later.id
 
     @pytest.mark.usefixtures("on_mar_7", "seed_periods")
     def test_the_rows_stay_as_they_were_and_nothing_else_is_said(

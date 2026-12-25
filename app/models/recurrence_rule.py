@@ -8,9 +8,12 @@ future pay periods (every_period, monthly, annual, etc.).
 statement of any of them.**  ``interval_n`` / ``unit_id`` / ``placement_id`` /
 ``shift_id`` / ``starts_on`` / ``nominal_day`` / ``weekday_reading`` /
 ``max_per_month`` are what a caller AUTHORS and what every reader takes;
-beside them sit only the closing bound's exclusive arc and one carried flag
-(below).  ``due_day_of_month`` -- a servicer's date for a bill the cadence
-scheduled elsewhere -- was dropped at plan step
+beside them sit only the closing bound's exclusive arc, one carried flag
+(below), and two places in the schedule's line (step#5216): ``starts_at_place``,
+where its current dates start, and ``rhythm_starts_at_place``, where the way it
+repeats now began.  They record its re-datings and its changes of rhythm, never
+a second statement of when it fires.  ``due_day_of_month`` -- a servicer's date
+for a bill the cadence scheduled elsewhere -- was dropped at plan step
 recurrence:R5-a (ruling **R-R96**, migration ``1c569c51b449``): a rule's own day
 IS the day its rows are due, and a recurring due day that differs from the day
 money moves is a term of the LOAN (``loan_params.payment_day``), not of the
@@ -29,9 +32,9 @@ are dates read by their weekday, and the week number and weekday come from
 (step#2302, ruling#2748).  ``unit_has_day_of_month`` is the unit's own
 ``ref.recurrence_units.has_day_of_month`` on this row, because a PostgreSQL
 CHECK reads only the row it checks and three of the pairings here turn on which
-kind of unit the rule names: a per-month ceiling needs a unit that can repeat
-within a month, a nominal day needs a unit with a day to clamp, and a weekday
-reading needs a unit with a month to read the weekday in.
+kind of unit the rule names: a per-month ceiling has nothing to limit on a unit
+measured in months, a nominal day needs a unit with a day to clamp, and a
+weekday reading needs a unit with a month to read the weekday in.
 ``fk_recurrence_rules_unit_day_of_month`` holds the copy to the unit, so a row
 whose flag disagrees with its unit is refused rather than reconciled.
 
@@ -192,9 +195,10 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
         # could never bind.  It reads the carried flag rather than ``unit_id``
         # because a CHECK comparing that to a literal id would tie the table
         # to a seed.  ``recurrence._spec._require_month_ceiling_pair``
-        # answers first, with the sentence a person can act on; this guards a
-        # writer that never sees it -- a restore, a hand edit, a raw-SQL
-        # migration.
+        # answers first, with the sentence a person can act on, and for weeks
+        # and a card's due dates too (ruling#6631), which this flag cannot tell
+        # from paychecks; this guards a writer that never sees it -- a restore,
+        # a hand edit, a raw-SQL migration.
         db.CheckConstraint(
             "max_per_month IS NULL OR NOT unit_has_day_of_month",
             name="ck_recurrence_rules_max_per_month_unit",
@@ -333,8 +337,14 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
         # writer; this is the backstop for one that never sees it.  A COUNT
         # bound cannot invert against a date, so ``max_occurrences`` is not
         # named here.
+        #
+        # **Only where the current dates begin at the line's first place**
+        # (step#5216's task#6411, ruling#6587).  A re-dating or a change of how
+        # often it repeats starts them at a later place, and an end before that
+        # day stops all of them and keeps the bills before: rent made $600.00
+        # every paycheck from Mar 6, then ended Feb 25, owes nothing more.
         db.CheckConstraint(
-            "end_date IS NULL OR end_date >= starts_on",
+            "end_date IS NULL OR end_date >= starts_on OR starts_at_place > 1",
             name="ck_recurrence_rules_valid_window",
         ),
         # How far the application's calendar reaches, mirrored on the column
@@ -355,6 +365,23 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
         db.CheckConstraint(
             "starts_on BETWEEN DATE '2000-01-01' AND DATE '2100-12-31'",
             name="ck_recurrence_rules_starts_on_range",
+        ),
+        # A line is counted from its first place (ruling#5682,
+        # ``recurrence.FIRST_PLACE_IN_LINE``), so a schedule's current dates
+        # start there or later; a starting place below it would number
+        # occurrences no line holds and admit a count bound's occurrences past
+        # its count.  ``recurrence.ResolvedRecurrence`` refuses the value
+        # first; this backs a writer that never builds one.
+        db.CheckConstraint(
+            "starts_at_place >= 1",
+            name="ck_recurrence_rules_positive_starts_at_place",
+        ),
+        # The current repeat gives every date from ``starts_at_place`` on, so it
+        # began there or earlier.  ``recurrence._authoring._author``, its one
+        # writer, never states a later one; this backs a writer that is not it.
+        db.CheckConstraint(
+            "rhythm_starts_at_place BETWEEN 1 AND starts_at_place",
+            name="ck_recurrence_rules_rhythm_starts_at_place_range",
         ),
         # The carried flag IS its unit's (step#2302), onto
         # ``uq_recurrence_units_id_has_day_of_month``.  ``ON DELETE RESTRICT``
@@ -472,8 +499,9 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
     # The rule's FIRST OCCURRENCE, and since the developer ruling of
     # 2026-08-14 (plan ledger row D28) that is its ONE meaning for every unit:
     # for a calendar cadence the first date the cadence fires on, for a
-    # pay-period cadence the payday of the first paycheck it bills in.  Nothing
-    # is generated before it, and its position in the cycle IS the rule's
+    # pay-period cadence the payday of the first paycheck it bills in, or the
+    # later day of that paycheck its owner typed as the day the first is due
+    # (ruling#6630).  Nothing is generated before it, and its position in the cycle IS the rule's
     # phase -- which is why ``day_of_month`` and ``month_of_year`` have nothing
     # left to say once R7c-b's readers move here.
     #
@@ -484,11 +512,45 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
     # months forever under that reading.
     #
     # Produced by ``recurrence._resolution.resolve``, which normalises a
-    # pay-period cadence's authored date onto the payday hosting it and returns
+    # pay-period cadence's authored date onto the payday hosting it, where it is
+    # not said to be the very day (``recurrence.DueOn``), and returns
     # every other unit's verbatim -- and that answer is also what the R7c-a
     # migration's SQL backfill is proven against.  ``NOT NULL`` from R7c-b,
     # which is the leaf that made every reader take it.
     starts_on = db.Column(db.Date, nullable=False)
+    # WHERE THE SCHEDULE'S CURRENT DATES START IN ITS LINE (step#5216,
+    # ruling#5685): the place ``starts_on``'s occurrence holds.  A schedule's
+    # line is its occurrences in order, 1st, 2nd, 3rd... (ruling#5682), and an
+    # occurrence is known by its place rather than its date, so what the owner
+    # did to one (paid it, deleted it, gave it its own price) stays with it
+    # when its date changes.  A re-dating keeps every earlier place where it
+    # was and starts the new dates at a later place; this column is that
+    # record, and the walk numbers its occurrences from it
+    # (``recurrence._occurrence._numbered``), so a count bound stops at a
+    # place rather than at the Nth date the current dates name.
+    #
+    # ``server_default`` 1 because a new schedule's dates start at its line's
+    # first place, which is every rule's state until a re-dating moves it
+    # (migration ``6b51949c2c1b`` gave every existing rule 1: see its
+    # docstring).  The one write door states it on every write all the same
+    # (``recurrence._authoring._author``), from the value it read back.
+    starts_at_place = db.Column(
+        db.Integer, nullable=False, server_default=db.text("1"),
+    )
+    # WHERE THE WAY IT REPEATS NOW BEGAN IN ITS LINE (step#5216's task#6405).  A
+    # change of how often it repeats leaves the old repeat's unpaid bills due,
+    # each on its own day (ruling#5684), at places before this one.  No date of
+    # the current repeat is theirs, so an edit's re-dating passes over them.  A
+    # re-dating moves ``starts_at_place`` and leaves this alone, which is why it
+    # is a fact of its own: $200.00 a month whose May bill is re-dated still
+    # began at April's.
+    #
+    # ``server_default`` 1 as above: a new rule's repeat begins its line
+    # (migration ``a4c81f0e6d25``).  No caller states it; ``_author`` works it
+    # out from the rule it is about to overwrite.
+    rhythm_starts_at_place = db.Column(
+        db.Integer, nullable=False, server_default=db.text("1"),
+    )
     # The day the rule MEANS when ``starts_on``'s own month was too short to
     # hold it -- April has no 31st, so a day-31 rule first occurring there
     # carries ``starts_on = 2026-04-30`` and ``nominal_day = 31``.  NULL when
@@ -549,16 +611,15 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
     # every-paycheck rule is a month's first two paychecks ON THE OWNER'S
     # CALENDAR whatever paycheck the rule started on -- the cadence eleven of
     # the developer's twelve payroll deductions carry and his Health
-    # Insurance Allowance is paid on -- and on a week cadence the rule's own
-    # first N of the month, a weekly date being no payday.  Applied by the
-    # occurrence walk for every unit (``recurrence._occurrence._unbounded``)
+    # Insurance Allowance is paid on.  Applied by the paycheck walk
+    # (``recurrence._occurrence._period_walk``)
     # and read by every count of "how often" (``recurrence.Cadence``), so a
     # ceilinged rule prices at 24 a year and not 26 everywhere it is asked.
     #
     # NULLABLE because ``NULL`` IS the ordinary rule: no ceiling, which is
-    # every rule authored before this step and every calendar-month cadence,
-    # whose occurrences cannot repeat within a month and on which a value here
-    # is refused at construction and by
+    # every rule authored before this step and every cadence but a paycheck's
+    # (ruling#6631), on which a value here is refused at construction, and on a
+    # monthly or yearly one by
     # ``ck_recurrence_rules_max_per_month_unit``.  Presence means the ceiling
     # can bind, so the absence has one meaning -- the same discipline
     # ``nominal_day`` keeps one column up.

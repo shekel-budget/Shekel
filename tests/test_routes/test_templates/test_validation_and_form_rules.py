@@ -6,6 +6,8 @@ import re
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
@@ -32,7 +34,8 @@ from ._helpers import _create_template
 class TestTemplateNegativePaths:
     """Tests for template edge cases, validation gaps, and idempotent operations."""
 
-    def test_archive_already_archived_template(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_archive_already_archived_template(self, app, auth_client, seed_user):
         """Archiving an already-archived template is idempotent."""
         with app.app_context():
             template = _create_template(seed_user, cadence=EVERY_PERIOD)
@@ -53,7 +56,8 @@ class TestTemplateNegativePaths:
             # NOTE: archive_template is idempotent -- no guard against
             # archiving an already-inactive template.
 
-    def test_unarchive_already_active_template(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_unarchive_already_active_template(self, app, auth_client, seed_user):
         """Unarchiving an already-active template restores nothing and says why.
 
         Since plan step ``pay_calendar:C18-a`` (ruling R-PC95) the door
@@ -145,7 +149,8 @@ class TestTemplateNegativePaths:
             ).count()
             assert count == 0
 
-    def test_edit_nonexistent_template(self, app, auth_client, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_edit_nonexistent_template(self, app, auth_client):
         """GET /templates/999999/edit for missing template returns 404 (security)."""
         with app.app_context():
             resp = auth_client.get(
@@ -154,7 +159,8 @@ class TestTemplateNegativePaths:
             )
             assert resp.status_code == 404
 
-    def test_update_nonexistent_template(self, app, auth_client, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_update_nonexistent_template(self, app, auth_client):
         """POST /templates/999999 for missing template returns 404 (security)."""
         with app.app_context():
             resp = auth_client.post(
@@ -547,8 +553,9 @@ class TestThePerMonthCeilingOnTheTemplateForm:
             name=name,
         ).one().recurrence_rule
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_create_stores_the_ceiling_and_the_cell_words_it(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """Every paycheck at most 2 a month is stored as 2 and read as such."""
         with app.app_context():
@@ -562,8 +569,9 @@ class TestThePerMonthCeilingOnTheTemplateForm:
             listing = auth_client.get("/templates").data.decode()
             assert "at most 2 a month" in listing
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_create_with_the_box_empty_stores_no_ceiling(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """An enabled, untouched box posts ``""`` and authors no ceiling."""
         with app.app_context():
@@ -588,8 +596,9 @@ class TestThePerMonthCeilingOnTheTemplateForm:
             ).one().recurrence_rule
             assert rule.max_per_month is None
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_ceiling_beside_a_monthly_cadence_is_refused_at_the_door(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """A crafted POST pairing the ceiling with a month unit is REFUSED, and heard.
 
@@ -618,14 +627,16 @@ class TestThePerMonthCeilingOnTheTemplateForm:
 
             assert resp.status_code == 200
             assert (
-                "a per-month limit has nothing to limit" in resp.data.decode()
+                "A limit of so many a month goes with an item that repeats by paycheck."
+                in resp.data.decode()
             )
             assert db.session.query(TransactionTemplate).filter_by(
                 name="Contradiction",
             ).one_or_none() is None
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_an_update_that_states_the_ceiling_replaces_it(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """PRESENT replaces: 2 becomes 1."""
         with app.app_context():
@@ -644,8 +655,9 @@ class TestThePerMonthCeilingOnTheTemplateForm:
                 TransactionTemplate, template_id,
             ).recurrence_rule.max_per_month == 1
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_an_update_that_omits_the_key_leaves_the_ceiling_alone(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """ABSENT leaves alone: a disabled control states nothing.
 
@@ -669,8 +681,9 @@ class TestThePerMonthCeilingOnTheTemplateForm:
                 TransactionTemplate, template_id,
             ).recurrence_rule.max_per_month == 2
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_an_update_with_the_box_cleared_removes_the_ceiling(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """A present ``""`` is a stated clear."""
         with app.app_context():
@@ -690,8 +703,9 @@ class TestThePerMonthCeilingOnTheTemplateForm:
                 TransactionTemplate, template_id,
             ).recurrence_rule.max_per_month is None
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_re_cadencing_to_monthly_drops_a_stored_ceiling(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The edit form's repair path: a month unit posts no ceiling and keeps none.
 
@@ -723,8 +737,9 @@ class TestThePerMonthCeilingOnTheTemplateForm:
             )
             assert stored.max_per_month is None
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_the_edit_form_prefills_the_stored_ceiling_enabled(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The server renders the box with the stored value and NOT disabled."""
         with app.app_context():
@@ -742,8 +757,9 @@ class TestThePerMonthCeilingOnTheTemplateForm:
             assert 'value="2"' in control
             assert "disabled" not in control
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_the_edit_form_draws_the_box_empty_beside_a_monthly_rule(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """A calendar-month rule's box holds nothing, which states no ceiling.
 
@@ -764,8 +780,9 @@ class TestThePerMonthCeilingOnTheTemplateForm:
             assert 'value=""' in control
             assert "disabled" not in control
 
+    @pytest.mark.usefixtures("seed_user", "seed_periods")
     def test_the_preview_skips_the_third_paycheck_under_a_ceiling(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client,
     ):
         """The preview lists what the save would generate: January's third payday goes.
 

@@ -6,8 +6,8 @@ release an appended row.  Its claim about itself is ``$0.00``: the cash fold
 still resets at the owner's rows alone (``balance_predicates
 .owner_declared_clause``) and the bank walk still anchors on the same standing
 bank level.  Every harness in ``docs/plans/verification.md`` is blind to at
-least half of that -- ``verify_balance_baseline`` dumps the balance seam and
-never the import package, and nothing dumped ``bank_agreement`` or
+least half of that -- ``verify_balance_baseline`` (deleted at task#6487) dumped
+the balance seam and never the import package, and nothing dumped ``bank_agreement`` or
 ``outstanding_difference`` at all -- so this is the instrument, BUILT AND RUN
 BEFORE the change (the X-g2b-0 discipline): the before-dump was taken on the
 production clone ``shekel_xbj1`` at ``6c15d2a97b78`` on 2026-09-16 08:22 EDT,

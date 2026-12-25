@@ -257,11 +257,10 @@ def _drive_month_ceiling(page, kind: str, url: str) -> None:
     """Check the "at most N a month" control appears and posts only where it means.
 
     **Plan step salary:R15-a's control, and this file's whole defect class one
-    field over.**  The per-month ceiling is meaningful only on a unit whose
-    occurrences can repeat within a month (paychecks, and weeks since plan
-    step R8-b), so
+    field over.**  The per-month ceiling goes with paychecks alone
+    (ruling#6631), so
     ``recurrence_form.js`` reveals the row for that unit and hides AND
-    DISABLES it for a monthly or yearly one; rendered HTML cannot tell a
+    DISABLES it for every other one; rendered HTML cannot tell a
     hidden input from a disabled one, and only a real ``FormData`` says which
     the browser would post.  The typed value must SURVIVE a round trip through
     a monthly unit (the row hides, the value stays, the row returns), because
@@ -342,8 +341,7 @@ def _drive_month_ceiling(page, kind: str, url: str) -> None:
     _check(f"{kind} C: the typed ceiling survived the monthly detour",
            _posted_ceiling(page) == ["2"], str(_posted_ceiling(page)))
 
-    # --- weeks (plan step R8-b): a weekly cadence can fire more than once in
-    # a month, so the ceiling is the user's here too -----------------------
+    # --- weeks: no limit goes with them (ruling#6631) --------------------
     weeks = _selectable_unit(page, units, "weeks")
     if weeks is None:
         print("   SKIPPED (weeks arm): no live weeks option; the visibility pass fails it")
@@ -351,14 +349,14 @@ def _drive_month_ceiling(page, kind: str, url: str) -> None:
     previews.clear()
     page.locator("#recurrence_unit").select_option(weeks)
     _settle(page)
-    _check(f"{kind} C: the ceiling row is SHOWN for weeks",
-           _visible(page, "field-max-per-month"), "hidden")
-    _check(f"{kind} C: the typed ceiling carries over to weeks and posts once",
-           _posted_ceiling(page) == ["2"], str(_posted_ceiling(page)))
-    _check(f"{kind} C: the weekly preview carries the ceiling",
-           bool(previews) and "max_per_month=2" in previews[-1],
+    _check(f"{kind} C: the ceiling row is hidden for weeks",
+           not _visible(page, "field-max-per-month"), "visible")
+    _check(f"{kind} C: the ceiling posts NOTHING for weeks",
+           _posted_ceiling(page) == [], str(_posted_ceiling(page)))
+    _check(f"{kind} C: the weekly preview does not carry a ceiling",
+           bool(previews) and "max_per_month" not in previews[-1],
            previews[-1] if previews else "no preview request was made")
-    _check(f"{kind} C: the preview survived the weekly ceiling",
+    _check(f"{kind} C: the weekly preview loads",
            "Could not load preview" not in page.inner_text("#recurrence-preview"),
            page.inner_text("#recurrence-preview"))
 

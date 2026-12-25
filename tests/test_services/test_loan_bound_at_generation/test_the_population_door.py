@@ -1,5 +1,5 @@
 """The route-shaped paths: new periods filled on a pass opened after the write, through the
-regenerate and reset doors.
+regenerate, remove-and-extend and reset doors.
 """
 
 from __future__ import annotations
@@ -26,20 +26,55 @@ from ._helpers import (
 class TestThePopulationDoor:
     """The route-shaped paths: new periods filled on a pass opened after the write."""
 
-    def test_the_regenerate_door_reads_the_same_stop_in_the_hole(
+    def test_the_regenerate_door_keeps_every_installments_row(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """A rebuild leaves no hole: each installment is the row it was (ruling#5682).
+
+        Today is 2026-02-01, inside the period opening 2026-01-30, and the tail from
+        2026-02-13 is rebuilt.  The installments fall on the 15th of February, March and
+        April, dates no payday moves, so the same three rows stand, the loan stops where
+        it did, and the pass the route opens afterwards has nothing to write.
+        """
+        with app.app_context():
+            user_id = seed_user["user"].id
+            loan = _short_loan(seed_user, db.session)
+            template = _payment(db.session, seed_user, loan)
+            db.session.commit()
+            _generate(template, _ctx(seed_user))
+            db.session.commit()
+            before = resolved_definition(template, _ctx(seed_user)).closing
+            ids = {row.id for row in template.transfers}
+
+            rebuilt = pay_period_admin.regenerate_pay_periods(
+                user_id, date(2026, 2, 13), 8, rhythm_of(14),
+            )
+            db.session.flush()
+            assert _occurrences_stored(template) == list(INSTALLMENTS)
+            after = _ctx(seed_user)
+            assert resolved_definition(template, after).closing == before
+
+            assert populate_periods_from_active_templates(
+                after, {period.id for period in rebuilt},
+            ) == 0
+            db.session.commit()
+            db.session.refresh(template)
+            assert {row.id for row in template.transfers} == ids
+
+    def test_a_tail_removed_and_added_back_reads_the_same_stop_in_the_hole(
         self, app, db, seed_user, seed_periods,
     ):
         """Plan ledger row D46's question, asked of the loan door's own payment.
 
-        The rows stand; the not-yet-started tail is retired and its rows
-        cascade; a pass opened in that hole -- the one the route opens for
-        the repopulation (ruling R-R38) -- reads the loan with every retired
-        slot AHEAD of it, and the estimate re-synthesises each at the price
-        the row carried.  So the stop read in the hole is the stop read
+        The rows stand; the not-yet-started tail is removed and its rows go with
+        it; the tail is recorded again, and a pass opened in that hole -- the one
+        the route opens for the repopulation (ruling R-R38) -- reads the loan with
+        every removed slot AHEAD of it, and the estimate re-synthesises each at the
+        price the row carried.  So the stop read in the hole is the stop read
         before, and the rows come back exactly as they were.  A payment whose
-        slot is already past sits in a period that has started, which this
-        door keeps; the RESET door does not, and the case after this one is
-        that door.
+        slot is already past sits in a period that has started, which these
+        doors keep; the RESET door does not, and the case after this one is
+        that door.  *The rebuild door made this hole until task#5692.*
         """
         with app.app_context():
             user_id = seed_user["user"].id
@@ -51,21 +86,20 @@ class TestThePopulationDoor:
             before = resolved_definition(template, _ctx(seed_user)).closing
 
             # Today is 2026-02-01, inside the period opening 2026-01-30; the
-            # tail from 2026-02-13 is rebuilt and every installment's row
-            # goes with it.
-            rebuilt = pay_period_admin.regenerate_pay_periods(
-                user_id, date(2026, 2, 13), 8, rhythm_of(14),
-                confirm_discard=True,
+            # tail from 2026-02-13 goes and every installment's row with it.
+            pay_period_admin.truncate_pay_periods(
+                user_id, seed_periods[2].id, confirm_discard=True,
             )
+            added = pay_period_admin.extend_pay_periods(user_id, 8)
             db.session.flush()
             assert _occurrences_stored(template) == [], (
-                "precondition: the rebuild took every installment's row"
+                "precondition: the removal took every installment's row"
             )
             in_the_hole = _ctx(seed_user)
             assert resolved_definition(template, in_the_hole).closing == before
 
             created = populate_periods_from_active_templates(
-                in_the_hole, {period.id for period in rebuilt},
+                in_the_hole, {period.id for period in added},
             )
             db.session.commit()
 

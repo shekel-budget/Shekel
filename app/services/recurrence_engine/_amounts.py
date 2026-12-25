@@ -244,7 +244,5 @@ def _derive_unruled_fields(template, row) -> DerivedRowFields:
         The :class:`DerivedRowFields` this definition says about *row*.
     """
     return _derive_row_fields(
-        template, RowDates(
-            row.stated_due_date, row.on_card_from, row.first_due_on,
-        ),
+        template, RowDates.of(row),
     )

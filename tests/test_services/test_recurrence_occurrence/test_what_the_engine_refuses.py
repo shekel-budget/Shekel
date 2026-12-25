@@ -172,7 +172,11 @@ class TestRefusals:
             interval_n=2,
         )
 
-        dates = list(occurrences(yearly, calendar, through=date(2032, 12, 31)))
+        dates = [
+            occurrence.day for occurrence in occurrences(
+                yearly, calendar, through=date(2032, 12, 31),
+            )
+        ]
 
         assert dates[:3] == [
             date(2026, 4, 15), date(2028, 4, 15), date(2030, 4, 15),

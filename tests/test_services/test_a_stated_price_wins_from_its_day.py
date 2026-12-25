@@ -72,7 +72,7 @@ def _holds(definition, *versions, recorded=_YESTERDAY):
     """Give *definition* the series *versions*, all recorded at noon Eastern on *recorded*."""
     for effective_date, amount in versions:
         definition.amount_versions.append(TemplateAmountVersion(
-            effective_date=effective_date, amount=Decimal(amount),
+            series_number=1, effective_date=effective_date, amount=Decimal(amount),
             created_at=datetime(
                 recorded.year, recorded.month, recorded.day, 17, tzinfo=timezone.utc,
             ),
@@ -285,7 +285,9 @@ class TestAVersionThatStatesNoChangeIsDropped:
             (None, "100.00"), (_JULY, "120.00"), (_SEPTEMBER, "130.00"),
         )
 
-        tas.restate_in_effect(definition, Decimal("100.00"), on=_TODAY)
+        tas.restate_in_effect(
+            definition, Decimal("100.00"), on=_TODAY, series_number=tas.FIRST_SERIES,
+        )
         db.session.commit()
 
         assert _series(definition) == [(None, "100.00"), (_SEPTEMBER, "130.00")]

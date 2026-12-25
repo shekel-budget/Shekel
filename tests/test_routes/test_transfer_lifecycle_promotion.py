@@ -413,8 +413,8 @@ class TestUnarchiveDerivesTheRestoredStart:
         rows from today forward and creates the 1st ones -- one row per
         month, on the contract's day.  A plain fill-forward left both.
 
-        NEGATIVE CONTROL: replace ``regenerate_or_refuse`` in
-        ``unarchive_transfer_template`` with ``generate_transfers_for_all_periods``
+        NEGATIVE CONTROL: replace ``maintain_or_refuse`` in
+        ``_transfer_lifecycle`` with ``generate_transfers_for_all_periods``
         and every month from today holds a 15th row AND a 1st row.
         """
         with app.app_context():

@@ -80,9 +80,12 @@ from typing import Any
 
 from flask import flash
 
+from app.enums import RecurrenceUnitEnum
 from app.routes._recurrence_form_refusals import bounds_are_the_loans
 from app.schemas.validation import EFFECTIVE_DATE_MAX, EFFECTIVE_DATE_MIN
 from app.services.balance_at import BalanceContext
+from app.services.loan_recurrence_sync import loan_first_payment
+from app.services.next_due import NextDue, has_next_due, next_due_of
 from app.services.recurrence import (
     NEVER_ENDS,
     UNREADABLE_CADENCE_MESSAGE,
@@ -147,6 +150,12 @@ class RecurrenceStart:
             since R7d-f).  A locked control is ``disabled`` and posts nothing,
             and the server refuses a crafted submission that states one anyway
             (:data:`~app.routes._recurrence_form_refusals.LOAN_PAYMENT_BOUND_IS_DERIVED`).
+        next_due: What the box is about where the row asks when this is NEXT DUE
+            (**ruling#5860**) rather than when it starts: the edit form of a definition that
+            repeats.  Its box is blank when nothing more is due.  The place of the one
+            *starts_on* is the date of is posted beside it, so an unchanged date is known
+            for one; and where bills from how it repeated before are still to be paid, which
+            the box is not about, the sentence under it says where they are.
     """
 
     starts_on: date | None
@@ -154,6 +163,7 @@ class RecurrenceStart:
     day_choices: tuple[int, ...] = ()
     weekday_choices: dict[str, str] = field(default_factory=dict)
     locked: bool = False
+    next_due: NextDue | None = None
 
 
 @dataclass(frozen=True)
@@ -278,6 +288,9 @@ class RecurrenceFormState:
             rather than written in the template so the browser hint and the
             refusal cannot state two different ranges.
         starts_on_max: See *starts_on_min*.
+        lists_coming_dates: Whether the form lists what is due next once it is saved
+            (:mod:`app.routes._coming_dates`): an edit form whose definition has dates.
+            Every other form previews the repeat it describes.
     """
 
     picker: PickerModel
@@ -286,6 +299,7 @@ class RecurrenceFormState:
     selected_end: RecurrenceEnd
     starts_on_min: date = EFFECTIVE_DATE_MIN
     starts_on_max: date = EFFECTIVE_DATE_MAX
+    lists_coming_dates: bool = False
 
 
 def new_definition_starts_on(created_on: date) -> date:
@@ -469,11 +483,17 @@ def edit_form_recurrence_state(
         if locked and cadence is not None else None
     )
     picker = picker_model(cadences)
+    has_dates = has_next_due(template, ctx)
     return RecurrenceFormState(
         picker=picker,
         selected_cadence=cadence,
-        selected_start=edit_form_starts_on(template, locked=locked),
+        selected_start=(
+            _next_due_start(template, ctx)
+            if not locked and has_dates
+            else edit_form_starts_on(template, ctx if locked else None)
+        ),
         selected_end=edit_form_end(template, resolved, picker, locked=locked),
+        lists_coming_dates=has_dates,
     )
 
 
@@ -540,8 +560,14 @@ def edit_form_cadence(template: Any) -> SelectedCadence | None:
     return selected_cadence(reading)
 
 
-def edit_form_starts_on(template: Any, *, locked: bool) -> RecurrenceStart:
+def edit_form_starts_on(
+    template: Any, loans_ctx: BalanceContext | None,
+) -> RecurrenceStart:
     """Return what an EDIT form's "Starts on" controls start on.
+
+    Asked where the form keeps "Starts on": a loan's own payment, a definition that
+    does not repeat, and one whose cadence is unreadable.  Every other edit form asks
+    when it is next due (:func:`_next_due_start`, **ruling#5860**).
 
     The OPENING half of :func:`edit_form_end`, and a function rather than a
     Jinja attribute walk for the same reason its sibling is one: both forms
@@ -554,26 +580,22 @@ def edit_form_starts_on(template: Any, *, locked: bool) -> RecurrenceStart:
     application no longer models still renders its start correctly while the
     cadence controls render unset above the warning.
 
-    **The stored date is what a LOCKED row shows too**, and that is the
-    asymmetry with the "Ends" row stated rather than hidden: the opening bound
-    stays STORED under ruling **R-R29** -- it is the cadence anchor a
-    month-unit rule cannot fire without -- and the sync keeps it current
-    where the loan's contract moves, so the column is the value (plan ledger
-    row **D35** measured it behind on two live loans, phase-preservingly, and
-    both read current on a production clone of 2026-09-13).
+    **A LOCKED row shows the loan's first installment**, which is what its help
+    text says it is, read off the contract as the sync reads it.  The column
+    holds whichever installment the line's current dates start on (step#5216).
 
     Args:
         template: The ``TransactionTemplate`` or ``TransferTemplate`` being
             edited.  Read for ``recurrence_rule`` only; not mutated.
-        locked: Whether the app writes this definition's opening bound -- the
-            definition is the standing payment of the loan it pays into.
-            Decided once by the caller for both rows.
+        loans_ctx: The read pass where the app writes this definition's opening bound,
+            because it is the standing payment of the loan it pays into; ``None`` where
+            the start is its owner's.  Decided once by the caller for both rows.
 
     Returns:
-        The stored :class:`RecurrenceStart`, or the CREATE default when the
-        definition has no rule -- a template that does not repeat opens its
-        "Starts on" row the way a create form does, for the same reason
-        :func:`new_definition_starts_on` gives.
+        The stored :class:`RecurrenceStart`, the loan's for a locked row, or
+        the CREATE default when the definition has no rule -- a template that
+        does not repeat opens its "Starts on" row the way a create form does,
+        for the same reason :func:`new_definition_starts_on` gives.
     """
     rule = template.recurrence_rule
     if rule is None:
@@ -591,23 +613,67 @@ def edit_form_starts_on(template: Any, *, locked: bool) -> RecurrenceStart:
     # the same class of state.  It answers no choices, which renders the
     # control hidden above the warning that tells the user to pick a cadence.
     unit = modelled_unit(rule.unit_id)
+    if loans_ctx is None or stored_cadence(rule) is None:
+        starts_on = rule.starts_on
+        reading = stored_month_reading(rule.nominal_day, rule.weekday_reading)
+    else:
+        first = loan_first_payment(template, loans_ctx)
+        starts_on = first.starts_on
+        reading = MonthReading(nominal_day=first.nominal_day)
     return RecurrenceStart(
-        starts_on=rule.starts_on,
-        reading=stored_month_reading(rule.nominal_day, rule.weekday_reading),
-        day_choices=(
-            () if unit is None
-            else offerable_nominal_days(unit, rule.starts_on)
+        starts_on=starts_on,
+        reading=reading,
+        **_reading_choices(unit, starts_on),
+        locked=loans_ctx is not None,
+    )
+
+
+def _reading_choices(
+    unit: RecurrenceUnitEnum | None, day: date,
+) -> dict[str, Any]:
+    """Return which ways of reading *day* the "repeating on" control offers.
+
+    Args:
+        unit: The rule's cadence unit, or ``None`` for one the application does not
+            model, which offers none.
+        day: The date in the box.
+
+    Returns:
+        :class:`RecurrenceStart`'s ``day_choices`` and ``weekday_choices``.
+    """
+    if unit is None:
+        return {"day_choices": (), "weekday_choices": {}}
+    return {
+        "day_choices": offerable_nominal_days(unit, day),
+        "weekday_choices": {
+            MonthReading(weekday_reading=reading).token: label
+            for reading, label in weekday_reading_choices(unit, day).items()
+        },
+    }
+
+
+def _next_due_start(template: Any, ctx: BalanceContext) -> RecurrenceStart:
+    """Return what the "Next due" box of a definition that repeats opens on.
+
+    Args:
+        template: The definition being edited, which
+            :func:`~app.services.next_due.has_next_due` answered ``True`` for.
+        ctx: The read pass the route built.
+
+    Returns:
+        The row: the schedule's first occurrence still to be paid, its place, and how the
+        repeat reads its day; or a blank box when nothing more of it is due.
+    """
+    due = next_due_of(template, ctx, display_today())
+    if due.first is None:
+        return RecurrenceStart(starts_on=None, next_due=due)
+    return RecurrenceStart(
+        starts_on=due.first.day,
+        reading=due.reading,
+        **_reading_choices(
+            modelled_unit(template.recurrence_rule.unit_id), due.first.day,
         ),
-        weekday_choices=(
-            {} if unit is None
-            else {
-                MonthReading(weekday_reading=reading).token: label
-                for reading, label in weekday_reading_choices(
-                    unit, rule.starts_on,
-                ).items()
-            }
-        ),
-        locked=locked,
+        next_due=due,
     )
 
 

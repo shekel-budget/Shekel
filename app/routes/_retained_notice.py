@@ -31,6 +31,11 @@ def flash_retained_notice(retained) -> None:
     are true at every door that flashes them: a bill's or transfer's edit, one that
     does not repeat, a paycheck's regeneration, and a change of the dates a card's
     payments follow, whether the card works a payment out or the owner priced it.
+    **Unless the owner typed one** (task#6204): a row changed by hand that the schedule
+    has dropped is named here too when it holds records, and it keeps what they typed.
+    **Or it is from before the schedule the item has now**, one added or one repeating at
+    another rhythm (task#6205, task#6441): it goes on reading the prices it was written with
+    (``template_amount_service.open_next_series``), which the new amount is not one of.
 
     **It takes the IDS, not the exception.**  It read ``conflict.retained`` off
     a :class:`~app.exceptions.RecurrenceConflict` until plan step R10-b, whose
@@ -56,15 +61,18 @@ def flash_retained_notice(retained) -> None:
     if not retained:
         return
     count = len(retained)
-    stayed, holds, them, their = (
-        ("instance was", "it holds", "it", "Its") if count == 1
-        else ("instances were", "they hold", "them", "Their")
+    stayed, holds, keeps, had, them, their = (
+        ("instance was", "it holds", "it keeps", "it had", "it", "Its") if count == 1
+        else (
+            "instances were", "they hold", "they keep", "they had", "them", "Their",
+        )
     )
     flash(
         f"{count} upcoming {stayed} left in place because {holds} purchases, "
         f"notes or money carried from another paycheck. {their} amount still "
         f"follows the item you changed, so a new price in effect on the due "
-        f"date applies. Open {them} to change or delete {them}.",
+        f"date applies, unless you typed one or {keeps} the price {had} before "
+        f"this schedule began. Open {them} to change or delete {them}.",
         "warning",
     )
 

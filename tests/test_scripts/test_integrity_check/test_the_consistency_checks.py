@@ -549,8 +549,8 @@ class TestDataConsistency:
         """DC-11 grades the alarm the cash walk lost at X-bi-4a.
 
         Ruling **R-BAL80**: the fold reads movements alone, by the MOVEMENT's
-        day, so a settled row with no settle day is the state
-        ``balance_predicates.settled_day`` raised on when the fold still read
+        day, so a settled row with no settle day is the state the walk
+        refused when the fold still read
         the row.  Planted around the doors, as the hazard is: a bill settled
         through the verb passes, the row's day cleared by SQL fires it, and
         restored it clears.  A second arm named a MOVEMENT with no day, until

@@ -46,9 +46,10 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services._occurrence_claims import plans_nothing
 from app.services.card_row_dates import RowDates, dates_once_turned
+from app.services.money_moved import purchases_of, holds_money
 from app.services.one_off import PlacedDates, day_answered, state_dates
 from app.services.pay_calendar import calendar_for
-from app.utils.archive_helpers import holds_a_carry, holds_a_movement
+from app.utils.archive_helpers import holds_a_carry
 from app.utils.balance_predicates import is_projected_clause
 from app.utils.dates import day_with_year_if_not_this
 from app.utils.due_days import day_a_row_shows
@@ -318,7 +319,7 @@ def what_only_an_envelope_holds(row: Transaction) -> HeldByAnEnvelope | None:
         money (:func:`~app.services._occurrence_claims.plans_nothing`) holds neither:
         it plans nothing of its own, so beside a bill it is the line that money waits on.
     """
-    if row.purchases:
+    if purchases_of(row):
         return _PURCHASES
     if row.carried_from and not plans_nothing(row):
         return _CARRIED_MONEY
@@ -354,7 +355,7 @@ def _refuse_a_bill_where_an_envelope_holds(
         .filter(
             Transaction.template_id == definition.id,
             Transaction.is_deleted.is_(False),
-            or_(holds_a_movement(), holds_a_carry()),
+            or_(holds_money(Transaction), holds_a_carry()),
         )
         .order_by(PayPeriod.start_date.desc(), Transaction.id)
     )

@@ -6,12 +6,13 @@ from contextlib import contextmanager
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import event
 
 from app.models.account import Account
 from app.models.pay_period import PayPeriod
 from app.services import spending_analysis
-from app.services.cash_flow_set import AttributionSpan, CashFlowSet, Paychecks
+from app.services.cash_flow_set import AttributionSpan, CashFlowSet, Paychecks, PlanBand
 from app.services.pay_calendar import PayCalendar
 from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import (
@@ -184,11 +185,7 @@ class TestHero:
         """
         with app.app_context():
             due = seed_periods[0].start_date
-            # The settle day IS the due date, so days_paid_before_due == 0 (on
-            # time).  It was a noon-UTC instant until plan step X-f1, chosen so
-            # the display-timezone conversion landed back on the same civil day;
-            # the column stores that day directly now, so the arithmetic is
-            # exact rather than zone-dependent.
+            # The day paid IS the due date: 0 days early, which is on time.
             paid = due
             _txn(db, seed_user, seed_periods[0], "R", "Rent", "1200.00",
                  actual="1200.00", due_date=due, settled_on=paid)
@@ -529,10 +526,11 @@ class TestTheChartReadsTheDerivedOrdinal:
                 f"holds, which is loaded as a column tuple"
             )
 
-    def test_no_settled_expense_row_query_loads_a_pay_period(
-        self, app, seed_user, seed_periods, db,
+    @pytest.mark.parametrize("band", [PlanBand.HOLDS_MONEY, PlanBand.SETTLED])
+    def test_no_expense_row_query_loads_a_pay_period(
+        self, app, seed_user, seed_periods, db, band,
     ):
-        """Neither window's ROW query hydrates ``Transaction.pay_period``.
+        """Neither window's ROW query hydrates ``Transaction.pay_period``, of either band.
 
         The legs half (leaf ``balance:X-bi-6-1b``) loads the parent's period
         by design; no transfer is seeded here, so this grades the row query
@@ -557,16 +555,17 @@ class TestTheChartReadsTheDerivedOrdinal:
             # for byte (plan step CC-4-3); the assertion is about the loader.
             cash_flow = CashFlowSet.single(seed_user["account"])
             with pay_periods_hydrated() as hydrated:
-                by_period = spending_analysis.query_settled_expenses(
+                by_period = spending_analysis.query_expenses(
                     cash_flow, seed_user["scenario"].id,
-                    Paychecks((seed_periods[0].id, seed_periods[1].id)),
+                    Paychecks((seed_periods[0].id, seed_periods[1].id)), band,
                 )
-                by_span = spending_analysis.query_settled_expenses(
+                by_span = spending_analysis.query_expenses(
                     cash_flow, seed_user["scenario"].id,
                     AttributionSpan(
                         seed_periods[0].start_date,
                         last_covered_day(seed_periods[1]),
                     ),
+                    band,
                 )
 
             # Both loads must actually return rows, or "nothing was
@@ -578,7 +577,7 @@ class TestTheChartReadsTheDerivedOrdinal:
             # arm reads it).
             assert len(by_period) == 2 and len(by_span) == 2
             assert hydrated == [], (
-                "a settled-expense query hydrated a PayPeriod.  This asserts "
+                "an expense query hydrated a PayPeriod.  This asserts "
                 "the QUERY's loader, not that nothing downstream reads the "
                 "relationship: since the surprises list began pricing through "
                 "cash_ledger (2026-09-05), rule 4's loan arm reads "

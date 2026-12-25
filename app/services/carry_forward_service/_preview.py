@@ -19,10 +19,10 @@ from app.services.cash_ledger import (
     DefinitionDay,
     amounts_by_key,
     stated_prices,
-    unspent_budget,
 )
+from app.services.money_moved import purchases_of
 from app.services.pay_calendar import DerivedPeriod
-from app.services.row_valuation import purchases_total
+from app.services.planned_and_spent import planned_and_spent
 from app.services.transfer_legs import PlanItem, TransferLeg, cell_key, leg_of
 
 from ._carried_dates import _CarriedDate, _discrete_dates, _transfer_dates
@@ -122,6 +122,9 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
             ``sum(entries)`` of the source row
             -- the actual amount the source will settle at.  ``None``
             for every other plan.
+        holds_purchases: The same plans.  Whether anything was bought under it,
+            which an ``entries_sum`` of ``$0.00`` does not say: a purchase and
+            its whole refund come to nothing too.
         leftover: The same plans.  ``max(0, estimated - entries_sum)``
             -- the amount that would roll forward, or, of a returning one,
             that stays in checking.  ``None`` for every other plan.
@@ -153,7 +156,7 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
             (``transfer_service.PayoffMove.says``).  ``None`` for every other
             kind, and for a blocked one, whose ``block_reason`` says why.
 
-    Pylint: ``too-many-instance-attributes`` (14/7) -- this is a cohesive
+    Pylint: ``too-many-instance-attributes`` (15/7) -- this is a cohesive
     value record -- one source row's planned carry-forward action -- read
     flat by its sole consumer, the carry-forward preview modal, which
     iterates ``preview.plans`` and renders one list item per plan.  The
@@ -171,6 +174,7 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
     block_reason_code: Optional[str] = None
     block_reason: Optional[str] = None
     entries_sum: Optional[Decimal] = None
+    holds_purchases: bool = False
     leftover: Optional[Decimal] = None
     target_estimated_before: Optional[Decimal] = None
     target_estimated_after: Optional[Decimal] = None
@@ -471,18 +475,16 @@ def _build_envelope_plan(
     Returns:
         The plan, its destination fields at their defaults.
     """
-    entries_sum = purchases_total(source_txn.purchases)
-    # The leftover is the one producer's (``cash_ledger.unspent_budget``), the
-    # term the amount model adds to the target once the source is linked: its
-    # refund rule and its overspend floor (ruling bank_import:R-IK) are stated
-    # there once.
-    leftover = unspent_budget(budget, source_txn.purchases)
+    # What is left is the figure the amount model adds to the target once the
+    # source is linked (``cash_ledger._carry``): the one value answers both.
+    money = planned_and_spent(source_txn, budget)
     return CarryForwardPlan(
         item=source_txn,
         kind=kind,
         budget=budget,
-        entries_sum=entries_sum,
-        leftover=leftover,
+        entries_sum=money.spent,
+        holds_purchases=bool(purchases_of(source_txn)),
+        leftover=money.left,
     )
 
 
@@ -525,7 +527,7 @@ def _resolve_envelope_target_fields(
         ``base + leftover`` once the source is linked to it: the amount
         model adds the source's unspent budget to the row's own amount
         (``cash_ledger.amounts_by_key``), which is what *leftover* is
-        (``cash_ledger.unspent_budget``).  ``target_will_be_generated``
+        (:func:`_build_envelope_plan`).  ``target_will_be_generated``
         flags the three cases where a new row appears (engine-generated
         canonical, fresh override row, or a rule-less definition's row
         placed in the target, ruling **R-BAL44**) so the modal can word it

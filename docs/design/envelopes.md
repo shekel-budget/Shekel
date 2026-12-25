@@ -367,7 +367,7 @@ design settles.
 |---|---|
 | the grid and its subtotals | the plan's pay period (`balance_at/_item_cash.py`, `_cash_periods.py`) |
 | what is still due, on the dashboard | unpaid items by the plan's pay period, the current paycheck's and the next one's (`dashboard_service/_pulse.py`) |
-| the Spending report | settled items only, so an open envelope's purchases are missing (`spending_analysis.py`) |
+| the Spending report | the plan's due date, or its paycheck's first day without one; an open envelope's purchases count since step#6232 (`spending_analysis.py`) |
 | matching a bank line | an unpaid plan is looked for near the days of its own paycheck (`statement_match/_subjects.py`) |
 | the reconcile list, the companion's page | the plan's pay period |
 
@@ -377,8 +377,8 @@ design settles.
 
 - `app/services/carry_forward_service/`, its route and its window, and `app/services/carry_link.py`;
 - `transactions.rolled_into_id`, with its key, its checks and its index, and the refusal to take
-  back a leftover already spent (`reject_revert_of_a_spent_carry`). `unspent_budget`
-  (`app/services/cash_ledger/_carry.py`) stays: it is section 4's `left`;
+  back a leftover already spent (`reject_revert_of_a_spent_carry`). `left`
+  (`app/services/planned_and_spent.py`) stays: it is section 4's `left`;
 - `transaction_templates.is_envelope`, `Transaction.tracks_purchases` and the "Track individual
   purchases" checkbox, which the setting replaces (step#6530). step#6376 then lets an expense that
   is unpaid until paid take purchases;

@@ -420,7 +420,7 @@ def preload_side_records(transfers: Iterable[Transfer]) -> None:
 
     ONE statement where SQLAlchemy's ``selectinload`` over the two
     relationships is two, and it takes transfers the caller has ALREADY
-    loaded, which a loader option cannot: the Spending report's settled items
+    loaded, which a loader option cannot: the Spending report's items
     are loaded by the plan-item loader's query
     (``cash_flow_set.load_plan_items``).
     It replaced ``covering_movements_by_leg``, a ``{(transfer id, account
@@ -430,7 +430,7 @@ def preload_side_records(transfers: Iterable[Transfer]) -> None:
     **Called by a reader that READS records, and by no other**
     (**ruling#2136**): the plan-item loader for a screen that asks
     (``cash_flow_set.load_plan_items``' ``side_records``, which the Spending
-    report's settled items in ``spending_analysis`` ask for), the reconcile
+    report's items in ``spending_analysis`` ask for), the reconcile
     writer's ticked transfers, whose settles read them
     (``reconcile_service._transfers``), the transfer popover and its PATCH
     (``routes/transfers``) and, for one transfer's two sides,
@@ -649,7 +649,7 @@ def grid_transfer_legs(
     (:func:`recorded_transfer_legs`).  It pre-loaded every side's list until
     that ruling, one statement per render that nothing read.  The one reader
     that DOES read a record has it pre-loaded by the loader it reaches this
-    through: the Spending report's settled items by
+    through: the Spending report's items by
     ``cash_flow_set.load_plan_items``' ``side_records``, which
     ``spending_analysis`` asks for.
 

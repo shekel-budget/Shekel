@@ -22,7 +22,7 @@ import logging
 
 from app.exceptions import ValidationError
 from app.models.transaction import Transaction
-from app.services.row_valuation import purchases_total
+from app.services.money_moved import spent_on
 from app.services.settle_day import SettleDay
 from app.services.status_seam import Settlement, apply_status_change
 from app.services.transaction_service._status_rules import settled_status_id
@@ -244,8 +244,8 @@ def settle_from_entries(
         new_status_id=new_status_id,
         # What the close BOOKS, computed for the log rather than read back off
         # the row: a ``purchases`` settlement stores nothing to read.
-        # ``purchases_total`` answers ``Decimal("0")`` for an empty entry list,
-        # which is the carry-forward "no spend, full rollover" case.
-        settled_amount=str(purchases_total(txn.purchases)),
+        # ``spent_on`` answers ``Decimal("0")`` where nothing is recorded, which
+        # is the carry-forward "no spend, full rollover" case.
+        settled_amount=str(spent_on(txn)),
         settled_on=txn.settled_on.isoformat(),
     )

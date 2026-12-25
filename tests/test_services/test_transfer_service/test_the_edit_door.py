@@ -389,9 +389,8 @@ class TestUpdateTransfer:
         Defense-in-depth for the route layer: any caller that
         forgets to pass a settle day when transitioning to a settled
         status (Paid/Received/Settled) still produces side records with
-        a recorded ``settled_on`` day -- the dashboard's "paid
-        on time" indicator and the legs' ``days_paid_before_due``
-        analytics rely on it.  Each side's day is its payment RECORD's
+        a recorded ``settled_on`` day -- the Spending page's "Bills
+        on time" relies on it.  Each side's day is its payment RECORD's
         since plan step ``balance:X-bi-6-4d-2``; the shadows carried it until
         then (ruling R-BAL167 class 1, plan step balance:X-bi-6-4d-2).
         """
@@ -421,7 +420,7 @@ class TestUpdateTransfer:
 
         **This test asserted that ``settled_on=None`` could settle a transfer
         with NO day, and it pinned the defect** (finding **N-183**).  That is
-        precisely the row ``balance_predicates.settled_day`` refuses -- a
+        precisely the row the balance walk refused then -- a
         settled row whose money moved on no recorded day -- so the assertion
         was defending a 500 on every balance surface that folds the pair.  The
         caller it named is gone too: ``_apply_shadow_update`` passed an explicit

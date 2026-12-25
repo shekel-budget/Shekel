@@ -198,9 +198,9 @@ class TestTheDueDateAndEachSidesSettleDay:
     ):
         """Clearing a settled transfer's day cannot be asked; reverting is the way.
 
-        The other half of finding **N-183**.  A settled row with no day is the
-        state ``balance_predicates.settled_day`` REFUSES, so letting an edit
-        produce one would turn a form submission into a 500 on every balance
+        The other half of finding **N-183**.  A settled row with no day was a
+        state the balance walk refused, so an edit that produced one turned a
+        form submission into a 500 on every balance
         surface that folds the row.  The service refused ``settle_day=None``
         with a ``ValidationError`` ("cannot be cleared") until plan step
         ``balance:X-bi-6-4c-3``; since then a door states a day PER SIDE as a

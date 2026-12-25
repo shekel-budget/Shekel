@@ -26,6 +26,7 @@ from app import ref_cache
 from app.enums import LeftoverAnswerEnum
 from app.exceptions import NotFoundError, ValidationError
 from app.services import match_press, match_withdrawal, movement_removal
+from app.services.money_moved import Share, purchases_of
 from app.services.movement_account import re_point_movement
 from app.services.owned_transaction import load_owned_transaction
 from app.services.settle_day import recorded_settle_day
@@ -724,15 +725,13 @@ def delete_entry(
 
 def get_entries_for_transaction(
     transaction_id: int, user_id: int,
-) -> list[TransactionEntry]:
-    """Return a transaction's PURCHASES, in ``TransactionEntry.listed_order``.
+) -> list[Share]:
+    """Return a transaction's PURCHASES, in the order its list shows them.
 
     Validates ownership before returning them.  The purchases and never the
-    whole family (:attr:`~app.models.transaction.Transaction.purchases`,
-    ruling **R-BAL68**): the status seam's covering movement is an entry the
-    seam wrote for the row's own close, and the list this feeds
-    (``grid/_transaction_entries.html`` through the HTMX refresh) is what
-    the owner reads back as what they spent.
+    row's own payment (:func:`app.services.money_moved.purchases_of`, ruling
+    **R-BAL68**): the list this feeds (``grid/_transaction_entries.html``
+    through the HTMX refresh) is what the owner reads back as what they bought.
 
     Args:
         transaction_id: The parent transaction ID.
@@ -748,4 +747,4 @@ def get_entries_for_transaction(
 
     txn = load_owned_transaction(transaction_id, owner_id)
 
-    return txn.purchases
+    return purchases_of(txn)

@@ -81,9 +81,9 @@ class TestTheEntryListContextHasOneProducer:
     projection had already released its reservation -- 9 of 9 such purchases
     on the 2026-08-13 production clone.
 
-    A missing key cannot fail loudly in Jinja, so it is graded here instead:
-    the producer supplies the whole context, and the macro is asserted to
-    unpack every key of it.
+    A page is handed the whole list as ONE value since step#6232
+    (``entry_service.PurchaseList``), so it cannot be handed all of it but
+    one part, and the test that every key was unpacked went with the keys.
     """
 
     def test_the_dict_carries_the_posted_indicator(
@@ -118,43 +118,14 @@ class TestTheEntryListContextHasOneProducer:
 
             data = _lists([txn])[txn.id]
             unobserved_id = unobserved.id
+            posted = {line.id for line in data.lines if line.posted_on is not None}
 
-        assert data["posted_ids"] == {inside.id, outside.id}, (
+        assert posted == {inside.id, outside.id}, (
             "a purchase with a recorded posting day has left the account, "
             "whichever side of a declared balance its day falls on; one with "
             "no posting day has not"
         )
-        assert unobserved_id not in data["posted_ids"]
-
-    def test_the_grid_macro_unpacks_every_key_the_producer_returns(
-        self, app, seed_user, seed_periods_today,
-    ):
-        """The macro's ``{% set %}`` list covers the whole context.
-
-        The negative control for the defect itself: delete ``posted_ids``
-        from ``_grid_row_macros.html`` and this fails, where the rendered page
-        would have gone on looking plausible.
-        """
-        from pathlib import Path
-
-        with app.app_context():
-            txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("150.00"))
-            db.session.commit()
-            produced = set(_lists([txn])[txn.id])
-
-        macro = Path(app.root_path) / "templates/grid/_grid_row_macros.html"
-        source = macro.read_text(encoding="utf-8")
-        unset = {
-            key for key in produced
-            if f"{{% set {key} = _entry_data.{key} %}}" not in source
-        }
-        assert not unset, (
-            f"_grid_row_macros.html does not unpack {sorted(unset)} from "
-            "_entry_data, and Jinja answers a membership test against an "
-            "Undefined as False SILENTLY -- so the partial would render the "
-            "wrong arm rather than raising"
-        )
+        assert unobserved_id not in posted
 
 
 class TestTheAmountFenceIsGone:

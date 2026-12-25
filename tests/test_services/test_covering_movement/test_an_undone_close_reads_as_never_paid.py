@@ -20,8 +20,11 @@ from app.services.balance_at import BalanceContext
 from app.services.cash_ledger._amounts import _entry_aware_amount
 from app.services.dashboard_service._bills import _entry_progress_fields
 from app.services.dashboard_service._pulse import _row_still_due
-from app.services.entry_service import EntryDetails
-from app.services.entry_service._sums import build_entry_lists_dict, build_entry_sums_dict
+from app.services.entry_service import (
+    EntryDetails,
+    build_entry_lists_dict,
+    build_entry_sums_dict,
+)
 from app.services.pay_calendar import FiledRow, calendar_for
 from tests._test_helpers import (
     create_savings_account,
@@ -137,7 +140,7 @@ class TestAnUndoneCloseReadsAsNeverPaid:
                 owner_accounts(envelope.user_id),
                 envelope.user_id,
             )
-            assert listed[envelope.id]["entries"] == []
+            assert listed[envelope.id].lines == []
             assert entry_service.get_entries_for_transaction(
                 envelope.id, seed_user["user"].id,
             ) == []

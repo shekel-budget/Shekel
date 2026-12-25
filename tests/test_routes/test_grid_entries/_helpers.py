@@ -69,7 +69,7 @@ def _lists(rows):
         rows: The rows to build entry-list contexts for.
 
     Returns:
-        The ``{txn_id: entry_list_view}`` mapping.
+        The ``{txn_id: PurchaseList}`` mapping.
     """
     budgets = {}
     periods = {}

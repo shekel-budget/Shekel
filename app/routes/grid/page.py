@@ -35,7 +35,11 @@ from app.services.account_resolver import (
 from app.services.balance_at import BalanceContext
 from app.services.cash_flow_set import CashFlowSet
 from app.services.movement_account import OwnerAccounts, owner_accounts
-from app.services.entry_service import build_entry_lists_dict, build_entry_sums_dict
+from app.services.entry_service import (
+    PurchaseList,
+    build_entry_lists_dict,
+    build_entry_sums_dict,
+)
 from app.services.grid_view_service import RowKey
 from app.services.statement_match import awaiting_review_count
 from app.services.transaction_service import credit_opens_the_popover_by_key
@@ -452,13 +456,13 @@ class _GridEntryMaps(NamedTuple):
     Attributes:
         entry_sums: ``{txn_id -> sums}``, the cell template's
             "spent / budget" progress aggregate.
-        entry_lists: ``{txn_id -> entry_list_view}``, the inline mobile
+        entry_lists: ``{txn_id -> its PurchaseList}``, the inline mobile
             entries list per envelope card, rendered server-side to avoid
             per-card HTMX fan-out.
     """
 
     entry_sums: dict[int, dict]
-    entry_lists: dict[int, dict]
+    entry_lists: dict[int, PurchaseList]
 
 
 def _build_entry_maps(

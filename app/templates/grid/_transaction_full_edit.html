@@ -503,7 +503,7 @@
       an envelope holding any was refused (step#6230): it lists them, since
       they count, and the list says why it takes no more
       (`entry_service.hand_purchase_refusal`). -#}
-  {% if txn.tracks_purchases and (txn.purchases or not cancelled) %}
+  {% if txn.tracks_purchases and (holds_purchases or not cancelled) %}
   <hr class="my-2">
   <div class="small fw-semibold mb-1">{{ "Redemptions" if is_cash_back else "Purchases" }}</div>
   {#- An envelope closed from its purchases records what they add up to, so one

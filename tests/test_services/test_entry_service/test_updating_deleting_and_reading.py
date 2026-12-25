@@ -376,7 +376,7 @@ class TestGetEntries:
     def test_get_entries_ordered_by_date(
         self, app, db, seed_user, seed_entry_template,
     ):
-        """Entries returned in purchased_on ASC order."""
+        """The purchases come back by the day each was made, earliest first."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
             user = seed_user["user"]
@@ -394,9 +394,7 @@ class TestGetEntries:
             )
 
             assert len(entries) == 3
-            assert entries[0].description == "First"
-            assert entries[1].description == "Second"
-            assert entries[2].description == "Third"
+            assert [entry.name for entry in entries] == ["First", "Second", "Third"]
 
     def test_get_entries_empty(
         self, app, db, seed_user, seed_entry_template,

@@ -1,13 +1,9 @@
-"""What a SET of purchases adds up to, and the contexts a screen renders.
+"""What a SET of purchases adds up to, and the figures an envelope's cell draws.
 
-``entry_service``'s derivation half: the pure per-set reductions (how much is on
-a card, the percent complete; what is spent, left or over is
-:mod:`app.services.planned_and_spent`'s)
-and the three builders that assemble the whole context an envelope's cell or
-entry list renders from.  One builder is not pure since plan step
-``credit_card:CC-5-4a-5``: :func:`build_entry_lists_dict` asks
-:mod:`._removals` once per screen what each purchase's X would free, a read
-of the statement matches.
+``entry_service``'s arithmetic half: how much is on a card, the percent
+complete, and the builder of what the grid's cell and the phone card draw.  What
+is spent, left or over is :mod:`app.services.planned_and_spent`'s, and the list
+of purchases :mod:`._lines`'.
 
 **The in-period CHECK is no longer here**, and it left at pay-calendar plan
 step C4-a-3 (ruling **R-PC31**).  It was ``check_purchase_date_in_period``,
@@ -20,8 +16,6 @@ period search runs are one spelling rather than two that agreed by hand.
 **Nothing here writes**, which is why it is the leaf: the write doors
 (:mod:`._doors`) read the reductions from here and nothing here reads them, so
 the arrow runs one way and neither half can grow a cycle through the other.
-(:mod:`._removals` -- read here, never reading ``_doors`` -- keeps the arrow
-one way.)
 
 **The sum of ALL of a row's purchases is NOT here**: it is
 :func:`app.services.money_moved.spent_on`, below the cash and loan tiers, because
@@ -35,22 +29,9 @@ Architecture:
 from collections.abc import Iterable
 from decimal import Decimal
 
-from app.models.transaction_entry import TransactionEntry
-from app.services.account_projection import is_revolving
-from app.services.entry_service._removals import (
-    PurchaseControls,
-    purchase_controls,
-)
-from app.services.movement_account import (
-    OwnerAccounts,
-    PurchaseChoices,
-    on_a_card,
-    purchase_card,
-    purchase_choices,
-)
-from app.services.pay_calendar import DerivedPeriod
-from app.services.planned_and_spent import PlannedAndSpent, planned_and_spent
-from app.services.transfer_legs import PlanItem
+from app.services.money_moved import Share, movement_figure_for, purchases_of
+from app.services.movement_account import purchase_card
+from app.services.planned_and_spent import planned_and_spent
 from app.utils.money import percent_complete
 
 
@@ -102,26 +83,34 @@ def purchase_amount(magnitude: Decimal, *, records_a_refund: bool) -> Decimal:
     return -magnitude if records_a_refund else magnitude
 
 
-def spent_on_a_card(purchases: Iterable[TransactionEntry]) -> Decimal:
-    """Return how much of an envelope's spending is ON A CARD, for the cell's "on CC".
+def spent_on_a_card(purchases: Iterable[Share]) -> Decimal:
+    """Return how much of one envelope's spending is ON A CARD, for the cell's "on CC".
 
     **On a card is one rule** (task#3143,
-    :func:`~app.services.movement_account.on_a_card`): a purchase on a card other
-    than its row's account, which is how the CC tick files one.  A ``$120.00``
-    tick in an ``$800.00`` envelope is ``120.00`` here.
+    :func:`~app.services.movement_account.purchase_card`): a card other than the one
+    its row lives on, which is where the CC tick files a purchase.  A ``$120.00`` tick
+    in an ``$800.00`` envelope is ``120.00`` here, and the list marks that purchase.
 
-    The predicate reads each purchase's row, which is the caller's and in the
-    identity map, and the account of a purchase off its row's account.
+    The rule is asked once an account, not once a purchase, so a cell holding eight
+    card purchases reads the card once.
 
     Args:
-        purchases: The row's purchases, each one's ``transaction`` and ``account``
-            loadable.
+        purchases: The row's purchases.
 
     Returns:
-        Their sum, ``Decimal("0")`` where none is on a card.
+        Their sum in the row's own direction, ``Decimal("0")`` where none is on a card.
     """
+    by_account: dict[int, list[Share]] = {}
+    for share in purchases:
+        by_account.setdefault(share.side.account_id, []).append(share)
     return sum(
-        (entry.amount for entry in purchases if on_a_card(entry)), Decimal("0"),
+        (
+            movement_figure_for(share.plan, share.amount)
+            for account_id, shares in by_account.items()
+            if purchase_card(shares[0].plan, account_id) is not None
+            for share in shares
+        ),
+        Decimal("0"),
     )
 
 
@@ -190,7 +179,7 @@ def build_entry_sums_dict(
     """
     result: dict[int, dict] = {}
     for txn in transactions:
-        purchases = txn.purchases
+        purchases = purchases_of(txn)
         if purchases:
             money = planned_and_spent(txn, budgets[txn.id])
             result[txn.id] = {
@@ -204,324 +193,6 @@ def build_entry_sums_dict(
                 "pct": pct_complete(money.spent, money.planned),
             }
     return result
-
-
-def build_entry_lists_dict(
-    transactions: "list[PlanItem]",
-    budgets: dict[int, Decimal],
-    periods: "dict[int, DerivedPeriod]",
-    owner: OwnerAccounts,
-    viewer_id: int,
-) -> dict[int, dict]:
-    """Build a {txn_id: entry_list_data} mapping for envelope transactions.
-
-    Pre-computes the entry-list rendering inputs that
-    ``_render_entry_list`` in ``app/routes/entries.py`` produces per
-    HTMX request, so the mobile grid macro can render entries inline
-    on the initial grid response instead of lazy-loading them one
-    request per envelope card.  With 6 visible pay periods and ~10
-    envelope templates each, the lazy-load fan-out is ~60 parallel
-    GETs on the entries endpoint, which exceeds the
-    ``RATELIMIT_DEFAULT`` ceiling of ``30 per minute`` and leaves the
-    over-limit cards stuck on the loading spinner.  Server-side
-    rendering eliminates the fan-out entirely.
-
-    Only purchase-tracking rows (``txn.tracks_purchases``) get an entry,
-    matching the macro's guard for whether to render the inline entries
-    section.  Non-tracking transactions are silently skipped.
-
-    **The filter comes FIRST, before any other question is asked of an item**
-    (finding#2050), so a caller hands this every item it draws, rows and
-    transfer sides alike.  The controls read below asked its question of every
-    item and the filter ran after it: a transfer side, which tracks no
-    purchase and has no ``id`` of its own, could not be handed in, and a bill
-    that tracks none spent a place in the match query on a list nobody
-    draws.  Each purchase's controls are answered alone
-    (:func:`~app.services.match_withdrawal.pending_for_each`), so narrowing
-    the read to the envelopes changes no envelope's answer.
-
-    Expects ``entries`` and ``template`` eager-loaded on the
-    Transaction objects.  **It was PURE from plan step X-f3b** (ruling
-    **R-FM** made the posted indicator a question about the PURCHASE, which
-    dropped the clearing rule's per-account read) **until plan step
-    ``credit_card:CC-5-4a-5``**, which gives every purchase's X the bank lines
-    it would leave unexplained (ruling **R-CC80**): that is a question about
-    the statement matches, asked here ONCE for every envelope the screen draws
-    (:func:`~app.services.entry_service._removals.purchase_controls` -- a
-    match-member query, and the act and line loads only where a match names
-    a purchase), never once per envelope.
-
-    **The PAYCHECK SPANS arrive as an argument** (pay-calendar plan step
-    C4-a-3, ruling **R-PC34**), for the reason *budgets* does in
-    :func:`build_entry_sums_dict`.  The
-    out-of-period warning read ``txn.pay_period.end_date`` through the ORM
-    relationship -- a stored column plan step **C4-c** dropped, and a lazy load
-    per distinct paycheck issued from inside a render.  Each caller already
-    holds the spans it needs and holds them by a different route: ``/grid``
-    from the DERIVED window its own query scoped ``pay_period_id IN (...)``
-    to, the companion page from the ONE period its query filtered on, and the
-    two single-row fragments from the calendar they derive for their row.
-    Deriving a second answer here would be the redundant read this arc exists
-    to remove -- the argument
-    :func:`~app.services.grid_view_service.due_captions_by_key` makes for the
-    same shape one step earlier.
-
-    **The OWNER's accounts arrive as an argument too** (plan step
-    ``credit_card:CC-5-2``), for the add-purchase form's account picker and,
-    since task#2930, its CC tick: each row's choices are
-    :func:`~app.services.movement_account.purchase_choices` over them, the one
-    spelling the purchase door tests against (ruling#3227).
-    An argument and NOT a default, so that a caller which forgets it fails
-    loudly rather than rendering a form with no picker on the initial grid
-    while the HTMX refresh renders one -- the exact two-callers shape
-    :func:`entry_list_view` exists to make unrepresentable.
-
-    Args:
-        transactions: The plan items a screen draws, rows and transfer
-            sides alike (:data:`~app.services.transfer_legs.PlanItem`); a
-            purchase-tracking row's ``entries`` and ``template`` accessible.
-        budgets: ``{transaction_id: Decimal}`` covering every
-            purchase-tracking row in *transactions* (see
-            :func:`build_entry_sums_dict`), forwarded to
-            :func:`entry_list_view`.
-        periods: ``{budget.pay_periods.id: DerivedPeriod}`` covering every
-            paycheck the *transactions* are filed in.  Indexed with ``[]`` for
-            *budgets*' reason: a row whose paycheck is missing means the caller
-            built this map from a different row set than it is rendering, and a
-            silent skip would drop an out-of-period warning the screen owes.
-        owner: The rows' OWNER's
-            :class:`~app.services.movement_account.OwnerAccounts`
-            (:func:`~app.services.movement_account.owner_accounts`).  The
-            owner's, never the requester's: a companion's page renders the
-            owner's picker (ruling **R-CC11**).
-        viewer_id: The SESSION's user -- the rows' owner on the grid and the
-            phone card, a companion on the companion page -- so only the
-            owner's lists name the owner's bank lines (rulings **R-CC130** /
-            **R-CC132**).  An argument and not a default, for *owner*'s
-            reason: a caller that forgot it must fail rather than draw the
-            owner's statement for whoever is looking.
-
-    Returns:
-        dict mapping envelope transaction ID to one
-        :func:`entry_list_view` -- the WHOLE context
-        ``grid/_transaction_entries.html`` renders an envelope from.
-
-        Empty dict when no transaction in the input has an envelope
-        template.
-
-    Raises:
-        KeyError: A row is filed in a paycheck *periods* does not cover, or
-            priced by a *budgets* that does not hold it.  **The two subscripts
-            are written on separate lines below so a traceback says WHICH**:
-            they key on different id spaces -- ``txn.id`` against
-            ``txn.pay_period_id`` -- and a ``KeyError`` carrying a bare int
-            from one physical line cannot be attributed to either map, let
-            alone to a table.  Named by adversarial review, 2026-08-31.
-    """
-    envelopes = [txn for txn in transactions if txn.tracks_purchases]
-    controls = purchase_controls(envelopes, viewer_id)
-    return {
-        txn.id: entry_list_view(
-            txn.purchases,
-            planned_and_spent(txn, budgets[txn.id]),
-            periods[txn.pay_period_id],
-            purchase_choices(txn, owner),
-            controls[txn.id],
-        )
-        for txn in envelopes
-    }
-
-
-def entry_list_view(
-    entries: list[TransactionEntry],
-    money: PlannedAndSpent,
-    period: "DerivedPeriod",
-    choices: PurchaseChoices,
-    controls: PurchaseControls,
-) -> dict:
-    """Return the WHOLE derived context one envelope's entry list renders from.
-
-    **The ONE producer of that context, and it exists because a caller-built
-    one was measured wrong.**  ``grid/_transaction_entries.html`` was assembled
-    independently by the HTMX refresh (``routes/entries.py``) and by the grid
-    macro (via :func:`build_entry_lists_dict`), and only the refresh supplied
-    the indicator's key -- so on every INITIAL render of the grid, the mobile
-    card, the companion view and the full-edit popover, the template asked a
-    Jinja ``Undefined``, which answers ``False`` silently.  Every already-posted
-    purchase read *"Not yet seen on a statement, so the budget is still held
-    back"* while the projection had already released its reservation: the screen
-    contradicted the number beside it, on 9 of 9 such purchases on the
-    2026-08-13 production clone (`$640.70`).
-
-    Two callers assembling one template's context is the shape; a forgotten key
-    was the instance.  Returning the whole context from one place makes the
-    omission unrepresentable at the service tier -- the route splats this
-    mapping rather than naming its keys.
-
-    **The indicator asks the PURCHASE since plan step X-f3b, not the account**
-    (ruling **R-FM**).  It asked whether a typed balance held it
-    (:class:`~app.services.cash_ledger.StatementCoverage`), so the
-    tooltip had a THIRD state -- a purchase whose posting day is recorded but
-    which no assertion covers yet -- captioned *"the budget is still held
-    back"*.  That sentence is now false.  The screen therefore asks the question
-    the reservation asks, has this purchase posted, and the two cannot disagree
-    because one fact is behind both.  It also drops a ``coverage_for`` read per
-    rendered ACCOUNT from every grid render.
-
-    **It no longer takes the TRANSACTION at all** (pay-calendar plan step
-    C4-a-3).  The row was read for exactly one thing -- ``txn.pay_period``, to
-    bound the out-of-period warning against the STORED ``end_date`` plan step
-    **C4-c** dropped -- and every other input was already an argument, so once
-    the span became one too the parameter had nothing left to answer.
-
-    **That is a third argument a caller must pair correctly, and the honest
-    statement is where the pairing is MADE rather than that it cannot go
-    wrong.**  It went the other way for one value: the period used to be
-    derived from *txn* here, so a period belonging to another row was not
-    expressible, and now it is -- the same exposure *entries* and *money*
-    already carried.  What holds it is that ``app/`` has exactly TWO callers
-    and each derives the period from the ROW's own ``pay_period_id``:
-    :func:`build_entry_lists_dict` indexes its map with it, and
-    ``routes.entries._render_entry_list`` resolves it through
-    :meth:`~app.services.pay_calendar.PayCalendar.require_period`.  A guard
-    here would be a fence over a shape neither caller can produce, which is
-    what the arc is removing rather than adding.
-
-    Args:
-        entries: The transaction's PURCHASES
-            (:attr:`~app.models.transaction.Transaction.purchases`, never the
-            family: the seam's covering movement is not a purchase, ruling
-            **R-BAL68**), already loaded and in ``listed_order``.
-            Taken as an argument because the callers load them differently
-            -- the route through the owner-scoped
-            :func:`get_entries_for_transaction`, the grid off an eager-loaded
-            relationship -- and neither may lose its scoping to share this
-            derivation.
-        money: The row's RESOLVED amount (:func:`~app.services.cash_ledger
-            .amounts_by_key`, never the column, which a derived row leaves NULL)
-            beside everything recorded for it
-            (:func:`~app.services.planned_and_spent.planned_and_spent`), which is
-            more than *entries* where one payment closed the envelope.
-        period: The paycheck the entries' row is FILED in, as the owner's pay
-            calendar DERIVES it.  It bounds the out-of-period warning below,
-            and it is a :class:`~app.services.pay_calendar.DerivedPeriod`
-            rather than an ORM ``PayPeriod`` because a period's span is the
-            derivation over the owner's paydays, not the column the table
-            stores beside them.
-        choices: What the forms offer a purchase under this row
-            (:func:`~app.services.movement_account.purchase_choices` over the
-            OWNER's accounts): the accounts a NEW purchase may name,
-            the row's own first (plan step
-            ``credit_card:CC-5-2``, ruling#3227; the purchase door admits
-            exactly these, so the form offers what the door takes), and the
-            cards the CC tick offers (task#2930).  A fourth argument
-            the callers pair the way they pair *period*:
-            :func:`build_entry_lists_dict` derives it per row from the one set
-            it is handed, and ``routes.entries._render_entry_list`` from the
-            row's owner.
-        controls: The list's
-            :class:`~app.services.entry_service._removals.PurchaseControls`
-            (:func:`~app.services.entry_service._removals.purchase_controls`):
-            what removing each purchase would withdraw, covering at least
-            *entries* -- the grid's one read over every envelope, or the
-            fragment's over its one row -- and whether the owner is looking.
-            Its removals are indexed with ``[]`` for *budgets*' reason: a
-            purchase missing from them is a caller that read a different set,
-            and an X drawn with no caption over a matched purchase is the
-            silent withdrawal ruling **R-CC80** forbids.
-
-    Returns:
-        The thirteen keys the template consumes:
-
-          - ``entries``: the list as given.
-          - ``accounts``: *choices*' accounts.  The template renders its
-            ``<select name="account_id">`` only when it holds more than one
-            (ruling **R-CC34**: with one choice there is no control, and the
-            door's ``None`` arm files the purchase on the row's account) --
-            so an owner with no card is offered no "Paid from" picker (nor,
-            since task#2930, a CC tick: there is no card for it to
-            mean).
-          - ``tick_cards``: *choices*' cards.  The template draws the CC tick
-            only when there is one, and a "Which card" pick beside it only
-            when there are two or more (ruling#2888); the tick posts
-            ``is_credit`` (loaded as ``on_card``) and the pick
-            ``card_account_id``.
-          - ``cards_on`` (dict[int, Account | None]): the card each purchase
-            is on (``movement_account.purchase_card``, which the edit door
-            reads too), for the edit form's tick and its pick
-            (task#3142): the pick naming that card, where it is on one, so an
-            untouched Save posts back what the door reads and moves nothing.
-          - ``on_a_card`` (dict[int, bool]): whether each purchase is on a
-            card (:func:`~app.services.movement_account.on_a_card`, the
-            predicate the cell's "on CC" sum reads, task#3143):
-            the list's card mark and the edit form's tick drawn ticked.  Not
-            the posted indicator, which is every purchase's (the predicate's
-            docstring says why).  A map rather than a set, so a
-            caller that forgets the key raises at ``on_a_card[entry.id]``
-            rather than answering ``False``: the trap the posted indicator
-            fell in on every initial render (this docstring's opening).
-          - ``counts_on_a_card`` (dict[int, bool]): whether each purchase's
-            money moved on a credit card, which decides what the posted
-            indicator SAYS: until it is ticked or its posting day recorded, a
-            purchase on a card counts on top of the balance typed for the card
-            and holds no budget back (ruling#5060).  Not ``on_a_card``,
-            which is ``False`` for a purchase under a row that itself lives on
-            the card.  A map for that key's reason.
-          - ``remaining`` (Decimal): what was planned less everything recorded
-            under it, a payment as well as a purchase (**ruling#6878**), below
-            zero where more was spent than planned: *money*'s signed figure.
-          - ``out_of_period_ids`` (set[int]): entry IDs whose ``purchased_on``
-            falls outside *period*, surfacing the OP-4 date-awareness warning.
-            Informational: nothing refuses such a purchase, because a
-            late-posting one legitimately falls outside its row's paycheck.
-            It asks ``purchased_on`` and never ``settled_on``, which is the
-            distinction the column split exists for -- "is this purchase
-            budgeted to the right pay period" is a BUDGET-clock question, and
-            when the money reached the bank is a cash-clock fact belonging to
-            the balance fold.
-          - ``posted_ids`` (set[int]): entry IDs whose bank posting day is
-            recorded, so their money has left the account and their envelope is
-            no longer holding their budget back.  It is the SAME fact the
-            reservation buckets on
-            (``cash_ledger._amounts._entry_aware_amount``), decided HERE in
-            Python; the template renders the answer and never re-derives it.
-          - ``removals`` (dict[int, MatchWithdrawal]): what taking each
-            purchase out of its matches would leave unexplained on the
-            statement screen -- its X's delete and its CC tick's move alike
-            (:func:`~app.services.entry_service._removals.purchase_removals`)
-            -- which the list names before the press and posts back with it
-            (plan step ``credit_card:CC-5-4a-5``).
-          - ``owner_viewing`` (bool): whether those controls may name the
-            owner's bank lines (rulings **R-CC130** / **R-CC132**).
-          - ``purchases_closed`` (str | None): the add door's own
-            refusal, printed where the add form would stand, or ``None``
-            where it admits a purchase (**ruling#4901**).
-          - ``is_cash_back`` (bool): whether the row is one of its card's Cash
-            back item, for which the list draws no Remaining (step#1038).
-    """
-    return {
-        "removals": {
-            entry.id: controls.removals[entry.id] for entry in entries
-        },
-        "owner_viewing": controls.owner_viewing,
-        "purchases_closed": controls.closed,
-        "is_cash_back": controls.is_cash_back,
-        "entries": entries,
-        "accounts": choices.accounts,
-        "tick_cards": choices.cards,
-        "cards_on": {entry.id: purchase_card(entry) for entry in entries},
-        "on_a_card": {entry.id: on_a_card(entry) for entry in entries},
-        "counts_on_a_card": {
-            entry.id: is_revolving(entry.account) for entry in entries
-        },
-        "remaining": -money.variance,
-        "out_of_period_ids": {
-            e.id for e in entries if not period.covers(e.purchased_on)
-        },
-        "posted_ids": {
-            e.id for e in entries if e.settled_on is not None
-        },
-    }
 
 
 def pct_complete(total: Decimal, target: Decimal) -> Decimal:

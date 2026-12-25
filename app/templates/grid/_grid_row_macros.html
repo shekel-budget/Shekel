@@ -366,9 +366,8 @@
     `entry-list-<id>` for the same txn.
 
     entry_lists (default none): dict from
-    `entry_service.build_entry_lists_dict` keyed by txn_id with
-    `entries` / `remaining` / `out_of_period_ids` per envelope
-    transaction.  When provided, the macro renders
+    `entry_service.build_entry_lists_dict` keyed by txn_id with one
+    `entry_service.PurchaseList` per envelope.  When provided, the macro renders
     `grid/_transaction_entries.html` inline inside the expansion
     for any matched envelope txn whose id appears in the dict; when
     omitted (or empty), the inline entries section is skipped
@@ -542,14 +541,11 @@
          the ``RATELIMIT_DEFAULT`` ceiling of "30 per minute", leaving
          the over-limit cards stuck on the loading spinner forever.
          ``entry_lists`` (built by ``entry_service.build_entry_lists_dict``
-         on the route, passed via ``render_template`` context) carries
-         ``entries`` / ``remaining`` / ``out_of_period_ids`` /
-         ``posted_ids`` / ``accounts`` / ``tick_cards`` / ``cards_on`` /
-         ``on_a_card`` / ``removals`` / ``owner_viewing`` / ``purchases_closed``
-         / ``is_cash_back`` for every envelope txn; the include uses those plus ``today`` (also from
-         context) and the default ``editing_id=None`` to mirror what
-         ``_render_entry_list`` in ``app/routes/entries.py`` produces per
-         HTMX request.
+         on the route, passed via ``render_template`` context) holds one
+         ``entry_service.PurchaseList`` per envelope; the include uses it
+         plus ``today`` (also from context) and the default
+         ``editing_id=None`` to mirror what ``_render_entry_list`` in
+         ``app/routes/entries.py`` produces per HTMX request.
 
          Per-host id namespacing: the inline entries list and the
          full-edit bottom-sheet popover's lazy-loaded list
@@ -566,56 +562,10 @@
          duplicate was inaccurate -- the Plan tab uses
          ``render_row_static`` and emits no entries list at all.) #}
       {% if not is_leg and txn.tracks_purchases and entry_lists and not cancelled %}
-        {% set _entry_data = entry_lists.get(txn.id) %}
-        {% if _entry_data is not none %}
-          {% set entries = _entry_data.entries %}
-          {% set remaining = _entry_data.remaining %}
-          {% set out_of_period_ids = _entry_data.out_of_period_ids %}
-          {# The POSTED indicator's key.  It was MISSING here until 2026-08-13
-             while the HTMX refresh supplied it, and Jinja answers
-             `entry.id in Undefined` as False SILENTLY -- so on every initial
-             render an already-posted purchase read "Still outstanding" against
-             a projection that had already released its reservation (9 of 9 such
-             purchases on the 2026-08-13 production clone).  Every key
-             `_entry_data` carries must be set here;
-             `entry_service.entry_list_view` is the one producer of that set. #}
-          {% set posted_ids = _entry_data.posted_ids %}
-          {# The add-purchase picker's accounts (plan step credit_card:CC-5-2).
-             The same trap as `posted_ids`: `accounts|length` over an Undefined
-             is 0 SILENTLY, which would hide the picker on every initial render
-             while the HTMX refresh drew it. #}
-          {% set accounts = _entry_data.accounts %}
-          {# The cards the CC tick offers (task#2930).  The same trap:
-             an Undefined is falsy SILENTLY, which would hide the tick on every
-             initial render while the HTMX refresh drew it. #}
-          {% set tick_cards = _entry_data.tick_cards %}
-          {# The card each purchase is on, which the edit form's pick is drawn
-             as (task#3142).  `cards_on[entry.id]` over an
-             Undefined raises, rather than drawing the pick unset. #}
-          {% set cards_on = _entry_data.cards_on %}
-          {# Whether each purchase is on a card, which the card mark and the
-             tick read (task#3143).  `on_a_card[entry.id]` over an
-             Undefined raises too. #}
-          {% set on_a_card = _entry_data.on_a_card %}
-          {# Whether each purchase's money moved on a card, which the posted
-             indicator's words read (ruling#5060); raises over an
-             Undefined too. #}
-          {% set counts_on_a_card = _entry_data.counts_on_a_card %}
-          {# What each purchase's X and CC un-tick would free, and whether the
-             session's user may be shown it (plan step credit_card:CC-5-4a-5).
-             The same trap again: `removals[entry.id]` over an Undefined
-             raises, and `owner_viewing` over one is False SILENTLY, which
-             would withhold the owner's own X captions on every initial render
-             while the HTMX refresh drew them. #}
-          {% set removals = _entry_data.removals %}
-          {% set owner_viewing = _entry_data.owner_viewing %}
-          {# Why the row takes no purchase change, or none (ruling#4901).
-             The same trap: an Undefined is False SILENTLY, which would draw an
-             add form the door refuses. #}
-          {% set purchases_closed = _entry_data.purchases_closed %}
-          {# Whether the row is its card's Cash back (step#1038), which has no
-             Remaining.  The same trap: an Undefined is False SILENTLY. #}
-          {% set is_cash_back = _entry_data.is_cash_back %}
+        {# The WHOLE list as one value (step#6232), so no part of it can be
+           left out here. #}
+        {% set purchase_list = entry_lists.get(txn.id) %}
+        {% if purchase_list is not none %}
           {% set editing_id = none %}
           {% set entry_list_host = id_prefix %}
           {% set entry_list_host_id = "entry-list-" ~ (id_prefix ~ "-" if id_prefix else "") ~ txn.id %}

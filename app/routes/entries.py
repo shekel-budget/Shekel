@@ -163,16 +163,9 @@ def _render_entry_list(
     Returns:
         Rendered HTML string.
     """
-    entries = entry_service.get_entries_for_transaction(
+    purchases = entry_service.get_entries_for_transaction(
         txn.id, current_user.id,
     )
-    # The WHOLE derived context, from the one producer that builds it
-    # (:func:`app.services.entry_service.entry_list_view`), SPLATTED rather
-    # than named key by key.  This route assembled its own until 2026-08-13,
-    # and the grid macro assembled a different one that was missing the
-    # posted-purchase indicator -- so every initial render showed already-posted
-    # purchases as outstanding while the projection had released them.  A
-    # caller that cannot name the keys cannot forget one.
     budgets = fragment_amounts(txn).budgets
     # The paycheck this row is FILED in, DERIVED (pay-calendar plan step
     # C4-a-3).  The producer read ``txn.pay_period`` for its span until then,
@@ -227,10 +220,9 @@ def _render_entry_list(
     # What each purchase's X and CC tick would leave unexplained on the
     # statement screen, and whether the session's user may be shown it (plan
     # step ``credit_card:CC-5-4a-5``, rulings **R-CC80** / **R-CC132**), read
-    # off the same row the list is: its purchases ARE ``entries``
-    # (``get_entries_for_transaction`` returns ``txn.purchases``).
-    view = entry_service.entry_list_view(
-        entries, planned_and_spent(txn, budgets[txn.id]), period,
+    # off the same row the list is.
+    purchase_list = entry_service.entry_list_view(
+        purchases, planned_and_spent(txn, budgets[txn.id]), period,
         purchase_choices(txn, owner_accounts(txn.user_id)),
         entry_service.purchase_controls([txn], current_user.id)[txn.id],
     )
@@ -248,8 +240,8 @@ def _render_entry_list(
         editing_id=editing_id,
         entry_list_host=host,
         entry_list_host_id=_entry_list_host_id(txn.id, host),
+        purchase_list=purchase_list,
         **({notice.name: notice.value} if notice is not None else {}),
-        **view,
     )
 
 

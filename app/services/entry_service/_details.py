@@ -267,7 +267,7 @@ def tick_edit(
         NotFoundError: The picked card is not an account of the row's owner.
         ValidationError: On the refusals above.
     """
-    card = purchase_card(entry)
+    card = purchase_card(entry.transaction, entry.account_id)
     # The pick is drawn with the purchase's own card selected, so a Save that
     # changed only the tick posts that card back: the box untouched, not a
     # pick (``settle_day.submitted_settle_day``'s echo rule, one control over).

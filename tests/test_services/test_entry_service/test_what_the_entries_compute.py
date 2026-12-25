@@ -5,6 +5,7 @@ from decimal import Decimal
 import pytest
 
 from app.services import entry_service
+from app.services.money_moved import share_of
 from tests._cards import add_card
 
 from ._helpers import _make_entry
@@ -41,7 +42,9 @@ class TestSpentOnACard:
             for amount in on_the_card
         ]
 
-        assert entry_service.spent_on_a_card(bought) == Decimal(expected)
+        assert entry_service.spent_on_a_card(
+            [share_of(purchase) for purchase in bought],
+        ) == Decimal(expected)
 
 
 # ── pct_complete (Commit 9 / F-23) ────────────────────────────────

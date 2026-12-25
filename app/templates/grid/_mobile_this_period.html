@@ -53,8 +53,8 @@
                             entries.
      entry_lists         -- (optional) dict from
                             `entry_service.build_entry_lists_dict`
-                            mapping envelope txn_id ->
-                            {entries, remaining, out_of_period_ids}.
+                            mapping envelope txn_id -> its
+                            `entry_service.PurchaseList`.
                             Forwarded to `render_row_card` so the
                             inline `_transaction_entries.html`
                             renders server-side instead of the

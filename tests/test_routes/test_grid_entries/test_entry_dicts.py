@@ -19,6 +19,11 @@ from tests._test_helpers import generate_row_of, make_expense_template
 from ._helpers import _sums, _lists, _create_tracked_txn, _create_plain_txn, _add_entry
 
 
+def _out_of_period(purchase_list):
+    """Return the ids of the purchases the list marks as outside the paycheck."""
+    return {line.id for line in purchase_list.lines if line.out_of_period}
+
+
 class TestBuildEntrySumsDict:
     """Unit tests for the build_entry_sums_dict helper function."""
 
@@ -199,19 +204,19 @@ class TestBuildEntryListsDict:
 
             assert txn.id in result
             data = result[txn.id]
-            assert len(data["entries"]) == 2
-            assert data["remaining"] == Decimal("270.00")
-            assert isinstance(data["remaining"], Decimal)
+            assert len(data.lines) == 2
+            assert data.remaining == Decimal("270.00")
+            assert isinstance(data.remaining, Decimal)
             # **EXACT, and both purchases are dated on the PAYDAY itself**, so
             # the answer is known by construction rather than by where in the
             # calendar the suite happens to run.  This read
-            # ``assert isinstance(data["out_of_period_ids"], set)`` under a
+            # an ``isinstance`` check of the old set of ids under a
             # comment saying membership "depends on the period dates" -- and
             # an adversarial review of plan step C4-a-3 measured that comment
             # false and the assertion free: the entries were dated 2026-04-12
             # against periods built around today, so BOTH were unconditionally
             # out of period and a shape check read as coverage.
-            assert data["out_of_period_ids"] == set()
+            assert _out_of_period(data) == set()
 
     def test_out_of_period_purchases_are_named_EXACTLY(
         self, app, seed_user, seed_periods_today,
@@ -255,8 +260,8 @@ class TestBuildEntryListsDict:
 
             data = _lists([txn])[txn.id]
 
-            assert data["out_of_period_ids"] == {outside.id}
-            assert inside.id not in data["out_of_period_ids"]
+            assert _out_of_period(data) == {outside.id}
+            assert inside.id not in _out_of_period(data)
 
     def test_a_row_whose_paycheck_the_map_omits_RAISES(
         self, app, seed_user, seed_periods_today,
@@ -306,9 +311,9 @@ class TestBuildEntryListsDict:
 
             assert txn.id in result
             data = result[txn.id]
-            assert data["entries"] == []
-            assert data["remaining"] == Decimal("500.00")
-            assert data["out_of_period_ids"] == set()
+            assert data.lines == []
+            assert data.remaining == Decimal("500.00")
+            assert _out_of_period(data) == set()
 
     @pytest.mark.parametrize("amounts, remaining", [
         # 500 - (300 + 230): the list prints how far past the plan it went, in red.
@@ -326,7 +331,7 @@ class TestBuildEntryListsDict:
                 _add_entry(txn, seed_user, Decimal(amount))
             db.session.commit()
 
-            assert _lists([txn])[txn.id]["remaining"] == Decimal(remaining)
+            assert _lists([txn])[txn.id].remaining == Decimal(remaining)
 
     @pytest.mark.parametrize("figure, remaining", [
         (None, "0"), ("460.00", "40.00"), ("512.00", "-12.00"),
@@ -345,8 +350,8 @@ class TestBuildEntryListsDict:
             db.session.commit()
 
             data = _lists([txn])[txn.id]
-            assert data["entries"] == []
-            assert data["remaining"] == Decimal(remaining)
+            assert data.lines == []
+            assert data.remaining == Decimal(remaining)
 
     def test_non_envelope_excluded(
         self, app, seed_user, seed_periods_today,
@@ -411,10 +416,10 @@ class TestBuildEntryListsDict:
 
             result = _lists([txn1, txn2])
 
-            assert result[txn1.id]["remaining"] == Decimal("400.00")
-            assert len(result[txn1.id]["entries"]) == 1
-            assert result[txn2.id]["remaining"] == Decimal("50.00")
-            assert len(result[txn2.id]["entries"]) == 1
+            assert result[txn1.id].remaining == Decimal("400.00")
+            assert len(result[txn1.id].lines) == 1
+            assert result[txn2.id].remaining == Decimal("50.00")
+            assert len(result[txn2.id].lines) == 1
 
     def test_empty_list_returns_empty_dict(self, app):
         """Empty transaction list returns empty dict, no errors."""

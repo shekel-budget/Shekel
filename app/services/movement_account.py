@@ -114,8 +114,8 @@ body of ``_re_point`` until the purchase door became its second caller; the
 entry doors cannot reach that package's private module, and a second spelling
 of "out of its matches, unlinked, on the new account" would part the first
 time one of them learned a consequence the other did not (rule 14: move the
-leaf).  :func:`purchase_card` is what the tick reads a purchase as, and
-:func:`on_a_card` what every screen marks CC (task#3143).
+leaf).  :func:`purchase_card` is what the tick reads a purchase as and what
+every screen marks CC (task#3143).
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): no Flask imports;
 the gate and the card answers read the named account and the owner's accounts
@@ -140,6 +140,7 @@ from app.services import account_service, match_withdrawal
 from app.services.account_projection import is_revolving
 from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.match_press import Press
+from app.services.transfer_legs import PlanItem
 from app.utils.balance_predicates import settled_status_ids
 
 
@@ -518,90 +519,41 @@ def tick_cards(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, ...]:
     return credit_cards(txn, owner)
 
 
-def purchase_card(entry: TransactionEntry) -> Account | None:
-    """Return the card a recorded purchase is ON, or ``None``: what its CC tick reads.
+def purchase_card(row: PlanItem, account_id: int) -> Account | None:
+    """Return the card money recorded under *row* on *account_id* is ON, or ``None``.
 
-    The one answer to "is this purchase on a card" for the edit form's tick
-    (task#3142): ticked, and its "Which card" pick naming this
-    card, when the purchase's money moved on a card other than the account
-    its row lives on -- a swipe ticked CC, or one picked under "Paid from" on
-    the add form before task#3232, when that list stopped offering
-    a card (ruling#3227).  The edit door reads it too, so an untouched Save posts back
-    what this said and moves nothing.  A purchase on the row's own account is
-    on no card here even where that account IS a card: a row that lives on a
-    card files every purchase there, and the tick is not drawn on it
-    (:func:`tick_cards`).  An archived card is still the card the purchase
-    is on, though no tick offers it.
+    **The one answer to "is this purchase on a card"** (task#3142, task#3143): the
+    grid cell's and the phone card's "includes $X on CC"
+    (``entry_service.spent_on_a_card``), the purchase list's card mark, the edit
+    form's CC tick with its "Which card" pick, and the edit door that reads the tick
+    back (``entry_service._details.tick_edit``).  So the cell's figure is the sum of
+    the purchases the list marks, and an untouched Save moves nothing.
+
+    It is a card OTHER than the account the row lives on, and two neighbouring
+    questions are not it:
+
+    * **not on its row's account** is wider (``cash_ledger._cash_leg
+      ._moves_elsewhere``), by a purchase paid from another account that is no card,
+      Checking under a row on Savings say (ruling#3227).  Marking that one as on a
+      card would say the opposite of the account the list names beside it;
+    * **on a revolving account** is wider by a purchase on the card its row lives on.
+      That row files every purchase there and its form draws no tick
+      (:func:`tick_cards`), so a mark would be one its own form cannot un-tick.
+
+    An archived card is still the card the purchase is on, though no tick offers it.
+    Whether the purchase has POSTED is another question, asked of its bank day.
 
     Args:
-        entry: The purchase, its ``transaction`` and ``account`` loadable.
+        row: The plan row the money is recorded under.
+        account_id: The account it moved on.
 
     Returns:
         The card's :class:`~app.models.account.Account`, or ``None``.
     """
-    if entry.account_id == entry.transaction.account_id:
+    if account_id == row.account_id:
         return None
-    return entry.account if is_revolving(entry.account) else None
-
-
-def on_a_card(entry: TransactionEntry) -> bool:
-    """Return whether a recorded purchase's money went on a credit card: what the screen marks CC.
-
-    **The one predicate the screens mark a purchase CC by**
-    (task#3143): the grid cell's and the phone card's "includes $X on CC"
-    (``entry_service.spent_on_a_card``), and the purchase list's card mark
-    and its edit tick's checked state (``entry_service.entry_list_view``),
-    so the cell's figure is the sum of the purchases the list marks.  Until
-    then the screen had two spellings: the sum and the mark read the old
-    flag alone, so a purchase the CC tick put on the card
-    (task#2930, task#3142), which carries no flag, read as a checking
-    purchase beside an edit tick drawn ticked.
-
-    One arm, the card the purchase is on (:func:`purchase_card`), which the
-    edit tick reads too (``entry_service._details.tick_edit``).  The old CC
-    flag was a second until step#1034 put each line carrying it on the card
-    (ruling#5552, finding#2975).
-
-    "On a card" is the tick's question, and the tick reads
-    :func:`purchase_card`, which settles two neighbouring readings:
-
-    * **it is NARROWER than the money side's "not on its row's account"**
-      (``cash_ledger._cash_leg._moves_elsewhere``) by every purchase on an
-      account other than its row's that is not a card: one paid from
-      Checking under a row that
-      lives on a card, or under a row on Savings (ruling#3227: every
-      row's "Paid from" offers its own account and every account that holds
-      cash).  It is on no card, and marking it as on one would say the opposite of
-      the account the purchase list names beside it.  The reconcile panel's
-      cash figure partitions on
-      ``_moves_elsewhere`` and not on this, rightly: it says what the
-      panel's own statement will not show, wherever the rest went (its
-      caption calls all of that "on a card", which task#3150 rewords);
-    * **and it is not "on a revolving account"**, which would add a purchase
-      on the card a row lives on.  That purchase is on its row's account,
-      which ``_moves_elsewhere`` does not count either: the row is the
-      card's, and its edit form draws no tick
-      (:func:`tick_cards`), so a card mark would mark a purchase its own form
-      cannot un-tick.  A purchase on ANOTHER card under that row is on a
-      card (the purchase list names that card, and its tick, un-ticked, moves
-      it onto the row's), so the row's cell counts it, and only it, on CC.
-
-    **What it does not decide: the posted indicator.**  That says whether a
-    purchase's posting day is recorded, which the balance and the reconcile
-    panel of the account it is on read for every purchase.  A purchase on a
-    card is in flight on the card until then (``money_moved.on_its_way``),
-    so the list draws the indicator for every purchase.
-
-    No money reader asks this: each cash leg is its own account's
-    (``cash_ledger._cash_leg``).
-
-    Args:
-        entry: The purchase, its ``transaction`` and ``account`` loadable.
-
-    Returns:
-        ``True`` when the purchase is on a card other than its row's account.
-    """
-    return purchase_card(entry) is not None
+    account = db.session.get(Account, account_id)
+    return account if is_revolving(account) else None
 
 
 def has_money_on_a_card(txn: Transaction) -> bool:
@@ -610,7 +562,7 @@ def has_money_on_a_card(txn: Transaction) -> bool:
     What tells the delete dialog its money did not all leave "your account"
     (task#5095): a bill that lives on a card, a row Credit put on
     one, a refund received into one, or an envelope holding a purchase ticked
-    CC (:func:`on_a_card`).  A bill that lives on a card and was paid from
+    CC (:func:`purchase_card`).  A bill that lives on a card and was paid from
     Checking answers ``True`` too: the dialog's words for it, "spent on it",
     hold of any row.
 
@@ -622,7 +574,7 @@ def has_money_on_a_card(txn: Transaction) -> bool:
         own payment record included, is on one.
     """
     return is_revolving(txn.account) or any(
-        on_a_card(entry) for entry in txn.entries
+        purchase_card(txn, entry.account_id) is not None for entry in txn.entries
     )
 
 

@@ -19,8 +19,10 @@ shape was already there --
 * :mod:`._doors` -- what a user may DO to one purchase: the guards a mutation
   must pass, create / update / delete, and the re-derivation every door
   triggers.  It writes;
-* :mod:`._sums` -- what a SET of purchases adds up to, and the contexts a
-  screen renders from those sums.  It does not;
+* :mod:`._sums` -- what a SET of purchases adds up to, for the grid's cell and
+  the phone card.  It does not;
+* :mod:`._lines` -- the purchase list: one whole line per purchase and what
+  stands around them (step#6232).  It does not;
 * :mod:`._removals` -- what removing each purchase would withdraw from the
   statement matches, the purchase list's captions (plan step
   ``credit_card:CC-5-4a-5``).  It reads and never writes;
@@ -54,6 +56,12 @@ from ._doors import (
     resolve_owner_id,
     update_entry,
 )
+from ._lines import (
+    PurchaseLine,
+    PurchaseList,
+    build_entry_lists_dict,
+    entry_list_view,
+)
 from ._refusals import (
     closed_purchases_refusal,
     deleted_row_purchase_refusal,
@@ -66,11 +74,9 @@ from ._removals import (
     purchase_removals,
 )
 from ._sums import (
-    build_entry_lists_dict,
     build_entry_sums_dict,
     CHARGE,
     REFUND,
-    entry_list_view,
     pct_complete,
     purchase_amount,
     spent_on_a_card,
@@ -93,6 +99,8 @@ __all__ = [
     "pct_complete",
     "purchase_amount",
     "PurchaseControls",
+    "PurchaseLine",
+    "PurchaseList",
     "purchase_controls",
     "purchase_removals",
     "resolve_owner_id",

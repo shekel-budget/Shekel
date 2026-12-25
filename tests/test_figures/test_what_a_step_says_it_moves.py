@@ -946,3 +946,28 @@ def test_a_window_that_says_otherwise_is_left_for_the_run_to_name(
             "0.00, 100.00, 200.00, 100.00", "0.00, 81.00, 162.00, 81.00", "0.00, 600.00",
             "0.00, 50.00"),
     }, {})
+
+
+def test_books_vs_bank_names_money_a_balance_already_had(db, tmp_path):
+    """step#6768's module: 0.00 and 0.00 on a day the books hold, blank on one before them.
+
+    Checking's books open Jan 5.  Its bank took 40.00 on Jan 4 and 25.00 on Jan 6, recorded on
+    the day; no balance held money the bank posted later.  The account's totals, a balance and
+    a day of the card stay as they are.
+    """
+    module = _MODULES / "books_vs_bank_names_money_a_balance_already_had.py"
+    kept = {
+        "bank/1/2026-01-04/bank_lines": "-40.00", "bank/1/2026-01-04/recorded": "None",
+        "bank/1/2026-01-06/bank_lines": "-25.00", "bank/1/2026-01-06/recorded": "-25.00",
+        "bank/1/in-all/waiting_total": "0.00", "balance/1/2026-01-06": "975.00",
+        "card/2/recorded": "7.00",
+    }
+
+    done, written = _expect(db, tmp_path, module.read_text(encoding="utf-8"), kept)
+
+    assert done.returncode == 0, done.stderr
+    assert json.loads(written.read_text(encoding="utf-8")) == {
+        **kept,
+        "bank/1/2026-01-04/early": "None", "bank/1/2026-01-04/caught_up": "None",
+        "bank/1/2026-01-06/early": "0.00", "bank/1/2026-01-06/caught_up": "0.00",
+    }

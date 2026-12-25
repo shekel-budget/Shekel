@@ -63,6 +63,7 @@ from app.services.account_projection import (
     AccountProjectionKind,
     classify_account,
     is_revolving,
+    typed_balance_sets_it,
 )
 from app.services.opening_service import OpeningRestatementOutcome
 from app.services.pay_calendar import calendar_for
@@ -88,6 +89,21 @@ logger = logging.getLogger(__name__)
 LOAN_OPENING_REFUSAL = (
     "A loan's opening is its original principal, recorded with the loan's "
     "terms. Correct it on the loan's own page."
+)
+
+#: What a restated opening does to the balance, said once it is saved, where the
+#: balances typed since set it: each still says what it said.
+_RESET_AFTER = (
+    "Balances you recorded afterwards are unchanged, so the difference shows up "
+    "as a correction against them -- reported as a gain or as interest on a "
+    "savings, investment or property account. Your balance stays right; "
+    "restating those later balances is what clears it."
+)
+
+#: The same, where the balances typed since only check the records (ruling#5020).
+_CHECKED_AFTER = (
+    "Your balance is now that figure plus everything you have recorded since. "
+    "Balances you typed are unchanged, and each is checked against it."
 )
 
 #: The refusal a credit card's restatement gets when its form never asked for
@@ -203,8 +219,7 @@ def _opening_ceilings(
             said=(
                 "You have already recorded a balance for this account on "
                 f"{earliest_assertion.strftime('%b %-d, %Y')}, so the books "
-                "have to open on or before that day -- the app folds forward "
-                "from the balances you record."
+                "have to open on or before that day."
             ),
         ))
     if first_planned_row is not None:
@@ -315,7 +330,8 @@ def books_opening_context(account: Account) -> "dict | None":
         credit_card:CC-5-5b), ``asks_rewards`` and ``rewards`` (whether the
         account is a credit card, whose books also open holding cash back,
         and the governing figure, ``None`` where not stated: step#1038,
-        ruling#5567), ``declared``
+        ruling#5567), ``only_checks`` (whether restating moves the balance,
+        ruling#5020), ``declared``
         (whether a human stated the standing figure or the X-f3c-2a
         migration derived it) and ``ceiling``, the binding
         :class:`OpeningCeiling` carrying the date box's ``max`` and the
@@ -376,6 +392,9 @@ def books_opening_context(account: Account) -> "dict | None":
             account.account_type, opening.opening_equity,
         ),
         "asks_owed": liability_sign.asks_owed(account.account_type),
+        # Whether the balances typed since only check the records (ruling#5020), so
+        # what the owner states here moves the balance itself.
+        "only_checks": not typed_balance_sets_it(account),
         # A card's books open holding cash back too (ruling#5567), so its
         # card shows the governing figure and pre-fills its box with it:
         # restating the day alone then carries the figure rather than
@@ -587,11 +606,7 @@ def restate_opening(account_id):
             f"{data['opened_on'].isoformat()} "
             f"{'owing' if asks_owed else 'holding'} "
             f"${data['opening_equity']}{_cash_back_said(account, rewards)}. "
-            "Balances you recorded afterwards are "
-            "unchanged, so the difference shows up as a correction against "
-            "them -- reported as a gain or as interest on a savings, "
-            "investment or property account. Your balance stays right; "
-            "restating those later balances is what clears it.",
+            + (_RESET_AFTER if typed_balance_sets_it(account) else _CHECKED_AFTER),
             "success",
         )
     # No log line here.  ``opening_service.stage_account_opening`` logs the

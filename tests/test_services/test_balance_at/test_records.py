@@ -28,14 +28,24 @@ from tests._test_helpers import (
 from ._helpers import _no_baseline, _make_hysa
 
 
+def _card_owing(seed_user, db, owed, periods):
+    """Create a Credit Card owing *owed*, opened on *periods*' first day, flushed."""
+    card = create_account_of_type(
+        seed_user, db.session, "Credit Card", "Visa",
+        anchor_balance=-Decimal(owed), observed_on=periods[0].start_date,
+    )
+    db.session.flush()
+    return card
+
+
 class TestRecordsBalanceAt:
     """``records_balance_at`` answers a day WITHOUT its own assertion applied.
 
     Ruling **R-EU** (plan step X-f2-a).  The true-up form asks "what do my
     records produce for this day?", and the answer must not be the balance the
-    user already declared for it -- an assertion RESETS the cash walk, so
+    user already declared for it.  On a credit card an assertion RESETS what it owes, so
     ``cash_balance_at`` answers with the declaration and any difference measured
-    against it is zero by construction.
+    against it is zero by construction; on checking it moves nothing (step#1226).
 
     **The reset case is the whole point, and the FIRST version of this step
     shipped without a single test on it** -- every case asked about a day
@@ -64,17 +74,17 @@ class TestRecordsBalanceAt:
     def test_it_sees_past_the_assertion_dated_that_day(
         self, app, db, seed_user, seed_periods_today,
     ):
-        """On a day the user has declared, it answers the RECORDS, not the declaration.
+        """On a day the user has declared a card's, it answers the RECORDS, not the declaration.
 
         The defect this function exists for, pinned with hand-computed figures:
-        seed one settled $125.00 expense, note what the records produce, then
-        declare a balance far away from it. ``cash_balance_at`` must move to the
+        a card owing $1,000.00 with one settled $125.00 purchase owes $1,125.00 by its
+        records; then $500.00 is declared. ``cash_balance_at`` must move to the
         declaration and this must not.
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            account = seed_user["account"]
             periods = all_periods(user_id)
+            account = _card_owing(seed_user, db, "1000.00", periods)
             day = last_covered_day(periods[1])
 
             create_settled_cash_transaction(
@@ -87,6 +97,7 @@ class TestRecordsBalanceAt:
             before = balance_at.records_balance_at(
                 account, balance_at.BalanceContext.build(user_id), day,
             ).balance
+            assert before == Decimal("-1125.00")
 
             cash_anchor_service.apply_anchor_true_up(
                 account=account, new_balance=before + Decimal("625.00"),
@@ -102,28 +113,59 @@ class TestRecordsBalanceAt:
             # ... and the records are unmoved by it, which is the whole rule.
             assert balance_at.records_balance_at(account, ctx, day).balance == before
 
-    def test_the_first_assertion_of_a_day_is_the_one_that_answers(
+    def test_on_checking_the_declaration_moves_neither(
         self, app, db, seed_user, seed_periods_today,
     ):
-        """Three declarations in one day still report the RECORDS once.
+        """$1,000.00 opened, $125.00 spent and $1,500.00 declared: $875.00 either way.
 
-        Production Checking did exactly this on 2026-04-15 -- three balances
-        recorded, no transaction between them -- and it is the case where a
-        "last assertion" reading would silently return the user's SECOND guess.
-        Each successive declaration must leave this figure untouched.
+        A balance typed for checking is a check (ruling#5020), so the account and its
+        records are one figure on the day it is about as on every other.
         """
         with app.app_context():
             user_id = seed_user["user"].id
             account = seed_user["account"]
             periods = all_periods(user_id)
             day = last_covered_day(periods[1])
+            create_settled_cash_transaction(
+                seed_user, periods[1], Decimal("125.00"),
+                account=account, name="Recorded spend",
+                settled_on=periods[1].start_date,
+            )
+            cash_anchor_service.apply_anchor_true_up(
+                account=account, new_balance=Decimal("1500.00"), observed_on=day,
+            )
+            db.session.commit()
+
+            ctx = balance_at.BalanceContext.build(user_id)
+            assert balance_at.cash_balance_at(account, ctx, day) == Decimal("875.00")
+            assert balance_at.records_balance_at(account, ctx, day).balance == (
+                Decimal("875.00")
+            )
+
+    def test_the_first_assertion_of_a_day_is_the_one_that_answers(
+        self, app, db, seed_user, seed_periods_today,
+    ):
+        """Three declarations for a card in one day still report the RECORDS once.
+
+        Production Checking did exactly this on 2026-04-15, when a balance typed there
+        still set it -- three balances recorded, no transaction between them -- and it is
+        the case where a "last assertion" reading would silently return the user's SECOND
+        guess.  Each successive declaration must leave this figure untouched.
+        """
+        with app.app_context():
+            user_id = seed_user["user"].id
+            periods = all_periods(user_id)
+            account = _card_owing(seed_user, db, "1000.00", periods)
+            day = last_covered_day(periods[1])
 
             records = balance_at.records_balance_at(
                 account, balance_at.BalanceContext.build(user_id), day,
             ).balance
 
-            for balance in (Decimal("900.00"), Decimal("800.00"),
-                            Decimal("700.00")):
+            assert records == Decimal("-1000.00")
+
+            for balance in (Decimal("-900.00"), Decimal("-800.00"),
+                            Decimal("-700.00")):
                 cash_anchor_service.apply_anchor_true_up(
                     account=account, new_balance=balance, observed_on=day,
                 )
@@ -137,8 +179,7 @@ class TestRecordsBalanceAt:
             # function rather than of an unchanged database.
             assert balance_at.cash_balance_at(
                 account, balance_at.BalanceContext.build(user_id), day,
-            ) == Decimal("700.00")
-            assert records != Decimal("700.00")
+            ) == Decimal("-700.00")
 
     def test_a_modelled_account_is_out_of_scope(
         self, app, db, seed_user, seed_periods_today,
@@ -198,9 +239,10 @@ class TestCashAnchorHistory:
     WHERE the ledger / difference pair is withheld, and that the withholding
     flag is read from the account's KIND rather than inferred from the rows.
 
-    The seeded Checking opens at ``$1,000.00``, re-homed by
-    ``seed_periods_today`` onto period 0's start day, so every figure below is
-    that opening plus what these tests put after it.
+    The pair is a credit card's alone: it is what each typed balance corrected, and one
+    typed for checking corrects nothing (step#1226, ruling#5020).  So the cases that read
+    it open a card owing ``$1,000.00`` on period 0's first day, and every figure below is
+    that opening plus what these tests put after it, negative while money is owed.
     """
 
     def test_rows_are_newest_first_and_each_carries_the_walk_s_figures(
@@ -209,17 +251,17 @@ class TestCashAnchorHistory:
         """Two declarations read back newest-first with hand-computed cells.
 
         The figures are computed here rather than read back from a producer.
-        The account opens at $1,000.00; one settled $125.00 expense lands in
-        period 1; then $500.00 is declared for period 1's last day and $400.00
-        for period 2's.  So the $500.00 row's ledger is ``1000.00 - 125.00 =
-        875.00`` and its difference ``500.00 - 875.00 = -375.00``; the $400.00
+        The card opens owing $1,000.00; one settled $125.00 purchase lands in
+        period 1; then $500.00 owed is declared for period 1's last day and $400.00
+        for period 2's.  So the $500.00 row's ledger is ``-1000.00 - 125.00 =
+        -1125.00`` and its difference ``-500.00 + 1125.00 = 625.00``; the $400.00
         row sees the $500.00 reset and nothing since, so its ledger is
-        ``500.00`` and its difference ``-100.00``.
+        ``-500.00`` and its difference ``100.00``.
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            account = seed_user["account"]
             periods = all_periods(user_id)
+            account = _card_owing(seed_user, db, "1000.00", periods)
 
             create_settled_cash_transaction(
                 seed_user, periods[1], Decimal("125.00"),
@@ -229,8 +271,8 @@ class TestCashAnchorHistory:
             db.session.commit()
 
             for balance, day in (
-                (Decimal("500.00"), last_covered_day(periods[1])),
-                (Decimal("400.00"), last_covered_day(periods[2])),
+                (Decimal("-500.00"), last_covered_day(periods[1])),
+                (Decimal("-400.00"), last_covered_day(periods[2])),
             ):
                 cash_anchor_service.apply_anchor_true_up(
                     account=account, new_balance=balance, observed_on=day,
@@ -245,39 +287,31 @@ class TestCashAnchorHistory:
             assert [row.observed_on for row in history.rows] == [
                 last_covered_day(periods[2]),
                 last_covered_day(periods[1]),
-                # The ORIGINATION assertion, dated on the seeded owner's
-                # bootstrap day (plan step X-f3c-2c).  ``seed_periods_today``
-                # drops that pay PERIOD and used to re-home the assertion with
-                # it; the table is append-only, so the row stays where
-                # ``account_service.create_account`` wrote it and the card
-                # shows the account's real first declaration.
-                SEED_USER_BOOTSTRAP_START,
+                # The ORIGINATION assertion, the account's real first declaration.
+                periods[0].start_date,
             ]
             assert [row.recorded for row in history.rows] == [
-                Decimal("400.00"), Decimal("500.00"), Decimal("1000.00"),
+                Decimal("-400.00"), Decimal("-500.00"), Decimal("-1000.00"),
             ]
             # The OPENING row carries its pair like every other row since plan
             # step X-f3c-2a (it read ``None`` before, because the fold had
-            # swallowed the opening's whole delta into its seed).  The account
-            # was created asserting $1,000.00, so its books opened at
-            # $1,000.00 and the declaration corrects nothing.
+            # swallowed the opening's whole delta into its seed).  The card
+            # was created owing $1,000.00, so its books opened there and the
+            # declaration corrects nothing.
             assert [row.ledger for row in history.rows] == [
-                Decimal("500.00"), Decimal("875.00"), Decimal("1000.00"),
+                Decimal("-500.00"), Decimal("-1125.00"), Decimal("-1000.00"),
             ]
             assert [row.correction for row in history.rows] == [
-                Decimal("-100.00"), Decimal("-375.00"), Decimal("0.00"),
+                Decimal("100.00"), Decimal("625.00"), Decimal("0.00"),
             ]
             # **The opening is a RECORD of its own, not a flag on a row**
             # (plan step X-f3c-2b).  ``CashAnchorRow.is_opening`` is gone: it
             # badged whichever assertion fell on the books' own day, which
             # ruling R-HG makes a day no assertion of the records' era can
             # share on an account whose books were moved back.  The account
-            # here was created asserting $1,000.00, so its books opened the
-            # same day at the same figure and the badge would still have
-            # landed -- which is why the flag's absence is asserted on the
-            # ROWS and its replacement on the record beside them.
+            # here was created owing $1,000.00, which its books opened with.
             assert not hasattr(history.rows[0], "is_opening")
-            assert history.opening.equity == Decimal("1000.00")
+            assert history.opening.equity == Decimal("-1000.00")
             assert history.opening.declared is True
 
     def test_the_opening_is_a_RECORD_and_the_assertions_publish_the_pair(
@@ -307,11 +341,11 @@ class TestCashAnchorHistory:
 
         **The refusal is asserted rather than the state seeded**, because the
         state this case used to build is the one R-HG makes unstorable: a
-        settled row dated before the books.  Hand-computed on what replaces it:
-        the books open at ``$2,746.58`` (what ``create_account`` recorded), a
-        ``+$300.00`` income lands after them, and the true-up declares
-        ``$2,746.58`` again -- giving ``ledger = 2746.58 + 300.00 = $3,046.58``
-        and a correction of ``2746.58 - 3046.58 = -$300.00``.
+        settled row dated before the books.  Hand-computed on what replaces it, on a
+        card: the books open owing ``$2,746.58`` (what ``create_account`` recorded), a
+        ``$300.00`` refund lands after them, and the true-up declares ``$2,746.58``
+        owed again -- giving ``ledger = -2746.58 + 300.00 = -$2,446.58``
+        and a correction of ``-2746.58 + 2446.58 = -$300.00``.
 
         That ``-$300.00`` is the pre-opening double count plan step X-f3c-2b
         closes -- and the card naming it is the point, where the old behaviour
@@ -326,8 +360,8 @@ class TestCashAnchorHistory:
             # would open the books earlier -- which is right for a fixture that
             # records movements and wrong for one whose subject is the day.
             later = create_account_via_service(
-                seed_user, db.session, "Checking", "Statement Checking",
-                anchor_balance=Decimal("2746.58"),
+                seed_user, db.session, "Credit Card", "Statement Card",
+                anchor_balance=Decimal("-2746.58"),
                 observed_on=periods[2].start_date,
             )
             # **The fixture this test was built on is now UNSTORABLE** (plan
@@ -340,23 +374,23 @@ class TestCashAnchorHistory:
             with pytest.raises(ValidationError):
                 create_settled_cash_transaction(
                     seed_user, periods[0], Decimal("300.00"),
-                    account=later, is_income=True, name="Pre-opening income",
+                    account=later, is_income=True, name="Pre-opening refund",
                     settled_on=periods[0].start_date,
                 )
             db.session.rollback()
 
             later = create_account_via_service(
-                seed_user, db.session, "Checking", "Statement Checking",
-                anchor_balance=Decimal("2746.58"),
+                seed_user, db.session, "Credit Card", "Statement Card",
+                anchor_balance=Decimal("-2746.58"),
                 observed_on=periods[2].start_date,
             )
             create_settled_cash_transaction(
                 seed_user, periods[3], Decimal("300.00"),
-                account=later, is_income=True, name="Income after the books",
+                account=later, is_income=True, name="Refund after the books",
                 settled_on=periods[3].start_date,
             )
             cash_anchor_service.apply_anchor_true_up(
-                account=later, new_balance=Decimal("2746.58"),
+                account=later, new_balance=Decimal("-2746.58"),
                 observed_on=last_covered_day(periods[3]),
             )
             db.session.commit()
@@ -368,25 +402,25 @@ class TestCashAnchorHistory:
             # CONSTRUCTION: nothing precedes an opening for a correction to be
             # measured against.
             assert history.opening.opened_on == periods[2].start_date
-            assert history.opening.equity == Decimal("2746.58")
+            assert history.opening.equity == Decimal("-2746.58")
             assert history.opening.declared is True
 
             # The TRUE-UP publishes the pair, and it is non-zero because a
-            # real record sits between the books and it -- $2,746.58 opened,
-            # +$300.00 recorded, $2,746.58 declared again, so the declaration
+            # real record sits between the books and it -- $2,746.58 owed,
+            # $300.00 refunded, $2,746.58 owed declared again, so the declaration
             # takes $300.00 back out.
             trued_up = history.rows[0]
             assert trued_up.observed_on == last_covered_day(periods[3])
-            assert trued_up.recorded == Decimal("2746.58")
-            assert trued_up.ledger == Decimal("3046.58")
+            assert trued_up.recorded == Decimal("-2746.58")
+            assert trued_up.ledger == Decimal("-2446.58")
             assert trued_up.correction == Decimal("-300.00")
             # Non-vacuity: the row's two cells ARE the walk's own figures,
             # read back rather than recomputed here.
-            walk = cash_ledger.walk_cash_ledger(later.id, ctx.scenario_id)
+            walk = cash_ledger.walk_cash_ledger(later, ctx.scenario_id)
             booked = assertion_corrections(walk, None)[-1]
-            assert booked.balance_before == Decimal("3046.58")
+            assert booked.balance_before == Decimal("-2446.58")
             assert booked.delta == Decimal("-300.00")
-            assert walk.opening.opening_equity == Decimal("2746.58")
+            assert walk.opening.opening_equity == Decimal("-2746.58")
 
     def test_a_modelled_account_withholds_the_pair_on_every_row(
         self, app, db, seed_user, seed_periods_today,
@@ -424,24 +458,56 @@ class TestCashAnchorHistory:
             assert history.opening.equity == Decimal("5000.00")
             assert all(row.ledger is None for row in history.rows)
             assert all(row.correction is None for row in history.rows)
-            # Non-vacuity: the PLAIN account beside it does publish a pair for
+            # Non-vacuity: the card beside it does publish a pair for
             # its own non-opening row, so the withholding above is a property
             # of the KIND rather than of the fixture.
+            card = _card_owing(seed_user, db, "1000.00", periods)
             cash_anchor_service.apply_anchor_true_up(
-                account=seed_user["account"], new_balance=Decimal("900.00"),
+                account=card, new_balance=Decimal("-900.00"),
                 observed_on=last_covered_day(periods[2]),
             )
             db.session.commit()
-            plain = balance_at.cash_anchor_history(
+            corrected = balance_at.cash_anchor_history(
+                card, balance_at.BalanceContext.build(user_id),
+            )
+            assert corrected.reconcilable is True
+            assert corrected.rows[0].correction == Decimal("100.00")
+
+    def test_checking_logs_what_was_typed_and_corrects_nothing(
+        self, app, db, seed_user, seed_periods_today,
+    ):
+        """$1,000.00 opened, $900.00 typed: both rows are there and neither has a pair.
+
+        A balance typed for checking is a check (ruling#5020).  Nothing was corrected, so
+        a figure beside a row would name a movement the account never made; what the
+        latest one is compared with is the Outstanding difference card's.
+        """
+        with app.app_context():
+            user_id = seed_user["user"].id
+            day = last_covered_day(all_periods(user_id)[2])
+            cash_anchor_service.apply_anchor_true_up(
+                account=seed_user["account"], new_balance=Decimal("900.00"),
+                observed_on=day,
+            )
+            db.session.commit()
+
+            history = balance_at.cash_anchor_history(
                 seed_user["account"], balance_at.BalanceContext.build(user_id),
             )
-            assert plain.reconcilable is True
-            assert plain.rows[0].correction == Decimal("-100.00")
+
+            assert history.reconcilable is False
+            assert [
+                (row.observed_on, row.recorded, row.ledger, row.correction)
+                for row in history.rows
+            ] == [
+                (day, Decimal("900.00"), None, None),
+                (SEED_USER_BOOTSTRAP_START, Decimal("1000.00"), None, None),
+            ]
 
     def test_reconcilable_reads_the_kind_not_the_rows(
         self, app, db, seed_user, seed_periods_today,
     ):
-        """A PLAIN account with ONE assertion still reconciles.
+        """A card with ONE assertion still reconciles.
 
         The trap this test exists for: an inferred definition of
         ``reconcilable`` read off the ROWS is wrong exactly here.  A freshly
@@ -454,15 +520,15 @@ class TestCashAnchorHistory:
         was the OPENING, whose pair was withheld outright, so even
         ``any(row.correction is not None)`` -- the careful spelling -- failed
         here.  The suppression is gone and the trap survives it, which is why
-        the flag is read from
-        :func:`~app.services.account_projection.classify_account` rather than
+        the flag is read from the account's kind
+        (:func:`~app.services.account_projection.is_revolving`) rather than
         inferred at all.*
         """
         with app.app_context():
             user_id = seed_user["user"].id
             fresh = create_account_of_type(
-                seed_user, db.session, "Checking", "Second Checking",
-                anchor_balance=Decimal("250.00"),
+                seed_user, db.session, "Credit Card", "Second Card",
+                anchor_balance=Decimal("-250.00"),
             )
             db.session.commit()
 
@@ -471,9 +537,9 @@ class TestCashAnchorHistory:
             )
 
             # One assertion, and the opening record beside it -- the account
-            # was created asserting $250.00, so its books opened there.
+            # was created owing $250.00, so its books opened there.
             assert len(history.rows) == 1
-            assert history.opening.equity == Decimal("250.00")
+            assert history.opening.equity == Decimal("-250.00")
             # A freshly created account's books open at what its owner typed,
             # so its one row corrects $0.00 -- NOT ``None``.  That is what makes
             # the trap in the docstring above live: ``any(row.correction)`` is
@@ -528,20 +594,21 @@ class TestCashAnchorHistory:
         """A day is not a key, and the card must show every row it carries.
 
         Production Checking recorded THREE balances on 2026-04-15 with no
-        transaction between them ($1,172.44 / $1,133.47 / $1,087.61), and each
-        row's ledger is the row before it -- so a card keyed on the day, or one
-        that de-duplicated, would drop two real corrections.  Reproduced with
-        the same shape: against the $1,000.00 opening and no settled row, the
-        first declaration's ledger is $1,000.00 and each later one's is its
+        transaction between them, and each row's ledger is the row before it --
+        so a card keyed on the day, or one that de-duplicated, would drop two real
+        corrections.  Reproduced on a credit card, whose typed balance still
+        corrects it: against $1,000.00 owed and no settled row, the
+        first declaration's ledger is -$1,000.00 and each later one's is its
         predecessor's declared balance.
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            account = seed_user["account"]
-            day = last_covered_day(all_periods(user_id)[1])
+            periods = all_periods(user_id)
+            account = _card_owing(seed_user, db, "1000.00", periods)
+            day = last_covered_day(periods[1])
 
-            for balance in (Decimal("1172.44"), Decimal("1133.47"),
-                            Decimal("1087.61")):
+            for balance in (Decimal("-1172.44"), Decimal("-1133.47"),
+                            Decimal("-1087.61")):
                 cash_anchor_service.apply_anchor_true_up(
                     account=account, new_balance=balance, observed_on=day,
                 )
@@ -553,16 +620,16 @@ class TestCashAnchorHistory:
             same_day = [row for row in history.rows if row.observed_on == day]
 
             assert [row.recorded for row in same_day] == [
-                Decimal("1087.61"), Decimal("1133.47"), Decimal("1172.44"),
+                Decimal("-1087.61"), Decimal("-1133.47"), Decimal("-1172.44"),
             ]
             # Newest first, so each row's ledger is the NEXT row's recorded
             # balance: a later assertion on one day carries the earlier one's
             # reset inside it.
             assert [row.ledger for row in same_day] == [
-                Decimal("1133.47"), Decimal("1172.44"), Decimal("1000.00"),
+                Decimal("-1133.47"), Decimal("-1172.44"), Decimal("-1000.00"),
             ]
             assert [row.correction for row in same_day] == [
-                Decimal("-45.86"), Decimal("-38.97"), Decimal("172.44"),
+                Decimal("45.86"), Decimal("38.97"), Decimal("-172.44"),
             ]
 
     def test_an_account_with_no_assertion_logs_nothing_rather_than_raising(
@@ -592,7 +659,7 @@ class TestCashAnchorHistory:
             )
 
             assert history.rows == []
-            assert history.reconcilable is True
+            assert history.opening.equity == Decimal("0.00")
 
     def test_it_refuses_a_context_with_no_scenario(
         self, app, db, seed_user, seed_periods_today,

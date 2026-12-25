@@ -42,8 +42,10 @@ def _openings(account):
     ).fetchall()
 
 
-def _cash_account(seed_user, name, *, anchor_balance=Decimal("1000.00")):
-    """Return a fresh Checking account with a known opening.
+def _cash_account(
+    seed_user, name, *, anchor_balance=Decimal("1000.00"), kind="Checking",
+):
+    """Return a fresh Checking account, or one of another cash *kind*, with a known opening.
 
     **It already carries TWO opening rows, and a test must count from there
     rather than from one.**  ``create_account_of_type`` writes the origination
@@ -54,7 +56,7 @@ def _cash_account(seed_user, name, *, anchor_balance=Decimal("1000.00")):
     :func:`_opening_count` before, compared after.
     """
     return create_account_of_type(
-        seed_user, _db.session, "Checking", name,
+        seed_user, _db.session, kind, name,
         anchor_balance=anchor_balance,
     )
 

@@ -24,6 +24,7 @@ tests/figures/counts/days_typed.sql: counts how today's tables hold the records 
 tests/figures/counts/shapes.sql: counts how today's tables hold the records of a copy
 tests/figures/moves/a_paid_card_payment_asks_about_the_balance.py: reads the tables of the version before step#6528, which a run compares, and none after it
 tests/figures/moves/a_paid_page_opens_on_its_payment.py: reads the tables of the version before step#6229, which a run compares, and none after it
+tests/figures/moves/a_typed_balance_checks_checking.py: reads the tables of the version before step#1226, which a run compares, and none after it
 tests/figures/moves/spending_counts_recorded_money.py: reads the tables of the version before step#6232, which a run compares, and none after it
 tests/figures/outstanding.py: reads the app's list of outstanding purchases, which carry a purchased_on
 tests/figures/plant.py: gives every stored payment and purchase a new number, to show that no figure rests on it

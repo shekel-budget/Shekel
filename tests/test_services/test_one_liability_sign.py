@@ -273,7 +273,7 @@ class TestAnArchivedDebtShowsWhatItOwesToday:
             assert loan_owed > Decimal("0.00")
             assert isinstance(rows[savings.id], ArchivedAccount)
             assert not rows[savings.id].is_debt
-            assert rows[savings.id].last_anchor_balance == Decimal("3000.00")
+            assert rows[savings.id].last_balance == Decimal("3000.00")
 
 
 class TestATileTracesWhatADebtOwes:

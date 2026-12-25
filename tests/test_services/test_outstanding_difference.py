@@ -17,12 +17,13 @@ no transaction between them read ``-$45.86`` against the previous entry and
 one-figure derivation is graded against the per-assertion one rather than
 merely described as different from it.
 
-**The second control is** ``TestTheBooksSideIsNotTheShippingFOLD``.  An
-assertion RESETS the cash walk, so ``cash_balance_at`` on a day that carries
-one answers with that assertion and a difference measured against it is zero by
-construction.  The books side must therefore be the POST-CUTOVER function --
-plan step X-f3c-5's ``opening equity + SUM(postings <= T)`` -- and that test
-puts the two side by side on one day where they differ by ``$150.00``.
+**The second control is** ``TestTheBooksSideIsNotTheShippingFOLD``.  On a credit card a
+typed balance RESETS what it owes, so ``cash_balance_at`` on a day that carries one
+answers with that balance and a difference measured against it is zero by construction.
+That test puts the two side by side on one day where they differ by ``$150.00``.  On
+Checking, where a typed balance is a check since step#1226 (ruling#5020), what the account
+holds and its books are one figure.  Both classes read a card for that reason: it is the
+one kind this question is asked of whose typed balance corrects anything.
 
 **Measured against a producer that shares no code with this one.**  On a clone
 of the dev database migrated to head, 2026-09-01, the developer's Checking
@@ -49,6 +50,7 @@ from app.services import (
 )
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._cash_fold import assembled_fold
+from tests._events import entered_at, event_of
 from tests._test_helpers import (
     account_never_asserted,
     append_balance_assertion,
@@ -82,12 +84,19 @@ def _difference(seed_user, account=None):
 def _settle(
     seed_user, period, amount, day, *, is_income=False, account=None,
 ):
-    """Settle one ordinary cash row on *day* through the production door."""
-    return create_settled_cash_transaction(
+    """Settle one ordinary cash row on *day* through the production door.
+
+    Entered as the day starts, so no later than a balance :func:`_assert_balance` types for
+    it, as every case here tells it: what is entered after one has matched is new spending,
+    which ``test_a_check_that_matched_stays_matched.py`` grades.
+    """
+    row = create_settled_cash_transaction(
         seed_user, period, Decimal(str(amount)),
         is_income=is_income, settled_on=day, name=f"row {day}",
         account=account,
     )
+    entered_at(event_of(row), _instant(day.year, day.month, day.day))
+    return row
 
 
 def _resolved(seed_user, account=None):
@@ -118,6 +127,16 @@ def _opened_on(seed_user, day, balance="500.00", name="Fresh"):
         ),
     )
     return account
+
+
+def _card_owing(seed_user, db, owed):
+    """Create a Credit Card owing *owed*, its books open before every row here, flushed."""
+    card = create_account_of_type(
+        seed_user, db.session, "Credit Card", "Visa",
+        anchor_balance=-Decimal(owed), observed_on=date(2026, 1, 2),
+    )
+    db.session.flush()
+    return card
 
 
 def _assert_balance(seed_user, db, balance, day, *, account=None):
@@ -264,11 +283,11 @@ class TestTheFigureIsTheDeclarationLessTheBooks:
 
             assert difference.books == Decimal("850.00")
             assert difference.amount == Decimal("150.00")
-            # The account really does hold the later money: 1000.00 asserted,
-            # then +300.00 on top of it.
+            # The account really does hold the later money, and the $1,000.00
+            # typed set nothing: 1000.00 - 150.00 + 300.00 = 1150.00.
             assert balance_at.cash_balance_at(
                 seed_user["account"], ctx, date(2026, 3, 16),
-            ) == Decimal("1300.00")
+            ) == Decimal("1150.00")
 
 
 class TestItIsOneFigureAndNotThePerAssertionPlug:
@@ -277,17 +296,17 @@ class TestItIsOneFigureAndNotThePerAssertionPlug:
     def test_two_corrections_that_CANCEL_leave_nothing_outstanding(
         self, app, seed_user, seed_periods, db,
     ):
-        """+$1,000.00 then -$1,000.00, and the books explain everything.
+        """+$1,000.00 then -$1,000.00 on a card, and the books explain everything.
 
-        2026-03-02: $500.00 spent, and the owner declares $1,500.00.  The
-        records held ``1000.00 - 500.00 = 500.00`` just before, so that
-        assertion's own correction is ``+1000.00``.
+        2026-03-02: $500.00 spent on a card that owed nothing, and the owner declares
+        that $500.00 is held on it.  The records held ``0.00 - 500.00 = -500.00`` just
+        before, so that assertion's own correction is ``+1000.00``.
 
-        2026-03-04: $200.00 received, and the owner declares $700.00.  The
-        running balance held ``1500.00 + 200.00 = 1700.00`` just before, so
+        2026-03-04: $200.00 refunded, and the owner declares $300.00 owed.  The
+        running balance held ``500.00 + 200.00 = 700.00`` just before, so
         that assertion's correction is ``-1000.00``.
 
-        The books for 2026-03-04 are ``1000.00 - 500.00 + 200.00 = 700.00``,
+        The books for 2026-03-04 are ``0.00 - 500.00 + 200.00 = -300.00``,
         which is exactly what the owner declared -- so the OUTSTANDING
         difference is ``$0.00`` while neither per-assertion correction is
         anywhere near it.  A producer answering with the last correction would
@@ -295,29 +314,32 @@ class TestItIsOneFigureAndNotThePerAssertionPlug:
         ``+$1,000.00``.
         """
         with app.app_context():
-            _settle(seed_user, seed_periods[4], "500.00", date(2026, 3, 2))
+            card = _card_owing(seed_user, db, "0.00")
+            _settle(
+                seed_user, seed_periods[4], "500.00", date(2026, 3, 2), account=card,
+            )
             _assert_balance(
-                seed_user, db, "1500.00", date(2026, 3, 2),
+                seed_user, db, "500.00", date(2026, 3, 2), account=card,
             )
             _settle(
                 seed_user, seed_periods[4], "200.00", date(2026, 3, 4),
-                is_income=True,
+                is_income=True, account=card,
             )
             _assert_balance(
-                seed_user, db, "700.00", date(2026, 3, 4),
+                seed_user, db, "-300.00", date(2026, 3, 4), account=card,
             )
             db.session.commit()
 
             ctx = BalanceContext.build(seed_user["user"].id)
-            corrections = assembled_fold(seed_user["account"], ctx).corrections
+            corrections = assembled_fold(card, ctx).corrections
             booked = {row.observed_on.civil: row.delta for row in corrections}
 
             # The per-assertion plugs are real and they are LARGE...
             assert booked[date(2026, 3, 2)] == Decimal("1000.00")
             assert booked[date(2026, 3, 4)] == Decimal("-1000.00")
             # ...and what the books cannot explain is none of them.
-            difference = _difference(seed_user)
-            assert difference.books == Decimal("700.00")
+            difference = _difference(seed_user, card)
+            assert difference.books == Decimal("-300.00")
             assert difference.amount == _ZERO
 
 
@@ -329,11 +351,39 @@ class TestTheBooksSideIsNotTheShippingFOLD:
     ):
         """A FIRING control over the producer this figure must not be read off.
 
-        On a day carrying an assertion the shipping cash fold answers with that
+        On a day carrying an assertion a card's cash fold answers with that
         assertion, because the replay RESETS the running total to it
         (``balance_at._assertions``).  Reading the difference off that fold
         would make it zero by construction; the books side is
-        ``opening + SUM(postings)``, which on this day is ``$150.00`` lower.
+        ``opening + SUM(postings)``: a card owing $1,000.00 and $150.00 more
+        spent owes $1,150.00, where the owner declared $1,000.00.
+        """
+        with app.app_context():
+            card = _card_owing(seed_user, db, "1000.00")
+            _settle(
+                seed_user, seed_periods[4], "150.00", date(2026, 3, 3), account=card,
+            )
+            _assert_balance(
+                seed_user, db, "-1000.00", date(2026, 3, 3), account=card,
+            )
+            db.session.commit()
+
+            ctx = BalanceContext.build(seed_user["user"].id)
+            folded = balance_at.cash_balance_at(card, ctx, date(2026, 3, 3))
+            difference = _difference(seed_user, card)
+
+            assert folded == Decimal("-1000.00")
+            assert difference.books == Decimal("-1150.00")
+            assert folded - difference.books == difference.amount == Decimal("150.00")
+
+    def test_checking_HOLDS_its_books_on_an_asserted_day(
+        self, app, seed_user, seed_periods, db,
+    ):
+        """$1,000.00 opened and $150.00 spent: Checking holds $850.00, whatever was typed.
+
+        The $1,000.00 typed for that day is a check (step#1226, ruling#5020), so the
+        balance the screens show and the books the check is drawn against are one figure,
+        and the $150.00 between them and what he typed is what is left to explain.
         """
         with app.app_context():
             _settle(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
@@ -348,9 +398,8 @@ class TestTheBooksSideIsNotTheShippingFOLD:
             )
             difference = _difference(seed_user)
 
-            assert folded == Decimal("1000.00")
-            assert difference.books == Decimal("850.00")
-            assert folded - difference.books == difference.amount
+            assert folded == difference.books == Decimal("850.00")
+            assert difference.amount == Decimal("150.00")
 
 
 class TestTheQuestionDoesNotApplyToEveryAccount:

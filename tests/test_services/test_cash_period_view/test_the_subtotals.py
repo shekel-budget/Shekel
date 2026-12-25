@@ -14,6 +14,7 @@ from tests._test_helpers import (
     basis_for,
     create_envelope_txn,
     create_settled_cash_transaction,
+    make_its_typed_balance_set_it,
     mark_purchase_settled,
     read_pass,
     reassert_balance_on,
@@ -132,8 +133,8 @@ class TestTheSubtotalsCountEveryAttributedRow:
 
         Hand-computed: the dated debit movement is the ``$120.00`` of expense;
         the card purchase is a movement on the card, and the row books nothing
-        of its own (ruling **R-BAL80**, plan step ``balance:X-bi-4a``).  So the column's expense row reads ``$120.00``,
-        not the envelope's ``$200.00`` record, and the balance reads
+        of its own (ruling **R-BAL80**, plan step ``balance:X-bi-4a``).  So the
+        column's expense row reads ``$120.00``, not the envelope's ``$200.00`` record, and the balance reads
         ``1000 - 120 = $880.00`` -- the subtotal and the balance priced the
         family through ONE rule.  Through ``X-bi-3e`` this case laid a stored
         ``$200.00`` figure beside the purchases, a shape ruling **R-BAL78**
@@ -242,7 +243,8 @@ class TestTheSubtotalsCountEveryAttributedRow:
         (ruling R-I), so what remained was not a correction anyone could
         report.*
         """
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         # The balance is asserted on 01-31, which is what absorbs the
         # purchase's own movement -- and it is WRITTEN here rather than the
         # origination re-stamped onto that day (plan step X-f3c-2c).  The
@@ -278,7 +280,8 @@ class TestTheRemainderHoldsWhatTheSubtotalsCannot:
     passed silently.  Each test now names the half that carries it and pins the
     other at ``$0.00``: timing components (a row settled outside its column, a
     plan the clamp moved forward) land on ``period_timing``, and only a balance
-    ASSERTION lands on ``book_vs_bank``.
+    ASSERTION lands on ``book_vs_bank``, on an account a typed balance sets: on
+    Checking it is a check, and that row reads ``$0.00`` (step#1226).
     """
 
     def test_timing_a_row_that_settled_outside_its_own_column(
@@ -350,7 +353,8 @@ class TestTheRemainderHoldsWhatTheSubtotalsCannot:
         booked as a timing difference would tell the user to check their pay
         periods for a problem that is really untracked spend.
         """
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         append_balance_assertion(
             db.session, account, Decimal("1500.00"),
             _instant(2026, 3, 1),
@@ -400,7 +404,8 @@ class TestTheRemainderHoldsWhatTheSubtotalsCannot:
         clean -- a figure nothing recorded, chosen to make a disagreement
         disappear.*
         """
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         restate_account_opening(db.session, account, _BOOKS_OPEN_ON)
         # **The 2026-01-05 assertion is WRITTEN here** (plan step X-f3c-2c).
         # It used to be the seeded account's origination re-stamped onto that

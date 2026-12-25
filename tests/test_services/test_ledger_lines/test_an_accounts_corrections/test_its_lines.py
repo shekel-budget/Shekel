@@ -27,7 +27,6 @@ from tests._ledger_reads import (
     account_net,
     filed_period_id,
     ledger_net,
-    lines_net,
     linked_key_of,
     opening_lines,
     records_corrections,
@@ -59,6 +58,11 @@ from ._helpers import (
 def _equity_key(account):
     """Return the key of *account*'s anchor-equity counter."""
     return account_counter_key(LedgerAccountKindEnum.ANCHOR_EQUITY, account.id)
+
+
+def _interest_key(account):
+    """Return the key *account*'s true-ups book against: its interest income (ruling#100)."""
+    return account_counter_key(LedgerAccountKindEnum.INTEREST_INCOME, account.id)
 
 
 class TestTheCorrectionsBookTheAssertedBalance:
@@ -129,7 +133,8 @@ class TestTheCorrectionsBookTheAssertedBalance:
 
           opening +500.00, true-up +50.00, sources -200.00 - 100.00
           => own line 250.00 == latest anchor 350 + post-assertion -100
-          equity nets -(500 + 50) = -550.00, its true-up line -50.00
+          equity nets -500.00, the opening's alone
+          interest income nets -50.00, the true-up's (ruling#100)
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -151,11 +156,11 @@ class TestTheCorrectionsBookTheAssertedBalance:
             ) == Decimal("250.00")
             assert ledger_net(
                 _db.session, _equity_key(account), scenario_id,
-            ) == Decimal("-550.00")
+            ) == Decimal("-500.00")
             assert _linked_net(trueup_lines, account, scenario_id) == Decimal("50.00")
-            assert lines_net(trueup_lines(
-                _db.session, _equity_key(account), scenario_id,
-            )) == Decimal("-50.00")
+            assert ledger_net(
+                _db.session, _interest_key(account), scenario_id,
+            ) == Decimal("-50.00")
 
     def test_a_pre_trueup_revert_re_bases_the_trueup(
         self, app, seed_user, monkeypatch,

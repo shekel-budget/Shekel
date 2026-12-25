@@ -12,7 +12,7 @@ from app.services.balance_at._cash_fold import assembled_fold
 from app.services.balance_at._cash_periods import CashPeriodFigures, period_view_of
 from app.services.pay_calendar import PayCalendarError, PeriodWindow
 from tests._events import bought
-from tests._test_helpers import NO_TAX_LAW
+from tests._test_helpers import make_its_typed_balance_set_it, NO_TAX_LAW
 from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
@@ -48,6 +48,9 @@ class TestTheIdentityHoldsOnEveryPeriod:
         settle, an out-of-column settle, a mid-history true-up, an
         entries-carrying envelope, an overdue plan the clamp moves forward,
         and ordinary future rows.
+
+        On the account as the caller has it: the two assertions reset one a typed
+        balance sets, and move nothing on Checking (step#1226).
 
         Returns:
             The ``as_of`` the caller reads at, today while the shape is made.
@@ -94,10 +97,11 @@ class TestTheIdentityHoldsOnEveryPeriod:
             db.session.commit()
         return as_of
 
+    @pytest.mark.parametrize("sets_it", [True, False], ids=["it sets it", "checking"])
     def test_every_period_reconciles_against_the_independent_fold(
-        self, db, seed_user, seed_periods,
+        self, db, seed_user, seed_periods, sets_it,
     ):  # pylint: disable=unused-argument
-        """All ten periods, not a sample of them.
+        """All ten periods, not a sample of them, whatever a typed balance does.
 
         The shape carries a record between the books and the first assertion, a
         settle inside its own column, a settle two columns late, a true-up, an
@@ -105,6 +109,8 @@ class TestTheIdentityHoldsOnEveryPeriod:
         component can carry the whole run.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
+        if sets_it:
+            make_its_typed_balance_set_it(account)
         as_of = self._rich_shape(seed_user, seed_periods)
 
         rows = _identity_holds(account, scenario, seed_periods, as_of=as_of)
@@ -151,7 +157,8 @@ class TestTheIdentityHoldsOnEveryPeriod:
           envelope beside it is budgeted AND lands in this column, so it
           contributes nothing to either remainder.
         """
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         as_of = self._rich_shape(seed_user, seed_periods)
 
         figures = _view(account, scenario, seed_periods, as_of=as_of)

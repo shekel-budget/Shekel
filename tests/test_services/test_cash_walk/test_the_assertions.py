@@ -16,6 +16,7 @@ from tests._test_helpers import (
     create_savings_account,
     create_settled_cash_transaction,
     freeze_today,
+    make_its_typed_balance_set_it,
 )
 
 from ._helpers import (
@@ -74,7 +75,8 @@ class TestTheClosingBalancePartition:
         """
         # The assertion's own day.
         freeze_today(monkeypatch, date(2026, 7, 24))
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         period = seed_periods[6]
         _opened_at(account, _instant(2026, 1, 1))
         _assert_balance(
@@ -105,7 +107,8 @@ class TestTheClosingBalancePartition:
         """
         # The assertion's own day.
         freeze_today(monkeypatch, date(2026, 7, 24))
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         period = seed_periods[6]
         _opened_at(account, _instant(2026, 1, 1))
         asserted_at = _instant(2026, 7, 24, 12, 57, 8)
@@ -133,7 +136,8 @@ class TestTheClosingBalancePartition:
         """
         # The assertion's own day.
         freeze_today(monkeypatch, date(2026, 7, 24))
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         period = seed_periods[6]
         _opened_at(account, _instant(2026, 1, 1))
         asserted_at = _instant(2026, 7, 24, 12, 57, 8)
@@ -169,7 +173,8 @@ class TestTheClosingBalancePartition:
         """
         # The assertion's own day.
         freeze_today(monkeypatch, date(2026, 7, 24))
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         period = seed_periods[6]
         _opened_at(account, _instant(2026, 1, 1))
         asserted_at = _instant(2026, 7, 24, 12, 57, 8)
@@ -232,7 +237,8 @@ class TestEveryAssertionIsReplayed:
         """
         # The day of the last event, May's assertion.
         freeze_today(monkeypatch, date(2026, 5, 1))
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         period = seed_periods[0]
         create_settled_cash_transaction(
             seed_user, period, Decimal("200.00"),
@@ -265,7 +271,7 @@ class TestEveryAssertionIsReplayed:
         # Sampling five NAMED dates cannot see a spurious step on a sixth day,
         # which the prefix-sum this replaced did see.  The count and the total
         # are what restore it.
-        walk = walk_cash_ledger(account.id, scenario.id)
+        walk = walk_cash_ledger(account, scenario.id)
         assert len(_money_steps(walk)) + len(assertion_corrections(walk, None)) == 5
         assert _running_balance(account, scenario) == Decimal("500.00")
 
@@ -321,7 +327,7 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
         )
         db.session.commit()
 
-        walk = walk_cash_ledger(account.id, scenario.id)
+        walk = walk_cash_ledger(account, scenario.id)
 
         assert walk.reconciled_through == ReconciledThrough(date(2026, 3, 20))
         assert reconciled_through(account.id) == ReconciledThrough(
@@ -366,7 +372,7 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
         )
         db.session.commit()
 
-        walk = walk_cash_ledger(account.id, scenario.id)
+        walk = walk_cash_ledger(account, scenario.id)
 
         assert walk.reconciled_through == ReconciledThrough(date(2026, 3, 20))
         assert reconciled_through(account.id) == ReconciledThrough(
@@ -391,7 +397,7 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
         )
         db.session.commit()
 
-        walk = walk_cash_ledger(account.id, scenario.id)
+        walk = walk_cash_ledger(account, scenario.id)
 
         assert walk.reconciled_through == ReconciledThrough(None)
         assert reconciled_through(account.id) == ReconciledThrough(None)
@@ -441,7 +447,7 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
         # The walk's in-memory twin is scoped by its own account_id argument,
         # so the two must still agree -- which is what makes the SQL form's
         # scope checkable against something rather than against itself.
-        assert walk_cash_ledger(account.id, scenario.id).reconciled_through == (
+        assert walk_cash_ledger(account, scenario.id).reconciled_through == (
             boundary
         )
         assert reconciled_through(other.id) == ReconciledThrough(

@@ -267,7 +267,7 @@ def _movement_lines(cash: OwnerCashRecords) -> list[LedgerLine]:
     (:attr:`app.services.cash_ledger.OwnerCashRecords.moved`), booked as
     :func:`._movements.purchase_target`'s two legs in its plan's paycheck
     on the day its account counts it from, so the ledger's account line steps with the
-    balance (:meth:`~app.services.cash_ledger.StatementCoverage.counted_from`,
+    balance (:meth:`~app.services.cash_ledger.CashLedgerWalk.counted_from`,
     step#6768).  Money through a loan has no such rule and is on its bank day: a loan's
     typed balances are its loan walk's.  Which movements the ledger holds and what each
     is worth are the reader's answers (:mod:`app.services.money_moved`).
@@ -279,18 +279,15 @@ def _movement_lines(cash: OwnerCashRecords) -> list[LedgerLine]:
     Returns:
         Two lines per share, in that order.
     """
-    coverages = {
-        account_id: walk.coverage for account_id, walk in cash.walks.items()
-    }
     lines = []
     for share in cash.moved:
-        coverage = coverages.get(share.side.account_id)
+        walk = cash.walks.get(share.side.account_id)
         lines.extend(booking_lines(
             purchase_target(share),
             budgeted_period_id=share.plan.pay_period_id,
             entry_date=(
-                share.side.bank_day.civil if coverage is None
-                else coverage.counted_from(share.side)
+                share.side.bank_day.civil if walk is None
+                else walk.counted_from(share.side)
             ),
         ))
     return lines
@@ -310,7 +307,8 @@ def _account_lines(
     (:func:`app.services.balance_at.card_books`), never a second replay.  Every
     other account's books are its records, so its true-ups are the replay over
     its walk, which no plan joins (:func:`app.services.balance_at.assertion_corrections`
-    as no card's), the replay its fold runs.  Which accounts count an item from
+    as no card's), the replay its fold runs: none on checking, where a typed balance
+    is a check and books nothing (step#1226).  Which accounts count an item from
     its date is :func:`app.services.account_projection.is_revolving`'s answer,
     the predicate the fold's plan load asks (``balance_at._cash_plan``); asked
     here so an account with no such item costs no fold.

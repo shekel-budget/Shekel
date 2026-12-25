@@ -10,6 +10,7 @@ A test whose subject IS a column, a constraint or a migration names it, as befor
 
 from ._acts import (
     bought,
+    entered_at,
     in_balance,
     matched,
     paid,
@@ -63,6 +64,7 @@ __all__ = [
     "all_events",
     "all_made",
     "bought",
+    "entered_at",
     "event",
     "event_of",
     "events_of",

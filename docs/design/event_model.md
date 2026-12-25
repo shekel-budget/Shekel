@@ -266,7 +266,9 @@ days after a typed balance already had it: $200.00 is sent to a card and $800.00
 and the first typed on or after the bank's day, and never one it was known to come after. For a
 payment into a card, whose website drops as soon as it is sent (ruling#6700), the day its line says
 it was sent stands in for the bank's day. That day is read off the line each time
-(`app/services/bank_line_days.py`) and stored nowhere.
+(`app/services/bank_line_days.py`) and stored nowhere. On checking, and on savings whose interest is
+not estimated, a typed balance only checks the records (ruling#5020), so which one holds a side
+decides what that balance is compared with, and never the day the side counts from.
 
 **Worked.** Electric is $120.00 and checking opens at $1,000.00. Paid is pressed on Oct 5 and the
 bank takes it on Oct 6.
@@ -382,9 +384,11 @@ on the plan's category. On a transfer, each side's line is balanced by the money
 Spending counts on the day it happened and cash on the day the bank took it, and the amount waits in
 an "uncleared" line between the two (R-BAL376). Both count in the plan's pay period (R-BAL381).
 
-**A balance** on a day is the account's opening and every side the bank had taken by then. A side a
-typed balance had before the bank took it counts from that balance's day instead (4.2). After
-uncleared items, it also counts the sides still waiting.
+**A balance** on a day is the account's opening and every side the bank had taken by then. After
+uncleared items, it also counts the sides still waiting. That is the whole of it on checking, and on
+savings whose interest is not estimated, where a typed balance moves nothing (ruling#5020). On an
+account a typed balance sets, a credit card among them, a side such a balance had before the bank
+took it counts from that balance's day instead (4.2).
 
 **A loan** takes each payment on the bank day of the payment's side on the loan (4.2), the day its
 ledger line carries, so the loan's balance and the ledger cannot part. That is today's rule

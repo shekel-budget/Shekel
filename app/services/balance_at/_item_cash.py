@@ -92,8 +92,7 @@ def _recorded(
         (:attr:`ItemCash.amount`): a share is signed into the account, so an
         expense's is negated and a refund comes out negative.
     """
-    on_its_way = (item for item in folded.plan.rows if isinstance(item, Share))
-    for share in chain(folded.walk.moved, on_its_way):
+    for share in chain(folded.walk.moved, folded.plan.on_their_way):
         if share.plan.pay_period_id in period_ids:
             yield (
                 share.plan,

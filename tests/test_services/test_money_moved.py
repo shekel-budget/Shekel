@@ -18,6 +18,7 @@ bank's.
 """
 
 from collections import namedtuple
+from datetime import timezone
 from decimal import Decimal
 
 import pytest
@@ -29,7 +30,7 @@ from app.models.scenario import Scenario
 from app.models.statement_import import BankStatementLine
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services import entry_service
+from app.services import entry_service, transaction_service
 from app.services.money_moved import (
     DayKnown,
     HappenedDay,
@@ -370,6 +371,27 @@ class TestWhatAPlanHolds:
         assert electric == _one(moved_on(world.checking.id, seed_user["scenario"].id), "Electric")
         assert purchases_of(world.electric) == []
         assert recorded_for(world.electric) == [electric]
+
+    def test_a_payment_its_own_save_has_not_stored_yet(self, seed_user):
+        """It has no id and no recording time until then, and reading it stores nothing.
+
+        A Credit press asks what it has just put on the card before the save ends.  The time
+        was read off a record that had none, so every press failed (step#1226 merged).
+        """
+        start = seed_user["bootstrap_period"].start_date
+        water = a_plan(seed_user, "Water", "80.00")
+        transaction_service.settle_transaction(water, settle_day=an_entered_day(start))
+
+        payment = payment_of(water)
+        assert (payment.amount, payment.happened.day) == (Decimal("-80.00"), start)
+        assert (payment.side.id, payment.side.recorded_at) == (None, None)
+
+        db.session.commit()
+        stored = payment_of(water)
+        assert (stored.amount, stored.happened.day) == (Decimal("-80.00"), start)
+        assert stored.side.id is not None
+        assert stored.side.recorded_at.tzinfo is timezone.utc
+        assert stored == shares_of([stored.side.id])[stored.side.id]
 
     def test_an_envelope_closed_on_one_payment(self, seed_user):
         """Closed at a typed $100.00 with nothing bought, it holds that payment."""

@@ -40,10 +40,12 @@
    moves when pay periods are generated or truncated.
 
    ``anchor_balance`` is PASSED IN rather than read off the account row
-   (plan step X-f1c3a): the figure is the latest ``account_anchor_history``
-   assertion, resolved by ``cash_ledger.resolve_anchor``, and the denormalized
-   ``accounts.current_anchor_balance`` copy this partial used to reach through
-   the ORM for is deleted.  A template displays; it does not resolve.
+   (plan step X-f1c3a), and which figure it is depends on what typing one does.
+   Where a typed balance sets the account's, it is the last one typed, resolved by
+   ``cash_ledger.resolve_anchor``.  Where it only checks the records (checking, and
+   savings whose interest is not estimated) it is what the bank should show today
+   (``bank_check``, ruling#7035), so Enter says the bank shows the same.  A template
+   displays; it does not resolve.
 
    THE CONFLICT MODE IS GONE (plan step X-f1c3c, ruling R-EN).  This partial
    carried a ``conflict`` flag, a ``version_id`` hidden input and a warning
@@ -156,8 +158,9 @@
   {# The DIFFERENCE, before it is saved (plan step X-f2-a, ruling R-EU).
 
      **It does NOT fire on ``load``, and that is a correctness rule rather than
-     a performance one.**  This editor opens PREFILLED with the governing
-     balance (ruling R-EE keeps the ordinary path to one click plus Enter), so a
+     a performance one.**  This editor opens PREFILLED (ruling R-EE keeps the
+     ordinary path to one click plus Enter), with the governing balance where a
+     typed one sets the account's, which is what the rest of this says, so a
      preview on open would compare a figure the user has not entered against
      their records and caption the gap as the app's fault.  Reproduced by an
      adversarial review of this step: an account carrying one settled, fully

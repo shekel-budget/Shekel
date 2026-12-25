@@ -53,7 +53,7 @@ class TestWhichSideRestsOnAnAssumption:
         """
         with app.app_context():
             walk = cash_ledger.walk_cash_ledger(
-                seed_user["account"].id,
+                seed_user["account"],
                 get_baseline_scenario(seed_user["user"].id).id,
             )
             opening = walk.anchor_facts[0].observed_on.civil
@@ -94,7 +94,7 @@ class TestWhichSideRestsOnAnAssumption:
         """
         with app.app_context():
             walk = cash_ledger.walk_cash_ledger(
-                seed_user["account"].id,
+                seed_user["account"],
                 get_baseline_scenario(seed_user["user"].id).id,
             )
             only = walk.anchor_facts[0].observed_on.civil + timedelta(days=1)

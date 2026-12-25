@@ -252,10 +252,8 @@
                    until then, which for a configured loan is not its balance in
                    either sign (finding N-103's measurement).  Every other
                    account is an ``ArchivedAccount`` captioned ``Last Balance``:
-                   its latest cash ASSERTION, named ``last_anchor_balance`` for
-                   what it is since plan step X-w2 (ruling R-CH), after the
-                   ``current_anchor_balance`` cache column it mirrored was
-                   deleted (plan step X-f1c3a). #}
+                   the last balance typed for it, or what its records come to
+                   where a typed balance only checks them (ruling#5020). #}
                 <h6 class="card-title mb-1">
                   <i class="bi bi-archive me-1"></i>
                   {{ archived.account.name }}
@@ -366,7 +364,7 @@
               <div class="fs-5 fw-bold font-mono">{{ money(archived.owed) }}</div>
               {%- else %}
               <div class="small">Last Balance</div>
-              <div class="fs-5 fw-bold font-mono">{{ money(archived.last_anchor_balance) }}</div>
+              <div class="fs-5 fw-bold font-mono">{{ money(archived.last_balance) }}</div>
               {%- endif %}
             </div>
           </div>

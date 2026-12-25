@@ -28,6 +28,7 @@ from tests._test_helpers import (
     an_entered_day,
     create_envelope_txn,
     reassert_balance_on,
+    restate_opening_equity,
     settle_instant_on,
     typed,
 )
@@ -262,18 +263,13 @@ class TestEnvelopePostingLifecycle:
         of the envelope's close and INTO a leg of its own on the day the bank
         took it.
 
-        Hand-computed.  The purchase's ``purchased_on`` is the period's start
-        (``_add_purchase``), which is the very day the fixture's opening
-        assertion declares ``$1,000.00`` for -- so recording that as the posting
-        day says *the bank had taken this $40.00 when I read that balance*:
-
-        * BEFORE: the envelope's whole ``$40.00`` was booked at its own settle
-          day, after the assertion, so the ledger read ``$960.00`` -- the
-          ``$40.00`` counted once inside the declared balance and once again on
-          the way out.  That double count is **N-274**;
-        * AFTER: the purchase's leg lands on the assertion's own day, the
-          opening correction absorbs it, and the ledger reads the ``$1,000.00``
-          the owner actually declared.
+        Hand-computed.  Checking opened with ``$1,040.00``.  The purchase's
+        ``purchased_on`` is the period's start (``_add_purchase``), and the owner
+        reads ``$1,000.00`` that day, the bank having taken it: its leg lands on
+        that day, ``1,040.00 - 40.00``, and the ledger reads the ``$1,000.00`` they
+        read.  *Before X-f3b the whole ``$40.00`` was booked at the envelope's own
+        settle day, once inside the declared balance and once again on the way
+        out.  That double count is* **N-274**.
 
         The purchase's own line appears on that day, and the envelope books
         nothing of its own.  Both halves are asserted: a test checking only the
@@ -288,8 +284,7 @@ class TestEnvelopePostingLifecycle:
         already moved its leftover into a later period and re-pricing it from a
         partial record hands spent money back to the projection.  So the day is
         recorded while the row is still PROJECTED -- which is the order the
-        reconcile panel produces anyway -- and the close follows.  Every figure below is the one the old
-        ordering produced.
+        reconcile panel produces anyway -- and the close follows.
         """
         with app.app_context():
             user_id = seed_user["user"].id
@@ -302,13 +297,9 @@ class TestEnvelopePostingLifecycle:
             entry_id = purchase.ref
             purchased_on = purchase.happened_on
             txn_id = txn.id
-            # **The balance is asserted for the purchase's own day, and this
-            # case says so rather than inheriting it** (plan step X-f3c-2c).
-            # Its whole premise is that the purchase's leg lands on the
-            # assertion's day and is therefore ABSORBED by that day's
-            # correction; the seeded account asserts only its origination, on
-            # the bootstrap day before the calendar, so the premise has to be
-            # built.
+            # The owner reads their balance on the purchase's own day, with the
+            # purchase already out of it: 1,040.00 - 40.00.
+            restate_opening_equity(db.session, checking, Decimal("1040.00"))
             reassert_balance_on(
                 db.session, checking, settle_instant_on(purchased_on),
             )

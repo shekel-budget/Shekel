@@ -33,6 +33,8 @@ from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
     create_account_of_type,
+    make_its_typed_balance_set_it,
+    restate_opening_equity,
 )
 from tests.test_services.test_cash_fold._helpers import _instant
 from tests.test_services.test_outstanding_difference import _settle
@@ -144,9 +146,12 @@ def _settled(seed_user, period, name, amount, day):
 def a_disagreement(db, seed_user, seed_periods):
     """Seed the shape the whole design turns on, and return its day.
 
-    A ``$100.00`` row the bank never posted, and a same-day balance assertion
-    that cancels it exactly -- so the two running balances agree to the cent on
-    the day the two records do not.
+    A ``$100.00`` row the bank never posted, on books that opened ``$100.00``
+    over the bank -- so the two running balances agree to the cent on the day
+    the two records do not.  By hand: the bank stated ``1,000.00`` on Mar 4,
+    after its ``-25.00``, so it held ``1,025.00`` on Mar 3, and the books hold
+    ``1,125 - 100 = 1,025.00`` that day.  *A balance typed for the day hid it
+    until step#1226, by setting the books to it.*
     """
     day = date(2026, 3, 3)
     _seed_import(
@@ -155,6 +160,7 @@ def a_disagreement(db, seed_user, seed_periods):
         lines=[(date(2026, 3, 2), "50.00"), (date(2026, 3, 4), "-25.00")],
     )
     _settled(seed_user, seed_periods[4], "Card payback", "100.00", day)
+    restate_opening_equity(db.session, seed_user["account"], Decimal("1125.00"))
     append_balance_assertion(
         db.session, seed_user["account"],
         Decimal("1025.00"), _instant(2026, 3, 3),
@@ -222,7 +228,7 @@ class TestThePageReportsForItsOwner:
         the opening day a label of its own.*
         """
         walk = cash_ledger.walk_cash_ledger(
-            seed_user["account"].id,
+            seed_user["account"],
             get_baseline_scenario(seed_user["user"].id).id,
         )
         before = walk.anchor_facts[0].observed_on.civil - timedelta(days=3)
@@ -442,7 +448,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         by the same figure throughout.
         """
         walk = cash_ledger.walk_cash_ledger(
-            seed_user["account"].id,
+            seed_user["account"],
             get_baseline_scenario(seed_user["user"].id).id,
         )
         opening = walk.anchor_facts[0].observed_on.civil
@@ -484,20 +490,31 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         assert str(beyond).encode() in response.data
 
     def test_the_TRUE_UP_is_its_own_column(
-        self, auth_client, seed_user, a_disagreement,
+        self, auth_client, db, seed_user, a_disagreement,
     ):
         """One of the THREE numbers the whole design pivot rests on.
 
         Without it the page shows a residue and two balances that agree, and
         nothing on screen says why -- which is the reading the pivot exists to
-        prevent.
+        prevent.  On an account a typed balance sets: the seeded ``1,000.00`` set it,
+        the row took it to ``1,000 - 100 = 900.00``, and ``1,175.00`` typed over
+        that is a ``275.00`` correction, a figure nothing else on the row carries.
         """
-        response = auth_client.get(_url(seed_user["account"].id))
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        append_balance_assertion(
+            db.session, account, Decimal("1175.00"), _instant(2026, 3, 3),
+        )
+        db.session.commit()
+
+        response = auth_client.get(_url(account.id))
         row = _row_for(response.data.decode(), a_disagreement)
 
         assert b"You corrected" in response.data
-        # The seeded assertion moved +100.00 on that day.
-        assert "$100.00" in row
+        # The row nobody's bank posted, the correction, the two balances and how
+        # far apart they are: 1,175.00 - 1,025.00.
+        assert _money_cells(row)[-5:] == [
+            "-$100.00", "$275.00", "$1,025.00", "$1,175.00", "$150.00",
+        ]
 
     def test_the_two_balances_DIFFERENCE_is_given_not_left_to_the_eye(
         self, auth_client, seed_user, a_disagreement,

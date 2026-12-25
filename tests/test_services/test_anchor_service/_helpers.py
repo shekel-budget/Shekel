@@ -69,7 +69,9 @@ def _make_savings_account(seed_user, anchor_balance="500.00"):
     )
 
 
-def _make_projected_expense_with_past_dated_entry(seed_user, period, amount):
+def _make_projected_expense_with_past_dated_entry(
+    seed_user, period, amount, account=None,
+):
     """Create a Projected expense with one unobserved past-dated debit entry.
 
     Used by the two tests that pin what a true-up does NOT do: the purchase
@@ -79,11 +81,12 @@ def _make_projected_expense_with_past_dated_entry(seed_user, period, amount):
 
     The envelope is the engine's own row of a priced, repeating definition
     (:func:`generate_row_of`, plan step balance:X-cf) rather than a copy built
-    by hand; the purchase is then recorded against it.
+    by hand; the purchase is then recorded against it.  It is on *account*, or the
+    owner's checking.
     """
     template = make_expense_template(
         db.session, seed_user, amount="500.00",
-        name="Groceries", category_key="Groceries", is_envelope=True,
+        name="Groceries", category_key="Groceries", is_envelope=True, account=account,
     )
     txn = generate_row_of(template, period)
 

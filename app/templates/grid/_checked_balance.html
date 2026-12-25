@@ -1,0 +1,35 @@
+{% from "_money_macros.html" import money %}
+{% from "_bank_check_macros.html" import check_line %}
+{# The grid's balance cell for an account a typed balance only checks (ruling#7035): what
+   its bank should show now, and how the last check came out.
+
+   ``grid/_anchor_edit.html`` is the cell of every other account, whose balance is the one
+   typed, and the editor of both.
+
+   THE CELL REFRESHES ITSELF on ``balanceChanged``, which that one has no need to: a bill
+   marked Paid or a purchase entered moves this figure the moment it is saved.  The editor
+   REPLACES the cell while it is open, so nothing the owner is typing is swapped away, and a
+   save or a Cancel puts the cell back.  The figure is the button; the line under it is not,
+   so ``hx-target`` names the cell.
+
+   Expected context: account, check (services.bank_check.BankCheck). #}
+<div id="anchor-cell"
+     hx-get="{{ url_for('accounts.anchor_display', account_id=account.id) }}"
+     hx-trigger="balanceChanged from:body"
+     hx-swap="outerHTML">
+  <div id="anchor-display"
+       hx-get="{{ url_for('accounts.anchor_form', account_id=account.id) }}"
+       hx-trigger="click"
+       hx-target="#anchor-cell"
+       hx-swap="outerHTML"
+       class="anchor-balance-display font-mono"
+       role="button"
+       tabindex="0"
+       data-keyboard-activate
+       aria-label="{{ account.name }}: your bank should show {{ money(check.shows) }} today. Click to type what it shows."
+       title="Click to type what your bank shows">
+    {{ money(check.shows) }}
+    <i class="bi bi-pencil-square text-muted ms-1 small" aria-hidden="true"></i>
+  </div>
+  <div class="px-2">{{ check_line(check) }}</div>
+</div>

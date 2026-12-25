@@ -559,7 +559,7 @@ class TestASourceCannotPredateTheBooks:
         )
         db.session.commit()
 
-        walk = walk_cash_ledger(account.id, scenario.id)
+        walk = walk_cash_ledger(account, scenario.id)
         assert walk.opening.opened_on == date(2026, 1, 31)
         assert sorted(
             (share.side.bank_day.civil, share.amount) for share in _money_facts(walk.moved)

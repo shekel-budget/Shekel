@@ -538,9 +538,12 @@ def _dump_user(user_id):
                 "account_id": _get(row, "account").id,
                 "owed": _money(_get(row, "owed")),
                 "current_balance": _money(
-                    _get(row, "last_anchor_balance")
-                    if _get(row, "last_anchor_balance") is not None
-                    else _get(row, "current_balance"),
+                    next((
+                        figure for figure in (
+                            _get(row, name) for name in
+                            ("last_balance", "last_anchor_balance", "current_balance")
+                        ) if figure is not None
+                    ), None),
                 ),
             }
             for row in data["archived_accounts"]

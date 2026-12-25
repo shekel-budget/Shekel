@@ -4,6 +4,7 @@ an allowed one re-reads.
 
 from datetime import timedelta
 from decimal import Decimal
+from html import unescape
 
 import pytest
 
@@ -11,6 +12,8 @@ from app import ref_cache
 from app.enums import AcctCategoryEnum
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
+from app.models.ref import AccountType
+from app.services import account_service, cash_anchor_service
 from app.services.ledger_report_service import (
     StatementWindow,
     compute_balance_sheet,
@@ -23,8 +26,6 @@ from tests._test_helpers import (
     create_loan_account,
     create_settled_cash_transaction,
 )
-from app.models.ref import AccountType
-from app.services import account_service, cash_anchor_service
 
 
 def _sheet_line(section, label):
@@ -96,24 +97,25 @@ def _assert_it_reads_as_interest_bearing(seed_user):
     return before.equity.total
 
 
-def _assert_it_moved_to_liabilities(seed_user, equity_before):
-    """Assert the mistaken card reads $600.00 owed, equity and the tie-out unchanged.
+def _assert_it_moved_to_liabilities(seed_user, owed, opening):
+    """Assert the mistaken card reads *owed*, its books opened at *opening*; return equity.
 
     Assets rise from ``400.00`` to the seeded Checking's ``1,000.00``, and Liabilities
-    from nothing to ``600.00``, so ``1,000.00 = 600.00 + 400.00`` still holds with the
-    same equity.  Re-read under a type that earns no interest (ruling#2880), the
-    true-up leaves the income statement for the opening,
-    ``-500.00 - 30.00 = -530.00``, and Retained Earnings holds the purchase alone.
+    from nothing to *owed*.  Re-read under a type that earns no interest (ruling#2880),
+    the true-up leaves the income statement, and Retained Earnings holds the purchase
+    alone.  Where it goes is the new type's to say: into a card's opening,
+    ``-500.00 - 30.00 = -530.00``, and nowhere under a type whose typed balance is a
+    check (ruling#5020), which opened at the ``-500.00``.
     """
     after = compute_balance_sheet(route_pass(seed_user["user"].id), display_today())
     assert [line.label for line in after.assets.lines] == ["Checking"]
     assert after.assets.total == Decimal("1000.00")
-    assert _sheet_line(after.liabilities, "Mistaken Card") == Decimal("600.00")
+    assert _sheet_line(after.liabilities, "Mistaken Card") == Decimal(owed)
     assert not _income_lines(seed_user)
-    assert _sheet_line(after.equity, "Mistaken Card -- Opening") == Decimal("-530.00")
+    assert _sheet_line(after.equity, "Mistaken Card -- Opening") == Decimal(opening)
     assert _sheet_line(after.equity, "Retained Earnings") == Decimal("-70.00")
-    assert after.equity.total == equity_before
     assert after.tie_out.in_balance is True
+    return after.equity.total
 
 
 def _assert_the_true_up_reads(seed_user, opening, interest):
@@ -158,7 +160,9 @@ class TestTypeChangeBoundaryGuard:
 
     Any allowed change of an account's kind re-reads its past true-ups under the
     new type, past income included (ruling#2880): a re-type means "it was
-    always this type".
+    always this type".  Under a type whose typed balance is a check, as checking's
+    and savings' are (ruling#5020), a past true-up counts no more, so equity moves
+    by it.
     """
 
     def test_retype_with_history_across_class_boundary_is_allowed(
@@ -190,16 +194,20 @@ class TestTypeChangeBoundaryGuard:
             assert b"updated" in response.data
             db.session.expire_all()
             assert db.session.get(Account, account_id).account_type_id == cc_type.id
-            _assert_it_moved_to_liabilities(seed_user, equity_before)
+            assert _assert_it_moved_to_liabilities(
+                seed_user, "600.00", "-530.00",
+            ) == equity_before
 
     def test_type_edit_with_history_across_class_boundary_is_allowed(
         self, app, auth_client, seed_user,
     ):
         """Editing the mistaken account's custom type to a Liability moves it too.
 
-        The other door to the same crossing, with the same figures: no
-        ``account_type_id`` changes, only the type it is on, whose "Interest" tick
-        goes with the Asset category that allows it.
+        The other door to the same crossing: no ``account_type_id`` changes, only the
+        type it is on, whose "Interest" tick goes with the Asset category that allows
+        it.  The type it leaves is no card, so the ``-530.00`` typed for it is a check
+        (ruling#5020) and its ``-30.00`` true-up counts no more: it owes
+        ``500.00 + 70.00 = 570.00``, and equity is the ``30.00`` higher.
         """
         with app.app_context():
             custom_type = AccountType(
@@ -230,7 +238,9 @@ class TestTypeChangeBoundaryGuard:
             assert response.status_code == 200
             assert b"updated" in response.data
             db.session.expire_all()
-            _assert_it_moved_to_liabilities(seed_user, equity_before)
+            assert _assert_it_moved_to_liabilities(
+                seed_user, "570.00", "-500.00",
+            ) == equity_before + Decimal("30.00")
 
     @pytest.mark.parametrize(
         "case",
@@ -239,30 +249,35 @@ class TestTypeChangeBoundaryGuard:
             # becomes opening, ``1,000.00 + 40.00 = 1,040.00``.
             pytest.param(
                 ("HYSA", ("1000.00", "1040.00"), "Credit Card",
-                 ("1000.00", "40.00"), ("1040.00", None)),
+                 ("1000.00", "40.00"), ("1040.00", None), "0.00"),
                 id="asset-to-liability",
             ),
-            # The same $40.00 with no crossing, which no refusal ever guarded.
+            # The same $40.00 with no crossing, which no refusal ever guarded.  A
+            # balance typed for savings is a check (ruling#5020), so the $1,040.00
+            # books nothing and the $40.00 goes: it opened with ``1,000.00``.
             pytest.param(
                 ("HYSA", ("1000.00", "1040.00"), "Savings",
-                 ("1000.00", "40.00"), ("1040.00", None)),
+                 ("1000.00", "40.00"), ("1000.00", None), "-40.00"),
                 id="asset-to-asset",
             ),
             # The reverse: ``-530.00 - (-500.00) = -30.00`` was opening, and is
             # interest once the type earns it.
             pytest.param(
                 ("Credit Card", ("-500.00", "-530.00"), "HYSA",
-                 ("-530.00", None), ("-500.00", "-30.00")),
+                 ("-530.00", None), ("-500.00", "-30.00"), "0.00"),
                 id="liability-to-asset",
             ),
         ],
     )
     def test_retype_re_reads_past_true_ups(self, app, auth_client, seed_user, case):
-        """A re-type moves a true-up between interest and opening, equity unchanged."""
-        from_type, amounts, to_type, reads_before, reads_after = case
+        """A re-type moves a true-up between interest and opening, or lets it go.
+
+        *case* is the type and balances it had, the type it takes, what its opening and
+        its interest read before and after, and what equity moves by.
+        """
+        from_type, amounts, to_type, reads_before, reads_after, moves = case
         with app.app_context():
-            account = _trued_up_account(seed_user, from_type, "Rainy", amounts)
-            account_id = account.id
+            account_id = _trued_up_account(seed_user, from_type, "Rainy", amounts).id
             to_type_id = (
                 db.session.query(AccountType)
                 .filter_by(name=to_type, user_id=None)
@@ -279,12 +294,17 @@ class TestTypeChangeBoundaryGuard:
             assert response.status_code == 200
             assert b"updated" in response.data
             db.session.expire_all()
-            assert _assert_the_true_up_reads(seed_user, *reads_after) == equity_before
+            assert _assert_the_true_up_reads(
+                seed_user, *reads_after,
+            ) == equity_before + Decimal(moves)
 
     def test_type_edit_unticking_interest_re_reads_past_true_ups(
         self, app, auth_client, seed_user,
     ):
-        """Unticking "Interest" on a custom type moves a past true-up at once.
+        """Unticking "Interest" on a custom type lets a past true-up go at once.
+
+        A balance typed for a type with no interest is a check (ruling#5020), so the
+        ``1,040.00 - 1,000.00 = 40.00`` it had booked goes from interest and from equity.
 
         The worked-out ledger reads the account's kind as it stands, so the edit
         re-reads its past true-up with nothing re-synced.  *Until
@@ -317,8 +337,83 @@ class TestTypeChangeBoundaryGuard:
 
             assert response.status_code == 200
             assert b"updated" in response.data
+            # Said of the account, and of it alone: checking is on a type of its own.
+            page = " ".join(unescape(response.get_data(as_text=True)).split())
+            assert page.count("The balance of '") == 1
+            assert (
+                "The balance of 'Rainy' is now $1,000.00, and was $1,040.00: a balance you "
+                "type for this kind of account only checks what you have recorded."
+            ) in page
             db.session.expire_all()
-            assert _assert_the_true_up_reads(seed_user, "1040.00", None) == equity_before
+            assert _assert_the_true_up_reads(
+                seed_user, "1000.00", None,
+            ) == equity_before - Decimal("40.00")
+
+    @pytest.mark.parametrize(("from_type", "amounts", "to_type", "says"), [
+        # Savings goes by what is recorded, nothing past the opening.
+        pytest.param(
+            "Money Market", ("1000.00", "3000.00"), "Savings",
+            "is now $1,000.00, and was $3,000.00: a balance you type for this kind of "
+            "account only checks what you have recorded.", id="to one it checks",
+        ),
+        # And back: the $3,000.00 typed yesterday sets it again.
+        pytest.param(
+            "Savings", ("1000.00", "3000.00"), "Money Market",
+            "is now $3,000.00, and was $1,000.00: this kind of account goes by the last "
+            "balance you typed.", id="to one it sets",
+        ),
+        pytest.param(
+            "Checking", ("-500.00", "-600.00"), "Credit Card",
+            "is now $600.00 owed, and was -$500.00: this kind of account goes by the last "
+            "balance you typed.", id="to a card, which says what is owed",
+        ),
+        # Nothing moved: what was typed is what is recorded.
+        pytest.param(
+            "Checking", ("-600.00", "-600.00"), "Credit Card", None, id="the two agreed",
+        ),
+        # Both go by the $1,040.00 typed.  A brokerage adds a day of estimated growth,
+        # which is no typed balance's doing.
+        pytest.param(
+            "HYSA", ("1000.00", "1040.00"), "Brokerage", None, id="both go by it",
+        ),
+    ])
+    def test_a_retype_says_what_it_did_to_the_balance(  # pylint: disable=too-many-arguments
+        self, auth_client, seed_user, *, from_type, amounts, to_type, says,
+    ):
+        """What the balance is now, what it was, and why (step#1226's Decision).
+
+        Pylint: ``too-many-arguments`` (7/5) -- the row of the table beside two fixtures.
+        """
+        account = _trued_up_account(seed_user, from_type, "Rainy", amounts)
+        type_id = db.session.query(AccountType).filter_by(name=to_type, user_id=None).one().id
+
+        response = auth_client.post(
+            f"/accounts/{account.id}", data={"account_type_id": str(type_id)},
+            follow_redirects=True,
+        )
+
+        page = " ".join(unescape(response.get_data(as_text=True)).split())
+        assert "Account 'Rainy' updated." in page
+        if says is None:
+            assert "The balance of 'Rainy'" not in page
+        else:
+            assert (
+                f"The balance of 'Rainy' {says} "
+                "Changing the type back brings the old balance back."
+            ) in page
+
+    def test_a_rename_says_nothing_of_the_balance(self, auth_client, seed_user):
+        """The type stands, so nothing moved: $1,000.00 recorded under $3,000.00 typed."""
+        account = _trued_up_account(seed_user, "Savings", "Rainy", ("1000.00", "3000.00"))
+
+        page = unescape(auth_client.post(
+            f"/accounts/{account.id}", data={
+                "name": "Rainy Day", "account_type_id": str(account.account_type_id),
+            }, follow_redirects=True,
+        ).get_data(as_text=True))
+
+        assert "Account 'Rainy Day' updated." in page
+        assert "The balance of" not in page
 
     def test_retype_holding_a_line_to_a_loan_type_refused(
         self, app, auth_client, seed_user,
@@ -353,7 +448,7 @@ class TestTypeChangeBoundaryGuard:
     def test_retype_after_cancelling_true_ups_to_a_loan_type_refused(
         self, app, auth_client, seed_user, back_after,
     ):
-        """A $0.00 Savings trued up to $500.00 and back to $0.00 holds history either way.
+        """A $0.00 HYSA trued up to $500.00 and back to $0.00 holds history either way.
 
         The two true-ups book ``+500.00`` and ``-500.00``, so the account reads
         ``$0.00``, and the re-type to Mortgage would drop their lines.  Made on
@@ -362,7 +457,7 @@ class TestTypeChangeBoundaryGuard:
         """
         with app.app_context():
             account = _trued_up_account(
-                seed_user, "Savings", "Twice Trued Savings", ("0.00", "500.00"),
+                seed_user, "HYSA", "Twice Trued Savings", ("0.00", "500.00"),
             )
             cash_anchor_service.apply_anchor_true_up(
                 account=account, new_balance=Decimal("0.00"),
@@ -575,8 +670,9 @@ class TestTypeChangeBoundaryGuard:
             db.session.refresh(custom_type)
             assert custom_type.has_amortization is True
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_update_account_anchor_edit_books_nothing(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The account EDIT door asserts no balance (plan step X-f1e, N-195).
 
@@ -629,4 +725,6 @@ class TestTypeChangeBoundaryGuard:
                 .filter_by(account_id=checking_id).count()
             ) == assertions_before
             # ...and the edit this door DOES own still landed.
-            assert db.session.get(Account, checking_id).name == "Renamed Checking"
+            assert (
+                db.session.query(Account.name).filter_by(id=checking_id).scalar()
+            ) == "Renamed Checking"

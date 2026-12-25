@@ -11,7 +11,7 @@ Every act flushes and none commits.  A test ABOUT a door calls that door itself.
 """
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from app.exceptions import ValidationError
@@ -275,6 +275,33 @@ def in_balance(
     ))
     assert landed == 1, f"the list for balance {balance.id} does not offer {what}"
     return event(what.ref) if isinstance(what, Event) else _what_closed(what)
+
+
+def entered_at(what: Event, moment: datetime) -> Event:
+    """Say *what* was put in the records at *moment*.
+
+    The database stamps a record with its own clock, which no test holds, so a test about
+    the ORDER he did things in says each moment itself.
+
+    Args:
+        what: What was recorded.  Of a transfer, both its sides.
+        moment: When, with its timezone.
+
+    Returns:
+        *what*, unchanged: when it was entered is no part of an event.
+    """
+    assert moment.tzinfo is not None, "say which timezone the moment is in"
+    plan = what.shares[0].plan
+    where = (
+        TransactionEntry.expense_transfer_id == plan.id
+    ) | (
+        TransactionEntry.income_transfer_id == plan.id
+    ) if plan.is_transfer else TransactionEntry.id == what.ref
+    stamped = db.session.query(TransactionEntry).filter(where).update(
+        {TransactionEntry.created_at: moment}, synchronize_session="fetch",
+    )
+    assert stamped, f"nothing is recorded for {what}"
+    return what
 
 
 def planted(  # pylint: disable=too-many-arguments

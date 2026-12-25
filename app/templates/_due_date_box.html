@@ -8,6 +8,10 @@
     posted back beside it (ruling R-JR), so the save knows a day typed, an emptied box and
     one left alone from each other.
 
+    Where nobody gave a day, small words beside the box's name say so, and the day the item
+    shows as due all the same (ruling#7006).  They describe the item as it is saved: picking
+    another paycheck on the card does not change them until it is.
+
     Emptied, it takes the day back and the item follows its paycheck.  ``must_stay`` is one
     that may be typed over but not emptied (``the_date_must_stay`` in the bill's
     ``_field_updates.py``, which says why): the save would refuse it, and the browser says so
@@ -15,7 +19,12 @@
 -#}
 {% macro due_date_box(row, must_stay=false) %}
 {% set given = row.stated_due_date.isoformat() if row.stated_due_date is not none else '' %}
-<label class="form-label mb-0 small">Due Date</label>
+<div class="d-flex justify-content-between align-items-baseline gap-2">
+  <label class="form-label mb-0 small">Due Date</label>
+  {% if row.stated_due_date is none and row.due_date is not none %}
+  <span class="txn-card-meta text-end">none given, shows as due {{ row.due_date.strftime('%b %-d') }}</span>
+  {% endif %}
+</div>
 <input type="date" name="due_date"
        value="{{ given }}"
        class="form-control form-control-sm"

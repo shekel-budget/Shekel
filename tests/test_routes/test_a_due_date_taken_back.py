@@ -92,6 +92,16 @@ def _box(client, row):
     return re.search(r'value="([^"]*)"', box).group(1), "required" in box
 
 
+def _words(client, row):
+    """What *row*'s card says beside the name of its Due Date box, or ``None``."""
+    door = "transfers" if hasattr(row, "from_account_id") else "transactions"
+    page = client.get(f"/{door}/{row.id}/full-edit").data.decode()
+    beside = re.search(
+        r">Due Date</label>\s*(?:<span[^>]*>([^<]*)</span>)?\s*</div>\s*<input", page,
+    )
+    return beside.group(1)
+
+
 def _saved(client, row, **typed):
     """Save *row*'s card with *typed* over it, which lands."""
     response = _save(client, row, **typed)
@@ -209,6 +219,35 @@ class TestAnItemOffTheCard:
         response = client.patch(door, data=page | {"notes": "No box"})
         assert response.status_code == 200, response.data[:400]
         assert _held(row) == (None, None, _JAN_16)
+
+
+class TestTheWordsBesideTheBox:
+    """ruling#7006: said only where nobody gave a day, with the day it shows all the same."""
+
+    @pytest.mark.parametrize("kind", ["bill", "transfer"])
+    def test_they_go_once_a_day_is_given_and_come_back(
+        self, client, seed_user, seed_periods, kind,
+    ):
+        """Its payday is Jan 16: said, gone with Jan 20 given, and said again once emptied."""
+        row = _off_the_card(kind, client, seed_user, seed_periods[1])
+        assert _words(client, row) == "none given, shows as due Jan 16"
+
+        _saved(client, row, due_date=_JAN_20.isoformat())
+        assert _words(client, row) is None
+
+        _saved(client, row, due_date="")
+        assert _words(client, row) == "none given, shows as due Jan 16"
+
+    def test_on_a_card_they_name_the_day_it_was_added(
+        self, client, seed_user, seed_periods,
+    ):
+        """Added Jan 22 to a paycheck that began Jan 16: the day the card counts it from."""
+        card = _card(seed_user)
+        for row in (
+            _add_bill(client, seed_user, card, seed_periods[1]),
+            _add_extra_payment(client, seed_user, card, seed_periods[1]),
+        ):
+            assert _words(client, row) == "none given, shows as due Jan 22"
 
 
 class TestABillOnTheCard:

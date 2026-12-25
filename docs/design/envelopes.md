@@ -71,6 +71,11 @@ ruling#2976, whether or not a day was given: a bill whose day has passed keeps t
 it as it moves, or the card would count it again; a bill dated ahead, and an extra payment, take
 their new paycheck's. Once the item repeats, the day it showed becomes its due date.
 
+**On its edit card the Due Date box holds the day given and nothing else** (step#6885): empty where
+none was, with the day it shows beside the box's name. Emptying the box takes the day back, and the
+item follows its paycheck again by the same rule a move takes, so on a card it comes on today. A
+bill whose day has passed on a card keeps it, and the save says so.
+
 A month of a repeating item with no saved row (step#5221) has the paycheck its schedule gives it.
 
 **The setting and the choice are two facts.** One is "what this expense normally does", the other is

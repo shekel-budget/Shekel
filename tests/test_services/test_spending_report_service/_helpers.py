@@ -15,7 +15,7 @@ def _txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     *, actual=None, status_enum=StatusEnum.DONE, is_income=False,
     is_deleted=False, due_date=None, settled_on=None, account=None,
 ):
-    """Create one transaction for report testing (settled expense by default).
+    """Create one transaction for report testing (a paid expense by default).
 
     *account* places the row on another of the owner's accounts (a card, a
     savings account); the seed's checking account by default.  *actual* is a

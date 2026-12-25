@@ -1,7 +1,7 @@
 """Which window, which rows, and the trailing series the hero is derived from.
 
 The Spending report's first act: turn a :class:`._types.SpendingWindow` into
-period ids, a date span and a human label; load that window's settled expenses;
+period ids, a date span and a human label; load the expenses it holds money for;
 and DERIVE the trailing same-type series the chart draws and the hero's
 vs-prior / vs-average chips are read off -- so the chart and the chips cannot
 disagree.  That series was a per-slot backwards WALK until plan step C2-f3d,
@@ -19,8 +19,8 @@ Boundary discipline: no Flask import; DB reads only, ``Decimal`` out.
 from decimal import Decimal
 
 from app.services import spending_analysis
-from app.services.cash_flow_set import AttributionSpan, Paychecks
-from app.services.row_valuation import settled_contribution
+from app.services.cash_flow_set import AttributionSpan, Paychecks, PlanBand
+from app.services.money_moved import spent_on
 from app.services.transfer_legs import PlanItem, parent_of
 from app.utils.money import ZERO
 
@@ -51,7 +51,7 @@ def _resolve_window(ids: _ScopeIds, window: SpendingWindow) -> _ResolvedWindow:
     A ``"pay_period"`` window resolves to its single period with no date
     span (the period is the window).  A ``"month"`` / ``"year"`` window
     resolves to its calendar span -- the attribution fetch runs on the span
-    itself (:func:`_window_transactions`) -- plus the overlapping periods
+    itself (:func:`_window_expenses`) -- plus the overlapping periods
     as the tracked-window signal.
 
     **The pay-period arm reads the scope's CALENDAR, not the table** (plan
@@ -96,15 +96,14 @@ def _resolve_window(ids: _ScopeIds, window: SpendingWindow) -> _ResolvedWindow:
     )
 
 
-def _window_transactions(
-    ids: _ScopeIds, resolved: _ResolvedWindow,
+def _window_expenses(
+    ids: _ScopeIds, resolved: _ResolvedWindow, band: PlanBand,
 ) -> list[PlanItem]:
-    """Load the settled expense items attributed to a resolved window.
+    """Load the expense items of *band* attributed to a resolved window.
 
     **This is where the report chooses its loader's window**, and the one
-    settled-spend loader takes it (:func:`spending_analysis
-    .query_settled_expenses`, **step#2130**; a loader per window
-    until then).  A calendar window selects by the attribution rule itself
+    expense loader takes it (:func:`spending_analysis.query_expenses`,
+    **step#2130**).  A calendar window selects by the attribution rule itself
     -- COALESCE(due_date, pay period start) inside the window span, across
     ALL the owner's periods
     (:class:`~app.services.cash_flow_set.AttributionSpan`) -- so a bill due
@@ -116,17 +115,19 @@ def _window_transactions(
     Args:
         ids: The report's scope ids.
         resolved: The resolved window (period ids + optional span).
+        band: Which of the window's plans: those holding money, for what was
+            spent, or the closed ones, for the surprises.
 
     Returns:
-        The window's settled expense rows, then its settled transfers'
-        expense legs (leaf ``balance:X-bi-6-1b``): one list.
+        The window's expense rows, then its transfers' expense legs (leaf
+        ``balance:X-bi-6-1b``): one list.
     """
     if resolved.first_day is None:
         window = Paychecks(tuple(resolved.period_ids))
     else:
         window = AttributionSpan(resolved.first_day, resolved.last_day)
-    return spending_analysis.query_settled_expenses(
-        ids.cash_flow, ids.scenario_id, window,
+    return spending_analysis.query_expenses(
+        ids.cash_flow, ids.scenario_id, window, band,
     )
 
 
@@ -140,14 +141,14 @@ def _window_total(
     averages and the chart draws a tick.  A tracked window with no spend is
     ``Decimal("0")`` -- a real lean window that DOES count -- and a window
     that is untracked but still holds attributed rows (a due date outside
-    every period's span) sums them rather than hiding real settled money.
+    every period's span) sums them rather than hiding real money.
 
     Args:
         resolved: The resolved window (the tracked signal).
-        txns: The window's loaded settled expense items.
+        txns: The window's loaded expense items, those holding money.
 
     Returns:
-        The settled spend total, or ``None``.
+        What was spent in the window, or ``None``.
     """
     if not resolved.period_ids and not txns:
         return None
@@ -157,7 +158,7 @@ def _window_total(
 def _load_window(
     ids: _ScopeIds, window: SpendingWindow,
 ) -> tuple[list[PlanItem], Decimal | None]:
-    """Resolve and load a window's settled expense items plus its spend total.
+    """Resolve and load the expense items a window holds money for, and their total.
 
     Args:
         ids: The report's scope ids.
@@ -167,7 +168,7 @@ def _load_window(
         ``(items, total)``; ``total`` per :func:`_window_total`.
     """
     resolved = _resolve_window(ids, window)
-    items = _window_transactions(ids, resolved)
+    items = _window_expenses(ids, resolved, PlanBand.HOLDS_MONEY)
     return items, _window_total(resolved, items)
 
 
@@ -310,9 +311,9 @@ def _build_series(
         ids: The report's scope ids.
         windows: The chart's windows from :func:`_series_windows`, oldest
             first and the chosen window last.
-        viewed_total: The chosen window's settled spend (``None`` when the
+        viewed_total: What was spent in the chosen window (``None`` when the
             window overlaps no pay period).
-        prior_total: The ``windows[-2]`` window's settled spend, or ``None``.
+        prior_total: What was spent in the ``windows[-2]`` window, or ``None``.
 
     Returns:
         The :class:`SeriesPoint` list, oldest first, one per slot.
@@ -346,39 +347,24 @@ def _shift_month(year: int, month: int, steps: int) -> tuple[int, int]:
 
 
 def _spent_total(txns: list[PlanItem]) -> Decimal:
-    """Return total settled spend, SIGNED.
+    """Return what was spent on *txns*, SIGNED.
 
-    **It was ``abs()`` per row until plan step ``bank_import:X-gj-2b``, and
-    that was a money defect once the CHECK moved.**  ``abs()`` could not change
-    an answer while ``ck_transaction_entries_positive_amount`` said
-    ``amount > 0`` -- a settled envelope is worth the sum of its purchases, so
-    its contribution was non-negative by construction.  Ruling **R-II** relaxed
-    the CHECK so a merchant refund files as a NEGATIVE purchase, and a
-    per-row ``abs()`` then reported a refunded envelope as SPENDING of the same
-    magnitude: measured ``-86.67 -> +86.67``, a `$173.34` error against the
-    truth on a window where the account received the money.
-
-    The total can therefore be negative, for a window whose refunds exceeded
-    its purchases.  That is the honest figure, and it is deliberately NOT the
-    breakdown's share denominator: dividing by a net that refunds have pulled
-    toward zero is what printed **600%** on a `$600.00` category, so
+    A refund is a negative purchase (ruling **bank_import:R-II**), so a window
+    whose refunds exceeded its purchases has a negative total.  That is the
+    honest figure, and it is deliberately NOT the breakdown's share
+    denominator: dividing by a net that refunds have pulled toward zero
+    printed **600%** on a `$600.00` category, so
     :func:`~._breakdown._share_base` divides by what the window MOVED
-    (developer ruling **bank_import:R-IL**, 2026-09-01).  The two are the same figure wherever no
-    category went negative.
+    (developer ruling **bank_import:R-IL**, 2026-09-01).  The two are the same
+    figure wherever no category went negative.
 
     Args:
-        txns: Settled expense items -- rows, and transfer legs since leaf
+        txns: The window's expense items: rows, and transfer legs since leaf
             ``balance:X-bi-6-1b``.
 
     Returns:
-        The sum of what each item's parent RECORDED as having moved
-        (:func:`~app.services.row_valuation.settled_contribution`,
-        **ruling#1983**: a leg's is its transfer's) over ``txns``.
-
-    Raises:
-        AmountUnresolvable: An item has not settled, which no loader here can
-            hand it (both filter to the settled statuses in SQL).
+        The sum over *txns* of what was spent on each item's parent
+        (:func:`~app.services.money_moved.spent_on`, **ruling#1983**: a leg's
+        is its transfer's), a purchase the bank has not shown yet included.
     """
-    return sum(
-        (settled_contribution(parent_of(txn)) for txn in txns), ZERO,
-    )
+    return sum((spent_on(parent_of(txn)) for txn in txns), ZERO)

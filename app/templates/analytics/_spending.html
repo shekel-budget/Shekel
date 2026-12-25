@@ -22,9 +22,11 @@
      month_name / prev_* / next_* / prev_month_name / is_current_month /
      can_go_next       -- the month-navigation context.
 
-   Basis honesty: this surface is MEASURED (settled expenses on the user's
-   active checking account); the scope label states the account, and every
-   change figure is month-over-month vs the named prior month. #}
+   Basis honesty: this surface is MEASURED (money recorded as spent across
+   checking and its cards, an open envelope's purchases included,
+   ruling#6876); the scope label states the account, and every change figure
+   is month-over-month vs the named prior month.  Estimate Surprises alone
+   waits for a plan to be closed. #}
 
 {% macro signed_pct(value) -%}
   {%- if value > 0 -%}+{% endif %}{{ "{:.1f}".format(value) }}%
@@ -48,7 +50,7 @@
 <div class="text-center py-5 text-muted">
   <i class="bi bi-wallet2 fs-display"></i>
   <p class="mt-2 mb-1">No active checking account.</p>
-  <p class="mb-3">Spending is measured from your checking account's settled expenses.</p>
+  <p class="mb-3">Spending is measured from the purchases and payments on your checking account.</p>
   <a href="{{ url_for('savings.dashboard') }}" class="btn btn-sm btn-outline-primary">
     Set up an account
   </a>
@@ -60,7 +62,7 @@
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
   <div class="d-flex align-items-center gap-2">
     <h5 class="mb-0">Spending</h5>
-    <span class="analytics-basis-chip" title="Settled expenses only; these amounts are measured, not projected.">measured</span>
+    <span class="analytics-basis-chip" title="Only money already spent; these amounts are measured, not projected.">measured</span>
   </div>
   {{ period_picker(
        url_for('analytics.spending_tab', year=prev_year, month=prev_month),
@@ -70,7 +72,7 @@
      ) }}
 </div>
 <p class="text-muted small mb-3">
-  Settled spending from your {{ report.scope.account_name }} account.
+  Spending from your {{ report.scope.account_name }} account.
   {%- if is_current_month %} <span class="fst-italic">{{ month_name }} is still in progress.</span>{% endif %}
 </p>
 
@@ -92,7 +94,7 @@
       {% if report.hero.moved_total != report.hero.spent_total %}
       <div class="nw-hero__cap">{{ money(report.hero.moved_total) }} moved &middot; net of refunds above</div>
       {% endif %}
-      <div class="nw-hero__cap">{{ report.scope.window_label }} &middot; measured (settled)</div>
+      <div class="nw-hero__cap">{{ report.scope.window_label }} &middot; measured</div>
     </div>
     <div class="pulse-statrow nw-statrow">
       {% if display.vs_prior is not none %}
@@ -134,7 +136,7 @@
     </div>
   </div>
   <div class="spend-chart-controls">
-    <span class="spend-chart-note">settled spending by month &middot; last 12 months &middot; click a bar to jump to that month</span>
+    <span class="spend-chart-note">spending by month &middot; last 12 months &middot; click a bar to jump to that month</span>
   </div>
   <div class="spend-chart">
     <canvas id="spending-months-canvas"
@@ -142,7 +144,7 @@
             data-nav-url="{{ url_for('analytics.spending_tab') }}"
             hx-indicator="#tab-spinner"
             role="img"
-            aria-label="Monthly settled spending, last 12 months; the shown month is highlighted"></canvas>
+            aria-label="Monthly spending, last 12 months; the shown month is highlighted"></canvas>
   </div>
 </div>
 
@@ -219,7 +221,7 @@
           {% endfor %}
           {% else %}
           <div class="p-4 text-center text-muted">
-            No settled spending in {{ report.scope.window_label }}.
+            No spending in {{ report.scope.window_label }}.
           </div>
           {% endif %}
         </div>
@@ -240,7 +242,7 @@
           {% endfor %}
           {% else %}
           <div class="p-4 text-center text-muted">
-            No settled spending in {{ report.scope.window_label }} or {{ prev_month_name }}.
+            No spending in {{ report.scope.window_label }} or {{ prev_month_name }}.
           </div>
           {% endif %}
         </div>
@@ -277,7 +279,7 @@
         </ul>
         {% else %}
         <div class="p-3 text-muted small">
-          No estimate surprises this window; every settled bill matched its estimate.
+          No estimate surprises this window; everything paid or closed matched its estimate.
         </div>
         {% endif %}
       </div>

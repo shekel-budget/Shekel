@@ -54,6 +54,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services.account_projection import is_revolving
+from app.services.money_moved import payment_of
 from app.services.stated_figure import StatedFigure
 from app.utils.balance_predicates import is_done, settled_status_ids
 
@@ -388,11 +389,12 @@ def _recorded(
 def covering_movement_of(row: Transaction) -> Optional[TransactionEntry]:
     """Return the ONE covering movement *row* holds, or ``None``.
 
-    The read every reader of the record shares -- :func:`recorded_settlement`
-    for the figure and its source, :func:`tender_account_id_of` for the
-    account, and the seam's own ``_covering._cover`` for the row a correction
-    writes onto -- so the count invariant is stated once rather than at
-    each of them.
+    What the record's own readers and its writers share --
+    :func:`recorded_settlement` for the figure and its source,
+    :func:`tender_account_id_of` for the account a settle books on, and the
+    seam's own ``_covering._cover`` for the row a correction writes onto -- so
+    the count invariant is stated once rather than at each of them.  A screen
+    asking what was paid asks :func:`~app.services.money_moved.payment_of`.
 
     Args:
         row: The transaction to read, with ``entries`` loaded or loadable.
@@ -478,10 +480,11 @@ def card_paid_on(row: Transaction) -> Optional[Account]:
     """Return the credit card *row* is Paid on, or ``None``.
 
     **What Credit IS since task#2929** (ruling#2887,
-    ruling#2888): a row put on the card is stored as Paid with its one covering
-    movement on the card, and drawn as Credit
-    (``grid_view_service.drawn_status``), so the movement's account is the
-    fact's one home and this reads it there.  The analytics calendar draws
+    ruling#2888): a row put on the card is stored as Paid with its one payment
+    on the card, and drawn as Credit
+    (``grid_view_service.drawn_status``), so the payment's account is the
+    fact's one home and this asks :func:`~app.services.money_moved.payment_of`
+    for it.  The analytics calendar draws
     the row on the day this card counts it from, whatever account it is filed
     on (``calendar_items._drawn_days``, task#5095); a Credit press naming
     another card or day is refused by it (``transaction_service._credit``);
@@ -493,30 +496,25 @@ def card_paid_on(row: Transaction) -> Optional[Account]:
     Received onto the card is Received and is not drawn as Credit.  Read
     through the band, it was.
 
-    **The movement's account is read by its column**, as the seam writes it:
-    ``_covering._cover`` sets ``account_id`` and assigns no relationship, so
-    a movement written earlier in the transaction and not yet flushed holds
-    a ``None`` ``account``.  This read the relationship until the merge of
-    ``dev`` that took in task#3097, whose deleted stored ledger
-    sync had flushed the movement after every settle; a settle and a revert
-    in one transaction then raised here.
+    **The account is found by its id**, which is all a payment names: a payment
+    the seam has written and not yet saved has no account object to read, and a
+    settle and a revert in one transaction once raised here for reading it.
 
     Args:
         row: The transaction, with ``entries`` loaded or loadable.
 
     Returns:
-        The revolving :class:`~app.models.account.Account` its covering
-        movement is on when *row* is Paid, else ``None``.
+        The revolving :class:`~app.models.account.Account` its payment is on
+        when *row* is Paid, else ``None``.
 
     Raises:
-        ValueError: From :func:`covering_movement_of`, on a row holding two.
+        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
+            holding two.
     """
-    if not is_done(row):
+    payment = payment_of(row) if is_done(row) else None
+    if payment is None:
         return None
-    movement = covering_movement_of(row)
-    if movement is None:
-        return None
-    account = db.session.get(Account, movement.account_id)
+    account = db.session.get(Account, payment.side.account_id)
     return account if is_revolving(account) else None
 
 
@@ -534,11 +532,11 @@ def settled_on_a_card(row: Transaction) -> bool:
         row: The transaction, with ``entries`` loaded or loadable.
 
     Returns:
-        ``True`` when *row* is Paid and its covering movement is on a
-        revolving account.
+        ``True`` when *row* is Paid and its payment is on a revolving account.
 
     Raises:
-        ValueError: From :func:`covering_movement_of`, on a row holding two.
+        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
+            holding two.
     """
     return card_paid_on(row) is not None
 
@@ -562,15 +560,15 @@ def is_put_on_a_card(row: Transaction) -> bool:
             its status moves.
 
     Returns:
-        ``True`` when *row* is on a card (:func:`settled_on_a_card`) and its
-        covering movement is not on the row's own account.
+        ``True`` when *row* is Paid on a card (:func:`card_paid_on`) that is not
+        the row's own account.
 
     Raises:
-        ValueError: From :func:`covering_movement_of`, on a row holding two.
+        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
+            holding two.
     """
-    if not settled_on_a_card(row):
-        return False
-    return covering_movement_of(row).account_id != row.account_id
+    card = card_paid_on(row)
+    return card is not None and card.id != row.account_id
 
 
 def _movement_settlement(movement) -> Settlement:

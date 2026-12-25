@@ -36,7 +36,11 @@ from app.services.balance_at import BalanceContext
 from app.services.card_payment_notes import payment_notes_by_key
 from app.services.cash_flow_set import CashFlowSet
 from app.services.movement_account import OwnerAccounts, owner_accounts
-from app.services.entry_service import build_entry_lists_dict, build_entry_sums_dict
+from app.services.entry_service import (
+    PurchaseList,
+    build_entry_lists_dict,
+    build_entry_sums_dict,
+)
 from app.services.grid_view_service import RowKey
 from app.services.statement_match import awaiting_review_count
 from app.services.transaction_service import credit_opens_the_popover_by_key
@@ -182,7 +186,8 @@ class _GridContext(NamedTuple):
             override outside the cash-flow set collapses the view to one
             account, while what a movement may name is the owner's whatever
             page it is recorded from, and the doors test against exactly
-            that.
+            that.  And every account a purchase drawn here was paid from, an
+            archived card among them.
         num_periods: Count of visible pay-period columns.
         start_offset: Offset added to the current period's
             ``period_index`` for the leftmost visible column.
@@ -453,13 +458,13 @@ class _GridEntryMaps(NamedTuple):
     Attributes:
         entry_sums: ``{txn_id -> sums}``, the cell template's
             "spent / budget" progress aggregate.
-        entry_lists: ``{txn_id -> entry_list_view}``, the inline mobile
+        entry_lists: ``{txn_id -> its PurchaseList}``, the inline mobile
             entries list per envelope card, rendered server-side to avoid
             per-card HTMX fan-out.
     """
 
     entry_sums: dict[int, dict]
-    entry_lists: dict[int, dict]
+    entry_lists: dict[int, PurchaseList]
 
 
 def _build_entry_maps(
@@ -505,13 +510,14 @@ def _build_entry_maps(
             one function rather than being resolved apart.
         owner: ``ctx.owner_accounts`` -- the owner's accounts, from which
             each envelope's add-purchase picker and CC tick are derived (plan
-            step ``credit_card:CC-5-2``, task#3232).
+            step ``credit_card:CC-5-2``, task#3232), and which say what is on
+            a card.
 
     Returns:
         The :class:`_GridEntryMaps` for this render.
     """
     return _GridEntryMaps(
-        entry_sums=build_entry_sums_dict(transactions, budgets),
+        entry_sums=build_entry_sums_dict(transactions, budgets, owner),
         # Pre-render context for the inline mobile entries list on envelope
         # cards.  Computed server-side rather than via per-card HTMX
         # ``hx-trigger="load"`` fan-out to keep one grid page load from

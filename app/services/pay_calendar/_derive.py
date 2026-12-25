@@ -185,7 +185,7 @@ class DerivedPeriod:
         own hard-won convention rather than a style choice: ``grep -rn
         "\\.covers(" app/`` with the definition struck out.  Three at C4-a-3 --
         the purchase-date warning
-        (``entry_service._sums.entry_list_view``), the recurrence engine's
+        (``entry_service._lines._line``), the recurrence engine's
         base-month scan (``recurrence.compute_due_date``, deleted at plan
         step recurrence:R5-a) and
         this package's own :func:`~._searches.containing_index` -- and a

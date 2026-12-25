@@ -93,7 +93,7 @@ fence with no reader is deleted, not kept.
 
 **A screen states its scope ONCE** (**step#2130**): it fills in a
 :class:`PlanScope` -- the set, the scenario, a :class:`Paychecks`,
-:class:`AttributionSpan` or :class:`DrawnSpan` window, a :class:`StatusBand`,
+:class:`AttributionSpan` or :class:`DrawnSpan` window, a :class:`PlanBand`,
 expenses only, and whether a row filed outside the set joins it for the money it
 moved on the balance account -- and
 :func:`load_plan_items` turns every part into a clause for both parent tables
@@ -124,7 +124,7 @@ from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services.money_moved import rows_moving_money_on
+from app.services.money_moved import holds_money, rows_moving_money_on
 from app.services.transfer_legs import (
     PlanItem,
     PlanParent,
@@ -363,7 +363,7 @@ def touched_transfers_clause(cash_flow: CashFlowSet):
     set's plan items loads before :func:`leg_accounts_shown` decides which
     side -- if any -- it draws.  :func:`load_plan_items` puts THIS on its
     transfer query beside :func:`own_rows_clause` on its row query, with the
-    screen's window and status band on both (**step#2130**; every
+    screen's window and band on both (**step#2130**; every
     display reader appended the two clauses and its own filters itself until
     then); the grid's loader spelled it inline until leaf ``X-bi-6-1b`` gave
     it three more readers.
@@ -392,9 +392,8 @@ def set_transfer_legs(
     states no set of its own; this is where the set supplies it, ONCE, for
     every reader (leaf ``X-bi-6-1b``), through :func:`load_plan_items` since
     **step#2130**.  A reader that reads the legs' records asks that
-    loader to pre-load them (``side_records``: the Spending report's settled
-    items, **ruling#2136**); the grid, the dashboard and the calendar
-    read none.
+    loader to pre-load them (``side_records``: the Spending report,
+    **ruling#2136**); the grid, the dashboard and the calendar read none.
 
     Args:
         cash_flow: The set.
@@ -414,19 +413,22 @@ def set_transfer_legs(
 _Parent = TypeVar("_Parent", bound=PlanParent)
 
 
-class StatusBand(Enum):
-    """Which statuses a screen draws its plan items from.
+class PlanBand(Enum):
+    """Which plans a screen draws, by their state or by the money they hold.
 
     One part of a :class:`PlanScope`, and each band is ONE predicate over
-    either parent table, ``Transaction`` or ``Transfer``, through the clause
-    :mod:`app.utils.balance_predicates` already states for it -- so a screen's
-    bill rows and its transfer sides are drawn from the same statuses because
-    there is one statement of them, not two that agree.
+    either parent table, ``Transaction`` or ``Transfer``: a state through the
+    clause :mod:`app.utils.balance_predicates` already states for it, and money
+    through :func:`~app.services.money_moved.holds_money` -- so a screen's
+    bill rows and its transfer sides are drawn from the same band because
+    there is one statement of it, not two that agree.
 
     * :attr:`EVERY` -- no status filter: the grid draws every row and side,
       cancelled included, and its cells decide what they show.
     * :attr:`PROJECTED` -- still planned: the dashboard's unpaid bills.
-    * :attr:`SETTLED` -- paid or received: the Spending report's spent money.
+    * :attr:`SETTLED` -- paid or received: the Spending report's Estimate Surprises.
+    * :attr:`HOLDS_MONEY` -- money is recorded for it, whatever its state: what the
+      Spending report adds up, an open envelope's purchases included (ruling#6876).
     * :attr:`BALANCE_CONTRIBUTING` -- projected or settled, never cancelled:
       the calendar's day cells (the F-3 Choice-2 predicate, wider than the
       grid subtotal's on purpose).
@@ -435,6 +437,7 @@ class StatusBand(Enum):
     EVERY = "every"
     PROJECTED = "projected"
     SETTLED = "settled"
+    HOLDS_MONEY = "holds_money"
     BALANCE_CONTRIBUTING = "balance_contributing"
 
     def clauses(self, model: type[PlanParent]) -> tuple[ColumnElement[bool], ...]:
@@ -442,17 +445,20 @@ class StatusBand(Enum):
 
         Args:
             model: ``Transaction`` or ``Transfer``; both carry ``status_id``
-                and ``is_deleted`` under the same names.
+                and ``is_deleted`` under the same names, and a transfer's money is
+                its own figure where a row's is what was recorded under it.
 
         Returns:
             A tuple of SQLAlchemy clauses over *model*; empty for
             :attr:`EVERY`.
         """
-        if self is StatusBand.PROJECTED:
+        if self is PlanBand.PROJECTED:
             return (is_projected_clause(model),)
-        if self is StatusBand.SETTLED:
+        if self is PlanBand.SETTLED:
             return (model.status_id.in_(settled_status_ids()),)
-        if self is StatusBand.BALANCE_CONTRIBUTING:
+        if self is PlanBand.HOLDS_MONEY:
+            return (holds_money(model),)
+        if self is PlanBand.BALANCE_CONTRIBUTING:
             return (balance_contributing_clause(model),)
         return ()
 
@@ -609,7 +615,7 @@ class PlanScope:
         scenario_id: The budget scenario the items live in.
         window: :class:`Paychecks`, :class:`AttributionSpan` or
             :class:`DrawnSpan`.
-        band: The :class:`StatusBand` the items are drawn from.
+        band: The :class:`PlanBand` the items are drawn from.
         expenses_only: ``True`` keeps the expense rows and the sides money
             LEAVES by (:func:`~app.services.transfer_legs.expense_legs`): a
             bill, or money spent.
@@ -625,7 +631,7 @@ class PlanScope:
     cash_flow: CashFlowSet
     scenario_id: int
     window: Paychecks | AttributionSpan | DrawnSpan
-    band: StatusBand
+    band: PlanBand
     expenses_only: bool
     money_on_balance: bool
 
@@ -641,7 +647,7 @@ def load_plan_items(
 
     **The ONE loader of a screen's plan items** (**step#2130**).
     Each part of the scope becomes a clause on both parent tables here --
-    the scenario, the window, live (not deleted) and the status band through
+    the scenario, the window, live (not deleted) and the band through
     :func:`_scoped`; the set through :func:`own_rows_clause` and
     :func:`touched_transfers_clause`, and the rows outside it with money on the
     balance account where the scope asks for them; expenses only as the rows'

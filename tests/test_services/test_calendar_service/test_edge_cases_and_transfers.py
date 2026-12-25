@@ -245,7 +245,7 @@ class TestATransferIsALegOfItsParent:
         """A $250.00 checking -> savings transfer due 01-06, then cancelled: no cell on the 6th.
 
         The calendar loads the balance-contributing band
-        (``StatusBand.BALANCE_CONTRIBUTING``), and since ruling#2262
+        (``PlanBand.BALANCE_CONTRIBUTING``), and since ruling#2262
         deleted the Python re-check in ``_assign_transactions_to_days`` the
         band's clause over ``Transfer`` is the one thing that keeps a
         cancelled transfer's leg off the calendar.  This is the calendar's

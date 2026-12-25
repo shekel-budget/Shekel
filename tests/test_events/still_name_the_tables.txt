@@ -29,11 +29,11 @@ tests/figures/counts/days_typed.sql
 tests/figures/counts/shapes.sql
 tests/figures/moves/a_paid_card_payment_asks_about_the_balance.py: reads the tables of the version before step#6528, which a run compares, and none after it
 tests/figures/moves/a_paid_page_opens_on_its_payment.py: reads the tables of the version before step#6229, which a run compares, and none after it
+tests/figures/moves/spending_counts_recorded_money.py: reads the tables of the version before step#6232, which a run compares, and none after it
 tests/figures/outstanding.py: reads the app's list of outstanding purchases, which carry a purchased_on
 tests/figures/plant.py
 tests/manual/measure_settled_derived_plan_reproduction.py
 tests/manual/move_hand_built_rows.py
-tests/manual/verify_one_definition_cutover.py
 tests/manual/verify_statement_baseline.py
 tests/test_adversarial/test_hostile_qa/test_the_state_machine.py
 tests/test_events/test_building.py: counts the stored rows, to hold the package's acts to them
@@ -301,7 +301,6 @@ tests/test_services/test_recurrence_engine/test_regenerate_retention.py
 tests/test_services/test_retirement_dashboard_service/_helpers.py
 tests/test_services/test_service_log_events/test_the_row_events.py
 tests/test_services/test_spending_report_service/test_the_breakdown.py
-tests/test_services/test_spending_report_service/test_the_scope_and_the_cash_flow_set.py: reads one side of a transfer as the app works it out, which carries a settled_on
 tests/test_services/test_statement_import/test_record/test_the_ordinary_import.py
 tests/test_services/test_statement_import/test_remove_line.py
 tests/test_services/test_statement_import/test_undo.py

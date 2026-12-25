@@ -117,7 +117,7 @@
                       {% if plan.kind == "returning_envelope" %}
                         {# It closes here and asks nothing of the next paycheck
                            (step#6530). #}
-                        {% if plan.leftover > 0 and not plan.item.purchases %}
+                        {% if plan.leftover > 0 and not plan.holds_purchases %}
                           Nothing was spent, so close it at
                           <strong>{{ money(plan.entries_sum) }}</strong>. The
                           <strong>{{ money(plan.leftover) }}</strong>

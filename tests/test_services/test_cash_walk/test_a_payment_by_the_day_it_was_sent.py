@@ -142,6 +142,13 @@ class TestAPaymentAlreadyPaid:
         db.session.expire_all()
         assert _owes(seed_user, card, 22) == ["800.00"]
 
+    def test_a_line_that_says_it_was_sent_after_it_posted(self, seed_user, card, paid):
+        """Posted Jan 18, stated sent Jan 20: the card had it by Jan 18, so Jan 19's $800.00 did."""
+        _true_up(card, "800.00", _JAN[19])
+        _matched(_line(seed_user, card, sent=20, posted=18), paid)
+
+        assert _owes(seed_user, card, 19, 20, 22) == ["800.00", "800.00", "800.00"]
+
     def test_a_day_he_types_himself_wins(self, seed_user, card, paid):
         """Moved to Jan 19 by hand after the match: the line is not asked over him."""
         _true_up(card, "800.00", _JAN[17])
@@ -157,9 +164,12 @@ class TestAPaymentAlreadyPaid:
         ]
 
     def test_the_day_goes_with_the_line(self, seed_user, card, paid):
-        """The match undone leaves the posting day alone, which reads as before the match did.
+        """The match undone leaves the posting day, and nothing that says when it was sent.
 
-        800 - 200 = $600.00 (step#6237 gives a side its days by its evidence).
+        By hand the $800.00 still has the payment, as before the match.  The app reads
+        800 - 200 = $600.00, as it did before step#6768 for as long as the line was matched:
+        Jan 18 stays on the payment, after the balance, until its right line is matched.
+        step#6237 stores no such day, and this figure goes with it.
         """
         _true_up(card, "800.00", _JAN[17])
         _matched(_line(seed_user, card, sent=17), paid)

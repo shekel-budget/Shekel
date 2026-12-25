@@ -360,9 +360,11 @@
             {% if row.gap is none %}<span class="text-muted">--</span>
             {% elif row.gap == 0 %}<span class="text-muted">0.00</span>
             {% else %}{{ money(row.gap) }}{% endif %}
-            {# How much of the gap is the books' waiting lines, which the bank's
-               balance cannot hold yet: the gap less this is what the summary
-               and the Reconcile hero read (ruling#5371). #}
+            {# How much of the gap the bank had yet to post by the end of the day:
+               the books' waiting lines (ruling#5371), and a payment a typed
+               balance already had, which the day's row says the bank posted
+               later (step#6768).  The gap less this is what the summary and
+               the Reconcile hero read. #}
             {% if row.gap is not none and row.waiting_through != 0 %}
             <div class="text-muted">{{ money(row.waiting_through) }} waiting
               to post</div>

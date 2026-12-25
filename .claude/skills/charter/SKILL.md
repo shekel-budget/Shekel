@@ -32,6 +32,12 @@ session has not. Then hold the work to this brief:
    build piece was ever filed under it, else its pull request (item 6).
 1. **Trace before you build.** Read and trace every code path you will change. Do NOT guess and do
    NOT assume: if you cannot cite the file and line, you cannot claim it.
+   **A card Josh added himself** says "asked for by Josh" in `quill show`, above his own words, and
+   they are what the card must do. While it says "its spec: none yet", write the spec before item 2:
+   trace what he means in the code and his records, then save with `quill edit` the problem, who
+   meets it, the fix you propose and when it is done, and size it with `quill effort`. What of his
+   meaning only he can say is asked (item 7). No edit changes his words, which stay above the spec,
+   so the spec never repeats them; where the two part, his words stand and the spec is mended.
 2. **Verify the plan, then its fix.** Check the step's specification against the code as committed
    before building it; planning documents lag the code, and where the plan and the code disagree,
    the check below settles what is built and its record names the disagreement. Then, before any

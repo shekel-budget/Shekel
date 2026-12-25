@@ -32,6 +32,11 @@
    difference, and the balances' gap says how much of it waits.  The level the
    summary reads, like the Reconcile hero's off by, is the gap less what waits.
 
+   MONEY A TYPED BALANCE HELD BEFORE THE BANK POSTED IT IS NAMED ON BOTH DAYS
+   (step#6768).  He typed the card's balance after paying, and the bank posted
+   the payment later: `early` on the balance's day, and `caught_up`, of what is
+   `recorded`, on the bank's, where the balance no longer moves by it.
+
    ON A DEBT THE FIGURES KEEP THE HELD SIGN, negative while money is owed, as
    every page around this one shows a card (ruling R-CC57).  A caption that
    names a SIDE says it in terms of what is owed there (``owes``): "your
@@ -266,7 +271,8 @@
            true, so each side is tested for a figure before its value. #}
         {% set described = (row.bank_lines is not none and row.bank_lines != 0)
                            or (row.recorded is not none and row.recorded != 0)
-                           or (row.waiting is not none and row.waiting != 0) %}
+                           or (row.waiting is not none and row.waiting != 0)
+                           or (row.early is not none and row.early != 0) %}
         <tr {% if row.compared and not row.agrees %}class="table-warning"{% endif %}>
           <td class="text-nowrap font-mono small">
             {% if described %}
@@ -319,6 +325,14 @@
             {% if row.waiting != 0 %}
             <div class="text-muted">{{ money(row.waiting) }} waiting, not
               posted by your bank yet</div>
+            {% endif %}
+            {% if row.early != 0 %}
+            <div class="text-muted">{{ money(row.early) }} already in the
+              balance you typed, posted by your bank later</div>
+            {% endif %}
+            {% if row.caught_up != 0 %}
+            <div class="text-muted">{{ money(row.caught_up) }} of it in your
+              balance since an earlier day</div>
             {% endif %}
           </td>
           <td class="text-end font-mono small {% if row.compared and not row.agrees %}fw-bold{% endif %}">

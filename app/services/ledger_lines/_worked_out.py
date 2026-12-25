@@ -12,7 +12,7 @@ task#3133 deleted the writers.  The kinds of line:
   (step#6230), books its cash leg on the account its money moved through and its
   counter leg on its parent's category line or the owner's Transfers in
   transit (:func:`._movements.purchase_target`), budgeted in its PARENT's
-  paycheck on its own bank day -- the owner's budgeting choice, which ruling
+  paycheck on the day its account counts it from -- the owner's budgeting choice, which ruling
   pay_calendar:R-PC53 measured off its date 105 times;
 * **a card's items on their dates**: each plan item a card counts from its own
   date, marked or not (ruling#2926), books its card leg on that day and its
@@ -94,9 +94,12 @@ from app.services.account_projection import (
     is_revolving,
 )
 from app.services.card_cash_back_item import cash_back_category_id
-from app.services.cash_ledger import CashLedgerWalk, owner_cash_records
+from app.services.cash_ledger import (
+    CashLedgerWalk,
+    OwnerCashRecords,
+    owner_cash_records,
+)
 from app.services.loan_ledger import walk_loan_ledgers
-from app.services.money_moved import Share
 
 from ._account_anchors import account_correction_lines
 from ._account_walk import account_corrections
@@ -169,7 +172,7 @@ def worked_out_lines(ctx: "balance_at.BalanceContext") -> list[LedgerLine]:
     loan_walks = walk_loan_ledgers(
         [account.id for account in accounts if _is_loan(account)], scenario_id,
     )
-    lines = _movement_lines(cash.moved)
+    lines = _movement_lines(cash)
     for account in accounts:
         if _is_loan(account):
             # A loan's opening, true-ups and payment splits come off its loan
@@ -249,30 +252,40 @@ def _is_loan(account: Account) -> bool:
     return classify_account(account) is AccountProjectionKind.AMORTIZING
 
 
-def _movement_lines(moved: list[Share]) -> list[LedgerLine]:
+def _movement_lines(cash: OwnerCashRecords) -> list[LedgerLine]:
     """Return each movement's two lines, by the movement rule.
 
     All the money the bank took through the owner's accounts in the scenario
     (:attr:`app.services.cash_ledger.OwnerCashRecords.moved`), booked as
     :func:`._movements.purchase_target`'s two legs in its plan's paycheck
-    on its own bank day.  Which movements the ledger holds and what each is
-    worth are the reader's answers (:mod:`app.services.money_moved`).
+    on the day its account counts it from, so the ledger's account line steps with the
+    balance (:meth:`~app.services.cash_ledger.StatementCoverage.counted_from`,
+    step#6768).  Money through a loan has no such rule and is on its bank day: a loan's
+    typed balances are its loan walk's.  Which movements the ledger holds and what each
+    is worth are the reader's answers (:mod:`app.services.money_moved`).
 
     Args:
-        moved: The owner's shares, each with a bank day, ascending by side.
+        cash: The owner's records: every share, each with a bank day, ascending by
+            side, and the walk of each account that is no loan.
 
     Returns:
         Two lines per share, in that order.
     """
-    return [
-        line
-        for share in moved
-        for line in booking_lines(
+    coverages = {
+        account_id: walk.coverage for account_id, walk in cash.walks.items()
+    }
+    lines = []
+    for share in cash.moved:
+        coverage = coverages.get(share.side.account_id)
+        lines.extend(booking_lines(
             purchase_target(share),
             budgeted_period_id=share.plan.pay_period_id,
-            entry_date=share.side.bank_day.civil,
-        )
-    ]
+            entry_date=(
+                share.side.bank_day.civil if coverage is None
+                else coverage.counted_from(share.side)
+            ),
+        ))
+    return lines
 
 
 def _account_lines(

@@ -123,7 +123,10 @@ from app.services.transfer_service._paying_balance import (
     paying_question,
 )
 from app.services.transfer_service._payoff_move import PayoffMove, payoff_moves
-from app.services.transfer_service._restore import restore_transfer
+from app.services.transfer_service._restore import (
+    put_a_deleted_one_on,
+    restore_transfer,
+)
 from app.services.transfer_service._side_days import SideDay
 from app.services.transfer_service._settle import (
     record_leg_clearing,
@@ -177,6 +180,7 @@ __all__ = [
     "paying_question",
     "payments_asked",
     "payoff_moves",
+    "put_a_deleted_one_on",
     "re_date",
     "record_balance_answer",
     "record_payment_answers",

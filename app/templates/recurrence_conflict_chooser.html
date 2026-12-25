@@ -23,6 +23,10 @@
                          C4-a-5; it was the ORM row's accessor, which reads a
                          stored ``end_date`` no other screen reads.
      template_name    -- the edit's new name.
+     repeats          -- whether the definition repeats once saved.  One that does
+                         not is asked about its accounts alone, whole and at once,
+                         so the page names no day for it and says nothing of other
+                         upcoming ones (task#6540).
      new_amount       -- the price the edit stated, as of its first day, the
                          framing sentence's figure: the definition's price did
                          change, and that is what this page is asking about.
@@ -41,11 +45,12 @@
      echo             -- {field: value} of the original edit form, re-emitted
                          so Apply reproduces the identical edit (csrf excluded;
                          a fresh token is issued below).
-     moved_to         -- the name of the account a bill's edit moved it to,
-                         when the page asks whether its rows changed by hand
+     moved_to         -- the account an edit moved a bill to, or the two it
+                         leaves a transfer between ("Checking → Savings"),
+                         when the page asks whether the rows changed by hand
                          move too (ruling#3230); None otherwise.  Each
                          row asked carries ``choice.account`` (AskedAccount:
-                         the account it is on, and the day the new account's
+                         where it is now, and the day the new accounts'
                          books open when they would hold it, so no move is
                          offered).  ``new_amount`` is None on a page asking
                          only about the account.
@@ -74,7 +79,7 @@
           {% block chooser_heading %}Some upcoming instances were hand-edited{% endblock chooser_heading %}</h5>
       </div>
       <div class="card-body">
-        {#- Whether any row offers "Move to": a row asked about its account
+        {#- Whether any row offers "Move to": a row asked about its accounts
             whose new books would not count it twice.  Display logic only. -#}
         {%- set offer = namespace(moves=false, accounts=false, carried=false) %}
         {%- set following = choices | selectattr("asks_follow") | list %}
@@ -150,12 +155,13 @@
           {% if new_amount is not none %}
           You changed <strong>{{ template_name }}</strong> to
           {{ amount_said(true) }} and moved it to
-          <strong>{{ moved_to }}</strong>,
-          {% else %}
+          <strong>{{ moved_to }}</strong>
+          {%- else %}
           You moved <strong>{{ template_name }}</strong> to
-          <strong>{{ moved_to }}</strong>,
-          {% endif %}
-          effective {{ effective_day.strftime('%b %d, %Y') }}.
+          <strong>{{ moved_to }}</strong>
+          {%- endif %}
+          {%- if repeats %},
+          effective {{ effective_day.strftime('%b %d, %Y') }}{% endif %}.
           You changed the instances below by hand on the grid, so nothing has
           been saved yet.
           {% if following %}
@@ -171,7 +177,7 @@
           Where the page offers it, also move it to {{ moved_to }} or keep it
           where it is: that choice does not undo the change you made by hand.
           {% elif offer.accounts %}
-          Each stays on the account it is on, for the reason shown beside it.
+          Each stays where it is, for the reason shown beside it.
           {% endif %}
         </p>
         {% endif %}
@@ -253,7 +259,7 @@
               </span>
               {% endif %}
               {# The account half (ruling#3230): asked of a live row
-                 changed by hand that the bill's move would leave behind. #}
+                 changed by hand that the definition's move would leave behind. #}
               {% if choice.account is not none %}
               {% if choice.account.books_open_on is not none %}
               <span class="text-muted small">
@@ -291,12 +297,12 @@
             {% if off_schedule %}
             Everything else still to be paid follows this recurring definition as
             you are saving it.
-            {% else %}
+            {% elif repeats %}
             Your other upcoming instances already follow this recurring
             definition, so each is worth what it states on that instance's own
             due date. Nothing here changes them.
             {% endif %}
-            {% if moved_to is not none %}
+            {% if repeats and moved_to is not none %}
             They move to {{ moved_to }} with it.
             {% if new_amount is not none %}
             A deleted instance you bring back returns on {{ moved_to }}.

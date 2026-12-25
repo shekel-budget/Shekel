@@ -69,7 +69,8 @@ one question:
     performs the same pass with its own four acts
     (:class:`~._pass.MaintainActs`), which is why that module and not
     ``_recurrence_common`` is where it lives (see its docstring);
-  - ``_conflicts`` -- applying the owner's keep/use decisions afterwards.
+  - ``_conflicts`` -- applying the owner's answers, for BOTH engines too
+    (:class:`~._conflicts.AnswerActs`).
 
 Every public name is re-exported here, so the split moved no call site.
 """
@@ -79,8 +80,9 @@ from app.services.recurrence_engine._amounts import (
     unruled_row_fields,
 )
 from app.services.recurrence_engine._conflicts import (
+    AnswerActs,
     ConflictReporting,
-    log_use_resolved,
+    apply_the_answers,
     resolve_conflicts,
 )
 from app.services.recurrence_engine._generate import (
@@ -110,6 +112,7 @@ from app.services.recurrence_engine._plan import (
 )
 
 __all__ = [
+    "AnswerActs",
     "ConflictReporting",
     "DerivedRowFields",
     "GenerationPlan",
@@ -118,9 +121,9 @@ __all__ = [
     "PlannedOccurrence",
     "RegenerationPreview",
     "RowAsLeft",
+    "apply_the_answers",
     "fill_the_line",
     "generate_for_template",
-    "log_use_resolved",
     "occurrences_in_period",
     "preview_regeneration",
     "preview_regeneration_for_template",

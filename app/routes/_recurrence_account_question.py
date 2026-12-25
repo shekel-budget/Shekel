@@ -1,36 +1,37 @@
 """
-Shekel Budget App -- The account half of a bill's edit
+Shekel Budget App -- The account half of a definition's edit
 
 **ruling#3230** (developer 2026-11-10), task#3237: a save that moves a
 bill to another account stops before moving a row changed by hand, and asks.
 Josh's words: "I don't think the hand edited bills should move without
 alerting the end user first. A hand edit indicates something different about
-that particular bill."
+that particular bill."  **A transfer asks the same of its two accounts**
+(step#5216, its task#6540): one question for each row, whichever of the two the
+save changed, because moved it is on both as saved.
 
-A bill's edit moves the unpaid rows its regeneration maintains (paychecks
+An edit moves the unpaid rows its regeneration maintains (paychecks
 ending on or after the "Amount effective from" date,
 ``_recurrence_maintain.rows_this_pass_may_maintain``).  A row changed by hand
 (``is_override``: a price typed over, a moved paycheck, a carry-forward) is the
 regeneration's conflict and is left where it is, so this module states which
-of those rows the conflict chooser asks about -- "Move to <the new account>" or
-"Keep on <its account>" -- and which of them the move can be offered for.
+of those rows the conflict chooser asks about -- "Move to <the new accounts>" or
+"Keep on <its accounts>" -- and which of them the move can be offered for.  A
+definition that does not repeat regenerates nothing and leaves the same rows
+where they are (:func:`~app.services.use_the_template.changed_by_hand`), so it
+asks of them too.
 :mod:`app.routes._recurrence_conflict_chooser` renders the question and acts
 on the answers; the move itself is the engine's
-(``recurrence_engine.resolve_conflicts(..., "move", ...)``).
+(``resolve_conflicts(..., "move", ...)``).
 
 **Split from the chooser module when that reached the 1,000-line ceiling**, at
 the seam the question draws: which rows are asked, and where a move would put
 each, are read off the definition, its rows and the books, and need nothing of
 the page.  So it takes plain values and imports nothing of the chooser's.
 
-A transfer's two accounts are not asked about (task#3237 leaves them
-out): the transfer doors' before-image names no account, and this module then
-answers ``None``.
-
 Route-layer module (leading underscore = route-internal) beside the chooser it
 serves; it consumes no Flask global.
 """
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -42,7 +43,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services.balance_at import BalanceContext
+from app.services.balance_at import BalanceContext, definition_money_accounts
 from app.services.card_row_dates import RowDating
 from app.services.cash_ledger import amounts_by_key
 from app.services.definition_unarchive import (
@@ -52,21 +53,21 @@ from app.services.definition_unarchive import (
 from app.services.recurrence_engine import RowAsLeft
 from app.services.transfer_legs import cell_key, item_of
 from app.services.use_the_template import (
-    sits_off_its_definitions_account,
+    sits_off_its_definitions_accounts,
     takes_its_definitions_price,
 )
 
 
 class AskedAccount(NamedTuple):
-    """What a bill's edit asks about one row's account (ruling#3230).
+    """What an edit asks about one row's accounts (ruling#3230).
 
     Attributes:
-        on_account: The name of the account the row sits on now -- the
-            "Keep on <this>" side.
-        books_open_on: When the move cannot be offered: the day the bill's
-            new account's books open, on or after this row's own day, so
-            moving it there would count it a second time (ruling
-            **R-PC99**).  ``None`` when "Move to" is offered.
+        on_account: The account the row sits on now, a transfer's two, as the page
+            names them (:func:`_named`) -- the "Keep on <this>" side.
+        books_open_on: When the move cannot be offered: the day the
+            new accounts' books open, the later of a transfer's two, on or after
+            this row's own day, so moving it there would count it a second time
+            (ruling **R-PC99**).  ``None`` when "Move to" is offered.
         books: Those books, in the possessive the books sentences use
             (:func:`~app.services.definition_unarchive.books_named`:
             ``Savings's``), or ``None`` when the move is offered.
@@ -82,8 +83,8 @@ class AskedAccount(NamedTuple):
     carried: Decimal | None = None
 
 
-class RowOnAccount(NamedTuple):
-    """A row as a "Move to" would leave it: on *account_id*, due on *due_date*.
+class RowOnAccounts(NamedTuple):
+    """A row as a "Move to" would leave it: on its definition's accounts, due on *due_date*.
 
     The rewrite :func:`~app.services.definition_unarchive.own_day_held`
     reads (its accounts, due day and paycheck), so the books question is asked of
@@ -91,34 +92,51 @@ class RowOnAccount(NamedTuple):
     gives a row it moves (``RegenerationPreview.rewrites``).
 
     Attributes:
-        account_id: The bill's new account.
+        account_id: A bill's new account; ``None`` for a transfer.
+        from_account_id: The account a transfer's money leaves; ``None`` for a bill.
+        to_account_id: The account it goes to; ``None`` for a bill.
         due_date: The row's own due date, which the move keeps unless it has
-            passed and the new account is a card
+            passed and the money arrives on a card it was not on
             (:meth:`~app.services.card_row_dates.RowDating.of_a_row_put_here`, which
             the engine's move writes too).
         pay_period_id: The paycheck it sits in, which the move keeps.
     """
 
-    account_id: int
+    account_id: int | None
+    from_account_id: int | None
+    to_account_id: int | None
     due_date: date
     pay_period_id: int
+
+    @classmethod
+    def of(
+        cls, template: TransactionTemplate | TransferTemplate, due_date: date,
+        pay_period_id: int,
+    ) -> "RowOnAccounts":
+        """Return a row of *template*'s on the accounts it names now, due on *due_date*."""
+        return cls(
+            getattr(template, "account_id", None),
+            getattr(template, "from_account_id", None),
+            getattr(template, "to_account_id", None),
+            due_date, pay_period_id,
+        )
 
 
 @dataclass(frozen=True)
 class AccountQuestion:
-    """What a bill's edit asks about its rows changed by hand (ruling#3230).
+    """What an edit asks about its rows changed by hand (ruling#3230).
 
     Attributes:
-        moved_to: The :class:`~app.models.account.Account` the edit moved the
-            bill to.
+        moved_to: The account the edit moved the bill to, or the two it leaves a
+            transfer between, as the page names them (:func:`_named`).
         asked: ``{row id: AskedAccount}`` for every live row changed by hand
             that is not already on *moved_to* -- possibly none, when the edit
-            moved the bill over no such row (the page still names the move
+            moved the definition over no such row (the page still names the move
             when it asks the price, and a deleted row it brings back returns
             on *moved_to*).
     """
 
-    moved_to: Account
+    moved_to: str
     asked: "dict[int, AskedAccount]"
 
     def movable(self) -> frozenset[int]:
@@ -133,34 +151,49 @@ class AccountQuestion:
         )
 
 
+def _named(accounts: Collection[int]) -> str:
+    """Return *accounts* as the page names where money moves.
+
+    A bill's one by its name; a transfer's two with the arrow the Recurring page's list
+    puts between them, ``Checking → Savings``.
+
+    Args:
+        accounts: The ids, as
+            :func:`~app.services.balance_at.definition_money_accounts` gives them.  Read by
+            id: an edit sets the column, and a relationship loaded before may still name
+            the account it left.
+    """
+    return " → ".join(db.session.get(Account, account_id).name for account_id in accounts)
+
+
 def account_question(
     template: TransactionTemplate | TransferTemplate,
-    account_before: int | None, overridden: Mapping[int, RowAsLeft | None],
+    accounts_before: tuple[int, ...], overridden: Mapping[int, RowAsLeft | None],
     model: type[Transaction] | type[Transfer], ctx: BalanceContext,
 ) -> AccountQuestion | None:
-    """Return what a bill's edit asks about its rows' account, or ``None`` when it moved none.
+    """Return what an edit asks about its rows' accounts, or ``None`` when it moved none.
 
     **The one statement of which rows the account question is asked of**,
     read by the page and by the Apply alike
     (``_recurrence_regenerate.regenerate_or_conflict_chooser``), so the
     rows offered and the rows moved cannot come to differ.  Asked when the
-    edit moved a TRANSACTION definition's account (*account_before* names
-    one, and it is not the account the edit leaves), of every row the
-    regeneration held back because it was changed by hand (*overridden*)
-    that is live and not already on the new account
-    (:func:`~app.services.use_the_template.sits_off_its_definitions_account`).
+    edit changed the account a bill moves money in, or either of a transfer's two
+    (*accounts_before* is not what the edit leaves), of every row held back
+    because it was changed by hand (*overridden*)
+    that is live and not already on the new accounts
+    (:func:`~app.services.use_the_template.sits_off_its_definitions_accounts`).
     A paid row is never a conflict, so it is never asked about and never
     moves; a soft-deleted row is on no balance, so it is not asked about
-    either -- "use" brings one back on the bill's account, a row re-priced
-    before it was deleted included (``recurrence_engine.resolve_conflicts``).
+    either -- "use" brings one back on the definition's accounts, a row re-priced
+    before it was deleted included (``recurrence_engine.apply_the_answers``).
 
     **Each row is asked the books question where the move would put it**
-    (ruling **R-PC99**): on or before the new account's books the row would
+    (ruling **R-PC99**): on or before the new accounts' books the row would
     sit inside its opening and be counted a second time, so the page offers
     no move for it and says why.  The same loader and predicate every other
     door bounding a planned row asks
     (:func:`~app.services.definition_unarchive.rows_held_where_they_sit`),
-    over the row as moved (:class:`RowOnAccount`).  **And where the save's own
+    over the row as moved (:class:`RowOnAccounts`).  **And where the save's own
     pass leaves it** (ruling#5682): a row whose date the edit moves is due on
     its new day whichever account it is on.  The page is built after the pass,
     when the row holds that day; an Apply is read before it, so it hands the
@@ -169,9 +202,8 @@ def account_question(
 
     Args:
         template: The edited definition, its fields applied.
-        account_before: The account the definition named before the edit
-            (``PreEditTemplateState.account_id``); ``None`` at a transfer
-            door, which asks no account question.
+        accounts_before: The accounts the definition named before the edit
+            (``PreEditTemplateState.accounts``).
         overridden: ``{row id: the row as the regeneration leaves it}`` for every
             row it holds back as changed by hand: its date moved
             (``RegenerationPreview.rewrites``), or ``None`` where the row reads as
@@ -182,21 +214,21 @@ def account_question(
 
     Returns:
         The :class:`AccountQuestion` -- its ``asked`` empty when no row changed
-        by hand is left to ask about -- or ``None`` when the edit moved no
-        transaction definition's account.
+        by hand is left to ask about -- or ``None`` when the edit left the
+        definition's accounts as they were.
     """
-    if account_before is None or template.account_id == account_before:
+    if definition_money_accounts(template) == accounts_before:
         return None
     rows = [
         row for row in (db.session.get(model, row_id) for row_id in overridden)
         if row is not None and not row.is_deleted
-        and sits_off_its_definitions_account(row)
+        and sits_off_its_definitions_accounts(row)
     ]
     dating = RowDating.of(template)
     moved = {
-        row.id: RowOnAccount(
-            template.account_id,
-            # A moved row's date is the definition's, stated for its new account.
+        row.id: RowOnAccounts.of(
+            template,
+            # A moved row's date is the definition's, stated for its new accounts.
             dating.of_a_row_put_here(row).due_date if left is None else left.due_date,
             row.pay_period_id if left is None else left.pay_period_id,
         )
@@ -211,12 +243,10 @@ def account_question(
         ctx.amounts(),
     )
     return AccountQuestion(
-        # Read by id: the edit set the column, and the relationship it loaded
-        # before may still name the account it left.
-        moved_to=db.session.get(Account, template.account_id),
+        moved_to=_named(definition_money_accounts(template)),
         asked={
             row.id: AskedAccount(
-                on_account=row.account.name,
+                on_account=_named(definition_money_accounts(row)),
                 books_open_on=held[row.id][0].opened_on if row.id in held else None,
                 books=(
                     books_named(moved[row.id], held[row.id][0].opened_on)
@@ -232,6 +262,6 @@ def account_question(
 __all__ = [
     "AccountQuestion",
     "AskedAccount",
-    "RowOnAccount",
+    "RowOnAccounts",
     "account_question",
 ]

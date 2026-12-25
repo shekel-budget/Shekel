@@ -24,10 +24,10 @@ update routes (each supplying its own :class:`RecurrenceConflictKind`):
 * :func:`choices_asked` -- which rows a save asks about, and what of each
   (:class:`SaveQuestions`): its price, its place on the schedule, its account.
 * :func:`parse_account_decisions` / :func:`move_the_rows_asked` -- the ACCOUNT
-  half of a bill's edit (**ruling#3230**, task#3237): a save that moves a bill
-  to another account asks, for each unpaid row changed by hand, "Move to
-  <account>" or "Keep on <account>", on the same page as the price when both
-  changed.  Which rows are asked is
+  half of an edit (**ruling#3230**, task#3237, task#6540): a save that moves a
+  bill to another account, or changes either of a transfer's two, asks, for each
+  unpaid row changed by hand, "Move to <accounts>" or "Keep on <accounts>", on
+  the same page as the price when both changed.  Which rows are asked is
   :mod:`app.routes._recurrence_account_question`'s.
 
 Split out of ``_recurrence_form_helpers`` when that module reached the
@@ -60,6 +60,7 @@ from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import own_amounts_by_key
 from app.services.generation_schedule import TakesEffect
 from app.services.pay_calendar import FiledRow
+from app.services.recurrence import definition_recurs
 from app.services.transfer_legs import cell_key, item_of
 from app.utils.digit_strings import parse_row_id
 
@@ -136,11 +137,11 @@ class ConflictChoice:
             own, which the "Keep" side of the toggle then names (:class:`ShownAmount`).
         follow: What the "Use" side does to it (:class:`Follow`), or ``None``
             when the page asks only about its account.
-        account: What the page asks about the row's ACCOUNT when a bill's
-            edit moved it (**ruling#3230**, :class:`AskedAccount`), or
-            ``None`` when it asks nothing about it -- every row of a page
-            that is not a bill's account move, and on one that is, a deleted
-            row or a row already on the bill's new account.
+        account: What the page asks about the row's ACCOUNTS when an
+            edit moved its definition (**ruling#3230**, :class:`AskedAccount`), or
+            ``None`` when it asks nothing about them -- every row of a page
+            that is not an account move, and on one that is, a deleted
+            row or a row already on the new accounts.
     """
 
     row_id: int
@@ -177,7 +178,7 @@ class SaveQuestions:
             changed the price, or about staying when it takes them off the schedule
             (``_recurrence_regenerate._EditPass.asked_to_follow``).
         account: :func:`~app.routes._recurrence_account_question.account_question`'s
-            answer (**ruling#3230**); ``None`` when the edit moved no bill.
+            answer (**ruling#3230**); ``None`` when the edit moved no definition.
     """
 
     follows: frozenset[int]
@@ -209,9 +210,9 @@ def parse_conflict_decisions(form) -> dict[int, str] | None:
 def parse_account_decisions(form) -> dict[int, str]:
     """Parse the chooser's per-row ACCOUNT decisions from its Apply POST.
 
-    The account half of a bill's edit (**ruling#3230**): ``"use"`` is
-    "Move to <the bill's new account>", ``"keep"`` is "Keep on <its
-    account>".  Read only on an Apply (:func:`parse_conflict_decisions`
+    The account half of an edit (**ruling#3230**): ``"use"`` is
+    "Move to <the new accounts>", ``"keep"`` is "Keep on <its
+    accounts>".  Read only on an Apply (:func:`parse_conflict_decisions`
     answered a map), and every surviving id is re-checked against the rows
     the question was asked of (:func:`move_the_rows_asked`) before any is
     moved, so a hand-crafted id cannot reach a row.
@@ -421,11 +422,8 @@ class RecurrenceConflictKind:
             shape since plan step X-au-f (ruling **R-JD**); the transfer side
             carried a ``new_amount=`` until then, and both took the owner's id
             rather than the read pass until ruling **R-BAL253**.
-            Its actions are "keep", "update" (use) and, on the transaction
-            side alone, "move" (**ruling#3230**): only a bill's edit asks
-            the account question (:attr:`~app.routes._recurrence_regenerate
-            .PreEditTemplateState.account_id`), so
-            the transfer resolver is never handed it.
+            Its actions are "keep", "update" (use) and "move"
+            (**ruling#3230**).
         update_endpoint: The kind's update-route endpoint, resolved with the
             template id for the chooser's Apply action.
     """
@@ -460,7 +458,9 @@ class ConflictChooserContext:
     Attributes:
         choices: The conflicted rows, already shaped and ordered
             (:func:`build_conflict_choices`, :func:`choices_asked`).
-        template_name: The edited template's new name (framing sentence).
+        template: The edited definition, its edit applied: the framing sentence
+            says its new name, and whether it repeats says what the page tells of
+            its other rows.
         new_amount: The price the edit stated, as of ``takes_effect.amount_from``: the
             framing sentence's figure, because the definition's price did
             change and that is what the page is asking about.  It was the
@@ -470,8 +470,9 @@ class ConflictChooserContext:
             definition (ruling **R-JD**).  ``None`` when the edit stated no
             new price and the page asks only about the account
             (**ruling#3230**).
-        moved_to: The name of the account a bill's edit moved it to, when
-            the page asks whether its rows changed by hand move too
+        moved_to: The account the edit moved a bill to, or the two it leaves a
+            transfer between, as the page names them, when
+            it asks whether the rows changed by hand move too
             (**ruling#3230**); ``None`` when it asks no account question.
             What is asked of each row is the row's own (:attr:`ConflictChoice.follow`,
             :attr:`ConflictChoice.account`), so no field here says it.
@@ -491,7 +492,7 @@ class ConflictChooserContext:
     """
 
     choices: "list[ConflictChoice]"
-    template_name: str
+    template: Any
     new_amount: Decimal | None
     moved_to: str | None
     takes_effect: TakesEffect
@@ -547,7 +548,8 @@ def render_recurrence_conflict_chooser(ctx: ConflictChooserContext, form) -> str
         "recurrence_conflict_chooser.html",
         form,
         choices=ctx.choices,
-        template_name=ctx.template_name,
+        template_name=ctx.template.name,
+        repeats=definition_recurs(ctx.template),
         new_amount=ctx.new_amount,
         moved_to=ctx.moved_to,
         takes_effect=ctx.takes_effect,

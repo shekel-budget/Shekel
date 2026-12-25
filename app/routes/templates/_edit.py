@@ -57,7 +57,7 @@ from app.services import (
     recurrence_engine,
     template_amount_service,
 )
-from app.services.balance_at import BalanceContext
+from app.services.balance_at import BalanceContext, definition_money_accounts
 from app.services.card_item import CARD_ITEM_WORDS, item_kind_of
 from app.services.generation_schedule import TakesEffect
 from app.services.off_schedule import by_hand_off_schedule
@@ -290,7 +290,7 @@ def save_the_edit(
         # The account the bill is on before the save: the chooser asks
         # whether its rows changed by hand move when the save moves it
         # (ruling#3230).
-        account_id=template.account_id,
+        accounts=definition_money_accounts(template),
         category_id=template.category_id,
         # What this save says of the rows it adds to a card, handed to the
         # refusal and the regeneration alike (task#4849).

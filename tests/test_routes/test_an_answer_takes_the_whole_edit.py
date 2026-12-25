@@ -270,7 +270,10 @@ class TestEverythingElseTheEditChanged:
     def test_a_transfer_takes_its_name_category_and_destination(
         self, auth_client, seed_user,
     ):
-        """Mar 3 typed to $300.00 and followed: $250.00 to the new savings, renamed."""
+        """Mar 3 typed to $300.00, followed and moved: $250.00 to the new savings, renamed.
+
+        Whether it moves is a question of its own (task#6540).
+        """
         template = _paying(seed_user, "transfer")
         other = _savings(seed_user, "Holiday")
         category = seed_user["categories"]["Rent"]
@@ -278,7 +281,8 @@ class TestEverythingElseTheEditChanged:
         _type_over(auth_client, row, "300.00")
 
         _answered(
-            auth_client, template, _follow(row), amount="250.00", name="Holiday money",
+            auth_client, template, {**_follow(row), f"conflict_account_{row.id}": "use"},
+            amount="250.00", name="Holiday money",
             to_account_id=str(other.id), category_id=str(category.id),
         )
 
@@ -481,34 +485,43 @@ class TestARefusedSaveUndoesTheAnswers:
     """The refusal is asked of the rows as the answers leave them, and takes them back."""
 
     @pytest.mark.usefixtures("on_feb_14")
-    def test_a_followed_row_the_save_would_count_twice_is_refused(
+    def test_a_followed_row_the_new_account_would_count_twice_stays_where_it_is(
         self, auth_client, seed_user, seed_periods,
     ):
         """Jan 30's $200.00 to savings, typed over in Feb 13's paycheck; the transfer moves.
 
-        It goes to an account opened Feb 10, on the 10th from March.  Held, the row stays
-        on savings and the save may be asked about; followed, it goes with its transfer and
-        is left over from an ended paycheck, so it would sit at Jan 30 inside the new
-        account's opening and be counted there twice.  Graded before the answer, it passed.
+        It goes to an account opened Feb 10, on the 10th from March.  Left over from an ended
+        paycheck the row stays on Jan 30, inside the new account's opening, and would be
+        counted there twice.  So the page offers no move and says why, and followed for its
+        amount it is $200.00 again, Jan 30's price, still to savings and still held there.
+        Until task#6540 following it sent it with its transfer, and the save was refused.
         """
         savings = _savings(seed_user)
         template = _standing(seed_user, savings, _JAN_30)
         row = _move(auth_client, _row_of(template, _JAN_30), seed_periods[3])
         _type_over(auth_client, row, "210.00")
         later = _account_opened_on(seed_user, "Later", _FEB_10)
+        edit = {
+            "amount": "250.00", "to_account_id": str(later.id), "starts_on": "2026-03-10",
+        }
 
-        page = _answered(
-            auth_client, template, _follow(row),
-            amount="250.00", to_account_id=str(later.id), starts_on="2026-03-10",
-        )
+        asked = " ".join(html.unescape(
+            _edit(auth_client, template, **edit).data.decode(),
+        ).split())
+        assert (
+            "Stays on Checking → Savings: Later's books open Feb 10, 2026, "
+            "so moving it there would count it twice."
+        ) in asked
+        assert f"conflict_account_{row.id}" not in asked
+        page = _answered(auth_client, template, _follow(row), **edit)
 
-        assert "This change cannot be saved" in page
-        assert "due 2026-01-30, and Later's books open 2026-02-10" in page
+        assert "This change cannot be saved" not in page
         kept = _row_of(template, _JAN_30)
         assert (kept.id, kept.to_account_id, kept.is_override) == (
             row.id, savings.id, True,
         )
-        assert template.to_account_id == savings.id
+        assert _reads(kept, _FEB_14) == Decimal("200.00")
+        assert template.to_account_id == later.id
 
     @pytest.mark.usefixtures("on_mar_7", "seed_periods")
     def test_the_rows_stay_as_they_were_and_nothing_else_is_said(

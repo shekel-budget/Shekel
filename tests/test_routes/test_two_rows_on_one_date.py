@@ -166,17 +166,20 @@ def _at(amount, *days):
     return [(day, Decimal(amount)) for day in days]
 
 
-def _answered_and_listed(client, bill, answers, **typed):
+def _answered_and_listed(client, bill, answers, *, goes=None, **typed):
     """Save *bill*'s edit answering *answers*, ``{row: answer}``, its list read first.
+
+    *goes* answers which accounts a row goes to, the same way.
 
     The list says what is left to pay once each row asked about is kept, so it is graded
     where every answer is "keep".
     """
     listed = listed_by(client, bill, **typed)
     assert listed.refusal is None
-    if answers:
+    if answers or goes:
         _answered(client, bill, {
-            f"conflict_decision_{row.id}": answer for row, answer in answers.items()
+            **{f"conflict_decision_{row.id}": answer for row, answer in answers.items()},
+            **{f"conflict_account_{row.id}": answer for row, answer in (goes or {}).items()},
         }, **typed)
     else:
         _saved(client, bill, **typed)
@@ -451,13 +454,16 @@ def test_the_one_with_a_note_is_the_months(auth_client, seed_user):
     assert _row_of(paying, _MAR_6).id == noted.id
 
 
+@pytest.mark.parametrize("goes", ["use", "keep"])
 @pytest.mark.parametrize("paid_into", ["savings", "another card"])
-def test_a_transfer_put_on_a_cards_due_dates(auth_client, seed_user, paid_into):
+def test_a_transfer_put_on_a_cards_due_dates(auth_client, seed_user, paid_into, goes):
     """$100.00 on the 10th, March's typed as $120.00, made to pay the Visa on its due dates.
 
     The Visa falls due on the 10th, so each month's transfer is that date's payment and
     March's is due once, at $120.00.  The other account is no card, or one due on the 27th:
-    matched on its dates, March's would be a second payment beside a new $100.00.
+    matched on its dates, March's would be a second payment beside a new $100.00.  Typed
+    over, March's goes to the Visa only where its owner says so (task#6540), and is
+    March's once either way.
     """
     visa = _card(seed_user, "Visa", due_day=10, days=23)
     discover = _card(seed_user, "Discover")
@@ -467,9 +473,10 @@ def test_a_transfer_put_on_a_cards_due_dates(auth_client, seed_user, paid_into):
     march = _row_of(paying, date(2026, 3, 10))
     _type_over(auth_client, march, "120.00")
     before = {row.occurs_on: row.id for row in _live(paying)}
+    was_paid_into = march.to_account_id
 
     _answered_and_listed(
-        auth_client, paying, {}, to_account_id=str(visa.id),
+        auth_client, paying, {}, goes={march: goes}, to_account_id=str(visa.id),
         starts_on="2026-03-10", **_repeats(RecurrenceUnitEnum.DUE_DATE),
     )
 
@@ -478,6 +485,10 @@ def test_a_transfer_put_on_a_cards_due_dates(auth_client, seed_user, paid_into):
         *_at("100.00", *(date(2026, month, 10) for month in (4, 5, 6, 7))),
     ]
     assert {row.occurs_on: row.id for row in _live(paying)} == before
+    assert {row.occurs_on.month: row.to_account_id for row in _live(paying)} == {
+        3: visa.id if goes == "use" else was_paid_into,
+        **dict.fromkeys((4, 5, 6, 7), visa.id),
+    }
     _renamed_changes_nothing(auth_client, paying)
 
 

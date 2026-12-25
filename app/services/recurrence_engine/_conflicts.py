@@ -1,12 +1,21 @@
 """
 Shekel Budget App -- Recurrence Engine: applying the owner's conflict decisions
 
-:func:`resolve_conflicts`, called by the route layer after the owner answers
-the chooser a :class:`~app.exceptions.RecurrenceConflict` raised.
+:func:`apply_the_answers`, called by the route layer through each engine's
+``resolve_conflicts`` after the owner answers the chooser a
+:class:`~app.exceptions.RecurrenceConflict` raised.
+
+**One body for both engines** (task#6540), as a regeneration is
+(:func:`~app.services.recurrence_engine.regenerate_definition`): which rows an answer
+reaches, what each answer does to them and in what order is said once here, and
+an engine states only the two acts that differ by table (:class:`AnswerActs`):
+how a row is put on its definition's accounts, and how it is handed back.  A
+transfer's go through ``transfer_service``, as every write of one does.  The two
+engines had a body each until a transfer's save asked about its accounts too.
 
 **Nothing here deletes.**  "Keep" leaves the row untouched, "use" clears the
 override / soft-delete flags and hands the row back to its definition, and
-"move" puts a row changed by hand on its definition's account and keeps
+"move" puts a row changed by hand on its definition's accounts and keeps
 everything else about it.  **The edit's regeneration runs next and treats a row
 handed back as any other of its definition's** (finding#2849): it takes the
 new name, category and accounts, and one whose date the edit took away goes,
@@ -16,29 +25,29 @@ the pass skipped the row while it was held and both dates stood.
 **"Use" un-deletes only what the definition's unarchive would restore** (ruling
 **R-BAL253**, developer 2026-10-09): a deleted row its books hold is left
 deleted and untouched, and named
-(:func:`~app.services.use_the_template.restored_by_use`, the one rule the
-transfer twin asks too).
+(:func:`~app.services.use_the_template.restored_by_use`).
 
 **A row a move left on a card takes its figure back and keeps its hold**
 (**ruling#2991**; :attr:`~app.services.use_the_template.UseRestore.keep_their_hold`),
-**and so does a row the owner kept on another account than its definition's**
+**and so does a row the owner kept on other accounts than its definition's**
 (**ruling#3230**): "use" answers the price, and the row stays where he put
 it, so no later pass moves it unasked, while its date stands.
 
-**"Move" is the account half of a bill's edit** (**ruling#3230**,
-task#3237): a save that moves a bill to another account asks, for each unpaid
-row changed by hand, whether it moves too, and a row he moves takes the
-definition's account and keeps its hand change -- its figure, its paycheck,
-its hold.  The account is the DEFINITION's, read off the row's own template,
-never a value from the form.  **A deleted row "use" brings back returns on its
-definition's account** for the same reason: it comes back as the definition's
+**"Move" is the account half of an edit** (**ruling#3230**, task#3237; a
+transfer's two accounts, task#6540): a save that changes where a bill or a
+transfer moves money asks, for each unpaid row changed by hand, whether it moves
+too, and a row he moves takes the definition's accounts, a transfer's both, and
+keeps its hand change -- its figure, its paycheck, its hold.  The accounts are
+the DEFINITION's, read off the row's own template, never a value from the form.
+**A deleted row "use" brings back returns on its definition's accounts** for the
+same reason: it comes back as the definition's
 row, so it is asked the books question where it will sit (R-BAL253) and no
 later pass moves it.  Before this a row the chooser handed back kept the
 account it had, and took the new price on the old account (task#2931's review,
 L1).
 
-**"Use" WRITES NO FIGURE, and that is plan step X-au-e** (ruling **R-JD**).
-Every generated transaction row is derived now, so "move this instance to the
+**"Use" WRITES NO FIGURE, and that is plan step X-au-e** (ruling **R-JD**; a
+transfer's, X-au-f).  Every generated row is derived now, so "move this instance to the
 template's amount" has no amount to move it to: the act is to stop overriding,
 and the definition's own effective-dated series then prices the row as of its
 OWN due date.  That is what closes finding **N-244** -- the old "use" wrote the
@@ -83,23 +92,23 @@ took the only safe outcome.  The route reports them with
 retained id cannot reach this module even from a crafted form.
 """
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from app.enums import AmountSourceEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
+from app.models.transfer import Transfer
 from app.services.amount_ownership import declare_derived
 from app.services.balance_at import BalanceContext
 from app.services.card_row_dates import RowDating
 from app.services._recurrence_common import log_resource_access_denied
 from app.services._recurrence_maintain import BLOCK_OVERRIDE, owner_hold_on
 from app.services.use_the_template import (
-    UseRestore,
     restored_by_use,
-    sits_off_its_definitions_account,
+    sits_off_its_definitions_accounts,
     takes_its_definitions_price,
 )
 from app.utils.log_events import (
@@ -112,70 +121,51 @@ logger = logging.getLogger(__name__)
 
 
 class ConflictReporting(NamedTuple):
-    """How ONE engine's "use" resolution announces itself.
+    """How ONE engine's resolution announces itself.
 
-    The logger and the two strings the event still differs by between the
+    The logger and the three strings the event still differs by between the
     engines -- the shape :class:`~app.services.recurrence_engine.PassReporting`
-    gives a regeneration -- so :func:`log_use_resolved` states what the event
-    REPORTS once.
+    gives a regeneration -- so what the event REPORTS is stated once.
 
     Attributes:
         logger: The ENGINE's own logger: the structured-log controls capture
             by logger NAME (``tests/test_services/test_service_log_events/_helpers.py``).
         event: The ``EVT_*`` constant the engine's resolution emits.
-        message: The human sentence beside it.
+        subject: What the human sentence beside it opens with.
+        kept_count: The field a "keep" reports its count under.
     """
 
-    logger: object
+    logger: logging.Logger
     event: str
-    message: str
+    subject: str
+    kept_count: str
 
 
-def log_use_resolved(
-    reporting: ConflictReporting, ctx: BalanceContext, use: UseRestore,
-    skipped_count: int,
-) -> None:
-    """Emit one engine's resolution event for the owner's "use" picks.
+class AnswerActs(NamedTuple):
+    """What applying an answer does that belongs to ONE engine.
 
-    **The ONE statement of what a resolution reports**, for both engines'
-    ``resolve_conflicts``: the rows handed back to their definition, the ids
-    skipped (gone, not the owner's, or a transfer naming no definition: the
-    rule's :attr:`~app.services.use_the_template.UseRestore.orphaned`, ledger
-    row **N-440**), and the deleted rows left deleted because the unarchive
-    would not restore them (through the chooser: their books hold them,
-    ruling **R-BAL253**).  The three sum to the ids handed in.  Spelled in
-    each resolver, the tail of the two was one block -- pylint's
-    ``duplicate-code`` measured it the moment the second count arrived --
-    the lesson :meth:`~app.services._recurrence_maintain.MaintainOutcome.after`
-    records.
+    Stated once by each engine, at module level, and performed by
+    :func:`apply_the_answers`: the seam
+    :class:`~app.services.recurrence_engine.MaintainActs` cuts for a regeneration.
 
-    Args:
+    Attributes:
         reporting: The engine's :class:`ConflictReporting`.
-        ctx: The edit's read pass; its ``user_id`` is logged.
-        use: The rule's answer
-            (:func:`~app.services.use_the_template.restored_by_use`).
-        skipped_count: The ids that never reached the rule (gone, or not
-            the owner's); the rule's orphaned rows are added here.
+        model: Its row model, whose ids the answers name.
+        put_on_its_accounts: ``(row) -> None``: put an unpaid row, live or deleted, on the
+            accounts its definition names now, dated for a card it arrives on, everything
+            else about it kept.
+        hand_back: ``(row, keeps_its_hold) -> None``: bring it back if it is deleted, make
+            its definition price it, and clear its hold unless it keeps it.
     """
-    log_event(
-        reporting.logger, logging.INFO, reporting.event, BUSINESS,
-        reporting.message,
-        user_id=ctx.user_id, action="update",
-        resolved_count=len(use.handed_back),
-        skipped_count=skipped_count + len(use.orphaned),
-        kept_deleted_count=len(use.left_deleted),
-    )
+
+    reporting: ConflictReporting
+    model: type[Transaction] | type[Transfer]
+    put_on_its_accounts: Callable[[Any], None]
+    hand_back: Callable[[Any, bool], None]
 
 
-#: How this engine's resolution announces itself.
-_RESOLVED = ConflictReporting(
-    logger, EVT_RECURRENCE_CONFLICTS_RESOLVED,
-    "Recurrence conflicts resolved (update)",
-)
-
-
-def resolve_conflicts(
-    transaction_ids: Sequence[int], action: str, ctx: BalanceContext,
+def apply_the_answers(
+    acts: AnswerActs, row_ids: Sequence[int], action: str, ctx: BalanceContext,
     effective_from: date | None = None,
 ) -> str | None:
     """Resolve the rows a regeneration would hold back, by the owner's answers.
@@ -183,17 +173,14 @@ def resolve_conflicts(
     Called by the route layer after the user responds to the conflict prompt,
     and BEFORE the edit's regeneration, which then takes each row as the answer
     leaves it (finding#2849).
-    Each transaction is ownership-checked against its own ``user_id`` column
-    before any modification -- transactions the pass's owner does not own
-    are silently skipped (defense-in-depth against IDOR).  It walked
-    ``txn.pay_period.user_id`` until plan step ``pay_calendar:C13-b``.
+    Each row is ownership-checked against its own ``user_id`` column
+    before any modification -- one the pass's owner does not own
+    is silently skipped (defense-in-depth against IDOR).
 
-    **It took a ``new_amount`` until plan step X-au-e** (ruling **R-JD**), and
-    the parameter is gone rather than defaulted: "use" hands the row back to
-    its definition and the definition prices it, so there is no figure for a
-    caller to supply and no arm left that would read one.  The transfer twin
-    ``transfer_recurrence.resolve_conflicts`` lost its own at plan step
-    X-au-f, so the two kinds take one shape.
+    **It takes no figure** (ruling **R-JD**): "use" hands the row back to
+    its definition and the definition prices it.  Each engine took a
+    ``new_amount`` until plan steps X-au-e and X-au-f, which would now declare
+    the row its owner's.
 
     **It takes the edit's READ PASS rather than an owner id** (ruling
     **R-BAL253**): a deleted row is un-deleted only where its definition's
@@ -205,18 +192,19 @@ def resolve_conflicts(
     books are asked once, of rows as they stand.
 
     Args:
-        transaction_ids: List of Transaction IDs to resolve.
+        acts: The engine's :class:`AnswerActs`.
+        row_ids: The ids of its rows to resolve.
         action:          'update' -- clear override/delete and hand the row
                          back to its definition; a deleted row its books
                          hold stays deleted, untouched, and so does the line
                          where money left over waits beside a bill.
-                         'keep' -- leave the transaction unchanged.
+                         'keep' -- leave the row unchanged.
                          'move' -- put a live, unpaid row changed by hand on
-                         its definition's account, keeping its hand change
-                         (**ruling#3230**, :func:`_move_to_their_definitions_account`).
+                         its definition's accounts, keeping its hand change
+                         (**ruling#3230**, :func:`_move`).
         ctx:             The edit's read pass; its ``user_id`` is the
-                         requesting owner's, and transactions it does not
-                         own are skipped.
+                         requesting owner's, and rows it does not own are
+                         skipped.
         effective_from:  The bound of the pass that follows, as
                          ``regenerate_for_template`` takes it: "use" leaves a
                          row its owner put somewhere held there only where
@@ -230,72 +218,53 @@ def resolve_conflicts(
     """
     if action == "keep":
         # Nothing to do -- the user wants to keep their overrides.
-        log_event(
-            logger, logging.INFO, EVT_RECURRENCE_CONFLICTS_RESOLVED, BUSINESS,
-            "Recurrence conflicts kept (no mutation)",
-            user_id=ctx.user_id, action=action,
-            transaction_id_count=len(transaction_ids),
+        _log(
+            acts, ctx, action, "kept (no mutation)",
+            **{acts.reporting.kept_count: len(row_ids)},
         )
         return None
-
-    if action == "move":
-        picked, skipped_count = _owned(transaction_ids, ctx)
-        _move_to_their_definitions_account(picked, ctx, skipped_count)
+    if action not in ("move", "update"):
         return None
+    picked, skipped_count = _owned(acts, row_ids, ctx)
+    if action == "move":
+        _move(acts, picked, ctx, skipped_count)
+        return None
+    return _hand_back(acts, picked, ctx, skipped_count, effective_from)
 
-    if action == "update":
-        picked, skipped_count = _owned(transaction_ids, ctx)
-        # **Money waiting beside a bill takes nothing from the bill** (step#6530's
-        # Decision).  The page asks no price of it, so only a crafted answer names it.
-        picked = [txn for txn in picked if takes_its_definitions_price(txn)]
-        # **A deleted row brought back returns on its definition's account**
-        # (**ruling#3230**): it comes back as the definition's row, and
-        # the books question below is asked where it will sit.  Moved and
-        # flushed BEFORE that question, which reads the stored account; a row
-        # the books then hold stays deleted on that account, which no balance
-        # counts.
-        for txn in _deleted_off_their_definitions_account(picked):
-            _put_on_its_definitions_account(txn)
-        db.session.flush()
 
-        # **What the unarchive would leave deleted, "use" leaves deleted**
-        # (ruling **R-BAL253**): asked once, of every picked row as it stands,
-        # through the one rule the transfer twin asks too.  A row the answer
-        # holds is left exactly as found -- flags, figure and all.  Every row
-        # here names a definition (``Transaction.recurs`` says why), so the
-        # rule's orphaned set, a transfer's (ledger row **N-440**), is empty.
-        use = restored_by_use(picked, ctx, effective_from)
-        for txn in use.handed_back:
-            txn.is_override = txn.id in use.keep_their_hold
-            txn.is_deleted = False
-            # **The whole of "use the template's amount"** since plan step
-            # X-au-e: the row stops owning a figure and DECLARES the definition
-            # that prices it, which is the same statement
-            # ``_amounts._derive_row_fields`` makes about a row generation
-            # writes.  One producer of "what ownership does a row of this
-            # definition take", so generation, the maintain splat and this
-            # chooser cannot come to disagree (``CLAUDE.md`` rule 14).
-            declare_derived(txn, AmountSourceEnum.TEMPLATE)
-        db.session.flush()
-        log_use_resolved(_RESOLVED, ctx, use, skipped_count)
-        return use.notice
-    return None
+def _log(
+    acts: AnswerActs, ctx: BalanceContext, action: str, outcome: str, **counts: int,
+) -> None:
+    """Emit one resolution's event.
+
+    Args:
+        acts: The engine's :class:`AnswerActs`.
+        ctx: The edit's read pass; its ``user_id`` is logged.
+        action: The answer applied, as :func:`apply_the_answers` takes it.
+        outcome: How the human sentence ends.
+        **counts: What the event counts.
+    """
+    log_event(
+        acts.reporting.logger, logging.INFO, acts.reporting.event, BUSINESS,
+        f"{acts.reporting.subject} {outcome}",
+        user_id=ctx.user_id, action=action, **counts,
+    )
 
 
 def _owned(
-    transaction_ids: Sequence[int], ctx: BalanceContext,
-) -> tuple[list[Transaction], int]:
-    """Return the rows among *transaction_ids* the pass's owner owns, and how many were skipped.
+    acts: AnswerActs, row_ids: Sequence[int], ctx: BalanceContext,
+) -> tuple[list[Any], int]:
+    """Return the rows among *row_ids* the pass's owner owns, and how many were skipped.
 
     The ownership check every mutating action runs first, stated once.  Each
-    transaction is checked against its own ``user_id`` column; it walked
-    ``txn.pay_period.user_id`` until plan step ``pay_calendar:C13-b``.  A
+    row is checked against its own ``user_id`` column.  A
     row of another owner is skipped and logged as an IDOR probe
     (ACCESS-category: the requester does not own the row, though the skip is
     silent to them), and a vanished id is skipped too.
 
     Args:
-        transaction_ids: The picked Transaction ids.
+        acts: The engine's :class:`AnswerActs`.
+        row_ids: The picked ids.
         ctx: The edit's read pass; its ``user_id`` is the requesting owner's.
 
     Returns:
@@ -304,48 +273,121 @@ def _owned(
     """
     skipped_count = 0
     picked = []
-    for txn_id in transaction_ids:
-        txn = db.session.get(Transaction, txn_id)
-        if txn is None:
+    for row_id in row_ids:
+        row = db.session.get(acts.model, row_id)
+        if row is None:
             skipped_count += 1
             continue
-        if txn.user_id != ctx.user_id:
+        if row.user_id != ctx.user_id:
             log_resource_access_denied(
-                logger,
+                acts.reporting.logger,
                 user_id=ctx.user_id,
-                model="Transaction",
-                pk=txn_id,
-                owner_id=txn.user_id,
+                model=acts.model.__name__,
+                pk=row_id,
+                owner_id=row.user_id,
             )
             skipped_count += 1
             continue
-        picked.append(txn)
+        picked.append(row)
     return picked, skipped_count
 
 
-def _deleted_off_their_definitions_account(
-    rows: Sequence[Transaction],
-) -> list[Transaction]:
-    """Return the deleted rows among *rows* on another account than their definition's.
-
-    Read by "use", which brings such a row back on its definition's account
-    (**ruling#3230**).  **A row re-priced and then deleted is one too**:
-    a delete keeps ``is_override``, so the regeneration files it under its
-    overridden conflicts (``_recurrence_maintain.owner_hold_on``) and the
-    account question, which asks nothing of a deleted row, never reaches it.
-    Excluding it here brought it back on the account it was deleted from and
-    held it there for good (the adversarial review of task#3237, H1).
+def _hand_back(
+    acts: AnswerActs, picked: Sequence[Any], ctx: BalanceContext, skipped_count: int,
+    effective_from: date | None,
+) -> str | None:
+    """Hand the owner's "use" picks back to their definition, less those left deleted.
 
     Args:
-        rows: The owner's picked rows.
+        acts: The engine's :class:`AnswerActs`.
+        picked: The owner's picked rows (:func:`_owned`).
+        ctx: The edit's read pass.
+        skipped_count: The ids :func:`_owned` skipped.
+        effective_from: See :func:`apply_the_answers`.
 
     Returns:
-        The deleted rows naming a definition whose account differs from theirs.
+        The sentence naming the rows left deleted, or ``None``.
     """
-    return [
-        txn for txn in rows
-        if txn.is_deleted and sits_off_its_definitions_account(txn)
+    # **Money waiting beside a bill takes nothing from the bill** (step#6530's
+    # Decision).  The page asks no price of it, so only a crafted answer names it.
+    picked = [row for row in picked if takes_its_definitions_price(row)]
+    # **A deleted row brought back returns on its definition's accounts**
+    # (**ruling#3230**): it comes back as the definition's row, and the books question
+    # below is asked where it will sit.  Moved and flushed BEFORE that question, which
+    # reads the stored accounts; a row the books then hold stays deleted there, which no
+    # balance counts.  **One re-priced and then deleted is one too**: a delete keeps
+    # ``is_override``, so the regeneration files it under its overridden conflicts, and
+    # the account question, which asks nothing of a deleted row, never reaches it.  Left
+    # out here it came back on the account it was deleted from and was held there for
+    # good (the adversarial review of task#3237, H1).
+    for row in picked:
+        if row.is_deleted and sits_off_its_definitions_accounts(row):
+            acts.put_on_its_accounts(row)
+    db.session.flush()
+
+    # **What the unarchive would leave deleted, "use" leaves deleted** (ruling
+    # **R-BAL253**), and a row that names no definition is left as it is (ledger row
+    # **N-440**): asked once, of every picked row as it stands.
+    use = restored_by_use(picked, ctx, effective_from)
+    for row in use.handed_back:
+        acts.hand_back(row, row.id in use.keep_their_hold)
+    db.session.flush()
+    # The three sum to the ids handed in: handed back, skipped (gone, not the owner's, or
+    # naming no definition) and left deleted.
+    _log(
+        acts, ctx, "update", "resolved (update)",
+        resolved_count=len(use.handed_back),
+        skipped_count=skipped_count + len(use.orphaned),
+        kept_deleted_count=len(use.left_deleted),
+    )
+    return use.notice
+
+
+def _move(
+    acts: AnswerActs, rows: Sequence[Any], ctx: BalanceContext, skipped_count: int,
+) -> None:
+    """Put each live, unpaid row changed by hand on its definition's accounts.
+
+    **The account half of an edit** (**ruling#3230**, task#3237, task#6540): the
+    owner answered "Move to <accounts>" for these rows, so each takes the ones its
+    definition names now and keeps everything else -- its figure, its paycheck and
+    its hold (``is_override`` stays), because the hand change is still his.
+
+    **Only a row the question can be asked of moves**: one held by its owner's
+    hand change (``_recurrence_maintain.owner_hold_on`` answers
+    ``BLOCK_OVERRIDE``), live, and on other accounts than its definition's
+    (:func:`~app.services.use_the_template.sits_off_its_definitions_accounts`).
+    A settled row is history and never moves ("Paid rows never move"), and a
+    soft-deleted one is on no balance; this refuses those whatever ids it is
+    handed.  **It does not ask the books question**: whether the new
+    accounts' books would hold the row's day (ruling **R-PC99**) is the
+    caller's, asked where the page is built
+    (``routes._recurrence_account_question.AccountQuestion.movable``, which
+    is the only list of ids the chooser hands here).  A caller handing ids it
+    has not asked that of can place a row inside those books.
+
+    A purchase stays on the account it was paid from (ruling **R-CC36**):
+    only the row's own account moves.
+
+    Args:
+        acts: The engine's :class:`AnswerActs`.
+        rows: The owner's picked rows (:func:`_owned`).
+        ctx: The edit's read pass; its ``user_id`` is logged.
+        skipped_count: The ids :func:`_owned` skipped; those this declines
+            are added.
+    """
+    moved = [
+        row for row in rows
+        if owner_hold_on(row) == BLOCK_OVERRIDE and not row.is_deleted
+        and sits_off_its_definitions_accounts(row)
     ]
+    for row in moved:
+        acts.put_on_its_accounts(row)
+    db.session.flush()
+    _log(
+        acts, ctx, "move", "moved to the definition's accounts",
+        moved_count=len(moved), skipped_count=skipped_count + len(rows) - len(moved),
+    )
 
 
 def _put_on_its_definitions_account(txn: Transaction) -> None:
@@ -373,55 +415,48 @@ def _put_on_its_definitions_account(txn: Transaction) -> None:
     txn.on_card_from = dates.on_card_from
 
 
-def _move_to_their_definitions_account(
-    rows: Sequence[Transaction], ctx: BalanceContext, skipped_count: int,
-) -> None:
-    """Put each live, unpaid row changed by hand on its definition's account.
+def _hand_a_row_back(txn: Transaction, keeps_its_hold: bool) -> None:
+    """Hand *txn* back to its definition, live and priced by it.
 
-    **The account half of a bill's edit** (**ruling#3230**,
-    task#3237): the owner answered "Move to <account>" for these rows, so each
-    takes the account its definition names now and keeps everything else --
-    its figure, its paycheck and its hold (``is_override`` stays), because the
-    hand change is still his.  The account is read off the row's OWN
-    definition, never handed in, so no form value can name it.  On a card its date
-    moves too where it has passed (:func:`_put_on_its_definitions_account`).
-
-    **Only a row the question can be asked of moves**: one held by its owner's
-    hand change (``_recurrence_maintain.owner_hold_on`` answers
-    ``BLOCK_OVERRIDE``), live, and on another account than its definition's
-    (:func:`~app.services.use_the_template.sits_off_its_definitions_account`).
-    A settled row is history and never moves ("Paid rows never move"), and a
-    soft-deleted one is on no balance; this refuses those whatever ids it is
-    handed.  **It does not ask the books question**: whether the new
-    account's books would hold the row's day (ruling **R-PC99**) is the
-    caller's, asked where the page is built
-    (``routes._recurrence_account_question.AccountQuestion.movable``, which
-    is the only list of ids the chooser hands here).  A caller handing ids it
-    has not asked that of can place a row inside those books.
-
-    A purchase stays on the account it was paid from (ruling **R-CC36**):
-    only the row's own account moves.  It reconciled the moved rows' stored
-    postings after the flush, as the maintain pass did for a row it moves,
-    until the merge of ``dev`` that took in task#3097.
+    **The whole of "use the template's amount"** since plan step X-au-e: the row stops
+    owning a figure and DECLARES the definition that prices it, which is the same statement
+    ``_amounts._derive_row_fields`` makes about a row generation writes.  One producer of
+    "what ownership does a row of this definition take", so generation, the maintain splat
+    and this chooser cannot come to disagree (``CLAUDE.md`` rule 14).
 
     Args:
-        rows: The owner's picked rows (:func:`_owned`).
-        ctx: The edit's read pass; its ``user_id`` is logged.
-        skipped_count: The ids :func:`_owned` skipped; those this declines
-            are added.
+        txn: The row.
+        keeps_its_hold: Whether it stays its owner's
+            (:attr:`~app.services.use_the_template.UseRestore.keep_their_hold`).
     """
-    moved = [
-        txn for txn in rows
-        if owner_hold_on(txn) == BLOCK_OVERRIDE and not txn.is_deleted
-        and sits_off_its_definitions_account(txn)
-    ]
-    for txn in moved:
-        _put_on_its_definitions_account(txn)
-    db.session.flush()
-    log_event(
-        logger, logging.INFO, EVT_RECURRENCE_CONFLICTS_RESOLVED, BUSINESS,
-        "Recurrence conflicts moved to the definition's account",
-        user_id=ctx.user_id, action="move",
-        moved_count=len(moved),
-        skipped_count=skipped_count + len(rows) - len(moved),
-    )
+    txn.is_override = keeps_its_hold
+    txn.is_deleted = False
+    declare_derived(txn, AmountSourceEnum.TEMPLATE)
+
+
+#: The acts of an answer that are THIS engine's own (:class:`AnswerActs`).
+_ACTS = AnswerActs(
+    ConflictReporting(
+        logger, EVT_RECURRENCE_CONFLICTS_RESOLVED, "Recurrence conflicts",
+        "transaction_id_count",
+    ),
+    Transaction, _put_on_its_definitions_account, _hand_a_row_back,
+)
+
+
+def resolve_conflicts(
+    transaction_ids: Sequence[int], action: str, ctx: BalanceContext,
+    effective_from: date | None = None,
+) -> str | None:
+    """Resolve transactions a regeneration would hold back, by the owner's answers.
+
+    Args:
+        transaction_ids: The Transaction ids to resolve.
+        action: See :func:`apply_the_answers`.
+        ctx: See :func:`apply_the_answers`.
+        effective_from: See :func:`apply_the_answers`.
+
+    Returns:
+        :func:`apply_the_answers`' sentence, or ``None``.
+    """
+    return apply_the_answers(_ACTS, transaction_ids, action, ctx, effective_from)

@@ -59,7 +59,7 @@ from app.routes._edit_form_amount import (
     say_which_later_entry_went,
     state_the_typed_amount,
 )
-from app.services.balance_at import BalanceContext
+from app.services.balance_at import BalanceContext, definition_money_accounts
 from app.routes._coming_dates import coming_dates_fragment
 from app.routes._recurrence_regenerate import PreEditTemplateState
 from app.routes._recurrence_form_helpers import (
@@ -696,9 +696,10 @@ def update_transfer_template(template_id):
         series=template_amount_service.series_image(template),
         series_number=template_amount_service.current_series(template),
         had_recurrence_rule=template.recurs,
-        # A transfer names two accounts; the chooser asks no account question
-        # of one (task#3237).
-        account_id=None,
+        # The two accounts it moves money between before the save: the chooser asks
+        # whether its rows changed by hand move when the save changes either
+        # (ruling#3230, task#6540).
+        accounts=definition_money_accounts(template),
         category_id=template.category_id,
         # What this save says of the rows it adds to a card, handed to the
         # refusal and the regeneration alike (task#4849).

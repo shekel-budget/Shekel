@@ -53,24 +53,24 @@ from app.models.amount_ownership import AmountOwnership
 from app.models.transfer import Transfer
 from app.services.amount_ownership import derived_ownership
 from app.services.balance_at import BalanceContext
-from app.services._recurrence_common import holds_a_note, log_resource_access_denied
+from app.services._recurrence_common import holds_a_note
 from app.services._recurrence_maintain import PlacedRow, classify_unruled_work
 from app.services._template_rows import row_selector_for
 from app.services.card_row_dates import RowDates, RowDating
 from app.services.recurrence_engine import (
+    AnswerActs,
     ConflictReporting,
     MaintainActs,
     PassReporting,
     RegenerationPreview,
+    apply_the_answers,
     fill_the_line,
-    log_use_resolved,
     preview_regeneration,
     regenerate_definition,
     resolve_generation_plan,
 )
 from app.services import transfer_service
 from app.services.template_amount_service import current_series
-from app.services.use_the_template import restored_by_use
 from app.utils.log_events import (
     BUSINESS,
     EVT_TRANSFER_RECURRENCE_CONFLICTS_RESOLVED,
@@ -770,10 +770,66 @@ _PASS = MaintainActs(
 )
 
 
-#: How this engine's resolution announces itself.
-_RESOLVED = ConflictReporting(
-    logger, EVT_TRANSFER_RECURRENCE_CONFLICTS_RESOLVED,
-    "Transfer recurrence conflicts resolved (update)",
+def _put_on_its_definitions_accounts(xfer: Transfer) -> None:
+    """Put unpaid *xfer* on the two accounts its definition names now.
+
+    Both at once, so the pair is always one the definition has (task#6540): the owner's
+    "Move" and a deleted transfer brought back both make it the transfer as saved.  Into a
+    card it is dated as a bill's row put on one is
+    (:meth:`~app.services.card_row_dates.RowDating.of_a_row_put_here`, ruling#2965).
+
+    A live one goes through ``transfer_service.update_transfer``, which is told what
+    differs alone, as the maintain pass's writer tells it; a deleted one, which that door
+    does not see, through ``put_a_deleted_one_on``.
+
+    Args:
+        xfer: The transfer, naming a definition.
+    """
+    dates = RowDating.of(xfer.template).of_a_row_put_here(xfer)
+    where = {
+        name: value for name, value in (
+            ("from_account_id", xfer.template.from_account_id),
+            ("to_account_id", xfer.template.to_account_id),
+            ("due_date", dates.due_date),
+            ("on_card_from", dates.on_card_from),
+        ) if getattr(xfer, name) != value
+    }
+    if xfer.is_deleted:
+        transfer_service.put_a_deleted_one_on(xfer, where)
+    else:
+        transfer_service.update_transfer(xfer.id, xfer.user_id, **where)
+
+
+def _hand_a_transfer_back(xfer: Transfer, keeps_its_hold: bool) -> None:
+    """Hand *xfer* back to its definition, live and priced by it.
+
+    A deleted one is restored first, since an update does not see it.  Then ONE statement
+    rather than a flag plus a figure plus a claim about who authored it (ruling
+    **R-BAL11**): the ownership names TEMPLATE, so the transfer stores nothing and reads
+    its series, and both legs read the transfer.  ``is_override`` rides with it still,
+    because the flag means *this row is the OWNER's, not the rule's* (plan step X-au-h).
+
+    Args:
+        xfer: The transfer, naming a definition.
+        keeps_its_hold: Whether it stays its owner's
+            (:attr:`~app.services.use_the_template.UseRestore.keep_their_hold`).
+    """
+    if xfer.is_deleted:
+        transfer_service.restore_transfer(xfer.id, xfer.user_id)
+    transfer_service.update_transfer(
+        xfer.id, xfer.user_id, is_override=keeps_its_hold,
+        amount_ownership=derived_ownership(AmountSourceEnum.TEMPLATE),
+    )
+
+
+#: The acts of an answer that are THIS engine's own; the body that performs them is
+#: :func:`~app.services.recurrence_engine.apply_the_answers`, one for both engines.
+_ANSWERS = AnswerActs(
+    ConflictReporting(
+        logger, EVT_TRANSFER_RECURRENCE_CONFLICTS_RESOLVED,
+        "Transfer recurrence conflicts", "transfer_id_count",
+    ),
+    Transfer, _put_on_its_definitions_accounts, _hand_a_transfer_back,
 )
 
 
@@ -781,114 +837,17 @@ def resolve_conflicts(
     transfer_ids: Sequence[int], action: str, ctx: BalanceContext,
     effective_from: date | None = None,
 ) -> str | None:
-    """Resolve the rows a regeneration would hold back, by the owner's answers.
+    """Resolve transfers a regeneration would hold back, by the owner's answers.
 
-    Run BEFORE the edit's regeneration, which then takes each row as the answer
-    leaves it (finding#2849), as the transaction twin is.
-
-    Routes all mutations through the transfer service, which every write
-    of a transfer goes through (``CLAUDE.md``, Architecture).  Soft-deleted
-    transfers are restored via ``transfer_service.restore_transfer`` before
-    updating --
-    only those the template's unarchive would restore (ruling
-    **R-BAL253**): a deleted transfer its books hold stays deleted,
-    untouched, and is named.
-
-    Each transfer is ownership-checked via its direct ``user_id`` column
-    before any modification -- transfers the pass's owner does not own are
-    silently skipped (defense-in-depth against IDOR).
+    Every write goes through the transfer service (``CLAUDE.md``, Architecture).
 
     Args:
-        transfer_ids: List of Transfer IDs to resolve.
-        action:       'update' -- hand the row back to its definition.
-                      'keep' -- leave the transfer unchanged.
-        ctx:          The edit's read pass; its ``user_id`` is the
-                      requesting owner's, and transfers it does not own
-                      are skipped.
-        effective_from: The bound of the pass that follows, which says whether
-                      a row a move left on a card keeps its hold
-                      (:func:`~app.services.use_the_template.restored_by_use`).
+        transfer_ids: The Transfer ids to resolve.
+        action: See :func:`~app.services.recurrence_engine.apply_the_answers`.
+        ctx: See :func:`~app.services.recurrence_engine.apply_the_answers`.
+        effective_from: See :func:`~app.services.recurrence_engine.apply_the_answers`.
 
     Returns:
-        The sentence naming the picked transfers left deleted
-        (:attr:`~app.services.use_the_template.UseRestore.notice`), or
-        ``None`` when none is -- always ``None`` for "keep".
-
-    **It took a ``new_amount`` until plan step X-au-f** (ruling **R-JD**), and
-    the transaction twin lost the same parameter at X-au-e for the same reason.
-    "Use the new value" handed each row the template's figure to STORE; a
-    generated transfer stores no figure now, so the offer is *hand this row
-    back to its definition* and the definition's own effective-dated series
-    prices it as of the row's due date.  Passing a figure here would have
-    re-declared the row OWN, which is the state this cutover deletes.
-
-    **It takes the edit's READ PASS rather than an owner id**, as its twin
-    does and for the same reason: which deleted rows come back is asked of
-    the books, the rule and the calendar the save leaves
-    (:func:`~app.services.use_the_template.restored_by_use`, the ONE rule
-    both engines ask), and the owner is that pass's.
+        That function's sentence, or ``None``.
     """
-    if action == "keep":
-        log_event(
-            logger, logging.INFO,
-            EVT_TRANSFER_RECURRENCE_CONFLICTS_RESOLVED, BUSINESS,
-            "Transfer recurrence conflicts kept (no mutation)",
-            user_id=ctx.user_id, action=action,
-            transfer_id_count=len(transfer_ids),
-        )
-        return None
-
-    if action == "update":
-        skipped_count = 0
-        picked = []
-        for xfer_id in transfer_ids:
-            xfer = db.session.get(Transfer, xfer_id)
-            if xfer is None:
-                skipped_count += 1
-                continue
-
-            # Ownership check: Transfer has a direct user_id column.
-            if xfer.user_id != ctx.user_id:
-                log_resource_access_denied(
-                    logger,
-                    user_id=ctx.user_id,
-                    model="Transfer",
-                    pk=xfer_id,
-                    owner_id=xfer.user_id,
-                )
-                skipped_count += 1
-                continue
-            picked.append(xfer)
-
-        # **What the unarchive would leave deleted, "use" leaves deleted**
-        # (ruling **R-BAL253**): asked once, of every picked transfer as it
-        # stands, through the one rule the transaction twin asks too.  A
-        # transfer the answer holds is left exactly as found, and so is one
-        # that names no definition (ledger row **N-440**, which this resolver
-        # lacked until the guard moved into the rule).
-        use = restored_by_use(picked, ctx, effective_from)
-        for xfer in use.handed_back:
-            # Soft-deleted transfers must be restored before they can
-            # be updated.  restore_transfer sets is_deleted=False on the
-            # transfer.
-            if xfer.is_deleted:
-                transfer_service.restore_transfer(xfer.id, ctx.user_id)
-
-            # The owner is handing the pair BACK to its definition, and since
-            # ruling **R-BAL11** that is ONE statement rather than a flag plus
-            # a figure plus a claim about who authored it: the ownership names
-            # TEMPLATE, so the transfer stores nothing and reads its series,
-            # and both legs read the transfer.  ``is_override=False`` rides
-            # with it still, because the flag means *this row is the OWNER's,
-            # not the rule's* (plan step X-au-h) and this act clears exactly
-            # that -- it no longer says anything about the amount.  A transfer a move
-            # left into a card keeps it (ruling#2991, ``use.keep_their_hold``).
-            transfer_service.update_transfer(
-                xfer.id, ctx.user_id, is_override=xfer.id in use.keep_their_hold,
-                amount_ownership=derived_ownership(AmountSourceEnum.TEMPLATE),
-            )
-
-        db.session.flush()
-        log_use_resolved(_RESOLVED, ctx, use, skipped_count)
-        return use.notice
-    return None
+    return apply_the_answers(_ANSWERS, transfer_ids, action, ctx, effective_from)

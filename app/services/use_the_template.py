@@ -3,9 +3,10 @@ Shekel Budget App -- What the Conflict Chooser's "Use the Template" Hands Back
 
 Which of the rows its owner picked "use" for go back to their definition, which stay
 deleted, and which keep their hold (:func:`restored_by_use`), asked by both engines'
-``resolve_conflicts``; and whether a bill's row sits on another account than its bill
-(:func:`sits_off_its_definitions_account`), which every reader of the account half of a
-bill's edit asks (**ruling#3230**); and whether it takes its bill's price at all
+``resolve_conflicts``; and whether a row sits on other accounts than its definition
+(:func:`sits_off_its_definitions_accounts`), which every reader of the account half of an
+edit asks (**ruling#3230**), with the ones a definition that does not repeat keeps for their
+owner (:func:`changed_by_hand`); and whether it takes its definition's price at all
 (:func:`takes_its_definitions_price`), which the price half asks (step#6530).
 
 Split from :mod:`app.services.definition_unarchive` when that reached the 1,000-line
@@ -26,10 +27,13 @@ from sqlalchemy import select
 
 from app.extensions import db
 from app.models.transaction import Transaction
+from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
+from app.models.transfer_template import TransferTemplate
 from app.services._line_dates import LineDates
 from app.services._occurrence_claims import answer_key, occurrence_keys, plans_nothing
-from app.services.balance_at import BalanceContext
+from app.services._template_rows import row_selector_for
+from app.services.balance_at import BalanceContext, definition_money_accounts
 from app.services.card_today import date_left_by_a_move
 from app.services.definition_unarchive import (
     rows_of,
@@ -39,6 +43,7 @@ from app.services.definition_unarchive import (
 from app.services.generation_schedule import GenerationSchedule
 from app.services.recurrence import RowsComeOn
 from app.services.recurring_definition import read_definition
+from app.utils.balance_predicates import is_projected_clause
 
 
 class UseRestore(NamedTuple):
@@ -64,8 +69,8 @@ class UseRestore(NamedTuple):
             and keep their hold, because the owner put them where they are and the page
             asked about an amount: a row a move left on a card
             (:func:`~app.services.card_today.date_left_by_a_move`, **ruling#2991**)
-            and a bill's row on another account than its definition's
-            (:func:`sits_off_its_definitions_account`, **ruling#3230**).  Without the
+            and one on other accounts than its definition's
+            (:func:`sits_off_its_definitions_accounts`, **ruling#3230**).  Without the
             hold the next pass re-dates the one and moves the other, unasked.  **Only
             while a pass would keep the row** (:func:`_keeps_its_place`): one whose date
             the edit took away loses its hold, and the pass that follows removes it
@@ -149,7 +154,7 @@ def restored_by_use(
         keep_their_hold=frozenset(
             row.id for row in handed_back
             if (
-                sits_off_its_definitions_account(row)
+                sits_off_its_definitions_accounts(row)
                 or date_left_by_a_move(row, ctx.calendar())
             )
             and _keeps_its_place(row, ctx, effective_from)
@@ -242,33 +247,57 @@ def _keeps_its_place(
     return GenerationSchedule.for_pass(ctx).is_left_over(row, effective_from)
 
 
-def sits_off_its_definitions_account(row: Transaction | Transfer) -> bool:
-    """Whether *row* is a bill's row on another account than its definition's.
+def sits_off_its_definitions_accounts(row: Transaction | Transfer) -> bool:
+    """Whether *row* sits on other accounts than its definition names now.
 
-    **The one statement of it** (**ruling#3230**, task#3237), read by
-    every reader of the account half of a bill's edit: the rows the chooser
-    asks about (``routes._recurrence_account_question``), the rows the
-    engine's "move" moves and the deleted rows its "use" brings back on the
-    bill's account (``recurrence_engine._conflicts``), and the rows "use"
-    leaves held where the owner kept them (:attr:`UseRestore.keep_their_hold`).
-    It compares the two account COLUMNS, which an edit's write sets before any
-    relationship is refreshed.
-
-    **A transfer's row answers ``False``**: its definition names two accounts,
-    and task#3237 asks no account question of a transfer, so its "use"
-    is unchanged.
+    **The one statement of it, for a bill's one account and a transfer's two**
+    (**ruling#3230**, task#3237, task#6540), read by every reader of the account half of an
+    edit: the rows the chooser asks about (``routes._recurrence_account_question``), the
+    rows "move" moves and the deleted rows "use" brings back on the definition's accounts
+    (``recurrence_engine._conflicts``), and the rows "use" leaves held where the owner kept
+    them (:attr:`UseRestore.keep_their_hold`).  It compares the account COLUMNS
+    (:func:`~app.services.balance_at.definition_money_accounts`), which an edit's write sets
+    before any relationship is refreshed.
 
     Args:
         row: A row of the owner's.
 
     Returns:
-        ``True`` for a :class:`~app.models.transaction.Transaction` whose
-        definition's account is not its own.
+        ``True`` where either account differs.  ``False`` for a transfer that names no
+        definition, which has nothing to be off.
     """
     return (
-        isinstance(row, Transaction)
-        and row.account_id != row.template.account_id
+        row.template is not None
+        and definition_money_accounts(row) != definition_money_accounts(row.template)
     )
+
+
+def changed_by_hand(
+    template: TransactionTemplate | TransferTemplate, ctx: BalanceContext,
+) -> list[int]:
+    """Return which rows a save of *template*, which does not repeat, leaves to their owner.
+
+    A definition with no rule regenerates nothing, so no pass reports what it held back.
+    Its save writes the unpaid, live rows its owner has not changed by hand
+    (``definition_edit.unruled_live_rows``, ``transfers._instances
+    .non_repeating_live_transfers``), and these are the unpaid, live ones it leaves: the
+    save asks whether they take its new account (**ruling#3230**, task#6540).
+
+    Args:
+        template: The definition.
+        ctx: The save's read pass, whose scenario's rows are read; it has one.
+
+    Returns:
+        Their ids.
+    """
+    rows = row_selector_for(template, ctx.scenario_id)
+    return list(db.session.scalars(select(rows.model.id).where(
+        rows.template_fk_col == template.id,
+        rows.model.scenario_id == ctx.scenario_id,
+        is_projected_clause(rows.model),
+        rows.model.is_override.is_(True),
+        rows.model.is_deleted.is_(False),
+    )))
 
 
 def takes_its_definitions_price(row: Transaction | Transfer) -> bool:
@@ -292,7 +321,8 @@ def takes_its_definitions_price(row: Transaction | Transfer) -> bool:
 
 __all__ = [
     "UseRestore",
+    "changed_by_hand",
     "restored_by_use",
-    "sits_off_its_definitions_account",
+    "sits_off_its_definitions_accounts",
     "takes_its_definitions_price",
 ]

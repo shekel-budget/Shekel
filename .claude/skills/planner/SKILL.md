@@ -122,7 +122,9 @@ never dropped but by a later ruling of his. The reason names the ruling. A place
 himself on the board is his word on what it serves too: `quill unsorted` marks each such step "put
 there by Josh". It stays there, sorted, with no reason owed, and `quill goal` is never run on it.
 When he has closed that goal, or ticked or struck out that sub-goal, it is listed as not sorted, "by
-Josh", and is judged like any other.
+Josh", and is judged like any other. A step he put back after a drop, which `quill unsorted` says
+was "put back" and "by Josh", is one he wants kept: it is placed, and not dropped again until he
+says so.
 
 **A step only Josh can judge**, because which sub-goal it serves, or whether to build it at all,
 turns on what his money means or what he wants, stays where it is, and its reason begins "Waits on
@@ -158,8 +160,11 @@ The other placings are not checked twice.
 quill goal step#N --to L --why "..." --goals-version V    # L, a sub-goal's number
 ```
 
-**Then repeats and drops.** A drop is final: no command takes it back. So just before each, run the
-`diff` of section 1 on the card again, and judge again one that has changed.
+**Then repeats and drops.** Just before each, run the `diff` of section 1 on the card again, and
+judge again one that has changed. A drop can be taken back, by Josh on the card's page or by a
+session (`quill put-back step#N --why "..."`), with what was dropped with it. What you moved to
+another step first stays there, so move only what this section names, and let the drop's reason name
+the step it went to.
 
 Gather the repeats of all the batches first, into groups, those the evidence names in other batches
 among them: one no reader held both cards of goes to a reader who does. A finished step leaves its
@@ -199,9 +204,10 @@ waits for nothing, so each such need is removed. Each open finding it owns is dr
 proved fixed too, else handed on. One that is Urgent, is claimed or has released work is not
 dropped: it is placed where it is, and the report names it.
 
-**A step that adds nothing** is dropped once Josh has seen it, since a drop is final: one page in
-his own browser, grouped by subject, one sentence a step saying what it would mend and why nobody
-meets it, those in doubt first. What he keeps is placed, its reason naming his word.
+**A step that adds nothing** is dropped once Josh has seen it, since he can put back only a drop he
+knows of: one page in his own browser, grouped by subject, one sentence a step saying what it would
+mend and why nobody meets it, those in doubt first. What he keeps is placed, its reason naming his
+word.
 
 A drop the server refuses names what it would lose. Settle that, never go round it.
 
@@ -256,8 +262,8 @@ you sort too, and `quill goals` marks no sub-goal "(no open step)". Write the re
 `$D/finished`, and tell Josh the same, in plain words and few of them:
 
 - how many steps each goal gained and lost, and each one that left the goal it was in, with why;
-- how many were dropped as finished and how many as repeats, how many wait behind the step they
-  repeat, and how many are in the Backlog;
+- how many were dropped as finished and how many as repeats, and that he can put any of them back
+  from its own page; how many wait behind the step they repeat, and how many are in the Backlog;
 - for each goal, the sessions left and how many of its steps have no estimate (`quill goals`);
 - each sub-goal you left with no step, and why, those ready for him to try and tick first; and each
   goal a ruling of his has ended: ticking, closing and rewording are his alone;

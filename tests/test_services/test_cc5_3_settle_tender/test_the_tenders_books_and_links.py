@@ -141,7 +141,7 @@ class TestTheBooksBoundaryIsTheTendersAccounts:
             db.session.commit()
             payment = _payment(txn)
             assert payment.side.account_id == savings.id
-            assert payment.happened_on == the_day_after.day
+            assert txn.settled_on == payment.happened_on == the_day_after.day
 
             other = _hotel_bill(seed_user, seed_periods[0])
             settle_transaction(other, settle_day=the_day_after)

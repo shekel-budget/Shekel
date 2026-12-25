@@ -98,7 +98,7 @@ class TestASettleBooksOnTheTender:
             assert payment.side.account_id == card.id
             assert payment.record.owner_id == txn.user_id
             assert payment.amount == _HOTEL
-            assert payment.happened_on == display_today()
+            assert txn.settled_on == payment.happened_on == display_today()
             on_the_card = _per_day(card.id, scenario_id)
             on_checking = _per_day(checking.id, scenario_id)
             assert on_the_card[payment.happened_on] == -_HOTEL
@@ -398,6 +398,7 @@ class TestATenderCorrectionOnASettledRow:
             assert txn.reconciled_by_id is None
             assert txn.version_id == version_before + 1
             assert (payment.ref, payment.happened_on) == before
+            assert txn.settled_on == payment.happened_on
             assert _per_day(savings.id, scenario_id)[payment.happened_on] == -_HOTEL
             assert payment.happened_on not in _per_day(checking.id, scenario_id)
             assert ledger_net(db.session, checking_ledger, scenario_id) == checking_before

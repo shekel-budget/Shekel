@@ -214,9 +214,9 @@ tests/test_services/test_cash_fold/test_the_plan_is_priced_in_one_load.py: tests
 tests/test_services/test_cash_walk/test_the_clearing_and_order.py: links a dated purchase to a balance, which no list off a card does
 tests/test_services/test_cash_walk/test_the_sources.py: hides a paid transfer and leaves its payments, which no door does, and hands stored rows to the app's own sum
 tests/test_services/test_cc5_3_settle_tender/test_the_statement_screens_price.py
-tests/test_services/test_cc5_3_settle_tender/test_the_tender_door.py: checks a bill's own link to a balance beside its payment's, and that an envelope closed on its purchases holds no payment record
-tests/test_services/test_cc5_3_settle_tender/test_the_tenders_books_and_links.py: links a paid bill to a balance, which no list off a card does, and checks the bill's own link beside its payment's
-tests/test_services/test_cc5_4a1_settlement_subject/test_the_payment_is_the_candidate.py: reads what the match page offers and what is matched already, which the app works out
+tests/test_services/test_cc5_3_settle_tender/test_the_tender_door.py: checks a bill's own day and link to a balance beside its payment's, and that an envelope closed on its purchases holds no payment record
+tests/test_services/test_cc5_3_settle_tender/test_the_tenders_books_and_links.py: links a paid bill to a balance, which no list off a card does, and checks the bill's own day and link beside its payment's
+tests/test_services/test_cc5_4a1_settlement_subject/test_the_payment_is_the_candidate.py: reads what the match page offers and what is matched already, which the app works out, and checks the bill's own day beside its payment's
 tests/test_services/test_cc5_4a3_movement_removal.py: tests the code that takes a stored payment away and the loaded lists it leaves, and that an undone transfer keeps no figure
 tests/test_services/test_cc5_4a4_row_lock_races/test_the_database_locks.py: tests the locks a write to these tables takes
 tests/test_services/test_companion_service.py: tests that the companion's page loads each bill's purchases along with it

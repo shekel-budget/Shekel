@@ -96,6 +96,7 @@ owns the unit of work.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -107,6 +108,7 @@ from app.enums import AmountSourceEnum, StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
+from app.models.transfer import Transfer
 from app.services import template_amount_service
 from app.services.amount_ownership import declare_derived
 from app.services.card_row_dates import RowDates
@@ -427,6 +429,41 @@ def state_dates(row: Transaction, dates: PlacedDates) -> None:
     row.on_card_from = dates.on_card_from
 
 
+def state_the_days_shown(rows: Iterable[Transaction | Transfer]) -> None:
+    """Give each of an item's *rows* the day it shows, once the item starts to repeat.
+
+    **An item with no date follows its paycheck; one that repeats is known by its dates**
+    (a Decision on step#6536).  A row answering no occurrence claims its whole paycheck
+    from the schedule and no pass brings it up to date
+    (:class:`~app.services._occurrence_claims.OccurrenceClaims`), so left alone it would
+    cost the item a row.  $50 paid in the paycheck starting Dec 18, no date, made to
+    repeat from Dec 31: the paid row takes Dec 18, and Dec 31's $50 is planned.
+
+    **Every row, whatever its state**: a paid, cancelled, deleted or hand-edited row
+    answers a date of the schedule as a planned one does.  What a row already states or
+    answers stands.  **A live row never takes a day another live row of the item
+    answers**, which the occurrence index holds one of: it states its day, answers none,
+    and so goes on claiming its paycheck.
+
+    Args:
+        rows: Every row of one definition, in the order they take their days.
+    """
+    rows = list(rows)
+    answered = {
+        (row.scenario_id, row.occurs_on) for row in rows if not row.is_deleted
+    }
+    for row in rows:
+        row.stated_due_date = row.due_date
+        if row.occurs_on is not None:
+            continue
+        claim = (row.scenario_id, row.stated_due_date)
+        if row.is_deleted:
+            row.occurs_on = row.stated_due_date
+        elif claim not in answered:
+            answered.add(claim)
+            row.occurs_on = row.stated_due_date
+
+
 def restate_price(row: Transaction, amount: Decimal) -> None:
     """State *amount* as the price of *row*'s definition, and make *row* read it.
 
@@ -599,4 +636,5 @@ __all__ = [
     "place_row_of",
     "restate_price",
     "state_dates",
+    "state_the_days_shown",
 ]

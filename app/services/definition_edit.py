@@ -42,7 +42,8 @@ ids stays in the route (``routes/templates/_instances``).
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import recurrence_engine
+from app.models.transaction_template import TransactionTemplate
+from app.services import one_off, recurrence_engine
 from app.utils.balance_predicates import is_projected_clause
 
 
@@ -176,6 +177,24 @@ def _file_every_row(template) -> None:
         row.category_id = template.category_id
 
 
+def date_rows_of_a_new_repeat(template: TransactionTemplate) -> None:
+    """Give every row of *template*, which now repeats, the day it shows.
+
+    :func:`~app.services.one_off.state_the_days_shown` says why.  Through the ORM, so
+    each row's version counter moves, as :func:`_file_every_row`'s does.  The transfer
+    twin is ``transfer_service.date_transfers_of_a_new_repeat``.
+
+    Args:
+        template: The definition a repeat was just authored onto, its rows not yet read
+            by the pass that follows.
+    """
+    one_off.state_the_days_shown(
+        db.session.query(Transaction)
+        .filter(Transaction.template_id == template.id)
+        .order_by(Transaction.id)
+    )
+
+
 def propagate_to_unruled_rows(template, *, refiled: bool) -> list[int]:
     """Push a RULE-LESS definition's edited fields onto the rows it holds.
 
@@ -215,6 +234,7 @@ def propagate_to_unruled_rows(template, *, refiled: bool) -> list[int]:
 __all__ = [
     "EDITABLE_FIELDS",
     "apply_fields",
+    "date_rows_of_a_new_repeat",
     "propagate_to_unruled_rows",
     "unruled_live_rows",
 ]

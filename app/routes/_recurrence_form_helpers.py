@@ -86,6 +86,8 @@ from flask import Response, flash
 
 from app.extensions import db
 from app.models.recurrence_rule import RecurrenceRule
+from app.models.transaction_template import TransactionTemplate
+from app.models.transfer_template import TransferTemplate
 from app.routes._redirect_target import RedirectTarget
 from app.routes._recurrence_form_refusals import (
     RecurrenceFormContext,
@@ -96,7 +98,9 @@ from app.schemas.validation import (
     RECURRENCE_STARTS_ON_KEY,
     end_bound_before_start_message,
 )
+from app.services import transfer_service
 from app.services.balance_at import BalanceContext
+from app.services.definition_edit import date_rows_of_a_new_repeat
 from app.services.pay_calendar import PayCalendar, calendar_for
 from app.services.recurrence import (
     UNSET,
@@ -397,9 +401,26 @@ def resolve_recurrence_rule_for_update(
             author_rule(spec, pass_ctx.calendar(), template)
         except EmptyAuthoredWindowError as refused:
             return _refuse_empty_window(refused, ctx)
+        _date_what_the_repeat_finds(template)
     elif submission.clears_the_recurrence:
         _clear_recurrence_rule(template)
     return None
+
+
+def _date_what_the_repeat_finds(template: RecurrenceOwner) -> None:
+    """Give the rows *template* already holds the days they show, now that it repeats.
+
+    Before the pass that follows reads them: it matches a row by the date it answers,
+    and a one-time item given no date answers none (step#6536).  A payroll line holds no
+    row of its own.
+
+    Args:
+        template: The definition a repeat was just authored onto.
+    """
+    if isinstance(template, TransferTemplate):
+        transfer_service.date_transfers_of_a_new_repeat(template)
+    elif isinstance(template, TransactionTemplate):
+        date_rows_of_a_new_repeat(template)
 
 
 def _refuse_empty_window(

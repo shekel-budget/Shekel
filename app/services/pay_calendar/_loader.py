@@ -324,10 +324,9 @@ def cadence_for(user_id: int) -> PayCadence:
 
     Plan step **R7a-2a**.  The door for a consumer that needs the CADENCE and
     nothing else -- the savings dashboard's monthly-equivalent floor, the DTI
-    denominator, the retirement gap's pre-retirement income, an investment
-    limit spread over the year.  One query against ``budget.pay_schedule``
-    instead of :func:`calendar_for`'s two, and no payday set to build: on
-    production that is 61 rows this never loads.
+    denominator, an investment limit spread over the year.  One query against
+    ``budget.pay_schedule`` instead of :func:`calendar_for`'s two, and no
+    payday set to build: on production that is 61 rows this never loads.
 
     A caller that ALREADY holds a :class:`~._calendar.PayCalendar` must use
     :attr:`~._calendar.PayCalendar.cadence` instead, which answers from the
@@ -349,13 +348,11 @@ def cadence_for(user_id: int) -> PayCadence:
     **Resolve it once per PRODUCER and thread it.**  The recurrence plan said
     "once per request" (archived in
     ``docs/plans/historical/recurrence_findings_as_built_2026-08-15.md``), and
-    the honest statement is narrower, because two surfaces
-    genuinely read it twice: the budget dashboard's tracks section runs both
-    narrow savings producers and each resolves its own, and ``/retirement``
-    calls ``load_gap_inputs`` from the gap producer and again from the lever
-    solver.  Both ride on an already-recorded duplicate load (finding
-    **N-115** for the dashboard core data), and collapsing either would mean
-    resolving BEFORE those producers' early returns -- which is the defect
+    the honest statement is narrower, because one surface genuinely reads it
+    twice: the budget dashboard's tracks section runs both narrow savings
+    producers and each resolves its own.  It rides on an already-recorded
+    duplicate load (finding **N-115**), and collapsing it would mean resolving
+    BEFORE those producers' early returns -- which is the defect
     ``_DashboardCoreData``'s docstring records.  The rule that matters is the
     one this door does enforce: never per ROW.  A monthly-equivalent
     conversion runs per recurring template, so a lookup inside that loop would

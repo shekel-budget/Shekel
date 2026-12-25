@@ -428,6 +428,29 @@ class PayCadence:
         """
         return self._times_paychecks_per_month(months)
 
+    def paychecks_to_months(self, paychecks: Decimal) -> Decimal:
+        """Re-express a number of paychecks as the span of months they stand for.
+
+        The inverse of :meth:`months_to_paychecks`, in the same sequential
+        order: the multiply is exact, so 52 paychecks every two weeks are
+        exactly 24 months, where 52 shares of ``12 / 26`` added one at a time
+        come to ``23.99999999999999999999999996``.  So a caller hands in the
+        COUNT and never adds up one paycheck's share.
+
+        What a total over a run of paychecks is divided by to make a month of
+        it: the retirement target's last working year
+        (:func:`app.services.retirement_dashboard_service.compute_final_year_net_monthly`),
+        where 27 paychecks every two weeks stand for 12.46 months of pay and
+        not for the 12 the calendar counts.
+
+        Args:
+            paychecks: How many paychecks of this cadence, unrounded.
+
+        Returns:
+            The same span in months, NOT quantized.
+        """
+        return paychecks * MONTHS_PER_YEAR / self.periods_per_year
+
     def paychecks_within(self, months: int) -> int:
         """Return how many of this owner's paychecks arrive within *months*.
 

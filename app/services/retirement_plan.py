@@ -53,13 +53,11 @@ from app.services.investment_projection import AccountPayrollFeed
 from app.services.pay_calendar import PeriodWindow
 from app.services.projection_inputs import price_payroll_feeds
 from app.services.retirement_dashboard_service import (
-    BelievedPayroll,
-    GapInputs,
     PensionSummary,
-    compute_current_paycheck,
-    compute_gap_net_biweekly,
+    RetirementRows,
+    compute_final_year_net_monthly,
     compute_pension_summary,
-    load_gap_inputs,
+    load_retirement_rows,
     recurring_raises,
     resolve_estimated_tax_rate,
     resolve_planned_retirement_date,
@@ -232,8 +230,8 @@ class PlanPoint:
 
         **This is the one producer of a believed set**, and every salary-path
         reader on the picture takes one: the pension summary, the income
-        target, the current paycheck and the payroll feeds
-        (:func:`_derive_picture`).  At the stored point it equals
+        target and the payroll feeds (:func:`_derive_picture`).  At the
+        stored point it equals
         :func:`~app.services.salary_raises.terms_of` over the rows by VALUE,
         which is what makes
         :meth:`~app.services.income_service.PaycheckPricing.for_profile`
@@ -266,16 +264,16 @@ class RetirementInputs:
     them queries.  What DOES vary with the point -- the salary path, the
     pension benefit, the projection axis and the per-account walk (the employer
     salary basis too, until salary:S3-e-2) -- is derived in :func:`picture_at`
-    from these.  So is the current paycheck since plan step salary:S3-f-2a,
-    derived per point off the pass's pricer, and so are the payroll feeds
-    since salary:S3-f-2b; both vary with the point only through its raise
-    set, and the feeds are built once per set that is not the stored one
-    (:func:`_believed_payroll`).  For a profile that funds no account, the
-    FIRST derivation at a set
-    is where that profile's pricer is built, with no query since plan step
-    salary:X-at-1 moved the tax law into the code (three tax-series queries
-    until then, which the loader issued itself before salary:S3-f-2a), and
-    every later point at that set is the memo's.
+    from these.  So is the last working year's take-home, off the pass's
+    pricer (step#1090; the current paycheck since plan step salary:S3-f-2a
+    until then), and so are the payroll feeds since salary:S3-f-2b, which
+    vary with the point only through its raise set and are built once per set
+    that is not the stored one (:func:`_believed_payroll`).  For a profile
+    that funds no account, the FIRST derivation at a set is where that
+    profile's pricer is built, with no query since plan step salary:X-at-1
+    moved the tax law into the code (three tax-series queries until then,
+    which the loader issued itself before salary:S3-f-2a), and every later
+    point at that set is the memo's.
 
     **The precise invariant, because "point-independent" is not quite true of
     ``base_ctx`` and an earlier draft of this paragraph claimed it was**
@@ -304,10 +302,8 @@ class RetirementInputs:
             :class:`~app.services.balance_at.BalanceContext` -- the owner, the
             baseline scenario, the pinned clock, and the memos that resolve each
             loan and derive the pay calendar once for the whole render.
-        gap: The :class:`~app.services.retirement_dashboard_service.GapInputs`
-            bundle: settings, active pensions, active salary profiles and the
-            owner's pay cadence.  (The current paycheck left it at plan step
-            salary:S3-f-2a: it is a function of the point, derived below.)
+        gap: The :class:`~app.services.retirement_dashboard_service.RetirementRows`:
+            settings, active pensions and active salary profiles.
         base_date: The STORED plan's resolved retirement date (a pension's beats
             the settings', latest pension wins), or ``None`` when neither
             supplies one -- the page's no-horizon state.
@@ -329,7 +325,7 @@ class RetirementInputs:
     """
 
     balance_ctx: BalanceContext
-    gap: GapInputs
+    gap: RetirementRows
     base_date: date | None
     base_ctx: RetirementProjectionContext
     batch: ProjectionBatch
@@ -526,10 +522,11 @@ def load_retirement_inputs(balance_ctx: BalanceContext) -> RetirementInputs:
             ``budget.pay_schedule`` row, which since plan step C4-b-2 IMPLIES no
             pay periods (``fk_pay_periods_schedule``).  Since plan step
             pay_calendar:C4-d it is raised where the calendar is BUILT rather
-            than where the cadence is read.
-            See :func:`app.services.retirement_dashboard_service.load_gap_inputs`.
+            than where the cadence is read:
+            :func:`~app.services.retirement_projection.load_projection_batch`
+            is the first here to ask the pass for its calendar.
     """
-    gap = load_gap_inputs(balance_ctx)
+    gap = load_retirement_rows(balance_ctx)
     base_date = resolve_planned_retirement_date(gap.pensions, gap.settings)
     base_ctx = build_projection_context(
         balance_ctx,
@@ -809,18 +806,15 @@ def _derive_picture(
     is.  *The employer salary basis left this list at plan step
     salary:S3-e-2*: the payroll feed prices every period's gross through the
     engine, so a later date extends the axis and nothing else has to be
-    rebuilt for it.  *The current paycheck JOINED it at plan step
-    salary:S3-f-2a* (ruling **R-SAL21**): it is priced off the pass's pricer
-    per point rather than loaded once, because the raise set a point is
-    believed under can move this year's paycheck.  *And the RAISE SET became
-    the point's at plan step salary:S3-f-2b* (ruling **R-SAL20**): the
-    pension's salary path, the income target's, the current paycheck and the
-    payroll feeds all read :meth:`PlanPoint.terms_for`, so a probe over one
-    raise's end year moves every figure that raise feeds and no figure twice
-    -- one belief per picture.  At the stored set every read resolves to the
-    pricer built over the owner's rows and the pricer's memo answers after the
-    first; a probed set builds ONE pricer per profile it names, which issues
-    no query since plan step salary:X-at-1 (three per distinct set before).
+    rebuilt for it.  *The RAISE SET became the point's at plan step
+    salary:S3-f-2b* (ruling **R-SAL20**): the pension's salary path, the
+    income target and the payroll feeds all read :meth:`PlanPoint.terms_for`,
+    so a probe over one raise's end year moves every figure that raise feeds
+    and no figure twice -- one belief per picture.  At the stored set every
+    read resolves to the pricer built over the owner's rows and the pricer's
+    memo answers after the first; a probed set builds ONE pricer per profile
+    it names, which issues no query since plan step salary:X-at-1 (three per
+    distinct set before).
 
     Args:
         inputs: The render's loaded inputs.
@@ -834,29 +828,15 @@ def _derive_picture(
         None if inputs.base_date is None
         else add_months(inputs.base_date, point.month_offset)
     )
-    # The render's ONE day, threaded into both producers that open a salary
-    # path (pay-calendar plan step C2-f2e, ledger row **P55**; there were
-    # three until salary:S3-e-2 deleted ``build_employer_salary_basis``).
-    # Each read ``date.today().year`` for itself, and this function runs once
-    # per PLAN POINT -- the retire-later lever probes about ten -- so a render
-    # crossing a New Year could project the verdict card's path from year N
-    # and the lever card's from N+1.
-    as_of = inputs.balance_ctx.as_of
-    calendar = inputs.balance_ctx.calendar()
+    # The render's ONE day, threaded into the producer that opens a salary
+    # path (pay-calendar plan step C2-f2e, ledger row **P55**).  It read
+    # ``date.today().year`` for itself, and this function runs once per PLAN
+    # POINT -- the retire-later lever probes about ten -- so a render crossing
+    # a New Year could project the verdict card's path from year N and the
+    # lever card's from N+1.
     pension = compute_pension_summary(
-        gap.pensions, as_of, point.terms_for, calendar, point.month_offset,
-    )
-    # The current paycheck off the PASS's pricer -- the same
-    # ``ProfilePaychecks`` the payroll feed below prices from, so the income
-    # target and the feed cannot price one payday two ways (plan step
-    # salary:S3-f-2a; they did, by ``$31.29``, when this was a load-time
-    # snapshot priced by a direct engine call with no calibration) -- under
-    # the set THIS point believes, beside that set, as one argument.
-    payroll = BelievedPayroll(
-        terms_for=point.terms_for,
-        current_paycheck=compute_current_paycheck(
-            inputs.balance_ctx, gap.salary_profiles, point.terms_for,
-        ),
+        gap.pensions, inputs.balance_ctx.as_of, point.terms_for,
+        inputs.balance_ctx.calendar(), point.month_offset,
     )
     # Every point-dependent field replaced together, from a context the render
     # built once: the account query and the period calendar do not move with a
@@ -869,15 +849,14 @@ def _derive_picture(
     )
     axis = resolve_projection_axis(ctx)
     projections = project_accounts_with_batch(ctx, inputs.batch, axis)
-    # The paycheck the gap compares against AND the rhythm it is paid at,
-    # together (ruling R-SAL70): the current paycheck standing in for the
-    # final year's is converted at its own rhythm, not the latest era's.
-    paycheck = compute_gap_net_biweekly(
-        gap, payroll, retirement_date, as_of, calendar,
-    )
     net = calculate_gap(
-        net_biweekly_pay=paycheck.net,
-        pay_cadence=paycheck.cadence,
+        # Off the PASS's pricer, the one the payroll feeds above are priced
+        # through, under the set THIS point believes: the target and the
+        # feeds cannot price one payday two ways (ruling#413).
+        pre_retirement_net_monthly=compute_final_year_net_monthly(
+            inputs.balance_ctx, gap.salary_profiles, point.terms_for,
+            retirement_date,
+        ),
         monthly_pension_income=pension.monthly_income,
         retirement_account_projections=projections,
         safe_withdrawal_rate=point.swr,

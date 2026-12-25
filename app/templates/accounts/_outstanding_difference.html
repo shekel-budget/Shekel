@@ -1,26 +1,15 @@
 {% from "_money_macros.html" import money, worded %}
-{# Outstanding difference: what this account's own books cannot explain.
+{# Outstanding difference: what this account's own records cannot explain.
 
-   Plan step balance:X-f3c-3, rulings R-FN and R-GY.  The owner's latest
-   declared balance, beside what the account's books produce for that same day
-   -- its stored opening equity plus every posting through it -- and beside
-   whether an imported bank statement has checked the days between them.
+   The last balance the owner typed, beside what the account's records say it could hold
+   -- its stored opening equity plus every record through that day, less what its bank
+   had not posted -- and beside whether an imported bank statement has checked the days
+   between them.  It moves no money and offers no act.
 
-   ONE FIGURE, NEVER THE PER-ASSERTION PLUG.  Each true-up's correction is
-   defined as whatever forces the ledger to the balance just declared, so the
-   corrections telescope and their net is a function of the LAST assertion
-   alone (R-FN).  The balance-history card below renders them one by one, under
-   the column heading "Correction"; this card renders their total, under its
-   own name.  The two are deliberately different words for two different
-   questions -- a review of X-f2-b found this arc publishing two such figures
-   under one label "Difference" on one screen.
-
-   IT IS THE POST-CUTOVER BALANCE, EVALUATED TODAY.  Plan step X-f3c-5 makes
-   balance(T) exactly "opening equity + the postings through T" for a plain
-   cash account, so what this names is what the flip will leave unexplained on
-   the day it lands.  Plan step X-f3c-4 is the act that accepts it as an
-   ordinary uncategorized transaction; nothing here offers one, and this card
-   moves no money at all.
+   ONE FIGURE, NEVER ONE PER BALANCE TYPED.  Each true-up of a card books the jump to the
+   balance just typed, so they telescope and their net is a function of the LAST one
+   alone (ruling R-FN).  The balance-history card below renders those one by one, under
+   the column heading "Correction"; this card is their total, under its own name.
 
    Rendered in two places from this one file: the cash detail page's initial
    render and the HTMX fragment the card re-fetches itself through on
@@ -48,7 +37,8 @@
    family of mistake announces itself rather than silently re-rooting a
    region.  Keys:
      difference     -- CashOutstandingDifference, or None.  None renders
-                       NOTHING: an account whose balance carries a modelled
+                       NOTHING: a balance a file imported since has answered
+                       (ruling#5020), or an account whose balance carries a modelled
                        tier is not being reconciled against a bank statement,
                        and the same subtraction there is its gain (R-FO,
                        finding N-213).  The cash detail page serves those kinds
@@ -135,6 +125,14 @@
         {% endif %}
       </div>
       {% endif %}
+      {# And on checking the purchases its bank had not posted are taken off, because
+         the available balance typed leaves them out already (step#1226). #}
+      {% if d.takes_purchases_off %}
+      <div class="text-body-secondary fs-xs">
+        Leaves out {{ money(f.not_posted) }} you spent that your bank had not posted
+        by that day.
+      </div>
+      {% endif %}
       <div class="d-flex justify-content-between gap-3 border-top pt-1 mt-1">
         <dt>Outstanding difference</dt>
         <dd class="font-mono mb-0">{{ money(f.amount) }}</dd>
@@ -147,18 +145,10 @@
        negative one is spend it had not recorded, and both are the ORDINARY
        state of this workflow until the cutover.
 
-       THE WORDING IS DELIBERATELY NOT THE TRUE-UP PREVIEW'S, though the two
-       share one classifier.  ``_anchor_difference.html`` renders on this same
-       page whenever the balance hero's editor is open, and its figure is a
-       DIFFERENT quantity: it compares what you typed against the running
-       balance just before that day's assertion, which already contains every
-       EARLIER assertion's reset.  This compares a declaration against the
-       records alone.  The two differ by the net of every prior correction --
-       $0.00 here and -$1,000.00 there on the very fixture
-       ``TestItIsOneFigureAndNotThePerAssertionPlug`` builds -- so both name
-       their own basis in their own words.  Publishing two money figures under
-       one vocabulary is the defect this arc has now measured three times, and
-       an adversarial review caught this card being the third. #}
+       THE WORDING IS NOT THE BALANCE FORM'S, though the two share one
+       classifier: on a card the form's figure is a DIFFERENT quantity, measured
+       from the balance just before the one typed, which holds every earlier
+       true-up's reset, so each names its own basis in its own words. #}
     <p class="small text-body-secondary mb-0">
       {% if books_difference.verdict == books_difference.verdicts.DIFF_AGREES %}
         Everything you have recorded adds up to the balance you declared.
@@ -184,10 +174,9 @@
     </p>
   </div>
 
-  {# WHAT HAS CHECKED THESE DAYS.  Ruling R-GY offers the acceptance act only
-     over a span an imported statement reconciles, and the span that matters is
-     the one the figure above accumulated over -- not a statement's own period,
-     which would let one reconciled week vouch for months nobody has read.
+  {# WHAT HAS CHECKED THESE DAYS: the ones the figure above accumulated over,
+     not a statement's own period, which would let one reconciled week vouch for
+     months nobody has read.
 
      THE UNCOMPARED DAYS ARE TWO PARTS THAT SHARE NO DAY, ONE SENTENCE EACH.
      A day is compared only when both records cover it (ruling R-BAL291), so
@@ -205,8 +194,8 @@
      every one of them, quiet or not (finding#1516).  The SECU CSV states
      no range, so it declares its own first..last line day: a March statement
      whose first transaction is the 5th does not vouch for the 1st here even
-     though it read it, which is the safe direction for the gate X-f3c-4 hangs
-     on it.  The card's OFX states its range and is held to it. #}
+     though it read it, which claims too little and never too much.  The card's
+     OFX states its range and is held to it. #}
   <div class="card-footer text-muted small">
     {% if d.span.is_empty %}
       Your books open on {{ d.opened_on.strftime('%b %-d, %Y') }}, on or after

@@ -12,7 +12,7 @@ of a price movement to discard, so the user's declaration is the only fact and
 re-deriving the correction on every read IS mark-to-market (ruling#100) -- and on a
 card.  On checking it checks: the recorded movements are the balance (ruling#5020), so
 :func:`assertion_corrections` books nothing there, and what is typed is compared with
-what it could hold (:func:`held_by_then`).
+what it could hold (:func:`~._outstanding.could_hold`).
 
 **The worked-out ledger reads this replay through the seam's public door**
 (``ledger_lines._worked_out._account_lines``, task#2648): each of
@@ -53,6 +53,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from itertools import chain
 from typing import NamedTuple
 
 from app.enums import SettledDayBasisEnum
@@ -628,8 +629,9 @@ def held_by_then(
 ) -> Decimal:
     """Return what the account's opening and the lines in a balance typed by *day* come to.
 
-    What a balance typed for *day* is compared with: the opening, and every line of the
-    books an assertion dated by then holds.  A line it is known not to hold is left out,
+    The records' part of what a balance typed for *day* is compared with
+    (:func:`~._outstanding.could_hold`): the opening, and every line of the books an
+    assertion dated by then holds.  A line it is known not to hold is left out,
     as :func:`on_top_by` names it, and money said to be already out of it that the bank
     took later is in.  $2,000.00 typed for checking on Jan 17 with $200.00 on its way to
     a card already out of it, taken Jan 18, over $2,200.00 of records: they come to
@@ -650,6 +652,42 @@ def held_by_then(
         (
             line.amount for line in _lines(walk, card_lines)
             if line.held_by in typed_by_then
+        ),
+        _ZERO_MONEY,
+    )
+
+
+def not_posted_by(
+    walk: CashLedgerWalk, on_their_way: Iterable[Share], day: date,
+) -> Decimal:
+    """Return the purchases recorded by *day* that the bank had not posted by then.
+
+    What an AVAILABLE balance typed for *day* leaves out and :func:`held_by_then` does not
+    hold, on an account that is no card: a purchase bought by *day* and still on its way,
+    and one the bank has posted since.  $40.00 bought Dec 20, $960.00 typed for Dec 21 and
+    the purchase posted Dec 23: ``-$40.00`` for Dec 21, before the 23rd and after it.  One
+    ticked as in the balance is dated by it (``reconcile_service``), so it is one of the
+    records, and a later day its own line gives it ends that tick
+    (``entry_service.update_entry``).  A refund still to come is not counted: no bank
+    has it available.
+
+    Args:
+        walk: The account's walk, carrying an assertion dated *day*.
+        on_their_way: The account's purchases the bank has not been seen to take
+            (:attr:`~._cash_plan._CashPlan.on_their_way`).
+        day: The assertion's day.
+
+    Returns:
+        The sum, signed into the account: ``0.00`` or negative.
+    """
+    posted_since = (
+        share for share in walk.moved if share.side.bank_day.civil > day
+    )
+    return sum(
+        (
+            share.amount for share in chain(on_their_way, posted_since)
+            if share.is_purchase and share.amount < _ZERO_MONEY
+            and share.happened.day <= day
         ),
         _ZERO_MONEY,
     )
@@ -736,7 +774,7 @@ def assertion_corrections(
     (:attr:`~app.services.cash_ledger.CashLedgerWalk.typed_balance_sets_it`).  Its
     balance is its opening and its records, so every caller booking these books
     nothing there, and none has to know which accounts those are.  What such an
-    account's typed balance is compared with is :func:`held_by_then`'s.
+    account's typed balance is compared with is :func:`~._outstanding.could_hold`'s.
 
     **A true-up includes a card's unmarked row dated on or before it**
     (ruling#2926).  Such a row is a step on the running total from its own date, so

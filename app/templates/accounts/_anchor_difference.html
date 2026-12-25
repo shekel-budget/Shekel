@@ -8,10 +8,10 @@
 
    ``records`` is ``balance_at.records_balance_at`` -- what the account's
    RECORDED transactions add up to for that day, with the day's own assertion
-   NOT applied.  It is deliberately not the account's current balance: an
-   assertion resets the cash walk, so on a day the user has already declared,
-   the current balance IS their declaration and the difference would be zero by
-   construction.  See that function for the measurement.
+   NOT applied.  It is deliberately not the account's current balance: a card's typed
+   balance resets what is owed, so on a day already typed for, the difference would be
+   zero by construction, and checking's records hold a purchase its bank has not posted
+   that the balance typed does not.
 
    Rendered into ``#anchor-difference-<account id>`` inside the editor
    (``grid/_anchor_edit.html``), which fetches it when a box actually CHANGES --
@@ -39,6 +39,9 @@
                    purchases nobody has seen post by that day, which the records
                    above leave out and the balance does not hold (ruling#5060);
                    None where there are none, and on every other account.
+     not_posted -- Decimal or None, present whenever difference is.  On checking, what was
+                   spent by that day and not yet posted, taken off the records above
+                   because the available balance typed leaves it out (step#1226).
      waits_for  -- present where a card has unpaid payments the save must ask about
                    first (ruling#6697): how many.  What the records come to turns on the
                    answers, so no figure is drawn until each is given.
@@ -90,6 +93,12 @@
   <div class="text-body-secondary fs-xs mt-1">
     Purchases not ticked as posted by this day, {{ money(on_top) }}, count on top
     of this balance.
+  </div>
+  {% endif %}
+  {% if not_posted is not none %}
+  <div class="text-body-secondary fs-xs mt-1">
+    Your records here leave out {{ money(not_posted) }} you spent that your bank
+    had not posted by this day.
   </div>
   {% endif %}
 </dl>

@@ -188,16 +188,13 @@ DIFF_UNACCOUNTED_MONEY = "unaccounted_money"
 #: than fenced by a convention nobody can enforce, exactly as
 #: ``reconcile.panel_id`` says one module over.
 #:
-#: **What is shared is the CLASSIFIER and never the figure**, and a first draft
-#: of this note got that wrong by calling the card's figure "the same
-#: ``declared - records`` sign asked cumulatively rather than per save".  It is
-#: not the same subtraction: this preview measures against
-#: :func:`~app.services.balance_at.records_balance_at`, which is the running
-#: balance just before the day's assertion and therefore contains every EARLIER
-#: assertion's reset, while the card measures against the records alone.  The
-#: two differ by the net of every prior correction, so **each surface writes its
-#: own sentences** -- publishing two money figures under one vocabulary is the
-#: defect this arc has now measured three times.
+#: **On a credit card what is shared is the CLASSIFIER and never the figure.**  This
+#: preview measures against :func:`~app.services.balance_at.records_balance_at`, there
+#: the running balance just before the day's assertion, which contains every EARLIER
+#: assertion's reset, while the card measures against the records alone.  The two differ
+#: by the net of every prior correction, so **each surface writes its own sentences**.
+#: On checking, where nothing resets, they are one figure
+#: (``balance_at._outstanding.could_hold``, step#1226).
 DIFF_VERDICT_NAMES = {
     "DIFF_AGREES": DIFF_AGREES,
     "DIFF_UNRECORDED_SPEND": DIFF_UNRECORDED_SPEND,
@@ -269,13 +266,11 @@ def _anchor_difference_context(account: Account) -> dict:
     day it names, what the user typed, and the gap -- before Save.
 
     **The figure is ``balance_at.records_balance_at``, not the account's current
-    balance, and that is the whole correction this leaf was rebuilt for.**  An
-    assertion RESETS the cash walk, so "what the app reports for that day"
-    becomes the user's own declared figure the moment they declare one -- and a
-    difference measured against it is zero by construction, or on a CORRECTION
-    is the gap between two successive guesses with a sign that can oppose the
-    real one (measured on production Checking 2026-04-15: ``-$45.86`` against
-    the previous entry, ``-$92.29`` against the records).
+    balance.**  On a credit card a typed balance RESETS what is owed, so "what the app
+    reports for that day" becomes the figure typed the moment one is, and a difference
+    measured against it is zero by construction.  On checking the balance is the records,
+    but what is typed is SECU's available balance, which leaves out the purchases it has
+    not posted, so the figure takes those off (step#1226's Decision).
 
     Five states, each a real one:
 
@@ -313,9 +308,10 @@ def _anchor_difference_context(account: Account) -> dict:
     Returns:
         The template context: ``refusal`` (str or ``None``), and when there is a
         comparison to draw, ``observed_on`` / ``records`` / ``recorded`` /
-        ``difference`` / ``verdict`` / ``on_top``.  ``difference`` is ``None``
-        whenever there is nothing to compare, and ``on_top`` whenever nothing
-        counts on top of the balance typed (ruling#5060).  ``waits_for`` is how
+        ``difference`` / ``verdict`` / ``on_top`` / ``not_posted``.  ``difference`` is
+        ``None`` whenever there is nothing to compare, ``on_top`` whenever nothing
+        counts on top of the balance typed (ruling#5060), and ``not_posted`` whenever no
+        purchase was taken off the records, an amount spent, positive.  ``waits_for`` is how
         many payments the comparison waits to be told of, present only where it
         does, with ``asked_here``, whether the window asking them holds this.  The
         figures are
@@ -366,6 +362,7 @@ def _anchor_difference_context(account: Account) -> dict:
         # recorded, and waiting for its tick.
         "on_top": None if records.on_top == 0
         else liability_sign.shown_figure(acct_type, records.on_top),
+        "not_posted": None if records.not_posted == 0 else -records.not_posted,
     }
 
 

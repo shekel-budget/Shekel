@@ -2,7 +2,9 @@
 
 What an account's own books cannot explain, beside whether an imported bank
 statement has checked the days it accumulated over.  Money-neutral: nothing on
-this card writes, and the act that ACCEPTS the figure is plan step X-f3c-4.
+this card writes.  On checking it stands until a file imported since the balance was
+typed covers its day (ruling#5020, step#1226), so a case about the footer types its
+balance AFTER its file, as he does: import, match, then type.
 
 **What is graded here and what is graded one layer down.**  The service suites
 own the money -- ``tests/test_services/test_outstanding_difference.py`` owns
@@ -25,7 +27,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.extensions import db
-from app.services import account_service, outstanding_difference
+from app.services import account_service, cash_anchor_service, outstanding_difference
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
     append_balance_assertion,
@@ -34,6 +36,7 @@ from tests._test_helpers import (
     create_settled_cash_transaction,
     settle_instant_on,
 )
+from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 #: The day this file settles a row on and declares a balance for -- inside
 #: ``seed_periods``' fourth period (2026-02-27..2026-03-12) and safely in the
@@ -58,7 +61,13 @@ def _build_a_difference(seed_user, seed_periods):
     )
     db.session.commit()
 
-from tests.test_services.test_statement_import._placement_builder import _seed_import
+
+def _types_after_the_file(account, balance, day):
+    """*balance* typed for *day* once the files so far are in, through the door that saves it."""
+    db.session.commit()
+    cash_anchor_service.apply_anchor_true_up(
+        account=account, new_balance=Decimal(balance), observed_on=day,
+    )
 
 
 def _reconciled_account(seed_user, seed_periods):
@@ -88,10 +97,7 @@ def _reconciled_account(seed_user, seed_periods):
         seed_user, seed_periods[4], Decimal("50.00"),
         settled_on=date(2026, 3, 2), name="Groceries", account=account,
     )
-    append_balance_assertion(
-        db.session, account,
-        Decimal("350.00"), settle_instant_on(date(2026, 3, 2)),
-    )
+    _types_after_the_file(account, "350.00", date(2026, 3, 2))
     return account
 
 
@@ -312,9 +318,7 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
         Books open 2026-03-01 at $400.00; the bank posts -$50.00 on the 2nd and
         the app records exactly that; the owner declares $350.00 for the 2nd.
         The books produce ``400 - 50 = 350``, so nothing is outstanding AND the
-        span reconciles -- the state this whole instrument is aiming at, and
-        the one X-f3c-4 will offer nothing on because there is nothing to
-        accept.
+        span reconciles -- the state this whole instrument is aiming at.
         """
         with app.app_context():
             account = _reconciled_account(seed_user, seed_periods)
@@ -399,11 +403,7 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
                     seed_user, seed_periods[4], Decimal(amount),
                     settled_on=day, name=f"row {day}", account=account,
                 )
-            append_balance_assertion(
-                db.session, account,
-                Decimal("395.00"), settle_instant_on(date(2026, 3, 6)),
-            )
-            db.session.commit()
+            _types_after_the_file(account, "395.00", date(2026, 3, 6))
 
             said = " ".join(auth_client.get(
                 f"/accounts/{account.id}/outstanding-difference",
@@ -431,10 +431,6 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
         imported days never drawn -- each said once, by value.
         """
         with app.app_context():
-            append_balance_assertion(
-                db.session, seed_user["account"],
-                Decimal("925.00"), settle_instant_on(date(2026, 3, 3)),
-            )
             _seed_import(
                 db, seed_user["account"],
                 lines=[(date(2024, 1, 5), "-5.00"),
@@ -453,7 +449,7 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
                     seed_user, seed_periods[4], Decimal(amount),
                     settled_on=day, name=f"row {day}",
                 )
-            db.session.commit()
+            _types_after_the_file(seed_user["account"], "925.00", date(2026, 3, 3))
 
             said = " ".join(auth_client.get(
                 f"/accounts/{seed_user['account'].id}/outstanding-difference",
@@ -502,3 +498,86 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
 
             assert "there is nothing between them for" in body
             assert "come to the same total" not in body
+
+
+class TestABankFileAnswersIt:
+    """On checking the card goes once a file imported since covers the balance's day (ruling#5020).
+
+    $1,000.00 typed over $850.00 of records, for Mar 3.
+    """
+
+    @staticmethod
+    def _card(auth_client, account):
+        """The card as the page draws it, or nothing."""
+        return auth_client.get(
+            f"/accounts/{account.id}/outstanding-difference",
+        ).get_data(as_text=True).strip()
+
+    def test_a_file_imported_since_that_covers_its_day(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """Shown at $150.00, then gone, on the page as on the fragment."""
+        checking = seed_user["account"]
+        _build_a_difference(seed_user, seed_periods)
+        assert "$150.00" in self._card(auth_client, checking)
+
+        _seed_import(db, checking, lines=[(date(2026, 3, 1), "-5.00"), (_ON, "-9.00")])
+        db.session.commit()
+
+        assert self._card(auth_client, checking) == ""
+        assert "Outstanding difference" not in auth_client.get(
+            f"/accounts/{checking.id}/details",
+        ).get_data(as_text=True)
+
+    def test_a_file_that_stops_short_of_its_day(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """Its last line is Mar 2, so nothing the bank said reaches Mar 3: still $150.00."""
+        checking = seed_user["account"]
+        _build_a_difference(seed_user, seed_periods)
+
+        _seed_import(
+            db, checking, lines=[(date(2026, 3, 1), "-5.00"), (date(2026, 3, 2), "-9.00")],
+        )
+        db.session.commit()
+
+        assert "$150.00" in self._card(auth_client, checking)
+
+    def test_a_balance_typed_after_the_file_asks_again(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """$990.00 typed for Mar 3 once the file is in: 990 - 850 = $140.00."""
+        checking = seed_user["account"]
+        _build_a_difference(seed_user, seed_periods)
+        _seed_import(db, checking, lines=[(date(2026, 3, 1), "-5.00"), (_ON, "-9.00")])
+
+        _types_after_the_file(checking, "990.00", _ON)
+
+        card = self._card(auth_client, checking)
+        assert "$140.00" in card
+        assert "$150.00" not in card
+
+    def test_a_credit_card_keeps_its_own(self, auth_client, seed_user, seed_periods):
+        """Its typed balance is also what it owes, so a file does not end the question.
+
+        $100.00 owed, $20.00 more spent on Mar 3 and $100.00 typed: it says it owes $20.00
+        less than its records do, before the file and after it.
+        """
+        card = create_account_of_type(
+            seed_user, db.session, "Credit Card", "Visa",
+            anchor_balance=Decimal("-100.00"), observed_on=date(2026, 1, 2),
+        )
+        create_settled_cash_transaction(
+            seed_user, seed_periods[4], Decimal("20.00"), settled_on=_ON, account=card,
+        )
+        append_balance_assertion(
+            db.session, card, Decimal("-100.00"), settle_instant_on(_ON),
+        )
+        db.session.commit()
+        before = self._card(auth_client, card)
+        assert "-$20.00" in before
+
+        _seed_import(db, card, lines=[(date(2026, 3, 1), "-5.00"), (_ON, "-9.00")])
+        db.session.commit()
+
+        assert "-$20.00" in self._card(auth_client, card)

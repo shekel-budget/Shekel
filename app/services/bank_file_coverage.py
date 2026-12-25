@@ -14,7 +14,8 @@ across it to a figure the bank never stated.
 readers of the one window merge (:func:`merged_runs`): the runs the bank's
 balance is walked over (:func:`covered_runs`), and the stretch each placed
 balance was worked out over (:func:`~app.services.statement_import._balance
-.placements_of`).  A reader taking the declared window instead would be a
+.placements_of`); and for whether a file has covered a day since a balance was typed
+for it (:func:`covered_since`).  A reader taking the declared window instead would be a
 second spelling of coverage, and would walk across a removed line's day.
 
 **A module of its own, outside** :mod:`app.services.statement_import` (step#1247):
@@ -33,7 +34,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from itertools import groupby
 
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -55,6 +56,7 @@ class ImportCoverage:
         import_id: The import.
         source_id: The adapter that read its file, which says whether its
             balance's day is stated or worked out (:mod:`._stated_day`).
+        imported_at: The moment it was imported.
         pieces: Its declared window less every day it stopped covering, as
             ``(first, last)`` stretches, ascending and never adjacent.  The
             whole window, as one stretch, for an import that stopped covering
@@ -63,7 +65,12 @@ class ImportCoverage:
 
     import_id: int
     source_id: int
+    imported_at: datetime
     pieces: "tuple[tuple[date, date], ...]"
+
+    def covers(self, day: date) -> bool:
+        """Return whether the import covers *day*."""
+        return any(first <= day <= last for first, last in self.pieces)
 
 
 def _window_less(
@@ -112,6 +119,7 @@ def coverage_by_import(account_id: int) -> "list[ImportCoverage]":
     rows = (
         db.session.query(
             StatementImport.id, StatementImport.source_id,
+            StatementImport.created_at,
             StatementImport.declared_start, StatementImport.declared_end,
             CoverageWithdrawal.uncovered_on,
         )
@@ -126,6 +134,7 @@ def coverage_by_import(account_id: int) -> "list[ImportCoverage]":
         ImportCoverage(
             import_id=import_id,
             source_id=source_id,
+            imported_at=imported_at,
             pieces=_window_less(
                 start, end,
                 # The outer join's one NULL row is an import with no
@@ -136,10 +145,34 @@ def coverage_by_import(account_id: int) -> "list[ImportCoverage]":
                 ],
             ),
         )
-        for (import_id, source_id, start, end), group in groupby(
-            rows, key=lambda row: tuple(row[:4]),
+        for (import_id, source_id, imported_at, start, end), group in groupby(
+            rows, key=lambda row: tuple(row[:5]),
         )
     ]
+
+
+def covered_since(account_id: int, day: date, moment: datetime) -> bool:
+    """Return whether a file imported after *moment* covers *day*.
+
+    What a balance typed for checking is no longer asked about (ruling#5020): the bank's
+    own lines for the day have landed since, and they are what the records are compared
+    with now.  Typed Dec 17 for that day, and a file covering Dec 1 to Dec 18 imported on
+    Dec 21: from then on the file says what the day held.  One already imported when the
+    balance was typed does not count, since a balance typed after a file is the owner
+    asking again.
+
+    Args:
+        account_id: The account.
+        day: The day.
+        moment: The moment, aware.
+
+    Returns:
+        Whether one does.
+    """
+    return any(
+        coverage.imported_at > moment and coverage.covers(day)
+        for coverage in coverage_by_import(account_id)
+    )
 
 
 def withdraw_coverage(
@@ -325,6 +358,7 @@ __all__ = [
     "charges_shown",
     "coverage_by_import",
     "covered_runs",
+    "covered_since",
     "merged_runs",
     "withdraw_coverage",
 ]

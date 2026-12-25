@@ -149,11 +149,15 @@ class TestTheBalanceForm:
         assert "ticked as posted by this day, $55.00, count on top" in words
 
     def test_checking_names_none(self, auth_client, seed_user, seed_periods):
-        """$55.00 bought from checking and not posted: no line about counting on top."""
+        """$55.00 bought from checking and not posted: no line about counting on top.
+
+        The available balance typed there has it out already, 1,000 - 55 = $945.00, so
+        the records leave it out too (step#1226's Decision).
+        """
         row = _envelope(seed_user, seed_periods[1], "500.00")
         bought(row, Decimal("55.00"), _JAN_18)
         db.session.commit()
-        words = _words(_preview(auth_client, seed_user["account"], _JAN_20, "1000.00"))
+        words = _words(_preview(auth_client, seed_user["account"], _JAN_20, "945.00"))
 
         assert "your records agree with this balance" in words
         assert "count on top" not in words

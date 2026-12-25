@@ -27,7 +27,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
@@ -35,11 +35,11 @@ from app.services import (
     transfer_legs,
     transfer_service,
 )
-from app.services.settle_day import SettleDay
 from app.services.statement_match import accept_match, matched_subjects
 from app.services.transaction_service import settle_transaction
 from tests._cards import add_savings
 from tests._test_helpers import (
+    an_entered_day,
     create_account_of_type,
     create_transfer,
 )
@@ -64,9 +64,7 @@ def _day(seed_user):
 
 def _settle(seed_user, txn):
     settle_transaction(
-        txn, settle_day=SettleDay(
-            day=_day(seed_user), basis=SettledDayBasisEnum.ENTERED,
-        ),
+        txn, settle_day=an_entered_day(_day(seed_user)),
     )
     db.session.commit()
 

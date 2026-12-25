@@ -15,12 +15,10 @@ from __future__ import annotations
 from datetime import timedelta
 from decimal import Decimal
 
-from app.enums import SettledDayBasisEnum
 from app.extensions import db
-from app.services.settle_day import SettleDay
 from app.services.statement_match import accept_match
 from app.services.transaction_service import settle_transaction
-from tests._test_helpers import create_account_of_type
+from tests._test_helpers import an_entered_day, create_account_of_type
 from tests.test_routes._undo_button import said
 # Pylint: ``shekel-private-module-import`` -- the statement-match builders are
 # the one way a test stages a bank line, a scope and an accepted act as the
@@ -67,9 +65,7 @@ class TestThePickerSaysWhatADifferentPickUnmatches:
             txn = a_transaction(seed_user, name="Hotel", amount="120.00")
             db.session.commit()
             settle_transaction(
-                txn, settle_day=SettleDay(
-                    day=bank_day, basis=SettledDayBasisEnum.ENTERED,
-                ),
+                txn, settle_day=an_entered_day(bank_day),
             )
             db.session.commit()
             line = a_bank_line(

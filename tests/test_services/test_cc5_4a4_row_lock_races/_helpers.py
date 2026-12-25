@@ -10,6 +10,7 @@ from app.extensions import db as _db
 from app.models.transaction import Transaction
 from app.services import transaction_service
 from app.utils.dates import display_today
+from tests._events import Plan, events_of
 from tests._request_race import RACE_WAIT_SECONDS
 from tests._test_helpers import generate_row_of, make_expense_template
 from tests.test_routes._statement_forms import ReconcileFormReader
@@ -23,17 +24,16 @@ _WAIT = RACE_WAIT_SECONDS
 
 
 def _state(row_id):
-    """Return ``(is_deleted, movements held)`` for *row_id*, read fresh."""
+    """Return ``(is_deleted, purchases and payments held)`` for *row_id*, read fresh.
+
+    Asked once a race has ended: its reads take part in none.
+    """
     return (
         _db.session.execute(
             text("SELECT is_deleted FROM budget.transactions WHERE id = :i"),
             {"i": row_id},
         ).scalar_one(),
-        _db.session.execute(
-            text("SELECT count(*) FROM budget.transaction_entries "
-                 "WHERE transaction_id = :i"),
-            {"i": row_id},
-        ).scalar_one(),
+        len(events_of(Plan(row_id))),
     )
 
 

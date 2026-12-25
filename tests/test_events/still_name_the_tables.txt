@@ -286,7 +286,6 @@ tests/test_services/test_retirement_dashboard_service/_helpers.py
 tests/test_services/test_service_log_events/test_the_row_events.py
 tests/test_services/test_spending_report_service/test_the_breakdown.py
 tests/test_services/test_spending_report_service/test_the_scope_and_the_cash_flow_set.py: reads one side of a transfer as the app works it out, which carries a settled_on
-tests/test_services/test_statement_match/_builders/_ledger_rows.py
 tests/test_services/test_statement_match/test_a_cards_statement.py: hands the app's own left-to-spend sum the list of purchases it takes
 tests/test_services/test_statement_match/test_a_transfer_the_act_made.py: hands the app's withdrawal the stored rows it takes
 tests/test_services/test_statement_match/test_accept/test_the_purchase_day.py: reads the purchase day the review page offers, the app's own value

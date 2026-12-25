@@ -11,7 +11,6 @@ from tests._test_helpers import (
     generate_row_of,
     make_every_period_rule,
     one_off_row_of,
-    purchase_row,
     state_template_price,
     leftover_answer_for,
 )
@@ -169,12 +168,12 @@ def a_purchase(
     # Pylint: ``import-outside-toplevel`` -- the package's acts import this package's
     # statement builders.
     # pylint: disable=import-outside-toplevel
-    from tests._events import event
+    from tests._events import bought
 
-    return event(purchase_row(
+    return bought(
         parent, Decimal(amount), purchased_on or seed_user["bootstrap_period"].start_date,
         bank_day=settled_on, description=description, account=account,
-    ).id)
+    )
 
 
 def an_assertion(

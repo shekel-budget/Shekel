@@ -241,7 +241,7 @@ def _assert_ledger_self_consistent() -> None:
 def _true_up_at(account, balance, created_at) -> None:
     """Assert a controlled true-up at a pinned instant.
 
-    The deterministic stand-in for ``anchor_service.apply_anchor_true_up``: it
+    The deterministic stand-in for ``cash_anchor_service.apply_anchor_true_up``: it
     appends the ``AccountAnchorHistory`` row at a PINNED ``created_at``, and the
     worked-out ledger books the true-up from that row when read.  Pinning the
     instant is what makes the moment partition exact --

@@ -71,6 +71,7 @@ from app.services.transfer_legs import TransferLeg, side_legs, transfer_sides
 from app.services.transfer_service._card_dates import (
     DatedPayment,
     balance_it_came_after,
+    balances_without_it,
     pair_card_dates,
     repeats_on_due_dates,
 )
@@ -138,9 +139,10 @@ def _resolved_days(
     after = balance_it_came_after(DatedPayment(
         transfer=transfer, settlement=settlement, by_date=by_date,
         first_dated=current == NO_DAYS,
-        # The card's list states the payment's own date (``reconcile_service.
-        # _rows.Statement.settle_day_of``); the card's bank line is ``observed``.
-        ticked_on_card=(
+        # A Yes and the card's own list each state a day a person gave
+        # (``_balance_question.mark_as_sent``, ``reconcile_service._transfers``);
+        # the card's bank line is ``observed``.
+        said_on_card=(
             stated.income is not None
             and stated.income.basis is not SettledDayBasisEnum.OBSERVED
         ),
@@ -457,6 +459,9 @@ def apply_status_to_all_three(
         # the owner said about the plan, not about the payment, and the next
         # Paid reads it (step#6229's first Decision).
         transfer.after_balance_id = None if after is None else after.anchor_id
+        # A balance it is not in did not show it: a Yes given as that one, or one
+        # before it, was typed had linked the two.
+        status_seam.release_side_clearing(legs[1], balances_without_it(transfer))
     status_seam.apply_status_change(transfer, new_status_id)
 
 

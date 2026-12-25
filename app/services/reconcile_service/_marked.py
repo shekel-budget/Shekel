@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- The card's list: PAYMENTS ALREADY MARKED PAID
 
-A balance typed for a card holds every payment dated on or before it
-(ruling#2963).  A card's website can lag: a payment marked paid on Jan 16 may not be in
+A balance typed for a card holds every payment marked paid and dated on or before it.
+A card's website can lag: a payment marked paid on Jan 16 may not be in
 the balance it shows on Jan 17, and nothing said so to the app.  So the "Has your bank
 taken these yet?" list that opens when a balance is typed for a card also shows the
 payments that balance is the first to hold, each already ticked (**ruling#5128**,
@@ -24,7 +24,8 @@ date already.
 **Which payments.**  Those whose first balance is one typed for this day, so a payment
 an earlier balance held is not asked about again, and a second balance typed for the
 same day asks again.  A payment the card itself showed is not listed: one ticked on
-this list before it was marked, or matched to the card's own bank line.
+this list before it was marked, or matched to the card's own bank line.  An unpaid one
+is in no balance (ruling#6698): a tick marks it Paid, and says this balance holds it.
 
 Architecture (``CLAUDE.md``): no Flask import; the writer mutates and does NOT commit.
 """

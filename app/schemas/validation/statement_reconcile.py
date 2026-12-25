@@ -149,6 +149,40 @@ _TRANSFER_SEPARATE_PREFIX = "transfer_separate-"
 _LOAN_MONTH_PREFIX = "loan_month-"
 
 
+#: What a card's MATCH tab says of a payment into a card with, keyed by its bank line and
+#: the payment's transfer, since one payment can be offered on several cards (ruling#6760):
+#: whether the balance typed for the card already had it, and under a Yes, whether the
+#: paying account's did.
+_ANSWER_PREFIX = "balance_answer-"
+_PAYING_ANSWER_PREFIX = "paying_balance_answer-"
+
+
+def _balance_answers(form, key: str) -> "list[dict]":
+    """Return what one card's MATCH tab says of each payment it asks about.
+
+    Args:
+        form: The request's ``MultiDict``.
+        key: The bank line's id, as submitted.
+
+    Returns:
+        One item per payment answered, as
+        :class:`~app.schemas.validation.transfers.MatchedPaymentAnswerSchema` loads it.
+        What was said of the paying account counts beside an answer alone.
+    """
+    prefix = f"{_ANSWER_PREFIX}{key}-"
+    answers = []
+    for name in form:
+        if not name.startswith(prefix):
+            continue
+        payment = name.removeprefix(prefix)
+        item = {"transfer_id": payment, "balance_answer": form[name]}
+        paying = form.get(f"{_PAYING_ANSWER_PREFIX}{key}-{payment}")
+        if paying is not None:
+            item["paying_balance_answer"] = paying
+        answers.append(item)
+    return answers
+
+
 def other_account_field(key: str) -> str:
     """Return the name a card's TRANSFER tab submits its account under.
 
@@ -255,18 +289,21 @@ def reconcile_match_payload(form, key: str) -> dict:
         key: The bank line's id, as submitted.
 
     Returns:
-        The item, carrying ``"consent"`` only where the consent control
-        submitted a value.  **Omitted rather than sent as ``None``**, so the
-        schema's own ``load_default`` is the one statement of what absence
-        means -- and an EMPTY consent is untouched rather than malformed: a
-        body carrying an empty control must not 400 the act over a field
-        nobody filled in.
+        The item, carrying ``"answers"`` only where a payment was answered, and
+        ``"consent"`` only where the consent control submitted a value.
+        **Omitted rather than sent as ``None``**, so the schema's own
+        ``load_default`` is the one statement of what absence means -- and an
+        EMPTY consent is untouched rather than malformed: a body carrying an
+        empty control must not 400 the act over a field nobody filled in.
 
     """
     item = {
         "lines": form.getlist(f"{_LINE_PREFIX}{key}"),
         "rows": form.getlist(f"{_ROWS_PREFIX}{key}"),
     }
+    answers = _balance_answers(form, key)
+    if answers:
+        item["answers"] = answers
     consent = form.get(f"{_CONSENT_PREFIX}{key}")
     if consent:
         item["consent"] = consent

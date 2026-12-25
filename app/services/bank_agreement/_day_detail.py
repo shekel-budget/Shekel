@@ -67,8 +67,8 @@ class DayRow:
             counts it from the plan.  ``None`` too for a redemption the card made
             by itself, worked out until its statement's line records it.
         amount: The signed cash the row moved -- the same figure the fold
-            counted, so the rows shown here not :attr:`waiting` sum to the day's
-            ``recorded``, and the rest to its ``waiting``.
+            counted, so the rows shown here neither :attr:`waiting` nor
+            :attr:`taken_later_on` sum to the day's ``recorded``.
         description: What the row is called.
         matched: Whether a statement match already claims it.
         waiting: Whether it is a card's line waiting to post (ruling#5371): a
@@ -76,6 +76,12 @@ class DayRow:
             Credit put on the card and not ticked.  Listed, because it moved
             the books' balance that day, and marked, because no line of the
             bank's can explain it yet.
+        taken_later_on: The later day the bank posted it, on the day a typed balance
+            already held it (step#6768): $200.00 off the $800.00 typed for Jan 17 and
+            posted Jan 18, listed on Jan 17.  In the day's ``early``, not its
+            ``recorded``.  ``None`` for every other row.
+        counted_since: On the day the bank posted such a row, the earlier day the books
+            have counted it from; ``None`` for every other.
     """
 
     entry_id: "int | None"
@@ -83,6 +89,8 @@ class DayRow:
     description: str
     matched: bool
     waiting: bool
+    taken_later_on: "date | None"
+    counted_since: "date | None"
 
 
 @dataclass(frozen=True)
@@ -197,8 +205,8 @@ def _rows_on(
 
     **Sourced from the books' one classification of their lines**
     (:func:`~app.services.balance_at.books_lines_on`), the one a day's
-    ``recorded`` and ``waiting`` are split by, so the rows sum to those two
-    figures and each says which it is in (ruling#5371).  Every line that is a
+    ``recorded``, ``waiting`` and ``early`` are split by, so the rows sum to those
+    figures and each says which it is in (ruling#5371, step#6768).  Every line that is a
     movement is named by it (:attr:`app.services.money_moved.Side.id`; the
     fold reads movements and no row, ruling **R-BAL80**), and every app-side
     match member names a movement (rulings **R-CC43**, **R-CC45**), so the
@@ -228,6 +236,8 @@ def _rows_on(
             description=_UNNAMED if line.name is None else line.name,
             matched=line.movement_id in matched,
             waiting=line.waiting,
+            taken_later_on=line.taken_later_on,
+            counted_since=line.counted_since,
         )
         for line in lines
     ]

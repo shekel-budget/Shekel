@@ -17,6 +17,7 @@ from app.models.statement_match import StatementMatchCreation
 from app.models.template_amount_version import TemplateAmountVersion
 from app.services import statement_match, transfer_service
 from app.services.statement_import import delete_import
+from app.services.statement_match._acts import shares_named
 from app.services.statement_match._release import planned_removals
 from app.services.statement_match._subjects import RowKind
 from app.services.statement_match._removals import ReleasedMatch
@@ -187,7 +188,7 @@ class TestWithNoOtherLineItGoes:
         (transfer,) = transfers_of(seed_user)
         (match,) = matches_of(seed_user)
 
-        planned = planned_removals(match)
+        planned = planned_removals(match, shares_named((match,))[match.id])
         folded = statement_match.removals_by_match(
             seed_user["user"].id, seed_user["account"].id, {made.match_id},
         )[made.match_id]
@@ -439,7 +440,7 @@ class TestAnEditedTransferIsTheOwners:
         _rename(seed_user, transfer)
         before = _balances(seed_user, savings)
         (match,) = matches_of(seed_user)
-        planned = planned_removals(match)
+        planned = planned_removals(match, shares_named((match,))[match.id])
         assert (planned.rows, planned.refusal) == ((), None)
 
         released = _undo(seed_user, seed_user["account"], made.match_id)
@@ -466,7 +467,7 @@ class TestAnEditedTransferIsTheOwners:
             )
             assert transfer.version_id == _record().created_version_id
 
-            planned = planned_removals(match)
+            planned = planned_removals(match, shares_named((match,))[match.id])
 
         assert (planned.rows, planned.kept_transfers) == ((), 1)
         db.session.rollback()

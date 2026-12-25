@@ -425,7 +425,7 @@ def preview_hand_build(
     )
     # The door's own days, so a question drawn is one the door waits for.
     asks = drawn_asks(
-        scope, rows, MatchDays.of(lines).posts_on, options, submission.answers,
+        scope, rows, MatchDays.of(lines), options, submission.answers,
     )
     if not options:
         return HandTotals(

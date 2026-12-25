@@ -83,6 +83,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from app.services.account_projection import is_revolving
+from app.services.bank_line_days import day_made
 from app.services.cash_ledger import movement_figure_for
 from app.services.money_moved import share_of
 from app.services.settle_day import SettleDay
@@ -110,7 +111,7 @@ from ._creations import (
     PurchaseCreation,
     created_with_its_row,
 )
-from ._offers import as_bank_line, day_made, merchant_label
+from ._offers import as_bank_line, merchant_label
 from ._outcome import FiledMerchant
 from ._naming import name_the_filed_definition
 from ._rules import LinePipeline, is_inflow
@@ -483,7 +484,7 @@ def create_purchase_from_line(
     # through the same view model :func:`~._skipping.skipped_acts` builds.
     reject_impossible_days(as_bank_line(line))
     # The day the bank says it was MADE, by the package's one spelling
-    # (:func:`~._offers.day_made`; this module spelled it a third time until
+    # (:func:`~app.services.bank_line_days.day_made`; this module spelled it a third time until
     # plan step ``bank_import:X-f6b-2``).  SECU states one on 182 of 361
     # lines.
     made_on = day_made(line)

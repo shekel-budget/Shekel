@@ -22,6 +22,7 @@ from app.services import (
 )
 from app.services.money_moved import on_its_way
 from app.models.statement_match import StatementMatch, StatementMatchCreation
+from app.services.statement_match._acts import shares_named
 from app.services.statement_match._release import planned_removals
 
 from tests._events import planted, reopened
@@ -236,7 +237,7 @@ class TestTheDeleteRemovesTheRowItWasHANDED:
         match_id = self._an_act_that_created_an_envelope(seed_user)
         match = db.session.get(StatementMatch, match_id)
 
-        planned = planned_removals(match)
+        planned = planned_removals(match, shares_named((match,))[match.id])
 
         container = next(
             row for row in planned.rows if row.is_container

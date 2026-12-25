@@ -508,7 +508,7 @@ def resolve_lines(
     **Reconciled AFTER the locked read**, so the day compared is the day the
     door writes: :func:`load_lines` refreshes each line under its lock, and
     :meth:`~._submission.ReviewedLine.disagrees_with` reads the day off that
-    row through :func:`~._offers.day_made`, the same spelling
+    row through :func:`~app.services.bank_line_days.day_made`, the same spelling
     :meth:`~._offers.MatchDays.of` folds.  A preview
     (``for_write=False``) runs the same refusal without the lock, so the pane
     says what the press would.

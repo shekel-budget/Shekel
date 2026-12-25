@@ -104,7 +104,8 @@ def _bank_day(row: Row) -> BankDay | None:
     known = _KNOWN[row.basis]
     if known is HowKnown.OWNER and row.reconciled_by_id is not None:
         # A tick on a card stores the item's own date as the owner's, beside the balance
-        # that held it, and nothing else stores the two together.  The balance is how that
+        # that held it, and a Yes that marks a payment Paid stores the day he gave the same
+        # way (step#6768).  Nothing stored tells the two apart, so the balance is how that
         # day is known (event_model.md 4.2, row 3).
         known = HowKnown.BALANCE
     return BankDay(row.settled_on, known)

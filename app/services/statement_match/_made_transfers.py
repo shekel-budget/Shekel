@@ -53,7 +53,7 @@ from dataclasses import dataclass
 from app.extensions import db
 from app.models.statement_match import StatementMatch, StatementMatchCreation
 from app.services import transfer_legs
-from app.services.money_moved import payment_of
+from app.services.money_moved import Share
 
 from ._removals import HandOn, PlannedRemoval
 from ._scope import ReviewScope
@@ -232,7 +232,9 @@ def _is_theirs(creation: StatementMatchCreation) -> bool:
     return not _unedited(creation) or not creation.transfer.is_placed
 
 
-def _removal(creation: StatementMatchCreation, account_id: int) -> PlannedRemoval:
+def _removal(
+    creation: StatementMatchCreation, account_id: int, named: list[Share],
+) -> PlannedRemoval:
     """Return the removal of a transfer the Transfer button made, its definition with it.
 
     Carries whether the act was HANDED the record rather than making the
@@ -240,27 +242,30 @@ def _removal(creation: StatementMatchCreation, account_id: int) -> PlannedRemova
     what the screens say it by.
 
     Priced as every subject is, by what the act's account stops recording:
-    the payment that moved on it (``money_moved.payment_of`` the transfer's side
-    there), positive INTO the account.
-    That side holds its record while the act names it, the member's key
-    being ``NO ACTION``.  Nothing here refuses: a transfer the owner has made
-    theirs never reaches here (:func:`_is_theirs`), and the removal itself
-    (``one_time_transfer.remove_one_time_transfer``) frees no line, the act
-    being gone and no act naming the other side.
+    the payment that moved on it, positive INTO the account.  The act names that
+    payment, so it is one of the shares already read, and it stands while the act
+    names it, the member's key being ``NO ACTION``.  Nothing here refuses: a
+    transfer the owner has made theirs never reaches here (:func:`_is_theirs`),
+    and the removal itself (``one_time_transfer.remove_one_time_transfer``) frees
+    no line, the act being gone and no act naming the other side.
 
     Args:
         creation: The act's record of the transfer, which stands unedited
             and still one-time.
         account_id: The act's account, one of the transfer's two.
+        named: The records the act names, each as its share.
 
     Returns:
         Its :class:`~._removals.PlannedRemoval`.
     """
     transfer = creation.transfer
-    leg = transfer_legs.leg_of(transfer, account_id)
+    side = transfer_legs.cell_key(transfer_legs.leg_of(transfer, account_id))
+    (payment,) = (
+        share for share in named if transfer_legs.cell_key(share.plan) == side
+    )
     return PlannedRemoval(
         kind=RowKind.LEG, row_id=transfer.id, label=transfer.name,
-        cash_amount=payment_of(leg).amount,
+        cash_amount=payment.amount,
         is_container=False, subject=transfer, inherited=creation.inherited,
     )
 
@@ -285,7 +290,7 @@ class TransferPlan:
     kept_inherited: int
 
 
-def transfer_plan(match: StatementMatch) -> TransferPlan:
+def transfer_plan(match: StatementMatch, named: list[Share]) -> TransferPlan:
     """Return what undoing *match* does with each transfer it made, WITHOUT doing it.
 
     The transfer arm of :func:`~._release.planned_removals`, so the screen
@@ -297,6 +302,7 @@ def transfer_plan(match: StatementMatch) -> TransferPlan:
 
     Args:
         match: The act, its records and their transfers loaded.
+        named: The records it names (:func:`~._acts.shares_named`).
 
     Returns:
         Its :class:`TransferPlan`, empty for an act that made no transfer.
@@ -314,7 +320,7 @@ def transfer_plan(match: StatementMatch) -> TransferPlan:
         elif _is_theirs(creation):
             kept.append(creation)
         else:
-            removals.append(_removal(creation, match.account_id))
+            removals.append(_removal(creation, match.account_id, named))
     return TransferPlan(
         removals=tuple(removals), handed_on=tuple(handed_on),
         kept=len(kept),

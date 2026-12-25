@@ -38,18 +38,20 @@ no account's kind (ruling **R-J**).
 **Everywhere else it does not exist yet, and its absence is what made plan step
 X-f3a-1 balance-neutral.**  Recording that a statement was walked is X-f3a-2's
 fact.  Until it exists every other unlinked line is UNKNOWN, the date rule answers
-it, and :meth:`StatementCoverage.clearing_anchor_id` reproduces ``covers``' answer
+it, and :meth:`StatementCoverage.anchor_holding` reproduces ``covers``' answer
 for every row in the database -- which is why nothing was backfilled: writing the
 guess into the link column would launder it into an observation nobody made.
 
 **What a CLEARED line's record may DECIDE is bounded, and the bound is a
-theorem** (:meth:`StatementCoverage._recorded_anchor_id`).  While an assertion
-RESETS the ledger, the fold can only render a line under a statement closing on
-the day the date rule picks -- so the record decides between statements SHARING
-a day, which is exactly what the reconcile panel writes, and elsewhere it is
-kept on the row while the date rule answers.  Measured: honouring one
-disagreeing link made a production clone render ``$2,246.58`` on a day its owner
-had asserted ``$2,746.58``.  **Plan step X-f3c is what frees it**, because an
+theorem** (:meth:`StatementCoverage._index_holding`).  While an assertion RESETS
+the ledger, a balance reads the figure typed for its day only where every line it
+holds counts from that day or before.  So a line held by an EARLIER balance than
+its bank day's own counts from that balance's day
+(:meth:`StatementCoverage.counted_from`, step#6768), and one naming a LATER balance
+goes by the date rule: between the two days stands a balance that would have to
+read its typed figure plus the line.  Measured: honouring one such link made a
+production clone render ``$2,246.58`` on a day its owner had asserted
+``$2,746.58``.  **Plan step X-f3c is what frees it**, because an
 assertion stops resetting anything there.  A purchase on a card is outside
 the bound by ruling: a day its owner typed a balance for reads that balance PLUS
 the purchases not yet in it, so there is no equality to break.
@@ -58,14 +60,15 @@ the purchases not yet in it, so there is no equality to break.
 UNKNOWN and the answer wherever the reset denies the record its say, and it
 lives HERE rather than at any call site.  Ruling R-FL's own amendment required
 that much: a link cannot simply REPLACE it, because
-:func:`~._walk.dated_deltas` emits every source at its own day and only the
+:func:`~._walk.dated_deltas` emits every source and only the
 assertion's correction cancels the ones it absorbed.  Plan step X-f4 deletes it
 when the cutover makes ``balance(T)`` a sum of postings.
 
 **Assignment, not a prefix scan.**  Both balance walks advanced a monotonic
 pointer through day-sorted sources, which is correct only while "cleared by this
-assertion" is monotone in the day.  It is today -- the bound above is what makes
-it so -- and it stopped being something the money may REST on: the walks now ask
+assertion" is monotone in the day.  It is today, in the day a line counts from -- the
+bound above is what makes it so -- and it stopped being something the money may REST on:
+the walks now ask
 per LINE and GROUP by the answer, so the loaders' ordering is a reproducibility
 contract rather than a precondition of the balance, and X-f3c frees the record
 without touching either walk again.
@@ -82,7 +85,7 @@ READS, and it lives beside the loader it wraps.
 
 from __future__ import annotations
 
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from datetime import date
 from typing import Iterable, Protocol
@@ -134,51 +137,166 @@ class StatementCoverage:
     anchor_ids: tuple[int, ...]
     observed_days: tuple[ObservedOn, ...]
 
-    def clearing_anchor_id(self, side: Side) -> "int | None":
-        """Return the id of the assertion that cleared *side*, or ``None``.
+    def anchor_holding(self, side: Side) -> "int | None":
+        """Return the assertion that holds money that moved, or ``None`` where none does.
 
         Ruling **R-FL**, whole:
 
-        * a side naming a statement is cleared by it where the RESET admits
-          that -- see :meth:`_recorded_anchor_id`, which bounds the record to
-          statements sharing the date rule's day and answers the date rule
-          elsewhere;
-        * a side naming none is UNKNOWN, and the date rule answers: the
-          EARLIEST assertion whose day is on or after its own, because an
-          assertion is the closing balance for its civil day (ruling R-DH (a))
-          and the first one to close over a movement is the one that would have
-          shown it.
+        * a side naming no statement is UNKNOWN, and the date rule answers: the
+          EARLIEST assertion on or after the first day a balance has it
+          (:attr:`~app.services.money_moved.Side.in_balances_from`,
+          :meth:`_closing_over`), because an assertion is the closing balance for its
+          civil day (ruling R-DH (a));
+        * a side naming one is held by it, unless the date rule finds an earlier day
+          (:meth:`_index_holding`);
+        * a payment into a card known NOT to be in a balance, on either account, is
+          held by none up to it (task#5093, step#6528), unless the card's own line says
+          it was sent before that balance's day (:meth:`_first_allowed`).
 
-        **That default reproduces the monotonic-pointer scan it replaces,
-        exactly.**  Both walks absorbed sources in day order while the current
-        assertion ``covers`` them, so a source landed at the first assertion
-        dated on or after it -- which is what :meth:`_first_covering` returns.
-        The difference is that this answer does not depend on any list being
-        sorted the way a docstring says it is.
-
-        A side the account has no assertion for at all -- dated after every one,
-        or never observed to have moved -- is cleared by nothing and rides on
-        top of the ledger, which is the honest answer and the one the app
-        already gives.
+        A side dated after every assertion, or never observed to have moved, is held
+        by nothing and rides on top of the ledger.  Asked by the fold's replay
+        (``balance_at._assertions``) and by the card's list of payments already marked
+        paid (``reconcile_service._marked``), so what the list shows ticked is what the
+        balance holds.
 
         Args:
             side: The side of the money that moved.
 
         Returns:
-            The clearing assertion's ``account_anchor_history`` id, or ``None``
-            when no assertion cleared it.
+            The assertion's ``account_anchor_history`` id, or ``None``.
 
         Raises:
-            RuntimeError: When *side* names a statement this account has not
-                made -- a coverage built for the wrong account, which the schema
-                makes otherwise unwritable (:meth:`_recorded_anchor_id`).
+            RuntimeError: When *side* names a statement this account has not made
+                (:meth:`named_anchor_id`).
         """
-        if side.balance_id is not None:
-            return self._recorded_anchor_id(side)
-        return self._first_covering(_day_taken(side))
+        return self._id_at(self._index_holding(side))
+
+    def counted_from(self, side: Side) -> date:
+        """Return the day the account counts *side*'s money from.
+
+        **The bank's day, or the day of the balance that holds it where that is
+        earlier** (step#6768).  $200.00 sent to a card and off the $800.00 typed for Jan
+        17, then posted Jan 18: the $800.00 had it, so the card counts it from Jan 17 and
+        owes $800.00 on both days.  Counted from Jan 18 while the $800.00 holds it, Jan 17
+        would read $1,000.00, the day $800.00 was typed for.
+
+        For every other side the two are one day: the date rule picks a balance typed
+        before the bank took the money only for a payment into a card, whose line says it
+        was sent by then.
+
+        Args:
+            side: A side the bank was seen to take.
+
+        Returns:
+            The civil day.
+        """
+        taken = side.bank_day.civil
+        index = self._index_holding(side)
+        if index == len(self.anchor_ids):
+            return taken
+        return min(taken, self.observed_days[index].civil)
+
+    def _index_holding(self, side: Side) -> int:
+        """Return where the assertion holding *side* stands, past the end where none does.
+
+        The first one its day and its "not in" balance allow
+        (:meth:`_first_allowed`), or the one it names where that is no later.
+
+        **A LATER one named loses to the date rule, and that is a theorem rather
+        than a policy, while an assertion is a RESET.**  A balance at date D is the
+        prefix sum of :func:`~._walk.dated_deltas`, which emits each source at the day
+        it counts from and each correction at its assertion's day.  Writing ``P(d)``
+        for that prefix and ``A_j`` for the assertions in day order, the corrections
+        telescope, so
+
+            ``P(A_j.day) = A_j.asserted``
+              + (sources counted on or before A_j.day)
+              - (sources held by A_1..A_j)
+
+        and the reset's whole promise -- ruling **R-S**, "an assertion always
+        wins" -- is that those two sets are equal for EVERY j.  A source held by an
+        assertion on or after its bank day counts from that bank day; one held by an
+        EARLIER assertion counts from that one's day
+        (:meth:`counted_from`): both are in both sets from the holding assertion on
+        and in neither before it.  A source held by a LATER one would be counted by
+        the date rule's assertion and held by none yet, so that day would read the
+        typed figure plus the source.
+
+        **Measured on a production clone rather than argued**: honouring one
+        such link made the fold render ``$2,246.58`` on 2026-03-27 for an
+        account whose owner had asserted ``$2,746.58`` that day.
+
+        **Between assertions of ONE day the name decides**, which is what the
+        reconcile panel writes off a card: it names the GOVERNING assertion while the
+        date rule takes the first of that day, and production carries three such days on
+        Checking.  That choice decides which correction the worked-out ledger books the
+        line under, and no BALANCE shows it, because the fold reads a day's boundary
+        after every step on it.  On a card the panel dates a tick by the item's own day
+        (task#2958), so for a bill a true-up between that day and the linked one answers
+        by the date rule, as it did for the bill unticked (ruling#2926); a purchase
+        there is :meth:`named_anchor_id`'s.
+
+        **It does not raise for a later one.**  Assertions are not immutable in effect:
+        a user may record a BACK-DATED one
+        (``anchor_service.resolve_observation_day`` bounds it only at
+        ``earliest_recordable_day``), which re-points the date rule and strands a link
+        that was consistent when written, so a raise here would be a 500 on every
+        screen showing that account, reached by an ordinary act.  The balance the user
+        asserted is rendered either way, and the record stays on the row for the reader
+        that wants it.
+
+        Args:
+            side: The side of the money that moved.
+
+        Returns:
+            Its index in :attr:`anchor_ids`, past the end for none.
+        """
+        if side.bank_day is None:
+            return len(self.anchor_ids)
+        earliest = self._first_allowed(side)
+        dated = max(earliest, self._closing_over(side.in_balances_from))
+        if side.balance_id is None:
+            return dated
+        named = self.anchor_ids.index(self.named_anchor_id(side))
+        if named < earliest:
+            return dated
+        if dated < len(self.anchor_ids) and (
+            self.observed_days[dated].civil < self.observed_days[named].civil
+        ):
+            return dated
+        return named
+
+    def _first_allowed(self, side: Side) -> int:
+        """Return where the first assertion that may hold *side* stands.
+
+        Past the one it is known not to be in (:meth:`_first_past`), and **never past one
+        typed for a day after the card's own line says it was sent** (step#6768): the
+        card's website had dropped by then (ruling#6700), whatever was said or planned.
+        On an assertion's own day the line does not say the hour, so what was known of
+        that one stands.  $200.00 said not to be in the $800.00 typed for Jan 17, and its
+        line then says Jan 16: the $800.00 had it.  Jan 17: it did not.
+
+        Read each time and erasing nothing, so a line matched by mistake and undone
+        leaves what was known as it was.
+
+        Args:
+            side: The side of the money that moved.
+
+        Returns:
+            Its index in :attr:`anchor_ids`, past the end for none.
+        """
+        past = self._first_past(side.after_balance_id)
+        if side.sent_on is None:
+            return past
+        return min(past, bisect_right(
+            self.observed_days, side.sent_on, key=lambda observed: observed.civil,
+        ))
 
     def _closing_over(self, day: date) -> int:
         """Return where the first assertion closing on or after *day* stands.
+
+        The DATE rule (ruling R-DH (a)): the first balance to close over money that
+        moved is the one that would have shown it.
 
         **The one expression a balance, the ledger and a card's plan order
         money's day against a balance's by** (finding#1338), on the plain dates of
@@ -196,29 +314,10 @@ class StatementCoverage:
             self.observed_days, day, key=lambda observed: observed.civil,
         )
 
-    def _first_covering(self, day: "date | None") -> "int | None":
-        """Return the earliest assertion closing on or after *day*.
+    def _first_past(self, after_balance_id: "int | None") -> int:
+        """Return where the first assertion that may hold money not in *after_balance_id* stands.
 
-        The DATE rule -- ruling R-DH (a).
-
-        Args:
-            day: The day the money moved, or ``None`` when nothing has
-                been observed to move.
-
-        Returns:
-            The assertion's id, or ``None`` when no assertion closes over it.
-        """
-        if day is None:
-            return None
-        index = self._closing_over(day)
-        if index == len(self.anchor_ids):
-            return None
-        return self.anchor_ids[index]
-
-    def _first_after(self, anchor_id: int, day: date) -> "int | None":
-        """Return the first assertion after *anchor_id* closing on or after *day*.
-
-        The clearing rule of money known NOT to be in one assertion: a payment into
+        The rule of money known NOT to be in one assertion: a payment into
         a card marked paid after the card's balance was typed (task#5093;
         :attr:`~app.models.transfer.Transfer.after_balance_id`), or one the paying
         account's bank had yet to take when that account's was (step#6528;
@@ -226,45 +325,26 @@ class StatementCoverage:
         assertion closes
         its own day, so the date rule alone puts a payment made on that day inside
         it: $800.00 typed Jan 17 and the $800.00 payment marked paid that day, and
-        the card went on owing $800.00.  From the named assertion on it is the date
+        the card went on owing $800.00.  Past the named assertion it is the date
         rule, unchanged, so a second balance typed for Jan 17 holds the payment.
 
         Args:
-            anchor_id: The assertion the money came after.
-            day: The day the money moved, or is planned to.
+            after_balance_id: The assertion the money came after, or ``None``.
 
         Returns:
-            The assertion's id, or ``None`` when none made since closes over it.
+            The index after it, the first of all for ``None``.
 
         Raises:
-            ValueError: When *anchor_id* is no assertion of this account, which
+            ValueError: When *after_balance_id* is no assertion of this account, which
                 ``fk_transfers_after_balance`` makes unwritable.
         """
-        index = max(
-            self.anchor_ids.index(anchor_id) + 1,
-            self._closing_over(day),
-        )
+        if after_balance_id is None:
+            return 0
+        return self.anchor_ids.index(after_balance_id) + 1
+
+    def _id_at(self, index: int) -> "int | None":
+        """Return the id of the assertion at *index*, or ``None`` past the end."""
         return self.anchor_ids[index] if index < len(self.anchor_ids) else None
-
-    def anchor_holding(self, side: Side) -> "int | None":
-        """Return the assertion that holds money that moved, or ``None`` where none does.
-
-        The clearing rule (:meth:`clearing_anchor_id`), but a payment into a card
-        known not to be in a balance, on either account, is held by none up to it
-        (:meth:`_first_after`, task#5093).  Asked by the fold's replay
-        (``balance_at._assertions``) and by the card's list of payments already marked paid
-        (``reconcile_service._marked``), so what the list shows ticked is what the
-        balance holds.
-
-        Args:
-            side: The side of the money that moved.
-
-        Returns:
-            The assertion's id, or ``None``.
-        """
-        if side.after_balance_id is not None:
-            return self._first_after(side.after_balance_id, _day_taken(side))
-        return self.clearing_anchor_id(side)
 
     def planned_anchor_holding(
         self, day: date, after_balance_id: "int | None",
@@ -287,93 +367,15 @@ class StatementCoverage:
         Returns:
             The assertion's id, or ``None``.
         """
-        if after_balance_id is not None:
-            return self._first_after(after_balance_id, day)
-        return self._first_covering(day)
-
-    def _recorded_anchor_id(self, side: Side) -> "int | None":
-        """Return *side*'s recorded clearing assertion where the RESET admits it.
-
-        **While an assertion is a RESET, the fold cannot render a link that
-        disagrees with the date about the DAY**, and that is a theorem rather
-        than a policy.  A balance at date D is the prefix sum of
-        :func:`~._walk.dated_deltas`, which emits each source at its OWN
-        bank day and each correction at its assertion's day.  Writing
-        ``P(d)`` for that prefix and ``A_j`` for the assertions in day order,
-        the corrections telescope, so
-
-            ``P(A_j.day) = A_j.asserted``
-              + (sources dated on or before A_j.day)
-              - (sources cleared by A_1..A_j)
-
-        and the reset's whole promise -- ruling **R-S**, "an assertion always
-        wins" -- is that those two sets are equal for EVERY j.  Under the date
-        rule they are, by construction.  A link that moved a source across an
-        assertion boundary would break the equality at every j between the two
-        days, by the source's whole delta.
-
-        **Measured on a production clone rather than argued**: honouring one
-        such link made the fold render ``$2,246.58`` on 2026-03-27 for an
-        account whose owner had asserted ``$2,746.58`` that day.  The mirror
-        direction reads ``anchor + X``, which is the ``$4,001.42`` class the day
-        partition exists to make unspellable.
-
-        So the record is honoured where it only chooses between assertions
-        SHARING a day -- which is what the reconcile panel writes off a card,
-        because it names the GOVERNING assertion while the date rule takes the
-        first of that day, and production carries three such days on Checking.
-        On a card the panel dates a tick by the item's own day (task#2958), so for
-        a bill a true-up between that day and the linked one answers by the date
-        rule, as it did for the bill unticked (ruling#2926); a purchase there
-        is :meth:`named_anchor_id`'s.  That
-        choice is real: it decides which correction the posted ledger books the
-        line under.  It is invisible to every BALANCE, because the fold reads a
-        day's boundary after every step on it.
-
-        **Anywhere else the DATE rule answers, and it does not raise.**  A
-        refusal was written first and an adversarial review's own question
-        killed it: assertions are not immutable in effect, because a user may
-        record a BACK-DATED one (``anchor_service.resolve_observation_day``
-        bounds it only at ``earliest_recordable_day``).  Inserting one between a
-        line's settle day and its statement's re-points the date rule and
-        strands a link that was consistent when written -- so a raise here would
-        be a 500 on every screen showing that account, reached by an ordinary
-        act, with no in-app repair.  Falling back is not silence about a wrong
-        answer: BOTH branches render the balance the user asserted, the record
-        stays on the row for the reader that wants it, and what the reset denies
-        it is only the power to move money.
-
-        **The CUTOVER is what lifts the restriction**, not a wider rule here.
-        Plan step X-f3c makes ``balance(T)`` opening equity plus the sum of
-        postings; an assertion stops resetting anything, and a line may then
-        clear on whatever day the bank says.
-
-        Args:
-            side: A side whose ``balance_id`` is set.
-
-        Returns:
-            The recorded assertion id where the reset admits it, else the date
-            rule's own answer (possibly ``None``).
-
-        Raises:
-            RuntimeError: When the named assertion is not one this account made.
-                Unwritable through the schema -- the composite foreign keys scope
-                a link to the row's own account -- so it means this coverage was
-                built for a DIFFERENT account than the line it was asked about,
-                which is a programming error and not a data era.
-        """
-        covering = self._first_covering(_day_taken(side))
-        named = self.named_anchor_id(side)
-        if covering is None:
-            return None
-        if self.day_of(named) != self.day_of(covering):
-            return covering
-        return named
+        return self._id_at(
+            max(self._first_past(after_balance_id), self._closing_over(day)),
+        )
 
     def named_anchor_id(self, side: Side) -> int:
         """Return the assertion *side* names, whatever day it closes.
 
-        The clearing rule of a line only a tick puts inside a balance: a purchase
+        For every other side it is one of the two :meth:`_index_holding` chooses from,
+        and the whole clearing rule of a line only a tick puts inside a balance: a purchase
         on a card (ruling#5060 and ruling#5061).  Bought Jan 20, $250.00 typed for that day
         and $305.00 typed Jan 22 and ticked there: the Jan 22 balance holds it, and
         Jan 20 and 21 read $250.00 plus the $55.00.  The date rule would put it in
@@ -386,8 +388,11 @@ class StatementCoverage:
             Its ``balance_id``.
 
         Raises:
-            RuntimeError: When the named assertion is not one this account made
-                (:meth:`_recorded_anchor_id`).
+            RuntimeError: When the named assertion is not one this account made.
+                Unwritable through the schema -- the composite foreign keys scope
+                a link to the row's own account -- so it means this coverage was
+                built for a DIFFERENT account than the line it was asked about,
+                which is a programming error and not a data era.
         """
         if side.balance_id not in self.anchor_ids:
             raise RuntimeError(
@@ -412,11 +417,6 @@ class StatementCoverage:
         return self.observed_days[self.anchor_ids.index(anchor_id)]
 
 
-def _day_taken(side: Side) -> "date | None":
-    """Return the day the bank took *side*'s money, or ``None`` while it has not been seen to."""
-    return None if side.bank_day is None else side.bank_day.civil
-
-
 def statement_coverage(
     anchors: "Iterable[AssertedStatement]",
 ) -> StatementCoverage:
@@ -432,7 +432,7 @@ def statement_coverage(
         anchors: The account's assertions in walk order
             (:func:`~._events.cash_anchor_facts`, ``(observed_on, created_at,
             id)`` ascending).  **The day order is this function's precondition
-            and its only one**: :meth:`StatementCoverage.clearing_anchor_id`
+            and its only one**: :meth:`StatementCoverage.anchor_holding`
             bisects ``observed_days``, so a list not ascending in
             ``observed_on`` would answer the UNKNOWN arm wrongly.  It is stated
             once at the loader (finding N-133 / R1) rather than re-sorted here.

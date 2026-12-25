@@ -338,7 +338,7 @@ def _emptied_containers(
     ]
 
 
-def planned_removals(match: StatementMatch) -> PlannedRemovals:
+def planned_removals(match: StatementMatch, named: list[Share]) -> PlannedRemovals:
     """Return what releasing *match* would take back, WITHOUT taking it.
 
     The one derivation the screen renders and the door acts on.  It reads and
@@ -347,6 +347,8 @@ def planned_removals(match: StatementMatch) -> PlannedRemovals:
 
     Args:
         match: The act, with its members and creations loaded.
+        named: The records it names (:func:`~._acts.shares_named`), which a reader
+            of many acts reads for all of them at once.
 
     Returns:
         Its :class:`PlannedRemovals`.  ``rows`` is empty for an act that
@@ -358,11 +360,11 @@ def planned_removals(match: StatementMatch) -> PlannedRemovals:
             rows=(), refusal=None, cash_amount=Decimal("0.00"),
             kept_containers=0,
         )
-    named_items, _ = named_rows(shares_named(match))
+    named_items, _ = named_rows(named)
     # A transfer the Transfer button made is its own arm
     # (:mod:`._made_transfers`), which never refuses: removed, it is a
     # subject like any other.
-    transfers = transfer_plan(match)
+    transfers = transfer_plan(match, named)
     subjects: "list[PlannedRemoval]" = list(transfers.removals)
     containers: "list[tuple[Transaction, StatementMatchCreation]]" = []
     refusal: "str | None" = None
@@ -587,7 +589,7 @@ def release_match(
     # BEFORE anything is deleted, so a refusal leaves the act standing -- the
     # discipline :mod:`._accept` states for its own door, kept here without
     # depending on the caller's rollback.
-    planned = planned_removals(match)
+    planned = planned_removals(match, shares_named((match,))[match.id])
     if planned.refusal is not None:
         raise ValidationError(planned.refusal)
 
@@ -691,7 +693,8 @@ def removals_by_match(
     # is -- where the previous shape warmed the identity map and then had to
     # keep the returned list alive against its WEAK references, a rule two
     # callers had to know and one of them did not.
-    planned = {match.id: planned_removals(match) for match in matches}
+    named = shares_named(matches)
+    planned = {match.id: planned_removals(match, named[match.id]) for match in matches}
     return {
         match_id: removals for match_id, removals in planned.items()
         if removals.says_anything

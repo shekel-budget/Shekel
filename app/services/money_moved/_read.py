@@ -15,7 +15,8 @@ first arm alone.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
+from datetime import date
 
 from sqlalchemy import ColumnElement
 from sqlalchemy.orm import contains_eager, joinedload
@@ -27,6 +28,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services.transfer_legs import (
     PlanItem,
+    TransferLeg,
     movement_parent,
     recorded_transfer_legs,
 )
@@ -34,6 +36,7 @@ from app.utils.amount_relationships import transfer_period_load_option
 
 from ._days import _bank_day, _happened
 from ._figure import movement_cash_leg
+from ._made import days_payments_were_made
 from ._share import Share, Side
 
 
@@ -87,13 +90,17 @@ def _in_scenario(
     return plan.scenario_id == scenario_id
 
 
-def _share(entry: TransactionEntry, plan: PlanItem) -> Share:
+def _share(
+    entry: TransactionEntry, plan: PlanItem, sent_on: date | None,
+) -> Share:
     """Return *entry* as the share it is: the one place a stored movement becomes one.
 
     Args:
         entry: The movement.
         plan: What it is for: its plan row, or the transfer leg whose record it
             is.
+        sent_on: The day its bank line says it was sent, for a payment into a card
+            (:mod:`._made`); ``None`` for every other movement.
 
     Returns:
         The :class:`~._share.Share`.
@@ -108,6 +115,7 @@ def _share(entry: TransactionEntry, plan: PlanItem) -> Share:
             after_balance_id=(
                 None if isinstance(plan, Transaction) else plan.after_balance_id
             ),
+            sent_on=sent_on,
         ),
         plan=plan,
         amount=movement_cash_leg(plan, entry),
@@ -118,17 +126,51 @@ def _share(entry: TransactionEntry, plan: PlanItem) -> Share:
     )
 
 
-def share_of(entry: TransactionEntry) -> Share:
-    """Return one movement already in hand as its share.
+def shares_for(recorded: Collection[tuple[TransactionEntry, PlanItem]]) -> list[Share]:
+    """Return movements as the shares they are, each handed over with what it is for.
+
+    **The one door to a share**, so none is built without asking the day a payment into
+    a card was sent (step#6768).  That is one query for them all, and none where no
+    movement here is such a payment (:func:`~._made.days_payments_were_made`): a caller
+    with many asks once, never one at a time.
 
     Args:
-        entry: The movement, its plan row or its side's transfer reachable
+        recorded: Each movement with its plan row, or the transfer leg whose record it
+            is.
+
+    Returns:
+        The shares, in the order given.
+    """
+    sent = days_payments_were_made(
+        plan for _, plan in recorded if isinstance(plan, TransferLeg)
+    )
+    return [_share(entry, plan, sent.get(entry.id)) for entry, plan in recorded]
+
+
+def shares_in_hand(entries: Iterable[TransactionEntry]) -> list[Share]:
+    """Return movements already in hand as their shares.
+
+    Args:
+        entries: The movements, each with its plan row or its side's transfer reachable
             (:func:`app.services.transfer_legs.movement_parent`).
+
+    Returns:
+        The shares, in the order given.
+    """
+    return shares_for([(entry, movement_parent(entry)) for entry in entries])
+
+
+def share_of(entry: TransactionEntry) -> Share:
+    """Return one movement already in hand as its share: :func:`shares_in_hand` of one.
+
+    Args:
+        entry: The movement.
 
     Returns:
         The :class:`~._share.Share`.
     """
-    return _share(entry, movement_parent(entry))
+    (share,) = shares_in_hand((entry,))
+    return share
 
 
 def _row_shares(
@@ -154,7 +196,7 @@ def _row_shares(
         .options(contains_eager(TransactionEntry.transaction).options(*options))
         .filter(*of)
     )
-    return [_share(entry, entry.transaction) for entry in entries]
+    return shares_for([(entry, entry.transaction) for entry in entries])
 
 
 def _side_shares(
@@ -172,10 +214,10 @@ def _side_shares(
     Returns:
         The shares, ascending by side.
     """
-    return [
-        _share(leg.record, leg)
+    return shares_for([
+        (leg.record, leg)
         for leg in recorded_transfer_legs(*of, options=options)
-    ]
+    ])
 
 
 def _moved(whose: ColumnElement[bool], scenario_id: int) -> list[Share]:

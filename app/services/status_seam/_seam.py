@@ -699,7 +699,7 @@ def apply_status_change(
         # assertion RESETS the balance -- the fold emits the source on its
         # settle day and the correction on the statement's, so the balance stops
         # equalling what the user asserted (``StatementCoverage``'s
-        # ``_recorded_anchor_id`` carries the theorem and the production
+        # ``_index_holding`` carries the theorem and the production
         # figure).  ``ck_transactions_cleared_needs_settle_day`` catches only the
         # NULL half of that; this catches the move.
         #

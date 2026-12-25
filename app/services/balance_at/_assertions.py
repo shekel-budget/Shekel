@@ -342,11 +342,20 @@ def _day_of(walk: CashLedgerWalk, anchor_id: "int | None") -> "date | None":
 
 
 @dataclass(frozen=True)
-class _Line:
+class _Line:  # pylint: disable=too-many-instance-attributes
     """One line of the account's books, and the assertion it is inside.
+
+    Pylint: ``too-many-instance-attributes`` (8/7) -- the eight are one line's facts: its
+    two days, what it moves, how a typed balance stands to it (three), and what it is
+    (its movement, or a name).  Each reader here takes a different few, so a group would
+    be unwrapped by all and read as a unit by none.
 
     Attributes:
         day: The day the account counts it from.
+        taken_on: The day the bank took it, for a recorded movement: :attr:`day`, or
+            later where a balance typed before the bank took it already held it
+            (:meth:`~app.services.cash_ledger.StatementCoverage.counted_from`,
+            step#6768).  ``None`` for a :class:`CardLine`, which no movement dates.
         amount: What it moves the account by, signed into the account.
         waiting: Whether it is a card's line waiting to post (ruling#5371): a
             purchase or a refund the bank has not been seen to take
@@ -369,12 +378,18 @@ class _Line:
     """
 
     day: date
+    taken_on: date | None
     amount: Decimal
     waiting: bool
     held_by: int | None
     came_after: bool
     movement_id: int | None
     name: str | None
+
+    @property
+    def is_early(self) -> bool:
+        """Return whether a typed balance held it before the bank took it (step#6768)."""
+        return self.taken_on is not None and self.day < self.taken_on
 
 
 class OnTop(NamedTuple):
@@ -424,7 +439,9 @@ def _lines(
     for share in walk.moved:
         waiting = _waits_to_post(share, on_a_card=on_a_card)
         lines.append(_Line(
-            day=share.side.bank_day.civil, amount=share.amount, waiting=waiting,
+            day=coverage.counted_from(share.side),
+            taken_on=share.side.bank_day.civil,
+            amount=share.amount, waiting=waiting,
             held_by=None if waiting
             else _true_up_holding(share, coverage, on_a_card=on_a_card),
             came_after=share.side.after_balance_id is not None,
@@ -432,7 +449,8 @@ def _lines(
         ))
     lines.extend(
         _Line(
-            day=line.day, amount=line.net, waiting=line.counts_on_top,
+            day=line.day, taken_on=None,
+            amount=line.net, waiting=line.counts_on_top,
             held_by=_card_line_held_by(coverage, line),
             came_after=False,
             movement_id=line.movement_id, name=line.name,
@@ -446,16 +464,23 @@ class DatedLines(NamedTuple):
     """The books' lines as dated steps, a card's waiting to post apart from the rest.
 
     Attributes:
-        recorded: ``(day, amount)`` for every line not waiting to post: the
-            account's settled movements, and on a card its rows and payments
+        recorded: ``(day, amount)`` for every line not waiting to post, on the day an
+            outside record would show it: the account's settled movements on their bank
+            days, and on a card its rows and payments
             counted from their own dates (ruling#2926), the redemptions it
             makes by itself (task#6167) and its worked-out interest (step#1247).
         waiting: ``(day, amount)`` for every line of a card's waiting to post
             (:attr:`_Line.waiting`); empty on every other account.
+        early: ``(day, amount)`` for every line of :attr:`recorded` a typed balance held
+            before the bank took it, on the day the account counts it from (step#6768).
+        caught_up: The same lines on the days the bank took them, where the account's
+            balance, which has them already, no longer moves.
     """
 
     recorded: list[tuple[date, Decimal]]
     waiting: list[tuple[date, Decimal]]
+    early: list[tuple[date, Decimal]]
+    caught_up: list[tuple[date, Decimal]]
 
 
 def dated_lines(
@@ -466,10 +491,12 @@ def dated_lines(
     What a day's facts read (:func:`~._cash_day_facts.day_facts`), so the waiting
     tier is decided by the one test that keeps a line out of every typed balance,
     the test :func:`on_top_by` reads, never a second spelling of it
-    (ruling#5371).  The two lists together
+    (ruling#5371).  :attr:`~DatedLines.recorded` and :attr:`~DatedLines.waiting` together
     hold every line once: the walk's movements and the :class:`CardLine` values,
     the same two lists the running total steps on
-    (:func:`~._cash_steps.recorded_steps`).
+    (:func:`~._cash_steps.recorded_steps`).  That total steps a line on the day it counts
+    from, so it is those two, plus :attr:`~DatedLines.early`, less
+    :attr:`~DatedLines.caught_up`.
 
     Args:
         walk: The account's walk.
@@ -478,10 +505,16 @@ def dated_lines(
     Returns:
         The :class:`DatedLines`, each list in no promised order.
     """
-    split = DatedLines(recorded=[], waiting=[])
+    split = DatedLines(recorded=[], waiting=[], early=[], caught_up=[])
     for line in _lines(walk, card_lines):
-        tier = split.waiting if line.waiting else split.recorded
-        tier.append((line.day, line.amount))
+        if line.waiting:
+            split.waiting.append((line.day, line.amount))
+        elif line.is_early:
+            split.recorded.append((line.taken_on, line.amount))
+            split.early.append((line.day, line.amount))
+            split.caught_up.append((line.taken_on, line.amount))
+        else:
+            split.recorded.append((line.day, line.amount))
     return split
 
 
@@ -500,12 +533,19 @@ class BooksLine(NamedTuple):
             counted from its own date, its own redemption or its interest.
             ``None`` for a transfer's side no movement records yet, which has no
             name of its own.
+        taken_later_on: On the day a typed balance already held it, the later day the
+            bank took it (step#6768); ``None`` for every other line.  Not in the day's
+            ``recorded``, which has it on that later day.
+        counted_since: On the day the bank took it, the earlier day the account has
+            counted it from, a typed balance having held it; ``None`` for every other.
     """
 
     movement_id: int | None
     amount: Decimal
     waiting: bool
     name: str | None
+    taken_later_on: date | None
+    counted_since: date | None
 
 
 def lines_on(
@@ -513,10 +553,12 @@ def lines_on(
 ) -> list[BooksLine]:
     """Return the books' lines dated *day* that move money, each saying whether it waits.
 
-    The lines a day's ``recorded`` and ``waiting`` sum
-    (:func:`~._cash_day_facts.day_facts`), off the one classification those two are
-    split by, so the lines not waiting sum to the day's ``recorded`` and the rest to
-    its ``waiting``.  A line moving ``$0.00`` is left out: it adds nothing to either,
+    The lines a day's ``recorded``, ``waiting`` and ``early`` sum
+    (:func:`~._cash_day_facts.day_facts`), off the one classification those are
+    split by.  A line a typed balance held before the bank took it is on both its days,
+    each naming the other (step#6768), and those counted ahead of the bank sum to
+    ``early``; of the rest, the lines not waiting sum to the day's ``recorded`` and the
+    others to its ``waiting``.  A line moving ``$0.00`` is left out: it adds nothing to either,
     and a reader listing it would invite the owner to chase what moved no money.
 
     Args:
@@ -532,9 +574,11 @@ def lines_on(
         BooksLine(
             movement_id=line.movement_id, amount=line.amount,
             waiting=line.waiting, name=line.name,
+            taken_later_on=line.taken_on if line.is_early and line.day == day else None,
+            counted_since=line.day if line.is_early and line.taken_on == day else None,
         )
         for line in _lines(walk, card_lines)
-        if line.day == day and line.amount != _ZERO_MONEY
+        if day in (line.day, line.taken_on) and line.amount != _ZERO_MONEY
     ]
 
 

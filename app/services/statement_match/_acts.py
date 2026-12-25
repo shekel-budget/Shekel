@@ -14,7 +14,7 @@ rows out for the two folds that hold them, no Flask import.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 from sqlalchemy.orm import selectinload
 
@@ -27,7 +27,7 @@ from app.models.statement_match import (
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import transfer_legs
-from app.services.money_moved import Share, recorded_load, share_of
+from app.services.money_moved import Share, recorded_load, shares_in_hand
 
 #: How to load an act WHOLE -- its two relations and the row each of them
 #: names -- in one option list both readers of :func:`acts_of` share.
@@ -57,7 +57,7 @@ _WHOLE_ACT = (
     selectinload(StatementMatch.members).selectinload(
         StatementMatchMember.line,
     ),
-    # What ``share_of`` reads to say what a record was for, published by
+    # What ``shares_in_hand`` reads to say what a record was for, published by
     # ``transfer_legs`` because which links a record's plan is found by is that
     # package's to name.
     selectinload(StatementMatch.members).selectinload(
@@ -122,25 +122,33 @@ NAMES_A_BANK_LINE = StatementMatch.members.any(
 
 
 
-def shares_named(match: StatementMatch) -> list[Share]:
-    """Return the records *match* names, each as the one reader answers it.
+def shares_named(matches: Sequence[StatementMatch]) -> dict[int, list[Share]]:
+    """Return the records each of *matches* names, as the one reader answers them.
 
     What each is worth, when the bank took it and what it was for, for every
     question asked of an act: whether it still holds, what to call its rows, and
-    which of what it made it is about.
+    which of what it made it is about.  **Asked of every act at once**: the reader
+    asks one query for the days of a card's payments (step#6768), and a page of acts
+    asking it act by act would send one for each.
 
     Args:
-        match: The act, its members and their records loaded
+        matches: The acts, their members and the members' records loaded
             (:data:`_WHOLE_ACT`).
 
     Returns:
-        One :class:`~app.services.money_moved.Share` per record, in the act's own
-        order.
+        ``{act id: its records' shares}``, each list in its act's own order and
+        empty for an act naming none.
     """
-    return [
-        share_of(member.entry) for member in match.members
+    named = [
+        (match.id, member.entry) for match in matches for member in match.members
         if member.transaction_entry_id is not None
     ]
+    of: dict[int, list[Share]] = {match.id: [] for match in matches}
+    for (match_id, _), share in zip(
+        named, shares_in_hand([entry for _, entry in named]), strict=True,
+    ):
+        of[match_id].append(share)
+    return of
 
 
 def named_rows(

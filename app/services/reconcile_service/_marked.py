@@ -23,8 +23,10 @@ date already.
 
 **Which payments.**  Those whose first balance is one typed for this day, so a payment
 an earlier balance held is not asked about again, and a second balance typed for the
-same day asks again.  A payment the card itself showed is not listed: one ticked on
-this list before it was marked, or matched to the card's own bank line.  An unpaid one
+same day asks again.  A payment the card itself showed is not listed: one matched to the
+card's own bank line.  Nor is one he has said this balance has and on which day, by a tick
+on this list or a Yes that marked it Paid (step#6768).  One marked Paid from the paying
+account, and answered Yes there or in its popup, stays, ticked.  An unpaid one
 is in no balance (ruling#6698): a tick marks it Paid, and says this balance holds it.
 
 Architecture (``CLAUDE.md``): no Flask import; the writer mutates and does NOT commit.
@@ -38,7 +40,7 @@ from decimal import Decimal
 from app.enums import SettledDayBasisEnum
 from app.exceptions import PageOutOfDate
 from app.services import cash_ledger, transfer_service
-from app.services.money_moved import Share, reached_by_transfer
+from app.services.money_moved import Share, Side, reached_by_transfer
 from app.services.reconcile_service._offers import BALANCE_ANSWER_PREFIX
 from app.services.reconcile_service._rows import Statement
 from app.services.transfer_service import BalanceAnswer
@@ -138,21 +140,31 @@ def marked_payments(statement: Statement) -> MarkedPayments:
 
 
 def _not_shown_by_the_card(statement: Statement) -> list[Share]:
-    """Return the payments that reached this card that no statement of its own showed.
+    """Return the payments that reached this card that it has not shown itself.
 
-    What the one reader says reached the card by transfer (step#6233), less those
-    ticked on a statement of its own and those the bank's own line dated.  A deleted
-    payment and one set back to Projected hold no record to be read
-    (``app.deleted_row_infrastructure``, ``app.side_band_infrastructure``), nor does
-    one closed at ``$0.00``.
+    What the one reader says reached the card by transfer (step#6233), less those the
+    card has shown (:func:`_shown_already`).  A deleted payment and one set back to
+    Projected hold no record to be read (``app.deleted_row_infrastructure``,
+    ``app.side_band_infrastructure``), nor does one closed at ``$0.00``.
     """
     return [
         share for share in reached_by_transfer(
             [statement.account_id], statement.scenario_id,
         )
-        if share.side.balance_id is None
-        and share.side.bank_day.basis is not SettledDayBasisEnum.OBSERVED
+        if not _shown_already(share.side)
     ]
+
+
+def _shown_already(side: Side) -> bool:
+    """Return whether the card has shown the payment *side* received.
+
+    One linked to a balance on a day of the card's own is one he ticked here, or
+    marked Paid by saying the balance had it, so it is shown already.  Linked on a day
+    borrowed from the paying account, he said only that the balance had it.
+    """
+    if side.balance_id is None:
+        return side.bank_day.basis is SettledDayBasisEnum.OBSERVED
+    return side.bank_day.basis is not SettledDayBasisEnum.BORROWED
 
 
 def leave_out(

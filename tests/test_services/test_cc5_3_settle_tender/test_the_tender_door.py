@@ -368,10 +368,10 @@ class TestATenderCorrectionOnASettledRow:
         (a statement of checking never showed money that moved on Savings,
         and the movement's key would refuse the pair); the row's version
         counter moves, so a second stale tab meets a 409 rather than
-        overwriting the correction; and the ledger follows: checking's line
-        is back where it was and Savings' carries the payment.  It was
-        corrected to the card until ruling#3227 took the card out of
-        "Paid from".
+        overwriting the correction; and the ledger follows: checking reads the
+        balance that had the bill before and after it, and Savings' line
+        carries the payment.  It was corrected to the card until ruling#3227
+        took the card out of "Paid from".
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -388,9 +388,9 @@ class TestATenderCorrectionOnASettledRow:
             movement = _movement(txn)
             assert movement.reconciled_by_id is not None
             assert txn.reconciled_by_id is not None
-            assert ledger_net(
-                db.session, checking_ledger, scenario_id,
-            ) - checking_before == -_HOTEL
+            # The $1,000.00 its link names already had the $120.00 (step#6768's
+            # Decision on anything marked as in a typed balance): 1000 - 1000 = 0.
+            assert ledger_net(db.session, checking_ledger, scenario_id) == checking_before
             first_id, version_before = movement.id, txn.version_id
 
             _correct_tender(txn, savings.id)

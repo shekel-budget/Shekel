@@ -205,6 +205,9 @@ def _settle_one(
     # statement nobody read in this act.  ``status_seam.record_side_clearing``
     # carries why that asymmetry is correct.
     transfer_service.record_leg_clearing(leg, statement.anchor.anchor_id)
+    # And the balance of the CARD's he says had it, where the tick is on the paying
+    # account's list: his own word about the other side, not this statement's.
+    transfer_service.record_yes(leg.transfer, answer)
     return corrected
 
 

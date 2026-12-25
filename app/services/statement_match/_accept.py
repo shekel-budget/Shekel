@@ -749,7 +749,7 @@ def record_match(
         TransferActs(
             moves=paying_days(scope, made, days),
             heard=heard_answers(
-                scope, rows, days.posts_on, landing, content.answers,
+                scope, rows, days, landing, content.answers,
             ),
         ),
     )

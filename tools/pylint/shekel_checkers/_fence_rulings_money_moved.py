@@ -42,9 +42,18 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     "payment_of",
     "recorded_for",
     "recorded_load",
-    # One movement already in hand as the share it is, for a caller that holds the
-    # row (the card's reconcile list).
+    # Movements already in hand as the shares they are, for a caller that holds the
+    # rows: one, several, and each with what it is for (step#6233), the door both and
+    # every load go through.
     "share_of",
+    "shares_in_hand",
+    "shares_for",
+    # The day each payment into a card was sent, off its matched bank line
+    # (step#6768): days, and no figure.
+    "days_payments_were_made",
+    # The first day a typed balance has one side's money (step#6768): a day off the
+    # side's own facts, and no figure.
+    "in_balances_from",
     # Which plan rows have a movement on an account (ruling#4938): a SQL clause for
     # the calendar's loader, which reads and answers no figure.
     "rows_moving_money_on",

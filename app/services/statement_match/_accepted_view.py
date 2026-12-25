@@ -255,6 +255,7 @@ def accepted_groups(
     if not matches:
         return []
 
+    named = shares_named(matches)
     groups = []
     for match in matches:
         # **Every act reaching this fold names a bank line, and that is now the
@@ -290,7 +291,7 @@ def accepted_groups(
             if member.bank_statement_line_id is not None
         ]
         posts_on = max(line.posted_on for line in match_lines)
-        shares = shares_named(match)
+        shares = named[match.id]
         rows = [_accepted_row(share, posts_on) for share in shares]
         # **Asked where both relations are loaded**, which is only here: what
         # an act NAMES and what it MADE are two tables
@@ -321,7 +322,7 @@ def accepted_groups(
             rows=tuple(rows),
             verb=_verb(member_keys, _made_by(match), named_items),
             agrees=_still_holds(rows, match_lines),
-            removes=planned_removals(match),
+            removes=planned_removals(match, shares),
             filed_at_import=match.filed_at_import,
         ))
     return groups

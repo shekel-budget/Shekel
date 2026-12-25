@@ -32,7 +32,7 @@ from app.services.transfer_legs import transfer_sides
 from app.utils.kinds_of_day import MovedOn, ObservedOn
 from tests._events import matched
 from tests._ledger_reads import linked_key_of, linked_net_by_date
-from tests._test_helpers import an_entered_day
+from tests._test_helpers import an_entered_day, an_observed_day
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import _checking_typed
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _balances,
@@ -73,7 +73,30 @@ def test_the_balance_that_holds_it_and_the_day_it_counts(
     side = Side(
         id=1, account_id=1,
         bank_day=MovedOn(_JAN[bank_day], an_entered_day(_JAN[bank_day]).basis),
-        balance_id=names, after_balance_id=not_in, in_balances_from=_JAN[bank_day],
+        balance_id=names, after_balance_id=not_in, sent_on=None,
+    )
+
+    assert _TYPED.anchor_holding(side) == held_by
+    assert _TYPED.counted_from(side) == _JAN[counted]
+
+
+@pytest.mark.parametrize(("sent", "not_in", "held_by", "counted"), [
+    pytest.param(17, None, _SECOND, 17, id="nothing said, its day places it"),
+    pytest.param(16, _SECOND, _SECOND, 17, id="sent the day before the one it is not in"),
+    pytest.param(17, _SECOND, _THIRD, 17, id="sent on its day, so the next that day"),
+    pytest.param(17, _THIRD, _LAST, 20, id="sent on its day, so the next after it"),
+    pytest.param(18, _THIRD, _LAST, 20, id="sent after it"),
+    pytest.param(17, _LAST, _LAST, 20, id="before the last, on the day of two it is not in"),
+    pytest.param(16, _LAST, _SECOND, 17, id="before three it is not in"),
+    pytest.param(4, _LAST, _FIRST, 5, id="before them all"),
+    pytest.param(20, _LAST, None, 21, id="on the last one's day"),
+])
+def test_a_line_against_what_was_known(sent, not_in, held_by, counted):
+    """Posted Jan 21: a line overrules "not in it" only for a balance after the day sent."""
+    side = Side(
+        id=1, account_id=1,
+        bank_day=MovedOn(_JAN[21], an_observed_day(_JAN[21]).basis),
+        balance_id=None, after_balance_id=not_in, sent_on=_JAN[sent],
     )
 
     assert _TYPED.anchor_holding(side) == held_by

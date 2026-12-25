@@ -37,6 +37,9 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     # The day each payment into a card was sent, off its matched bank line
     # (step#6768): days, and no figure.
     "days_payments_were_made",
+    # The first day a typed balance has one side's money (step#6768): a day off the
+    # side's own facts, and no figure.
+    "in_balances_from",
     # Which plan rows have a movement on an account (ruling#4938): a SQL clause for
     # the calendar's loader, which reads and answers no figure.
     "rows_moving_money_on",

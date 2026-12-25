@@ -85,7 +85,7 @@ READS, and it lives beside the loader it wraps.
 
 from __future__ import annotations
 
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from datetime import date
 from typing import Iterable, Protocol
@@ -150,7 +150,8 @@ class StatementCoverage:
         * a side naming one is held by it, unless the date rule finds an earlier day
           (:meth:`_index_holding`);
         * a payment into a card known NOT to be in a balance, on either account, is
-          held by none up to it (task#5093, step#6528).
+          held by none up to it (task#5093, step#6528), unless the card's own line says
+          it was sent before that balance's day (:meth:`_first_allowed`).
 
         A side dated after every assertion, or never observed to have moved, is held
         by nothing and rides on top of the ledger.  Asked by the fold's replay
@@ -252,7 +253,7 @@ class StatementCoverage:
         """
         if side.bank_day is None:
             return len(self.anchor_ids)
-        earliest = self._first_past(side.after_balance_id)
+        earliest = self._first_allowed(side)
         dated = max(earliest, self._closing_over(side.in_balances_from))
         if side.balance_id is None:
             return dated
@@ -264,6 +265,32 @@ class StatementCoverage:
         ):
             return dated
         return named
+
+    def _first_allowed(self, side: Side) -> int:
+        """Return where the first assertion that may hold *side* stands.
+
+        Past the one it is known not to be in (:meth:`_first_past`), and **never past one
+        typed for a day after the card's own line says it was sent** (step#6768): the
+        card's website had dropped by then (ruling#6700), whatever was said or planned.
+        On an assertion's own day the line does not say the hour, so what was known of
+        that one stands.  $200.00 said not to be in the $800.00 typed for Jan 17, and its
+        line then says Jan 16: the $800.00 had it.  Jan 17: it did not.
+
+        Read each time and erasing nothing, so a line matched by mistake and undone
+        leaves what was known as it was.
+
+        Args:
+            side: The side of the money that moved.
+
+        Returns:
+            Its index in :attr:`anchor_ids`, past the end for none.
+        """
+        past = self._first_past(side.after_balance_id)
+        if side.sent_on is None:
+            return past
+        return min(past, bisect_right(
+            self.observed_days, side.sent_on, key=lambda observed: observed.civil,
+        ))
 
     def _closing_over(self, day: date) -> int:
         """Return where the first assertion closing on or after *day* stands.

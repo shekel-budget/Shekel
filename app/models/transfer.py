@@ -484,10 +484,11 @@ class Transfer(
     # payment was made after the balance typed that same day; this does, and only
     # a later balance can then hold the payment (``StatementCoverage.anchor_holding``).
     # Written as a payment into a card is marked paid
-    # (``transfer_service._card_dates``), or as its owner says so
-    # (``transfer_service._balance_question``), and kept across a correction and a
-    # revert.  NULL is every other transfer, a payment whose dates say which balance
-    # holds it, and one nobody has been asked about: unpaid, it is in none.
+    # (``transfer_service._card_dates``), as the card's own line is matched to one
+    # already paid, or as its owner says so (``transfer_service._balance_question``),
+    # and kept across a correction, a revert and an undone match.  NULL is every other
+    # transfer, a payment whose dates say which balance holds it, and one nobody has
+    # been asked about: unpaid, it is in none.
     after_balance_id = db.Column(db.Integer, nullable=True)
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 

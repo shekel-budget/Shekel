@@ -103,7 +103,6 @@ def _share(
         The :class:`~._share.Share`.
     """
     bank_day = _bank_day(entry)
-    posted_on = None if bank_day is None else bank_day.civil
     return Share(
         side=Side(
             id=entry.id,
@@ -113,7 +112,7 @@ def _share(
             after_balance_id=(
                 None if isinstance(plan, Transaction) else plan.after_balance_id
             ),
-            in_balances_from=posted_on if made_on is None else made_on,
+            sent_on=made_on,
         ),
         plan=plan,
         amount=movement_cash_leg(plan, entry),

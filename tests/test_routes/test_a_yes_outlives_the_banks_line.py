@@ -36,6 +36,7 @@ from app.extensions import db
 from app.services import cash_ledger, transfer_service
 from app.services.statement_match import release_match
 from app.services.transfer_service import SideDay
+from tests._events import matched
 from tests._test_helpers import an_observed_day
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _answered,
@@ -302,6 +303,43 @@ class TestADayHeTypes:
         ) in response.get_data(as_text=True)
         assert owner.payment.after_balance_id == balance
 
+    @pytest.mark.parametrize("dated", [True, False])
+    def test_nor_a_later_day_the_card_takes_from_checking(self, owner, dated):
+        """Jan 20 typed for checking is the card's too while it has none of its own.
+
+        With Jan 17 typed for the card beside it the two agree, and the $800.00 has it.
+        """
+        if not dated:
+            owner.payment.due_date = None
+            db.session.commit()
+        balance = _typed(owner.card, "800.00", _JAN[17])
+        owner.presses("Save", balance_answer=_said(balance, False))
+        owner.pays_on_jan_17()
+        says = {"settled_on_from": "2026-01-20", "balance_answer": _said(balance, True)}
+        response = _pressed(owner.client, owner.payment, "Save", **says)
+
+        assert response.status_code == 400
+        assert (
+            "A payment sent Jan 20 cannot be in the balance you typed for Jan 17"
+        ) in response.get_data(as_text=True)
+        assert owner.payment.after_balance_id == balance
+
+        owner.presses("Save", settled_on_to="2026-01-17", **says)
+        assert owner.owes(17, 22) == ["800.00", "800.00"]
+
+    def test_a_day_typed_for_checking_alone(self, owner):
+        """The card has Jan 17 of its own already, so Jan 20 for checking says nothing of it."""
+        balance = _typed(owner.card, "800.00", _JAN[17])
+        owner.presses("Save", balance_answer=_said(balance, False))
+        owner.pays_on_jan_17()
+        owner.presses("Save", settled_on_to="2026-01-17")
+
+        owner.presses(
+            "Save", settled_on_from="2026-01-20", balance_answer=_said(balance, True),
+        )
+
+        assert owner.owes(17, 22) == ["800.00", "800.00"]
+
     @pytest.mark.parametrize(("day", "owes"), [
         pytest.param(lambda: an_observed_day(_JAN[20]), "800.00", id="its bank's line"),
         pytest.param(None, "600.00", id="typed"),
@@ -356,6 +394,72 @@ class TestTheCardsFileAgainstANo:
         owner.matches(owner.card, owner.line(owner.card, sent=sent))
 
         assert owner.owes(17, 18, 22) == ["800.00", owes, owes]
+
+    @pytest.fixture(name="said_no")
+    def _he_said_no(self, owner):
+        """No about the $800.00, then the line that says Jan 16 matched; the balance's id."""
+        _in_the_popup(owner, False)
+        owner.matches(owner.card, owner.line(owner.card, sent=16))
+        assert owner.owes(17, 18, 22) == _IN_IT
+        return owner.card_balance
+
+    @pytest.mark.parametrize("saves_a_note", [False, True])
+    @pytest.mark.usefixtures("said_no")
+    def test_the_line_undone_his_no_is_back(self, owner, saves_a_note):
+        """It was another payment's.  Its own, sent Jan 17, leaves his No: $600.00.
+
+        The popup is drawn on Yes meanwhile, and a note saved there says nothing of it.
+        """
+        if saves_a_note:
+            owner.presses(
+                "Save", notes="Ask the bank", balance_answer=_chosen(owner.client, owner.payment),
+            )
+        (act,) = matches_of(owner.seed)
+        release_match(act.id, owner.seed["user"].id, owner.card.id)
+        db.session.commit()
+
+        matched(owner.line(owner.card, posted=19, sent=17), owner.payment)
+        db.session.commit()
+
+        assert owner.owes(17, 18, 19, 22) == ["800.00", "800.00", "600.00", "600.00"]
+
+    def test_a_no_given_after_it_is_refused(self, owner, said_no):
+        """The file has said the $800.00 had it, so the popup says so and saves nothing."""
+        assert _chosen(owner.client, owner.payment) == _said(said_no, True)
+
+        response = _pressed(
+            owner.client, owner.payment, "Save", balance_answer=_said(said_no, False),
+        )
+
+        assert response.status_code == 400
+        assert (
+            "Nothing was saved. The card&#39;s own statement says this payment was sent "
+            "Jan 16, so the balance you typed for Jan 17 already had it. If that line is not "
+            "this payment, undo its match."
+        ) in response.get_data(as_text=True)
+        assert owner.owes(17, 18, 22) == _IN_IT
+
+    def test_a_no_beside_a_day_he_types_is_not(self, owner, said_no):
+        """Jan 19 typed for the card answers the file: 800 - 200 = $600.00 from then."""
+        owner.presses(
+            "Save", settled_on_to="2026-01-19", balance_answer=_said(said_no, False),
+        )
+
+        assert owner.owes(17, 18, 19, 22) == ["800.00", "800.00", "600.00", "600.00"]
+
+    def test_the_paying_balance_is_still_asked_about(self, owner):
+        """Sent Jan 16 and posted Jan 17, and checking's bank had yet to take it that day.
+
+        2,000 - 200 = $1,800.00.  The question stands under the card's Yes.
+        """
+        checking = _balance_typed(owner.seed, "2000.00", _JAN[17])
+        _in_the_popup(owner, False)
+        owner.matches(owner.card, owner.line(owner.card, posted=17, sent=16))
+        assert _asked(owner.client, owner.payment) == _said(checking, True)
+
+        owner.presses("Save", paying_balance_answer=_said(checking, False))
+
+        assert owner.has(22) == ["1800.00"]
 
 
 class TestThePayingBalance:

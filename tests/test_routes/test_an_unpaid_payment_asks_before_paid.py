@@ -32,10 +32,9 @@ from app.models.transfer import Transfer
 from app.services import cash_anchor_service, cash_ledger, transfer_service
 from app.services.liability_sign import owed
 from app.services.opening_service import BooksOpening, apply_opening_restatement
-from app.services.transfer_service import SideDay
 from app.utils.balance_predicates import is_projected
-from tests._events import BankDay, HowKnown, event_of, events_of
-from tests._test_helpers import an_observed_day, create_account_via_service
+from tests._events import BankDay, HowKnown, event_of, events_of, matched
+from tests._test_helpers import create_account_via_service
 from tests._form_controls import BrowserHoldsThePress, press
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _answer,
@@ -47,6 +46,9 @@ from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
 )
 from tests.test_routes.test_card_repeating_row_moved import _save
 from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_statement_reconcile.test_a_match_asks_about_a_payment import (
+    _cards_line,
+)
 from tests.test_services.test_card_payment_follows_what_is_owed import _balances
 from tests.test_services.test_card_payment_price import _card, _one_off, _spend
 from tests.test_services.test_card_reconcile_tick_keeps_its_date import (
@@ -531,18 +533,15 @@ class TestTheCardsOwnLine:
     ):
         """Dated before the balance it was in it after all; on its day it says no hour.
 
+        His No is kept either way, and the line is read against it (a Decision of
+        2026-12-24 on step#6768): undone, the No is what is left.
+
         Pylint: ``too-many-arguments``, ``too-many-positional-arguments`` (7/5) -- the
         scenario's fixtures, the day and the answer.
         """
         _pressed(client, extra, "Paid", balance_answer=_said(balance, False))
-        transfer_service.update_transfer(
-            extra.id, extra.user_id, side_days=(SideDay(
-                card.id, an_observed_day(line_day),
-            ),),
-        )
+        matched(_cards_line(seed_user, card, line_day), extra)
         db.session.commit()
 
         assert _ends_at(seed_user, card) == reads
-        assert db.session.get(Transfer, extra.id).after_balance_id == (
-            None if reads is _IN_IT else balance
-        )
+        assert db.session.get(Transfer, extra.id).after_balance_id == balance

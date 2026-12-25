@@ -15,7 +15,11 @@ which table answered and step#6237 changes the tables behind it alone.
 * :mod:`._read` -- the loads: :func:`moved_on` one account, :func:`moved_for_owner`
   over every account of one owner, :func:`reached_by_transfer` the payments
   into an account, :func:`on_its_way` what the bank has not been seen to take,
+  :func:`recorded_on` both of those, :func:`shares_of` a few read again by id,
   and :func:`share_of` one movement already in hand.
+* :mod:`._explained` -- whether a bank line already explains it: :func:`explained`
+  asks it of sides, :func:`other_sides_explained` of the other side of a transfer,
+  and :func:`lines_explaining_money_on` which lines are taken.
 
 **It stands below everything that reads it, and that placement is the point.**
 The answer lived in :mod:`app.services.cash_ledger` until step#6231, which
@@ -32,6 +36,11 @@ Services-boundary discipline: plain data in, frozen values out; no Flask
 import, no write.  All money is :class:`~decimal.Decimal`.
 """
 
+from ._explained import (
+    explained,
+    lines_explaining_money_on,
+    other_sides_explained,
+)
 from ._figure import movement_cash_leg, movement_figure_for, signed_by_type
 from ._read import (
     by_account,
@@ -39,8 +48,10 @@ from ._read import (
     moved_on,
     on_its_way,
     reached_by_transfer,
+    recorded_on,
     rows_moving_money_on,
     share_of,
+    shares_of,
 )
 from ._share import DayKnown, HappenedDay, Share, Side
 
@@ -50,13 +61,18 @@ __all__ = [
     "Share",
     "Side",
     "by_account",
+    "explained",
+    "lines_explaining_money_on",
     "moved_for_owner",
     "moved_on",
     "movement_cash_leg",
     "movement_figure_for",
     "on_its_way",
+    "other_sides_explained",
     "reached_by_transfer",
+    "recorded_on",
     "rows_moving_money_on",
     "share_of",
+    "shares_of",
     "signed_by_type",
 ]

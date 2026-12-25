@@ -31,10 +31,19 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     "by_account",
     "on_its_way",
     "reached_by_transfer",
+    # Everything recorded on some accounts, and a few records read again by id
+    # (step#6233): the same loads for the match page, which offers each on its own.
+    "recorded_on",
+    "shares_of",
     # One movement already in hand as the share it is, for a caller that holds the
     # row (the card's reconcile list).
     "share_of",
     # Which plan rows have a movement on an account (ruling#4938): a SQL clause for
     # the calendar's loader, which reads and answers no figure.
     "rows_moving_money_on",
+    # Whether a bank line already explains a record, and which lines are taken
+    # (step#6233): ids and a SQL clause, and no figure.
+    "explained",
+    "other_sides_explained",
+    "lines_explaining_money_on",
 })

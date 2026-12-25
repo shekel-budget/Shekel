@@ -1,9 +1,11 @@
 """The loads: today's tables read into shares, and nothing above this names them.
 
 **Whose movements, in which tier, in which scenario** are the only questions a
-load asks, each one clause here: an account's own (:func:`_on_account`) or every
-account one owner holds (:func:`_of_owner`); seen by the bank (:func:`_dated`)
-or not (:func:`_undated`); and the plan's scenario (:func:`_in_scenario`).
+load of an account's money asks, each one clause here: an account's own
+(:func:`_on_account`) or every account one owner holds (:func:`_of_owner`); seen
+by the bank (:func:`_dated`) or not (:func:`_undated`), or either; and the plan's
+scenario (:func:`_in_scenario`).  :func:`shares_of` asks none of them: it reads
+again the movements a caller names.
 
 **A movement hangs off a plan row or off a transfer's side**, so each load has
 two arms and joins them into one list.  A side's record is always dated
@@ -16,7 +18,8 @@ from __future__ import annotations
 from collections.abc import Collection
 
 from sqlalchemy import ColumnElement
-from sqlalchemy.orm import contains_eager
+from sqlalchemy.orm import contains_eager, joinedload
+from sqlalchemy.orm.interfaces import LoaderOption
 
 from app.extensions import db
 from app.models.transaction import Transaction
@@ -111,6 +114,7 @@ def _share(entry: TransactionEntry, plan: PlanItem) -> Share:
         is_purchase=not entry.covers_settlement,
         happened=_happened(entry, bank_day),
         name=entry.description,
+        version=entry.version_id,
     )
 
 
@@ -128,7 +132,7 @@ def share_of(entry: TransactionEntry) -> Share:
 
 
 def _row_shares(
-    whose: ColumnElement[bool], tier: ColumnElement[bool], scenario_id: int,
+    *of: ColumnElement[bool], options: tuple[LoaderOption, ...] = (),
 ) -> list[Share]:
     """Return the shares recorded against PLAN ROWS, each with its row loaded.
 
@@ -138,9 +142,8 @@ def _row_shares(
     the bank did is no fact about the plan.
 
     Args:
-        whose: :func:`_on_account` or :func:`_of_owner`.
-        tier: :func:`_dated` or :func:`_undated`.
-        scenario_id: The scenario read.
+        *of: Which movements: this module's clauses.
+        options: What else the caller reads off each row, loaded with it.
 
     Returns:
         The shares, unordered.
@@ -148,10 +151,31 @@ def _row_shares(
     entries = (
         db.session.query(TransactionEntry)
         .join(Transaction, TransactionEntry.transaction_id == Transaction.id)
-        .options(contains_eager(TransactionEntry.transaction))
-        .filter(whose, tier, _in_scenario(Transaction, scenario_id))
+        .options(contains_eager(TransactionEntry.transaction).options(*options))
+        .filter(*of)
     )
     return [_share(entry, entry.transaction) for entry in entries]
+
+
+def _side_shares(
+    *of: ColumnElement[bool], options: tuple[LoaderOption, ...] = (),
+) -> list[Share]:
+    """Return the shares that are one side of a TRANSFER, each with its transfer loaded.
+
+    :func:`_row_shares` for the other kind of plan, and it asks nothing of the
+    transfer's state either.
+
+    Args:
+        *of: Which movements: this module's clauses.
+        options: What else the caller reads off each transfer, loaded with it.
+
+    Returns:
+        The shares, ascending by side.
+    """
+    return [
+        _share(leg.record, leg)
+        for leg in recorded_transfer_legs(*of, options=options)
+    ]
 
 
 def _moved(whose: ColumnElement[bool], scenario_id: int) -> list[Share]:
@@ -164,12 +188,65 @@ def _moved(whose: ColumnElement[bool], scenario_id: int) -> list[Share]:
     Returns:
         The shares, unordered.
     """
-    return _row_shares(whose, _dated(), scenario_id) + [
-        _share(leg.record, leg)
-        for leg in recorded_transfer_legs(
-            whose, _in_scenario(Transfer, scenario_id), _dated(),
+    return (
+        _row_shares(whose, _dated(), _in_scenario(Transaction, scenario_id))
+        + _side_shares(whose, _dated(), _in_scenario(Transfer, scenario_id))
+    )
+
+
+def recorded_on(
+    account_ids: Collection[int], scenario_id: int,
+) -> list[Share]:
+    """Return everything recorded on any of *account_ids*, seen by the bank or not.
+
+    :func:`moved_on` and :func:`on_its_way` in one read, over several accounts at
+    once, for the match page: a bank line is offered whatever the owner recorded
+    on the account, and a purchase the bank has not been seen to take is what it
+    most often shows.  Whether a line already explains one is
+    :func:`~._explained.explained`'s to say, afresh at each act.
+
+    A plan row's definition is loaded with it, which is what says it is an
+    envelope (``Transaction.tracks_purchases``).
+
+    Args:
+        account_ids: The accounts the money is on.
+        scenario_id: The budget scenario its plans are in.
+
+    Returns:
+        One :class:`~._share.Share` per movement, ascending by side.
+    """
+    whose = TransactionEntry.account_id.in_(account_ids)
+    return sorted(
+        _row_shares(
+            whose, _in_scenario(Transaction, scenario_id),
+            options=(joinedload(Transaction.template),),
         )
-    ]
+        + _side_shares(whose, _in_scenario(Transfer, scenario_id)),
+        key=lambda share: share.side.id,
+    )
+
+
+def shares_of(side_ids: Collection[int]) -> dict[int, Share]:
+    """Return the shares of the sides named, as they are stored now.
+
+    For an act that decides on a few records a page named: it reads them again,
+    with this request's own changes to them saved first, and a side no longer
+    there is absent.  It asks no scenario and no account, since the ids say which
+    records are meant; whose they are is the caller's to have settled.
+
+    Args:
+        side_ids: The sides (:attr:`~._share.Side.id`).
+
+    Returns:
+        ``{side id: its share}``; empty, with no query, when none is named.
+    """
+    if not side_ids:
+        return {}
+    named = TransactionEntry.id.in_(side_ids)
+    return {
+        share.side.id: share
+        for share in _row_shares(named) + _side_shares(named)
+    }
 
 
 def moved_on(account_id: int, scenario_id: int) -> list[Share]:
@@ -239,15 +316,12 @@ def reached_by_transfer(
         One :class:`~._share.Share` per transfer, its ``plan`` the arriving
         :class:`~app.services.transfer_legs.TransferLeg`, ascending by side.
     """
-    return [
-        _share(leg.record, leg)
-        for leg in recorded_transfer_legs(
-            TransactionEntry.account_id.in_(account_ids),
-            TransactionEntry.income_transfer_id.isnot(None),
-            _in_scenario(Transfer, scenario_id), _dated(),
-            options=(transfer_period_load_option(),),
-        )
-    ]
+    return _side_shares(
+        TransactionEntry.account_id.in_(account_ids),
+        TransactionEntry.income_transfer_id.isnot(None),
+        _in_scenario(Transfer, scenario_id), _dated(),
+        options=(transfer_period_load_option(),),
+    )
 
 
 def by_account(shares: list[Share]) -> dict[int, list[Share]]:
@@ -286,7 +360,10 @@ def on_its_way(account_id: int, scenario_id: int) -> list[Share]:
         ascending by side.
     """
     return sorted(
-        _row_shares(_on_account(account_id), _undated(), scenario_id),
+        _row_shares(
+            _on_account(account_id), _undated(),
+            _in_scenario(Transaction, scenario_id),
+        ),
         key=lambda share: share.side.id,
     )
 

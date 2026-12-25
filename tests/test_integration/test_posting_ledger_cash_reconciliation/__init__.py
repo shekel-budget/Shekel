@@ -81,9 +81,10 @@ neither the read nor the source-side query counts it).
     ``+1600.00``), owing nothing to either producer or any service helper;
   * **independent cross-table queries** -- the ledger side is the worked-out read
     (``tests/_ledger_reads.py``, step#2913), and the source side
-    (``_independent_combined_source_effect`` / ``_signed_cash_effect``) reads the
-    ``transactions`` and ``transaction_entries`` tables by its own SQL; asserting
-    the two equal reconciles what the read BOOKS against the source of truth;
+    (``_independent_combined_source_effect`` / ``_signed_cash_effect``) starts from
+    the plans and reads what each one moved by the tests' own reader
+    (``tests/_events/``); asserting the two equal reconciles what the read BOOKS
+    against the source of truth;
   * **the records oracle** -- ``tests/_records_oracle.py``'s
     ``settled_transfer_effect`` and ``posted_purchase_effect``, reads of the
     records, must match the hand-computed literals too.

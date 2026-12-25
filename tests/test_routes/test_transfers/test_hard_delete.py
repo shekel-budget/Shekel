@@ -7,11 +7,8 @@ from app.models.transfer_template import TransferTemplate
 from app.models.transfer import Transfer
 from app.models.ref import Status
 from app.services import transfer_service
-from tests._test_helpers import (
-    generate_transfer_of,
-    state_template_price,
-    transfer_side_record,
-)
+from tests._events import event_of, events_of
+from tests._test_helpers import generate_transfer_of, state_template_price
 from tests._test_helpers import transfer_amount
 
 from ._helpers import (
@@ -122,10 +119,9 @@ class TestTransferTemplateHardDelete:
             # Paid transfer and its two sides' records are untouched.
             db.session.refresh(xfer_paid)
             assert xfer_paid.is_deleted is False
-            for account_id in (xfer_paid.from_account_id, xfer_paid.to_account_id):
-                assert transfer_side_record(
-                    db.session, xfer_paid.id, account_id,
-                ) is not None
+            assert [side.account_id for side in event_of(xfer_paid).sides] == [
+                xfer_paid.from_account_id, xfer_paid.to_account_id,
+            ]
 
             # Projected transfer is soft-deleted.
             db.session.refresh(xfer_projected)
@@ -304,8 +300,6 @@ class TestTransferTemplateHardDelete:
             savings = _create_savings_account(seed_user)
             template = _create_template(seed_user, savings)
 
-            received_status = db.session.query(Status).filter_by(name="Received").one()
-
             # RECEIVED transfer in period 0 (must survive).
             xfer_received = _received_transfer_of(
                 template, seed_periods_today[0], seed_user, "250.00",
@@ -336,16 +330,15 @@ class TestTransferTemplateHardDelete:
             # amount and status; FK SET NULL clears transfer_template_id.
             surviving = db.session.get(Transfer, received_id)
             assert surviving is not None
-            assert surviving.status_id == received_status.id
+            assert surviving.status_id == (
+                db.session.query(Status).filter_by(name="Received").one().id
+            )
             assert surviving.is_deleted is False
             # Hand-verified: original $250.00 stays exactly $250.00
             # (Decimal from string per coding standards).
             assert transfer_amount(surviving) == Decimal("250.00")
             assert surviving.transfer_template_id is None
-            for account_id in (surviving.from_account_id, surviving.to_account_id):
-                assert transfer_side_record(
-                    db.session, received_id, account_id,
-                ) is None
+            assert not events_of(surviving)
 
             # Non-settled (Projected) transfer was deleted by the
             # bulk loop, as intended -- the defense-in-depth filter is

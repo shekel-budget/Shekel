@@ -6,12 +6,12 @@ from __future__ import annotations
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import pay_period_gates
 from app.services.pay_calendar import calendar_for
 from app.services.pay_period_locks import PeriodLockReason, classify_schedule_locks
 from app.services.transaction_service import settle_transaction
 from app.utils.dates import display_today
+from tests._events import Plan, events_of
 from tests._test_helpers import an_entered_day, generate_row_of, make_expense_template
 from tests.test_routes._statement_forms import ReconcileFormReader
 
@@ -47,9 +47,7 @@ def _holds_nothing_and_locks_nothing(row_id, period, user_id):
     """Assert R-CC75's state: *row_id* hidden, empty, its period free, Reset open."""
     db.session.expire_all()
     assert db.session.get(Transaction, row_id).is_deleted is True
-    assert db.session.query(TransactionEntry).filter_by(
-        transaction_id=row_id,
-    ).count() == 0
+    assert not events_of(Plan(row_id))
     locks = classify_schedule_locks(
         calendar_for(user_id), as_of=period.start_date,
     )

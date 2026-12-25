@@ -39,9 +39,8 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from tests._cards import add_card, add_savings
-from tests._events import bought
+from tests._events import Plan, bought, purchases_of
 from tests._test_helpers import (
     current_pay_period,
     generate_row_of,
@@ -102,11 +101,12 @@ def _recorded(seed_user, row, amount, description, account=None):
 
 
 def _the(row_id, description):
-    """The stored purchase *description* under *row_id*."""
+    """The purchase *description* under *row_id*, as it is stored now."""
     db.session.expire_all()
-    return db.session.query(TransactionEntry).filter_by(
-        transaction_id=row_id, description=description,
-    ).one()
+    [found] = [
+        one for one in purchases_of(Plan(row_id)) if one.description == description
+    ]
+    return found
 
 
 def _words(page):
@@ -266,7 +266,7 @@ class TestThePurchaseListMarksAPurchaseOnTheCard:
             period = seed_user["bootstrap_period"]
             row = _groceries(seed_user, period)
             kroger = _tick(auth_client, row, "120.00", "Kroger", _bought_on(period))
-            visa_id, kroger_id = visa.id, kroger.id
+            visa_id, kroger_id = visa.id, kroger.ref
             assert auth_client.post(f"/accounts/{visa_id}/archive").status_code == 302
 
             assert _CARD_MARK in _display_row(_list(auth_client, row), "Kroger")

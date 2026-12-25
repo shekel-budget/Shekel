@@ -25,11 +25,10 @@ from app.models.ref import TransactionType
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import account_service, status_seam
-from tests._events import paid
+from tests._events import events_of, paid
 from tests._test_helpers import (
     one_off_row_of,
     open_books_before_the_first_assertion,
-    transfer_side_settle_day,
     unheld_status_id,
 )
 from app.models.amount_ownership import AmountOwnership
@@ -336,9 +335,7 @@ class TestAnIllegalMoveFromATransfersLegIsA400:
             assert db.session.get(Transfer, xfer.id).status_id == (
                 ref_cache.status_id(StatusEnum.CANCELLED)
             )
-            assert transfer_side_settle_day(
-                db.session, xfer.id, leg_account_id,
-            ) is None
+            assert not events_of(xfer)
 
     def test_cancel_on_paid_transfer_from_its_leg_returns_400(
         self, app, auth_client, seed_user, seed_periods_today,

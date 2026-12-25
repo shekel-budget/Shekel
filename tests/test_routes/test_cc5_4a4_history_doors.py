@@ -38,9 +38,7 @@ from app.enums import StatusEnum, TxnTypeEnum
 from app.exceptions import PayPeriodLocked, PayPeriodResetBlocked
 from app.extensions import db
 from app.models.account import Account
-from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
@@ -58,7 +56,7 @@ from app.services.pay_period_locks import (
     classify_schedule_locks,
 )
 from app.utils.archive_helpers import HeldMovements
-from tests._events import bought
+from tests._events import Plan, bought, event, events_of, match_on, matches
 from tests._explained import lines_explained_on
 from tests._test_helpers import (
     create_loan_account,
@@ -110,9 +108,9 @@ def _home_improvement(seed_user):
     """Finding CC-363's P5: a one-off envelope holding a bank-recorded $25.00.
 
     Returns:
-        ``(row, created)`` -- the envelope and the create door's
+        ``(row, created, line)`` -- the envelope, the create door's
         ``CreatedPurchase`` (the purchase, and the act matching it to the
-        bank's line).
+        bank's line) and that line.
     """
     row = a_one_off_envelope(seed_user)
     line = a_bank_line(
@@ -122,7 +120,7 @@ def _home_improvement(seed_user):
     db.session.commit()
     created = filed_by(seed_user, line, row, by_rule=False)
     db.session.commit()
-    return row, created
+    return row, created, line
 
 
 class TestTheTemplateDoors:
@@ -138,7 +136,7 @@ class TestTheTemplateDoors:
         above the bank's and the act kept its line alone.
         """
         with app.app_context():
-            row, created = _home_improvement(seed_user)
+            row, created, line = _home_improvement(seed_user)
             cash_before = _settled_cash(seed_user)
             template_id = row.template_id
 
@@ -153,8 +151,8 @@ class TestTheTemplateDoors:
             db.session.expire_all()
             assert db.session.get(TransactionTemplate, template_id).is_active is False
             assert db.session.get(Transaction, row.id).is_deleted is False
-            assert db.session.get(TransactionEntry, created.entry_id) is not None
-            assert db.session.get(StatementMatch, created.match_id) is not None
+            assert event(created.entry_id) is not None
+            assert match_on(line.id) is not None
             assert _settled_cash(seed_user) == cash_before
 
     def test_a_definition_whose_rows_hold_nothing_still_deletes(
@@ -290,10 +288,7 @@ class TestTheAccountDoor:
             db.session.expire_all()
             assert db.session.get(Account, savings_id) is None
             assert db.session.get(Transfer, xfer_id) is None
-            assert db.session.query(TransactionEntry).filter(
-                (TransactionEntry.expense_transfer_id == xfer_id)
-                | (TransactionEntry.income_transfer_id == xfer_id),
-            ).count() == 0
+            assert not events_of(Plan(xfer_id, is_transfer=True))
 
 
 def _a_transfer_paid_and_undone(seed_user):
@@ -545,8 +540,8 @@ class TestTheRowDoorsSoftArm:
             )
             assert [freed.line_id for freed in outcome.withdrawn.lines] == [line.id]
             assert db.session.get(Transaction, row.id).is_deleted is True
-            assert db.session.get(TransactionEntry, created.entry_id) is None
-            assert db.session.get(StatementMatch, created.match_id) is None
+            assert event(created.entry_id) is None
+            assert not matches()
             assert line.id not in lines_explained_on(seed_user["account"].id)
             assert _settled_cash(seed_user) == cash_with_purchase + Decimal("40.00")
 

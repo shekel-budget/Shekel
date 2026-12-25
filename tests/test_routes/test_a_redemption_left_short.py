@@ -20,14 +20,15 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.services.balance_at import BalanceContext, cash_balance_at
 from app.utils.dates import display_today
+from tests._events import all_events, event
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_cash_back_redeem import (
     _cash_back,
     _redeem,
     _redemptions,
+    _row_of,
     _short,
     _visa,
     _words,
@@ -52,15 +53,15 @@ def _owed(card):
     return -cash_balance_at(card, ctx, ctx.as_of)
 
 
-def _edit(client, entry, **typed):
-    """Open *entry*'s edit form in its list and Save, *typed* over what it draws.
+def _edit(client, redemption, **typed):
+    """Open *redemption*'s edit form in its list and Save, *typed* over what it draws.
 
     Returns:
         The list the save answers with, entities decoded, its spaces single.
     """
-    entries = f"/transactions/{entry.transaction_id}/entries"
-    drawn = client.get(f"{entries}?editing={entry.id}", headers=_HX)
-    door = f"{entries}/{entry.id}"
+    entries = f"/transactions/{_row_of(redemption).id}/entries"
+    drawn = client.get(f"{entries}?editing={redemption.ref}", headers=_HX)
+    door = f"{entries}/{redemption.ref}"
     fields = MultiDict(form_fields(
         drawn.get_data(as_text=True), f"{door}?host=", attribute="hx-patch",
     ))
@@ -88,33 +89,33 @@ class TestTheEditOfARedemption:
 
     def test_raised_past_what_the_card_holds(self, auth_client, redeemed):
         """$5.00 made $500.00: 18.00 - 500.00 = -$482.00, and $495.00 less is owed."""
-        (entry,) = _redemptions(redeemed)
+        (redemption,) = _redemptions(redeemed)
         owed = _owed(redeemed)
 
-        answered = _edit(auth_client, entry, amount="500.00")
+        answered = _edit(auth_client, redemption, amount="500.00")
 
         assert _said(display_today(), "482.00") in answered
-        assert entry.amount == Decimal("-500.00")
+        assert event(redemption.ref).amount == Decimal("-500.00")
         assert _cash_back(redeemed) == Decimal("-482.00")
         assert owed - _owed(redeemed) == Decimal("495.00")
 
     @pytest.mark.parametrize("amount, left", [("18.00", "0.00"), ("4.00", "14.00")])
     def test_one_it_covers_says_nothing(self, auth_client, redeemed, amount, left):
         """$18.00 is all the card holds, and $4.00 less than it did: neither is short."""
-        (entry,) = _redemptions(redeemed)
+        (redemption,) = _redemptions(redeemed)
 
-        answered = _edit(auth_client, entry, amount=amount)
+        answered = _edit(auth_client, redemption, amount=amount)
 
         assert "below zero" not in answered
-        assert entry.amount == -Decimal(amount)
+        assert event(redemption.ref).amount == -Decimal(amount)
         assert _cash_back(redeemed) == Decimal(left)
 
     def test_lowered_back_to_what_was_paid(self, auth_client, redeemed):
         """$500.00 put right to $5.00: the sentence goes with the save."""
-        (entry,) = _redemptions(redeemed)
-        _edit(auth_client, entry, amount="500.00")
+        (redemption,) = _redemptions(redeemed)
+        _edit(auth_client, redemption, amount="500.00")
 
-        answered = _edit(auth_client, entry, amount="5.00")
+        answered = _edit(auth_client, redemption, amount="5.00")
 
         assert "below zero" not in answered
         assert _cash_back(redeemed) == Decimal("13.00")
@@ -124,13 +125,13 @@ class TestTheEditOfARedemption:
 
         Today still reads 3.00 - 5.00 + 15.00 = $13.00.
         """
-        (entry,) = _redemptions(redeemed)
+        (redemption,) = _redemptions(redeemed)
         before = display_today() - timedelta(days=4)
 
-        answered = _edit(auth_client, entry, purchased_on=before.isoformat())
+        answered = _edit(auth_client, redemption, purchased_on=before.isoformat())
 
         assert _said(before, "2.00") in answered
-        assert entry.purchased_on == before
+        assert event(redemption.ref).happened_on == before
         assert _cash_back(redeemed) == Decimal("13.00")
 
     def test_one_of_two_deleted(self, auth_client, redeemed):
@@ -139,9 +140,9 @@ class TestTheEditOfARedemption:
         five, twenty = _redemptions(redeemed)
         assert _cash_back(redeemed) == Decimal("-7.00")
 
-        def delete(entry):
+        def delete(redemption):
             response = auth_client.delete(
-                f"/transactions/{entry.transaction_id}/entries/{entry.id}",
+                f"/transactions/{_row_of(redemption).id}/entries/{redemption.ref}",
                 headers=_HX,
             )
             assert response.status_code == 200
@@ -187,13 +188,14 @@ class TestTheCashBackCardSaysIt:
         3.00 - 5.00 = -$2.00 today, said on the page though the redemption was
         covered when it was recorded.
         """
-        purchase = db.session.query(TransactionEntry).filter_by(
-            account_id=redeemed.id, amount=Decimal("1000.00"),
-        ).one()
-        row = f"/transactions/{purchase.transaction_id}"
+        (purchase,) = [
+            one for one in all_events()
+            if one.side.account_id == redeemed.id and one.amount == Decimal("1000.00")
+        ]
+        row = f"/transactions/{_row_of(purchase).id}"
         # Then its row: the $1,000 is planned on the card until that goes too,
         # and earns.
-        for door in (f"{row}/entries/{purchase.id}", row):
+        for door in (f"{row}/entries/{purchase.ref}", row):
             response = auth_client.delete(door, headers=_HX)
             assert response.status_code == 200, _text(response)
         db.session.expire_all()

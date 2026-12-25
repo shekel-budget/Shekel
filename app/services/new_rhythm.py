@@ -61,7 +61,7 @@ from app.services.line_places import (
     days_deleted,
     reading_on,
 )
-from app.services.pay_calendar import payday_covering
+from app.services.pay_calendar import paydays_from
 from app.services.paycheck_day import day_first_due
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
@@ -416,7 +416,7 @@ class NewRhythm:
         # A new rhythm on paydays starts in *day*'s paycheck, so a paycheck before that one is
         # what would have been an earlier start, never the payday of the same one.
         starts = (
-            payday_covering(self.line.ctx.calendar(), day)
+            next(paydays_from(self.line.ctx.calendar(), day))
             if self.spec.unit is RecurrenceUnitEnum.PERIOD else day
         )
         if self._would_be_lost(old.place):

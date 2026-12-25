@@ -1,7 +1,8 @@
 """Each unit's walk: pay-period occurrences on paydays, a bound inside a paycheck billing that
 paycheck, saved and projected past the horizon, where they place nowhere, with the phase and a
 count bound running across it and the walk ending at the calendar's last day; MONTH and YEAR at
-any interval, placed in the period containing the date; WEEK strides, ending on the calendar's
+any interval, placed in the period containing the date; the paydays below the record, for an
+owner who stated when their paychecks began; WEEK strides, ending on the calendar's
 last day and firing once for a huge interval; the per-month ceiling, counted on the calendar's
 paydays and applied before a count bound; month-end clamping, which recovers the nominal day;
 and the month walk reaching the calendar's last month, then stopping.
@@ -12,8 +13,9 @@ from datetime import date, timedelta
 import pytest
 
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
+from app.services.pay_calendar import paydays_in_month_through
 from app.services.recurrence import DayOfMonth, occurrence_placements
-from app.services.recurrence import _months
+from app.services.recurrence import _months, _occurrence
 from app.services.recurrence import EndsAfterOccurrences
 
 from tests.test_services.test_recurrence_resolution import build_calendar
@@ -86,12 +88,9 @@ class TestThePeriodUnit:
         calendar = build_calendar()
         value = resolved_value(
             unit=RecurrenceUnitEnum.PERIOD,
-            # Period 2's payday, the first occurrence of a rule phased at 2:
-            # ``resolve`` derives the phase from it
-            # (``_resolution._derive_offset_periods``) since plan step R7b-4
-            # deleted ``_phased_period_anchor``.
+            # Period 2's payday: the first occurrence is the phase.
             starts_on=date(2026, 3, 26) + timedelta(days=28),
-            interval_n=3, offset_periods=2,
+            interval_n=3,
         )
 
         indices = placed_indices(value, calendar)
@@ -241,7 +240,7 @@ class TestThePeriodUnit:
         first occurrence past the caller's window, so a walk whose window lies
         beyond every date this application can express has to run out on its
         own.
-        :func:`~app.services.pay_calendar.paychecks_from` bounds it
+        :func:`~app.services.pay_calendar.paydays_from` bounds it
         at :data:`~app.utils.dates.CALENDAR_DATE_MAX` exactly as
         :func:`~app.services.recurrence._months.walk_months` does, so the
         sequence is finite and a consumer that forgets to stop pulling does not
@@ -258,6 +257,101 @@ class TestThePeriodUnit:
         # is past CALENDAR_DATE_MAX and is never named.
         assert emitted[-1] == date(2100, 12, 23)
         assert len(emitted) == 1951
+
+
+@pytest.mark.usefixtures("app")
+class TestAPaycheckRuleBelowTheRecord:
+    """A paycheck rule on the paydays an owner's stated history reaches (step#1084).
+
+    The record opens 2026-03-26, every 14 days, and the owner said their
+    paychecks began 2025-01-01.  Counted back by hand from 03-26: 03-12,
+    02-26, 02-12, 01-29, 01-15 and 01-01, so January 2026 holds three.
+    """
+
+    HISTORY = date(2025, 1, 1)
+
+    def _dates(self, through, *, history=HISTORY, **value):
+        """The rule's dates through *through*, on the default schedule."""
+        return dates_through(
+            resolved_value(unit=RecurrenceUnitEnum.PERIOD, **value),
+            build_calendar(history_opens_on=history), through,
+        )
+
+    def test_every_second_paycheck_keeps_its_phase_across_the_record(self):
+        """From 01-15 every 28 days: 02-12, 03-12, and 04-09 inside the record."""
+        assert self._dates(date(2026, 5, 6), starts_on=date(2026, 1, 15), interval_n=2) == [
+            date(2026, 1, 15), date(2026, 2, 12), date(2026, 3, 12), date(2026, 4, 9),
+        ]
+
+    def test_the_same_rule_with_no_history_stated_starts_at_the_record(self):
+        """No payday below 03-26 is known, so the rule fires on 03-26 and 04-23."""
+        assert self._dates(
+            date(2026, 5, 6), history=None, starts_on=date(2026, 1, 15), interval_n=2,
+        ) == [date(2026, 3, 26), date(2026, 4, 23)]
+
+    def test_a_rule_started_on_a_months_second_payday_skips_the_third(self):
+        """01-15 is January's second payday and 01-29 its third, at most 2 a month.
+
+        02-12 and 02-26 are February's two; 03-12 and 03-26 March's, one on
+        each side of the record's opening.
+        """
+        assert self._dates(date(2026, 4, 8), starts_on=date(2026, 1, 15), max_per_month=2) == [
+            date(2026, 1, 15), date(2026, 2, 12), date(2026, 2, 26),
+            date(2026, 3, 12), date(2026, 3, 26),
+        ]
+
+    def test_a_skipped_paycheck_still_takes_its_place_in_the_month(self):
+        """Every 2nd paycheck from 01-01, at most 1 a month: January's first, and no other.
+
+        In phase: 01-01 (January's 1st), 01-29 (3rd), 02-26 (2nd), 03-26
+        (2nd), 04-23 (2nd).  Counting the rule's own dates would admit all but
+        01-29.
+        """
+        assert self._dates(
+            date(2026, 5, 6), starts_on=date(2026, 1, 1), interval_n=2, max_per_month=1,
+        ) == [date(2026, 1, 1)]
+
+    def test_the_records_first_paycheck_is_its_months_second(self):
+        """At most 1 a month from 03-26: 03-12 was March's first, so April's 04-09 is next.
+
+        With no history stated 03-26 is the first March payday known, and stays.
+        """
+        value = {"starts_on": date(2026, 3, 26), "max_per_month": 1}
+        assert self._dates(date(2026, 4, 30), **value) == [date(2026, 4, 9)]
+        assert self._dates(date(2026, 4, 30), history=None, **value) == [
+            date(2026, 3, 26), date(2026, 4, 9),
+        ]
+
+    def test_a_count_bound_counts_the_paychecks_below_the_record(self):
+        """Five paychecks from 02-12: three below the record and two in it."""
+        assert self._dates(
+            date(2026, 12, 31), starts_on=date(2026, 2, 12),
+            end_bound=EndsAfterOccurrences(count=5),
+        ) == [
+            date(2026, 2, 12), date(2026, 2, 26), date(2026, 3, 12),
+            date(2026, 3, 26), date(2026, 4, 9),
+        ]
+
+    def test_the_calendar_is_asked_for_one_month_however_long_the_walk(self, monkeypatch):
+        """The month's position is asked once and tallied after that (finding#1492).
+
+        It was asked per occurrence, a search of the month's paydays each.
+        2025-01-02 to 2028-07-13 is 1,288 days, so 93 paydays, and eight months
+        in it hold three (January and July 2025; January, July and December
+        2026; July and December 2027; June 2028): 93 - 8 = 85.
+        """
+        asked = []
+
+        def _counted(calendar, day):
+            asked.append(day)
+            return paydays_in_month_through(calendar, day)
+
+        monkeypatch.setattr(_occurrence, "paydays_in_month_through", _counted)
+
+        assert len(self._dates(
+            date(2028, 7, 13), starts_on=date(2025, 1, 2), max_per_month=2,
+        )) == 85
+        assert asked == [date(2025, 1, 2)]
 
 
 @pytest.mark.usefixtures("app")
@@ -495,8 +589,14 @@ class TestThePerMonthCeiling:
         month holds a payday, which a 14-day cadence guarantees.  Graded
         against the placed periods, since a month rule's occurrences are
         dates rather than paydays.
+
+        **They agree from the record's first whole month**, and in its opening
+        month once the owner says their paychecks reach it (step#1084): the
+        record opens 2026-03-26, two weeks after 03-12, so March's 1st is
+        03-12's to fund and the month rule names no saved paycheck for it.
+        The ceiling counts the paydays the calendar KNOWS, so it reads 03-26 as
+        March's first until a history is stated and as its second after.
         """
-        calendar = build_calendar()
         ceilinged = resolved_value(
             unit=RecurrenceUnitEnum.PERIOD, starts_on=date(2026, 3, 26),
             max_per_month=1,
@@ -506,11 +606,14 @@ class TestThePerMonthCeiling:
             placement=PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,
         )
 
-        assert placed_indices(ceilinged, calendar) == placed_indices(
-            monthly_first, calendar,
-        )
-        # 29 calendar months hold a payday between 2026-03-26 and 2028-07-13.
-        assert len(placed_indices(ceilinged, calendar)) == 29
+        stated = build_calendar(history_opens_on=date(2025, 1, 1))
+        from_april = placed_indices(monthly_first, stated)
+        # The 28 calendar months from April 2026 to July 2028.
+        assert len(from_april) == 28
+        assert placed_indices(ceilinged, stated) == from_april
+        unstated = build_calendar()
+        assert placed_indices(monthly_first, unstated) == from_april
+        assert placed_indices(ceilinged, unstated) == [0, *from_april]
 
     def test_a_paycheck_rule_counts_the_CALENDARS_paydays_not_its_own(self):
         """Every 2 paychecks at most 1 a month admits only in-phase MONTH-FIRST paydays.
@@ -530,7 +633,7 @@ class TestThePerMonthCeiling:
         calendar = build_calendar()
         value = resolved_value(
             unit=RecurrenceUnitEnum.PERIOD, starts_on=date(2026, 4, 9),
-            interval_n=2, offset_periods=1, max_per_month=1,
+            interval_n=2, max_per_month=1,
         )
 
         emitted = dates_through(value, calendar, date(2026, 12, 31))

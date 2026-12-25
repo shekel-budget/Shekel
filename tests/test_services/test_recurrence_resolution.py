@@ -26,9 +26,9 @@ all three are gone and the classes that measured them went with them:
   the pair is authored now and :class:`TestTheNominalDayPair` covers the
   invariant that keeps the two fields in step.
 
-What is LEFT for this file to prove is smaller and sharper: the two derivations
-``resolve`` still makes (the pay-period normalisation and the cycle phase), the
-structural invariant on the ``(starts_on, nominal_day)`` pair, and the refusals.
+What is LEFT for this file to prove is smaller and sharper: the one derivation
+``resolve`` still makes (the pay-period normalisation, which is the cycle phase
+too), the structural invariant on the ``(starts_on, nominal_day)`` pair, and the refusals.
 
 The schedule these tests resolve against is the developer's own shape: first
 payday 2026-03-26, 14-day cadence.  That is deliberate rather than arbitrary --
@@ -74,6 +74,7 @@ from app.services.recurrence import (
 from tests._test_helpers import (
     era_of,
     eras_of,
+    walked_phase,
 )
 #: The developer's own schedule shape, so an assertion here can be checked
 #: against the answer measured on live data while building R2b.
@@ -105,6 +106,7 @@ def build_calendar(
     cadence_days: int = _CADENCE_DAYS,
     count: int = _PERIOD_COUNT,
     user_id: int = _USER_ID,
+    history_opens_on: date | None = None,
 ) -> PayCalendar:
     """Return a contiguous calendar, built the way the app builds one.
 
@@ -122,6 +124,8 @@ def build_calendar(
         count: How many periods to build.
         user_id: The owner the calendar declares, which ``resolve`` checks
             against the spec's.
+        history_opens_on: When the owner's paychecks began, or ``None`` for an
+            owner who has not said.
 
     Returns:
         The :class:`~app.services.pay_calendar.PayCalendar`.
@@ -133,7 +137,7 @@ def build_calendar(
         ],
         eras=(era_of(first_payday, cadence_days),),
         user_id=user_id,
-        history_opens_on=None,
+        history_opens_on=history_opens_on,
     )
 
 
@@ -363,6 +367,28 @@ class TestThePayPeriodNormalisation:
 
         assert resolved.starts_on == _FIRST_PAYDAY
 
+    @pytest.mark.parametrize("starts_on, first", [
+        # Inside the paycheck of 2026-01-15 (2026-03-26 less five fortnights).
+        (date(2026, 1, 20), date(2026, 1, 15)),
+        # Below the stated 2025-01-01: its first payday is 2025-01-02, 32
+        # fortnights before 2026-03-26.
+        (date(2024, 6, 1), date(2025, 1, 2)),
+        # Inside the record, where the history changes nothing.
+        (date(2026, 4, 1), _FIRST_PAYDAY),
+    ])
+    def test_a_stated_history_keeps_a_start_from_before_the_record(self, starts_on, first):
+        """An owner who said their paychecks began in 2025 keeps a 2026-01-20 start.
+
+        It named 2026-03-26 until step#1084, so "every 2 paychecks from
+        January" was stored as a rule from the record's first paycheck.
+        """
+        resolved = resolve(
+            spec_for(EVERY_PERIOD, starts_on),
+            build_calendar(history_opens_on=date(2025, 1, 1)),
+        )
+
+        assert resolved.starts_on == first
+
     def test_a_date_past_the_horizon_projects_the_payday(self):
         """The answer is TOTAL, which is what the NOT NULL column requires.
 
@@ -412,13 +438,14 @@ class TestThePayPeriodNormalisation:
 
 @pytest.mark.usefixtures("app")
 class TestThePhaseIsReadOffTheFirstOccurrence:
-    """``offset_periods`` is DERIVED, and from ONE fact.
+    """The phase of an every-N-paychecks rule IS its first occurrence.
 
     **Plan ledger rows D21 and D24 close here.**  The phase used to be read
     from the rule's start PERIOD when the schedule handed in contained it and
     from the stored ``offset_periods`` COLUMN when it did not -- two paths, one
-    of which could disagree with the anchor.  It is the ordinal of the paycheck
-    ``starts_on`` falls in, on every path, and nothing reads the column at all.
+    of which could disagree with the anchor.  The walk counts from the paycheck
+    ``starts_on`` falls in, and since step#1084 nothing holds the phase beside
+    it, so each case reads the paychecks the rule fires on.
     """
 
     def test_it_is_the_ordinal_of_the_starting_paycheck(self):
@@ -437,7 +464,7 @@ class TestThePhaseIsReadOffTheFirstOccurrence:
 
         assert payday(5) == date(2026, 6, 4)
         assert resolved.interval_n == 3
-        assert resolved.offset_periods == 2
+        assert walked_phase(resolved, build_calendar()) == 2
         assert resolved.starts_on == date(2026, 6, 4)
 
     def test_a_mid_period_date_phases_on_the_paycheck_it_falls_in(self):
@@ -456,7 +483,7 @@ class TestThePhaseIsReadOffTheFirstOccurrence:
             build_calendar(),
         )
 
-        assert resolved.offset_periods == 2
+        assert walked_phase(resolved, build_calendar()) == 2
         assert resolved.starts_on == payday(5)
 
     def test_a_loans_first_installment_phases_the_rule_on_its_own_paycheck(self):
@@ -486,7 +513,7 @@ class TestThePhaseIsReadOffTheFirstOccurrence:
             build_calendar(),
         )
 
-        assert resolved.offset_periods == 2
+        assert walked_phase(resolved, build_calendar()) == 2
         assert resolved.starts_on == payday(12) == date(2026, 9, 10)
 
     @pytest.mark.parametrize(
@@ -500,9 +527,8 @@ class TestThePhaseIsReadOffTheFirstOccurrence:
         Re-resolving a rule and comparing it to itself proves IDEMPOTENCE.  It
         does not prove that the stored phase and the stored date describe the
         SAME cadence -- and a neutral review of plan step R7b-4 found two
-        shapes where they did not.  The agreement condition is exact and needs
-        no engine: the period containing ``starts_on`` must be one the walk
-        fires on, i.e. ``(period_index - offset_periods) % interval_n == 0``.
+        shapes where they did not.  There is one date now, and the walk must
+        fire on the period containing it and on every ``interval_n``-th after.
 
         Swept over the COMPLETE phase space for intervals 1..8, reached by
         moving the rule's first occurrence rather than by stating a phase --
@@ -516,46 +542,8 @@ class TestThePhaseIsReadOffTheFirstOccurrence:
 
         resolved = resolve(spec, calendar)
 
-        assert resolved.offset_periods == offset % interval_n
-        containing = [
-            period for period in calendar.periods
-            if period.start_date <= resolved.starts_on <= period.end_date
-        ]
-        assert containing, (
-            f"first occurrence {resolved.starts_on} falls in no period, so "
-            f"the phase cannot be checked"
-        )
-        index = containing[0].period_index
-        assert (index - resolved.offset_periods) % interval_n == 0, (
-            f"first occurrence {resolved.starts_on} lies in period index "
-            f"{index}, which the walk does NOT fire on "
-            f"(offset={resolved.offset_periods}, interval={interval_n})"
-        )
-
-    @pytest.mark.parametrize(
-        "cadence",
-        [
-            EVERY_PERIOD,
-            MONTHLY,
-            QUARTERLY,
-            SEMI_ANNUAL,
-            ANNUAL,
-            MONTHLY_FIRST,
-        ],
-        ids=lambda value: value.label,
-    )
-    def test_no_other_cadence_ever_carries_a_phase(self, cadence):
-        """Only ``Every N Periods`` reads the phase, so only it derives one.
-
-        A rule of any other cadence starting in period index 5 still resolves
-        to phase 0: the derivation is scoped to the PERIOD unit at an interval
-        above 1, so nothing else acquires one.  That is what makes the column
-        meaningless-by-construction for the rest rather than
-        meaningless-by-convention.
-        """
-        assert resolve(
-            spec_for(cadence, payday(5)), build_calendar(),
-        ).offset_periods == 0
+        assert resolved.starts_on == payday(offset)
+        assert walked_phase(resolved, calendar) == offset % interval_n
 
 
 @pytest.mark.usefixtures("app")
@@ -719,7 +707,6 @@ class TestTheMonthCeilingPair:
         """A hand-built resolved value cannot carry the contradiction either."""
         with pytest.raises(RecurrenceResolutionError, match="max_per_month 1"):
             ResolvedRecurrence(
-                offset_periods=0,
                 interval_n=1,
                 unit=RecurrenceUnitEnum.MONTH,
                 starts_on=date(2026, 4, 15),

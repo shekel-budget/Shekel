@@ -472,8 +472,8 @@ def recurrence_spec_with_cadence(
     unchanged.)
 
     **``starts_on`` is the whole of when the rule fires** (ruling **R-R16**): its
-    day is the cycle's day, its month is the cycle's residue class, and the
-    cycle phase is derived from it.  ``nominal_day`` rides beside it for the one
+    day is the cycle's day, its month is the cycle's residue class, and it is
+    the cycle's phase.  ``nominal_day`` rides beside it for the one
     shape a short month loses, and the pair is refused at construction if the
     two disagree.
 

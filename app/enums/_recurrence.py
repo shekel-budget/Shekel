@@ -61,7 +61,8 @@ class PeriodPlacementEnum(enum.Enum):
         period_starting_on_or_after -- the first period whose start_date is
                                       on or after the occurrence (today's
                                       Monthly First: the first paycheck of
-                                      each month).
+                                      each month).  An occurrence a paycheck
+                                      before the record funds has none.
 
     Under the ``period`` unit an occurrence date is a period start, which both
     values resolve to the same period, but for the day an owner typed as the

@@ -65,7 +65,7 @@ class TestBuildRecurrenceRuleFromForm:
 
         Hand-arithmetic: the bound falls in the period whose
         ``period_index`` is 1 (the second seeded period), and
-        ``interval_n = 4``, so ``offset_periods = 1 % 4 = 1``.
+        ``interval_n = 4``, so the rule fires at phase ``1 % 4 = 1``.
 
         The bound named that paycheck through a "First paycheck" ``<select>``
         until plan step R7b-4 and is the paycheck's own payday now; the
@@ -90,8 +90,7 @@ class TestBuildRecurrenceRuleFromForm:
             data["starts_on"] = chosen.start_date
             result = submission_from(data).authored(seed_user["user"].id)
             assert isinstance(result, RecurrenceSpec)
-            # 1 % 4 = 1.  Read through the resolver since plan step
-            # R7c-c dropped the column -- see ``_phase_of``.
+            # 1 % 4 = 1, read off the walk -- see ``_phase_of``.
             assert _phase_of_spec(result) == 1
             assert result.interval_n == 4
             assert result.unit is RecurrenceUnitEnum.PERIOD
@@ -140,15 +139,14 @@ class TestBuildRecurrenceRuleFromForm:
             assert data == {}
             db.session.rollback()
 
-    def test_a_stated_start_date_is_persisted_without_phasing_a_month_rule(
+    def test_a_stated_start_date_is_persisted_as_stated_for_a_month_rule(
         self, app, seed_user, seed_periods_today,
     ):
-        """C2-8: a MONTHLY rule keeps its bound and takes no phase.
+        """C2-8: a MONTHLY rule keeps its bound, whichever paycheck it falls in.
 
-        The bound is stored whatever the cadence, and ``offset_periods`` stays
-        0 -- the paycheck-ordinal derivation is scoped to the ``PERIOD`` unit,
-        so a month-scale rule never acquires one even when its bound falls in
-        a paycheck with a non-zero index.
+        It asserted a phase of 0 beside the bound until step#1084 deleted the
+        value: a paycheck rule's phase is its first occurrence, and no other
+        cadence has one to state.
 
         It stated the bound as a start-period FK until plan step R7b-4; the
         two assertions that survive are the ones about the RULE rather than
@@ -168,7 +166,5 @@ class TestBuildRecurrenceRuleFromForm:
             result = submission_from(data).authored(seed_user["user"].id)
             assert isinstance(result, RecurrenceSpec)
             assert result.starts_on == own_period.start_date
-            # The phase is PERIOD-unit only, whatever the bound's index.
-            assert _phase_of_spec(result) == 0
             assert result.unit is RecurrenceUnitEnum.MONTH
             db.session.rollback()

@@ -396,7 +396,6 @@ class TestItRefusesWhatItCannotWord:
         hand-built with a non-member because every real member IS worded.
         """
         not_a_unit = ResolvedRecurrence(
-            offset_periods=0,
             interval_n=1,
             unit="every blue moon",
             starts_on=date(2026, 4, 22),
@@ -428,7 +427,6 @@ class TestItRefusesWhatItCannotWord:
         """
         monkeypatch.setitem(_describe._UNIT_PLURALS, "fortnight", "fortnights")
         half_worded = ResolvedRecurrence(
-            offset_periods=0,
             interval_n=2,
             unit="fortnight",
             starts_on=date(2026, 4, 22),
@@ -457,7 +455,6 @@ class TestItRefusesWhatItCannotWord:
         the LEAD is what survived it.)
         """
         unworded = ResolvedRecurrence(
-            offset_periods=0,
             interval_n=1,
             unit=RecurrenceUnitEnum.MONTH,
             starts_on=date(2026, 4, 22),
@@ -683,7 +680,6 @@ class TestTheDeferredCollapseNamesItsPlacement:
         # A stand-in for the placement R11 adds; wording it is all this needs.
         advance = "PERIOD_BEFORE_THE_CONTAINING_ONE"
         resolved = ResolvedRecurrence(
-            offset_periods=0,
             interval_n=1,
             unit=RecurrenceUnitEnum.MONTH,
             starts_on=date(2026, 3, 1),

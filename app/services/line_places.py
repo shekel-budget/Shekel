@@ -212,11 +212,13 @@ class DefinitionLine:
             day: A date of the line, or one typed.
 
         Returns:
-            The payday, or *day* for a line that repeats any other way.
+            The payday, or *day* for a line that repeats any other way and for a day
+            before every payday the calendar knows, which is in no paycheck.
         """
         if self.resolved.unit is not RecurrenceUnitEnum.PERIOD:
             return day
-        return payday_covering(self.ctx.calendar(), day)
+        payday = payday_covering(self.ctx.calendar(), day)
+        return day if payday is None else payday
 
     def of_this_rhythm(self, places: Iterable[LinePlace]) -> Iterator[LinePlace]:
         """Return those of *places* that are of the rhythm the definition has now.

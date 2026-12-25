@@ -64,8 +64,8 @@ from app.services.pay_calendar import (
     DerivedPeriod,
     PayCalendar,
     era_index_at,
-    paychecks_from,
     payday_covering,
+    paydays_from,
     paydays_in_month_through,
     span_starting_on_or_after,
 )
@@ -535,10 +535,7 @@ def _lets_through(calendar: PayCalendar, payday: date, limit: int) -> bool:
 
 def _paydays_after(calendar: PayCalendar, day: date) -> Iterator[date]:
     """Yield *calendar*'s paydays after *day*, saved and then projected."""
-    return (
-        period.start_date for period in paychecks_from(calendar, day)
-        if period.start_date > day
-    )
+    return (payday for payday in paydays_from(calendar, day) if payday > day)
 
 
 def _step_to(calendar: PayCalendar, payday: date) -> object:

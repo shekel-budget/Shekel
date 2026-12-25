@@ -130,6 +130,9 @@ from ._refusal import no_period_refusal
 from ._rhythm import (
     cadence_on,
     first_paycheck_at,
+    payday_covering,
+    payday_on_or_after,
+    paydays_from,
     paydays_in_month_through,
     paydays_in_year_before,
     projection_paydays_in_month_through,
@@ -143,7 +146,7 @@ from ._searches import (
     opening_payday,
     period_by_id,
 )
-from ._walks import paychecks_from, payday_covering, span_starting_on_or_after
+from ._walks import span_starting_on_or_after
 from ._window import PeriodWindow
 
 __all__ = [
@@ -176,9 +179,10 @@ __all__ = [
     "nominal_payday",
     "opening_payday",
     "opening_rephase",
-    "paychecks_from",
-    "payday_covering",
     "span_starting_on_or_after",
+    "payday_covering",
+    "payday_on_or_after",
+    "paydays_from",
     "paydays_in_month_through",
     "payday_after",
     "paydays_in_year_before",

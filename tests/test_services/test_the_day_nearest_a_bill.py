@@ -29,8 +29,7 @@ _YEAR = RecurrenceUnitEnum.YEAR
 def _every(unit, typed, reading=None):
     """The repeat every 1 *unit* from the day *typed*, read by its weekday as *reading*."""
     return ResolvedRecurrence(
-        unit=unit, interval_n=1, offset_periods=0,
-        starts_on=typed, starts_at_place=FIRST_PLACE_IN_LINE,
+        unit=unit, interval_n=1, starts_on=typed, starts_at_place=FIRST_PLACE_IN_LINE,
         placement=PeriodPlacementEnum.CONTAINING_DATE, shift=BusinessDayShiftEnum.NONE,
         closing=Closing(authored=NEVER_ENDS),
         nominal_day=None, max_per_month=None, weekday_reading=reading,

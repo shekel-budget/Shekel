@@ -651,7 +651,7 @@ class TestTheParallelRunFiringControls:
     to fire", and "ask of every harness: can it SEE the code under test?"
     Each of the three controls patches inside
     ``app.services.recurrence._placement`` -- the module that BINDS the two
-    names the composition reads, ``_placement_search`` (read by
+    names the composition reads, ``_searches`` (read by
     ``occurrence_placements``) and ``occurrences`` (read by ``_walk``), since
     plan step salary:R15-a moved the placement half there; a patch on
     ``_occurrence`` would leave this leaf's own binding untouched and fire
@@ -669,26 +669,26 @@ class TestTheParallelRunFiringControls:
         sighted, and a perturbation confined to the 12 declared divergences
         would satisfy it while the gate stayed green.
         """
-        real_search = _placement._placement_search
+        real_searches = _placement._searches
 
         def shifted(calendar, placement):
-            inner = real_search(calendar, placement)
+            searches = real_searches(calendar, placement)
 
             def one_later(day):
-                placed = inner(day)
+                placed = searches.saved(day)
                 if placed is None:
                     return None
                 return calendar.period_starting_on_or_after(
                     placed.end_date + timedelta(days=1),
                 )
 
-            return one_later
+            return searches._replace(saved=one_later)
 
-        # ``_placement_search`` and not ``place``: the composition resolves the
+        # ``_searches`` and not ``place``: the composition resolves the
         # search ONCE per call rather than going through the public wrapper, so
         # patching ``place`` leaves the harness blind.  This control caught
         # exactly that when the eager-refusal restructure introduced it.
-        monkeypatch.setattr(_placement, "_placement_search", shifted)
+        monkeypatch.setattr(_placement, "_searches", shifted)
 
         with pytest.raises(AssertionError):
             TestTheParallelRun().\

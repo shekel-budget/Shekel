@@ -13,8 +13,8 @@ from app.services.auth_service import hash_password
 from app.exceptions import NotFoundError, ValidationError
 from app import ref_cache
 from app.enums import RoleEnum
-from app.services import status_seam
 from tests._cards import add_card
+from tests._events import paid
 from tests._test_helpers import (
     typed,
     generate_row_of,
@@ -23,7 +23,6 @@ from tests._test_helpers import (
     purchases_of,
     record_paydays_across_a_hole,
     rhythm_of,
-    settlement_if_settling,
 )
 
 
@@ -251,12 +250,7 @@ class TestCreateEntry:
 
             # Reload transaction in this session context.
             txn = db.session.get(Transaction, txn_id)
-            done = db.session.query(Status).filter_by(name="Paid").one()
-            # Through the seam, which writes the settle day in the same call --
-            # a bare status assign leaves the row settled-but-undated, which
-            # every reader now refuses (plan step X-f1).
-            status_seam.apply_status_change(txn, done.id, settlement=settlement_if_settling(txn, done.id))
-            db.session.flush()
+            paid(txn)
 
             with pytest.raises(ValidationError, match="has settled"):
                 entry_service.create_entry(

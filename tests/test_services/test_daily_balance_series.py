@@ -47,77 +47,38 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import StatusEnum, TxnTypeEnum
-from app.models.transaction_entry import TransactionEntry
+from app.enums import StatusEnum
 from app.services import balance_at
 from app.services.scenario_resolver import get_baseline_scenario
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
+    add_txn,
     append_balance_assertion,
-    default_settle_day,
-    figure_source_columns,
     freeze_today,
     last_covered_day,
     mark_purchase_settled,
-    one_off_row_of,
-    settle_day_columns,
+    purchase_row,
     settle_instant_on,
-    cover_bare_settled_row,
 )
 
 _APR_FIRST = date(2026, 4, 1)
 _APR_LAST = date(2026, 4, 30)
 
 
-def _add_txn(
-    db, seed_user, period, name, amount, *,
-    is_income=False, due_date=None,
-    status=StatusEnum.PROJECTED, settled_amount=None, is_envelope=False,
-):
-    """Insert one transaction on ``period`` for the seed user's account."""
-    type_id = ref_cache.txn_type_id(
-        TxnTypeEnum.INCOME if is_income else TxnTypeEnum.EXPENSE,
-    )
-    status_id = ref_cache.status_id(status)
-    txn = one_off_row_of(
-        period,
-        name=name,
-        amount=Decimal(str(amount)),
-        user_id=period.user_id,
-        account_id=seed_user["account"].id,
-        scenario_id=seed_user["scenario"].id,
-        transaction_type_id=type_id,
-        due_date=due_date,
-        is_envelope=is_envelope,
-    )
-    txn.status_id = status_id
-    # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-    # record is the covering movement written after the flush (X-bi-4b-2).
-    for _column, _value in settle_day_columns(default_settle_day(period, status_id)).items():
-        setattr(txn, _column, _value)
-    db.session.flush()
-    if default_settle_day(period, status_id) is not None:
-        cover_bare_settled_row(db.session, txn, amount, settled_amount)
-    return txn
-
-
 def _seed_april(db, seed_user, seed_periods):
     """Seed the April scenario described in the module docstring."""
     p6, p7, p8 = seed_periods[6], seed_periods[7], seed_periods[8]
-    _add_txn(db, seed_user, p6, "Rent", "500.00", due_date=date(2026, 4, 5))
-    _add_txn(
-        db, seed_user, p6, "Salary", "2000.00",
+    add_txn(db.session, seed_user, p6, "Rent", "500.00", due_date=date(2026, 4, 5))
+    add_txn(
+        db.session, seed_user, p6, "Salary", "2000.00",
         is_income=True, due_date=date(2026, 4, 9),
     )
-    _add_txn(db, seed_user, p7, "Car", "800.00", due_date=date(2026, 4, 20))
-    _add_txn(
-        db, seed_user, p7, "Salary", "2000.00",
+    add_txn(db.session, seed_user, p7, "Car", "800.00", due_date=date(2026, 4, 20))
+    add_txn(
+        db.session, seed_user, p7, "Salary", "2000.00",
         is_income=True, due_date=date(2026, 4, 23),
     )
-    _add_txn(
-        db, seed_user, p8, "Groceries", "300.00", due_date=date(2026, 4, 24),
-    )
+    add_txn(db.session, seed_user, p8, "Groceries", "300.00", due_date=date(2026, 4, 24))
     db.session.commit()
 
 
@@ -262,11 +223,8 @@ class TestDailySeriesEdges:
 
         The row is dated on its pay period's start -- period 7's 2026-04-10 --
         so the line drops ``$150`` there and stays down.  It reached that day
-        through a NULL-``paid_at`` FALLBACK until plan step X-f1, and the day is
-        the same one: the bare builder now states it rather than letting each
-        reader substitute it.  What the fixture buys is unchanged -- a day that
-        is deterministic under a frozen clock -- and what X-f1 changed is that
-        the day is a recorded fact rather than a reader's opinion.
+        through a NULL-``paid_at`` FALLBACK until plan step X-f1, which made the
+        day a recorded fact rather than a reader's opinion.
 
         The row is paid on that day, April 10, and the line is read as of March
         20, so April's unpaid rows still stand on their own dates.
@@ -275,10 +233,9 @@ class TestDailySeriesEdges:
         freeze_today(monkeypatch, date(2026, 4, 10))
         with app.app_context():
             _seed_april(db, seed_user, seed_periods)
-            _add_txn(
-                db, seed_user, seed_periods[7], "Paid bill", "150.00",
-                due_date=date(2026, 4, 21),
-                status=StatusEnum.DONE, settled_amount="150.00",
+            add_txn(
+                db.session, seed_user, seed_periods[7], "Paid bill", "150.00",
+                due_date=date(2026, 4, 21), status_enum=StatusEnum.DONE, settled_amount="150.00",
             )
             db.session.commit()
             series = _april_series(seed_user, as_of=read_on)
@@ -325,19 +282,13 @@ class TestDailySeriesEdges:
         """
         with app.app_context():
             account = seed_user["account"]
-            txn = _add_txn(
-                db, seed_user, seed_periods[6], "Groceries", "500.00",
+            txn = add_txn(
+                db.session, seed_user, seed_periods[6], "Groceries", "500.00",
                 due_date=date(2026, 4, 5), is_envelope=True,
             )
-            entry = TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-                user_id=seed_user["user"].id,
-                amount=Decimal("300.00"),
-                description="Confirmed purchase",
-                purchased_on=date(2026, 3, 19),
+            entry = purchase_row(
+                txn, Decimal("300.00"), date(2026, 3, 19), description="Confirmed purchase",
             )
-            db.session.add(entry)
             # The user read their bank balance on Mar 19 and it still showed
             # $1,000.00 -- no settled row has moved the account, so this
             # assertion books nothing.
@@ -371,8 +322,8 @@ class TestDailySeriesEdges:
         04-09 rather than escaping into period 7.
         """
         with app.app_context():
-            _add_txn(
-                db, seed_user, seed_periods[6], "Stray", "100.00",
+            add_txn(
+                db.session, seed_user, seed_periods[6], "Stray", "100.00",
                 due_date=date(2026, 4, 20),
             )
             db.session.commit()

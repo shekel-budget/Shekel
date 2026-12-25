@@ -5,8 +5,6 @@ model derives, settled or not.
 from datetime import timedelta
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.services import spending_analysis, status_seam, template_amount_service
 from app.utils.dates import display_today
 from app.services.cash_ledger import amounts_by_key, derived_amount_basis
@@ -15,16 +13,15 @@ from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import compute_spending_report
 from app.services.spending_report_service._surprises import _MAX_SURPRISES, _build_surprises
 from tests._test_helpers import (
-    cover_bare_settled_row,
     create_savings_account,
     create_settled_transfer,
     generate_row_of,
     make_expense_template,
     priced_alone,
-    settle_day_columns,
     state_template_price,
 )
 from tests._definition_price import newest_price
+from tests._events import paid
 
 from ._helpers import _txn, _pp_window
 
@@ -406,16 +403,11 @@ class TestASettledRowWhosePlanIsDerivedIsPriced:
 
             # The engine's row, due on the paycheck's own start (what
             # ``compute_due_date`` derives for an every-paycheck definition),
-            # then SETTLED on that day at $125.00 -- the record laid on bare,
-            # through the one door a bare-built settlement goes through.
+            # then paid on that day at $125.00.
             txn = generate_row_of(template, period)
             due = txn.due_date
             assert due == period.start_date
-            txn.status_id = ref_cache.status_id(StatusEnum.DONE)
-            for column, value in settle_day_columns(due).items():
-                setattr(txn, column, value)
-            db.session.flush()
-            cover_bare_settled_row(db.session, txn, "125.00")
+            paid(txn, on=due, amount=Decimal("125.00"))
             db.session.commit()
 
             surprises = _build_surprises(

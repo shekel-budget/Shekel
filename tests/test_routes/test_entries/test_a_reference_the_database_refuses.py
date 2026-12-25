@@ -44,11 +44,11 @@ _NO_ROW = -1
     ],
 )
 def test_the_door_answers_its_list_and_a_400(
-    auth_client, seed_user, seed_entry_template, monkeypatch, act, method, suffix, form,
+    auth_client, seed_entry_template, monkeypatch, act, method, suffix, form,
 ):
     """Add, edit and delete: a 400 saying so, over the list as it is stored: Kroger $50.00."""
     txn = seed_entry_template["transaction"]
-    kroger = _add_entry(txn, seed_user, "50.00", "Kroger")
+    kroger = _add_entry(txn, "50.00", "Kroger")
     kroger_id, owner_id, account_id = kroger.id, txn.user_id, txn.account_id
     url = f"/transactions/{txn.id}/entries{suffix.format(entry_id=kroger_id)}"
 

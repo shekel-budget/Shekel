@@ -7,21 +7,18 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.models.ref import TransactionType
 from app import ref_cache
-from app.enums import StatusEnum, TxnTypeEnum
-from app.services import status_seam
+from app.enums import TxnTypeEnum
 
+from tests._events import bought, paid
 from tests._test_helpers import (
     field_is_disabled,
-    figure_source_columns,
     generate_row_of,
     make_expense_template,
     one_off_row_of,
     resolved_amount,
-    settlement_if_settling,
     leftover_answer_for,
 )
 from app.services.row_valuation import settled_figure
@@ -154,12 +151,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             # step **balance:X-am** deleted that status.  The button is gated
             # on ``Status.is_settled``, so the first step was always the one
             # that suppressed it.
-            status_seam.apply_status_change(
-                txn, ref_cache.status_id(StatusEnum.DONE),
-                settlement=settlement_if_settling(
-                    txn, ref_cache.status_id(StatusEnum.DONE),
-                ),
-            )
+            paid(txn)
             db.session.commit()
             settled_html = auth_client.get(
                 f"/transactions/{txn.id}/full-edit"
@@ -375,18 +367,12 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
                 category_id=seed_user["categories"]["Groceries"].id,
                 is_envelope=True,
             )
-            db.session.add(TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id,
-                account_id=txn.account_id,
-                owner_id=txn.user_id,
-                user_id=seed_user["user"].id,
-                # A refund larger than the envelope holds, which is the shape
-                # a cross-period merchant credit files (ruling R-II).
-                amount=Decimal("-86.67"),
+            # A refund larger than the envelope holds, which is the shape
+            # a cross-period merchant credit files (ruling R-II).
+            bought(
+                txn, Decimal("-86.67"), seed_periods_today[0].start_date,
                 description="Amazon refund",
-                purchased_on=seed_periods_today[0].start_date,
-            ))
+            )
             db.session.commit()
 
             html = auth_client.get(f"/transactions/{txn.id}/cell").data.decode()

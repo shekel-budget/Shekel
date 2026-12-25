@@ -10,6 +10,7 @@ from app.models.salary_profile import SalaryProfile
 
 from app.services import calendar_service, paycheck_calculator
 from tests._test_helpers import (
+    add_txn,
     era_of,
     eras_of,
     make_income_template,
@@ -25,8 +26,6 @@ from app.services.pay_calendar import (
     paydays_in_month_through,
     projection_paydays_in_month_through,
 )
-
-from ._helpers import _add_transaction
 
 
 # ── Third Paycheck Tests ─────────────────────────────────────────────
@@ -338,11 +337,11 @@ class TestYearOverview:
     def test_year_overview_annual_totals(self, app, seed_user, seed_periods, db):
         """Annual totals equal the sum of all monthly totals."""
         with app.app_context():
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, seed_periods[0], "Income", "5000.00",
                 is_income=True, due_date=date(2026, 1, 2),
             )
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, seed_periods[0], "Expense", "1000.00",
                 due_date=date(2026, 1, 5),
             )
@@ -365,7 +364,7 @@ class TestYearOverview:
         """Months without data have zero totals and empty day_entries."""
         with app.app_context():
             # Only add data in January.
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, seed_periods[0], "Jan Item", "100.00",
                 due_date=date(2026, 1, 5),
             )
@@ -386,11 +385,11 @@ class TestYearOverview:
     def test_year_overview_no_double_counting(self, app, seed_user, seed_periods, db):
         """Sum of all month totals equals total across all unique transactions."""
         with app.app_context():
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, seed_periods[0], "Inc", "3000.00",
                 is_income=True, due_date=date(2026, 1, 2),
             )
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, seed_periods[0], "Exp", "500.00",
                 due_date=date(2026, 1, 10),
             )

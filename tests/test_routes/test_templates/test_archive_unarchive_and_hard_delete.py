@@ -15,16 +15,16 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.utils.archive_helpers import HeldMovements
 from app.utils.db_errors import sqlstate_of
-from app.services import status_seam, transaction_service
+from app.services import transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.row_valuation import settled_figure
+from tests._events import paid
 from tests._test_helpers import (
     all_periods,
     create_account_of_type,
     generate_row_of,
     make_income_template,
-    settlement_if_settling,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 
@@ -390,18 +390,10 @@ class TestTemplateHardDelete:
             db.session.commit()
 
             # Mark one transaction as Paid.
-            paid_status = db.session.query(Status).filter_by(name="Paid").one()
             txn = db.session.query(Transaction).filter_by(
                 template_id=template.id,
             ).first()
-            # Through the real seam, which writes the whole settlement record
-            # in one act -- the day, the figure and how it is known (plan step
-            # X-au-c3).  A bare status assign leaves a state the record's own
-            # CHECKs refuse.
-            status_seam.apply_status_change(
-                txn, paid_status.id,
-                settlement=settlement_if_settling(txn, paid_status.id),
-            )
+            paid(txn)
             db.session.commit()
 
             resp = auth_client.post(
@@ -417,6 +409,7 @@ class TestTemplateHardDelete:
             assert template.is_active is False
 
             # The Paid transaction is untouched.
+            paid_status = db.session.query(Status).filter_by(name="Paid").one()
             db.session.refresh(txn)
             assert txn.status_id == paid_status.id
             assert txn.is_deleted is False
@@ -446,18 +439,10 @@ class TestTemplateHardDelete:
             db.session.commit()
 
             # Mark one transaction as Paid.
-            paid_status = db.session.query(Status).filter_by(name="Paid").one()
             txn = db.session.query(Transaction).filter_by(
                 template_id=template.id,
             ).first()
-            # Through the real seam, which writes the whole settlement record
-            # in one act -- the day, the figure and how it is known (plan step
-            # X-au-c3).  A bare status assign leaves a state the record's own
-            # CHECKs refuse.
-            status_seam.apply_status_change(
-                txn, paid_status.id,
-                settlement=settlement_if_settling(txn, paid_status.id),
-            )
+            paid(txn)
 
             # Pre-archive the template.
             template.is_active = False

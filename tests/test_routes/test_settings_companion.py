@@ -7,7 +7,6 @@ creation, editing, deactivation, reactivation, and the security
 guards that protect these owner-only routes.
 """
 
-from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -19,9 +18,14 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.user import User, UserSettings
 from app.services.auth_service import verify_password
 from app.exceptions import AuthError
+from app.utils.dates import display_today
 from tests._companions import another_owners_companion
 from tests._sign_in import stranger_signs_in
-from tests._test_helpers import figure_source_columns, generate_row_of, make_expense_template
+from tests._test_helpers import (
+    generate_row_of,
+    make_expense_template,
+    purchase_row,
+)
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
@@ -533,15 +537,9 @@ class TestDeactivateCompanion:
         )
         txn = generate_row_of(template, seed_periods_today[0])
 
-        entry = TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-            user_id=comp.id,
-            amount=Decimal("42.50"),
-            description="Kroger",
-            purchased_on=date.today(),
+        entry = purchase_row(
+            txn, Decimal("42.50"), display_today(), description="Kroger", by=comp,
         )
-        db.session.add(entry)
         db.session.commit()
         entry_id = entry.id
 

@@ -21,7 +21,7 @@ def create_envelope_txn(seed_user, db_session, period, name, estimated):
     duplicate-code finding) and the row is the one the application makes
     rather than a hand-built copy of it (plan step balance:X-cf).  The
     envelope's budget is the template's stated price, which the derived row
-    reads; the caller attaches entries via :func:`add_entry` and commits.
+    reads; the caller records purchases with :func:`tests._events.bought` and commits.
 
     Args:
         seed_user: The ``seed_user`` fixture dict.
@@ -39,6 +39,33 @@ def create_envelope_txn(seed_user, db_session, period, name, estimated):
         name=name, category_key="Groceries", is_envelope=True,
     )
     return generate_row_of(template, period)
+
+
+def create_spent_envelope(seed_user, db_session, period, name, amounts):
+    """Create an envelope budgeted at $0.00 and paid today, worth its purchases (flushed).
+
+    A negative total is one an envelope alone can have: a bill's own amount is never below
+    zero, so a refund is a negative purchase (ruling **bank_import:R-II**).
+
+    Args:
+        seed_user: The ``seed_user`` fixture dict.
+        db_session: The test ``db.session``.
+        period: The pay period it is in, on whose payday each purchase was made.
+        name: The template / transaction name.
+        amounts: What each purchase cost, strings; a refund is negative.
+
+    Returns:
+        The paid :class:`~app.models.transaction.Transaction`.
+    """
+    # pylint: disable=import-outside-toplevel  -- same circular-dep
+    # avoidance as the loan helpers in ``_loans.py``.
+    from tests._events import bought, paid
+
+    txn = create_envelope_txn(seed_user, db_session, period, name, Decimal("0.00"))
+    for amount in amounts:
+        bought(txn, Decimal(amount), period.start_date)
+    paid(txn)
+    return txn
 
 
 def make_expense_template(

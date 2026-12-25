@@ -5,8 +5,8 @@ from decimal import Decimal
 
 from app.services.cash_ledger._amounts import _entry_aware_amount
 from app.models.account import Account
+from tests._events import bought
 from tests._test_helpers import (
-    add_entry,
     create_envelope_txn,
     reassert_balance_on,
     settle_instant_on,
@@ -164,9 +164,7 @@ class TestTheRecordedPostingDay:
                 seed_user, db.session, seed_periods[1], "Groceries",
                 Decimal("500.00"),
             )
-            add_entry(
-                db.session, seed_user, txn, Decimal("200.00"), _PURCHASED_ON,
-            )
+            bought(txn, Decimal("200.00"), _PURCHASED_ON)
             db.session.commit()
 
             assert txn.entries[0].settled_on is None

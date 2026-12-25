@@ -99,13 +99,7 @@ class TestCanonicalProducerRouting:
                 estimated=Decimal("500.00"),
             )
             for amt in (Decimal("20.00"), Decimal("15.71"), Decimal("10.00")):
-                _add_entry(
-                    db.session,
-                    txn=txn,
-                    user_id=seed_user["user"].id,
-                    amount=amt,
-                    is_settled=True,
-                )
+                _add_entry(txn, amt)
             db.session.commit()
 
             # Grid value: ``balance_at.grid_balance_view`` is the seam entry the
@@ -214,13 +208,7 @@ class TestCanonicalProducerRouting:
                 name="HYSA Groceries",
             )
             for amt in (Decimal("20.00"), Decimal("15.71"), Decimal("10.00")):
-                _add_entry(
-                    db.session,
-                    txn=txn,
-                    user_id=seed_user["user"].id,
-                    amount=amt,
-                    is_settled=True,
-                )
+                _add_entry(txn, amt)
             db.session.commit()
 
             result = savings_dashboard_service.compute_dashboard_data(

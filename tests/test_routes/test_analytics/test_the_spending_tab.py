@@ -2,12 +2,11 @@
 
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import StatusEnum
-from app.services import status_seam
-
-from tests._test_helpers import create_account_of_type, set_default_grid_account
-from tests._test_helpers import add_entry, create_envelope_txn, settlement_if_settling
+from tests._test_helpers import (
+    create_account_of_type,
+    create_spent_envelope,
+    set_default_grid_account,
+)
 from app.routes.analytics_view import _bar_pct, _history_note, _size_lens_rows
 from app.services.spending_report_service import (
     SeriesPoint,
@@ -36,11 +35,11 @@ class TestSpendingTab:
         60% / 25% / 15%.
         """
         with app.app_context():
-            _settled_spending_txn(db, seed_user, seed_periods[0], "Rent",
+            _settled_spending_txn(seed_user, seed_periods[0], "Rent",
                                   "Rent", "1200.00")
-            _settled_spending_txn(db, seed_user, seed_periods[0], "Food",
+            _settled_spending_txn(seed_user, seed_periods[0], "Food",
                                   "Groceries", "500.00")
-            _settled_spending_txn(db, seed_user, seed_periods[0], "Car",
+            _settled_spending_txn(seed_user, seed_periods[0], "Car",
                                   "Car Payment", "300.00")
             db.session.commit()
 
@@ -78,9 +77,9 @@ class TestSpendingTab:
         rendered as a spent-more (danger) direction.
         """
         with app.app_context():
-            _settled_spending_txn(db, seed_user, seed_periods[0], "JanRent",
+            _settled_spending_txn(seed_user, seed_periods[0], "JanRent",
                                   "Rent", "1000.00")
-            _settled_spending_txn(db, seed_user, seed_periods[3], "FebRent",
+            _settled_spending_txn(seed_user, seed_periods[3], "FebRent",
                                   "Rent", "1500.00")
             db.session.commit()
 
@@ -109,9 +108,9 @@ class TestSpendingTab:
         ALL surprises is +45.
         """
         with app.app_context():
-            _settled_spending_txn(db, seed_user, seed_periods[0], "Electric Bill",
+            _settled_spending_txn(seed_user, seed_periods[0], "Electric Bill",
                                   "Rent", "100.00", actual="145.00")
-            _settled_spending_txn(db, seed_user, seed_periods[0], "Rent Exact",
+            _settled_spending_txn(seed_user, seed_periods[0], "Rent Exact",
                                   "Rent", "1200.00", actual="1200.00")
             db.session.commit()
 
@@ -143,9 +142,9 @@ class TestSpendingTab:
         and sparklines are retired (D7).
         """
         with app.app_context():
-            _settled_spending_txn(db, seed_user, seed_periods[0], "JanRent",
+            _settled_spending_txn(seed_user, seed_periods[0], "JanRent",
                                   "Rent", "1000.00")
-            _settled_spending_txn(db, seed_user, seed_periods[3], "FebFood",
+            _settled_spending_txn(seed_user, seed_periods[3], "FebFood",
                                   "Groceries", "460.00")
             db.session.commit()
 
@@ -422,22 +421,8 @@ class TestTheHeroStatesBOTHBasesWhenTheyDiffer:
         shape is an ENVELOPE whose entries net below zero, which is the shape
         ruling **bank_import:R-II** actually creates.
         """
-        txn = create_envelope_txn(
-            seed_user, db.session, period, name, Decimal("0.00"),
-        )
+        txn = create_spent_envelope(seed_user, db.session, period, name, amounts)
         txn.category_id = seed_user["categories"][category_key].id
-        for amount in amounts:
-            add_entry(
-                db.session, seed_user, txn, Decimal(amount),
-                period.start_date,
-            )
-        status_seam.apply_status_change(
-            txn, ref_cache.status_id(StatusEnum.DONE),
-            settlement=settlement_if_settling(
-                txn, ref_cache.status_id(StatusEnum.DONE),
-            ),
-        )
-        db.session.flush()
         return txn
 
     def test_a_refunded_month_states_what_MOVED_beside_the_net(

@@ -199,7 +199,7 @@ def pays_a_card(transfer: Transfer | TransferTemplate) -> bool:
     its rows alike, since both name the account the money goes to
     (``to_account``).  Three readers leave such a payment out of a total because
     the card's bills are already in it, so counting the payment too counted
-    one purchase twice: the Spending report, of a settled leg
+    one purchase twice: the Spending report, of a transfer's leg
     (``spending_analysis._pays_a_card``, task#2932,
     ruling#2926), the Recurring page, of a definition
     (``recurring_view``, task#3530, ruling#3527), and the

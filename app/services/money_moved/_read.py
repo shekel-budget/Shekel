@@ -119,6 +119,7 @@ def _share(
         is_purchase=not entry.covers_settlement,
         happened=_happened(entry, bank_day),
         name=entry.description,
+        version=entry.version_id,
     )
 
 
@@ -132,7 +133,20 @@ def share_of(entry: TransactionEntry) -> Share:
     Returns:
         The :class:`~._share.Share`.
     """
-    plan = movement_parent(entry)
+    return _share_under(entry, movement_parent(entry))
+
+
+def _share_under(entry: TransactionEntry, plan: PlanItem) -> Share:
+    """Return one movement as its share, asking its bank line where its plan is a leg.
+
+    Args:
+        entry: The movement.
+        plan: Its plan row, or the transfer leg whose record it is.
+
+    Returns:
+        The :class:`~._share.Share`, the same for whoever asks: by the movement
+        (:func:`share_of`) or by the plan (:func:`~._plan.payment_of`).
+    """
     if isinstance(plan, Transaction):
         return _share(entry, plan)
     return _leg_shares([plan])[0]

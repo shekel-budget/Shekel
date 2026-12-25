@@ -42,7 +42,7 @@ class SpendingWindow:
     # Pylint: ``duplicate-code`` -- incidental structural similarity with the
     # ``StatementWindow`` four-field selector.  They are deliberately separate
     # value objects in separate bounded contexts (a spending window scopes
-    # settled-expense attribution; a statement window scopes a confirmed-ledger
+    # expense attribution; a statement window scopes a confirmed-ledger
     # paid-date basis), so a shared base would couple two unrelated attribution
     # rules (coding-standards rule 13).  One-sided disable so ``StatementWindow``
     # stays the un-disabled anchor.
@@ -123,7 +123,7 @@ class HeroFigures:
     """The Spending hero band.
 
     Attributes:
-        spent_total: Total settled spend in the chosen window, NET -- refunds
+        spent_total: What was spent in the chosen window, NET -- refunds
             reduce it (ruling **bank_import:R-II**).
         moved_total: What the window MOVED through its categories, ignoring
             direction (:func:`~._breakdown._share_base`).  **It is here because
@@ -143,8 +143,8 @@ class HeroFigures:
         vs_average: Comparison against the trailing same-type window average.
         payment_timing: The window's timeliness dict
             (``total_bills_paid`` / ``paid_on_time`` / ``paid_late`` /
-            ``avg_days_before_due``), or ``None`` when no bill in the window
-            has both a paid date and a due date.
+            ``avg_days_before_due``), or ``None`` when no item in the window
+            holds a payment and a due date.
     """
 
     spent_total: Decimal
@@ -166,11 +166,11 @@ class SeriesPoint:
             ``"pay_period"`` series can hold one, since a ``"month"`` /
             ``"year"`` series is calendar arithmetic and always names a
             window.
-        total: The window's settled spend, or ``None`` when the window
+        total: What was spent in the window, or ``None`` when the window
             overlaps no pay period (before the user's history) -- the chart
             renders such a point as a baseline tick, and the vs-average
-            derivation excludes it.  A window with periods but no settled
-            spend is ``Decimal("0")`` (a real lean window that DOES count
+            derivation excludes it.  A window with periods but no
+            spending is ``Decimal("0")`` (a real lean window that DOES count
             toward the average).
     """
 
@@ -185,7 +185,7 @@ class SpendingItemRow:
     Attributes:
         category_id: The category's id (``0`` for the Uncategorized bucket).
         item_name: The category item label.
-        amount: Settled spend for this category in the window.  **SIGNED, and
+        amount: What was spent in this category in the window.  **SIGNED, and
             negative for a category its refunds carried below zero** (ruling
             **bank_import:R-II**).
         share: ``amount`` as a fraction of what the window MOVED -- the sum
@@ -203,12 +203,11 @@ class SpendingItemRow:
             without one.  Zero only where nothing moved at all.
         delta: ``amount`` minus the category's prior-window spend (signed;
             the D7 window-over-window change basis).
-        is_new: ``True`` when the prior window held NO row for this category.
-            **Absence, never a zero total** (plan step
-            ``bank_import:X-gj-2b-3``): an envelope settled with no purchases
-            contributes ``0`` and a category whose refunds cancelled its
-            purchases now does too, so a zero prior total is not an absent one.
-            Rendered as a "new" badge instead of a percent of zero.
+        is_new: ``True`` when NO money was recorded in this category in the prior
+            window (**ruling#6879**).  **Absence, never a zero total** (plan step
+            ``bank_import:X-gj-2b-3``): a category whose refunds cancelled its
+            purchases totals ``0`` and is not new.  Rendered as a "new" badge
+            instead of a percent of zero.
     """
 
     category_id: int
@@ -225,7 +224,7 @@ class SpendingGroupRow:
 
     Attributes:
         group_name: The category group label.
-        amount: Settled spend for the whole group in the window.  SIGNED --
+        amount: What was spent in the whole group in the window.  SIGNED --
             negative for a group its refunds carried below zero, exactly as
             :attr:`SpendingItemRow.amount` is.
         share: ``amount`` as a fraction of what the window MOVED, on the same
@@ -252,7 +251,7 @@ class SpendingGroupRow:
 class ChangeRow:
     """One By-change lens row: a category's window-over-window movement.
 
-    Every category with settled spend in the chosen window OR its prior
+    Every category with money recorded in the chosen window OR its prior
     window gets a row -- including zero-current rows (prior spend, none
     now; the D7 rider), so a stopped bill is as visible as a grown one.
 
@@ -260,14 +259,14 @@ class ChangeRow:
         category_id: The category's id (``0`` for the Uncategorized bucket).
         group_name: The category group label.
         item_name: The category item label.
-        current: The chosen window's settled spend (``0`` when none).
-        prior: The prior window's settled spend (``0`` when none).
+        current: What was spent in the chosen window (``0`` when nothing).
+        prior: What was spent in the prior window (``0`` when nothing).
         delta: ``current - prior`` (signed).
-        is_new: ``True`` when the prior window held NO row for this category
-            -- absence and not a zero total, for the reason
+        is_new: ``True`` when no money was recorded for this category in the
+            prior window -- none, and not a total of zero, for the reason
             :attr:`SpendingItemRow.is_new` states.  A row exists here only
-            because one of the two windows held the category, so the prior
-            window's absence is the whole test.
+            because one of the two windows recorded some, so none in the prior
+            one is the whole test.
     """
 
     category_id: int
@@ -281,10 +280,10 @@ class ChangeRow:
 
 @dataclass(frozen=True)
 class Surprise:
-    """A settled item whose recorded actual differed from its estimate.
+    """A closed plan that came out at another figure than it was planned at.
 
     Attributes:
-        item_key: The settled item's identity --
+        item_key: The item's identity --
             :func:`~app.services.transfer_legs.cell_key`: a row's id, or a
             transfer leg's ``(transfer id, account id)`` since leaf
             ``balance:X-bi-6-1b`` (it carried a shadow row's id, as
@@ -292,8 +291,8 @@ class Surprise:
         name: The item's name.
         group_name: Its category group label.
         item_name: Its category item label.
-        estimated: The estimate at entry.
-        actual: The entered actual at settle.
+        estimated: What it was planned at.
+        actual: What was spent on it.
         delta: ``actual - estimated`` (signed; positive = over estimate).
     """
 
@@ -333,15 +332,11 @@ class SpendingScope:
             member whose balance every other cash-flow surface renders.
         account_name: That account's display name (the on-screen scope
             label the audit's cross-cutting fix requires).
-        settled_only: Always ``True`` -- the surface is measured
-            (settled-only); carried so the measured chip reads it rather
-            than hard-coding the basis.
         window_label: The human window label (e.g. ``"January 2026"``).
     """
 
     account_id: int
     account_name: str
-    settled_only: bool
     window_label: str
 
 
@@ -387,7 +382,7 @@ class _ResolvedWindow:
 
 @dataclass(frozen=True)
 class _CategoryTotal:
-    """A category's settled spend in one window, with its display labels."""
+    """What was spent in a category in one window, with its display labels."""
 
     group_name: str
     item_name: str
@@ -396,7 +391,7 @@ class _CategoryTotal:
 
 @dataclass(frozen=True)
 class _ScopeIds:
-    """The scope every settled-spend window load reads through.
+    """The scope every window's expense load reads through.
 
     One cohesive concept -- WHOSE data a window reads (the owner's cash-flow
     set, the baseline scenario) and the pay CALENDAR they resolve against,

@@ -254,7 +254,6 @@ from ._amounts import (
     settled_contribution,
     whole_amounts_by_key,
 )
-from ._carry import unspent_budget
 from ._inputs import load_definition_inputs, load_settlement_inputs
 from ._own_amounts import (
     carried_on,
@@ -382,7 +381,6 @@ __all__ = [
     "stated_prices",
     "statement_coverage",
     "transaction_definition_cash_by_row",
-    "unspent_budget",
     "walk_cash_ledger",
     "whole_amounts_by_key",
 ]

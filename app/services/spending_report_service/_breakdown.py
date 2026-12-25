@@ -14,7 +14,7 @@ from collections import defaultdict
 from decimal import Decimal
 
 from app.services import spending_analysis
-from app.services.row_valuation import settled_contribution
+from app.services.money_moved import spent_on
 from app.services.transfer_legs import PlanItem, parent_of
 from app.utils.money import ZERO
 
@@ -27,7 +27,7 @@ from ._types import (
 
 
 def _totals_by_category(txns: list[PlanItem]) -> dict[int, _CategoryTotal]:
-    """Sum settled spend per category id, carrying the display labels.
+    """Sum what was spent per category id, carrying the display labels.
 
     Category id ``0`` is the Uncategorized bucket (rows with no category),
     so an uncategorized row never collides with a real category.  Labels
@@ -36,13 +36,14 @@ def _totals_by_category(txns: list[PlanItem]) -> dict[int, _CategoryTotal]:
     labels are fixed by :func:`spending_analysis.category_names`.
 
     Args:
-        txns: One window's settled expense items -- rows and transfer legs
-            (leaf ``balance:X-bi-6-1b``), every one SETTLED, which is what
-            :func:`~app.services.row_valuation.settled_contribution` of its
-            parent requires and refuses without.
+        txns: One window's expense items -- rows and transfer legs (leaf
+            ``balance:X-bi-6-1b``) -- every one holding money, which is what
+            lists its category (**ruling#6879**).
 
     Returns:
-        ``category_id -> _CategoryTotal`` (labels + summed spend).  **A total
+        ``category_id -> _CategoryTotal`` (labels + summed spend), one for each
+        category money was recorded in, a purchase and its whole refund
+        included.  **A total
         may be NEGATIVE**, for a category whose refunds exceeded its purchases
         in this window (ruling **bank_import:R-II**); that is a real answer and
         not a bound to clamp.
@@ -54,7 +55,7 @@ def _totals_by_category(txns: list[PlanItem]) -> dict[int, _CategoryTotal]:
         # **SIGNED, and the ``abs()`` that stood here was a MONEY defect**
         # (ruling **bank_import:R-II**, plan step ``bank_import:X-gj-2b``).
         # It was a provable no-op while ``ck_transaction_entries_positive_amount``
-        # said ``amount > 0``: a settled envelope's figure is the sum of its
+        # said ``amount > 0``: an envelope's figure is the sum of its
         # purchases, so an expense's contribution could not be negative.  That
         # step relaxed the CHECK to ``amount <> 0`` so a merchant refund files
         # as a NEGATIVE purchase, and the no-op became a SIGN FLIP -- measured
@@ -62,11 +63,11 @@ def _totals_by_category(txns: list[PlanItem]) -> dict[int, _CategoryTotal]:
         # in which the account RECEIVED `$86.67`.
         #
         # A refund REDUCES a category's cost, which is what "did I stay in
-        # budget" has to mean, so the signed contribution is the figure.  A
+        # budget" has to mean, so the signed figure is the one.  A
         # non-negative DISPLAY, if one is ever wanted, belongs at the render:
         # clamping here destroys the arithmetic the whole report is built on
         # (:func:`_share`'s denominator, every ``delta``, both group totals).
-        amounts[cat_id] += settled_contribution(parent_of(txn))
+        amounts[cat_id] += spent_on(parent_of(txn))
         if cat_id not in labels:
             labels[cat_id] = spending_analysis.category_names(txn)
     return {
@@ -113,13 +114,12 @@ def _build_breakdown(
             delta=cat.amount - prior_amount,
             # **PRESENCE, not a zero total** (plan step
             # ``bank_import:X-gj-2b-3``).  ``prior_amount == ZERO`` asks the
-            # wrong question: a category the prior window HELD can total zero
-            # -- an envelope settled with no purchases contributes ``0`` and is
-            # in that map, and since ruling **bank_import:R-II** a category
-            # whose refunds cancelled its purchases does too -- and either one
-            # then rendered the "new" badge on a category that is not new.  The
-            # map's KEYS record which categories the window held, so absence is
-            # the fact this wants and the value never was.
+            # wrong question: a category whose refunds cancelled its purchases
+            # (ruling **bank_import:R-II**) totals zero and had money in it, so
+            # the badge would mark one that is not new.  The map's KEYS are the
+            # categories money was recorded in, so absence is the fact this
+            # wants: "new" is money now and none the window before
+            # (**ruling#6879**).
             is_new=prior is None,
         ))
 
@@ -263,7 +263,7 @@ def _build_changes(
 ) -> list[ChangeRow]:
     """Build the By-change rows over the union of both windows' categories.
 
-    Every category with settled spend in either window gets a row, so a
+    Every category with money recorded in either window gets a row, so a
     category that stopped (prior spend, zero current -- the D7 zero-month
     rider) is as visible as one that grew.  Labels prefer the chosen
     window's rows (a rename shows its current name); a zero-current row

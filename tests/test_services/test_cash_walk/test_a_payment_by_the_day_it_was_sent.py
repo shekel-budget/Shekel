@@ -24,8 +24,9 @@ import pytest
 from app.enums import CardPaymentModeEnum, StatementSourceEnum
 from app.extensions import db
 from app.services import transfer_service
-from app.services.money_moved import moved_on
+from app.services.money_moved import moved_on, payment_of, share_of
 from app.services.statement_match import accept_match, release_match
+from app.services.transfer_legs import leg_of
 from tests._cards import add_savings
 from tests._events import matched
 from tests._test_helpers import (
@@ -120,6 +121,17 @@ class TestAPaymentAlreadyPaid:
         _matched(_line(seed_user, card, sent=sent), paid)
 
         assert _owes(seed_user, card, 17, 18, 22) == owes
+
+    def test_its_plan_says_the_day_as_the_payment_does(self, seed_user, card, paid):
+        """Sent Jan 17 on the card, asked either way, and no such day on checking's side."""
+        _matched(_line(seed_user, card, sent=17), paid)
+        on_the_card, on_checking = (
+            leg_of(paid, account.id) for account in (card, seed_user["account"])
+        )
+
+        assert payment_of(on_the_card).side.sent_on == _JAN[17]
+        assert share_of(on_the_card.record).side.sent_on == _JAN[17]
+        assert payment_of(on_checking).side.sent_on is None
 
     def test_a_balance_typed_after_the_match(self, seed_user, card, paid):
         """1,000 - 200 from the posting day, until $800.00 typed for Jan 17 turns up."""

@@ -232,7 +232,6 @@ def _pulse(user_id):
             {
                 "id": bill["id"],
                 "amount": _money(bill["amount"]),
-                "entry_remaining": _money(bill["entry_remaining"]),
                 "entry_over_budget": bill["entry_over_budget"],
             }
             for bill in section["due_soon"]

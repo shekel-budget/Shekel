@@ -24,7 +24,7 @@ from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.services import balance_at, statement_match
 from app.services.balance_at import BalanceContext
-from app.services.entry_service import compute_remaining
+from app.services.planned_and_spent import planned_and_spent
 from app.services.statement_match import (
     CreationBar,
     IncomeCreation,
@@ -578,9 +578,9 @@ class TestARefundGoesBackToAnEnvelope:
         refund = event(created.entry_id)
         assert refund.amount == Decimal("-35.00")
         assert refund.side.account_id == card.id
-        assert compute_remaining(
-            _BUDGET, db.session.get(Transaction, envelope.id).purchases,
-        ) == Decimal("235.00")
+        assert planned_and_spent(
+            db.session.get(Transaction, envelope.id), _BUDGET,
+        ).left == Decimal("235.00")
         assert _balance(seed_user, card) == Decimal("-765.00")
         assert _balance(seed_user, checking) == held
         assert _income_rows() == []

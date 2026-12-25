@@ -100,7 +100,7 @@
       {{ 'Money moved on' if undo.payment else 'Closed on' }}
     </label>
     <input type="date" name="settled_on" id="settled-on-{{ txn.id }}"
-           value="{{ txn.settled_on.isoformat() if txn.settled_on is not none else '' }}"
+           value="{{ txn.closed_on.isoformat() if txn.closed_on is not none else '' }}"
            min="{{ settle_day_min.isoformat() }}"
            max="{{ today.isoformat() }}"
            class="form-control form-control-sm"

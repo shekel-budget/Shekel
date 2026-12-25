@@ -23,7 +23,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
-from app.services.entry_service import compute_remaining
+from app.services.planned_and_spent import planned_and_spent
 from app.services.statement_match import (
     NewEnvelope,
     PurchaseCreation,
@@ -131,9 +131,9 @@ def _planned_on(bought):
 def _left_in(envelope_id):
     """Return what the Groceries envelope has left, off the stored purchases."""
     db.session.expire_all()
-    return compute_remaining(
-        _BUDGET, db.session.get(Transaction, envelope_id).purchases,
-    )
+    return planned_and_spent(
+        db.session.get(Transaction, envelope_id), _BUDGET,
+    ).left
 
 
 class TestWhichAccountsAStatementBudgetsOn:

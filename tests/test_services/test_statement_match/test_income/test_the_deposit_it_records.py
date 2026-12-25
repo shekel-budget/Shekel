@@ -10,19 +10,22 @@ from app.enums import (
     AmountSourceEnum,
     LedgerAccountClassEnum,
     LedgerAccountKindEnum,
-    SettledDayBasisEnum,
     TxnTypeEnum,
 )
 
-from app.models.statement_match import StatementMatchCreation, StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import statement_match
 from app.services.statement_match import review_set
 
 from app.services.ledger_lines import linked_key, owner_bucket_key
+from tests._events import BankDay, HowKnown, Plan, made_by, matches, payment_of
 from tests._ledger_reads import budgeted_nets_by_key, ledger_net
-from tests.test_services.test_statement_match._builders import a_later_period, a_scope
+from tests.test_services.test_statement_match._builders import (
+    a_later_period,
+    a_scope,
+    accepted_acts,
+)
 from tests._test_helpers import (
     last_covered_day,
     resolved_amount,
@@ -74,10 +77,7 @@ class TestTheRowItWrites:
         recorded = _record(seed_user, line)
 
         row = db.session.get(Transaction, recorded.transaction_id)
-        assert row.settled_on == day
-        assert row.settled_day_basis_id == ref_cache.settled_day_basis_id(
-            SettledDayBasisEnum.OBSERVED,
-        )
+        assert payment_of(row).side.bank_day == BankDay(day, HowKnown.BANK)
         assert row.status.is_settled
 
     def test_it_is_a_ONE_OFF_priced_by_its_rule_less_definition(
@@ -244,16 +244,12 @@ class TestTheLineStopsBeingUnexplained:
 
         recorded = _record(seed_user, line)
 
-        members = (
-            db.session.query(StatementMatchMember)
-            .filter(StatementMatchMember.match_id == recorded.match_id)
-            .all()
-        )
-        assert {m.bank_statement_line_id for m in members} == {line.id, None}
-        (movement,) = db.session.get(
-            Transaction, recorded.transaction_id,
-        ).covering_movements
-        assert {m.transaction_entry_id for m in members} == {None, movement.id}
+        (match,) = matches()
+        assert match.line_ids == {line.id}
+        row = db.session.get(Transaction, recorded.transaction_id)
+        assert match.event_refs == {payment_of(row).ref}
+        (accepted,) = accepted_acts(seed_user)
+        assert accepted.match_id == recorded.match_id
 
     def test_the_awaiting_count_FALLS(self, app, db, seed_user):
         """The figure the grid badge renders, measured on both sides.
@@ -294,13 +290,8 @@ class TestTheLineStopsBeingUnexplained:
 
         recorded = _record(seed_user, line)
 
-        created = (
-            db.session.query(StatementMatchCreation)
-            .filter(StatementMatchCreation.match_id == recorded.match_id)
-            .all()
-        )
-        assert [c.transaction_id for c in created] == [
-            recorded.transaction_id,
+        assert [made.what for made in made_by(line.id)] == [
+            Plan(recorded.transaction_id),
         ]
 
     def test_UNDOING_the_match_removes_the_row_again(

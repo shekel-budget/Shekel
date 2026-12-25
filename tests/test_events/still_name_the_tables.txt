@@ -334,53 +334,32 @@ tests/test_services/test_statement_import/test_record/test_the_ordinary_import.p
 tests/test_services/test_statement_import/test_remove_line.py
 tests/test_services/test_statement_import/test_undo.py
 tests/test_services/test_statement_match/_builders/_ledger_rows.py
-tests/test_services/test_statement_match/test_a_cards_statement.py
-tests/test_services/test_statement_match/test_a_transfer_the_act_made.py
+tests/test_services/test_statement_match/test_a_cards_statement.py: hands the app's own left-to-spend sum the list of purchases it takes
+tests/test_services/test_statement_match/test_a_transfer_the_act_made.py: hands the app's withdrawal the stored rows it takes
 tests/test_services/test_statement_match/test_accept/test_the_purchase_day.py: reads the purchase day the review page offers, the app's own value
 tests/test_services/test_statement_match/test_accept/test_the_settle_day.py
 tests/test_services/test_statement_match/test_accept/test_what_the_door_refuses.py
 tests/test_services/test_statement_match/test_bars/test_what_the_screen_shows.py: reads the merchants page's list, whose entries are merchants
 tests/test_services/test_statement_match/test_batch/test_one_envelope_per_answer.py: reads the day a closed envelope keeps, which is no event's
 tests/test_services/test_statement_match/test_candidates.py
-tests/test_services/test_statement_match/test_cash_back_redemptions.py
-tests/test_services/test_statement_match/test_create/test_recording_adds_the_movement.py
-tests/test_services/test_statement_match/test_create/test_the_new_envelope_arm.py
-tests/test_services/test_statement_match/test_create/test_what_the_door_refuses.py
-tests/test_services/test_statement_match/test_create/test_what_the_screen_offers.py
+tests/test_services/test_statement_match/test_cash_back_redemptions.py: reads the day a closed envelope keeps, which is no event's, and the merchants page's list
+tests/test_services/test_statement_match/test_create/test_the_new_envelope_arm.py: reads the day a closed envelope keeps, which is no event's
 tests/test_services/test_statement_match/test_dating.py: gives the match page's own rule a day of three kinds, and stores no row
 tests/test_services/test_statement_match/test_directory/_helpers.py: reads the match page's list of merchants, whose field is also called entries
 tests/test_services/test_statement_match/test_directory/test_what_a_row_says.py: reads the match page's list of merchants, whose field is also called entries
 tests/test_services/test_statement_match/test_directory/test_what_the_directory_reads.py: reads the match page's list of merchants, whose field is also called entries
 tests/test_services/test_statement_match/test_directory/test_which_rows_are_drawn.py: reads the match page's list of merchants, whose field is also called entries
-tests/test_services/test_statement_match/test_filing/_helpers.py
-tests/test_services/test_statement_match/test_filing/test_a_deposit.py
 tests/test_services/test_statement_match/test_filing/test_a_merchants_credit.py
-tests/test_services/test_statement_match/test_filing/test_cash_back.py
-tests/test_services/test_statement_match/test_filing/test_the_door_and_its_receipt.py
-tests/test_services/test_statement_match/test_filing/test_which_swipes_a_rule_files.py
-tests/test_services/test_statement_match/test_income/test_the_deposit_it_records.py
-tests/test_services/test_statement_match/test_income/test_what_it_refuses.py
-tests/test_services/test_statement_match/test_leg_candidates.py
-tests/test_services/test_statement_match/test_money_in_on_a_card.py
-tests/test_services/test_statement_match/test_money_written_down_on_another_account.py
+tests/test_services/test_statement_match/test_leg_candidates.py: reads the stored row the match page names a transfer's side by, and the page's own days
+tests/test_services/test_statement_match/test_money_in_on_a_card.py: hands the app's own left-to-spend sum the list of purchases it takes, and reads the merchants page's list
 tests/test_services/test_statement_match/test_near.py: gives the match page's own rule a day taken from a balance, and stores no row
 tests/test_services/test_statement_match/test_propose/test_windows.py: gives the match page's own rule a day taken from a balance, and stores no row
 tests/test_services/test_statement_match/test_reads_lineless.py
-tests/test_services/test_statement_match/test_release/test_the_screen_and_the_register.py
 tests/test_services/test_statement_match/test_release/test_what_the_undo_refuses.py
-tests/test_services/test_statement_match/test_release/test_what_the_undo_takes_back.py
 tests/test_services/test_statement_match/test_rules/test_the_merchant_section.py: reads the match page's list of merchants, whose field is also called entries
-tests/test_services/test_statement_match/test_rules/test_the_write_door.py
-tests/test_services/test_statement_match/test_skipping/_helpers.py
-tests/test_services/test_statement_match/test_skipping/test_recording_a_skip.py
 tests/test_services/test_statement_match/test_spending_already_held.py
-tests/test_services/test_statement_match/test_transfer/_helpers.py
-tests/test_services/test_statement_match/test_transfer/test_a_handed_record.py
-tests/test_services/test_statement_match/test_transfer/test_a_transfer_you_may_already_have.py
-tests/test_services/test_statement_match/test_transfer/test_the_paying_day.py
-tests/test_services/test_statement_match/test_transfer/test_the_undo.py
-tests/test_services/test_statement_match/test_transfer/test_what_it_makes.py
-tests/test_services/test_statement_match/test_withdrawal.py
+tests/test_services/test_statement_match/test_transfer/_helpers.py: hands the app's plan of an undo the stored match it takes
+tests/test_services/test_statement_match/test_withdrawal.py: names the database's key that refuses to delete a row from under its purchases
 tests/test_services/test_status_seam.py
 tests/test_services/test_the_entry_doors_ask_the_movement.py
 tests/test_services/test_the_hard_delete_takes_every_entry_the_transfer_holds.py

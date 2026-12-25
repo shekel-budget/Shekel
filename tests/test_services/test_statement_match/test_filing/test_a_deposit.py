@@ -5,12 +5,11 @@ withheld where the books may already hold it or the pass did not finish looking.
 from datetime import date, timedelta
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import SettledDayBasisEnum
 from app.models.category import Category
 from app.models.transaction import Transaction
 from app.services.statement_match import import_filed_acts
 
+from tests._events import BankDay, HowKnown, payment_of
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_later_period,
@@ -92,10 +91,7 @@ class TestAStandingRuleFilesADepositByItself:
             assert len(recorded) == 1
             # Priced by the definition the door mints (balance:X-bi-7b, R-BAL21).
             assert resolved_amount(recorded[0]) == Decimal("0.15")
-            assert recorded[0].settled_on == day
-            assert recorded[0].settled_day_basis_id == (
-                ref_cache.settled_day_basis_id(SettledDayBasisEnum.OBSERVED)
-            )
+            assert payment_of(recorded[0]).side.bank_day == BankDay(day, HowKnown.BANK)
             # THE MONEY: the deposit is IN the balance, on the bank's own day.
             assert _balance_on(seed_user, day + timedelta(days=2)) == (
                 before + Decimal("0.15")

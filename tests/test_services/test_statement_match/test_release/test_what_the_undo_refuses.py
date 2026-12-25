@@ -14,7 +14,6 @@ from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import (
     entry_service,
     statement_match,
@@ -25,6 +24,7 @@ from app.services.money_moved import on_its_way
 from app.models.statement_match import StatementMatch, StatementMatchCreation
 from app.services.statement_match._release import planned_removals
 
+from tests._events import event
 from tests.test_services.test_statement_match._builders import (
     a_purchase,
     a_transaction,
@@ -124,7 +124,7 @@ class TestTheSettledParentRuleIsTheArithmetic:
         entry_service.delete_entry(doomed.ref, seed_user["user"].id)
         db.session.flush()
 
-        assert db.session.get(TransactionEntry, doomed.ref) is None
+        assert event(doomed.ref) is None
         db.session.expire(envelope)
         assert status_seam.covered_cash_leg(envelope, envelope.account_id) == Decimal("0.00")
         assert on_its_way(account_id, scenario_id) == []
@@ -165,7 +165,7 @@ class TestTheSettledParentRuleIsTheArithmetic:
         with pytest.raises(ValidationError, match="records a fixed figure"):
             entry_service.delete_entry(doomed.ref, seed_user["user"].id)
 
-        assert db.session.get(TransactionEntry, doomed.ref) is not None
+        assert event(doomed.ref) is not None
 
     def test_a_PROJECTED_parent_is_unaffected(self, app, db, seed_user):
         """The rule speaks only about a settled row; an open one is untouched."""
@@ -178,7 +178,7 @@ class TestTheSettledParentRuleIsTheArithmetic:
         entry_service.delete_entry(doomed.ref, seed_user["user"].id)
         db.session.flush()
 
-        assert db.session.get(TransactionEntry, doomed.ref) is None
+        assert event(doomed.ref) is None
 
 
 class TestTheDeleteRemovesTheRowItWasHANDED:

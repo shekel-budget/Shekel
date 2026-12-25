@@ -12,7 +12,6 @@ import pytest
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.utils.dates import display_today
-from app.models.statement_match import StatementMatchMember
 from app.services.statement_match import (
     DAY_WINDOW,
     Consent,
@@ -26,6 +25,7 @@ from app.services.statement_match._homes import (  # pylint: disable=protected-a
     IncomeHome,
 )
 
+from tests._events import match_on
 from tests.test_services.test_statement_match._builders import (
     add_income,
     a_bank_line,
@@ -254,14 +254,9 @@ class TestWhichConsentReachesThisDoor:
         """
         line = _a_deposit(seed_user)
 
-        recorded = _record(seed_user, line)
+        _record(seed_user, line)
 
-        member = (
-            db.session.query(StatementMatchMember)
-            .filter(StatementMatchMember.match_id == recorded.match_id)
-            .first()
-        )
-        assert member.match.filed_at_import is False
+        assert match_on(line.id).filed_at_import is False
 
 
 def _what_is_held(seed_user, line):

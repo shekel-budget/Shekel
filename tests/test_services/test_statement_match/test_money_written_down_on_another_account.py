@@ -470,17 +470,17 @@ class TestWhatCountsForADeposit:
     ):
         """$15.00 from Some Fund: at $15.00, and at $12.00 under its name."""
         savings = _ACCOUNTS["savings"](seed_user)
-        [received] = a_transaction(
+        received = payment_of(a_transaction(
             seed_user, name=name, amount=amount, income=True,
             status=StatusEnum.RECEIVED, settled_on=DAY, account=savings,
-        ).covering_movements
+        ))
         line = a_line(
             seed_user, seed_user["account"], amount="15.00",
             merchant="Some Fund",
         )
 
         assert _found(held_as(seed_user, seed_user["account"], line)) == ([
-            (received.id, Decimal(amount), savings.name),
+            (received.ref, Decimal(amount), savings.name),
         ] if asked else [])
 
     @pytest.mark.parametrize("paid", [True, False])
@@ -567,10 +567,10 @@ class TestWhatCountsForATransfer:
     ):
         """$480.00 "Capital One payment" on Rainy Day, $500.00 leaving Checking."""
         savings = _ACCOUNTS["savings"](seed_user)
-        [paid] = a_transaction(
+        paid = payment_of(a_transaction(
             seed_user, name="Capital One payment", amount="480.00",
             status=StatusEnum.DONE, settled_on=DAY, account=savings,
-        ).covering_movements
+        ))
         line = a_line(
             seed_user, seed_user["account"], amount="-500.00",
             merchant="Capital One",
@@ -581,7 +581,7 @@ class TestWhatCountsForATransfer:
             review, review.card_subject(line.id).line, card,
         )
 
-        assert _found(held) == [(paid.id, Decimal("-480.00"), savings.name)]
+        assert _found(held) == [(paid.ref, Decimal("-480.00"), savings.name)]
         with pytest.raises(ValidationError, match=r"already hold \$480\.00 leaving"):
             make(seed_user, line, card)
         db.session.rollback()

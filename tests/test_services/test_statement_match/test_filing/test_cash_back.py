@@ -16,17 +16,13 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
 from app.enums import (
-    MovementFigureSourceEnum,
-    SettledDayBasisEnum,
     StatementSourceEnum,
     StatusEnum,
 )
 from app.extensions import db
 from app.models.merchant_rule import MerchantRule
-from app.models.statement_match import StatementMatch
-from app.models.transaction_entry import TransactionEntry
+from app.models.transaction import Transaction
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services.card_cash_back import held_cash_back_item
@@ -36,6 +32,7 @@ from app.services.statement_match import (
     import_filed_acts,
 )
 from app.utils.dates import display_today
+from tests._events import BankDay, HowKnown, WhoSaid, all_events, event, matches
 from tests._test_helpers import create_account_of_type
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -44,6 +41,7 @@ from tests.test_services.test_statement_match._builders import (
     a_scope,
     a_sighting,
     a_transaction,
+    accepted_acts,
     an_import,
     redeemed_by_hand,
 )
@@ -110,9 +108,10 @@ def _balance(seed_user, account, day):
     )
 
 
-def _entries():
-    """Return every movement and purchase the app holds, on any account, by id."""
-    return db.session.query(TransactionEntry).order_by(TransactionEntry.id).all()
+def _row_of(redeemed):
+    """Return the budget row the event *redeemed* was for."""
+    (share,) = redeemed.shares
+    return db.session.get(Transaction, share.plan.id)
 
 
 class TestTheImportRecordsCashBackWithNoPress:
@@ -142,26 +141,20 @@ class TestTheImportRecordsCashBackWithNoPress:
             filing.outcome.deposited_count, filing.outcome.redeemed_count,
         ) == (0, 1)
         assert filing.filed_total == Decimal("25.00")
-        (entry,) = _entries()
-        assert entry.transaction.template_id == held_cash_back_item(card.id).id
-        assert entry.account_id == card.id
+        (redeemed,) = all_events()
+        assert _row_of(redeemed).template_id == held_cash_back_item(card.id).id
+        assert redeemed.side.account_id == card.id
         # Money back: below zero in a spending row, as a refund is stored.
-        assert entry.amount == Decimal("-25.00")
-        assert entry.figure_source_id == ref_cache.movement_figure_source_id(
-            MovementFigureSourceEnum.OBSERVED,
-        )
-        assert (entry.purchased_on, entry.settled_on) == (day, day)
-        assert entry.settled_day_basis_id == ref_cache.settled_day_basis_id(
-            SettledDayBasisEnum.OBSERVED,
-        )
-        (match,) = db.session.query(StatementMatch).all()
+        assert redeemed.amount == Decimal("-25.00")
+        assert redeemed.shares[0].said_by is WhoSaid.BANK
+        assert redeemed.happened_on == day
+        assert redeemed.side.bank_day == BankDay(day, HowKnown.BANK)
+        (match,) = matches()
         assert match.filed_at_import is True
-        assert {
-            member.bank_statement_line_id for member in match.members
-            if member.bank_statement_line_id is not None
-        } == {line.id}
+        assert match.line_ids == {line.id}
         (act,) = import_filed_acts(seed_user["user"].id, card.id)
-        assert act.match_id == match.id
+        (accepted,) = accepted_acts(seed_user, card)
+        assert act.match_id == accepted.match_id
         # The card owes $25.00 less: -800.00 + 25.00 = -775.00.
         assert _balance(seed_user, card, day + timedelta(days=2)) == (
             Decimal("-775.00")
@@ -184,7 +177,7 @@ class TestTheImportRecordsCashBackWithNoPress:
         filing = _file(seed_user, card, again)
 
         assert filing.says_nothing is True
-        assert [entry.amount for entry in _entries()] == [Decimal("-25.00")]
+        assert [one.amount for one in all_events()] == [Decimal("-25.00")]
 
     def test_a_stored_INCOME_ANSWER_files_a_redemption_not_a_one_off(
         self, app, db, seed_user, card,
@@ -203,9 +196,9 @@ class TestTheImportRecordsCashBackWithNoPress:
         filing = _file(seed_user, card, statement)
 
         assert _story(filing) == {"filed": 1, "withheld": [], "refused": []}
-        (entry,) = _entries()
-        assert entry.transaction.template_id == held_cash_back_item(card.id).id
-        assert entry.transaction.category_id is None
+        (redeemed,) = all_events()
+        assert _row_of(redeemed).template_id == held_cash_back_item(card.id).id
+        assert _row_of(redeemed).category_id is None
 
     def test_the_same_words_on_CHECKING_file_nothing(
         self, app, db, seed_user, card,  # pylint: disable=unused-argument
@@ -219,7 +212,7 @@ class TestTheImportRecordsCashBackWithNoPress:
         filing = _file(seed_user, checking, statement)
 
         assert filing.says_nothing is True
-        assert _entries() == []
+        assert not all_events()
         assert [one.line_id for one in review_set(
             a_scope(seed_user, checking),
         ).unmatched] == [line.id]
@@ -237,7 +230,7 @@ class TestTheGuardsHoldCashBackBack:
         nothing is counted twice and nothing is withheld either.
         """
         day = _day(seed_user)
-        hand = redeemed_by_hand(seed_user, card, "25.00", on=day)
+        hand = event(redeemed_by_hand(seed_user, card, "25.00", on=day).id)
         statement = _card_import(seed_user, card)
         line = _cash_back(seed_user, statement, posted_on=day)
         db.session.commit()
@@ -245,10 +238,10 @@ class TestTheGuardsHoldCashBackBack:
         filing = _file(seed_user, card, statement)
 
         assert filing.says_nothing is True
-        assert _entries() == [hand]
+        assert all_events() == (hand,)
         (proposal,) = review_set(a_scope(seed_user, card)).proposals
         assert [one.line_id for one in proposal.lines] == [line.id]
-        assert [row.row_id for row in proposal.rows] == [hand.id]
+        assert [row.row_id for row in proposal.rows] == [hand.ref]
 
     def test_a_hand_redemption_the_books_ALREADY_HOLD_that_day_is_withheld(
         self, app, db, seed_user, card,
@@ -259,7 +252,7 @@ class TestTheGuardsHoldCashBackBack:
         withheld lines are the ones written for the owner.
         """
         day = _day(seed_user)
-        hand = redeemed_by_hand(seed_user, card, "5.00", on=day)
+        hand = event(redeemed_by_hand(seed_user, card, "5.00", on=day).id)
         statement = _card_import(seed_user, card)
         _cash_back(seed_user, statement, posted_on=day)
         db.session.commit()
@@ -275,7 +268,7 @@ class TestTheGuardsHoldCashBackBack:
             f"{_THE_CARD_SAYS}your records already hold $5.00 arriving",
         )
         assert "could count the same money twice" in reason
-        assert _entries() == [hand]
+        assert all_events() == (hand,)
         assert _balance(seed_user, card, day + timedelta(days=2)) == before
 
     def test_income_on_CHECKING_at_the_same_figure_is_withheld_and_said_so(
@@ -296,7 +289,7 @@ class TestTheGuardsHoldCashBackBack:
         statement = _card_import(seed_user, card)
         _cash_back(seed_user, statement, posted_on=day)
         db.session.commit()
-        before = [entry.id for entry in _entries()]
+        before = all_events()
 
         filing = _file(seed_user, card, statement)
 
@@ -311,7 +304,7 @@ class TestTheGuardsHoldCashBackBack:
             review_set(a_scope(seed_user, card))
             .recordable_inflows[0].already_held.said_once
         ) != ()
-        assert [entry.id for entry in _entries()] == before
+        assert all_events() == before
         assert held_cash_back_item(card.id) is None
         assert _balance(seed_user, card, day + timedelta(days=2)) == _OWED
 
@@ -345,7 +338,7 @@ class TestTheGuardsHoldCashBackBack:
         assert reason.startswith(
             f"{_THE_CARD_SAYS}this pass did not finish looking",
         )
-        assert _entries() == []
+        assert not all_events()
         assert held_cash_back_item(card.id) is None
 
     def test_a_day_that_has_NOT_HAPPENED_YET_is_withheld_in_the_doors_words(
@@ -367,4 +360,4 @@ class TestTheGuardsHoldCashBackBack:
         (reason,) = story["withheld"]
         assert "has not happened yet" in reason
         assert not reason.startswith(_THE_CARD_SAYS)
-        assert _entries() == []
+        assert not all_events()

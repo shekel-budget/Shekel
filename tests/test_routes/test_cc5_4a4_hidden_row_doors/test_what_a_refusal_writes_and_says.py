@@ -188,7 +188,7 @@ class TestARefusedRemovalIsTheListsBanner:
                 settled_on=start + timedelta(days=1),
             )
             db.session.commit()
-            envelope_id, purchase_id = envelope.id, purchase.id
+            envelope_id, purchase_id = envelope.id, purchase.ref
 
             response = auth_client.delete(
                 f"/transactions/{envelope_id}/entries/{purchase_id}",

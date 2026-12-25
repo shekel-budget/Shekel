@@ -15,7 +15,7 @@ its refusals ``flash`` and redirect.
 """
 
 import logging
-from datetime import date
+from dataclasses import dataclass
 
 from flask import Response, flash, redirect, url_for
 from flask.typing import ResponseReturnValue
@@ -30,7 +30,12 @@ from app.routes._commit_helpers import (
     StaleConflictContext,
     commit_or_handle_stale,
 )
-from app.routes._edit_form_amount import refuse_a_typed_worked_out_amount
+from app.routes._edit_form_amount import (
+    refuse_a_typed_worked_out_amount,
+    state_the_typed_amount,
+)
+from app.routes._leftover_answer import stated_answer
+from app.routes._next_due import settle_next_due_for_update
 from app.routes._recurrence_conflict_chooser import RecurrenceConflictKind
 from app.routes._recurrence_form_helpers import resolve_recurrence_rule_for_update
 from app.routes._recurrence_form_refusals import (
@@ -44,7 +49,6 @@ from app.routes._recurrence_regenerate import (
 )
 from app.routes._redirect_target import RedirectTarget
 from app.routes.templates._instances import propagate_to_non_repeating_rows
-from app.routes.templates._leftover import stated_answer
 from app.routes.templates._validation import validate_template_form
 from app.schemas.validation import RECURRENCE_SUBMISSION_KEY
 from app.services import (
@@ -53,8 +57,10 @@ from app.services import (
     recurrence_engine,
     template_amount_service,
 )
-from app.services.balance_at import BalanceContext
+from app.services.balance_at import BalanceContext, definition_money_accounts
 from app.services.card_item import CARD_ITEM_WORDS, item_kind_of
+from app.services.generation_schedule import TakesEffect
+from app.services.off_schedule import by_hand_off_schedule
 from app.services.recurring_definition import rows_an_edit_adds
 from app.utils.dates import display_today
 
@@ -121,11 +127,24 @@ def card_item_refusal(template: TransactionTemplate) -> "Response | None":
     return redirect(url_for("grid.index"))
 
 
+@dataclass(frozen=True)
+class SavedEdit:
+    """What :func:`save_the_edit` saved.
+
+    Attributes:
+        before: What the item was before.
+        takes_effect: When its changes do.
+    """
+
+    before: PreEditTemplateState
+    takes_effect: TakesEffect
+
+
 def _write_the_fields(
     template: TransactionTemplate, data: dict, pass_ctx: BalanceContext,
-    effective_from: date,
-) -> "Response | None":
-    """Check and write everything an edit states but its recurrence.
+    before: PreEditTemplateState,
+) -> "Response | TakesEffect":
+    """Write everything an edit states but its recurrence.
 
     Three writes in one order, so the edit's flushes advance the item's
     optimistic-lock counter once: what happens to money left over, the amount,
@@ -133,27 +152,16 @@ def _write_the_fields(
 
     Args:
         template: The item, its recurrence already written.
-        data: The schema-loaded payload, its recurrence, version and amount's day
-            taken out.
+        data: The schema-loaded payload, its recurrence and version taken out.
         pass_ctx: The route's pre-write read pass, for the owner's schedule.
-        effective_from: The day the amount takes effect.
+        before: What the item was before the edit.
 
     Returns:
-        The redirect that refuses the edit, nothing of it saved; ``None`` once
-        written.
+        When the edit takes effect, once written; else the redirect that refuses it,
+        nothing of it saved.
     """
     # Read before the refusal's rollback expires the row.
     template_id = template.id
-    invalid = validate_template_form(
-        data,
-        on_invalid=RedirectTarget(
-            "templates.edit_template", {"template_id": template.id},
-        ),
-        template=template,
-    )
-    if invalid is not None:
-        return invalid
-
     # What happens to money left over, and the type it belongs to, from the
     # paycheck the form names (step#6530).  Before the amount and the fields: its
     # refusal reads the rows, and a read flushes whatever is already staged.
@@ -166,33 +174,23 @@ def _write_the_fields(
         flash(str(exc), "danger")
         return redirect(url_for("templates.edit_template", template_id=template_id))
 
-    # State the amount as a change to the dated series (plan
-    # step X-au-a).  ``effective_from`` is the
-    # form's "Amount effective from" date, which also bounds the regeneration
-    # that follows -- ONE value, though the two apply it with different predicates: the
-    # series answers by a row's own DUE date and the sweep selects by its pay
-    # PERIOD's end.  **That divergence used to let an edit REWRITE a row whose
-    # due date preceded the date it states (finding N-247); plan step X-au-e
-    # dissolved it** -- the sweep writes a DECLARATION rather than a figure, so
-    # which rows it reaches decides nothing about money and every row resolves
-    # by its own due date whether the sweep touched it or not.  Absent from a
-    # partial update means the amount was not restated, and the series is
-    # untouched.
+    # State the amount as a change to the dated series (plan step X-au-a), a new
+    # schedule's own where this save changes how often it repeats (task#6205).  Which rows
+    # the regeneration that follows reaches decides nothing about money: it writes a
+    # DECLARATION, and every row reads the series it names on its own due date
+    # (plan step X-au-e, finding N-247).
     #
     # **BEFORE the field loop, because that loop can FLUSH.**  A rename issues a
     # bulk UPDATE over this template's instances, which autoflushes whatever is
     # dirty; stating the amount afterwards would leave a second dirty write for
     # the commit and bump the optimistic-lock counter twice for one edit.
-    if "amount" in data:
-        template_amount_service.set_amount(
-            template, data["amount"], effective_on=effective_from,
-        )
+    takes_effect = state_the_typed_amount(template, data, before)
 
     # Apply allowlisted field updates, propagating any rename to existing
     # instances -- the ONE act both definition doors call since plan step
     # balance:X-bi-7b (``definition_edit.apply_fields`` carries the rationale).
     definition_edit.apply_fields(template, data)
-    return None
+    return takes_effect
 
 
 def stale_edit(template_id: int) -> StaleConflictContext:
@@ -215,25 +213,23 @@ def stale_edit(template_id: int) -> StaleConflictContext:
 
 
 def save_the_edit(
-    template: TransactionTemplate, data: dict, effective_from: date,
-) -> "PreEditTemplateState | ResponseReturnValue":
+    template: TransactionTemplate, data: dict,
+) -> "SavedEdit | ResponseReturnValue":
     """Save what a door states about *template*, and commit, or refuse all of it.
 
     Args:
         template: The stored item, the owner's own.
         data: The payload :class:`~app.schemas.validation.TemplateUpdateSchema`
-            loaded, its version and its amount's day taken out.  A field it does not
-            carry is left as it is stored.
-        effective_from: The day the amount takes effect, and the earliest the item's
-            unpaid rows follow the edit from.  An answer for money left over starts
-            from the first day of its own paycheck, and dates the rows it turns
-            itself (``leftover_setting_service.save_answer``), so the two days are
-            never mixed.
+            loaded, its version taken out.  A field it does not carry is left as it is
+            stored, and the amount and the account take effect today where it names no
+            day for them.  An answer for money left over starts from the first day of its
+            own paycheck, and dates the rows it turns itself
+            (``leftover_setting_service.save_answer``), so the two days are never mixed.
 
     Returns:
-        What the item was before (:class:`PreEditTemplateState`), once saved.
-        Anything else is what to answer with, nothing saved: a refusal, its reason
-        flashed, or the page that asks about rows changed by hand.
+        The :class:`SavedEdit`, once saved.  Anything else is what to answer with,
+        nothing saved: a refusal, its reason flashed, or the page that asks about rows
+        changed by hand.
     """
     # Read before a refusal's rollback expires the row.
     template_id = template.id
@@ -248,6 +244,17 @@ def save_the_edit(
     # partial update, which the helpers read as "leave the stored one alone".
     submission = data.pop(RECURRENCE_SUBMISSION_KEY)
 
+    # Before anything is worked out from the form: settling the date below reads the
+    # account it names and can name that account back (step#5216, task#6738), so whose
+    # it is comes first, as it does for a transfer.
+    invalid = validate_template_form(
+        data,
+        on_invalid=RedirectTarget("templates.edit_template", {"template_id": template_id}),
+        template=template,
+    )
+    if invalid is not None:
+        return invalid
+
     # The before-image, the recurrence and the refusals below run in the order
     # ``transfers.update_transfer_template`` runs them for a transfer.  Each step is
     # already one shared helper; what repeats is the ORDER, and folding that into a
@@ -261,27 +268,35 @@ def save_the_edit(
     # The PRE-WRITE pass the before-images and the refusals read (plan step
     # R7d-f); regeneration below builds its own after the write.
     pass_ctx = BalanceContext.build(current_user.id)
+    # What the date typed in "Next due" does to the bills there are, settled before
+    # anything below reads the submission (ruling#5860).
+    submission = settle_next_due_for_update(
+        template, data, submission, pass_ctx=pass_ctx,
+        redirect=RedirectTarget("templates.edit_template", {"template_id": template_id}),
+    )
+    if isinstance(submission, Response):
+        return submission
     # The template's before-image, captured BEFORE anything overwrites it
     # (plan step R2e-1).  ``had_recurrence_rule`` is what lets the
     # regeneration below tell "the user just cleared the recurrence" -- which
     # must sweep the instances the deleted rule generated -- from "this
-    # template never recurred", which must not; ``series`` is what lets the
-    # chooser ask only when the edit changed the price history (plan step
-    # X-bp).
+    # template never recurred", which must not; ``series`` is what the save says it
+    # dropped an entry from, and which one it was says whether the amount below is a
+    # new schedule's (task#6205).
     before = PreEditTemplateState(
         series=template_amount_service.series_image(template),
+        series_number=template_amount_service.current_series(template),
         had_recurrence_rule=template.recurs,
         # The account the bill is on before the save: the chooser asks
         # whether its rows changed by hand move when the save moves it
         # (ruling#3230).
-        account_id=template.account_id,
+        accounts=definition_money_accounts(template),
         category_id=template.category_id,
         # What this save says of the rows it adds to a card, handed to the
         # refusal and the regeneration alike (task#4849).
-        comes_on=rows_an_edit_adds(
-            template, pass_ctx,
-            submission.rows_come_on(template.recurrence_rule, display_today()),
-        ),
+        comes_on=rows_an_edit_adds(template, pass_ctx, submission, display_today()),
+        # The save asks about none of these again (task#6204).
+        by_hand_off_schedule=by_hand_off_schedule(template, pass_ctx),
     )
 
     # What the stranded-row refusal below reads of the definition as it
@@ -316,9 +331,9 @@ def save_the_edit(
     # pylint: enable=duplicate-code
 
     # Everything else the form states, or the refusal of it.
-    refused = _write_the_fields(template, data, pass_ctx, effective_from)
-    if refused is not None:
-        return refused
+    takes_effect = _write_the_fields(template, data, pass_ctx, before)
+    if not isinstance(takes_effect, TakesEffect):
+        return takes_effect
 
     # A definition that neither has nor had a rule does not regenerate at all
     # (the gate inside ``regenerate_or_conflict_chooser`` returns before
@@ -341,26 +356,29 @@ def save_the_edit(
     # occurrence its books drop, or sitting inside the books of the account
     # it sits on, whatever field changed (rulings R-PC90 / R-PC91 / R-PC99),
     # which is refused first: the edit is whole now, and the regeneration
-    # (from ``effective_from``) is part of the state the save leaves, so the
+    # is part of the state the save leaves, so the
     # refusal reads that pass's own preview of it.  The chooser's answers are
     # part of it too, so the refusal is handed in to be asked after them
     # (task#4809).
     diverted = regenerate_or_conflict_chooser(
-        template, before, effective_from, TXN_TEMPLATE_KIND,
+        template, before, takes_effect, TXN_TEMPLATE_KIND,
         refuse=lambda: refuse_stranding_save(
             template, stranding,
             RedirectTarget("templates.edit_template", {"template_id": template_id}),
-            kind=TXN_TEMPLATE_KIND, effective_from=effective_from,
+            kind=TXN_TEMPLATE_KIND, takes_effect=takes_effect,
         ),
     )
 
     # The chooser short-circuits (its pending edit is already rolled back);
     # otherwise commit the edit, subject to the stale-version guard.
-    return diverted or commit_or_handle_stale(stale_edit(template_id)) or before
+    return diverted or commit_or_handle_stale(stale_edit(template_id)) or SavedEdit(
+        before, takes_effect,
+    )
 
 
 __all__ = [
     "CARD_ITEM_HAS_NO_FORM",
+    "SavedEdit",
     "TXN_TEMPLATE_KIND",
     "card_item_refusal",
     "save_the_edit",

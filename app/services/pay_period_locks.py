@@ -414,7 +414,7 @@ def locked_refusal(
     holds, with its amount and its row (:func:`_holds_sentence`), then the
     one remedy, "Remove or move it first."; then the count of the periods
     locked for any other reason, the sentence the refusal has always ended
-    with.  ``pay_period_gates.gate_deletable_tail`` raises it.
+    with.  ``pay_period_gates.gate_unlocked_tail`` raises it.
 
     **The movements are :func:`movements_held_in`'s** -- the named reading of
     the very query :func:`classify_schedule_locks` locked those periods by

@@ -65,6 +65,7 @@ from tests._test_helpers import (
     make_loan_payment_template,
     make_transfer_template,
 )
+from tests._test_helpers import clear_the_schedule
 
 #: The day every pass in this module is measured at.  Frozen so the loan fold
 #: and the derived payoff are deterministic.
@@ -178,7 +179,7 @@ class TestWhatTheDoorComposes:
         with app.app_context():
             loan = _loan(seed_user, db.session)
             tpl = make_loan_payment_template(db.session, seed_user, loan)
-            tpl.recurrence_rule = None
+            clear_the_schedule(tpl)
             db.session.commit()
 
             ctx = _ctx(seed_user)
@@ -285,9 +286,9 @@ class TestWhatTheDoorComposes:
 
             ctx = _ctx(seed_user)
             resolved = resolved_definition(tpl, ctx)
-            narrowed = list(occurrences(
+            narrowed = [occurrence.day for occurrence in occurrences(
                 resolved, ctx.calendar(), through=date(2030, 1, 1),
-            ))
+            )]
 
             assert rule.end_date == authored, "precondition: the column holds it"
             assert is_standing_loan_payment(tpl, ctx), (
@@ -325,9 +326,9 @@ class TestWhatTheDoorComposes:
 
             ctx = _ctx(seed_user)
             resolved = resolved_definition(tpl, ctx)
-            narrowed = list(occurrences(
+            narrowed = [occurrence.day for occurrence in occurrences(
                 resolved, ctx.calendar(), through=date(2030, 1, 1),
-            ))
+            )]
 
             assert resolved.closing.authored == NEVER_ENDS
             assert resolved.closing.derived == ClosesOn(on=date(2028, 7, 1))
@@ -363,13 +364,13 @@ class TestTheNarrowingReachesTheWalk:
             beyond = date(2030, 1, 1)
             payoff = date(2028, 7, 1)
 
-            unnarrowed = list(occurrences(
+            unnarrowed = [occurrence.day for occurrence in occurrences(
                 resolved_recurrence(tpl.recurrence_rule, calendar),
                 calendar, through=beyond,
-            ))
-            narrowed = list(occurrences(
+            )]
+            narrowed = [occurrence.day for occurrence in occurrences(
                 resolved_definition(tpl, ctx), calendar, through=beyond,
-            ))
+            )]
 
             assert narrowed, "precondition: the definition fires at all"
             assert len(narrowed) < len(unnarrowed), (
@@ -425,7 +426,11 @@ class TestTheNarrowingReachesTheWalk:
             # it; the walk is asked directly, through a window that spans both
             # stops.
             beyond = date(2030, 1, 1)
-            narrowed = list(occurrences(resolved, ctx.calendar(), through=beyond))
+            narrowed = [
+                occurrence.day for occurrence in occurrences(
+                    resolved, ctx.calendar(), through=beyond,
+                )
+            ]
 
             assert resolved.closing.derived == ClosesOn(on=date(2028, 7, 1)), (
                 "precondition: the loan alone would run 16 months past the "

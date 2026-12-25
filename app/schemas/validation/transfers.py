@@ -23,6 +23,7 @@ from app.schemas.validation._helpers import (
     reject_figure_without_its_rendered_companion,
     reject_undo_without_its_version,
 )
+from app.schemas.validation._next_due import NextDueFieldsMixin
 from app.schemas.validation._recurrence import RecurrenceFormFieldsMixin
 from app.services.transfer_service import BalanceAnswer
 
@@ -118,7 +119,7 @@ class TransferTemplateCreateSchema(RecurrenceFormFieldsMixin, BaseSchema):
         _reject_same_account_transfer(data)
 
 
-class TransferTemplateUpdateSchema(TransferTemplateCreateSchema):
+class TransferTemplateUpdateSchema(NextDueFieldsMixin, TransferTemplateCreateSchema):
     """Validates PUT data for updating a transfer template.
 
     ``version_id`` is the optimistic-locking counter; see

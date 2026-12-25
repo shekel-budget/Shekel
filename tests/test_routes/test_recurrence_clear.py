@@ -33,9 +33,9 @@ The properties pinned here, because getting one right at the cost of another is
 the failure mode:
 
 1. the rule is DETACHED and DELETED (a detached rule is finding **F-6**'s leak);
-2. the future auto-generated rows are swept from the edit's effective date,
-   while settled, soft-deleted and hand-edited rows inside that same window
-   survive;
+2. the future auto-generated rows are swept from the edit's effective date, or
+   from today where that has passed, while settled, soft-deleted and hand-edited
+   rows inside that same window survive;
 3. a template that NEVER recurred is untouched -- a RULE-LESS transfer
    template's single Transfer is an ordinary auto-generated row, so a sweep
    gated only on "has no rule now" would delete it on a rename;
@@ -49,8 +49,12 @@ the failure mode:
 The transfer half is covered too: the same helpers serve both kinds, and plan
 step R2e-3 points the transfer form's null option at this exact path when it
 retires the ``Once`` pattern.
+
+**Today is Jan 30, the third payday, in every case**: a save works a schedule out from today
+(step#5216's task#6722), so on a day past the seeded paychecks no sweep reaches a row.
 """
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -72,9 +76,11 @@ from app.services import (
     recurrence_engine,
     recurring_transfer_query,
     transfer_recurrence,
+    transfer_service,
 )
 from tests._test_helpers import (
     all_periods,
+    cadence_payload,
     create_account_of_type,
     create_loan_account,
     derived_span,
@@ -86,9 +92,19 @@ from tests._test_helpers import (
     state_template_price,
     leftover_answer_for,
 )
+from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._definition_price import newest_price
 from tests.test_routes._notices import LEFT_IN_PLACE
+from tests.test_routes._repeats_on_page import form_as_posted
+from tests.test_routes.test_card_row_with_no_date import _held_at
+
+
+@pytest.fixture(name="on_jan_30", autouse=True)
+def _on_jan_30():
+    """Today is Jan 30: the 3rd to 10th seeded paychecks are open and the first two are over."""
+    with _held_at(date(2026, 1, 30)):
+        yield
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
@@ -324,7 +340,7 @@ class TestATemplateThatNeverRecurredIsNotSwept:
         # the way the edit door clears one (plan step balance:X-cf-4).
         _every_period_rule(template)
         manual = generate_row_of(template, seed_periods[6])
-        template.recurrence_rule = None
+        clear_the_schedule(template)
         db.session.commit()
         assert template.recurrence_rule is None
         manual_id = manual.id
@@ -360,7 +376,7 @@ class TestARuleLessDefinitionsEditReachesItsRows:
         template = _recurring_txn_template(seed_user, recurs=False)
         _every_period_rule(template)
         row = generate_row_of(template, seed_periods[6])
-        template.recurrence_rule = None
+        clear_the_schedule(template)
         db.session.commit()
         assert template.recurs is False
         return template, row
@@ -547,6 +563,138 @@ class TestClearingATransferTemplatesRecurrence:
         # the cut too, which keeps every row and hides it.
         assert all(xfer.is_deleted is False for xfer in survivors)
 
+    def test_every_transfer_kept_loses_its_place_a_paid_and_a_deleted_one_too(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """A definition with no schedule holds no place (step#5216).
+
+        Ten every-paycheck transfers hold places 1 to 10.  The 2nd is
+        deleted and the 7th paid; the edit posts the form as a browser posts
+        it with "Does not repeat" chosen and the amount effective from the 5th
+        paycheck.  The sweep keeps the 1st to 4th, the deleted 2nd among them,
+        and the paid 7th; every one of them leaves the line and answers its
+        date, as a one-time transfer's does (ruling **R-BAL94**), the date
+        itself unmoved.  Decided on step#5216's card, in "What a row with no
+        place answers, and a cleared schedule's rows".
+        """
+        savings = _savings_account(seed_user)
+        template = _recurring_transfer_template(seed_user, savings)
+        line = sorted(
+            db.session.query(Transfer).filter_by(
+                transfer_template_id=template.id,
+            ),
+            key=lambda xfer: xfer.occurs_on,
+        )
+        assert [xfer.place_in_line for xfer in line] == list(range(1, 11))
+        deleted, paid = line[1], line[6]
+        transfer_service.delete_transfer(
+            deleted.id, seed_user["user"].id, soft=True,
+        )
+        transfer_service.settle_transfer(paid.id, seed_user["user"].id)
+        db.session.commit()
+        dates_before = {xfer.id: xfer.occurs_on for xfer in line}
+
+        resp = auth_client.post(
+            f"/transfers/{template.id}",
+            data=form_as_posted(
+                auth_client, f"/transfers/{template.id}/edit",
+                f"/transfers/{template.id}",
+                recurrence_unit="",
+                effective_from=seed_periods[4].start_date.isoformat(),
+            ),
+            follow_redirects=True,
+        )
+        assert resp.status_code == 200
+
+        db.session.expire_all()
+        assert db.session.get(TransferTemplate, template.id).recurrence_rule is None
+        survivors = db.session.query(Transfer).filter_by(
+            transfer_template_id=template.id,
+        ).all()
+        assert _period_indices(survivors, seed_periods) == [0, 1, 2, 3, 6]
+        assert {xfer.id for xfer in survivors} >= {deleted.id, paid.id}
+        assert [xfer.place_in_line for xfer in survivors] == [None] * 5
+        assert {xfer.id: xfer.occurs_on for xfer in survivors} == {
+            xfer.id: dates_before[xfer.id] for xfer in survivors
+        }
+
+    def test_a_schedule_added_again_owes_each_paycheck_once(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """Every paycheck from the 3rd again: each owed once, none dropped.
+
+        The case above, then the schedule added back through the same page,
+        every paycheck from the 3rd payday (Jan 30), as a browser posts it once
+        its script has enabled the cadence controls.  The new line numbers the
+        3rd to 10th paydays 1 to 8.  The 3rd, 4th and 7th each hold a kept
+        transfer on a date the line names, so the line takes each in at that
+        date's place, 1, 2 and 5 (task#5768), and the pass writes the 5th,
+        6th, 8th, 9th and 10th at places 3, 4, 6, 7 and 8.  Each paycheck
+        from the 1st holds one transfer (the 2nd its deleted one).
+
+        Were the kept transfers to keep their old places, the new line's 3rd,
+        4th and 7th places would be theirs, so the 5th, 6th and 9th paydays
+        would be dropped with no word, and its 5th place would put a second
+        transfer on the 7th payday beside the paid one.  Were they left out of
+        the line, a later move of its dates would owe the 3rd, 4th and 7th
+        paydays again beside them.
+        """
+        savings = _savings_account(seed_user)
+        template = _recurring_transfer_template(seed_user, savings)
+        line = sorted(
+            db.session.query(Transfer).filter_by(
+                transfer_template_id=template.id,
+            ),
+            key=lambda xfer: xfer.occurs_on,
+        )
+        transfer_service.delete_transfer(
+            line[1].id, seed_user["user"].id, soft=True,
+        )
+        transfer_service.settle_transfer(line[6].id, seed_user["user"].id)
+        db.session.commit()
+        edit_page = f"/transfers/{template.id}/edit"
+        resp = auth_client.post(
+            f"/transfers/{template.id}",
+            data=form_as_posted(
+                auth_client, edit_page, f"/transfers/{template.id}",
+                recurrence_unit="",
+                effective_from=seed_periods[4].start_date.isoformat(),
+            ),
+            follow_redirects=True,
+        )
+        assert resp.status_code == 200
+        db.session.expire_all()
+        assert db.session.get(TransferTemplate, template.id).recurrence_rule is None
+
+        added_back = form_as_posted(
+            auth_client, edit_page, f"/transfers/{template.id}",
+            effective_from=seed_periods[2].start_date.isoformat(),
+        )
+        for name, value in cadence_payload(
+            starts_on=seed_periods[2].start_date,
+        ).items():
+            added_back[name] = value
+        resp = auth_client.post(
+            f"/transfers/{template.id}", data=added_back,
+            follow_redirects=True,
+        )
+        assert resp.status_code == 200
+
+        db.session.expire_all()
+        assert db.session.get(TransferTemplate, template.id).recurrence_rule is not None
+        transfers = db.session.query(Transfer).filter_by(
+            transfer_template_id=template.id,
+        ).all()
+        assert _period_indices(transfers, seed_periods) == list(range(10))
+        by_index = {
+            derived_span(xfer.pay_period).period_index: xfer
+            for xfer in transfers
+        }
+        assert by_index[1].is_deleted is True
+        assert [
+            by_index[index].place_in_line for index in range(10)
+        ] == [None, None, 1, 2, 3, 4, 5, 6, 7, 8]
+
     def test_a_loan_payment_refuses_to_become_one_time(
         self, auth_client, seed_user, seed_periods,
     ):
@@ -622,7 +770,7 @@ class TestClearingATransferTemplatesRecurrence:
         # since plan step X-au-f: that transfer is derived, like this one.
         _every_period_rule(template)
         xfer = generate_transfer_of(template, seed_periods[6])
-        template.recurrence_rule = None
+        clear_the_schedule(template)
         db.session.commit()
         assert template.recurrence_rule is None
         xfer_id = xfer.id

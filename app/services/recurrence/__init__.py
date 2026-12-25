@@ -92,7 +92,7 @@ What lives where
 * ``_frequency`` -- what a cadence means with NO schedule: :class:`Cadence`
   (its interval, unit and per-month ceiling), the yearly counts and the
   monthly equivalent every money conversion rests on, the unit facts
-  (:func:`has_day_of_month_coordinate`, :func:`can_repeat_within_month`),
+  (:func:`has_day_of_month_coordinate`, :func:`takes_a_monthly_limit`),
   the ``ref``-id-to-member readers and the canonical spelling.  Split out at
   plan step R7a-2b because ``obligations_aggregator`` and the calendar's
   infrequent badge ask "how often" and hold no calendar, so they could not
@@ -131,8 +131,10 @@ What lives where
   resolves against is :class:`~app.services.pay_calendar.PayCalendar`, loaded
   through that package's one door -- this package held a second calendar type
   and a second loader until plan step **C2-b2** deleted both.
-* ``_occurrence`` -- the forward occurrence engine: walk the cadence, place
-  each occurrence on a pay period.  Consumes :class:`ResolvedRecurrence`.  It
+* ``_occurrence`` -- the forward occurrence engine: walk the cadence and name
+  each date's place in the schedule's line (:class:`Occurrence`, step#5216),
+  which ``_placement`` then places on a pay period.  Consumes
+  :class:`ResolvedRecurrence`.  It
   held ``first_occurrence`` until plan step R7c-b -- the walk's first element
   stated as a direct search, so the value seeding the stored column could not
   differ from the value generating the rows.  ``resolve`` normalises the date
@@ -229,9 +231,9 @@ from app.services.recurrence._frequency import (
     CadenceReading,
     RecurrenceFrequencyError,
     RecurrenceResolutionError,
-    can_repeat_within_month,
     canonical_cadence,
     has_day_of_month_coordinate,
+    takes_a_monthly_limit,
 )
 from app.services.recurrence._offer import (
     AuthorableCadence,
@@ -274,12 +276,14 @@ from app.services.recurrence._describe import (
     describe,
 )
 from app.services.recurrence._occurrence import (
+    Occurrence,
     RecurrenceGenerationError,
     occurrences,
 )
 from app.services.recurrence._placement import (
     BooksWalk,
     OccurrencePlacement,
+    books_admit,
     occurrence_placements,
     occurrence_walk,
     paydays_taken,
@@ -306,7 +310,11 @@ from app.services.recurrence._resolution import (
     ResolvedRecurrence,
     resolve,
 )
-from app.services.recurrence._spec import RecurrenceSpec
+from app.services.recurrence._spec import (
+    FIRST_PLACE_IN_LINE,
+    DueOn,
+    RecurrenceSpec,
+)
 from app.services.recurrence._row_date import compute_due_date, period_of_occurrence
 from app.services.recurrence._submission import (
     UNSET,
@@ -335,11 +343,16 @@ from app.services.recurrence._vocabulary import (
     modelled_placement,
     modelled_unit,
 )
+from app.services.recurrence._window import (
+    end_bound_before_start_message,
+    ends_before_its_first,
+)
 
 __all__ = [
     "DERIVED_STOP_KINDS",
     "EMPTY",
     "END_BOUND_KINDS",
+    "FIRST_PLACE_IN_LINE",
     "INDEFINITE",
     "NEVER_ENDS",
     "UNREADABLE_CADENCE_MESSAGE",
@@ -360,6 +373,7 @@ __all__ = [
     "EndBoundInputError",
     "EndBoundOption",
     "Empty",
+    "DueOn",
     "EndsAfterOccurrences",
     "EndsOnDate",
     "Indefinite",
@@ -368,6 +382,7 @@ __all__ = [
     "MonthReading",
     "NeverEnds",
     "NthWeekday",
+    "Occurrence",
     "OccurrencePlacement",
     "PickerModel",
     "RecurrenceDescription",
@@ -389,7 +404,7 @@ __all__ = [
     "author_rule",
     "authorable_cadences",
     "build_transient_rule",
-    "can_repeat_within_month",
+    "books_admit",
     "cadence_of",
     "cadence_options",
     "cadences_without_a_card",
@@ -399,9 +414,11 @@ __all__ = [
     "definition_recurs",
     "describe",
     "emits_period_starts",
+    "end_bound_before_start_message",
     "end_bound_from_columns",
     "end_bound_from_token",
     "end_bound_options",
+    "ends_before_its_first",
     "fires_on_day_of_month",
     "fixed_interval",
     "follows_card_due_dates",
@@ -439,6 +456,7 @@ __all__ = [
     "stop_on_closing_date",
     "stored_cadence",
     "stored_month_reading",
+    "takes_a_monthly_limit",
     "weekday_reading_choices",
     "weekday_reading_options",
 ]

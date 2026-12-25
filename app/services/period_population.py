@@ -4,7 +4,9 @@ Shekel Budget App -- Pay-Period Template Population
 Fills a set of pay periods with each active template's recurring rows --
 transactions AND transfers -- in one pass.  This is the orchestrator the ROUTE
 runs after the extend, regenerate, reset or rolling-top-up door has created
-new, empty periods; until ruling **R-R38** those doors ran it themselves.
+new periods; until ruling **R-R38** those doors ran it themselves.  A regenerate
+then brings every row into line as well (:func:`bring_active_templates_into_line`),
+since the bills it kept are in paychecks both new and old.
 
 It lives in its own module rather than inside either recurrence engine
 because it must call BOTH: the transaction engine
@@ -45,15 +47,17 @@ Flask-isolated: takes and returns plain data, flushes via the engines,
 never commits.
 """
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
+from datetime import date
+from types import ModuleType
 
+from app.exceptions import RecurrenceConflict
 from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
-from app.services import transfer_recurrence
+from app.services import recurrence_engine, transfer_recurrence
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
-from app.services.recurrence_engine import generate_for_template
 
 
 def populate_periods_from_active_templates(
@@ -72,10 +76,16 @@ def populate_periods_from_active_templates(
 
     Both engines' shared ``OccurrenceClaims`` skips any occurrence a
     template-linked row already answers, so this is safe to re-run: a retried
-    extend / top-up creates nothing and cannot violate either partial unique
-    generation index -- ``(template, scenario, occurs_on)`` for a row that
-    answers an occurrence, ``(template, scenario, pay_period_id)`` for one that
-    answers none (plan step **R17**).
+    extend / top-up creates nothing and cannot violate any partial unique
+    generation index -- ``(template, scenario, place_in_line)`` for a row with
+    a place in its schedule's line (step#5216), ``(template, scenario,
+    occurs_on)`` for a dated row with none, ``(template, scenario,
+    pay_period_id)`` for one that answers no occurrence (plan step **R17**).
+
+    **A row whose date was waiting for one of these paychecks moves into it**
+    (task#6408, ``recurrence_engine.fill_the_line``): a bill re-dated past the
+    saved paychecks that kept its old day, for a price or records of its own or
+    because its paycheck had ended.
 
     **This is the caller plan step R4b-1 was written for.**  *period_ids* is
     the newly created batch, and until R4b-1 it was handed to each engine as
@@ -154,24 +164,77 @@ def populate_periods_from_active_templates(
     schedule = GenerationSchedule.for_period_ids(ctx, window)
 
     created = 0
-    txn_templates = (
-        db.session.query(TransactionTemplate)
-        .filter_by(user_id=ctx.user_id, is_active=True)
-        .all()
-    )
-    for template in txn_templates:
-        created += len(generate_for_template(
+    for template, engine in _active_templates(ctx.user_id):
+        created += len(engine.generate_for_template(
             template, schedule, ctx.scenario_id,
         ))
-
-    transfer_templates = (
-        db.session.query(TransferTemplate)
-        .filter_by(user_id=ctx.user_id, is_active=True)
-        .all()
-    )
-    for template in transfer_templates:
-        created += len(transfer_recurrence.generate_for_template(
-            template, schedule, ctx.scenario_id,
-        ))
-
     return created
+
+
+def bring_active_templates_into_line(ctx: BalanceContext, as_of: date) -> list[int]:
+    """Run the pass nobody's edit asked for over every active template.
+
+    What a rebuilt pay calendar needs once its bills are in their new paychecks
+    (**ruling#5682**): a schedule can name a date the rebuild put in a paycheck it kept,
+    and :func:`populate_periods_from_active_templates` fills only new ones.
+
+    Args:
+        ctx: The read pass, opened after the calendar was written.
+        as_of: The owner's civil day, which the pass maintains rows from.
+
+    Returns:
+        The ids of the rows left alone for the records their owner keeps against them.
+    """
+    return [
+        row_id for template, engine in _active_templates(ctx.user_id)
+        for row_id in retained_by_the_unedited_pass(
+            template, engine.regenerate_for_template, ctx, as_of,
+        )
+    ]
+
+
+def retained_by_the_unedited_pass(
+    template: TransactionTemplate | TransferTemplate,
+    regenerate: Callable[..., object], ctx: BalanceContext, as_of: date,
+) -> list[int]:
+    """Bring *template*'s rows into line from *as_of*, where no edit changed it.
+
+    The engine's maintain pass (ruling **R-R19**), stating no price
+    (``GenerationSchedule.is_an_edit``) and asking nothing: a row changed by hand is held
+    back by the pass and stays as its owner left it.
+
+    Args:
+        template: The definition as it stands, its writes flushed.  One that does not
+            repeat has no rows to bring into line, and nor does an owner with no baseline
+            scenario.
+        regenerate: Its engine's ``regenerate_for_template``.
+        ctx: The read pass.
+        as_of: The owner's civil day.
+
+    Returns:
+        The ids of the rows left alone for the records their owner keeps against them.
+    """
+    if ctx.scenario is None or not template.recurs:
+        return []
+    try:
+        regenerate(
+            template, GenerationSchedule.for_pass(ctx, is_an_edit=False),
+            ctx.scenario_id, effective_from=as_of,
+        )
+    except RecurrenceConflict as conflict:
+        return conflict.retained
+    return []
+
+
+def _active_templates(
+    user_id: int,
+) -> Iterator[tuple[TransactionTemplate | TransferTemplate, ModuleType]]:
+    """Yield each of *user_id*'s active templates with the engine that writes its rows."""
+    for model, engine in (
+        (TransactionTemplate, recurrence_engine),
+        (TransferTemplate, transfer_recurrence),
+    ):
+        for template in (
+            db.session.query(model).filter_by(user_id=user_id, is_active=True).all()
+        ):
+            yield template, engine

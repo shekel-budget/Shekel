@@ -25,7 +25,9 @@ from app.enums import (
 )
 from app.extensions import db
 from app.models.card_payment_settings import CardPaymentSettings
+from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.models.transfer_template import TransferTemplate
 from app.services import (
     card_payoff,
     definition_edit,
@@ -33,8 +35,9 @@ from app.services import (
     transfer_service,
 )
 from app.services.balance_at import BalanceContext
-from tests._test_helpers import transfer_amount
+from tests._test_helpers import clear_the_schedule, transfer_amount
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _placement, _saved
+from tests.test_routes.test_card_repeating_row_moved import _reads
 from tests.test_routes.test_card_row_moved import _move, _save_row, _save_transfer
 from tests.test_routes.test_card_row_with_no_date import (
     _add_bill,
@@ -96,6 +99,15 @@ def _made_monthly(client, template, first):
     )
 
 
+def _line(template):
+    """``(date, place)`` of each live row of *template*, by date."""
+    if isinstance(template, TransferTemplate):
+        rows = db.session.query(Transfer).filter_by(transfer_template_id=template.id)
+    else:
+        rows = db.session.query(Transaction).filter_by(template_id=template.id)
+    return sorted((row.occurs_on, row.place_in_line) for row in rows if not row.is_deleted)
+
+
 def _held(row):
     """What *row* holds and shows, read back: the day given, its occurrence, the day due."""
     db.session.refresh(row)
@@ -146,6 +158,53 @@ class TestARepeatAdded:
         assert db.session.query(type(row)).filter_by(
             pay_period_id=seed_periods[4].id, name=row.name,
         ).count() == 1
+
+
+@pytest.mark.parametrize("kind", ["bill", "transfer"])
+class TestARepeatTakesItIntoItsLine:
+    """The day it showed is a date of the repeat's, so it is that date's row (step#5216)."""
+
+    @pytest.mark.usefixtures("on_feb_14")
+    def test_a_later_change_of_the_day_takes_it_along(
+        self, auth_client, seed_user, seed_periods, kind,
+    ):
+        """Waiting on Feb 27, monthly from there, then "Starts on" set to Feb 26.
+
+        It holds the repeat's first place, so it becomes Feb 26's.  Holding none it would
+        stay on Feb 27, off the schedule, and Feb 26's would be planned beside it: two owed
+        for one.  The seeded paychecks end May 21.
+        """
+        row, _save = _added(kind, auth_client, seed_user, seed_periods[4])
+        price = Decimal("100.00") if kind == "bill" else Decimal("200.00")
+        _made_monthly(auth_client, row.template, _FEB_27)
+        assert _line(row.template) == [
+            (_FEB_27, 1), (date(2026, 3, 27), 2), (date(2026, 4, 27), 3),
+        ]
+
+        _saved(auth_client, row.template, starts_on=_FEB_26.isoformat(), repeats_on="")
+
+        assert _held(row) == (_FEB_26, _FEB_26, _FEB_26)
+        assert row.place_in_line == 1
+        assert _line(row.template) == [
+            (_FEB_26, 1), (date(2026, 3, 26), 2), (date(2026, 4, 26), 3),
+        ]
+        assert _reads(row, _FEB_14) == price
+
+    @pytest.mark.usefixtures("on_feb_14")
+    def test_one_on_no_date_of_the_repeats_is_left_out_of_it(
+        self, auth_client, seed_user, seed_periods, kind,
+    ):
+        """Waiting on Feb 13, monthly from Feb 26: a bill of its own, and Feb 26's is planned."""
+        row, _save = _added(kind, auth_client, seed_user, seed_periods[3])
+        row.notes = "Kept for its note"
+        db.session.commit()
+
+        _made_monthly(auth_client, row.template, _FEB_26)
+
+        assert _held(row) == (_FEB_13, _FEB_13, _FEB_13)
+        assert _line(row.template) == [
+            (_FEB_13, None), (_FEB_26, 1), (date(2026, 3, 26), 2), (date(2026, 4, 26), 3),
+        ]
 
 
 class TestARepeatAddedToABillOnTheCard:
@@ -317,6 +376,73 @@ class TestARepeatRemoved:
         ).count() == 1
 
     @pytest.mark.usefixtures("on_feb_14")
+    def test_one_moved_since_is_taken_back_into_the_repeat(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """Feb 13's is left for its note and moved to Feb 27, then every payday from Feb 27.
+
+        The move left it answering no occurrence.  Feb 27 has the one transfer, first in
+        the new repeat, at Feb 27's $60.00.
+        """
+        template = self._every_payday(seed_user)
+        template_amount_service.set_amount(
+            template, Decimal("60.00"), effective_on=_FEB_27,
+        )
+        kept = self._on(template, _FEB_13)
+        kept.notes = "Ask the bank"
+        db.session.commit()
+        _saved(auth_client, template, recurrence_unit="")
+        _move(auth_client, kept, seed_periods[4])
+        assert _held(kept) == (None, None, _FEB_27)
+        assert kept.place_in_line is None
+
+        _saved(
+            auth_client, template,
+            recurrence_unit=str(
+                ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD),
+            ),
+            interval_n="1", starts_on=_FEB_27.isoformat(),
+        )
+
+        assert _held(kept) == (_FEB_27, _FEB_27, _FEB_27)
+        assert [held for held in _line(template) if held[0] >= _FEB_13][:2] == [
+            (_FEB_27, 1), (date(2026, 3, 13), 2),
+        ]
+        assert transfer_amount(kept) == Decimal("60.00")
+
+    @pytest.mark.usefixtures("on_feb_14")
+    def test_two_left_over_due_together_are_both_owed(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """Jan 16's and Jan 30's were never sent; both are put on Feb 27, and it repeats again.
+
+        Two payments may be due on one day (ruling#5996).  Feb 27 is the repeat's first
+        date, and the one dated there by hand is its row; the other, given no day, is owed
+        beside it, through a rename and a new price that reaches the repeat's rows alone.
+        """
+        template = self._every_payday(seed_user)
+        _saved(auth_client, template, recurrence_unit="")
+        by_hand, following = (
+            db.session.query(Transfer).filter_by(
+                transfer_template_id=template.id, occurs_on=day,
+            ).one() for day in (_JAN_16, _JAN_30)
+        )
+        _move(auth_client, by_hand, seed_periods[4], due_date=_FEB_27.isoformat())
+        _move(auth_client, following, seed_periods[4])
+        assert _held(following) == (None, None, _FEB_27)
+
+        _made_monthly(auth_client, template, _FEB_27)
+        _saved(auth_client, template, name="Sweep again")
+        _saved(auth_client, template, amount="70.00")
+
+        assert _held(by_hand) == (_FEB_27, _FEB_27, _FEB_27)
+        assert _held(following) == (_FEB_27, None, _FEB_27)
+        assert (by_hand.place_in_line, following.place_in_line) == (1, None)
+        assert not (by_hand.is_deleted or following.is_deleted)
+        assert _reads(by_hand, _FEB_14) == Decimal("70.00")
+        assert _reads(following, _FEB_14) == Decimal("50.00")
+
+    @pytest.mark.usefixtures("on_feb_14")
     def test_what_each_transfer_keeps(self, auth_client, seed_user, seed_periods):
         """Only a payday the repeat gave goes, and only where the day shown is the same."""
         template = self._every_payday(seed_user)
@@ -327,7 +453,7 @@ class TestARepeatRemoved:
         deleted.is_deleted = True
         by_hand.is_override = True
         another_day.stated_due_date = _FEB_5
-        no_occurrence.occurs_on = None
+        no_occurrence.place_in_line = no_occurrence.occurs_on = None
         on_a_card.on_card_from = date(2026, 3, 1)
         db.session.commit()
 
@@ -354,7 +480,7 @@ def test_a_cards_payment_given_a_repeat_dates_what_it_finds(seed_user):
     row = db.session.query(Transfer).filter_by(
         transfer_template_id=template.id, occurs_on=_FEB_13,
     ).one()
-    template.recurrence_rule = None
+    clear_the_schedule(template)
     row.stated_due_date = row.occurs_on = None
     db.session.commit()
     settings = db.session.query(CardPaymentSettings).filter_by(

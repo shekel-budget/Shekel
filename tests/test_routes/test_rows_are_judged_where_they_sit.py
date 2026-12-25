@@ -446,7 +446,10 @@ class TestEachArmOfTheDoors:
             savings, first_id, first_due = _paid_first_transfer(
                 auth_client, seed_user, seed_periods,
             )
-            _db.session.get(Transfer, first_id).occurs_on = None
+            undated = _db.session.get(Transfer, first_id)
+            # An undated transfer answers no place either (the table refuses one).
+            undated.place_in_line = None
+            undated.occurs_on = None
             _db.session.commit()
             _restate_directly(savings, first_due)
 
@@ -523,6 +526,8 @@ class TestEachArmOfTheDoors:
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
             first = min(rows, key=lambda row: row.due_date)
+            # An undated row answers no place either (the table refuses one).
+            first.place_in_line = None
             first.occurs_on = None
             _db.session.flush()
 

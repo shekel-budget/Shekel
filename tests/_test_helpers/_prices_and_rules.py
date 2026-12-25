@@ -766,8 +766,10 @@ def walked_phase(resolved, calendar):
     from app.utils.dates import CALENDAR_DATE_MAX
 
     fired = [
-        calendar.span_containing(day).period_index
-        for day in islice(occurrences(resolved, calendar, through=CALENDAR_DATE_MAX), 3)
+        calendar.span_containing(occurrence.day).period_index
+        for occurrence in islice(
+            occurrences(resolved, calendar, through=CALENDAR_DATE_MAX), 3,
+        )
     ]
     first = fired[0]
     assert fired == [first, first + resolved.interval_n, first + 2 * resolved.interval_n]

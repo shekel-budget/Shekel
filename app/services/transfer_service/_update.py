@@ -45,7 +45,7 @@ from app.services.transfer_service._endpoints import (
     _resolve_endpoints,
 )
 from app.services.transfer_service._placed import (
-    re_place_and_grade_the_day,
+    re_place_the_date,
     refile_definition,
     restate_definition_price,
 )
@@ -529,13 +529,12 @@ def _apply_transfer_updates(
     # it, after every refusal.  See :mod:`._payoff_move`.
     put_off = put_a_payoff_off(transfer, updates, period_after)
 
-    # A PLACED transfer's move leaves it the day somebody gave, or none, and the
-    # day it is due may not be one a sibling of its definition already takes --
-    # both before any write and before the installment guard, so a one-time
-    # payment into a loan is graded on the installment the move leaves it with.
-    # The answer says the day it is due, which *updates* may state as none, and
-    # whether its occurrence follows.  See :mod:`._placed`.
-    day_left = re_place_and_grade_the_day(
+    # A PLACED transfer's move leaves it the day somebody gave, or none, before
+    # any write and before the installment guard, so a one-time payment into a
+    # loan is graded on the installment the move leaves it with.  The answer says
+    # the day it is due, which *updates* may state as none, and whether its
+    # occurrence follows.  See :mod:`._placed`.
+    day_left = re_place_the_date(
         transfer, updates, period_after,
         placed=placed, to_account=endpoints.to_account,
     )
@@ -876,15 +875,15 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           drops it, or a day the app worked out would be
                           stored as one given (step#6536).  On a PLACED
                           transfer ``occurs_on`` follows it (ruling
-                          **R-BAL94**), and a day another transfer of the same
-                          definition already takes is refused, as a designed
-                          ``ValidationError``.  ``None`` there takes the day
-                          back (step#6885): the transfer follows its paycheck
-                          again, and into a card it comes on today.
+                          **R-BAL94**), onto any day, another transfer of its
+                          definition there or not (ruling#5996).  ``None``
+                          there takes the day back (step#6885): the transfer
+                          follows its paycheck again, and into a card it comes
+                          on today.
         on_card_from   -- The day the transfer came onto the card it
                           pays, or None off one (**ruling#4836**).  The
                           definition passes' alone: no form states it.
-        first_due_on   -- The day a repeating transfer's repeat first gave it
+        first_due_on   -- The day a repeating transfer's repeat gave it
                           (**ruling#5109**).  The maintain pass's alone,
                           and only onto a transfer holding none.
         side_days      -- The day the money moved on an ACCOUNT, per side (a

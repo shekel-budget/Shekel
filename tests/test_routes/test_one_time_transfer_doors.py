@@ -32,8 +32,8 @@ graded against each other and not against a shape the app never writes:
 * the DUE-DATE gate's three arms -- a one-time transfer's date moves and
   never clears, a recurring one's is refused, an ad-hoc one's still clears;
   the form's input is ``required`` on the first, absent on the second;
-* a day a SIBLING of the definition already answers is refused with a
-  sentence (a cleared cadence's survivors);
+* a day a SIBLING of the definition already holds takes a second transfer (a
+  cleared cadence's survivors; ruling#5996 departs from **R-BAL96**'s refusal);
 * CARRY-FORWARD moves a one-time transfer without the flag and re-places it
   (BAL-493's third writer).
 
@@ -41,7 +41,7 @@ graded against each other and not against a shape the app never writes:
 deliberate: :func:`_one_time` is the app's own producer (the create form's
 default selection, one transfer, one-version series), :func:`_survivors` is
 a cleared cadence (several transfers of one definition, each answering the
-occurrence the cadence named -- what the sibling refusal is graded on).
+occurrence the cadence named -- what the sibling cases are graded on).
 
 A file-local ``_shadows`` read the transfer's two twin rows until plan step
 ``balance:X-bi-6-4d-2``, which births none and whose CHECK refuses one.  Six
@@ -90,6 +90,7 @@ from tests._test_helpers import (
     transfer_amount,
     transfer_side_figure,
 )
+from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import MONTHLY_FIRST
 from tests.test_routes._statement_forms import form_fields
 from tests._definition_price import newest_price
@@ -144,10 +145,7 @@ def _survivors(seed_user, savings, periods):
     """
     template = make_transfer_template(db.session, seed_user, savings)
     rows = [generate_transfer_of(template, period) for period in periods]
-    template.recurrence_rule = None
-    for row, period in zip(rows, periods, strict=True):
-        assert row.stated_due_date == period.start_date
-        row.stated_due_date = None
+    clear_the_schedule(template)
     db.session.commit()
     for row in rows:
         assert row.is_placed is True
@@ -275,7 +273,7 @@ class TestBirth:
 
 
 class TestTheDiscardableCount:
-    """BAL-492's transfer half: ``count_discardable_items`` loads and asks."""
+    """BAL-492's transfer half: ``count_lost_items`` loads and asks."""
 
     def test_a_one_time_transfer_in_the_tail_requires_confirm(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -645,7 +643,7 @@ class TestTheRestate:
             future = _future(seed_periods_today)
             (xfer,) = _survivors(seed_user, savings, [future[0]])
             xfer.template.amount_versions.append(TemplateAmountVersion(
-                effective_date=future[1].start_date, amount=Decimal("300.00"),
+                series_number=1, effective_date=future[1].start_date, amount=Decimal("300.00"),
             ))
             db.session.commit()
             resp = _submit(
@@ -787,7 +785,7 @@ class TestTheOccurrenceFollowsOnlyAMovedDate:
         state_template_price(template, Decimal("200.00"))
         make_cadence_rule(template, MONTHLY_FIRST, starts_on=date(2026, 2, 1))
         xfer = generate_transfer_of(template, seed_periods[3])
-        template.recurrence_rule = None
+        clear_the_schedule(template)
         db.session.commit()
         assert xfer.is_placed is True
         assert (xfer.occurs_on, xfer.due_date) == (date(2026, 2, 1), date(2026, 2, 13))
@@ -816,49 +814,67 @@ class TestTheOccurrenceFollowsOnlyAMovedDate:
             assert (xfer.occurs_on, xfer.due_date) == (date(2026, 2, 16), date(2026, 2, 16))
 
 
-class TestADayASiblingAnswersIsRefused:
-    """The occurrence index's rule, as a sentence (a cleared cadence's survivors)."""
+class TestADayASiblingHolds:
+    """A cleared cadence's transfers may share a day (ruling#5996).
 
-    def test_moving_onto_a_siblings_day_is_refused(
+    Each is a payment of its own, so a date typed or a paycheck chosen for one leaves
+    the other as it is.  The date index refused a second until task#5915, and these
+    doors refused it in words (**R-BAL96**).
+    """
+
+    def test_a_date_typed_onto_a_siblings_day_is_saved(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         with app.app_context():
             savings = _savings(seed_user)
             future = _future(seed_periods_today)
             first, second = _survivors(seed_user, savings, future[:2])
-            assert second.occurs_on is not None
-            resp = _submit(auth_client, first, due_date=second.occurs_on.isoformat())
-            assert resp.status_code == 400, resp.data
-            assert b"already due that day" in resp.data
-            db.session.refresh(first)
-            assert first.due_date != second.occurs_on
+            day = second.occurs_on
+            assert day == second.due_date == future[1].start_date
+            resp = _submit(auth_client, first, due_date=day.isoformat())
+            assert resp.status_code == 200, resp.data
+            for xfer in (first, second):
+                db.session.refresh(xfer)
+                assert (xfer.occurs_on, xfer.due_date) == (day, day)
+                assert xfer.is_deleted is False
+            assert first.pay_period_id == future[0].id
+            assert second.stated_due_date is None
 
-    def test_a_period_move_onto_a_siblings_day_is_refused_too(
+    def test_a_period_move_onto_a_siblings_day_is_saved(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The day the move leaves it due is what is graded, not the submitted one."""
+        """Given no day, it follows onto the paycheck's first day, which the other holds.
+
+        It answers no occurrence there, and the other goes on answering that day.
+        """
         with app.app_context():
             savings = _savings(seed_user)
             future = _future(seed_periods_today)
             first, second = _survivors(seed_user, savings, future[:2])
-            assert second.occurs_on == future[1].start_date
+            day = future[1].start_date
+            assert second.occurs_on == day
             assert first.due_date == future[0].start_date
             resp = _submit(auth_client, first, pay_period_id=str(future[1].id))
-            assert resp.status_code == 400, resp.data
-            assert b"already due that day" in resp.data
-            db.session.refresh(first)
-            assert first.pay_period_id == future[0].id
+            assert resp.status_code == 200, resp.data
+            for xfer in (first, second):
+                db.session.refresh(xfer)
+                assert xfer.pay_period_id == future[1].id
+                assert xfer.due_date == day
+            assert (first.occurs_on, second.occurs_on) == (None, day)
 
-    def test_the_same_transfers_own_day_collides_with_nothing(
+    def test_an_untouched_save_moves_nothing(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """THE CONTROL: an untouched save re-submits the day it already answers."""
+        """THE CONTROL: the form re-submits the day the transfer already has."""
         with app.app_context():
             savings = _savings(seed_user)
             future = _future(seed_periods_today)
             first, _ = _survivors(seed_user, savings, future[:2])
+            day = first.occurs_on
             resp = _submit(auth_client, first)
             assert resp.status_code == 200, resp.data
+            db.session.refresh(first)
+            assert (first.occurs_on, first.due_date) == (day, day)
 
 
 class TestCarryForward:

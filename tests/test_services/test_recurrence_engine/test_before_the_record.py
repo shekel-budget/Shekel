@@ -107,6 +107,8 @@ class TestABillFromBeforeTheRecord:
             if column.key not in {"id", "created_at", "updated_at"}
         })
         old.occurs_on = date(2025, 6, 1)
+        # Its place in the line: the 78th month from January 2019.
+        old.place_in_line = 78
         db.session.add(old)
         db.session.flush()
         before = _filed(template)

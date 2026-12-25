@@ -27,11 +27,10 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.models.user import UserSettings
 from app.routes._form_errors import load_form_or_redirect
-from app.routes._recurrence_regenerate import PreEditTemplateState
+from app.routes._leftover_answer import current_payday
 from app.routes._redirect_target import RedirectTarget
 from app.routes.templates._bp import templates_bp
-from app.routes.templates._edit import card_item_refusal, save_the_edit
-from app.routes.templates._leftover import current_payday
+from app.routes.templates._edit import SavedEdit, card_item_refusal, save_the_edit
 from app.schemas.validation import TemplateLeftoverSchema
 from app.services import recurring_view
 from app.services.balance_at import BalanceContext
@@ -315,9 +314,9 @@ def set_leftover_answer(template_id: int) -> ResponseReturnValue:
         _leftover_schema, RedirectTarget("templates.list_templates"),
     )
     saved = stated if isinstance(stated, Response) else save_the_edit(
-        template, stated, display_today(),
+        template, stated,
     )
     body = _render_body("templates/_recurring_answer.html")
-    if isinstance(saved, PreEditTemplateState):
+    if isinstance(saved, SavedEdit):
         return body
     return designed_error(body, 422)

@@ -26,6 +26,7 @@ from tests._test_helpers import (
     resolved_amount,
     leftover_answer_for,
 )
+from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import ANNUAL, MONTHLY
 
 from ._helpers import _add_entry, _assert_rolled_into, _create_envelope_template
@@ -65,9 +66,9 @@ class TestACarriedForwardLeftoverRowIsDated:
         )
         # ``_create_envelope_template`` gives an every-paycheck rule; this
         # cadence has to name a day, so the rule is re-authored -- cleared
-        # the way the edit door clears one (dis-associate; delete-orphan).
-        template.recurrence_rule = None
-        db.session.flush()
+        # as the app leaves a definition with no schedule
+        # (``clear_the_schedule``), then a new one authored.
+        clear_the_schedule(template)
         make_cadence_rule(template, MONTHLY, fires_on_day=15)
         db.session.refresh(template)
         created = recurrence_engine.generate_for_template(
@@ -186,7 +187,7 @@ class TestACarriedForwardLeftoverRowIsDated:
                 seed_user, name="Father's Day",
             )
             source = generate_row_of(template, seed_periods[0])
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             _add_entry(source, "30.00")
             db.session.commit()
             source_id = source.id
@@ -240,7 +241,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             )
             source = generate_row_of(template, seed_periods[0])
             sibling = generate_row_of(template, seed_periods[1])
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             _add_entry(source, "30.00")
             db.session.commit()
             sibling_id = sibling.id
@@ -280,7 +281,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             source, undated, dated = (
                 generate_row_of(template, period) for period in seed_periods[:3]
             )
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             undated.stated_due_date = undated.occurs_on = None
             day = undated.payday + timedelta(days=given)
             dated.pay_period_id = undated.pay_period_id
@@ -321,7 +322,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             )
             source = generate_row_of(template, seed_periods[0])
             sibling = generate_row_of(template, seed_periods[1])
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             _add_entry(source, "30.00")
             _add_entry(sibling, "5.00")
             db.session.commit()
@@ -366,7 +367,7 @@ class TestACarriedForwardLeftoverRowIsDated:
                 seed_user, name="Father's Day",
             )
             source = generate_row_of(template, seed_periods[0])
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             _add_entry(source, "30.00")
             target_start = derived_span(seed_periods[1]).start_date
             state_dates(source, PlacedDates(target_start, None))
@@ -417,7 +418,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             )
             source = generate_row_of(template, seed_periods[0])
             sibling = generate_row_of(template, seed_periods[1])
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             template.leftover_answer_id = leftover_answer_for()
             db.session.commit()
             assert source.is_placed and not source.tracks_purchases
@@ -508,8 +509,7 @@ class TestACarriedForwardLeftoverRowIsDated:
 
         with app.app_context():
             template = _create_envelope_template(seed_user, name="Twice")
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
             make_cadence_rule(template, MONTHLY, fires_on_day=15)
             db.session.refresh(template)
             period = derived_span(seed_periods[1])
@@ -554,8 +554,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             # 2026-01-02 to 2026-05-21 -- so the engine places no row in any
             # seed period and the CREATE branch is the only one reachable.
             generate_row_of(template, seed_periods[0])
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
             make_cadence_rule(
                 template, ANNUAL, fires_on_day=15, fires_in_month=6,
             )

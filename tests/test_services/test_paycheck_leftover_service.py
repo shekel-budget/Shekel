@@ -31,6 +31,7 @@ from app.utils.dates import display_today
 from tests import _events
 from tests._test_helpers import (
     bare_expense_template,
+    clear_the_schedule,
     generate_row_of,
     make_cadence_rule,
     make_expense_template,
@@ -39,7 +40,7 @@ from tests._test_helpers import (
     rhythm_of,
     state_template_price,
 )
-from tests.oracles.recurrence_baseline import WEEKLY
+from tests.oracles.recurrence_baseline import MONTHLY, WEEKLY
 
 _BACK = LeftoverAnswerEnum.BACK_TO_CHECKING
 _OVER = LeftoverAnswerEnum.CARRIES_OVER
@@ -194,7 +195,7 @@ class TestAChoiceForOnePaycheck:
             template, rows = _gas(seed_user, seed_periods[:1])
             _choose(rows[0], _BACK)
 
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             db.session.commit()
 
             assert _outcomes(rows) == [_OVER]
@@ -264,7 +265,10 @@ class TestWhichRowsOfferOne:
 
 
 class TestRemovingThePaychecksThemselves:
-    """A paycheck set differently is one the owner changed, to each door that drops it."""
+    """A paycheck set differently is one the owner changed, to each door that drops it.
+
+    A rebuild drops none (step#5216's Decision): its bill is kept, and the choice with it.
+    """
 
     def test_a_truncated_tail_asks_first_then_the_choice_goes(self, app, seed_user):
         """Of two repeating rows one is counted, and its choice dies with its paycheck."""
@@ -292,15 +296,16 @@ class TestRemovingThePaychecksThemselves:
             db.session.commit()
             assert db.session.query(PaycheckLeftoverChoice).count() == 0
 
-    def test_a_rebuild_to_weekly_pay_asks_first_and_keeps_the_setting(
+    def test_a_rebuild_to_weekly_pay_asks_nothing_and_keeps_both_settings(
         self, app, seed_user, seed_periods,
     ):
-        """The choice goes with its paycheck; the change stays on its date, now between two.
+        """The choice goes with its bill; the change stays on its date, now between two.
 
-        Paid every 14 days, Gas goes back to checking from Apr 24 on and carries over
-        once, on May 8.  Rebuilt to every 7 days from Mar 28, the paydays are Mar 28,
-        Apr 4, 11, 18 and 25 and May 2: the first four are before Apr 24 and carry
-        over, the last two after it and go back.
+        Paid every 14 days, Gas goes back to checking from Apr 24 on, and once on Apr 10
+        too.  Rebuilt to every 7 days from Mar 28, the paydays are Mar 28, Apr 4, 11, 18
+        and 25 and May 2: the first four are before Apr 24 and carry over, the last two
+        after it and go back.  Mar 28 takes Mar 27's place, so Apr 10's bill, the one
+        after, is Apr 4's now, and still goes back.
         """
         with app.app_context():
             user_id = seed_user["user"].id
@@ -309,21 +314,15 @@ class TestRemovingThePaychecksThemselves:
                 date(2026, 4, 10), date(2026, 4, 24), date(2026, 5, 8),
             ]
             _set(template, _BACK, seed_periods[8])
-            _choose(rows[2], _OVER)
-            assert _outcomes(rows) == [_OVER, _BACK, _OVER]
+            _choose(rows[0], _BACK)
+            assert _outcomes(rows) == [_BACK, _BACK, _BACK]
+            chosen = rows[0].id
             rebuilt = {
                 "new_start_date": date(2026, 3, 28), "num_periods": 6,
                 "rhythm": rhythm_of(7),
             }
 
-            with pytest.raises(PayPeriodDiscardRequired) as asked:
-                pay_period_admin.regenerate_pay_periods(user_id, **rebuilt)
-            db.session.rollback()
-            assert asked.value.count == 1
-
-            made = pay_period_admin.regenerate_pay_periods(
-                user_id, **rebuilt, confirm_discard=True,
-            )
+            made = pay_period_admin.regenerate_pay_periods(user_id, **rebuilt)
             db.session.commit()
             populate_in_a_fresh_pass(user_id, {period.id for period in made})
             db.session.commit()
@@ -336,8 +335,9 @@ class TestRemovingThePaychecksThemselves:
                 date(2026, 3, 28), date(2026, 4, 4), date(2026, 4, 11),
                 date(2026, 4, 18), date(2026, 4, 25), date(2026, 5, 2),
             ]
-            assert _outcomes(rows) == [_OVER] * 4 + [_BACK] * 2
-            assert db.session.query(PaycheckLeftoverChoice).count() == 0
+            assert _outcomes(rows) == [_OVER, _BACK, _OVER, _OVER, _BACK, _BACK]
+            assert rows[1].id == chosen
+            assert db.session.query(PaycheckLeftoverChoice).count() == 1
 
     def test_the_earliest_paychecks_are_refused_while_one_is_set_differently(
         self, app, seed_user, seed_periods,
@@ -379,3 +379,98 @@ class TestRemovingThePaychecksThemselves:
             assert pay_period_admin.truncate_pay_periods(
                 seed_user["user"].id, keep_through_period_id=periods[1].id,
             ) == 2
+
+
+def _rebuild_from(seed_user, payday):
+    """Rebuild every paycheck from *payday* on, still 14 days apart, asking nothing."""
+    pay_period_admin.regenerate_pay_periods(
+        seed_user["user"].id, new_start_date=payday, num_periods=6,
+        rhythm=rhythm_of(14),
+    )
+    db.session.commit()
+
+
+def _by_paycheck(template):
+    """``{payday: what it does with money left over}`` of *template*'s rows, read anew."""
+    db.session.expire_all()
+    rows = db.session.query(Transaction).filter_by(template_id=template.id).all()
+    return dict(zip((row.payday for row in rows), _outcomes(rows)))
+
+
+def _repeating(seed_user, cadence, starts_on, periods):
+    """Return "Gas" that carries over, at *cadence* from *starts_on*, made in *periods*."""
+    template = bare_expense_template(db.session, seed_user, name="Gas", is_envelope=True)
+    state_template_price(template, Decimal("50.00"))
+    make_cadence_rule(template, cadence, starts_on=starts_on)
+    db.session.commit()
+    populate_in_a_fresh_pass(seed_user["user"].id, {period.id for period in periods})
+    db.session.commit()
+    return template
+
+
+@pytest.mark.usefixtures("app")
+class TestARebuildKeepsWhatWasChosen:
+    """A choice goes with its bill to the paycheck a rebuild puts it in (step#5216's Decision).
+
+    Paydays are every second Friday of 2026: Mar 13, 27, Apr 10, 24.  Today is Mar 20, so
+    a rebuild from Mar 30 replaces Mar 27's paycheck and every later one.
+    """
+
+    @pytest.mark.parametrize("is_deleted", [False, True])
+    def test_a_payday_three_days_later(self, seed_user, seed_periods, is_deleted):
+        """Mar 27's goes back and is Mar 30's now; Apr 10's, as usual, is Apr 13's.
+
+        A deleted one keeps its choice too, for the day it is brought back.
+        """
+        template, rows = _gas(seed_user, seed_periods[6:8])
+        _choose(rows[0], _BACK)
+        rows[0].is_deleted = is_deleted
+        db.session.commit()
+
+        _rebuild_from(seed_user, date(2026, 3, 30))
+
+        assert _by_paycheck(template) == {
+            date(2026, 3, 30): _BACK, date(2026, 4, 13): _OVER,
+        }
+
+    def test_a_bill_in_another_paycheck_takes_it_there(self, seed_user, seed_periods):
+        """Due Mar 28, in Mar 27's paycheck: Mar 13's runs to Mar 29 now, and holds it."""
+        template = _repeating(
+            seed_user, MONTHLY, date(2026, 3, 28), seed_periods[6:7],
+        )
+        (row,) = db.session.query(Transaction).filter_by(template_id=template.id)
+        _choose(row, _BACK)
+
+        _rebuild_from(seed_user, date(2026, 3, 30))
+
+        assert _by_paycheck(template) == {date(2026, 3, 13): _BACK}
+
+    def test_a_paycheck_with_a_choice_of_its_own_keeps_it(self, seed_user, seed_periods):
+        """Weekly bills: Mar 27's comes into Mar 13's paycheck, which goes back already.
+
+        Gas goes back from Mar 27 on, and Mar 27's paycheck alone carries over.  Its other
+        bill, Apr 3's, is in Mar 30's paycheck, which carries over with it.
+        """
+        template = _repeating(
+            seed_user, WEEKLY, date(2026, 3, 13), seed_periods[5:7],
+        )
+        rows = {
+            row.occurs_on: row
+            for row in db.session.query(Transaction).filter_by(template_id=template.id)
+        }
+        assert sorted(rows) == [
+            date(2026, 3, 13), date(2026, 3, 20), date(2026, 3, 27), date(2026, 4, 3),
+        ]
+        _choose(rows[date(2026, 3, 13)], _BACK)
+        _set(template, _BACK, seed_periods[6])
+        _choose(rows[date(2026, 3, 27)], _OVER)
+
+        _rebuild_from(seed_user, date(2026, 3, 30))
+
+        assert {day: row.payday for day, row in rows.items()} == {
+            date(2026, 3, 13): date(2026, 3, 13), date(2026, 3, 20): date(2026, 3, 13),
+            date(2026, 3, 27): date(2026, 3, 13), date(2026, 4, 3): date(2026, 3, 30),
+        }
+        assert _by_paycheck(template) == {
+            date(2026, 3, 13): _BACK, date(2026, 3, 30): _OVER,
+        }

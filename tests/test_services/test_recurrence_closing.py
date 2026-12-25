@@ -38,6 +38,7 @@ import pytest
 
 from app.services.recurrence import (
     EMPTY,
+    FIRST_PLACE_IN_LINE,
     INDEFINITE,
     NEVER_ENDS,
     BoundReading,
@@ -72,7 +73,10 @@ def _reading(*occurrences, horizon=date(2099, 12, 31)):
         A callable yielding the reading, which is the shape ``has_closed``
         takes.
     """
-    value = BoundReading(occurrences=tuple(occurrences), horizon=horizon)
+    value = BoundReading(
+        occurrences=tuple(occurrences), horizon=horizon,
+        starts_at_place=FIRST_PLACE_IN_LINE,
+    )
     return lambda: value
 
 
@@ -466,7 +470,10 @@ class TestTheHorizonBetweenTheTwoStops:
         count beside it: both shapes read the same counting callable directly
         and it reads 2.
         """
-        walk = BoundReading(occurrences=_INSTALLMENTS, horizon=date(2099, 12, 31))
+        walk = BoundReading(
+            occurrences=_INSTALLMENTS, horizon=date(2099, 12, 31),
+            starts_at_place=FIRST_PLACE_IN_LINE,
+        )
         authored = EndsOnDate(on=date(2030, 12, 31))
         derived = ClosesOn(on=_CLOSES)
 

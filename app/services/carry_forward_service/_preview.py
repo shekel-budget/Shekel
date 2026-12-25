@@ -66,9 +66,9 @@ BLOCK_AMBIGUOUS_TARGETS = "ambiguous_targets"
 # and none may be placed (ruling **R-BAL44**; ``_context._TargetKind.CLOSED``
 # carries the argument).
 BLOCK_CLOSED_TARGET = "closed_target"
-# A placed row or transfer that moves whole has nowhere to land: the target holds
-# a row of its definition, or another row answers the day the move would date it
-# (``_carried_dates._CarriedDate``).
+# A placed row or transfer that moves whole has nowhere to land: the target holds a
+# row of its definition, another row answers the day the move would date a row, or two
+# transfers of it would have no date there (``_carried_dates._CarriedDate``).
 BLOCK_NOWHERE_TO_LAND = "nowhere_to_land"
 # A card's payoff row carried to an earlier paycheck than its own, which no
 # payoff row may move to (**ruling#4910**).

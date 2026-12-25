@@ -7,7 +7,7 @@ first occurrence is the loan's first contractual installment, on
 * **the edit** renders the "Starts on" row locked, the "repeating on" select
   disabled with it, so a browser posts neither; a crafted ``repeats_on``
   states the opening bound as surely as a crafted date and is refused with
-  ``LOAN_PAYMENT_BOUND_IS_DERIVED`` (``refuse_recurrence_update``).
+  ``LOAN_PAYMENT_BOUND_IS_DERIVED`` (``refuse_a_bound_the_loan_states``).
 * **the create** into a loan holding no payment derives the start
   (``settle_loan_start``), and a reading posted beside it -- a crafted one
   beside the locked row, or one a script-less browser posts beside a typed

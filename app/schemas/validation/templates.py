@@ -20,6 +20,7 @@ from app.schemas.validation._leftover import (
     LeftoverAnswerField,
     LeftoverAnswerFieldsMixin,
 )
+from app.schemas.validation._next_due import NextDueFieldsMixin
 from app.schemas.validation._recurrence import RecurrenceFormFieldsMixin
 from app.utils.leftover import CHOOSE_WHAT_HAPPENS
 
@@ -135,7 +136,7 @@ class TemplateCreateSchema(
             )
 
 
-class TemplateUpdateSchema(TemplateCreateSchema):
+class TemplateUpdateSchema(NextDueFieldsMixin, TemplateCreateSchema):
     """Validates PUT data for updating a template.
 
     All fields optional (partial update), plus an effective date for
@@ -202,12 +203,14 @@ class TemplateUpdateSchema(TemplateCreateSchema):
     version_id = RowId(validate=validate.Range(min=1))
 
 
-class TemplateLeftoverSchema(TemplateUpdateSchema):
+class TemplateLeftoverSchema(RecurrenceFormFieldsMixin, BaseSchema):
     """What a press of the words on the Recurring page states: the answer, and only that.
 
-    The edit form's own schema read for one field, so the save it goes to is handed
-    the same payload the form hands it.
+    **The save it goes to is the edit form's**, so it is handed what that form's schema
+    hands it: the answer, and a recurrence of which nothing is stated.
     """
+
+    recurrence_start_is_required = False
 
     leftover_answer_id = LeftoverAnswerField(
         required=True, error_messages={"required": CHOOSE_WHAT_HAPPENS},

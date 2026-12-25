@@ -42,7 +42,6 @@ from app.routes._recurrence_form_helpers import (
 from app.routes._recurrence_form_render import edit_form_recurrence_state
 from app.services.recurrence import authorable_cadences
 from app.routes._redirect_target import RedirectTarget
-from app.schemas.validation import end_bound_before_start_message
 from app.services import balance_at, recurring_transfer_query
 from app.services.balance_at import BalanceContext, is_standing_loan_payment
 from app.services.loan_recurrence_sync import (
@@ -53,6 +52,7 @@ from app.services.recurrence import (
     INDEFINITE,
     EmptyAuthoredWindowError,
     EndsOnDate,
+    end_bound_before_start_message,
     reauthor_rule,
     recurrence_spec,
     resolved_recurrence,

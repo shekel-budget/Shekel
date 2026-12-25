@@ -521,7 +521,7 @@ def _sibling(row, **fields):
         "user_id": row.user_id, "template_id": row.template_id,
         "pay_period_id": row.pay_period_id, "scenario_id": row.scenario_id,
         "account_id": row.account_id, "status_id": row.status_id, "name": row.name,
-        "category_id": row.category_id,
+        "category_id": row.category_id, "series_number": row.series_number,
         "transaction_type_id": row.transaction_type_id,
         "amount_ownership": row.amount_ownership,
         **fields,

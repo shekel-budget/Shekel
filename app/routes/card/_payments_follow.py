@@ -1,41 +1,31 @@
 """
-Shekel Budget App -- Card route package: the unpaid payments follow their dates.
+Shekel Budget App -- Card route package: the unpaid payments follow a switch of the payment.
 
-Plan step **credit_card:CC-6**, its task#2675 (**ruling#2671**: "When
-you change the card's terms, the unpaid payments move to the new dates.  If you
-had typed over one of them, the app asks you first.").  A repeat on each
-statement's due date stores no day, so a change of terms moves its WALK on the
-next read pass with nothing to keep in step
-(:mod:`app.services.balance_at._definition_due_dates`); what is left is the rows
-that walk already wrote.  Both terms doors, the save and the remove, call
-:func:`follow_the_terms_or_ask` with their write pending.
+Plan step **credit_card:CC-6**, its task#2679: switching a card's payment between payoff
+rows and a payment scheduled with the card company rewrites its repeat, from each payday to
+each statement's due date or back, and the rows it wrote follow.  The payment's door calls
+:func:`follow_the_switch_or_ask` with its write pending, and where the owner had changed
+some of the payments the switch moves by hand, it asks first.  A change of the card's terms moves
+the same payments and asks nothing (:mod:`app.routes.card._terms_follow`).
 
-**The payment's own door asks the same question** (task#2679): switching
-a card's payment between payoff rows and a payment scheduled with the card
-company rewrites its repeat, from each payday to each due date or back, and the
-rows it wrote follow the same way (:func:`follow_the_switch_or_ask`).  One
-helper serves both doors, because the question is the same one: a change took
-some payments' dates away, and the owner typed over some of those payments.
-The two differ only in which dates were taken (:class:`MovedDates`) and in the
-words the chooser page uses for where the payments go (:class:`_Framing`).
+**A switch is a change of how often the payment repeats** (step#5216, **ruling#5684**), so a
+payment here is not re-dated.  Those from today's paycheck on leave the old repeat's line
+(:func:`app.services.new_rhythm.end_the_old_line`), and the new one's takes in the one that
+answers each of its dates (:func:`app.services.line_start.begin_the_line`).  Then the
+maintain pass (:func:`~app.services.transfer_recurrence.regenerate_for_template`) keeps
+those, retires the others, and writes each new date its row.  A row holding the owner's
+notes is retained where it is and reported, as at every other door that regenerates.
 
-**Every row moves through the maintain pass**
-(:func:`~app.services.transfer_recurrence.regenerate_for_template`), the one
-writer of a definition's rows: a row answering what is still a due date is left
-alone, one answering what no longer is retires, and each new date gets a row.  So a
-moved payment is a new row on the new date rather than an old row re-dated
-(ruling **recurrence:R-R49**: a row is never re-pointed at another occurrence),
-and a row holding the owner's notes is retained where
-it is and reported, as at every other door that regenerates.
+**One only put in another paycheck is asked about too** (step#5216, task#6440), with no
+amount spoken of as typed: kept, it goes on being worked out, and what it pays is paid on its
+own day and not on the payday.
 
-**Asked of the rows this change moved, and of no others.**  The pass reports
-every typed-over or deleted row in its window as a conflict, whether or not its
-date moved.  The question here is about a date, so a row is asked about only
-where the terms before the change made its date a due date and the terms after
-it do not (:func:`_rows_on_moved_dates`).  A row left on an old date by an
-earlier "keep" was on no due date before this change, so it is not asked about
-a second time; and a save that moves no date (a new credit limit) runs no pass
-and asks nothing.
+**Asked of the rows this switch moved, and of no others**: those that left the line and the
+new repeat's did not take in (:func:`_rows_moved`).  The pass reports every row changed by hand or
+deleted in its window as a conflict, and which of them its repeat no longer names.  One
+left over from an earlier paycheck stays in the line, and one an earlier switch's "keep"
+left is in no line, so neither is asked about.  One changed by hand holding the owner's records
+stays whatever they answer, so it is reported and not asked about (task#6204).
 
 **The answers go first, then one pass** (task#4963), the order the edit
 pages take (:mod:`app.routes._recurrence_conflict_chooser`, task#4809).  The
@@ -46,22 +36,19 @@ unwritten (``transfer_recurrence.preview_regeneration_for_template``), each row
 answered "move" is handed back (``transfer_recurrence.resolve_conflicts``), and
 the one pass then treats it as any other row of the payment's.
 
-**"Keep" leaves the row where it is, and the new date still gets a row.**  That
-is what the pass does with a held row at every door, the page says so, and the
-later worked-out amounts subtract a kept payment from the payment after it
-(ruling **R-CC22**).  A deleted row gets no decision at all: its date is not a
-due date any more, so the new date gets a payment either way, and a choice with
+**"Keep" leaves the row where it is, and the new date still gets a row.**  The page says
+so, and the later worked-out amounts subtract a kept payment from the payment after it
+(ruling **R-CC22**).  A deleted row gets no decision at all: its date is not one of the
+payment's any more, so the new date gets a payment either way, and a choice with
 one outcome would decide nothing (``accounts/card_payments_chooser.html``).
 
 Route-layer module (leading underscore = route-internal) because it consumes
-``render_template`` and ``request``.
+``flash``, ``render_template`` and ``request``.
 """
 
-from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import date
 
-from flask import Response, request, url_for
+from flask import Response, flash, request, url_for
 
 from app.exceptions import (
     NotFoundError,
@@ -69,10 +56,8 @@ from app.exceptions import (
     ValidationError as ShekelValidationError,
 )
 from app.extensions import db
-from app.models.account import Account
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.routes._form_errors import FormRefusal
 from app.routes._recurrence_conflict_chooser import (
     apply_conflict_decisions,
     build_conflict_choices,
@@ -84,18 +69,10 @@ from app.routes._retained_notice import flash_retained_notice
 from app.routes._transfer_creation_helpers import TRANSFER_TEMPLATE_KIND
 from app.services.balance_at import BalanceContext
 from app.services.card_payoff import RepeatChange
-from app.services.card_statement import DueDateSchedule
 from app.services.generation_schedule import GenerationSchedule
-from app.services.recurrence import (
-    RecurrenceSpec,
-    definition_recurs,
-    follows_card_due_dates,
-    occurrences,
-)
-from app.services.recurring_transfer_query import due_date_repeats_into
-from app.utils.dates import display_today
+from app.services.recurrence import definition_recurs, follows_card_due_dates
 
-#: The chooser page framing a change of a card's payment dates, for both doors.
+#: The chooser page framing a switch of a card's payment.
 _PAYMENTS_CHOOSER_PAGE = "accounts/card_payments_chooser.html"
 
 
@@ -113,11 +90,6 @@ class _Framing:
     new_dates: str
     new_date: str
 
-
-#: A change of the card's terms.
-_TERMS_FRAMING = _Framing(
-    "Confirm change of card terms", "the new due dates", "the new due date",
-)
 
 #: A switch to a payment scheduled with the card company.
 _SCHEDULED_FRAMING = _Framing(
@@ -140,50 +112,12 @@ class PaymentsDoor:
             page opens with it.
         action_url: Where the chooser's Apply posts: the door itself, which
             makes the same write again.
-        back: Where the chooser's Cancel returns.
-        refuse: The door's answer to a payment that cannot be moved, handed the
-            sentence once its write is rolled back: the save of the terms draws
-            its form again as it was sent, and the others flash and go back.
+        back: Where a refusal, and the chooser's Cancel, return.
     """
 
     change_sentence: str
     action_url: str
     back: RedirectTarget
-    refuse: FormRefusal
-
-
-@dataclass(frozen=True)
-class MovedDates:
-    """A change of a payment's dates, as whether a day was a date either side.
-
-    Attributes:
-        before: Whether a day was one of the payment's dates before the
-            door's write: a due date under the old terms, or an occurrence of
-            the repeat a switch replaced.
-        after: Whether it is one with the write pending.
-    """
-
-    before: Callable[[date], bool]
-    after: Callable[[date], bool]
-
-    def moved(self, row: Transfer) -> bool:
-        """Return whether this change took the date *row* answers away.
-
-        Args:
-            row: A row a pass held back.  One answering no occurrence is on
-                no date, so nothing moved it.
-
-        Returns:
-            ``True`` when its date was one of the payment's dates before and
-            is not now.  A row an earlier "keep" left on a date that was
-            already no longer the payment's is not asked about again, and nor
-            is one on a date both sides name.
-        """
-        return (
-            row.occurs_on is not None
-            and self.before(row.occurs_on)
-            and not self.after(row.occurs_on)
-        )
 
 
 def _maintained(
@@ -191,13 +125,11 @@ def _maintained(
 ) -> RecurrenceConflict | None:
     """Run the maintain pass for *template*, returning what it held back.
 
-    The row window opens at today's paycheck, as at the other door a rule's
-    dates move without an edit of the rule
-    (:func:`app.routes._standing_payment.sync_loan_payment_start_or_refuse`):
-    a paycheck already over is history, and no terms change reaches into it.
+    The row window opens at today's paycheck: a paycheck already over is history, and no
+    switch reaches into it.
 
     Args:
-        template: A definition repeating on the card's due dates.
+        template: The card's payment.
         ctx: The read pass built with the door's write pending.
 
     Returns:
@@ -207,104 +139,90 @@ def _maintained(
     try:
         TRANSFER_TEMPLATE_KIND.regenerate_fn(
             template, GenerationSchedule.for_pass(ctx), ctx.scenario_id,
-            effective_from=display_today(),
+            effective_from=ctx.as_of,
         )
     except RecurrenceConflict as conflict:
         return conflict
     return None
 
 
-def _rows_on_moved_dates(
-    held: Iterable[int], dates: MovedDates,
+def _rows_moved(
+    held: RecurrenceConflict, left: frozenset[int],
 ) -> RecurrenceConflict:
-    """Narrow what a pass holds back to the rows this change's question is about.
+    """Narrow what a pass holds back to the rows this switch's question is about.
 
     Args:
-        held: The ids one definition's pass holds back, typed over or deleted.
-        dates: The change.
+        held: What the pass holds back, changed by hand or deleted.
+        left: The ids of the rows the switch took out of the old repeat's line and left
+            out of the new one's (:attr:`~app.services.card_payoff.RepeatChange.left`).
 
     Returns:
-        The rows the change took off the due dates, as the conflict the
+        The rows of *left* the pass finds off the schedule, as the conflict the
         chooser's helpers read, parted by whether each is deleted rather than
         by the pass's lists: a row typed over and then deleted is held as
         typed over, and it is a deleted payment to the owner.  Nothing
         retained: a retained row is reported, never asked about.
     """
     moved = [
-        row for row in (
-            db.session.get(Transfer, row_id)
-            for row_id in held
-        )
-        if dates.moved(row)
+        db.session.get(Transfer, row_id)
+        for row_id in (*held.overridden, *held.deleted)
+        if row_id in left & held.goes_if_followed
     ]
     return RecurrenceConflict(
         overridden=[row.id for row in moved if not row.is_deleted],
         deleted=[row.id for row in moved if row.is_deleted],
+        off_schedule=[row.id for row in moved],
     )
 
 
 def _apply_the_answers(
-    template: TransferTemplate, dates: MovedDates,
+    template: TransferTemplate, left: frozenset[int],
     decisions: dict[int, str], ctx: BalanceContext,
 ) -> None:
-    """Apply the owner's answers to the rows one definition's pass would hold back.
+    """Apply the owner's answers to the rows the payment's pass would hold back.
 
     Which rows those are is the pass's own decision, read and not written, then
-    narrowed as the question was (:func:`_rows_on_moved_dates`), so an answer
+    narrowed as the question was (:func:`_rows_moved`), so an answer
     reaches only a row the page could ask about.
 
-    Only the typed-over rows are answerable: the allow-list handed down leaves
+    Only the rows changed by hand are answerable: the allow-list handed down leaves
     a deleted row out, so a crafted form cannot restore one, and no row can be
     left deleted to report.
 
     Args:
-        template: The definition, its pass not yet run.
-        dates: The change.
+        template: The card's payment, its pass not yet run.
+        left: See :func:`_rows_moved`.
         decisions: The chooser's ``{row_id: "keep" | "use"}``.
         ctx: The door's read pass.
     """
-    held = TRANSFER_TEMPLATE_KIND.preview_fn(
+    preview = TRANSFER_TEMPLATE_KIND.preview_fn(
         template, GenerationSchedule.for_pass(ctx), ctx.scenario_id,
-        effective_from=display_today(),
+        effective_from=ctx.as_of,
     )
     apply_conflict_decisions(
         kind=TRANSFER_TEMPLATE_KIND,
-        allowed=_rows_on_moved_dates(
-            (*held.overridden_ids, *held.deleted_ids), dates,
-        ).overridden,
+        allowed=_rows_moved(preview.held, left).overridden,
         decisions=decisions,
         ctx=ctx,
-        effective_from=display_today(),
+        effective_from=ctx.as_of,
     )
 
 
-@dataclass(frozen=True)
-class _Change:
-    """A door's change of a payment's dates: which were taken, and in what words.
-
-    Attributes:
-        dates: Which dates the change took away (:class:`MovedDates`).
-        framing: What the chooser page calls the change (:class:`_Framing`).
-    """
-
-    dates: MovedDates
-    framing: _Framing
-
-
-def _maintain_every_repeat(
-    repeats: list[TransferTemplate], change: _Change, door: PaymentsDoor,
-    ctx: BalanceContext,
+def _maintain_or_ask(
+    template: TransferTemplate, left: frozenset[int], framing: _Framing,
+    door: PaymentsDoor, ctx: BalanceContext,
 ) -> str | None:
-    """Apply the owner's answers, run each definition's pass once, then ask.
+    """Apply the owner's answers, run the payment's pass once, then ask.
 
-    An Apply has its answers, so it asks nothing: what its passes still hold
+    An Apply has its answers, so it asks nothing: what its pass still holds
     back is what the owner kept, or was never asked about.
 
     Args:
-        repeats: The definitions whose dates the door's write moved.
-        change: The change.
+        template: The card's payment, its repeat rewritten.
+        left: See :func:`_rows_moved`.
+        framing: What the page calls the switch.
         door: The door whose write is pending.
-        ctx: The read pass built with that write pending.
+        ctx: The door's read pass.
 
     Returns:
         The chooser page, its pending write rolled back, or ``None`` when the
@@ -312,149 +230,30 @@ def _maintain_every_repeat(
     """
     decisions = parse_conflict_decisions(request.form)
     if decisions is not None:
-        for template in repeats:
-            _apply_the_answers(template, change.dates, decisions, ctx)
-    held = [
-        conflict for conflict in (
-            _maintained(template, ctx) for template in repeats
-        )
-        if conflict is not None
-    ]
-    asked = [] if decisions is not None else [
-        _rows_on_moved_dates(
-            (*conflict.overridden, *conflict.deleted), change.dates,
-        )
-        for conflict in held
-    ]
-    if any(conflict.overridden or conflict.deleted for conflict in asked):
+        _apply_the_answers(template, left, decisions, ctx)
+    held = _maintained(template, ctx)
+    if held is None:
+        return None
+    asked = _rows_moved(held, left)
+    if decisions is None and (asked.overridden or asked.deleted):
         page = render_chooser_page(
             _PAYMENTS_CHOOSER_PAGE,
             request.form,
             choices=sorted(
-                (
-                    choice
-                    for conflict in asked
-                    for choice in build_conflict_choices(
-                        conflict, TRANSFER_TEMPLATE_KIND, ctx,
-                    )
-                ),
+                build_conflict_choices(asked, TRANSFER_TEMPLATE_KIND, ctx),
                 key=lambda choice: choice.due_date,
             ),
             change_sentence=door.change_sentence,
-            page_title=change.framing.page_title,
-            new_dates=change.framing.new_dates,
-            new_date=change.framing.new_date,
-            # Every payment listed carries the page's one question, its date;
-            # neither door asks anything about an account.
-            asks_follow=True,
+            page_title=framing.page_title,
+            new_dates=framing.new_dates,
+            new_date=framing.new_date,
             action_url=door.action_url,
             cancel_url=url_for(door.back.endpoint, **door.back.kwargs),
         )
         db.session.rollback()
         return page
-    flash_retained_notice([
-        row_id for conflict in held for row_id in conflict.retained
-    ])
+    flash_retained_notice(held.retained)
     return None
-
-
-def _follow_or_ask(
-    repeats: list[TransferTemplate], change: _Change, door: PaymentsDoor,
-    ctx: BalanceContext,
-) -> Response | str | None:
-    """Run :func:`_maintain_every_repeat`, refusing a row the pass cannot write.
-
-    Args:
-        repeats: The definitions whose dates the door's write moved.
-        change: The change.
-        door: The door whose write is pending.
-        ctx: The read pass, its baseline scenario present.
-
-    Returns:
-        The chooser page or the door's refusal, each with the write rolled
-        back; or ``None`` when the caller should commit.
-    """
-    try:
-        return _maintain_every_repeat(repeats, change, door, ctx)
-    except (NotFoundError, ShekelValidationError) as exc:
-        db.session.rollback()
-        return door.refuse(f"Could not move this card's payments: {exc}")
-
-
-def follow_the_terms_or_ask(
-    account: Account, before: DueDateSchedule | None,
-    after: DueDateSchedule, door: PaymentsDoor,
-) -> Response | str | None:
-    """Move the card's unpaid payments to the due dates the door's write leaves.
-
-    Called by both terms doors with their write made and uncommitted, so a
-    refusal or a question rolls the change of terms back with everything else
-    and nothing has moved.
-
-    Args:
-        account: The card the door has gated.
-        before: The card's due dates before the write
-            (:func:`app.services.card_terms.due_dates_of`); ``None`` for a
-            dormant card, which no repeat can follow (its doors refuse one,
-            task#2788).
-        after: Its due dates with the write made, which the door reads once
-            and the save says the next statement from; both doors leave the
-            card a version, so there always are some.
-        door: The door (:class:`PaymentsDoor`).
-
-    Returns:
-        The chooser page or the door's refusal, each with the write rolled
-        back; or ``None`` when the caller should commit.
-    """
-    # Equal: this save moved no date (a new credit limit), so no pass runs and
-    # nothing is asked.
-    if before is None or after == before:
-        return None
-    repeats = [
-        template for template in due_date_repeats_into(account.id)
-        if definition_recurs(template)
-    ]
-    if not repeats:
-        return None
-    # Built here, after the door's write, because the pass reads the card's due
-    # dates once and walks them: built before the write, it would walk the old
-    # terms.
-    ctx = BalanceContext.build(account.user_id)
-    # No baseline scenario: no pass can run, as at every door that regenerates.
-    if ctx.scenario is None:
-        return None
-    return _follow_or_ask(
-        repeats,
-        _Change(MovedDates(before.falls_due_on, after.falls_due_on), _TERMS_FRAMING),
-        door,
-        ctx,
-    )
-
-
-def _fires_on(
-    spec: RecurrenceSpec | None, template: TransferTemplate, ctx: BalanceContext,
-) -> Callable[[date], bool]:
-    """Return whether a day is an occurrence of *spec* on *template*.
-
-    Asked of the repeat's own walk (``recurrence.occurrences``) through the
-    day, resolved by the pass as generation resolves it, so "one of the
-    payment's dates" has the one spelling the rows were written from.
-
-    Args:
-        spec: The repeat, or ``None`` for none, which names no day.
-        template: The definition it belongs to, for its books and its card's
-            due dates.
-        ctx: The read pass.
-
-    Returns:
-        The test.  It names no day when the owner has no pay periods, as the
-        resolution then answers nothing.
-    """
-    resolved = None if spec is None else ctx.resolved_for(spec, template)
-    if resolved is None:
-        return lambda _day: False
-    calendar = ctx.calendar()
-    return lambda day: day in occurrences(resolved, calendar, through=day)
 
 
 def follow_the_switch_or_ask(
@@ -472,25 +271,26 @@ def follow_the_switch_or_ask(
 
     Args:
         template: The card's payment.
-        change: The repeats either side of the switch.
+        change: The repeat it wrote, and the payments that left the old one.
         door: The door (:class:`PaymentsDoor`).
         ctx: The door's read pass.
 
     Returns:
-        The chooser page or the door's refusal, each with the write rolled
+        The chooser page or a refusal's redirect, each with the write rolled
         back; or ``None`` when the caller should commit.
     """
     # No baseline scenario: no pass can run, as at every door that
     # regenerates; and a payment that does not recur (archived) has no rows
-    # for one to write, as at the terms door.
+    # for one to write.
     if ctx.scenario is None or not definition_recurs(template):
         return None
     framing = (
         _SCHEDULED_FRAMING if follows_card_due_dates(change.after.unit)
         else _PAYOFF_FRAMING
     )
-    dates = MovedDates(
-        _fires_on(change.before, template, ctx),
-        _fires_on(change.after, template, ctx),
-    )
-    return _follow_or_ask([template], _Change(dates, framing), door, ctx)
+    try:
+        return _maintain_or_ask(template, change.left, framing, door, ctx)
+    except (NotFoundError, ShekelValidationError) as exc:
+        db.session.rollback()
+        flash(f"Could not move this card's payments: {exc}", "danger")
+        return door.back.to_response()

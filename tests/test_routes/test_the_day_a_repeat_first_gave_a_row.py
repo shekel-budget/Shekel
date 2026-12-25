@@ -1,10 +1,13 @@
 """
-Shekel Budget App -- the day a repeating row's repeat first gave it, and what never changes it
+Shekel Budget App -- the day a repeating row's repeat gave it, and what never changes it
 
 Plan step **credit_card:CC-6**, its task#5092 (**ruling#5109**: "Each repeating
 bill and transfer saves the day its schedule first gave it, and later edits never change
 that").  An edit overwrites the repeat that placed a row and a card moves its due date, so
-the day that says which paycheck first funded it is saved on the row.
+the day that says which paycheck funded it is saved on the row.
+
+One thing does change it since step#5216: its schedule moving the row to another date
+(``test_a_bill_moved_is_judged_by_its_new_day.py``, task#6412).
 
 Paydays are Jan 2, Jan 16, Jan 30, Feb 13 and Feb 27; today is Feb 14.  A bill due the 5th
 funded by the paycheck covering it is Jan 30's and due Feb 5; funded by the first paycheck
@@ -35,6 +38,7 @@ from tests.test_routes.test_card_repeating_row_moved import (
     _standing,
 )
 from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests._test_helpers import clear_the_schedule
 
 _FEB_5 = date(2026, 2, 5)
 _FEB_13 = date(2026, 2, 13)
@@ -152,11 +156,10 @@ class TestARepeatThatStopped:
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_bills_rows_written_from_its_definition(self, seed_user):
-        """No form clears a bill's repeat, so it is deleted here and the engine asked."""
+        """No form clears a bill's repeat, so it is cleared here and the engine asked."""
         bill = _paying(seed_user, "bill")
-        db.session.delete(bill.recurrence_rule)
+        clear_the_schedule(bill)
         db.session.commit()
-        db.session.refresh(bill)
 
         definition_edit.propagate_to_unruled_rows(bill, refiled=False)
 

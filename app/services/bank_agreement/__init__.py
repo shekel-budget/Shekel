@@ -888,7 +888,7 @@ def _imported(runs: "list[statement_import.RecordedRun]", day: date) -> bool:
     Args:
         runs: The account's runs (:attr:`BankAgreement.runs`) -- the declared
             windows less the days a removed line's imports stopped covering,
-            merged (:func:`~app.services.statement_import.covered_runs`).
+            merged (:func:`~app.services.bank_file_coverage.covered_runs`).
         day: The civil day.
 
     Returns:

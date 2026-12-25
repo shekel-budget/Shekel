@@ -480,15 +480,21 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
     ) -> "dict[int, str]":
         """Return the envelope the owner picked for one line, as a home names it.
 
+        One of the card's own items is such a home too (step#1247): a charge
+        the owner wrote down by hand is under it.
+
         Args:
             item: The line.
             creation: Where the owner would put it.
 
         Returns:
-            ``{definition id: its name}``.  Empty for a new envelope, which
-            holds nothing yet, and for one this pass does not offer, which the
-            door refuses by name.
+            ``{definition id: its name}``.  Empty for a new envelope and for an
+            item no charge has made, which hold nothing yet, and for one this
+            pass does not offer, which the door refuses by name.
         """
+        if creation.card_item is not None:
+            choice = self.answers.view.item_choices.get(creation.card_item)
+            return {} if choice is None else choice.as_home
         if creation.template_id is not None:
             return {
                 template_id: name for template_id, name in self.merchants.templates

@@ -124,6 +124,14 @@
       {% if outcome.redeemed_count %}
       <li>{{ outcome.redeemed_count }} bank line(s) recorded as the card's cash back, under its {{ outcome.cash_back_item }} item.</li>
       {% endif %}
+      {# THE CARD'S OWN CHARGES (step#1247, ruling#6720), a line for each item
+         that took any, by the name the owner knows it by.  Their own beside
+         the purchase line for the cash back's reason: "a purchase your records
+         did not have" is false of interest.  ONE LINE in the source, the rule
+         its siblings follow. #}
+      {% for item_name, count in outcome.charged_under %}
+      <li>{{ count }} bank line(s) recorded under this card's {{ item_name }} item.</li>
+      {% endfor %}
       {# THE TRANSFER LINE (step#5047). Its own line for the deposit's
          reason: the money moved between two of the owner's accounts, so a
          caption about a purchase or about money arriving is false of it.

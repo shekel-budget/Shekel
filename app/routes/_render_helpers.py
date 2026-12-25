@@ -27,6 +27,7 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext
+from app.services.card_payment_notes import payment_notes_by_key
 from app.services.cash_ledger import (
     AmountBasis,
     amounts_by_key,
@@ -37,10 +38,7 @@ from app.services.movement_account import owner_accounts
 from app.services.entry_service import build_entry_sums_dict
 from app.services.row_valuation import settled_figure
 from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
-from app.services.grid_view_service import (
-    due_captions_by_key,
-    redemption_notes_by_key,
-)
+from app.services.grid_view_service import due_captions_by_key
 from app.services.transaction_service import (
     credit_opens_the_popover_by_key,
 )
@@ -207,7 +205,7 @@ def fragment_pass(item: PlanItem) -> BalanceContext:
     Asked on its own by a fragment that draws more than the item's amounts: the
     grid's cell and phone card, whose marker on a card payment is worked out
     from the prices this pass gave it
-    (:func:`~app.services.grid_view_service.redemption_notes_by_key`).
+    (:func:`~app.services.card_payment_notes.payment_notes_by_key`).
     """
     return BalanceContext.build(parent_of(item).user_id)
 
@@ -732,7 +730,7 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
         due_captions=due_captions_by_key(
             [item], {item.pay_period_id: item.pay_period.start_date},
         ),
-        redemption_notes=redemption_notes_by_key([item], read_pass),
+        payment_notes=payment_notes_by_key([item], read_pass),
         **extra,
     )
 

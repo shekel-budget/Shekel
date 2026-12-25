@@ -143,7 +143,7 @@ class TestAPaymentAlreadyPaid:
         assert _owes(seed_user, card, 22) == ["800.00"]
 
     def test_a_line_that_says_it_was_sent_after_it_posted(self, seed_user, card, paid):
-        """Posted Jan 18, stated sent Jan 20: the card had it by Jan 18, so Jan 19's $800.00 did."""
+        """Posted Jan 18, stated sent Jan 20: the card had it by Jan 18, so in Jan 19's $800.00."""
         _true_up(card, "800.00", _JAN[19])
         _matched(_line(seed_user, card, sent=20, posted=18), paid)
 

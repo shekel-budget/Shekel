@@ -57,7 +57,7 @@ from app.services.status_seam._refusals import (
     reject_stated_figure_over_purchases,
     reject_tender_without_settled_status,
 )
-from app.services.status_seam._way_back import reject_reopening_cash_back
+from app.services.status_seam._way_back import reject_reopening_a_card_item
 from app.utils.balance_predicates import (
     enters_settled_band,
     settled_status_ids,
@@ -363,7 +363,7 @@ def apply_status_change(
          an envelope that carried money into a row already settled
          (:func:`~._refusals.reject_revert_of_a_spent_carry`,
          **ruling#3977**), and of a card's Cash back row
-         (:func:`~._way_back.reject_reopening_cash_back`, step#1038).  So does
+         (:func:`~._way_back.reject_reopening_a_card_item`, step#1038).  So does
          a cancel of a row that holds a purchase
          (:func:`~._refusals.reject_cancelling_held_purchases`,
          **ruling#2033**).
@@ -530,7 +530,7 @@ def apply_status_change(
             ruling **R-PC97**) or undoes a carry already spent
             (:func:`~._refusals.reject_revert_of_a_spent_carry`,
             **ruling#3977**) or reopens a card's Cash back row
-            (:func:`~._way_back.reject_reopening_cash_back`), if a cancel is of
+            (:func:`~._way_back.reject_reopening_a_card_item`), if a cancel is of
             a ``Transaction`` holding a purchase
             (:func:`~._refusals.reject_cancelling_held_purchases`,
             **ruling#2033**),
@@ -635,7 +635,7 @@ def apply_status_change(
     if isinstance(row, Transaction):
         # A card's Cash back row stays paid (step#1038), first, since its words
         # hold whatever the two below would say: ``undo_refusal``'s order.
-        reject_reopening_cash_back(row, new_status_id)
+        reject_reopening_a_card_item(row, new_status_id)
         # A revert to Projected that the books hold is refused (rulings
         # **R-PC97** and **R-PC99**), ahead of any mutation like the refusals
         # above.  A TRANSFER is asked at its own one status door,

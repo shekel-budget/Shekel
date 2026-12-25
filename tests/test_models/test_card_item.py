@@ -1,46 +1,42 @@
 """
-Shekel Budget App -- ``budget.card_cash_back_items`` (step#1038, task#5575)
+Shekel Budget App -- ``budget.card_items`` (step#1038, task#5575; step#1247, task#6696)
 
-The link naming a card's one Cash back item, the definition every redemption on
-the card is an entry under (ruling#5568).  These tests pin the schema half:
+The link naming a card's own items, the definitions its cash back, its interest
+and its fees are entries under (ruling#5568, ruling#6719).  These tests pin the
+schema half:
 
 * the card is named ONCE: a row naming a definition on another account is
   unstorable, and the definition cannot move off the card under it;
-* one row per card; the owner is the card's by key;
+* one row of each kind per card, and one kind per definition; the owner is the
+  card's by key;
 * the row dies with its definition;
-* only a credit card can hold one: :mod:`app.card_only_infrastructure`'s
-  Cash back rule, one attachment at a time, each with the control that the
-  legal write commits;
-* the table is audited, and the revision round-trips on this test's clone,
-  its downgrade refusing while a card holds an item.  Model-against-migration
-  drift is the test-database builder's own refusal
-  (``scripts.schema_parity.refuse_schema_drift``), not repeated here.
+* only a credit card can hold one: :mod:`app.card_only_infrastructure`'s card
+  item rule, one attachment at a time, each with the control that the legal
+  write commits;
+* the table is audited.
+
+``test_card_items_migration`` grades the revision that made the Cash back
+item's table this one, and the one that made that.  Model-against-migration
+drift is the test-database builder's own refusal
+(``scripts.schema_parity.refuse_schema_drift``), not repeated here.
 
 The rule's SQL is built by the one builder the card payment's rule is built
 by, whose two race orders ``test_card_payment.test_the_card_is_a_card`` grades.
 """
 
 import pytest
-import sqlalchemy
 from sqlalchemy import exc, text
 
 from app import ref_cache
 from app.audit_infrastructure import AUDITED_TABLES
-from app.enums import AcctTypeEnum, TxnTypeEnum
+from app.enums import AcctTypeEnum, CardItemKindEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.account import Account
-from app.models.card_cash_back_item import CardCashBackItem
+from app.models.card_item import CardItem
 from app.models.transaction_template import TransactionTemplate
-from tests._test_helpers import (
-    create_account_of_type,
-    load_migration_module,
-    run_migration_callable,
-    leftover_answer_for,
-)
+from tests._test_helpers import create_account_of_type, leftover_answer_for
 
-_MIGRATION = load_migration_module("b5c8e2d7f914_a_card_owns_one_cash_back_item.py")
-
-#: The Cash back rule's refusal, as it words it.
+#: The card item rule's refusal, as it words it.
 _REFUSED = "only a credit card can hold a Cash back item"
 
 
@@ -64,11 +60,12 @@ def _spending_on(account, name="Cash back"):
     return template
 
 
-def _item(card, template, **overrides):
-    """An UNFLUSHED link naming *template* as *card*'s Cash back item."""
-    row = CardCashBackItem(
+def _item(card, template, kind=CardItemKindEnum.CASH_BACK, **overrides):
+    """An UNFLUSHED link naming *template* as *card*'s item of *kind*."""
+    row = CardItem(
         card_account_id=card.id,
         transaction_template_id=template.id,
+        kind_id=ref_cache.card_item_kind_id(kind),
         user_id=card.user_id,
     )
     for column, value in overrides.items():
@@ -84,7 +81,7 @@ def _retype(account_id, member):
 
 
 class TestTheCardIsNamedOnce:
-    """``fk_card_cash_back_items_definition`` holds the item on its card."""
+    """``fk_card_items_definition`` holds the item on its card."""
 
     def test_a_definition_on_another_account_is_unstorable(self, app, seed_user):
         """A link naming the card beside a definition on checking: refused at flush."""
@@ -92,7 +89,7 @@ class TestTheCardIsNamedOnce:
             card = _account(seed_user)
             on_checking = _spending_on(seed_user["account"])
             db.session.add(_item(card, on_checking))
-            with pytest.raises(exc.IntegrityError, match="fk_card_cash_back_items_definition"):
+            with pytest.raises(exc.IntegrityError, match="fk_card_items_definition"):
                 db.session.flush()
             db.session.rollback()
 
@@ -109,30 +106,57 @@ class TestTheCardIsNamedOnce:
             )
             db.session.execute(move, {"a": seed_user["account"].id, "t": free.id})
             db.session.commit()
-            with pytest.raises(exc.IntegrityError, match="fk_card_cash_back_items_definition"):
+            with pytest.raises(exc.IntegrityError, match="fk_card_items_definition"):
                 db.session.execute(move, {"a": seed_user["account"].id, "t": linked.id})
             db.session.rollback()
 
 
-class TestOnePerCard:
-    """The card's unique key, the owner key, and what deletes the row.
+class TestOneOfEachKindPerCard:
+    """The table's two unique keys, the owner key, and what deletes the row."""
 
-    ``uq_card_cash_back_items_transaction_template_id`` is not graded here: a
-    definition is on one account, so a second link naming it names the same
-    card and the card's key answers first.  It is the index
-    :func:`app.services.card_cash_back_item.is_a_cash_back_item` reads.
-    """
-
-    def test_a_card_holds_one_item(self, app, seed_user):
-        """A second link on one card is refused by name."""
+    @pytest.mark.parametrize("kind", CardItemKindEnum)
+    def test_a_card_holds_one_item_of_a_kind(self, app, seed_user, kind):
+        """A second link of one kind on one card is refused by name."""
         with app.app_context():
             card = _account(seed_user)
-            db.session.add(_item(card, _spending_on(card)))
+            db.session.add(_item(card, _spending_on(card), kind))
             db.session.commit()
-            db.session.add(_item(card, _spending_on(card, name="Cash back 2")))
+            db.session.add(_item(card, _spending_on(card, name="Cash back 2"), kind))
             with pytest.raises(
-                exc.IntegrityError, match="uq_card_cash_back_items_card_account_id",
+                exc.IntegrityError, match="uq_card_items_card_account_id_kind_id",
             ):
+                db.session.flush()
+            db.session.rollback()
+
+    def test_a_card_holds_one_of_each(self, app, seed_user):
+        """The control: three links on one card, a kind each, commit."""
+        with app.app_context():
+            card = _account(seed_user)
+            for kind in CardItemKindEnum:
+                db.session.add(_item(card, _spending_on(card, kind.value), kind))
+            db.session.commit()
+            assert db.session.query(CardItem).count() == 3
+
+    def test_a_definition_is_one_kind(self, app, seed_user):
+        """One definition named as the card's Interest and its Fees too: refused."""
+        with app.app_context():
+            card = _account(seed_user)
+            charged = _spending_on(card, name="Interest")
+            db.session.add(_item(card, charged, CardItemKindEnum.INTEREST))
+            db.session.commit()
+            db.session.add(_item(card, charged, CardItemKindEnum.FEE))
+            with pytest.raises(
+                exc.IntegrityError, match="uq_card_items_transaction_template_id",
+            ):
+                db.session.flush()
+            db.session.rollback()
+
+    def test_a_kind_no_item_has_is_unstorable(self, app, seed_user):
+        """A kind id the catalogue does not hold is refused by its key."""
+        with app.app_context():
+            card = _account(seed_user)
+            db.session.add(_item(card, _spending_on(card), kind_id=0))
+            with pytest.raises(exc.IntegrityError, match="fk_card_items_kind_id"):
                 db.session.flush()
             db.session.rollback()
 
@@ -143,7 +167,7 @@ class TestOnePerCard:
             db.session.add(_item(
                 card, _spending_on(card), user_id=seed_second_user["user"].id,
             ))
-            with pytest.raises(exc.IntegrityError, match="fk_card_cash_back_items_owner"):
+            with pytest.raises(exc.IntegrityError, match="fk_card_items_owner"):
                 db.session.flush()
             db.session.rollback()
 
@@ -156,11 +180,11 @@ class TestOnePerCard:
             db.session.commit()
             db.session.delete(template)
             db.session.commit()
-            assert db.session.query(CardCashBackItem).count() == 0
+            assert db.session.query(CardItem).count() == 0
 
 
 class TestOnlyACardHoldsOne:
-    """The Cash back rule, one attachment at a time, each with its control."""
+    """The card item rule, one attachment at a time, each with its control."""
 
     def test_a_card_is_accepted(self, app, seed_user):
         """The control: a link on a credit card commits."""
@@ -168,18 +192,19 @@ class TestOnlyACardHoldsOne:
             card = _account(seed_user)
             db.session.add(_item(card, _spending_on(card)))
             db.session.commit()
-            assert db.session.query(CardCashBackItem).count() == 1
+            assert db.session.query(CardItem).count() == 1
 
-    def test_a_non_card_is_refused_at_commit(self, app, seed_user):
+    @pytest.mark.parametrize("kind", CardItemKindEnum)
+    def test_a_non_card_is_refused_at_commit(self, app, seed_user, kind):
         """A link on a savings account: the flush passes, the commit refuses."""
         with app.app_context():
             savings = _account(seed_user, "Savings", "Rainy day")
-            db.session.add(_item(savings, _spending_on(savings)))
+            db.session.add(_item(savings, _spending_on(savings), kind))
             db.session.flush()
             with pytest.raises(exc.ProgrammingError, match=_REFUSED):
                 db.session.commit()
             db.session.rollback()
-            assert db.session.query(CardCashBackItem).count() == 0
+            assert db.session.query(CardItem).count() == 0
 
     def test_re_typing_the_card_is_refused_at_commit(self, app, seed_user):
         """A card holding an item re-typed to savings: refused, the type stands."""
@@ -223,59 +248,14 @@ class TestOnlyACardHoldsOne:
             db.session.rollback()
 
 
-class TestAuditAndMigration:
-    """The audit trigger, and the revision's round trip on this test's clone."""
-
-    #: Everything the revision makes, by name: the table, the superkey, the
-    #: rule's two functions and three attachments, and the audit trigger.
-    _CENSUS = sqlalchemy.text(
-        "SELECT "
-        "to_regclass('budget.card_cash_back_items') IS NOT NULL, "
-        "(SELECT count(*) FROM pg_constraint "
-        " WHERE conname = 'uq_transaction_templates_id_account'), "
-        "(SELECT count(*) FROM pg_proc p "
-        " JOIN pg_namespace n ON n.oid = p.pronamespace "
-        " WHERE n.nspname = 'budget' AND p.proname IN "
-        " ('check_cash_back_card_revolves', 'cash_back_card_revolves')), "
-        "(SELECT count(*) FROM pg_trigger "
-        " WHERE tgname LIKE 'ck\\_cash\\_back\\_card\\_revolves%' "
-        " AND NOT tgisinternal), "
-        "(SELECT count(*) FROM pg_trigger "
-        " WHERE tgname = 'audit_card_cash_back_items')"
-    )
+class TestItIsAudited:
+    """The audit trigger, by the name the deploy's census counts."""
 
     def test_the_table_is_audited(self, app):
         """``AUDITED_TABLES`` names it and its trigger is attached."""
         with app.app_context():
-            assert ("budget", "card_cash_back_items") in AUDITED_TABLES
-            assert db.session.execute(self._CENSUS).one()[4] == 1
-
-    def test_the_revision_round_trips(self, app):
-        """Down drops all it made; up restores it, rule and audit trigger included."""
-        with app.app_context():
-            assert tuple(db.session.execute(self._CENSUS).one()) == (True, 1, 2, 3, 1)
-            run_migration_callable(_MIGRATION.downgrade, db.session)
-            db.session.commit()
-            assert tuple(db.session.execute(self._CENSUS).one()) == (False, 0, 0, 0, 0)
-            run_migration_callable(_MIGRATION.upgrade, db.session)
-            db.session.commit()
-            assert tuple(db.session.execute(self._CENSUS).one()) == (True, 1, 2, 3, 1)
-
-    def test_the_downgrade_refuses_while_a_card_holds_an_item(self, app, seed_user):
-        """It names the card and the definition, and drops nothing."""
-        with app.app_context():
-            card = _account(seed_user)
-            template = _spending_on(card)
-            db.session.add(_item(card, template))
-            db.session.commit()
-            with pytest.raises(
-                RuntimeError,
-                match=(
-                    rf"1 card\(s\) hold a Cash back item "
-                    rf"\(card {card.id} \(definition {template.id}\)\)"
-                ),
-            ):
-                run_migration_callable(_MIGRATION.downgrade, db.session)
-            db.session.rollback()
-            assert tuple(db.session.execute(self._CENSUS).one()) == (True, 1, 2, 3, 1)
-            assert db.session.query(CardCashBackItem).count() == 1
+            assert ("budget", "card_items") in AUDITED_TABLES
+            assert db.session.execute(text(
+                "SELECT count(*) FROM pg_trigger WHERE tgname = 'audit_card_items' "
+                "AND tgrelid = 'budget.card_items'::regclass"
+            )).scalar() == 1

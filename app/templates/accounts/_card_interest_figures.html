@@ -1,0 +1,90 @@
+{% from "_money_macros.html" import money %}
+{# The lines and sentences of a card's Interest section (ruling#6786), wrapped by
+   accounts/_card_interest.html in #card-interest-region and redrawn there on
+   balanceChanged (card.interest) from the builder the page uses
+   (routes/card/_page.interest_context).
+
+   Every figure, day and choice of what is listed is the service's
+   (app.services.card_interest_section.InterestSection), read off the closes the
+   card's balance takes in; this words them.  The sentences, each only where it
+   applies:
+
+   * the known charges before those listed, added up;
+   * what the plan has to come after the last line, or that there is none, and
+     why.  With no charge at all it is ruling#6786's one line;
+   * the charges that are this app's own figure, no record showing them, and how
+     the bank's comes to take their place;
+   * the ones this app cannot work out, why, and what to do.
+
+   Context: account, card_interest (the InterestSection). #}
+{% for line in card_interest.lines %}
+<div class="d-flex justify-content-between align-items-baseline gap-2 small mb-2" data-interest-on="{{ line.on.isoformat() }}">
+  <span>{{ line.on.strftime('%b %-d, %Y') }} <span class="text-muted ms-1">{{ line.whose }}</span></span>
+  {% if line.amount is none %}
+  <span class="text-muted text-nowrap">not known</span>
+  {% else %}
+  <span class="font-mono{% if not line.to_come %} fw-semibold{% endif %}">{{ money(line.amount) }}</span>
+  {% endif %}
+</div>
+{% endfor %}
+{% set earlier = card_interest.earlier %}
+{% if earlier is not none %}
+<p class="text-muted small mb-2" id="card-interest-earlier">
+  Before those, the card charged {{ money(earlier.total) }} of interest on {{ earlier.said }}.
+</p>
+{% endif %}
+{% set ahead = card_interest.ahead %}
+<p class="text-muted small mb-0" id="card-interest-ahead">
+  {% if ahead is none %}
+  Interest to come is worked out through your last saved paycheck, and none is saved past today.
+  {% else %}
+  {% set through = ahead.through.strftime('%b %-d, %Y') %}
+  {% if ahead.later is not none %}
+  Then {{ ahead.later.days | length }} more by {{ through }}
+  {%- if ahead.later.total is not none %}, {{ money(ahead.later.total) }}{% if ahead.later.days | length > 1 %} in all{% endif %}{% endif %}, as the plan stands.
+  {% elif ahead.after is not none %}
+  None after {{ ahead.after.strftime('%b %-d') }} through {{ through }}, as
+  {%- if ahead.pays_in_full %} long as each statement is paid in full by its due date.{% else %} the plan stands.{% endif %}
+  {% else %}
+  {% if card_interest.none_charged %}
+  None charged
+  {%- if card_interest.not_known_until is not none %} since {{ card_interest.not_known_until.strftime('%b %-d, %Y') }}{% endif %}, and none
+  {%- else %}
+  None
+  {%- endif %} to come by {{ through }}
+  {%- if ahead.pays_in_full %}: the plan pays each statement in full by its due date.{% else %}, as the plan stands.{% endif %}
+  {% endif %}
+  {% endif %}
+</p>
+{% set unrecorded = card_interest.unrecorded %}
+{% if unrecorded is not none %}
+{% set one = unrecorded.days | length == 1 %}
+<p class="text-muted small mt-2 mb-0" id="card-interest-unrecorded">
+  The card charged {{ money(unrecorded.total) }} of interest on {{ unrecorded.said }}, as this app works it out, and
+  no record here shows it. It is already in what the card owes. If the
+  {{ 'statement that shows it is' if one else 'statements that show it are' }} already imported,
+  {{ 'its line waits' if one else 'their lines wait' }} on
+  <a href="{{ url_for('accounts.statement_reconcile', account_id=account.id) }}">Reconcile</a>. If not, import
+  {{ "that statement: your bank's own figure takes this one's place." if one else "those statements: your bank's own figures take the place of these." }}
+</p>
+{% endif %}
+{% set no_apr = card_interest.no_apr %}
+{% if no_apr is not none %}
+{% set gone_by = no_apr.gone_by %}
+<p class="text-muted small mt-2 mb-0" id="card-interest-no-apr">
+  <i class="bi bi-exclamation-circle text-warning-emphasis" aria-hidden="true"></i>
+  The card {{ 'charged' if gone_by else 'charges' }} interest on {{ no_apr.said }}, and this app cannot say how much:
+  no APR is recorded for it. What the card owes {{ '' if gone_by else 'from then ' }}leaves it out, so it is too low.
+  <a href="#card-terms-edit" data-bs-toggle="collapse" role="button"
+     aria-expanded="false" aria-controls="card-terms-edit">Add the APR</a> under Card terms.
+</p>
+{% endif %}
+{% set unseen = card_interest.before_the_books %}
+{% if unseen is not none %}
+<p class="text-muted small mt-2 mb-0" id="card-interest-unseen">
+  <i class="bi bi-exclamation-circle text-warning-emphasis" aria-hidden="true"></i>
+  This app cannot work out the interest for {{ unseen.said }}: it depends on a statement that closed before this
+  card's books opened. If your bank charges some, what the card owes here is too low until you import the statement
+  that shows it or type the card's balance.
+</p>
+{% endif %}

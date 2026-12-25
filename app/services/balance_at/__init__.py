@@ -76,7 +76,8 @@ kill.
   so the three-term form breaks on 53 of 59 real period pairs.  The one move
   no row explains is a card's automatic redemption of its cash back, by
   ruling#5802 (:class:`._cash_periods.CashPeriodFigures`); the payment it
-  lowers says so on its cell (:func:`payments_lowered_on`, ruling#5805).  The GRID has
+  lowers says so on its cell (:func:`payments_lowered_on`, ruling#5805), as one its
+  interest raises does (:func:`payments_raised_on`, ruling#6717).  The GRID has
   those rows and left this family at plan step X-g3b; see :mod:`._grid` for
   :func:`grid_balance_view`, which answers every kind its modelled balance.
   See :mod:`._cash_flow` for the entries the pulse, the calendar and the cash
@@ -336,7 +337,15 @@ Both classify asset-vs-liability through the one
 
 from ._assertions import BooksLine, CashAnchorCorrection, assertion_corrections
 from ._asset_contributions import PaydayContribution
-from ._card_charges import CardCharge, card_charges_in
+from ._card_charges import CardCharge
+from ._card_cycle_doors import (
+    CardInterest,
+    InterestAtClose,
+    card_charges_in,
+    interest_by_close,
+    payments_raised_on,
+)
+from ._card_interest import InterestRecorded, StatementNotKnown
 from ._cash_day_facts import CashDayFacts, CashDaySeries
 from ._cash_estimate import EstimatedFlow
 from ._cash_flow import (
@@ -355,11 +364,13 @@ from ._cash_flow import (
 )
 from ._cash_plan import OwnDatedItem, OwnDay, card_books_open_on, tick_day_on_a_card
 from ._card_books import CardBooks, card_books, movements_on_top
+from ._card_owed import InterestCharge
 from ._card_rewards import AutomaticRedemption, CardRewards, CashBackShort
 from ._card_rewards_door import card_rewards, payments_lowered_on
 from ._item_cash import cash_moved_by_item, expenses_paid_from
 from ._lowered_payments import LoweredPayment
 from ._plan_item_day import plan_item_day
+from ._raised_payments import CloseCharge, RaisedPayment
 from ._context import BalanceContext
 from ._definition_books import (
     definition_books,
@@ -495,6 +506,7 @@ __all__ = [
     "NextCardPayment",
     "PaymentsThrough",
     "StatementChoices",
+    "StatementNotKnown",
     "StatementShortfall",
     "StatementToFallDue",
     "TrueUpDrop",
@@ -504,6 +516,7 @@ __all__ = [
     "BooksSpan",
     "CardBooks",
     "CardCharge",
+    "CardInterest",
     "CardRewards",
     "CashBackShort",
     "CardRowMemo",
@@ -514,12 +527,16 @@ __all__ = [
     "CashOutstandingDifference",
     "CashDayFacts",
     "CashDaySeries",
+    "CloseCharge",
     "CurrentPaycheck",
     "EstimatedFlow",
     "GridBalanceView",
     "GridColumn",
     "GridRowFlags",
     "GrowthPoint",
+    "InterestAtClose",
+    "InterestCharge",
+    "InterestRecorded",
     "LoanFigures",
     "LoanPaymentPeriod",
     "LoanTerms",
@@ -528,6 +545,7 @@ __all__ = [
     "OwnDay",
     "PaydayContribution",
     "ProjectionLevers",
+    "RaisedPayment",
     "RecordsBalance",
     "SecuredLoanSeries",
     "TIER_CONFIRMED",
@@ -565,6 +583,7 @@ __all__ = [
     "forward_balances",
     "grid_balance_view",
     "growth_line",
+    "interest_by_close",
     "interest_by_period_for_account",
     "interest_projection_for_account",
     "investment_growth_since_anchor",
@@ -590,6 +609,7 @@ __all__ = [
     "movements_on_top",
     "next_card_payment",
     "payments_lowered_on",
+    "payments_raised_on",
     "plan_item_day",
     "positions",
     "records_balance_at",

@@ -17,7 +17,7 @@ place: while they were stored, the rule that they equalled the derivation
 over the owner's paydays lived there and nowhere else.  What stays here is
 the orchestration -- the doors, and which ledger re-syncs a wipe owed until
 task#3076 deleted them; the two gates they consult (which periods
-may go: the lock classifier and the discard count) moved to
+may go: the lock classifier and the count of what would be lost) moved to
 :mod:`app.services.pay_period_gates` at plan step
 ``pay_calendar:C14-f``.
 
@@ -76,7 +76,7 @@ Settled money and a held payment or purchase lock either way.
 
 **A no-op truncate costs four queries more than it did, and that is stated
 rather than absorbed** (adversarial review, 2026-08-19).  The lock map is an
-ARGUMENT to :func:`_gate_deletable_tail` so that one door can read it once, so
+ARGUMENT to :func:`gate_unlocked_tail` so that one door can read it once, so
 its two set queries run ahead of that function's "nothing to delete" early
 return, and ``retire_paydays`` reads the owner's rows before returning 0.  The
 alternative is truncate and regenerate taking different shapes, which is what
@@ -95,6 +95,8 @@ from app.services import (
     pay_period_write,
 )
 from app.services.pay_calendar import calendar_for
+from app.services.pay_period_change import PaydayBatch
+from app.services.pay_period_lines import LinesPlan
 from app.services.pay_period_locks import classify_schedule_locks
 from app.utils.dates import display_today
 
@@ -264,9 +266,9 @@ def remove_earlier_pay_periods(user_id: int, start_from_period_id: int) -> int:
       held, and Reset's two re-syncs (``_refile_ledger``) booked them on the
       kept paychecks.  No door writes the store now.*
 
-    Nothing is populated: a removal records no payday.  Deletion is the
-    writer's one bulk ``DELETE``, whose cascade takes the template rows and
-    transfers the gate let go.  **Every
+    Nothing is populated: a removal records no payday.  The writer deletes the
+    template rows and transfers the gate let go with their paychecks, and says
+    where each recurring line that began in one goes on (task#5692).  **Every
     refusal is asked before any write**: the gate's before the writer is
     called, R-PC110's inside it before its first write, so a refusal leaves
     nothing behind whoever called.
@@ -344,12 +346,10 @@ def truncate_pay_periods(
          Cancelled -- and ``confirm_discard`` is False, raise
          :class:`PayPeriodDiscardRequired` and delete nothing.
 
-    Deletion is a single bulk ``DELETE`` so PostgreSQL performs the whole
-    cascade in one pass: transactions and transfers go; DB-level audit
-    triggers still fire.  **RECURRENCE RULES are untouched since plan step R7b-4** --
-    a rule's opening bound is a DATE (``start_date``) rather than a pay-period
-    FK, so there is no longer anything on that table for a period delete to
-    cascade into.  **Balance ASSERTIONS do NOT go** -- ruling R-EO deleted
+    The periods' transactions and transfers go with them; DB-level audit
+    triggers still fire.  **RECURRENCE RULES stand**: each is a DATE and a place
+    in its line, and removing the tail moves neither.
+    **Balance ASSERTIONS do NOT go** -- ruling R-EO deleted
     ``account_anchor_history.pay_period_id``, so a schedule operation can
     no longer destroy the record of what the bank said.  The statement lives in
     :func:`~app.services.pay_period_write.retire_paydays` since plan step C3-b;
@@ -370,7 +370,7 @@ def truncate_pay_periods(
     than "truncate", precisely: the ordinal form protected the ROUTE with a
     Marshmallow floor of zero, while the service beneath it emptied schedules
     routinely -- ``_regenerate_keep_through_index`` answered ``-1``, and
-    :func:`_gate_deletable_tail` still selects every period when regenerate
+    :func:`gate_unlocked_tail` still selects every period when regenerate
     hands it
     ``None``.  The guarantee now rests on the resolve below instead: an id must
     name one of this owner's periods, and that period is on the KEEP side of
@@ -419,10 +419,11 @@ def truncate_pay_periods(
         raise PayPeriodUnresolved(
             keep_through_period_id, "the period to keep through",
         )
-    doomed = pay_period_gates.gate_deletable_tail(
-        calendar.saved(), kept, confirm_discard,
+    doomed = pay_period_gates.gate_unlocked_tail(
+        calendar.saved(), kept,
         classify_schedule_locks(calendar, as_of=display_today()),
     )
+    pay_period_gates.gate_lost_items(calendar, doomed, confirm_discard)
     return pay_period_write.retire_paydays(
         user_id, {period.period_id for period in doomed},
     )
@@ -433,12 +434,15 @@ def regenerate_pay_periods(
 ):
     """Rebuild the not-yet-started, unlocked tail from a corrected start.
 
-    "Fix a mistake" without per-period date editing: truncate the
+    "Fix a mistake" without per-period date editing: replace the
     rebuildable future tail (the first not-yet-started unlocked period
-    onward), then generate a fresh ``num_periods``-long schedule from
-    ``new_start_date`` at ``cadence_days``.  The new periods come back EMPTY
-    and the caller repopulates them (ruling **R-R38**; see the module
-    docstring).  Periods that have already started, are historical, or
+    onward) with a fresh ``num_periods``-long schedule from
+    ``new_start_date``.  **It changes paydays, not bills** (step#5216,
+    **ruling#5682**): every bill with a place in its schedule's line moves to
+    the paycheck its date falls in afterwards, with whatever its owner did to
+    it, and only an item with no place, one entered by hand, goes with its
+    paycheck.  The caller fills what no bill answers yet (ruling **R-R38**;
+    see the module docstring).  Periods that have already started, are historical, or
     hold settled money or a payment or purchase are
     KEPT; if any such locked period sits inside the rebuildable tail the
     truncate step refuses (history cannot be rewritten under a settled
@@ -450,9 +454,8 @@ def regenerate_pay_periods(
     later extends continue at it, and the kept paydays keep the era they ran
     on.
 
-    The whole operation is one transaction the route commits: if the writer
-    rejects ``new_start_date`` after the truncate has run, the route's rollback
-    undoes the truncate too -- nothing partial ships.  *That rollback was a
+    The whole operation is one transaction the route commits, so a failure
+    anywhere in it is undone whole -- nothing partial ships.  *That rollback was a
     claim this docstring made and no route performed until plan step C3-b; an
     adversarial review found it.*  It is the route's and not this function's
     because the caller owns the transaction boundary (the module docstring's
@@ -503,23 +506,21 @@ def regenerate_pay_periods(
             it differs from the era covering that day.  A PAIR rather than a
             bare cadence since plan step **C14-b**, because the two carry a
             joint rule the writer judges together.
-        confirm_discard: When True, proceed past the discard gate -- the
-            owner has acknowledged that the rebuildable tail holds rows
-            regeneration cannot reproduce.  Forwarded to the truncate step;
-            when False and the tail holds such rows, raise
-            :class:`PayPeriodDiscardRequired` and change nothing.  Hard locks
-            are never bypassed.
+        confirm_discard: Whether the owner has agreed to lose the rows the
+            rebuild cannot keep (**ruling#6242**).  Hard locks are never bypassed.
     Returns:
         The list of newly created :class:`~app.models.pay_period.PayPeriod`
         objects.
 
     Raises:
         PayPeriodLocked: A locked period sits inside the rebuildable tail.
-        PayPeriodDiscardRequired: The tail holds unrecoverable rows and
+        PayPeriodDiscardRequired: The rebuild would lose rows and
             ``confirm_discard`` is False.
         ValidationError: ``new_start_date`` falls before the forward-only
             floor or at or past the plan's second projected payday
-            (``record_paydays``' two bounds).
+            (``record_paydays``' two bounds), or an item holding money carried
+            into it would become a bill
+            (:func:`~app.services.pay_period_gates.gate_envelopes_made_bills`).
     """
     # The whole rebuild -- boundary computation through the truncate +
     # regenerate -- runs under the owner's write lock, which this door's one
@@ -544,23 +545,24 @@ def regenerate_pay_periods(
     saved = calendar.saved()
     locks = classify_schedule_locks(calendar, as_of=as_of)
     kept = pay_period_gates.regenerate_keep_through_period(saved, locks, as_of)
-    # ONE write, and an adversarial review of plan step C3-b is why.  The
-    # truncate and the rebuild used to be two calls, so everything downstream
-    # saw the schedule BETWEEN them -- an interval this door then widens again.
-    # The rule that measured it (the coverage rule) was deleted 2026-08-11,
-    # and the second reason went with the derived columns at plan step
-    # ``pay_calendar:C4-c`` -- the writer used to materialise that intermediate
-    # shape, shortening the newly-last survivor to a cadence projection and
-    # logging it as a repair before undoing both.  The composition stays on the
-    # remaining reason: the gate below decides WHICH periods may go, and the
-    # writer carries the delete out beside the create so every refusal is asked
-    # of the payday set the operation leaves behind.
-    doomed = pay_period_gates.gate_deletable_tail(
-        saved, kept, confirm_discard, locks,
-    )
-    return pay_period_write.record_paydays(
-        user_id, new_start_date, num_periods, rhythm,
-        retiring_ids={period.period_id for period in doomed},
+    # ONE write (plan step C3-b): the gate decides WHICH periods may go, and the writer
+    # carries the delete out beside the create, so every refusal is asked of the payday
+    # set the operation leaves behind.  What the bills it keeps become, and what would be
+    # LOST, are asked of the finished plan after those refusals, since only the plan knows
+    # them.  The one no owner can agree to comes first, so nobody confirms a loss and is
+    # then refused.
+    doomed = pay_period_gates.gate_unlocked_tail(saved, kept, locks)
+
+    def _approve(lines: LinesPlan) -> None:
+        """Refuse *lines*, or raise to ask the owner."""
+        pay_period_gates.gate_envelopes_made_bills(lines)
+        pay_period_gates.gate_lost_items(
+            calendar, doomed, confirm_discard, lines.kept_ids,
+        )
+
+    return pay_period_write.rebuild_paydays(
+        user_id, PaydayBatch(new_start_date, num_periods, rhythm),
+        {period.period_id for period in doomed}, _approve,
     )
 
 
@@ -608,10 +610,12 @@ def reset_pay_periods(user_id, new_start_date, num_periods, rhythm):
          signed-in request, whose command transaction takes the lock before
          its view reads anything of the owner's -- plan step
          ``balance:X-bn``, :mod:`app.db_transaction`.)
-      3. Bulk-DELETE every pay period.  PostgreSQL cascades it in one
-         pass: transactions and transfers go; audit triggers still fire.
-         Anchor history is NOT in that cascade any more (ruling R-EO), and neither are the
-         recurrence rules (plan step R7b-4).  Every era goes too, by the
+      3. Bulk-DELETE every transaction, transfer and pay period; audit
+         triggers still fire.  Anchor history does not go (ruling R-EO), and
+         neither do the recurrence rules: one that repeats by paycheck starts on
+         the payday that took its old start's place
+         (``payday_move.PaydayMove``), or keeps a
+         start before them all.  Every era goes too, by the
          writer's own rule rather than a cascade (plan step C17-a).
       4. Generate the fresh schedule from ``new_start_date``, minting its
          one era there.

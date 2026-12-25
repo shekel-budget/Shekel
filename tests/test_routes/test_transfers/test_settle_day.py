@@ -16,7 +16,15 @@ from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services import transfer_legs, transfer_service
 from app.utils.dates import display_today
-from tests._events import reopened, shown
+from tests._events import (
+    BankDay,
+    HowKnown,
+    event_of,
+    events_of,
+    reopened,
+    shown,
+    side_on,
+)
 from tests._ledger_reads import (
     net_booked_by_day,
 )
@@ -26,8 +34,6 @@ from tests._test_helpers import (
     an_observed_day,
     field_is_disabled,
     on_both_sides,
-    transfer_side_record,
-    transfer_side_settle_day,
     typed,
 )
 
@@ -130,21 +136,11 @@ class TestTransferSettleDayEditDoor:
 
     @staticmethod
     def _side_days(xfer_id):
-        """Return both sides' recorded settle days, as a set.
-
-        Each read off the side's payment RECORD, which hangs off the transfer
-        since plan step ``balance:X-bi-6-4d-2`` -- where a ``_shadow_days``
-        beside it read the twins, which kept no day since that step and are
-        born no more since ``balance:X-bi-6-4d-2`` (ruling R-BAL167 class 4,
-        plan step balance:X-bi-6-4d-2).  ``None`` for a side holding no dated
-        record.
-        """
-        xfer = db.session.get(Transfer, xfer_id)
-        days = (
-            transfer_side_settle_day(db.session, xfer_id, account_id)
-            for account_id in (xfer.from_account_id, xfer.to_account_id)
-        )
-        return {None if day is None else day.day for day in days}
+        """Return the day each side's money moved, as a set."""
+        return {
+            side.bank_day.day
+            for side in event_of(db.session.get(Transfer, xfer_id)).sides
+        }
 
     def test_a_RE_SUBMITTED_day_does_not_restate_its_basis(
         self, app, db, auth_client, seed_user, seed_periods_today,
@@ -194,12 +190,9 @@ class TestTransferSettleDayEditDoor:
             def _bases():
                 """Return both sides' recorded days, freshly read."""
                 db.session.expire_all()
-                return {
-                    transfer_side_settle_day(db.session, xfer.id, account_id)
-                    for account_id in (xfer.from_account_id, xfer.to_account_id)
-                }
+                return {side.bank_day for side in event_of(xfer).sides}
 
-            assert _bases() == {an_asserted_day(day)}, (
+            assert _bases() == {BankDay(day, HowKnown.BALANCE)}, (
                 "fixture: the reconciled day did not land on both sides"
             )
 
@@ -211,7 +204,7 @@ class TestTransferSettleDayEditDoor:
                 as_text=True,
             )[:300]
 
-            assert _bases() == {an_asserted_day(day)}, (
+            assert _bases() == {BankDay(day, HowKnown.BALANCE)}, (
                 "an untouched Save laundered the pair's BOUND into the owner's "
                 "own day"
             )
@@ -242,11 +235,8 @@ class TestTransferSettleDayEditDoor:
             )[:300]
 
             db.session.expire_all()
-            bases = {
-                transfer_side_settle_day(db.session, xfer.id, account_id)
-                for account_id in (xfer.from_account_id, xfer.to_account_id)
-            }
-            assert bases == {an_entered_day(corrected)}
+            bases = {side.bank_day for side in event_of(xfer).sides}
+            assert bases == {BankDay(corrected, HowKnown.OWNER)}
 
     def test_the_LEG_door_of_the_transfer_PATCH_echoes_too(
         self, app, db, auth_client, seed_user, seed_periods_today,
@@ -294,9 +284,9 @@ class TestTransferSettleDayEditDoor:
             )[:300]
 
             db.session.expire_all()
-            assert transfer_side_settle_day(
-                db.session, xfer.id, leg_account_id,
-            ) == an_observed_day(day), (
+            assert side_on(event_of(xfer), leg_account_id).bank_day == BankDay(
+                day, HowKnown.BANK,
+            ), (
                 "the leg door laundered a bank OBSERVATION into the "
                 "owner's own day"
             )
@@ -390,7 +380,7 @@ class TestTransferSettleDayEditDoor:
             db.session.expire_all()
             xfer = db.session.get(Transfer, xfer.id)
             assert xfer.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert self._side_days(xfer.id) == {None}, (
+            assert not events_of(xfer), (
                 "the revert left a settle day on a side, breaking the "
                 "settled-iff-dated invariant"
             )
@@ -579,11 +569,7 @@ class TestTransferSettleDayEditDoor:
 
             # PRECONDITION: settled, no record on either side, so no day.
             assert db.session.get(Transfer, xfer.id).status.is_settled
-            assert [
-                transfer_side_record(db.session, xfer.id, account_id)
-                for account_id in (xfer.from_account_id, xfer.to_account_id)
-            ] == [None, None]
-            assert self._side_days(xfer.id) == {None}
+            assert not events_of(xfer)
 
             for url in (
                 f"/transfers/{xfer.id}/full-edit",
@@ -692,7 +678,7 @@ class TestTransferSettleDayEditDoor:
             db.session.expire_all()
             xfer = db.session.get(Transfer, xfer.id)
             assert xfer.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert self._side_days(xfer.id) == {None}
+            assert not events_of(xfer)
             assert self._net_by_day(xfer.id) == {}, (
                 "the revert through the leg door left the effect posted"
             )

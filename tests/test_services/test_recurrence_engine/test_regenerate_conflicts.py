@@ -2,17 +2,22 @@
 maintains in place beside an override.
 """
 
-import pytest
 from decimal import Decimal
 
+import pytest
+
+from app.exceptions import RecurrenceConflict
 from app.models.transaction import Transaction
 from app.services import recurrence_engine
-from app.exceptions import RecurrenceConflict
+from app.services.amount_ownership import state_own_amount
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests._test_helpers import (
+    clear_the_schedule,
+    resolved_amount,
+    state_template_price,
+)
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
-from tests._test_helpers import resolved_amount, state_template_price
-from app.services.amount_ownership import state_own_amount
 
 from ._helpers import _TestRegenerateForTemplateMembers
 
@@ -138,9 +143,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             softdeleted.is_deleted = True
             db.session.flush()
 
-            template.recurrence_rule = None
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
 
             with pytest.raises(RecurrenceConflict) as raised:
                 recurrence_engine.regenerate_for_template(

@@ -6,10 +6,10 @@ that still drew a transfer from its SHADOW row in ``budget.transactions`` --
 the dashboard's still-due totals and due-soon list, the analytics calendar's
 day cells and month totals, and the Spending report's settled spend -- draw it
 as a :class:`~app.services.transfer_legs.TransferLeg` read off the parent in
-``budget.transfers`` instead.  None of the standing harnesses can see that
-change: ``verify_balance_baseline`` walks the ``balance_at`` seam, which this
-leaf does not touch; ``verify_render_surfaces`` reads status codes and body
-sizes; ``verify_grid_cells`` reads the grid.  Running only those over this
+``budget.transfers`` instead.  None of the harnesses standing then could see
+that change: ``verify_balance_baseline`` walked the ``balance_at`` seam, which
+this leaf does not touch; ``verify_render_surfaces`` read status codes and body
+sizes (both deleted at task#6487); ``verify_grid_cells`` reads the grid.  Running only those over this
 leaf would report "nothing moved" for three surfaces it never read, which is
 the free-pass shape ``docs/plans/verification.md`` standard 3 asks about.
 

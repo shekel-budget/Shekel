@@ -11,8 +11,8 @@ from app.services import statement_match
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import MatchSubmission, Consent, ReviewedBatch
 
-from tests._events import event, matches
-from tests._test_helpers import purchases_of, count_amount_bases
+from tests._events import event, matches, purchases_of
+from tests._test_helpers import count_amount_bases
 
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -121,7 +121,7 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
             # No PURCHASE was created; the envelope the match closed holds
             # only the covering movement the seam wrote for its close (plan
             # step X-bi-3a).
-            assert purchases_of(envelope) == []
+            assert not purchases_of(envelope)
 
     def test_a_matched_purchase_blocks_a_later_match_on_its_PARENT(
         self, app, db, seed_user,

@@ -71,6 +71,12 @@ ruling#2976, whether or not a day was given: a bill whose day has passed keeps t
 it as it moves, or the card would count it again; a bill dated ahead, and an extra payment, take
 their new paycheck's. Once the item repeats, the day it showed becomes its due date.
 
+**On its edit card the Due Date box holds the item's own date** (step#6885), the day given or the
+day a move wrote on a card's bill as above: empty where it has none, with the day it shows beside
+the box's name. Emptying the box takes the day back, and the item follows its paycheck again by the
+same rule a move takes, so on a card it comes on today. A bill whose day has come on a card keeps
+it: the browser does not let the box be emptied, and the save refuses it.
+
 A month of a repeating item with no saved row (step#5221) has the paycheck its schedule gives it.
 
 **The setting and the choice are two facts.** One is "what this expense normally does", the other is
@@ -82,8 +88,12 @@ Gas from "back to checking" to "carries over" would bring back what every past p
 left.
 
 **A change of the setting is kept by its date, not by a paycheck.** A paycheck reads the latest
-change dated on or before its own first day, so a schedule change that re-creates future paychecks
-drops none of them.
+change dated on or before its own first day, so re-creating future paychecks drops none of them. The
+date is the first day of the paycheck it starts with, so when that paycheck is paid on another day
+the change's date moves with it (step#6852, `PaydayMove.day_taking`): Jun 19's, paid Jun 18 before
+the holiday, starts Jun 18. When how often they are paid changes, no new paycheck is the old one,
+and the date stays. A later schedule change can then bring one change to the next one's day or past
+it, and that one alone is dropped: the next is the owner's last word.
 
 **The choice names a paycheck, so it goes with it.** A schedule change that would drop one asks
 first, as it does for a row the owner moved (`app/services/pay_period_gates.py`,

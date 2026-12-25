@@ -37,6 +37,11 @@ _MIGRATION = load_migration_module(
     "7c2e9f4b1d60_a_definitions_first_price_has_no_date.py",
 )
 
+#: The later revision that keys both indexes by a price's series too (step#5216).
+_SERIES_REVISION = load_migration_module(
+    "9d4e6a2b7c31_a_price_names_the_series_it_is_in.py",
+)
+
 _TRANSACTION_INDEX = "uq_template_amount_versions_transaction_effective"
 _TRANSFER_INDEX = "uq_template_amount_versions_transfer_effective"
 
@@ -61,7 +66,7 @@ def _states(definition, *versions, recorded=_RECORDED):
     _db.session.flush()
     for effective_date, amount in versions:
         definition.amount_versions.append(TemplateAmountVersion(
-            effective_date=effective_date, amount=Decimal(amount),
+            series_number=1, effective_date=effective_date, amount=Decimal(amount),
             created_at=recorded,
         ))
     _db.session.flush()
@@ -285,8 +290,13 @@ class TestTheSchema:
     """A first price needs no date, and a definition has only one."""
 
     def test_the_round_trip(self, app, db):
-        """Down requires the date and lets NULLs differ; up undoes both exactly."""
+        """Down requires the date and lets NULLs differ; up undoes both exactly.
+
+        Asked at this revision's own schema: a later one's column goes first, as
+        ``flask db downgrade`` walks them.
+        """
         del app
+        _run(_SERIES_REVISION.downgrade, db.session)
         head = _schema()
         assert head[0] == "YES"
         assert len(head[1]) == 2
@@ -318,7 +328,7 @@ class TestTheSchema:
         db.session.commit()
 
         definition.amount_versions.append(TemplateAmountVersion(
-            effective_date=None, amount=Decimal("120.00"),
+            series_number=1, effective_date=None, amount=Decimal("120.00"),
         ))
         with pytest.raises(IntegrityError) as refused:
             db.session.flush()

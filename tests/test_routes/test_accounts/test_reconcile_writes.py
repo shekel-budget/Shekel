@@ -84,7 +84,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             )
             db.session.commit()
             savings_id = savings.id
-            entry_id = self._entries_of(txn.id)[0].id
+            entry_id = self._entries_of(txn.id)[0].ref
 
             self._true_up(auth_client, savings_id, "1500.00")
 
@@ -96,7 +96,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
                 data={"entry_ids": [str(entry_id)]},
             )
 
-            assert self._entries_of(txn.id)[0].settled_on is None
+            assert self._entries_of(txn.id)[0].side.bank_day is None
 
     def test_a_submitted_id_that_is_not_a_number_does_not_raise(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -125,7 +125,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             )
 
             assert response.status_code == 200
-            assert self._entries_of(txn.id)[0].settled_on is None
+            assert self._entries_of(txn.id)[0].side.bank_day is None
             # Still offered, so the panel tells the truth about what is left.
             assert b"106.86" in response.data
 
@@ -147,7 +147,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
                 seed_user, seed_periods_today, [("106.86", past, False, None)],
             )
             self._true_up(auth_client, seed_user["account"].id, "4537.66")
-            entry_id = self._entries_of(txn.id)[0].id
+            entry_id = self._entries_of(txn.id)[0].ref
 
             eastern_arabic = str(entry_id).translate(
                 str.maketrans("0123456789", "٠١٢٣٤"
@@ -164,7 +164,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             )
 
             assert response.status_code == 200
-            assert self._entries_of(txn.id)[0].settled_on is None
+            assert self._entries_of(txn.id)[0].side.bank_day is None
 
     def test_one_unparseable_id_does_not_discard_the_valid_ones(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -185,7 +185,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             )
             self._true_up(auth_client, seed_user["account"].id, "4537.66")
             ticked, untouched = self._entries_of(txn.id)
-            ticked_id, untouched_id = ticked.id, untouched.id
+            ticked_id, untouched_id = ticked.ref, untouched.ref
 
             response = auth_client.post(
                 f"/accounts/{seed_user['account'].id}/reconcile",
@@ -195,9 +195,9 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             )
 
             assert response.status_code == 200
-            by_id = {e.id: e for e in self._entries_of(txn.id)}
-            assert by_id[ticked_id].settled_on == display_today()
-            assert by_id[untouched_id].settled_on is None
+            by_id = {e.ref: e for e in self._entries_of(txn.id)}
+            assert by_id[ticked_id].side.bank_day.day == display_today()
+            assert by_id[untouched_id].side.bank_day is None
 
     def test_the_panel_404s_for_an_account_this_page_does_not_serve(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -323,8 +323,8 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             assert "$100.00" in body
             # (iii) Every purchase is still its OWN tick (R-EW: the two acts
             # stay independent).
-            grocery_ids = [e.id for e in self._entries_of(groceries.id)]
-            gas_ids = [e.id for e in self._entries_of(gas.id)]
+            grocery_ids = [e.ref for e in self._entries_of(groceries.id)]
+            gas_ids = [e.ref for e in self._entries_of(gas.id)]
             for entry_id in grocery_ids + gas_ids:
                 assert f'value="{entry_id}"' in body
             # (iv) And they are CONTIGUOUS beneath their own heading, which is
@@ -365,7 +365,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
                 seed_user, seed_periods_today, [("106.86", past, False, None)],
             )
             self._true_up(auth_client, seed_user["account"].id, "4537.66")
-            entry_id = self._entries_of(txn.id)[0].id
+            entry_id = self._entries_of(txn.id)[0].ref
 
             response = auth_client.post(
                 f"/accounts/{seed_user['account'].id}/reconcile",
@@ -377,7 +377,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
 
             assert response.status_code == 200
             db.session.expire_all()
-            assert self._entries_of(txn.id)[0].settled_on == display_today()
+            assert self._entries_of(txn.id)[0].side.bank_day.day == display_today()
             settled = db.session.get(Transaction, txn.id)
             assert settled.settled_on == display_today()
             # A ``purchases`` record stores no figure: the row's own entries
@@ -438,7 +438,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
                 seed_user, seed_periods_today, [("106.86", past, False, None)],
             )
             self._true_up(auth_client, seed_user["account"].id, "4537.66")
-            entry_id = self._entries_of(txn.id)[0].id
+            entry_id = self._entries_of(txn.id)[0].ref
 
             response = auth_client.post(
                 f"/accounts/{seed_user['account'].id}/reconcile",
@@ -452,7 +452,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             assert response.status_code == 400
             assert response.headers["Shekel-Designed-Fragment"] == "1"
             db.session.expire_all()
-            assert self._entries_of(txn.id)[0].settled_on is None
+            assert self._entries_of(txn.id)[0].side.bank_day is None
             assert db.session.get(Transaction, txn.id).settled_on is None
 
     def test_a_tick_that_landed_on_nothing_SAYS_so(

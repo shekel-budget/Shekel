@@ -12,10 +12,10 @@ from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.models.ref import RecurrenceUnit
 from app.routes._recurrence_form_refusals import LOAN_PAYMENT_BOUND_IS_DERIVED
-from app.schemas.validation import end_bound_before_start_message
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
     UNREADABLE_CADENCE_MESSAGE,
+    end_bound_before_start_message,
     reauthor_rule,
     recurrence_spec,
     stored_cadence,

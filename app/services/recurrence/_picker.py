@@ -74,8 +74,8 @@ from app.services.recurrence._bounds import (
 from app.services.recurrence._describe import weekday_words
 from app.services.recurrence._frequency import (
     CadenceReading,
-    can_repeat_within_month,
     has_day_of_month_coordinate,
+    takes_a_monthly_limit,
 )
 from app.services.recurrence._month_coordinate import (
     WEEKDAY_READING_WINDOWS,
@@ -166,11 +166,10 @@ class CadenceWire:
             same function ``offerable_nominal_days`` is built on, so the
             control the browser shows and the set the server offers cannot
             disagree.
-        can_repeat_within_month: Whether the unit can put two occurrences in
-            one calendar month, which is what decides whether the "at most N a
-            month" control has anything to ask (plan step salary:R15-a).
-            Answered by
-            :func:`~app.services.recurrence.can_repeat_within_month`, the same
+        takes_a_monthly_limit: Whether the "at most N a month" control goes
+            with the unit (plan step salary:R15-a), which is paychecks alone
+            (ruling#6631).  Answered by
+            :func:`~app.services.recurrence.takes_a_monthly_limit`, the same
             predicate :class:`~app.services.recurrence.RecurrenceSpec` refuses
             a ceiling against, so the control the browser shows and the pair
             the door admits cannot disagree -- the ``emits_period_starts``
@@ -191,7 +190,7 @@ class CadenceWire:
     unit_id: int
     placement_id: int
     has_day_of_month_coordinate: bool
-    can_repeat_within_month: bool
+    takes_a_monthly_limit: bool
     needs_a_card: bool
     fixed_interval: int | None
 
@@ -289,9 +288,7 @@ def cadence_options(
                     has_day_of_month_coordinate=(
                         has_day_of_month_coordinate(cadence.unit)
                     ),
-                    can_repeat_within_month=(
-                        can_repeat_within_month(cadence.unit)
-                    ),
+                    takes_a_monthly_limit=takes_a_monthly_limit(cadence.unit),
                     needs_a_card=follows_card_due_dates(cadence.unit),
                     fixed_interval=fixed_interval(cadence.unit),
                 ),

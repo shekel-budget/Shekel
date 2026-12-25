@@ -162,9 +162,11 @@ class TestTheFirstOccurrenceIsTheWalksFirstYield:
                 recurrence_baseline.build_shape_spec(shape), calendar,
             )
             seeded = resolved.starts_on
-            walked = list(
-                occurrences(resolved, calendar, through=calendar.horizon()),
-            )
+            walked = [
+                occurrence.day for occurrence in occurrences(
+                    resolved, calendar, through=calendar.horizon(),
+                )
+            ]
             if not walked:
                 # The walk reaches nothing inside the horizon -- a bound past
                 # it, or a closing bound admitting none.  ``resolve`` still

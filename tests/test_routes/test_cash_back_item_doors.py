@@ -43,7 +43,7 @@ from app.services.card_item import NO_PRICE
 from app.services.one_off import OneOffToPlace, place_one_off, place_row_of
 from app.utils.dates import display_today
 from tests._card_items import cash_back_item_for
-from tests._events import bought
+from tests._events import bought, event, event_of, events_of, purchases_of
 from tests._test_helpers import (
     an_entered_day,
     create_account_of_type,
@@ -276,7 +276,7 @@ def _paid_rows(seed_user, periods):
     """
     card = _visa(seed_user)
     today = display_today()
-    entry = redeemed_by_hand(seed_user, card, "25.00", on=today)
+    (share,) = event(redeemed_by_hand(seed_user, card, "25.00", on=today).id).shares
     kindle = _one_off(
         seed_user, [one for one in periods if one.start_date <= today][-1],
         account=card, is_envelope=True,
@@ -286,7 +286,7 @@ def _paid_rows(seed_user, periods):
         kindle, settle_day=an_entered_day(today),
     )
     db.session.commit()
-    return entry.transaction, kindle
+    return db.session.get(Transaction, share.plan.id), kindle
 
 
 def _save(auth_client, row, **fields):
@@ -348,7 +348,7 @@ class TestARowHoldingARedemption:
         db.session.expire_all()
         row = db.session.get(Transaction, cash_back.id)
         assert is_an_envelope(row.template) is True
-        assert [entry.amount for entry in row.entries] == [Decimal("-25.00")]
+        assert [one.amount for one in events_of(row)] == [Decimal("-25.00")]
 
     def test_a_figure_typed_for_it_re_prices_nothing(
         self, auth_client, seed_user, seed_periods_today,
@@ -401,8 +401,8 @@ class TestARowHoldingARedemption:
         ) in unescape(refused.get_data(as_text=True))
         assert taken.status_code == 200
         db.session.expire_all()
-        assert len(db.session.get(Transaction, cash_back.id).entries) == 1
-        assert len(db.session.get(Transaction, kindle.id).purchases) == 2
+        assert len(events_of(db.session.get(Transaction, cash_back.id))) == 1
+        assert len(purchases_of(db.session.get(Transaction, kindle.id))) == 2
 
     def test_its_card_offers_its_category_and_none_of_those(
         self, auth_client, seed_user, seed_periods_today,
@@ -467,9 +467,8 @@ class TestARowHoldingARedemption:
         assert f'hx-post="/transactions/{kindle.id}/entries' in control
         assert "Remaining" in control
 
-        (entry,) = cash_back.entries
         deleted = auth_client.delete(
-            f"/transactions/{cash_back.id}/entries/{entry.id}",
+            f"/transactions/{cash_back.id}/entries/{event_of(cash_back).ref}",
         )
         assert deleted.status_code == 200
         assert "No redemptions recorded" in drawn(cash_back)

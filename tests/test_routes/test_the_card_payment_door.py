@@ -12,6 +12,7 @@ through what the page posts:
   paycheck: payday rows retire and each due date gets a row, priced by the new
   amount; and back again, the paycheck's passed payday placed now;
 * a change of amount alone moves no row;
+* a first date that has its payment already is not planned again: the next one is;
 * a payment the owner typed over on a date the switch takes away is asked about
   first, and asking saves nothing; "keep" leaves it and the next due date pays
   what is left, "move" drops it; one on a date both repeats name is not asked;
@@ -42,20 +43,22 @@ from app.models.card_payment_settings import CardPaymentSettings
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import card_payoff
+from app.services.balance_at import BalanceContext, balance_at
 from app.services.card_terms import set_terms
 from app.services.recurrence import recurrence_spec
 from tests._test_helpers import create_account_of_type, freeze_today
+from tests.test_routes._notices import LEFT_IN_PLACE
+from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_a_terms_change_moves_the_payments import (
     _DUE_ON_20_FORM,
-    _apply,
     _deleted,
     _figure,
     _live_dates,
-    _read_chooser,
     _row_on,
     _typed_over,
 )
 from tests.test_routes.test_card_payment_doors import _flashes
+from tests.test_routes.test_card_repeating_row_moved import _bill, _save
 from tests.test_services.test_card_payment_price import _spend, _works_out
 from tests.test_services.test_due_date_repeat_read_pass import (
     _DUE_ON_27,
@@ -122,15 +125,64 @@ def _switch(auth_client, card, token):
     )
 
 
+def _paid_on(auth_client, template, day):
+    """Press Paid on *template*'s payment on *day*; its id."""
+    row = _row_on(template, day)
+    _pay(auth_client, row)
+    return row.id
+
+
+class _ChooserForm(HTMLParser):
+    """What the chooser page's form posts: its hidden inputs and checked radios.
+
+    A browser sends exactly these, so a test posting them cannot pass on a
+    payload the page does not emit.
+    """
+
+    def __init__(self):
+        """Start with nothing read."""
+        super().__init__()
+        self.action = None
+        self.fields = {}
+        self.radio_names = set()
+
+    def handle_starttag(self, tag, attrs):
+        """Record the form's action, each hidden input and each checked radio."""
+        named = dict(attrs)
+        if tag == "form" and named.get("method") == "POST" and "action" in named:
+            self.action = named["action"]
+        if tag != "input":
+            return
+        if named.get("type") == "radio":
+            self.radio_names.add(named["name"])
+        if named.get("type") == "hidden" or (
+            named.get("type") == "radio" and "checked" in named
+        ):
+            self.fields[named["name"]] = named.get("value", "")
+
+
+def _read_chooser(response):
+    """Parse the chooser page in *response*."""
+    assert response.status_code == 200
+    page = _ChooserForm()
+    page.feed(response.data.decode())
+    return page
+
+
+def _apply(auth_client, page, decisions=None):
+    """Post the chooser's form as the browser would, with *decisions* picked."""
+    return auth_client.post(page.action, data={**page.fields, **(decisions or {})})
+
+
 def _payment_of(template):
-    """*template*'s ``(mode, unit, starts_on)`` as stored, read fresh."""
+    """*template*'s ``(mode, unit, the day its repeat starts)`` as stored, read fresh."""
     db.session.expire_all()
     template = db.session.get(TransferTemplate, template.id)
     spec = recurrence_spec(template.recurrence_rule)
     return (
         ref_cache.card_payment_mode_member(template.card_payment_settings.mode_id),
         spec.unit,
-        spec.starts_on,
+        spec.stated_day,
     )
 
 
@@ -198,6 +250,27 @@ class TestTheSwitch:
             assert _live_dates(template) == _PAYDAYS
             assert _price_on(template, date(2026, 1, 2), seed_user) == Decimal("0.00")
             assert _price_on(template, date(2026, 1, 16), seed_user) == Decimal("800.00")
+
+    def test_a_deleted_first_payment_stays_deleted_there_and_back(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """Jan 2's deleted, then statement and back: payoff rows start Jan 2 and owe it no more.
+
+        The application dates a card's payment, so nobody typed Jan 2 (step#5216's Decision
+        for its task#6408).
+        """
+        with app.app_context():
+            card = _card(seed_user)
+            template = _with_its_payoff(seed_user, seed_periods, card)
+            _deleted(seed_user, template, date(2026, 1, 2))
+            _apply(auth_client, _read_chooser(_switch(auth_client, card, "statement")))
+            assert _live_dates(template) == _DUE_ON_27
+
+            resp = _switch(auth_client, card, "payoff")
+
+            assert resp.status_code == 302
+            assert _payment_of(template)[2] == date(2026, 1, 2)
+            assert _live_dates(template) == _PAYDAYS[1:]
 
     def test_a_change_of_amount_alone_moves_no_row(
         self, app, auth_client, seed_user, seed_periods,
@@ -272,6 +345,87 @@ class TestItStartsInTodaysPaycheck:
             assert _price_on(template, date(2026, 1, 27), seed_user) == Decimal("800.00")
 
 
+class TestADayAlreadyPaidIsNotPaidTwice:
+    """A new repeat whose first date has its payment already goes on from the next (task#6957).
+
+    The application chose that date, so nobody asked for a second payment on it, and the
+    card's page says of a part payment that "the next payday covers the rest".
+    """
+
+    @pytest.fixture(name="today")
+    def _in_a_paid_paycheck(self, request):
+        """The day each case names, inside the paycheck of the payday it pays."""
+        return request.param
+
+    @pytest.mark.parametrize("today", [date(2026, 1, 28)], indirect=True)
+    def test_there_and_back_leaves_the_rest_to_the_next_payday(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """$500 of the $800 is paid on Jan 16, then statement and back on Jan 28.
+
+        Jan 30 pays the other $300.  It was planned for Jan 16 again, so checking showed the
+        $300 leaving on a day gone by, two payments on one payday.  Jan 16's is the second of
+        its schedule's line throughout.
+        """
+        with app.app_context():
+            card = _card(seed_user)
+            template = _with_its_payoff(seed_user, seed_periods, card)
+            _typed_over(seed_user, template, date(2026, 1, 16), "500.00")
+            paid = _paid_on(auth_client, template, date(2026, 1, 16))
+            _switch(auth_client, card, "statement")
+            assert _row_on(template, date(2026, 1, 16)).place_in_line == 2
+
+            _switch(auth_client, card, "payoff")
+
+            assert _live_dates(template) == _PAYDAYS
+            row = _row_on(template, date(2026, 1, 16))
+            assert (row.id, row.place_in_line) == (paid, 2)
+            assert _payment_of(template)[2] == date(2026, 1, 16)
+            assert _price_on(template, date(2026, 1, 30), seed_user) == Decimal("300.00")
+
+    @pytest.mark.parametrize("today", [date(2026, 3, 2)], indirect=True)
+    @pytest.mark.parametrize("then, still_to_come", [
+        ("statement", _DUE_ON_27[2:]), ("payoff", _PAYDAYS[5:]),
+    ])
+    def test_a_payday_that_is_a_due_date_too(
+        self, auth_client, seed_user, seed_periods, then, still_to_come,
+    ):
+        """Feb 27 is both, and paid: switched on Mar 2, the next is due Mar 27, or Mar 13."""
+        card = _card(seed_user)
+        template = _with_its_payoff(seed_user, seed_periods, card)
+        if then == "payoff":
+            _switch(auth_client, card, "statement")
+        paid = _paid_on(auth_client, template, date(2026, 2, 27))
+
+        _switch(auth_client, card, then)
+
+        assert _row_on(template, date(2026, 2, 27)).id == paid
+        assert [day for day in _live_dates(template) if day > date(2026, 2, 27)] == (
+            still_to_come
+        )
+
+    @pytest.mark.parametrize("today", [date(2026, 1, 28)], indirect=True)
+    def test_one_paid_on_another_day_of_the_paycheck_changes_nothing(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """Jan 27's statement is paid, then payoff rows: Jan 16 has none yet (ruling#2669).
+
+        Jan 27's was the second of the line, so Jan 16's is the third.
+        """
+        with app.app_context():
+            card = _card(seed_user)
+            template = _with_its_payoff(seed_user, seed_periods, card)
+            _switch(auth_client, card, "statement")
+            _paid_on(auth_client, template, date(2026, 1, 27))
+
+            _switch(auth_client, card, "payoff")
+
+            assert [day for day in _live_dates(template) if day >= date(2026, 1, 16)] == [
+                date(2026, 1, 16), date(2026, 1, 27), *_PAYDAYS[2:],
+            ]
+            assert _row_on(template, date(2026, 1, 16)).place_in_line == 3
+
+
 class TestATypedOverPaymentIsAskedAbout:
     """A payment the owner typed over on a date the switch takes away is asked about first."""
 
@@ -285,11 +439,18 @@ class TestATypedOverPaymentIsAskedAbout:
             resp = _switch(auth_client, card, "statement")
 
             page = _read_chooser(resp)
-            text = resp.get_data(as_text=True)
+            text = " ".join(resp.get_data(as_text=True).split())
             assert "Confirm change of card payment" in text
             assert "You changed how Visa is paid." in text
-            assert "Your unpaid payments move to each statement&#39;s due date." in text
+            assert (
+                "Your unpaid payments in this paycheck and later ones move to each "
+                "statement&#39;s due date."
+            ) in text
             assert "Move to the due date" in text
+            assert "not on the schedule" not in text
+            assert "stays on its date for the amount you typed, and" in text
+            assert "Move: the amount you typed is dropped, and the payment on" in text
+            assert "once saved" not in text
             assert page.radio_names == {f"conflict_decision_{typed}"}
             assert _payment_of(template)[:2] == (
                 CardPaymentModeEnum.CARD_BALANCE, RecurrenceUnitEnum.PERIOD,
@@ -358,30 +519,46 @@ class TestATypedOverPaymentIsAskedAbout:
     def test_one_an_earlier_keep_left_off_the_dates_is_not_asked_again(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """A typed Jan 27 kept when the terms moved the due day to the 20th is not asked about.
+        """A typed Jan 16 kept through a switch to due dates is not asked about going back.
 
-        Scheduled on the statement balance, the Jan 27 payment typed at $300
-        is kept where it is when the terms move every due date to the 20th
-        (the terms door's question).  Switched to payoff rows, Jan 27 is on
-        neither repeat's dates, and the pass holds it back as typed over: it
-        was not on the old repeat's dates, so nothing about it moved, and it
-        stays with its $300 without a question.
+        Kept, Jan 16's $300 is in no repeat's line.  Switched on to the minimum, still on
+        each due date, and then to payoff rows, it is on no date the due-date repeat
+        named, so the switch back moves nothing of it: Jan 16 is a payday again and it is
+        that payday's payment, with its $300, and nothing is asked.
         """
         with app.app_context():
             card = _card(seed_user)
             template = _with_its_payoff(seed_user, seed_periods, card)
-            _switch(auth_client, card, "statement")
-            typed = _typed_over(seed_user, template, date(2026, 1, 27))
-            page = _read_chooser(auth_client.post(
-                f"/accounts/{card.id}/card/terms", data=_DUE_ON_20_FORM,
-            ))
+            typed = _typed_over(seed_user, template, date(2026, 1, 16))
+            page = _read_chooser(_switch(auth_client, card, "statement"))
             _apply(auth_client, page, {f"conflict_decision_{typed}": "keep"})
-            assert date(2026, 1, 27) in _live_dates(template)
+            assert date(2026, 1, 16) in _live_dates(template)
 
             resp = _switch(auth_client, card, "payoff")
 
             assert resp.status_code == 302
-            assert _live_dates(template) == sorted([date(2026, 1, 27), *_PAYDAYS])
+            assert _live_dates(template) == _PAYDAYS
+            assert _figure(typed, seed_user) == Decimal("300.00")
+
+    def test_one_holding_a_note_is_reported_and_not_asked_about(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """The typed $300.00 on Jan 16 has a note, which keeps it there whatever is answered.
+
+        "Move" dropped the $300.00 and left the payment on Jan 16 beside Jan 27's.
+        """
+        with app.app_context():
+            card = _card(seed_user)
+            template = _with_its_payoff(seed_user, seed_periods, card)
+            typed = _typed_over(seed_user, template, date(2026, 1, 16))
+            db.session.get(Transfer, typed).notes = "sent from the bank's page"
+            db.session.commit()
+
+            resp = _switch(auth_client, card, "statement")
+
+            assert resp.status_code == 302
+            assert any(LEFT_IN_PLACE in message for message in _flashes(auth_client))
+            assert _live_dates(template) == sorted([date(2026, 1, 16), *_DUE_ON_27])
             assert _figure(typed, seed_user) == Decimal("300.00")
 
     def test_a_deleted_one_is_shown_and_offered_no_decision(
@@ -400,6 +577,114 @@ class TestATypedOverPaymentIsAskedAbout:
             assert page.radio_names == set()
             _apply(auth_client, page)
             assert _live_dates(template) == _DUE_ON_27
+
+
+class TestAPaymentTheTermsLeftOnItsOwnDay:
+    """It is on no date of its repeat, and is still that repeat's payment."""
+
+    @pytest.fixture(name="today")
+    def _jan_22(self):
+        """Today is Jan 22, between the corrected due date, Jan 20, and the old one."""
+        return date(2026, 1, 22)
+
+    def test_it_is_asked_about(self, app, auth_client, seed_user, seed_periods):
+        """The due day becomes the 20th, so Jan 27's typed $300 keeps its day.
+
+        The switch to payoff rows takes January's payment away, and Jan 27 is no payday,
+        so it is asked about.  Asked by its date alone it was not, and stayed beside the
+        payday rows with no word.
+        """
+        with app.app_context():
+            card = _card(seed_user)
+            template = _with_its_payoff(seed_user, seed_periods, card)
+            _switch(auth_client, card, "statement")
+            typed = _typed_over(seed_user, template, date(2026, 1, 27))
+            assert auth_client.post(
+                f"/accounts/{card.id}/card/terms", data=_DUE_ON_20_FORM,
+            ).status_code == 302
+            assert _live_dates(template)[1:3] == [date(2026, 1, 27), date(2026, 2, 20)]
+
+            page = _read_chooser(_switch(auth_client, card, "payoff"))
+
+            assert page.radio_names == {f"conflict_decision_{typed}"}
+
+
+class TestAPaymentOnlyMoved:
+    """Put in another paycheck and never typed over: asked about, with no amount called his.
+
+    Step#5216, its task#6440.  The page said "Keep $0.00" of one, and "the amount you typed".
+    """
+
+    @staticmethod
+    def _dated_feb_5(auth_client, seed_user, seed_periods):
+        """Jan 27's scheduled payment, put in Jan 30's paycheck and dated Feb 5.
+
+        $100.00 is to be charged to the card on Feb 3 and each month after.
+
+        Returns:
+            ``(card, its payment, the row's id)``.
+        """
+        card = _card(seed_user)
+        template = _with_its_payoff(seed_user, seed_periods, card)
+        _bill(seed_user, card, date(2026, 2, 3))
+        _switch(auth_client, card, "statement")
+        db.session.expire_all()
+        row = _row_on(template, date(2026, 1, 27))
+        # Two saves, as on the page: its card has no date box until the move is saved.
+        for typed in ({"pay_period_id": str(seed_periods[2].id)}, {"due_date": "2026-02-05"}):
+            assert _save(auth_client, row, **typed).status_code == 200
+        db.session.expire_all()
+        return card, template, row.id
+
+    @pytest.mark.parametrize("answer, on_feb_12", [("keep", "100.00"), ("use", "200.00")])
+    def test_the_answer_says_which_day_the_money_leaves(
+        self, auth_client, seed_user, seed_periods, answer, on_feb_12,
+    ):
+        """Kept, it pays Feb 3's $100.00 on Feb 5; moved, Feb 13's payday pays it.
+
+        Checking holds $1,000.00 and Jan 16's payday pays the $800.00 on the card, so $200.00
+        is left until the $100.00 goes, and $100.00 from Feb 13 either way.
+        """
+        card, _, row_id = self._dated_feb_5(auth_client, seed_user, seed_periods)
+
+        resp = _switch(auth_client, card, "payoff")
+        text = " ".join(resp.get_data(as_text=True).split())
+        _apply(auth_client, _read_chooser(resp), {f"conflict_decision_{row_id}": answer})
+
+        assert "> Keep it </label>" in text and "Keep <span" not in text
+        assert '<span class="font-mono">$100.00</span> once saved' in text
+        assert "stays on its date for the amount shown, and" in text
+        assert "Move: the payment on the payday takes this one's place." in text
+        assert "amount you typed" not in text
+        db.session.expire_all()
+        left = db.session.query(Transfer).filter_by(id=row_id).one_or_none()
+        assert (None if left is None else _figure(left.id, seed_user)) == (
+            Decimal("100.00") if answer == "keep" else None
+        )
+        ctx = BalanceContext.build(seed_user["user"].id, as_of=_TODAY)
+        assert [
+            balance_at(seed_user["account"], ctx, day)
+            for day in (date(2026, 2, 4), date(2026, 2, 12), date(2026, 2, 13))
+        ] == [Decimal("200.00"), Decimal(on_feb_12), Decimal("100.00")]
+
+    def test_beside_one_typed_over(self, app, auth_client, seed_user, seed_periods):
+        """Apr 27's typed as $300.00 keeps its figure, and neither line speaks for the other."""
+        with app.app_context():
+            card, template, row_id = self._dated_feb_5(auth_client, seed_user, seed_periods)
+            typed = _typed_over(seed_user, template, date(2026, 4, 27))
+
+            resp = _switch(auth_client, card, "payoff")
+
+            text = " ".join(resp.get_data(as_text=True).split())
+            assert _read_chooser(resp).radio_names == {
+                f"conflict_decision_{row_id}", f"conflict_decision_{typed}",
+            }
+            assert "> Keep it </label>" in text
+            assert 'Keep <span class="font-mono">$300.00</span>' in text
+            assert text.count("</span> once saved") == 1
+            assert "stays on its date for the amount shown, and" in text
+            assert "Move: any amount you typed is dropped, and the payment on" in text
+            assert "you typed no amount for that payment" in text
 
 
 class TestTheRefusals:

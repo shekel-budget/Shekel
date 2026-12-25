@@ -41,16 +41,22 @@ first place.  The asymmetry that helper closed by arithmetic is closed by the
 shape.
 """
 
+from collections.abc import Collection
 from datetime import date
 from typing import NamedTuple
 
 from app.extensions import db
-from app.services._occurrence_claims import OccurrenceClaims, rows_claiming
+from app.models.transaction import Transaction
+from app.models.transfer import Transfer
+from app.services._line_dates import schedule_names
+from app.services._occurrence_claims import rows_claiming, unanswered
 
 
 # What the owner can own about a generated row, and therefore the three ways a
 # row stops being the rule's to rewrite: its PERMANENCE (an immutable status),
-# its AMOUNT (``is_override``) and its EXISTENCE (``is_deleted``).  Named
+# its AMOUNT or its paycheck (``is_override``, which either sets, so it never says
+# which: ``amount_ownership.owns_its_amount`` answers for the amount) and its
+# EXISTENCE (``is_deleted``).  Named
 # because :func:`classify_maintain_work` must tell them apart -- each routes to
 # a different conflict list -- while :func:`is_maintainable` only asks whether
 # there is one.
@@ -133,22 +139,30 @@ class PlacedRow(NamedTuple):
     30 days or more one paycheck can host a definition more than once, so the
     period is not a name for the occurrence and never was.
 
-    **It is a pair rather than a second map beside ``derived``.**  The applier
-    already takes ``{period_id: DerivedRowFields}``; threading the occurrence as
-    another dict keyed the same way would be two structures that have to agree,
-    which is the shape this module exists to remove.  Carrying it on the
-    decision itself means the classifier states it once and the applier reads
-    it, and neither engine can pair a period with another period's occurrence.
+    **It is one record rather than a second map beside ``derived``.**
+    Threading the occurrence as another dict keyed the same way as the
+    applier's derived fields would be two structures that have to agree, which
+    is the shape this module exists to remove.  Carrying it on the decision
+    itself means the classifier states it once and the applier reads it, and
+    neither engine can pair a period with another period's occurrence.
+
+    **The place in the line rides beside the date since step#5216**
+    (ruling#5682): the new row answers its PLACE, which its unique key holds
+    and the pass's derived fields are keyed by
+    (``recurrence_engine._pass.DerivedRows.added``), and falls due on the date.
 
     Attributes:
         period_id: The ``budget.pay_periods.id`` the new row lands in.
         occurs_on: The date this template's cadence names for it -- the value
             :class:`~app.services.recurrence_engine._plan.PlannedOccurrence`
             carries and both write loops discarded before R17.
+        place_in_line: Its place in the schedule's line, the
+            :class:`~app.services.recurrence_engine._plan.PlannedOccurrence`'s.
     """
 
     period_id: int
     occurs_on: date
+    place_in_line: int
 
 
 class NamedOccurrences(NamedTuple):
@@ -164,18 +178,54 @@ class NamedOccurrences(NamedTuple):
     Attributes:
         placements: The occurrences the rule names now in the paychecks this pass
             writes into -- ``recurrence_engine.PlannedOccurrence`` values,
-            duck-typed on ``.occurrence`` and ``.period.period_id``.  The only ones
-            a row is CREATED for.
-        kept: ``{row id: the paycheck the rule funds its date in}`` for every row the
-            pass keeps, and ``None`` for one the rule names no date for, which is left
-            over and keeps its own (``recurrence_engine._pass`` says which rows are
+            duck-typed on ``.place_in_line``, ``.occurrence`` and
+            ``.period.period_id``.  The only ones a row is CREATED for.
+        kept: ``{row id: the paycheck the rule funds its occurrence in}`` for every
+            row the pass keeps, the occurrence asked by the row's place in its
+            schedule's line, and ``None`` for one that keeps its own date: left over,
+            the rule naming no occurrence for it, or in a paycheck the pass cannot fill
+            (``recurrence_engine._pass`` says which rows are
             here and why).  One mapping, read by the decision (a dated row not in it is
             retired) and by the dates derived for each row, so no row is kept without
             its date being settled.
+        line: Every occurrence the rule's walk names, whatever this pass can reach
+            (``recurrence_engine.GenerationPlan.line``), duck-typed as *placements*
+            is but with a ``period`` that may be ``None`` or unsaved: whose rows are
+            asked whether their place has a new date (:attr:`MaintainWork.re_dated`).
+            Empty for a definition that repeats no more.
+        dates: The line's :class:`~app.services._line_dates.LineDates`, asked which
+            rows move to the date their place now has
+            (:attr:`MaintainWork.re_dated`); ``None`` for a definition that repeats
+            no more, whose rows move nowhere.
+        before_the_edit: The ids of the rows in a paycheck that ends before the day the
+            save takes effect
+            (:meth:`~app.services.generation_schedule.GenerationSchedule.is_before_the_edit`):
+            one the schedule still names is left as it is.  Empty for a pass that is no
+            owner's save.
+        ended_while_archived: The ids of the hidden rows of an archived definition that the
+            end this save states stops for good
+            (``recurrence_engine._pass._ended_while_archived``).
     """
 
     placements: tuple
     kept: dict
+    line: tuple
+    dates: object
+    before_the_edit: frozenset
+    ended_while_archived: frozenset
+
+
+class ReDatedRow(NamedTuple):
+    """An unpaid row whose place in its schedule's line has a new date (ruling#5682).
+
+    Attributes:
+        row: The Transaction or Transfer, before any write.
+        placement: The ``recurrence.OccurrencePlacement`` it moves to: the date it
+            answers from now on and the saved paycheck that funds it there.
+    """
+
+    row: object
+    placement: object
 
 
 class MaintainWork(NamedTuple):
@@ -199,22 +249,36 @@ class MaintainWork(NamedTuple):
             entries may share a ``period_id``** since plan step R17: a cadence
             that names one paycheck twice writes both rows, which the re-keyed
             index stores and the paycheck-keyed one refused.
-        retire: Rows the rule no longer names, first funded by a paycheck this
+        retire: Rows the rule no longer names, funded by a paycheck this
             pass could write into, that carry nothing of the owner's, to be
             deleted.
+        re_dated: One :class:`ReDatedRow` per unpaid row whose place now has another
+            date, today or later (:meth:`~app.services._line_dates.LineDates.moves`,
+            **ruling#5204**): its date, its paycheck and its due dates are written,
+            wherever it sits.  A row here may also be in *update* or a conflict list:
+            a row its owner priced by hand moves and keeps its price, and is still
+            asked about when the price it would follow changed.
         overridden_ids: Conflicts -- the owner set this row's amount by hand.
         deleted_ids: Conflicts -- the owner removed this row.
         retained_ids: Conflicts -- the row carries the owner's own records, and
             applying the definition change would have destroyed or
-            re-attributed them (finding **N-292**).
+            re-attributed them (finding **N-292**).  A live row changed by hand is
+            here too when it is in *off_schedule_ids*: its records keep it whatever
+            its owner answers, so it is reported.
+        off_schedule_ids: Those of *overridden_ids* and *deleted_ids* the schedule has
+            no occurrence for any more
+            (:func:`~app.services._line_dates.schedule_names`, task#6204).  Handed back
+            to its definition, one with no records would be retired.
     """
 
     update: list
     create_in: "list[PlacedRow]"
     retire: list
+    re_dated: "list[ReDatedRow]"
     overridden_ids: "list[int]"
     deleted_ids: "list[int]"
     retained_ids: "list[int]"
+    off_schedule_ids: "list[int]"
 
 
 class UnruledWork(NamedTuple):
@@ -344,14 +408,17 @@ def classify_maintain_work(
     as it found it and asks.  The second shape is the engine's to claim.
 
     **"Still names it" is asked of the row's OCCURRENCE since plan step R17**,
-    where it was asked of the row's pay PERIOD.  That is the same re-keying
+    where it was asked of the row's pay PERIOD, and of the key the row holds
+    since step#5216 (``_occurrence_claims.answer_key``: its place in its
+    schedule's line), which *named* has already settled.  That
+    is the same re-keying
     ledger row **D57** forced on the generate path, made here for the same
     reason: the period a row sits in is where its money lands, not what the row
     answers, and the owner can move it.  The developer ruled the consequence on
     2026-08-28 -- a row whose occurrence the rule has dropped is NOT named, so
     it retires when it carries nothing and is held back as a conflict when it
     carries the owner's records.  **Dropped means dropped from a paycheck this
-    pass could write into** (**ruling#4960**, 2026-12-20): a bill first funded by
+    pass could write into** (**ruling#4960**, 2026-12-20): a bill funded by
     a paycheck that had ended was read as dropped too, though the pass had only not
     looked there.  A row is never silently re-pointed at whatever
     occurrence is left over in its paycheck: that is a deduction only if every
@@ -440,12 +507,20 @@ def classify_maintain_work(
     row both block a write and be deleted in the same pass, leaving a period
     the rule names with no row at all.  Now that an undated row is retained,
     the two sets are DISJOINT by construction -- every row in ``work.retire``
-    has an ``occurs_on`` that is not ``None`` and that no placement names, while
-    :func:`rows_claiming` returns only rows whose ``occurs_on`` a placement names
-    or is ``None``, both derived from the same ``placements``.  **It is kept as
+    is dated and holds a key no placement names, while :func:`rows_claiming`
+    returns only rows that are undated or hold a key a placement names, both
+    read off the same ``placements`` through the same key
+    (``_occurrence_claims.answer_key``).  **It is kept as
     a FORWARD GUARD, not because its old reason still holds**: it costs one set
     build and it is what stops a future arm that routes an undated row back to
     ``retire`` from silently re-creating the pairing.
+
+    **The claims are read over the rule's whole line, not the occurrences this
+    pass writes alone**, because the same rows answer a second question: which
+    of them their place's new date moves (:attr:`MaintainWork.re_dated`), a row
+    left unpaid in an ended paycheck among them.  The create arm still asks only
+    *named.placements*: an occurrence's keys are its own, so a row read for
+    another of the line's occurrences blocks none of them.
 
     **Shared by both engines since plan step R10-b, over two ID SETS rather
     than a model.**  Every question this asks about a row is one both a
@@ -465,7 +540,9 @@ def classify_maintain_work(
             it is what keeps this domain a superset of the plan's, and so
             what makes the RETIRE branch reachable.  It decides CLASSIFICATION
             -- update, retire, retain, and retain-as-undated -- and
-            deliberately not creation.
+            deliberately not creation.  One its owner changed by hand or deleted
+            is held back, and said to be off the schedule where it is
+            (:func:`_hold_back`).
         named: The pass's :class:`NamedOccurrences`.  A template whose recurrence
             was CLEARED names no placement and keeps the rows left over alone, so
             every other dated row is an orphan.  Its placements were a
@@ -480,16 +557,19 @@ def classify_maintain_work(
     Returns:
         The :class:`MaintainWork` this pass should apply.
     """
-    work = MaintainWork([], [], [], [], [], [])
+    work = MaintainWork(
+        update=[], create_in=[], retire=[], re_dated=[],
+        overridden_ids=[], deleted_ids=[], retained_ids=[], off_schedule_ids=[],
+    )
     for row in existing:
         hold = owner_hold_on(row)
         if hold == BLOCK_IMMUTABLE:
             continue
-        if hold == BLOCK_OVERRIDE:
-            work.overridden_ids.append(row.id)
+        if row.id in named.ended_while_archived and row.id not in with_records:
+            work.retire.append(row)
             continue
-        if hold == BLOCK_DELETED:
-            work.deleted_ids.append(row.id)
+        if hold is not None:
+            _hold_back(work, row, hold, named, with_records)
             continue
         # An UNDATED row is RETAINED, never retired (finding **REC-516**,
         # developer ruling 2026-09-08).  It answers no occurrence, so it is
@@ -509,8 +589,12 @@ def classify_maintain_work(
         # the owner's records, so this restores that prompt rather than
         # inventing one.  It reports without blocking: ``_pass`` writes the
         # creates and updates, then raises.
+        #
+        # One before the save takes effect is not reported: what the save says of a
+        # row is not said of it yet, so nothing was refused.
         if row.occurs_on is None:
-            work.retained_ids.append(row.id)
+            if row.id not in named.before_the_edit:
+                work.retained_ids.append(row.id)
             continue
         if row.id not in named.kept:
             if row.id in with_records:
@@ -518,22 +602,86 @@ def classify_maintain_work(
             else:
                 work.retire.append(row)
             continue
+        if row.id in named.before_the_edit:
+            continue
         if row.id in reattributed and row.id in with_records:
             work.retained_ids.append(row.id)
             continue
         work.update.append(row)
 
     retiring = {row.id for row in work.retire}
-    claims = OccurrenceClaims.over([
-        row for row in rows_claiming(selector, named.placements)
+    claimants = [
+        row for row in rows_claiming(selector, named.line)
         if row.id not in retiring
-    ])
+    ]
     work.create_in.extend(
-        PlacedRow(placement.period.period_id, placement.occurrence)
-        for placement in named.placements
-        if not claims.blocks(placement)
+        PlacedRow(
+            placement.period.period_id, placement.occurrence,
+            placement.place_in_line,
+        )
+        for placement in unanswered(named.placements, claimants)
     )
+    work.re_dated.extend(rows_re_dated(claimants, named.dates))
     return work
+
+
+def _hold_back(
+    work: MaintainWork, row: Transaction | Transfer, hold: str,
+    named: NamedOccurrences, with_records: Collection[int],
+) -> None:
+    """File *row*, one its owner changed by hand or deleted, under what the owner is told of it.
+
+    Args:
+        work: The pass's :class:`MaintainWork`, appended to.
+        row: The row.
+        hold: :func:`owner_hold_on`'s answer, :data:`BLOCK_OVERRIDE` or
+            :data:`BLOCK_DELETED`.
+        named: The pass's :class:`NamedOccurrences`.  One of a definition that repeats no
+            more has no schedule for a row to be off.  A row it keeps as left over from an
+            ended paycheck stays whatever the schedule names (**ruling#4960**), and one
+            answering no date was never on it.
+        with_records: See :func:`classify_maintain_work`.
+    """
+    held = work.overridden_ids if hold == BLOCK_OVERRIDE else work.deleted_ids
+    held.append(row.id)
+    if (
+        named.dates is None or row.occurs_on is None or row.id in named.kept
+        or schedule_names(
+            named.dates.resolved, named.dates.calendar, row,
+            changes_the_end=named.dates.changes_the_end,
+        )
+    ):
+        return
+    work.off_schedule_ids.append(row.id)
+    if row.id in with_records and not row.is_deleted:
+        work.retained_ids.append(row.id)
+
+
+def rows_re_dated(claimants, dates) -> "list[ReDatedRow]":
+    """Return each of *claimants* its line moves to a new date, with where it goes.
+
+    **Asked of the claimants, which no paycheck bounds, and not of the pass's own
+    window** (step#5216): that window opens today, and a row left unpaid in an ended
+    paycheck moves too.  Every row holding one of the line's places is a claimant.
+
+    **The pass that fills a new paycheck asks it too**, of the rows holding the places it
+    would write (``recurrence_engine._pass.fill_the_line``, task#6408).
+
+    Args:
+        claimants: The rows the claims read returned: for the rule's whole line, less
+            those the pass retires; or for the dates a new paycheck holds.
+        dates: :attr:`NamedOccurrences.dates`.
+
+    Returns:
+        The :class:`ReDatedRow` values, in the order the rows were read.
+    """
+    if dates is None:
+        return []
+    moves = ((row, dates.moves(row)) for row in claimants)
+    return [
+        ReDatedRow(row, placement) for row, placement in moves
+        if placement is not None
+    ]
 
 
 def rows_this_pass_may_maintain(selector, schedule, effective_from) -> list:
@@ -570,7 +718,8 @@ def rows_this_pass_may_maintain(selector, schedule, effective_from) -> list:
     precisely because the rule NO LONGER names its period, so the rows offered
     here have to include the periods the plan does not.  They do, by
     construction -- the plan is this same window intersected with the periods
-    the rule names, under the same bound.  A superset rather than a strict one:
+    the rule names, under the same bound or a later one
+    (``GenerationSchedule.rows_read_from``).  A superset rather than a strict one:
     where the rule names every period of the window the two sets are EQUAL,
     which is the ordinary case for an every-paycheck template and the case in
     which nothing is retired.  Both live callers pass a whole-schedule window,

@@ -20,11 +20,7 @@ import pytest
 import time_machine
 
 from app import ref_cache
-from app.enums import (
-    CardPaymentModeEnum,
-    MovementFigureSourceEnum,
-    StatusEnum,
-)
+from app.enums import CardPaymentModeEnum, StatusEnum
 from app.exceptions import AmountUnresolvable, RecurrenceConflict
 from app.extensions import db
 from app.models.pay_period import PayPeriod
@@ -44,6 +40,7 @@ from app.services.balance_at._card_payment_doors import card_payment_price
 from app.services.cash_ledger import AmountRule, amounts_by_key, transfer_amount_rule
 from app.services.generation_schedule import GenerationSchedule
 from app.services.statement_match import RowKind
+from tests._events import WhoSaid, event_of, events_of, share_for
 from tests._test_helpers import outstanding_set_of, priced_alone
 from tests.test_routes._statement_forms import reconcile_form_fields
 from tests.test_routes.test_statement_reconcile._helpers import _open, _post, _row_tokens
@@ -193,10 +190,9 @@ class TestTheTransferDoors:
 
         db.session.expire_all()
         paid = _row(template, _JAN_16)
-        assert paid.settled_figure == Decimal("500.00")
-        assert paid.settled_figure_source_id != ref_cache.movement_figure_source_id(
-            MovementFigureSourceEnum.TYPED,
-        )
+        moved = event_of(paid)
+        assert moved.amount == Decimal("500.00")
+        assert share_for(moved, paid).said_by is not WhoSaid.OWNER
         assert _price(template, _JAN_30) == Decimal("0.00")
 
     def test_a_grid_side_draws_the_price_through_the_row_helper(
@@ -237,7 +233,7 @@ class TestTheChooser:
             BalanceContext.build(template.user_id),
         )
 
-        assert choice.your_amount == Decimal("500.00")
+        assert choice.amount.figure == Decimal("500.00")
 
 
 class TestTheReconcilePanel:
@@ -306,8 +302,8 @@ class TestTheReconcilePanel:
         db.session.commit()
 
         db.session.expire_all()
-        assert _row(template, _JAN_16).settled_figure == Decimal("300.00")
-        assert _row(template, _JAN_30).settled_figure == Decimal("400.00")
+        assert event_of(_row(template, _JAN_16)).amount == Decimal("300.00")
+        assert event_of(_row(template, _JAN_30)).amount == Decimal("400.00")
 
     def test_a_tick_books_the_figure_its_box_showed(
         self, read_on_feb_2, auth_client, seed_user, template,
@@ -338,8 +334,8 @@ class TestTheReconcilePanel:
         ))
 
         db.session.expire_all()
-        assert _row(template, _JAN_16).settled_figure == Decimal("300.00")
-        assert _row(template, _JAN_30).settled_figure == Decimal("200.00")
+        assert event_of(_row(template, _JAN_16)).amount == Decimal("300.00")
+        assert event_of(_row(template, _JAN_30)).amount == Decimal("200.00")
         assert _price(template, date(2026, 2, 13)) == Decimal("200.00")
 
     def test_the_panels_answer_reads_the_save(
@@ -466,7 +462,7 @@ class TestTheScreensThatReadThePass:
 
         assert applied.status_code == 200, applied.get_data(as_text=True)
         db.session.expire_all()
-        assert db.session.get(Transfer, row_id).settled_figure == Decimal("500.00")
+        assert event_of(db.session.get(Transfer, row_id)).amount == Decimal("500.00")
 
 
 class TestTheStatementReview:
@@ -498,7 +494,7 @@ class TestTheStatementReview:
         db.session.commit()
 
         db.session.expire_all()
-        assert _row(template, _JAN_16).settled_figure == Decimal("500.00")
+        assert event_of(_row(template, _JAN_16)).amount == Decimal("500.00")
 
     def test_an_act_that_moved_a_later_payment_refuses_the_later_match(
         self, read_on_jan_28, seed_user, seed_periods,
@@ -553,5 +549,8 @@ class TestTheStatementReview:
         assert [item.line_ids for item in outcome.applied] == [(lines[0].id,)], outcome
         assert [item.line_ids for item in outcome.refused] == [(lines[1].id,)]
         assert "moved one of its own rows" in outcome.refused[0].reason
-        assert _row(template, _JAN_30).settled_figure is None
+        later = _row(template, _JAN_30)
+        assert not later.status.is_settled
+        assert later.settled_figure is None
+        assert not events_of(later)
         assert _price(template, _JAN_30) == Decimal("510.00")

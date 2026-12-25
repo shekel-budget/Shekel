@@ -21,6 +21,7 @@ fixture; the rules themselves are transient (never added to a session) and
 every schedule is hand-built, so nothing here touches a pay-period table.
 """
 
+import dataclasses
 from datetime import date, timedelta
 
 import pytest
@@ -31,11 +32,13 @@ from app.models.recurrence_rule import RecurrenceRule
 from app.models.transaction_template import TransactionTemplate
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import (
+    FIRST_PLACE_IN_LINE,
     BoundReading,
     EndsOnDate,
     RecurrenceResolutionError,
     RuleReading,
     has_ended,
+    occurrence_placements,
     read_rule,
     resolved_recurrence,
     rule_occurrences,
@@ -87,7 +90,10 @@ def _rule(cadence, starts_on=_A_FIRST_OCCURRENCE, *, owner_id=_USER_ID,
     off, and four of the six are ``NOT NULL``.  A cadence is one of the
     baseline oracle's own constants -- so a rule built for this file carries
     exactly what the write door would write for the frozen shape built from
-    that same constant.
+    that same constant.  Beside them, ``starts_at_place`` (step#5216), which
+    the read door carries off every rule and which a stored rule holds from
+    its server default: an unsaved one reads ``None`` until stated, so it is
+    stated as every rule's, the line's first place.
 
     Args:
         cadence: One of :data:`BASELINE_CADENCES`.
@@ -112,6 +118,7 @@ def _rule(cadence, starts_on=_A_FIRST_OCCURRENCE, *, owner_id=_USER_ID,
         "placement_id": ref_cache.period_placement_id(cadence.placement),
         "shift_id": ref_cache.business_day_shift_id(BusinessDayShiftEnum.NONE),
         "starts_on": starts_on,
+        "starts_at_place": FIRST_PLACE_IN_LINE,
     }
     defaults.update(columns)
     rule = RecurrenceRule(**defaults)
@@ -339,6 +346,7 @@ class TestTheReadingKnowsHowFarItReached:
             assert reading.horizon == calendar.horizon()
             assert reading.bound_reading() == BoundReading(
                 occurrences=(), horizon=calendar.horizon(),
+                starts_at_place=FIRST_PLACE_IN_LINE,
             )
 
     def test_bound_reading_projects_the_occurrences_and_the_horizon(self, app):
@@ -352,6 +360,33 @@ class TestTheReadingKnowsHowFarItReached:
                     placement.occurrence for placement in reading.placements
                 ),
                 horizon=calendar.horizon(),
+                starts_at_place=FIRST_PLACE_IN_LINE,
+            )
+
+    def test_bound_reading_carries_the_lines_starting_place(self, app):
+        """A line whose dates start at its 6th place reads that place.
+
+        The count a count bound stops at is a place in the line
+        (step#5216), so the reading hands the closing the place the walk's
+        first occurrence holds, off the resolved value the walk numbered
+        from: its last place is ``6 - 1`` plus one per date named.
+        """
+        with app.app_context():
+            calendar = build_calendar()
+            from_one = read_rule(_rule(MONTHLY), calendar)
+            from_six = dataclasses.replace(from_one.resolved, starts_at_place=6)
+            reading = RuleReading(
+                resolved=from_six,
+                placements=occurrence_placements(from_six, calendar),
+                horizon=calendar.horizon(),
+            )
+
+            bound = reading.bound_reading()
+
+            assert bound.starts_at_place == 6
+            assert bound.last_place == 5 + len(reading.placements)
+            assert [p.place_in_line for p in reading.placements] == list(
+                range(6, 6 + len(reading.placements)),
             )
 
     def test_has_ended_judges_the_readings_OWN_horizon(self, app):

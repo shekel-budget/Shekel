@@ -295,7 +295,10 @@ class TestAChargeTheOpeningAlreadyHolds:
     def test_an_edit_reaching_back_adds_the_current_paychecks_row_alone(
         self, the_card, auth_client, seed_user,
     ):
-        """Monthly from Jan 5, made every paycheck on Jan 22 "effective from" Jan 1.
+        """Monthly from Jan 5, made every paycheck from Jan 22, that day, "effective from" Jan 1.
+
+        The date is stated, since left alone the new schedule starts after January
+        (**ruling#5684**).
 
         Jan 2's paycheck ended Jan 15, before the edit, so its charge keeps its repeat's
         day and the opening holds it; Jan 16's is due Jan 22.  Both dated Jan 22 would owe
@@ -307,7 +310,7 @@ class TestAChargeTheOpeningAlreadyHolds:
 
         _edit(
             auth_client, bill, effective_from=date(2026, 1, 1).isoformat(),
-            **_repeating(_EVERY_PAYCHECK),
+            starts_on=_JAN_22.isoformat(), **_repeating(_EVERY_PAYCHECK),
         )
 
         assert [due for due, _ in _dates(bill)[:2]] == [_JAN_22, _JAN_30]
@@ -327,7 +330,7 @@ class TestAChargeTheOpeningAlreadyHolds:
         with _later(auth_client, _JAN_29):
             _edit(
                 auth_client, bill, effective_from=date(2026, 1, 1).isoformat(),
-                **_repeating(_EVERY_PAYCHECK),
+                starts_on=_JAN_29.isoformat(), **_repeating(_EVERY_PAYCHECK),
             )
 
         assert [due for due, _ in _dates(bill)[:2]] == [_JAN_29, _JAN_30]
@@ -574,7 +577,7 @@ class TestTheFormsPreview:
 
 
 class TestWhichRowSpeaksForAnOccurrence:
-    """``balance_at.definition_card_days``: one day per occurrence, one read per card."""
+    """``balance_at.definition_card_days``: one day per place, one read per card."""
 
     def test_a_live_row_speaks_over_a_deleted_one(
         self, the_card, auth_client, seed_user,
@@ -596,7 +599,31 @@ class TestWhichRowSpeaksForAnOccurrence:
 
         days = definition_card_days(bill, _JAN_20, CardRowMemo())
 
-        assert days.answered == ((_JAN_16, _JAN_22),)
+        assert days.answered == ((live.place_in_line, _JAN_22),)
+
+    def test_two_live_rows_on_one_date_each_speak_for_their_own_place(
+        self, the_card, auth_client, seed_user,
+    ):
+        """A change of dates can leave two on Jan 16; each came on when it did.
+
+        The one a change left on its own day is another place's, on the card since Jan
+        18.  Read by the date alone, one of the two would answer for both.
+        """
+        bill = _set_up(auth_client, seed_user, the_card, _EVERY_PAYCHECK)
+        live = db.session.query(Transaction).filter_by(
+            template_id=bill.id, occurs_on=_JAN_16,
+        ).one()
+        later = db.session.query(Transaction).filter_by(
+            template_id=bill.id, place_in_line=live.place_in_line + 1,
+        ).one()
+        later.occurs_on, later.on_card_from = _JAN_16, date(2026, 1, 18)
+        db.session.commit()
+
+        days = definition_card_days(bill, _JAN_20, CardRowMemo())
+
+        assert dict(days.answered) == {
+            live.place_in_line: _JAN_22, later.place_in_line: date(2026, 1, 18),
+        }
 
     def test_two_bills_on_one_card_cost_one_read_of_its_rows(
         self, the_card, auth_client, seed_user,
@@ -611,7 +638,9 @@ class TestWhichRowSpeaksForAnOccurrence:
             definition_card_days(bill, _JAN_20, memo) for bill in (first, second)
         ]
 
-        assert [day.answered for day in days] == [((_JAN_16, _JAN_22),)] * 2
+        assert [[came_on for _answers, came_on in day.answered] for day in days] == (
+            [[_JAN_22]] * 2
+        )
         assert len(memo.rows) == 1
         assert set(next(iter(memo.rows.values()))) == {first.id, second.id}
 

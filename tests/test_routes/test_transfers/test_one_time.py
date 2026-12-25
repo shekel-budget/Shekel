@@ -12,11 +12,11 @@ from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services import transfer_service
 from app.utils.dates import display_today
+from tests._events import event_of
 from tests._test_helpers import (
     create_account_of_type,
     cadence_payload,
     override_anchor,
-    transfer_side_figure,
 )
 from app.models.amount_ownership import AmountOwnership
 from tests._test_helpers import transfer_amount
@@ -520,7 +520,7 @@ class TestOneTimeTransfer:
 
         The record was the payment a revert kept until step#6229, whose undo
         removes it; the owner's note is the one record an unpaid transfer
-        holds now (``transfer_recurrence._rows_holding_owner_records``).
+        holds now (``transfer_recurrence.rows_holding_owner_records``).
         """
         with app.app_context():
             savings = _create_savings_account(seed_user)
@@ -687,10 +687,7 @@ class TestOneTimeTransfer:
             # ... and what MOVED is untouched, which is the immutability this
             # case is named for.
             held = db.session.get(Transfer, xfer_id)
-            assert {
-                transfer_side_figure(db.session, xfer_id, account_id)
-                for account_id in (held.from_account_id, held.to_account_id)
-            } == {Decimal("500.00")}
+            assert event_of(held).amount == Decimal("500.00")
 
     def test_a_hand_edited_transfer_does_not_follow_the_definition(
         self, app, auth_client, seed_user, seed_periods_today,

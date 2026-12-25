@@ -6,16 +6,11 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.utils.dates import display_today
 
 from tests._cards import add_card
-from tests._events import event, in_balance
-from tests._test_helpers import (
-    append_balance_assertion,
-    purchase_row,
-    settle_instant_on,
-)
+from tests._events import bought, event, in_balance
+from tests._test_helpers import append_balance_assertion, settle_instant_on
 from tests._two_factor_sign_in import sign_in_seed_companion
 
 from ._helpers import (
@@ -53,9 +48,9 @@ class TestTheSettledOnEditPath:
         so the move releases it (``movement_account.re_point_movement``,
         ``fk_transaction_entries_reconciled_by`` its storage half).  The
         posting day was checking's, so it goes with the old account
-        (``entry_service._details.settle_day_after_move``).  Asserted on every
-        column -- a fix that swallowed the move would satisfy a status check
-        alone.
+        (``entry_service._details.settle_day_after_move``).  Asserted on the
+        account, the balance and the day -- a fix that swallowed the move would
+        satisfy a status check alone.
         """
         with app.app_context():
             visa = add_card(seed_user, "Visa")
@@ -65,25 +60,24 @@ class TestTheSettledOnEditPath:
                 db.session, seed_user["account"],
                 Decimal("1000.00"), settle_instant_on(_ASSERTED_ON),
             )
-            in_balance(statement, event(entry.id))
+            in_balance(statement, entry)
             db.session.commit()
-            entry_id = entry.id
 
             resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry_id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
                 data={"is_credit": "true", "tick_drawn": "true"},
             )
 
             assert resp.status_code == 200
             db.session.expire_all()
-            moved = db.session.get(TransactionEntry, entry_id)
+            moved = event(entry.ref).side
             assert moved.account_id == visa.id
-            assert moved.reconciled_by_id is None, (
+            assert moved.in_balance_id is None, (
                 "a checking statement never showed money on the card, so the "
                 "statement it named is released rather than left to violate "
                 "the key"
             )
-            assert (moved.settled_on, moved.settled_day_basis_id) == (None, None)
+            assert moved.bank_day is None
 
     def test_the_edit_form_records_a_posting_day(
         self, app, auth_client, seed_periods,
@@ -99,19 +93,17 @@ class TestTheSettledOnEditPath:
         with app.app_context():
             txn = seed_entry_template["transaction"]
             entry = _add_entry(txn, "50.00", "Kroger", purchased_on=date(2026, 1, 5))
-            assert entry.settled_on is None
+            assert entry.side.bank_day is None
 
             resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
                 data={"settled_on": "2026-01-07"},
             )
             assert resp.status_code == 200
             assert resp.headers.get("HX-Trigger") == "balanceChanged"
 
             db.session.expire_all()
-            assert db.session.get(
-                TransactionEntry, entry.id,
-            ).settled_on == date(2026, 1, 7)
+            assert event(entry.ref).side.bank_day.day == date(2026, 1, 7)
 
     def test_an_empty_value_CLEARS_the_posting_day(
         self, app, auth_client, seed_periods,
@@ -133,15 +125,13 @@ class TestTheSettledOnEditPath:
             )
 
             resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
                 data={"settled_on": ""},
             )
             assert resp.status_code == 200
 
             db.session.expire_all()
-            assert db.session.get(
-                TransactionEntry, entry.id,
-            ).settled_on is None
+            assert event(entry.ref).side.bank_day is None
 
     def test_a_posting_day_before_the_purchase_is_refused(
         self, app, auth_client, seed_periods,
@@ -163,16 +153,14 @@ class TestTheSettledOnEditPath:
             entry = _add_entry(txn, "50.00", "Kroger", purchased_on=date(2026, 1, 5))
 
             resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
                 data={"settled_on": "2026-01-04"},
             )
 
             assert resp.status_code == 400
             assert b"before you make it" in resp.data
             db.session.expire_all()
-            assert db.session.get(
-                TransactionEntry, entry.id,
-            ).settled_on is None
+            assert event(entry.ref).side.bank_day is None
 
     def test_a_posting_day_after_today_is_REFUSED(
         self, app, auth_client, seed_periods,
@@ -204,16 +192,14 @@ class TestTheSettledOnEditPath:
             forward = display_today() + timedelta(days=3)
 
             resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
                 data={"settled_on": forward.isoformat()},
             )
 
             assert resp.status_code == 400
             assert b"cannot be in the future" in resp.data
             db.session.expire_all()
-            assert db.session.get(
-                TransactionEntry, entry.id,
-            ).settled_on is None
+            assert event(entry.ref).side.bank_day is None
 
     def test_another_users_entry_cannot_be_dated(
         self, app, auth_client, seed_user, seed_periods,
@@ -227,22 +213,20 @@ class TestTheSettledOnEditPath:
         """
         with app.app_context():
             other = _create_other_user_txn()
-            other_entry = purchase_row(
+            other_entry = bought(
                 other["transaction"], Decimal("50.00"), date(2026, 1, 5), description="Other",
             )
             db.session.commit()
 
             resp = auth_client.patch(
                 f"/transactions/{other['transaction'].id}"
-                f"/entries/{other_entry.id}",
+                f"/entries/{other_entry.ref}",
                 data={"settled_on": "2026-01-07"},
             )
             assert resp.status_code == 404
 
             db.session.expire_all()
-            assert db.session.get(
-                TransactionEntry, other_entry.id,
-            ).settled_on is None
+            assert event(other_entry.ref).side.bank_day is None
 
     def test_a_cross_transaction_entry_id_cannot_be_dated(
         self, app, auth_client, seed_user, seed_periods,
@@ -262,15 +246,13 @@ class TestTheSettledOnEditPath:
             )["transaction"]
 
             resp = auth_client.patch(
-                f"/transactions/{other_txn.id}/entries/{entry.id}",
+                f"/transactions/{other_txn.id}/entries/{entry.ref}",
                 data={"settled_on": "2026-01-07"},
             )
             assert resp.status_code == 404
 
             db.session.expire_all()
-            assert db.session.get(
-                TransactionEntry, entry.id,
-            ).settled_on is None
+            assert event(entry.ref).side.bank_day is None
 
 
 # ---- Surface routing: host param + desktop OOB cell refresh -------------
@@ -345,7 +327,7 @@ class TestEntryMutationSurfaces:
             entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
                 data={"amount": "75.00", "direction": "charge"},
             )
             assert resp.status_code == 200
@@ -368,7 +350,7 @@ class TestEntryMutationSurfaces:
             entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.delete(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
             )
             assert resp.status_code == 200
             html = resp.data.decode()
@@ -393,7 +375,7 @@ class TestEntryMutationSurfaces:
             entry = _add_entry(txn, "50.00", "Kroger", purchased_on=date(2026, 1, 5))
 
             resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
                 data={"settled_on": "2026-01-07"},
             )
             assert resp.status_code == 200

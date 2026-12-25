@@ -1,58 +1,42 @@
 # The files under tests/ that may still name the tables of money that moved.
 # test_who_may_name_the_tables.py beside this file says what naming them is, and what to use instead.
 #
-# One file to a line, in order, and the list only gets shorter. A line with nothing after its path is
-# a file still to convert. One that stays until step#6237 deletes this list says why: path: reason.
+# One file to a line, in order, each with why it stays until step#6237 deletes this list: path: reason.
+# The list only gets shorter.
 
 tests/_cards.py: reads the purchases on a balance's list, which the app works out
 tests/_events/_acts.py: the package itself, whose one bare writer this is
 tests/_events/_read.py: the package itself, whose one reader this is
-tests/_ledger_reads.py
 tests/_legacy_credit.py: plants the old Credit shapes, which nothing in the app writes any more
-tests/_money_moved.py
-tests/_records_oracle.py
-tests/_test_helpers/__init__.py
+tests/_test_helpers/__init__.py: hands on the names of the column builders and row readers its modules define
 tests/_test_helpers/_amount_bases_and_stubs.py: matches two bank lines no act could, for the books rule's own tests
-tests/_test_helpers/_anchors.py
 tests/_test_helpers/_migrations.py: steps the schema down through a migration of the payments' rule
-tests/_test_helpers/_salary_and_entries.py
 tests/_test_helpers/_settle_days_and_sides.py: builds the settle-day columns for tests of those columns, and the payment an old undo left
 tests/figures/cards.py: reads the purchases a card's statement charges, which the app works out
 tests/figures/controls/card_charge.py: adds a dollar straight to the tables, to show which figures move
-tests/figures/controls/loan_payment.py
-tests/figures/controls/planned_bill.py
+tests/figures/controls/loan_payment.py: adds a cent straight to the tables, to show which figures move
+tests/figures/controls/planned_bill.py: finds a bill with nothing recorded on it by SQL, to show which figures move
 tests/figures/controls/purchase_bank_day.py: moves a stored day straight in the tables, to show which figures move
-tests/figures/counts/accounts_with_no_bank_file.sql
-tests/figures/counts/bank_evidence.sql
-tests/figures/counts/day_pressed.sql
-tests/figures/counts/days_typed.sql
-tests/figures/counts/shapes.sql
+tests/figures/counts/accounts_with_no_bank_file.sql: counts how today's tables hold the records of a copy
+tests/figures/counts/bank_evidence.sql: counts how today's tables hold the records of a copy
+tests/figures/counts/day_pressed.sql: counts how today's tables hold the records of a copy
+tests/figures/counts/days_typed.sql: counts how today's tables hold the records of a copy
+tests/figures/counts/shapes.sql: counts how today's tables hold the records of a copy
 tests/figures/moves/a_paid_card_payment_asks_about_the_balance.py: reads the tables of the version before step#6528, which a run compares, and none after it
 tests/figures/moves/a_paid_page_opens_on_its_payment.py: reads the tables of the version before step#6229, which a run compares, and none after it
 tests/figures/moves/spending_counts_recorded_money.py: reads the tables of the version before step#6232, which a run compares, and none after it
 tests/figures/outstanding.py: reads the app's list of outstanding purchases, which carry a purchased_on
-tests/figures/plant.py
-tests/manual/measure_settled_derived_plan_reproduction.py
-tests/manual/move_hand_built_rows.py
-tests/manual/verify_statement_baseline.py
-tests/test_adversarial/test_hostile_qa/test_the_state_machine.py
+tests/figures/plant.py: gives every stored payment and purchase a new number, to show that no figure rests on it
+tests/manual/measure_settled_derived_plan_reproduction.py: finds a copy's paid rows by SQL, to measure one migration
+tests/manual/move_hand_built_rows.py: rewrites tests that built rows by their columns, and names those columns
+tests/test_adversarial/test_hostile_qa/test_the_state_machine.py: checks that a reopened paycheck keeps no day and no balance of its own, beside that what moved went
 tests/test_events/test_building.py: counts the stored rows, to hold the package's acts to them
 tests/test_events/test_reading.py: changes one stored column at a time, to hold the package's readings to it
 tests/test_events/test_what_a_match_made.py: changes one stored fact at a time, to show each reading follows its own
 tests/test_events/test_who_may_name_the_tables.py: the names this list is about
-tests/test_figures/test_the_planted_changes.py
-tests/test_integration/test_loan_principal_settles.py
-tests/test_integration/test_posting_ledger_account_anchor_reconciliation/_helpers.py
-tests/test_integration/test_posting_ledger_cash_reconciliation/_helpers.py
-tests/test_integration/test_posting_ledger_cash_reconciliation/test_a_revert_or_a_delete_reconciles.py
-tests/test_integration/test_posting_ledger_cash_reconciliation/test_every_account_reconciles.py
-tests/test_integration/test_posting_ledger_loan_reconciliation/_helpers.py
-tests/test_integration/test_posting_ledger_reconciliation.py
-tests/test_integration/test_transfer_settle_freeze/test_every_door.py
-tests/test_integration/test_transfer_settle_freeze/test_the_named_verb.py
-tests/test_integration/test_workflows/test_the_credit_workflow.py
-tests/test_integration/test_workflows/test_the_grid_and_balance.py
-tests/test_models/_production_ledger_tables_2026_12_16.py
+tests/test_figures/test_the_planted_changes.py: checks that new numbers leave every stored row and match as they were
+tests/test_integration/test_posting_ledger_cash_reconciliation/test_a_revert_or_a_delete_reconciles.py: checks that an envelope closed on its purchases holds no payment record
+tests/test_models/_production_ledger_tables_2026_12_16.py: production's own columns, as they were read before a migration
 tests/test_models/test_a_cards_cash_back_one_offs_migration/_helpers.py: tests a migration, and plants the rows it finds
 tests/test_models/test_a_cards_cash_back_one_offs_migration/test_the_downgrade.py: tests a migration, and plants the rows it finds
 tests/test_models/test_a_cards_cash_back_one_offs_migration/test_the_upgrade.py: tests a migration, and plants the rows it finds
@@ -73,13 +57,13 @@ tests/test_models/test_a_transfer_side_s_record_follows_its_status.py: tests the
 tests/test_models/test_amount_ownership/_helpers.py: lays the columns whose constraints this package tests
 tests/test_models/test_an_act_can_record_the_transfer_it_made_migration.py: tests a migration, and plants the rows it finds
 tests/test_models/test_an_entry_keeps_its_forms_key.py: tests the form key's column, its index and its migration
-tests/test_models/test_cc5_1_movement_account_key.py
+tests/test_models/test_cc5_1_movement_account_key.py: tests the migration that gave a movement an account of its own
 tests/test_models/test_cc5_4a2_member_rekey.py: tests a migration, and plants the rows it finds
 tests/test_models/test_cc5_4a4_deleted_row_takes_no_money.py: tests the triggers that keep money out of a deleted row
 tests/test_models/test_cc5_4a4_row_keeps_its_movements.py: tests the keys that keep a row's payments when it is deleted
 tests/test_models/test_clearing_link_schema.py: tests the link's columns and keys
 tests/test_models/test_computed_properties.py: tests what the settle day's own column refuses
-tests/test_models/test_deleted_row_arms.py
+tests/test_models/test_deleted_row_arms.py: tests the triggers that keep money out of a deleted row
 tests/test_models/test_entry_and_companion_schema.py: tests the table's constraints, defaults and lengths
 tests/test_models/test_filed_at_import_migration.py: tests a migration, and plants the rows it finds
 tests/test_models/test_movement_figure_source.py: tests the migration that told who stated a figure by how its day is known
@@ -91,96 +75,46 @@ tests/test_models/test_statement_import_schema.py: tests the statement tables' c
 tests/test_models/test_statement_match_schema/_helpers.py: builds the rows whose constraints this package tests
 tests/test_models/test_statement_match_schema/test_the_account.py: tests the matches' keys
 tests/test_models/test_statement_match_schema/test_the_audit_and_the_columns.py: tests the matches' columns and their audit
-tests/test_models/test_statement_match_schema/test_the_bank_lines.py
+tests/test_models/test_statement_match_schema/test_the_bank_lines.py: tests the key that keeps a match's bank lines, and its migration
 tests/test_models/test_statement_match_schema/test_the_creations.py: tests the keys of what a match created
-tests/test_models/test_statement_match_schema/test_the_subjects.py
+tests/test_models/test_statement_match_schema/test_the_subjects.py: tests the keys that hold a match to what it names
 tests/test_models/test_the_card_payments_cutover/test_the_conversion.py: tests a migration, and plants the rows it finds
-tests/test_models/test_the_card_payments_cutover/test_the_refusals.py
+tests/test_models/test_the_card_payments_cutover/test_the_refusals.py: tests a migration, and plants the rows it finds
 tests/test_models/test_the_carry_link_schema.py: tests the carry link's keys, on rows given a day and no payment
 tests/test_models/test_the_existing_carries_are_rebuilt_migration.py: tests a migration, and plants the rows it finds
-tests/test_models/test_the_old_credit_cutover/_helpers.py
+tests/test_models/test_the_old_credit_cutover/_helpers.py: tests a migration, and plants the rows it finds
 tests/test_models/test_the_old_credit_cutover/test_the_conversion.py: tests a migration, and plants the rows it finds
 tests/test_models/test_the_old_credit_cutover/test_the_refusals.py: tests a migration, and plants the rows it finds
 tests/test_models/test_the_old_credit_shape_goes.py: tests a migration, and plants the rows it finds
 tests/test_models/test_the_record_is_its_movements.py: tests a migration, and plants the rows it finds
 tests/test_models/test_transaction_constraints.py: lays the settle-day columns of a paid row that holds no payment
 tests/test_models/test_transfer_side_links.py: tests the keys and checks of a transfer side's payment
-tests/test_routes/test_a_card_says_what_counts_on_top.py
-tests/test_routes/test_a_cards_cash_back_is_a_rebate.py
-tests/test_routes/test_a_carry_when_a_row_leaves.py
-tests/test_routes/test_a_paid_envelopes_purchase_list.py
-tests/test_routes/test_a_purchase_on_the_card_reads_as_on_the_card.py
-tests/test_routes/test_a_redemption_left_short.py
-tests/test_routes/test_a_revert_below_the_books.py
-tests/test_routes/test_a_row_on_the_card_is_drawn_as_credit.py
-tests/test_routes/test_a_typed_amount_is_its_own_budget.py
-tests/test_routes/test_a_typed_payoff_asks_about_the_balance.py
-tests/test_routes/test_a_zero_close_has_no_day.py
-tests/test_routes/test_accounts/_helpers.py
-tests/test_routes/test_accounts/test_hard_delete.py
-tests/test_routes/test_accounts/test_reconcile_panel.py
-tests/test_routes/test_accounts/test_reconcile_prompt.py
-tests/test_routes/test_accounts/test_reconcile_writes.py
-tests/test_routes/test_adhoc_flags.py
-tests/test_routes/test_books_opening.py
-tests/test_routes/test_c22_tail_doors_keep_purchases.py
-tests/test_routes/test_c_and_the_palette_press_or_open.py
-tests/test_routes/test_card_cash_back_redeem.py
-tests/test_routes/test_card_writers_at_once/test_the_writers.py
-tests/test_routes/test_carry_forward_preview.py
-tests/test_routes/test_cash_back_item_doors.py
-tests/test_routes/test_cc5_2_purchase_picker.py
-tests/test_routes/test_cc5_3_tender_picker.py
-tests/test_routes/test_cc5_4a3_captions.py
-tests/test_routes/test_cc5_4a4_hidden_row_doors/_helpers.py
-tests/test_routes/test_cc5_4a4_hidden_row_doors/test_a_deleted_row_holds_no_money.py
-tests/test_routes/test_cc5_4a4_hidden_row_doors/test_what_a_refusal_writes_and_says.py
-tests/test_routes/test_cc5_4a4_history_doors.py
-tests/test_routes/test_cc5_4a5_delete_dialog.py
-tests/test_routes/test_cc5_4a5_popover_presses.py
-tests/test_routes/test_cc5_4a5b_purchase_and_credit_doors.py
-tests/test_routes/test_cc5_4a5c_reconcile_panel.py
-tests/test_routes/test_companion_routes/test_entries_and_mark_done.py
-tests/test_routes/test_entries/_helpers.py
-tests/test_routes/test_entries/test_a_reference_the_database_refuses.py: stages a purchase the database refuses; its checks are still to convert
-tests/test_routes/test_entries/test_access_and_popover.py
-tests/test_routes/test_entries/test_list_and_create.py
-tests/test_routes/test_entries/test_settled_on_and_mutation_surfaces.py
-tests/test_routes/test_entries/test_update_and_delete.py
-tests/test_routes/test_full_edit_settle_door/test_the_actual_box.py
-tests/test_routes/test_full_edit_settle_door/test_the_dropdown_settle.py
-tests/test_routes/test_full_edit_settle_door/test_the_transaction_patch.py
-tests/test_routes/test_grid/test_create.py
-tests/test_routes/test_grid/test_settle_day.py
-tests/test_routes/test_grid/test_subtotals.py
-tests/test_routes/test_grid_entries/_helpers.py
-tests/test_routes/test_grid_regression.py
-tests/test_routes/test_mark_paid_entries.py
-tests/test_routes/test_optimistic_locking_c18/_helpers.py: makes another browser tab's save, past this test's own session
-tests/test_routes/test_optimistic_locking_c18/test_stale_forms_are_refused.py
+tests/test_routes/test_a_revert_below_the_books.py: checks that a refused undo leaves a paid bill's own day alone, beside its payment's
+tests/test_routes/test_a_row_on_the_card_is_drawn_as_credit.py: checks a paid bill's own day beside its payment's, after a save that corrects the day and saves that do not
+tests/test_routes/test_a_typed_payoff_asks_about_the_balance.py: checks that a refused tick leaves no figure stored on the open transfer
+tests/test_routes/test_accounts/test_reconcile_panel.py: checks that a refused save, a box posted for an unticked row and another account's row leave the row's own day alone, which the app still reads
+tests/test_routes/test_accounts/test_reconcile_writes.py: checks the day an envelope itself was closed, which is no payment's day
+tests/test_routes/test_card_cash_back_redeem.py: reads the day a card's Cash back row itself keeps, which is not its money's
+tests/test_routes/test_carry_forward_preview.py: checks that a preview leaves an envelope's own day alone
+tests/test_routes/test_entries/test_a_reference_the_database_refuses.py: stages a purchase the database refuses
+tests/test_routes/test_full_edit_settle_door/test_the_actual_box.py: checks a paid bill's own day beside its payment's, after its amount is corrected
+tests/test_routes/test_full_edit_settle_door/test_the_dropdown_settle.py: checks the day an envelope itself was closed, which is no payment's day, and that an undo leaves no day or link to a balance on the row
+tests/test_routes/test_full_edit_settle_door/test_the_transaction_patch.py: checks the day an envelope itself was closed and how it is known, that a corrected amount leaves a bill's own day alone, and that an undo leaves no day on the row
+tests/test_routes/test_grid/test_create.py: checks that an item born open keeps no day of its own
+tests/test_routes/test_grid/test_settle_day.py: checks a bill's own day beside its payment's, and that an undo leaves no day on the row
+tests/test_routes/test_mark_paid_entries.py: checks that an envelope closed on its purchases holds no payment record
+tests/test_routes/test_optimistic_locking_c18/test_stale_forms_are_refused.py: makes another browser tab's save on a purchase, past this test's own session, and checks that a refused close leaves an envelope's own day empty
 tests/test_routes/test_optimistic_locking_c18/test_the_version_column.py: changes a purchase from an old copy, to show the version column refuses it
-tests/test_routes/test_paid_on_a_bill_on_the_card.py
-tests/test_routes/test_paid_on_a_due_date_payment.py
-tests/test_routes/test_pay_periods.py
-tests/test_routes/test_settings_companion.py
-tests/test_routes/test_the_cards_list_shows_payments_marked_paid.py
-tests/test_routes/test_the_carried_into_cells.py
-tests/test_routes/test_the_cc_tick_moves_a_recorded_purchase.py
-tests/test_routes/test_the_cc_tick_puts_the_purchase_on_the_card.py
-tests/test_routes/test_the_credit_press_says_its_day_and_card.py
-tests/test_routes/test_the_dropdown_cannot_set_credit.py
-tests/test_routes/test_transaction_auth.py
-tests/test_routes/test_transaction_guards.py
-tests/test_routes/test_transfers/_helpers.py
-tests/test_routes/test_transfers/test_a_card_payment_line_is_one_row.py
-tests/test_routes/test_transfers/test_a_payoff_row_put_off.py
-tests/test_routes/test_transfers/test_a_worked_out_payment_at_each_door.py
-tests/test_routes/test_transfers/test_actual_box.py
-tests/test_routes/test_transfers/test_ad_hoc.py
-tests/test_routes/test_transfers/test_instance.py
-tests/test_routes/test_undo_payment_on_the_card.py
+tests/test_routes/test_pay_periods.py: checks that taking a paycheck away leaves a bill's own day alone, beside its payment's
+tests/test_routes/test_the_carried_into_cells.py: checks the day an envelope itself was closed, which is no payment's day
+tests/test_routes/test_the_credit_press_says_its_day_and_card.py: checks a bill's own day beside its payment's, and that a refused press leaves no day on an open bill
+tests/test_routes/test_transaction_guards.py: checks that a refused Paid leaves no day on a deleted bill's row
+tests/test_routes/test_transfers/_helpers.py: closes a transfer by writing its row, in a status no door gives one
+tests/test_routes/test_transfers/test_a_worked_out_payment_at_each_door.py: checks that a refused match leaves no figure stored on the open transfer
+tests/test_routes/test_transfers/test_actual_box.py: checks that an undo leaves no figure stored on the open transfer
+tests/test_routes/test_undo_payment_on_the_card.py: checks that an undone bill keeps no day of its own
 tests/test_scripts/test_integrity_check/test_the_consistency_checks.py: breaks stored rows on purpose, for the integrity checks to find
-tests/test_scripts/test_schema_parity.py
+tests/test_scripts/test_schema_parity.py: renames a constraint of this table, to see that no drift is reported
 tests/test_services/test_a_card_purchase_waits_for_its_tick.py: links a dated purchase to a balance, which checking's list never does
 tests/test_services/test_a_transfer_side_s_record_is_written_by_the_transfer_arm.py: tests which side link, label and row each side's record is stored with
 tests/test_services/test_amount_source/test_the_door_loads_what_it_prices.py: tests which tables the app's loads read, given lists the case loaded first
@@ -274,4 +208,4 @@ tests/test_services/test_transfer_service/test_the_edit_door.py: checks that an 
 tests/test_services/test_transfer_service/test_the_settled_figure.py: tests the two columns a transfer stores its figure in
 tests/test_services/test_transfer_side_days.py: gives the rule for a transfer's two days a day of each kind, and stores no row
 tests/test_services/test_user_write_lock.py: checks that a request reads this table only after it takes the owner's lock
-tests/test_utils/test_archive_helpers.py
+tests/test_utils/test_archive_helpers.py: closes a transfer by writing its row, in a status no door gives one

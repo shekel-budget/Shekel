@@ -11,7 +11,9 @@ place, where the two cannot drift:
 
   - the cross-user ownership defense (:func:`check_scenario_ownership`),
   - the cross-user audit ``log_event(...)`` blocks (the ``log_*`` helpers
-    below).
+    below),
+  - whether the owner wrote a note on a row (:func:`holds_a_note`), which the
+    pay-period doors ask too before a paycheck goes.
 
 **What a regenerate pass DECIDES about the rows already there** -- which are the
 rule's to rewrite, which it retires, which it holds back -- is
@@ -54,7 +56,7 @@ fields in one place is load-bearing for two reasons:
      fix in one copy that forgets the other is the bug class Issue 1 of
      ``shekel-audits/security-2026-04-15/c-38-followups.md`` calls out.
 
-These helpers are deliberately thin wrappers around
+The ``log_*`` helpers are deliberately thin wrappers around
 ``app.utils.log_events.log_event`` -- they exist to lock in the
 event constant, category, and keyword shape, not to add behaviour.
 """
@@ -64,6 +66,8 @@ from typing import NamedTuple
 
 from app.extensions import db
 from app.models.scenario import Scenario
+from app.models.transaction import Transaction
+from app.models.transfer import Transfer
 from app.utils.log_events import (
     ACCESS,
     BUSINESS,
@@ -192,6 +196,21 @@ def check_scenario_ownership(
         )
         return False
     return True
+
+
+def holds_a_note(row: Transaction | Transfer) -> bool:
+    """Return whether the owner wrote a note on *row*.
+
+    ``notes`` is free text only the owner types: no definition holds one, so a row its
+    schedule deletes and writes back comes back without it.
+
+    Args:
+        row: A ``Transaction`` or ``Transfer``.
+
+    Returns:
+        ``False`` for a note of spaces alone, which is no record worth stopping over.
+    """
+    return row.notes is not None and bool(row.notes.strip())
 
 
 class TemplateRowSelector(NamedTuple):

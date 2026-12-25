@@ -37,11 +37,10 @@ from app import ref_cache
 from app.enums import LeftoverAnswerEnum, StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
 from app.utils.leftover import CHOOSE_WHAT_HAPPENS, ONLY_AN_EXPENSE_HAS_LEFTOVERS
-from tests._events import bought
+from tests._events import bought, event_of, events_of
 from tests._test_helpers import (
     leftover_answer_for,
     one_off_row_of,
@@ -103,12 +102,7 @@ class TestOneOffPurchaseTracking:
             )
             assert resp.status_code == 200
             assert b"Kroger" in resp.data
-            entries = (
-                db.session.query(TransactionEntry)
-                .filter_by(transaction_id=txn.id).all()
-            )
-            assert len(entries) == 1
-            assert entries[0].amount == Decimal("40.00")
+            assert event_of(txn).amount == Decimal("40.00")
 
     def test_entry_create_rejected_on_a_one_off_without_envelope(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -128,10 +122,7 @@ class TestOneOffPurchaseTracking:
             )
             assert resp.status_code == 400
             assert b"does not support individual purchase tracking" in resp.data
-            assert (
-                db.session.query(TransactionEntry)
-                .filter_by(transaction_id=txn.id).count() == 0
-            )
+            assert not events_of(txn)
 
     def test_mark_done_settles_a_one_off_envelope_from_entries(
         self, app, auth_client, seed_user, seed_periods_today,

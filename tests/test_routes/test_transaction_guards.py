@@ -18,7 +18,9 @@ from app.models.transfer import Transfer
 from app.models.ref import AccountType, Status, TransactionType
 from app.services import transfer_service
 from app.services import account_service
+from tests._events import events_of, payment_of
 from tests._test_helpers import (
+    rendered_due_date,
     create_account_of_type,
     create_loan_account,
     one_off_row_of,
@@ -27,7 +29,6 @@ from tests._test_helpers import (
     leftover_answer_for,
 )
 from app.models.amount_ownership import AmountOwnership
-from app.services import status_seam
 from tests._cards import add_card
 
 
@@ -153,6 +154,7 @@ class TestASoftDeletedRowCannotBeSettled:
             reloaded = db.session.get(Transaction, txn_id)
             assert reloaded.status.name == "Projected"
             assert reloaded.settled_on is None
+            assert not events_of(reloaded)
 
 
 class TestRegularTransactionUnaffected:
@@ -208,7 +210,7 @@ class TestRegularTransactionUnaffected:
             assert resp.status_code == 200
             db.session.refresh(txn)
             assert txn.status.name == "Paid"
-            assert status_seam.covering_movement_of(txn).account_id == card.id
+            assert payment_of(txn).side.account_id == card.id
 
     def test_cancel_regular_transaction(
         self, app, db, auth_client, seed_user, seed_periods_today
@@ -279,7 +281,7 @@ class TestDueDatePatch:
 
             resp = auth_client.patch(
                 f"/transactions/{txn.id}",
-                data={"due_date": "2026-01-20"},
+                data={"due_date": "2026-01-20", "due_date_as_rendered": "2026-01-15"},
             )
             assert resp.status_code == 200
 
@@ -316,6 +318,7 @@ class TestDueDatePatch:
                 f"/transfers/instance/{transfer_id}",
                 data={
                     "due_date": "2026-01-20",
+                    "due_date_as_rendered": rendered_due_date(transfer),
                     "leg_account_id": str(transfer.from_account_id),
                 },
             )
@@ -346,10 +349,11 @@ class TestDueDatePatch:
             txn.notes = "original note"
             db.session.commit()
 
-            auth_client.patch(
+            resp = auth_client.patch(
                 f"/transactions/{txn.id}",
-                data={"due_date": "2026-01-25"},
+                data={"due_date": "2026-01-25", "due_date_as_rendered": "2026-01-05"},
             )
+            assert resp.status_code == 200, resp.data
             db.session.refresh(txn)
             assert resolved_amount(txn) == Decimal("750.00")
             assert txn.notes == "original note"

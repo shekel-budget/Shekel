@@ -7,7 +7,12 @@ from datetime import date
 from unittest.mock import patch
 
 from app.services import calendar_infrequency, calendar_service
-from tests._test_helpers import add_txn, generate_row_of, restate_fixture_era
+from tests._test_helpers import (
+    add_txn,
+    clear_the_schedule,
+    generate_row_of,
+    restate_fixture_era,
+)
 from tests.oracles.recurrence_baseline import (
     EVERY_PERIOD,
     EVERY_N_PERIODS,
@@ -78,15 +83,14 @@ class TestIsInfrequent:
         True.  Retiring the pattern is what made them agree.
         """
         with app.app_context():
-            # A rule-less definition holds rows only one way: they were
-            # generated under a cadence the owner then CLEARED, which is the
-            # edit door's act (``_clear_recurrence_rule``: dis-associate,
-            # and delete-orphan removes the rule).
+            # A rule-less definition holding a row: generated under a
+            # cadence, then the cadence cleared as the app leaves a
+            # definition with no schedule (``clear_the_schedule``).
             template = _make_template_with_cadence(
                 db.session, seed_user, EVERY_PERIOD, name="One-time",
             )
             txn = generate_row_of(template, seed_periods[0])
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             db.session.commit()
             assert template.recurrence_rule is None
             assert _is_infrequent(txn, _BIWEEKLY) is False

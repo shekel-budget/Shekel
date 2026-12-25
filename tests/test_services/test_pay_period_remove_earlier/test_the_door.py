@@ -16,7 +16,12 @@ from app.exceptions import PayPeriodRemovalRefused, PayPeriodUnresolved
 from app.extensions import db as _db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services import pay_period_admin, pay_period_write, pay_schedule_service
+from app.services import (
+    pay_history_write,
+    pay_period_admin,
+    pay_period_write,
+    pay_schedule_service,
+)
 from app.services.pay_rhythm import Monthly, Rhythm
 from tests._ledger_reads import linked_key_of, worked_out_totals
 from tests._test_helpers import (
@@ -80,7 +85,7 @@ class TestTheDoorRemovesTheHeadAndMovesThePhase:
             assert _stored_eras(user_id) == [(date(2026, 1, 30), 14, None, None)]
             assert_pay_period_invariants(db.session, user_id)
 
-    def test_starting_from_the_first_removes_nothing(self, app, db, bare_user):
+    def test_starting_from_the_first_removes_nothing(self, app, bare_user):
         """The select's default: the current first paycheck, a no-op."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -116,7 +121,7 @@ class TestTheDoorRemovesTheHeadAndMovesThePhase:
             assert _paydays(user_id) == [date(2026, 1, 30)]
             assert _stored_eras(user_id) == [(date(2026, 1, 30), 14, None, None)]
 
-    def test_the_phase_moves_to_the_NOMINAL_day_of_a_displaced_payday(
+    def test_the_phase_moves_to_the_nominal_day_of_a_displaced_payday(
         self, app, db, bare_user,
     ):
         """Thanksgiving 2030-11-28 is paid 11-27 under ``prior``; the phase is 11-28.
@@ -189,7 +194,7 @@ class TestTheEarliestRhythmKeepsAPaycheck:
         ]
 
     def test_starting_from_the_later_rhythm_is_refused_in_the_ruled_words(
-        self, app, db, bare_user,
+        self, app, bare_user,
     ):
         """Choosing 03-12 is refused, naming 02-19; nothing is written."""
         with app.app_context():
@@ -209,7 +214,7 @@ class TestTheEarliestRhythmKeepsAPaycheck:
             _unchanged(user_id, paydays, eras)
 
     def test_starting_further_into_the_later_rhythm_names_the_same_payday(
-        self, app, db, bare_user,
+        self, app, bare_user,
     ):
         """03-19 is refused too, and the payday to keep is still 02-19."""
         with app.app_context():
@@ -295,7 +300,7 @@ class TestTheDoorRefusesAnIdItCannotResolve:
     """An id that is not the owner's removes nothing, as at truncate."""
 
     def test_another_owners_period_is_refused_and_both_schedules_stand(
-        self, app, db, bare_user, seed_user, seed_periods,
+        self, app, bare_user, seed_user, seed_periods,
     ):
         """The second owner's paycheck id: the unresolved refusal, nothing removed."""
         with app.app_context():
@@ -313,7 +318,7 @@ class TestTheDoorRefusesAnIdItCannotResolve:
             assert _paydays(seed_user["user"].id) == theirs
 
     def test_an_id_that_names_nothing_is_refused_the_same_way(
-        self, app, db, bare_user,
+        self, app, bare_user,
     ):
         """A missing id carries the same message: the door is no oracle."""
         with app.app_context():
@@ -337,7 +342,7 @@ class TestAStatedHistoryStaysBelowTheRecord:
             user_id = bare_user["user"].id
             _record(user_id, date(2026, 1, 2), 3, rhythm_of(14))
             pay_period_admin.add_earlier_pay_periods(user_id, 2)
-            pay_schedule_service.set_history_opening(user_id, date(2025, 12, 5))
+            pay_history_write.set_history_opening(user_id, date(2025, 12, 5))
             db.session.commit()
 
             pay_period_admin.remove_earlier_pay_periods(

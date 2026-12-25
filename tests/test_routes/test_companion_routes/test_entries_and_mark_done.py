@@ -8,10 +8,9 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import StatusEnum
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services.row_valuation import settled_figure
-from tests._events import bought
-from tests._test_helpers import generate_row_of, purchase_row
+from tests._events import bought, event, event_of
+from tests._test_helpers import generate_row_of
 from tests._two_factor_sign_in import sign_in_seed_companion
 
 from ._helpers import _make_template
@@ -45,17 +44,14 @@ class TestEntryIntegration:
         assert resp.status_code == 200
 
         # Verify entry was created.
-        entry = db.session.query(TransactionEntry).filter_by(
-            transaction_id=txn.id,
-        ).first()
-        assert entry is not None
+        entry = event_of(txn)
         assert entry.amount == Decimal("42.50")
         assert entry.description == "Kroger"
 
     def test_companion_entry_user_id_is_companion(
         self, app, db, seed_user, seed_periods_today, seed_companion,
     ):
-        """Plan 10.6: Entry.user_id is the companion's ID, not the owner's.
+        """Plan 10.6: the entry is recorded by the companion, not the owner.
 
         Verifies attribution: the companion's user_id is recorded
         on the entry for audit purposes.
@@ -75,10 +71,7 @@ class TestEntryIntegration:
         })
         assert resp.status_code == 200
 
-        entry = db.session.query(TransactionEntry).filter_by(
-            transaction_id=txn.id,
-        ).first()
-        assert entry.user_id == companion.id
+        assert event_of(txn).record.recorded_by_id == companion.id
 
     def test_companion_cannot_access_non_visible_entries(
         self, app, db, seed_user, seed_periods_today, seed_companion,
@@ -173,7 +166,7 @@ class TestEntryIntegration:
             seed_user, companion_visible=True, track=True, name="Groceries",
         )
         txn = generate_row_of(template, seed_periods_today[0])
-        entry = purchase_row(
+        entry = bought(
             txn, Decimal("30.00"), date(2026, 1, 5),
             description="Kroger", by=seed_companion["user"],
         )
@@ -181,12 +174,11 @@ class TestEntryIntegration:
 
         comp = sign_in_seed_companion(app)
         resp = comp.delete(
-            f"/transactions/{txn.id}/entries/{entry.id}",
+            f"/transactions/{txn.id}/entries/{entry.ref}",
         )
         assert resp.status_code == 200
 
-        deleted = db.session.get(TransactionEntry, entry.id)
-        assert deleted is None
+        assert event(entry.ref) is None
 
     def test_companion_can_edit_entry(
         self, app, db, seed_user, seed_periods_today, seed_companion,
@@ -196,7 +188,7 @@ class TestEntryIntegration:
             seed_user, companion_visible=True, track=True, name="Groceries",
         )
         txn = generate_row_of(template, seed_periods_today[0])
-        entry = purchase_row(
+        entry = bought(
             txn, Decimal("30.00"), date(2026, 1, 5),
             description="Kroger", by=seed_companion["user"],
         )
@@ -204,7 +196,7 @@ class TestEntryIntegration:
 
         comp = sign_in_seed_companion(app)
         resp = comp.patch(
-            f"/transactions/{txn.id}/entries/{entry.id}",
+            f"/transactions/{txn.id}/entries/{entry.ref}",
             data={
                 "amount": "45.00",
                 # The edit form emits the direction beside the amount since
@@ -216,9 +208,9 @@ class TestEntryIntegration:
         )
         assert resp.status_code == 200
 
-        db.session.refresh(entry)
-        assert entry.amount == Decimal("45.00")
-        assert entry.description == "Kroger Updated"
+        edited = event(entry.ref)
+        assert edited.amount == Decimal("45.00")
+        assert edited.description == "Kroger Updated"
 
 
 # ── Mark Done Integration ────────────────────────────────────────────

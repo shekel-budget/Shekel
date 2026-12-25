@@ -83,8 +83,8 @@ from app.services.recurrence._frequency import (
     Cadence,
     CadenceReading,
     RecurrenceResolutionError,
-    can_repeat_within_month,
     placement_member,
+    takes_a_monthly_limit,
     unit_member,
 )
 from app.services.recurrence._row_day import cadence_scheduled_day
@@ -101,7 +101,11 @@ from app.services.recurrence._resolution import (
     ResolvedRecurrence,
     resolve,
 )
-from app.services.recurrence._spec import RecurrenceSpec
+from app.services.recurrence._spec import (
+    FIRST_PLACE_IN_LINE,
+    DueOn,
+    RecurrenceSpec,
+)
 
 @dataclass(frozen=True)
 class RuleReading:
@@ -196,13 +200,16 @@ class RuleReading:
         **Every occurrence the rule names, the ones its books drop included**
         (ruling **R-PC94**): the books decide which occurrences become rows,
         never when the rule ends, so an "after N times" rule whose first
-        occurrence falls inside the opening still finishes on its Nth.
+        occurrence falls inside the opening still finishes on its Nth.  With
+        the place the walk's first holds (step#5216), so that Nth is a place
+        in the line rather than the Nth date this walk names.
 
         Returns:
             The :class:`~app.services.recurrence.BoundReading` -- empty
-            occurrences and a ``None`` horizon for a reading of an owner with
-            no pay periods, which every bounded shape reads as "still owes"
-            (see :class:`~app.services.recurrence.BoundReading`).
+            occurrences, a ``None`` horizon and the line's first place for a
+            reading of an owner with no pay periods, which every bounded shape
+            reads as "still owes" (see
+            :class:`~app.services.recurrence.BoundReading`).
         """
         return BoundReading(
             occurrences=tuple(sorted(
@@ -210,6 +217,10 @@ class RuleReading:
                 for placement in (*self.placements, *self.below_the_books)
             )),
             horizon=self.horizon,
+            starts_at_place=(
+                FIRST_PLACE_IN_LINE if self.resolved is None
+                else self.resolved.starts_at_place
+            ),
         )
 
 
@@ -460,22 +471,11 @@ def recurrence_spec_with_cadence(
     stored pattern as a trailing option -- and left this function's job
     unchanged.)
 
-    **``offset_periods`` and ``start_period_id`` stopped being read at plan
-    step R7b-4**, because the spec stopped carrying them.  A recurrence has
-    ONE opening bound, and it is the cycle phase too.  Reading a derived value
-    back in is what let a rule state its cadence twice.
-
-    **``day_of_month``, ``month_of_year`` and ``start_date`` stopped being read
-    at plan step R7c-b, and they went the same way**: ``starts_on`` is the
-    rule's first occurrence, so its day is the cycle's day, its month is the
-    cycle's residue class, and it is the earliest thing the cadence produces
-    (ruling **R-R16**).  Three columns saying one thing is what plan ledger row
-    **D28** measured going wrong -- 18 of 24 live multi-month rules firing in
-    the wrong months under the reading it replaced.  ``nominal_day`` rides
-    beside it for the one shape a short month loses, and the pair is refused at
-    construction if the two disagree.  All five were DROPPED at plan step
-    R7c-c, which is what makes the paragraphs above history rather than a rule
-    a reader still has to keep.
+    **``starts_on`` is the whole of when the rule fires** (ruling **R-R16**): its
+    day is the cycle's day, its month is the cycle's residue class, and it is
+    the cycle's phase.  ``nominal_day`` rides beside it for the one
+    shape a short month loses, and the pair is refused at construction if the
+    two disagree.
 
     Args:
         rule: The rule to read.  Its ``interval_n`` is NOT consulted -- the
@@ -513,7 +513,14 @@ def recurrence_spec_with_cadence(
     return RecurrenceSpec(
         user_id=rule.user_id,
         unit=unit,
-        starts_on=rule.starts_on,
+        # What a repeat by paycheck stores IS the day its first is due (ruling#6630).
+        # The start of a rule repeating another way names only a paycheck when a
+        # paycheck cadence is stated over it.
+        starts_on=(
+            DueOn(rule.starts_on)
+            if modelled_unit(rule.unit_id) is RecurrenceUnitEnum.PERIOD
+            else rule.starts_on
+        ),
         interval_n=interval_n,
         placement=placement,
         # DROPPED when the STATED cadence cannot hold it, which is a different
@@ -551,7 +558,7 @@ def recurrence_spec_with_cadence(
         # would build the pair ``RecurrenceSpec`` refuses (plan step
         # salary:R15-a).
         max_per_month=(
-            max_per_month if can_repeat_within_month(unit) else None
+            max_per_month if takes_a_monthly_limit(unit) else None
         ),
         # DROPPED where the STATED cadence cannot read the first occurrence
         # that way, as the nominal day above, for the same repair path (plan
@@ -561,6 +568,11 @@ def recurrence_spec_with_cadence(
                 unit, rule.starts_on,
             ) else None
         ),
+        # CARRIED, whatever cadence is stated: where the line's current dates
+        # start is the rule's record of its re-datings (step#5216,
+        # ruling#5685), not a reading of its cadence, so re-authoring a rule
+        # keeps it unless the caller states a new one.
+        starts_at_place=rule.starts_at_place,
     )
 
 
@@ -723,9 +735,9 @@ def rule_occurrences(
     inside one paycheck; the reverse matcher walked PAYCHECKS and so silently
     emitted one row for three months of rent (defect D3).
     ``budget.transactions`` HOLDS the separate rows since plan step **R17**:
-    ``idx_transactions_template_scenario_occurrence`` is unique over
-    ``(template, scenario, occurs_on)``, so a paycheck a cadence names twice
-    stores both rows and the WRITE path no longer refuses.  This function
+    its unique key is the occurrence, not the paycheck (its place in its line
+    since step#5216, its date for a row with no place), so a paycheck a cadence
+    names twice stores both rows and the WRITE path no longer refuses.  This function
     reports what the cadence NAMES; it does not decide what is storable, which
     is why it rendered the repeats even while they were refused.
 

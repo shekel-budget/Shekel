@@ -1,7 +1,7 @@
 """Dump every loan figure on EVERY day, for a HEAD-vs-post diff.
 
-The companion to :mod:`verify_balance_baseline`, and it exists because that one
-is BLIND to a whole class of change by construction.  The baseline reads at the
+Written as the companion to ``verify_balance_baseline`` (deleted at task#6487),
+which was BLIND to a whole class of change by construction.  It read at the
 seam's default ``as_of`` plus six fixed valuation dates; a change whose answer
 differs only on the days BETWEEN two events -- a pay period opening and its
 payment's cash leaving, an anchor's date and the next assertion -- lives in

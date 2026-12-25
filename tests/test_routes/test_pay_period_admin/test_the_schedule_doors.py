@@ -10,7 +10,8 @@ from decimal import Decimal
 
 from app.enums import StatusEnum
 from app.models.account import Account
-from app.services import pay_schedule_service
+from app.services import cash_ledger, pay_history_write, pay_schedule_service
+from app.services.pay_calendar import calendar_for
 from tests._test_helpers import (
     shift_form_value,
     rhythm_of,
@@ -18,8 +19,6 @@ from tests._test_helpers import (
     all_periods,
     record_paydays_across_a_hole,
 )
-from app.services import cash_ledger
-from app.services.pay_calendar import calendar_for
 
 from ._helpers import FROZEN_TODAY, _future_periods, _period_count, _starts
 
@@ -172,7 +171,7 @@ class TestHistoryRoute:
                 seed_user["user"].id,
             ).history_opens_on == date(2023, 6, 3)
 
-    def test_an_empty_box_CLEARS_a_stored_day(
+    def test_an_empty_box_clears_a_stored_day(
         self, app, db, auth_client, seed_user,
     ):
         """A cleared control is a real answer, not a missing one.
@@ -186,7 +185,7 @@ class TestHistoryRoute:
         with app.app_context():
             user_id = seed_user["user"].id
             pay_schedule_service.ensure_schedule_row(user_id)
-            pay_schedule_service.set_history_opening(user_id, date(2023, 6, 3))
+            pay_history_write.set_history_opening(user_id, date(2023, 6, 3))
             db.session.commit()
 
             resp = auth_client.post(
@@ -299,7 +298,7 @@ class TestHistoryRoute:
 
             assert resp.status_code == 404
 
-    def test_the_route_EXISTS_for_a_signed_in_owner(self, app, auth_client):
+    def test_the_route_exists_for_a_signed_in_owner(self, app, auth_client):
         """Pairs with the 404 above, which a moved route would leave passing.
 
         A 404 from the URL map and a 404 from ``require_owner`` are

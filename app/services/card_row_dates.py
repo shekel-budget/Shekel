@@ -41,7 +41,7 @@ which no card counts from its date (``balance_at._cash_plan.own_day_on_a_card``)
 for the card's own worked-out payment, whose rows are placed by its repeat
 (ruling#2669, ruling#2671).  **Whether a row is an envelope is its own paycheck's answer**
 (step#6530): one item can be an envelope in Dec 3's and a bill from Dec 17's on, so each
-question here asks it for the paycheck the row is in.
+question here asks it for the paycheck the row is in, or the one the pass moves it to.
 
 It reads today's date through :func:`~app.services.card_today.today_on_a_card` and the
 definition's account by primary key; it writes nothing and imports no Flask.
@@ -49,20 +49,28 @@ definition's account by primary key; it writes nothing and imports no Flask.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
-from typing import NamedTuple
+from functools import partial
+from typing import TYPE_CHECKING, NamedTuple
 
 from app.extensions import db
 from app.models.account import Account
-from app.models.recurrence_rule import RecurrenceRule
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.card_today import today_on_a_card
 from app.services.pay_calendar import DerivedPeriod
-from app.services.recurrence import RowsComeOn, compute_due_date
+from app.services.recurrence import (
+    ResolvedRecurrence,
+    RowsComeOn,
+    compute_due_date,
+)
 from app.utils.due_days import day_on_a_card
 from app.utils.leftover import LeftoverSetting, leftover_setting_of
+
+if TYPE_CHECKING:
+    from app.services.recurring_definition import UnsavedDefinition
 
 
 class RowDates(NamedTuple):
@@ -74,15 +82,67 @@ class RowDates(NamedTuple):
             *on_card_from* where that is later.
         on_card_from: The day it came onto its card, ``None`` for a row no card has
             counted from its date.
-        first_due_on: The day its repeat first gave it, before any card moved that day
-            later (**ruling#5109**); ``None`` for a row no repeat wrote or kept.
-            Stated for a row a pass writes, or keeps holding none, and handed back as it
-            is to every other.
+        first_due_on: The day its repeat gave it on the date it answers, before any card
+            moved that day later (**ruling#5109**); ``None`` for a row no repeat wrote or
+            kept.  Stated for a row a pass writes, moves to another date, or keeps holding
+            none, and handed back as it is to every other.
     """
 
     due_date: date | None
     on_card_from: date | None
     first_due_on: date | None
+
+    @classmethod
+    def of(cls, row: Transaction | Transfer) -> RowDates:
+        """Return the dates *row* holds."""
+        return cls(row.stated_due_date, row.on_card_from, row.first_due_on)
+
+    def day_named(self, occurs_on: date, *, is_held: bool) -> date:
+        """Return the day its item's edit page says the row is due.
+
+        **The schedule's date, unless it is due another day than its repeat gave it**
+        (Decisions on step#5216, its tasks #6626 and #6758): a card dated it later, or its
+        owner gave it a date.  $100.00 due Mar 10 and put on a card Mar 15 is due Mar 15.
+        One paid by the first paycheck on or after its date is due on that payday, which is
+        the day its repeat gave it: it is named by its date, and the page has its paycheck
+        beside it.
+
+        Read off the row alone, never off the schedule, which may have changed since it
+        dated the row.
+
+        Args:
+            occurs_on: The date the row answers.
+            is_held: Whether it was changed by hand, which holds every pass off its date.  One
+                a pass dates can be due another day than its repeat first gave it with no card
+                in it: its schedule has changed which paycheck pays for it.
+
+        Returns:
+            The day.
+        """
+        is_another_day = self.due_date != self.first_due_on and (
+            is_held or self.due_date == self.on_card_from
+        )
+        return self.due_date if is_another_day else occurs_on
+
+    def put_on(
+        self, row: Transaction | Transfer, occurs_on: date, pay_period_id: int,
+    ) -> None:
+        """Write *row* onto the date its schedule now gives it, in that date's paycheck.
+
+        The one write of a schedule re-dating a row (**ruling#5682**), whether an edit
+        of the schedule or a rebuilt pay calendar moved the date.  A transfer's goes
+        through :func:`~app.services.transfer_service.re_date`, which calls this.
+
+        Args:
+            row: The row, unpaid and live.  Written through the ORM and not flushed.
+            occurs_on: The date it answers from now on.
+            pay_period_id: The saved paycheck that funds that date.
+        """
+        row.occurs_on = occurs_on
+        row.pay_period_id = pay_period_id
+        row.stated_due_date = self.due_date
+        row.on_card_from = self.on_card_from
+        row.first_due_on = self.first_due_on
 
 
 def destination_id(side: object) -> int | None:
@@ -108,18 +168,19 @@ def destination_id(side: object) -> int | None:
     return getattr(side, "account_id", None)
 
 
-def _today_its_card_counts_from(definition: object) -> date | None:
+def _today_its_card_counts_from(definition: object, account_id: int) -> date | None:
     """Return the owner's day where *definition*'s rows are on a card, else ``None``.
 
     Args:
         definition: As :meth:`RowDating.of` takes it.
+        account_id: The account they are on, a transfer's destination.
 
     Returns:
         :func:`~app.services.card_today.today_on_a_card`'s answer, and ``None`` for the
         card's own worked-out payment.  It says nothing of envelopes, which are a
         paycheck's fact: :class:`RowDating` asks that of each row.
     """
-    today = today_on_a_card(db.session.get(Account, destination_id(definition)))
+    today = today_on_a_card(db.session.get(Account, account_id))
     # The settings are read only for what reaches a card: nothing else has any.
     if today is None or getattr(definition, "card_payment_settings", None) is not None:
         return None
@@ -131,8 +192,9 @@ class RowDating:
     """How one pass dates the rows of one definition.
 
     Attributes:
-        rule: The definition's recurrence rule, or ``None`` when it does not repeat, or
-            is the form preview's, which stores none.
+        repeats_on: The day its repeat gives a row, for the date it answers and the
+            paycheck it is in, before any card dates it later.  Never asked of a definition
+            that does not repeat, or of the form preview's.
         account_id: The account its rows are on, a transfer's destination.
         today: The owner's day where that account is a card that counts rows from their
             dates, else ``None``, and then every row takes its rule's day.  An envelope's
@@ -144,7 +206,7 @@ class RowDating:
             each paycheck whether the row there is an envelope.
     """
 
-    rule: RecurrenceRule | None
+    repeats_on: Callable[[date, DerivedPeriod], date]
     account_id: int
     today: date | None
     comes_on: RowsComeOn | None
@@ -164,24 +226,66 @@ class RowDating:
         Returns:
             The :class:`RowDating`.
         """
+        account_id = destination_id(definition)
         return cls(
-            rule=getattr(definition, "recurrence_rule", None),
-            account_id=destination_id(definition),
-            today=_today_its_card_counts_from(definition),
+            repeats_on=partial(
+                compute_due_date, getattr(definition, "recurrence_rule", None),
+            ),
+            account_id=account_id,
+            today=_today_its_card_counts_from(definition, account_id),
             comes_on=comes_on,
             leftover=leftover_setting_of(definition),
         )
 
-    def _today_for(self, row: Transaction | Transfer) -> date | None:
+    @classmethod
+    def once_saved(
+        cls, template: object, left: UnsavedDefinition, repeat: ResolvedRecurrence,
+        comes_on: RowsComeOn,
+    ) -> RowDating:
+        """Return how the pass of a save still to be made would date *template*'s rows.
+
+        So an edit page says the day each will be due (a Decision on step#5216, task#6758).
+
+        Args:
+            template: The transaction or transfer template, before the save.
+            left: The accounts and the answer for money left over the save leaves it with.
+            repeat: What the save leaves its schedule meaning.
+            comes_on: What the save says of the rows it adds.
+
+        Returns:
+            The :class:`RowDating`.
+        """
+        account_id = destination_id(left)
+        return cls(
+            repeats_on=repeat.day_off_a_card,
+            account_id=account_id,
+            today=_today_its_card_counts_from(template, account_id),
+            comes_on=comes_on,
+            leftover=left.leftover_setting,
+        )
+
+    def _today_for(
+        self, row: Transaction | Transfer, goes_to: DerivedPeriod | None = None,
+    ) -> date | None:
         """Return :attr:`today` where a card counts *row* from its date, else ``None``.
 
         Args:
-            row: A row of the definition, asked in the paycheck it is in.  A transfer is
-                never an envelope.
+            row: A row of the definition.  A transfer is never an envelope.
+            goes_to: The paycheck the pass moves it to, whose answer says what it is from
+                now on (step#6852): one going from an envelope's paycheck to a bill's comes
+                onto the card.  ``None`` for one that stays, asked in the paycheck it is in.
         """
-        if isinstance(row, Transaction) and row.tracks_purchases:
-            return None
-        return self.today
+        if self.today is None or not isinstance(row, Transaction):
+            return self.today
+        if not self.leftover.changes:
+            # One answer for every paycheck: which one the row is in is a load of its own
+            # that nothing needs.
+            payday = date.min
+        elif goes_to is not None:
+            payday = goes_to.start_date
+        else:
+            payday = row.payday
+        return None if self.leftover.is_envelope_on(payday) else self.today
 
     def of_an_added_row(self, occurrence: date, period: DerivedPeriod) -> RowDates:
         """Return the dates of a row a pass adds to its definition.
@@ -195,7 +299,7 @@ class RowDating:
             (:meth:`~app.services.recurrence.RowsComeOn.of`), else from its own day, or
             today while that is ahead.
         """
-        rule_day = compute_due_date(self.rule, occurrence, period)
+        rule_day = self.repeats_on(occurrence, period)
         if self.today is None or self.leftover.is_envelope_on(period.start_date):
             return RowDates(rule_day, None, rule_day)
         stated = None if self.comes_on is None else self.comes_on.of(occurrence, period)
@@ -224,6 +328,7 @@ class RowDating:
 
     def of_a_kept_row(
         self, row: Transaction | Transfer, period: DerivedPeriod | None,
+        occurrence: date | None = None,
     ) -> RowDates:
         """Return the dates an edit leaves on *row*, which its definition's pass keeps.
 
@@ -231,27 +336,41 @@ class RowDating:
             row: The row, before any write.
             period: The paycheck the rule funds its occurrence in, which is not the one
                 it sits in when its owner moved it.  ``None`` for a row left over from an
-                ended paycheck on a date the rule names no more: it is still owed for the
-                day it was due, so its own date stands (:meth:`_its_own_day`), and with it
-                the price on that date.
+                ended paycheck on a date the rule names no more, one that sits in a
+                paycheck the pass cannot fill, and one its line's new dates leave on the
+                day it has
+                (:meth:`~app.services._line_dates.LineDates.leaves_on_its_own_day`): it
+                is still owed for the day it was due, so its own date stands
+                (:meth:`_its_own_day`), and with it the price on that date.
+            occurrence: The date its place in its line moves to, for a row the pass
+                re-dates (step#5216); ``None`` for one keeping the date it answers.
 
         Returns:
             Its :class:`RowDates`, on the card since :meth:`came_on`'s day.  The day its
-            repeat first gave it stands, and a row holding none (a one-time item its
-            definition's new repeat keeps) takes the day it has here, before a card moves
-            it: the last read of that day there will be.
+            repeat gave it stands.  Two rows take the day they have here, before a card
+            moves it: one holding none (a one-time item its definition's new repeat keeps),
+            and one moved to *occurrence*, which the paycheck of the date it left has
+            nothing more to do with (task#6412).
         """
-        today = self._today_for(row)
+        today = self._today_for(row, None if occurrence is None else period)
         day = (
             self._its_own_day(row, today) if period is None
-            else compute_due_date(self.rule, row.occurs_on, period)
+            else self.repeats_on(
+                row.occurs_on if occurrence is None else occurrence, period,
+            )
         )
-        first = day if row.first_due_on is None else row.first_due_on
+        first = (
+            day if occurrence is not None or row.first_due_on is None
+            else row.first_due_on
+        )
         if today is None:
             return RowDates(day, None, first)
-        return _dates_since(
-            self.came_on(destination_id(row), row.on_card_from), day, first,
-        )
+        since = self.came_on(destination_id(row), row.on_card_from)
+        if occurrence is not None:
+            # A row set up to come on a later day comes on by its new one: a date typed
+            # is the day it is due (ruling#5860), never held back to the date it left.
+            since = min(since, max(today, day))
+        return _dates_since(since, day, first)
 
     @staticmethod
     def _its_own_day(row: Transaction | Transfer, today: date | None) -> date:
@@ -259,7 +378,7 @@ class RowDating:
 
         The date it holds, on a card or off one.  **Except leaving a card** (or made an
         envelope, which a card does not count from its date), whose arrival day that date
-        may be: it goes back to the day its repeat first gave it.  One going
+        may be: it goes back to the day its repeat gave it.  One going
         to another card needs no such step, since it arrives there today
         (:meth:`came_on`), after any day the first card gave it.
 
@@ -293,9 +412,7 @@ class RowDating:
             Its :class:`RowDates`; *row*'s own where it is on that account already.
         """
         if destination_id(row) == self.account_id:
-            return RowDates(
-                row.stated_due_date, row.on_card_from, row.first_due_on,
-            )
+            return RowDates.of(row)
         today = self._today_for(row)
         if today is None:
             return _dates_off_a_card(row)

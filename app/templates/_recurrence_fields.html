@@ -148,8 +148,8 @@
     {# The per-month CEILING, the cadence's third value (plan step
        salary:R15-a, ruling R-SAL29): "every paycheck, at most 2 a month" is
        a payroll benefit taken on a month's first two paychecks.  The script
-       shows and enables it only beside a unit whose occurrences can repeat
-       within a month -- the wire's can_repeat_within_month, the same
+       shows and enables it beside paychecks alone (ruling#6631) -- the wire's
+       takes_a_monthly_limit, the same
        predicate the write door refuses the pair against -- and disables it
        otherwise so it posts nothing, the discipline every toggled row here
        keeps: a hidden input still submits.  Empty means no ceiling, which is
@@ -338,8 +338,14 @@
 {# The copy matches recurrence_form.js's own no-cadence line verbatim, so the
    pre-script render and the first script pass do not say two different things
    about the same state.  The form no longer has a "pattern" to select. #}
-{% macro recurrence_preview(preview_url) %}
-<div id="recurrence-preview" class="mt-2 mb-1" data-preview-url="{{ preview_url }}">
+{# ``coming_dates_url`` is an edit form's: its definition has dates, so the script asks
+   that route for the list of what is due next once the form is saved, dots and all
+   (_coming_dates.html), with what the form would post.  Its last attribute is what
+   recurrence_dates.js says over the pressed dot when that list does not load. #}
+{% macro recurrence_preview(preview_url, coming_dates_url=none) %}
+<div id="recurrence-preview" class="mt-2 mb-1" data-preview-url="{{ preview_url }}"
+     {%- if coming_dates_url is not none %} data-coming-dates-url="{{ coming_dates_url }}"
+     data-pick-kept-text="Could not load the dates. The one you picked is kept:"{% endif %}>
   <small class="text-muted">Choose how often this repeats to see upcoming dates</small>
 </div>
 {% endmacro %}
@@ -416,8 +422,17 @@
    R-SAL38 (2), R-SAL30's default kept as the default) and the route deriving
    it; the two template forms always pass a date.  ``open_help`` lets that form
    say what blank means; every other caller keeps the sentence below. #}
+{# An edit form of a definition that repeats asks when it is NEXT DUE (ruling#5860):
+   the same control, under the same name, because the script and the preview read one
+   date whichever question it answers.  The place its box opened on rides beside it,
+   so a save that leaves the date alone re-dates nothing. #}
 <div class="mb-3" id="field-starts-on">
-  <label class="form-label" for="starts_on">Starts on</label>
+  <label class="form-label" for="starts_on">
+    {{- 'Next due' if selected.next_due is not none else 'Starts on' -}}
+  </label>
+  {% if selected.next_due is not none and selected.next_due.first is not none %}
+  <input type="hidden" name="next_due_place" value="{{ selected.next_due.first.number }}">
+  {% endif %}
   <div class="row g-2 align-items-center">
     <div class="col-auto">
       {# ``min`` / ``max`` mirror the application's calendar window
@@ -510,12 +525,43 @@
      could read. #}
   {% set starts_on_locked_help =
        "Set from the loan's first payment, and updated when the loan changes." %}
+  {% if selected.next_due is not none and selected.next_due.first is none %}
+  {% set starts_on_open_help =
+       "Nothing more is due on this schedule. Ones from how it repeated before are still due: see the list below."
+       if selected.next_due.older_ones_are_due else
+       "Nothing more is due on this schedule. One you moved is still due on its own date: see the list below."
+       if selected.next_due.moved_ones_are_due else "Nothing more is due." %}
+  {% elif selected.next_due is not none and selected.next_due.older_ones_are_due %}
+  {# Ones left from before a change of how often it repeats (task#6405) are on no
+     schedule, so this box moves none of them. #}
+  {% set starts_on_open_help =
+       "The next one on this schedule. Ones from how it repeated before keep their dates: see the list below, which also shows what a new date changes before you save." %}
+  {% elif selected.next_due is not none and selected.next_due.moved_ones_are_due %}
+  {# One on a card its owner moved to a date of its own is not on the schedule's (task#6626),
+     and this box is the schedule's. #}
+  {% set starts_on_open_help =
+       "The next one on this schedule. One you moved keeps its own date: see the list below, which also shows what a new date changes before you save." %}
+  {% elif selected.next_due is not none %}
+  {% set starts_on_open_help =
+       "The next one still to be paid. The list below shows what a new date changes before you save." %}
+  {% else %}
   {% set starts_on_open_help = open_help if open_help is not none else
        "The first time this happens. It repeats from here, and nothing is generated before it." %}
+  {% endif %}
+  {# The box is the schedule's day, and a card counts a bill from the day it came onto it, so
+     one that came on late is due after the day the box shows (task#6758). #}
+  {% set shown_first = selected.next_due.first if selected.next_due is not none else none %}
+  {% if shown_first is not none and shown_first.due != shown_first.day %}
+  {% set starts_on_open_help = starts_on_open_help
+       ~ " This one went on the card after its day, so it's due "
+       ~ shown_first.due.strftime('%b %-d, %Y') ~ "." %}
+  {% endif %}
   {# A repeat on each statement's due date (plan step credit_card:CC-6) takes its
      occurrences from the card's terms, so this date is where it starts counting
      and never a day it falls on.  Only the transfer form can offer that unit. #}
   {% set starts_on_due_date_help =
+       "This falls on each statement's due date, so the next one on or after this day is used."
+       if selected.next_due is not none else
        "The first day this covers. It first happens on the next statement due date on or after this day." %}
   <div id="starts-on-help" class="form-text"
        {% if swappable %}

@@ -41,6 +41,23 @@ def rendered_transfer_amount(xfer) -> str:
     return str(transfer_amount(xfer))
 
 
+def rendered_due_date(row) -> str:
+    """Return what the Due Date box of *row*'s card is drawn with: the day given, or nothing.
+
+    What a hand-built save posts as ``due_date_as_rendered`` beside a ``due_date``
+    (step#6885); both update schemas refuse the one without the other.  A case that
+    renders the card posts it from there.
+
+    Args:
+        row: A transaction or a transfer.
+
+    Returns:
+        The day somebody gave it, as the form writes a date, or ``""``.
+    """
+    given = row.stated_due_date
+    return "" if given is None else given.isoformat()
+
+
 def amount_basis_for(row):
     """Return the :class:`AmountBasis` that prices ONE row, for a test.
 

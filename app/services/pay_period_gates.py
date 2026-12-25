@@ -45,14 +45,14 @@ that called a door would be the cycle the C3-a split exists to prevent.
 """
 
 import logging
+from collections.abc import Collection, Mapping
 from datetime import date
-
-from sqlalchemy.orm import selectinload
 
 from app.exceptions import (
     PayPeriodDiscardRequired,
     PayPeriodLocked,
     PayPeriodRemovalRefused,
+    ValidationError,
 )
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
@@ -62,14 +62,18 @@ from app.models.pay_stub import PayStub
 from app.models.salary_profile import SalaryProfile
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services import pay_period_locks, pay_period_service
+from app.services import pay_period_discards, pay_period_locks, pay_period_service
 from app.services._recurrence_common import log_resource_access_denied
+from app.services.leftover_setting_service import (
+    rebuild_refusal,
+    what_only_an_envelope_holds,
+)
 from app.services.loan_loaders import load_standing_loan_assertions
 from app.services.money_moved import moved_for_owner
-from app.services.pay_calendar import DerivedPeriod, PeriodWindow
+from app.services.pay_calendar import DerivedPeriod, PayCalendar, PeriodWindow
+from app.services.pay_period_lines import LinesPlan
 from app.services.pay_period_locks import PeriodLockReason
 from app.services.scenario_resolver import get_baseline_scenario
-from app.utils.balance_predicates import is_projected
 from app.utils.log_events import ACCESS, EVT_RESOURCE_NOT_FOUND, log_event
 
 logger = logging.getLogger(__name__)
@@ -125,20 +129,18 @@ def log_unresolved_period(user_id: int, period_id: int) -> None:
 
 
 
-def gate_deletable_tail(
+def gate_unlocked_tail(
     periods: PeriodWindow,
     kept: "DerivedPeriod | None",
-    confirm_discard: bool,
     locks: "dict[int, PeriodLockReason | None]",
 ) -> "list[DerivedPeriod]":
-    """Return the periods after *kept*, having refused if any may not go.
+    """Return the periods after *kept*, having refused if any holds settled money.
 
-    The shared gate of truncate: :func:`truncate_pay_periods` reaches it with
-    a period resolved from a submitted id, and :func:`regenerate_pay_periods`
-    with one it computed itself.  Both refusals live here so the two callers
-    cannot drift on which rows a truncate protects -- the split is plan step
-    C3-a's, made because only ONE of them takes user input and so only one has
-    an id to refuse.
+    The hard half of the gate truncate and regenerate share: ``truncate_pay_periods``
+    reaches it with a period resolved from a submitted id, and ``regenerate_pay_periods``
+    with one it computed itself, so the two cannot drift on which rows are protected.
+    What they would LOSE is :func:`gate_lost_items`, asked after this one, because a
+    rebuild has to be worked out before what it loses is known (**ruling#6242**).
 
     **It DECIDES; it does not delete** (plan step C3-b).  The removal is
     ``pay_period_write``'s, which carries it out beside whatever the same
@@ -192,7 +194,6 @@ def gate_deletable_tail(
             rebuildable tail can start at the very first period; it then
             generates a fresh schedule inside the same transaction, so no
             committed state is ever period-less.
-        confirm_discard: When True, proceed past the discard gate.
         locks: The caller's lock classification, covering at least *periods*.
             Indexed rather than ``.get``-ed below: a to-delete period missing
             from it is a caller that classified a different set, and treating
@@ -205,8 +206,6 @@ def gate_deletable_tail(
         PayPeriodLocked: A to-delete period is hard-locked; one locked for
             holding a payment or purchase is named with what it holds
             (``pay_period_locks.locked_refusal``).
-        PayPeriodDiscardRequired: A to-delete period holds unrecoverable
-            rows and ``confirm_discard`` is False.
     """
     if kept is None:
         to_delete = list(periods)
@@ -224,7 +223,7 @@ def gate_deletable_tail(
         # A period holding settled transactions classifies SETTLED_TXN, and
         # since plan step credit_card:CC-5-4a-4 a period holding an unpaid row
         # that holds a purchase classifies HOLDS_MOVEMENT, whatever
-        # ``_regenerable`` says, and BEFORE the discard count below -- so no
+        # ``regenerable`` says, and BEFORE the discard count below -- so no
         # confirmation reaches it.  Its refusal names every purchase, its
         # amount and its row (plan step pay_calendar:C22,
         # ruling R-PC116).  Whoever relaxes these locks MUST first take the
@@ -239,14 +238,54 @@ def gate_deletable_tail(
             blocking, pay_period_locks.locked_refusal(to_delete, blocking),
         )
 
-    if not confirm_discard:
-        discardable = count_discardable_items(
-            [period.period_id for period in to_delete],
-        )
-        if discardable > 0:
-            raise PayPeriodDiscardRequired(discardable)
-
     return to_delete
+
+
+def gate_lost_items(
+    calendar: PayCalendar, doomed: list[DerivedPeriod], confirm_discard: bool,
+    kept_ids: Mapping[type, Collection[int]] | None = None,
+) -> None:
+    """Refuse the loss of any row in *doomed* its owner has not agreed to lose.
+
+    The overridable half of the gate truncate and regenerate share.
+
+    Args:
+        calendar: The owner's calendar, before anything goes.
+        doomed: The periods :func:`gate_unlocked_tail` let go.
+        confirm_discard: Whether the owner has agreed.
+        kept_ids: The rows a rebuild keeps (``LinesPlan.kept_ids``); none for a truncate.
+
+    Raises:
+        PayPeriodDiscardRequired: Rows would be lost and ``confirm_discard`` is False,
+            carrying how many (:func:`app.services.pay_period_discards.count_lost_items`).
+    """
+    if confirm_discard:
+        return
+    lost = pay_period_discards.count_lost_items(
+        calendar, [period.period_id for period in doomed], kept_ids,
+    )
+    if lost > 0:
+        raise PayPeriodDiscardRequired(lost)
+
+
+def gate_envelopes_made_bills(lines: LinesPlan) -> None:
+    """Refuse a rebuild that would make a bill of a row only an envelope can be.
+
+    **The third door of one rule** (a Decision on step#6852): saving an item's answer and
+    moving its row by hand refuse this too.  Paid on the bill would record the money carried
+    into it as part of what the bill cost: $147.90 for one of $100.00.  No owner can agree to
+    a wrong amount, so it is refused, where a lost item is asked about.
+
+    Args:
+        lines: What the rebuild does to the owner's recurring definitions.
+
+    Raises:
+        ValidationError: Naming the first such row by its new paycheck, and the way out.
+    """
+    for bill in sorted(lines.made_bills(), key=lambda bill: (bill.payday, bill.row.id)):
+        held = what_only_an_envelope_holds(bill.row)
+        if held is not None:
+            raise ValidationError(rebuild_refusal(bill.row, held, bill.payday))
 
 
 def gate_removable_head(
@@ -258,7 +297,7 @@ def gate_removable_head(
     """Return the periods before *first_kept*, having refused if any holds money.
 
     **The gate of "Remove earlier paychecks"** (plan step ``pay_calendar:C21``,
-    ruling **R-PC109**): :func:`gate_deletable_tail`'s mirror at the record's
+    ruling **R-PC109**): :func:`gate_unlocked_tail`'s mirror at the record's
     other end, and like it a gate that DECIDES and leaves the delete to
     ``pay_period_write``.  It cannot BE that gate, and the lock classifier is
     why: ``pay_period_locks`` calls every period that has ended HISTORICAL
@@ -268,7 +307,7 @@ def gate_removable_head(
     it holds NO MONEY.
 
     **What GOES with the paycheck**: an unpaid row its template made that the
-    owner never changed (:func:`_regenerable`, the discard gate's own rule,
+    owner never changed (``pay_period_discards.regenerable``, the discard gate's own rule,
     and holding no payment, purchase or carried money), and a transfer the
     same way, one row since plan step ``balance:X-bi-6-4d-2`` deleted its
     twins.  They are what populating the paycheck wrote when it was added, so
@@ -413,10 +452,13 @@ def _items_held(
     """
     held: "dict[int, dict[tuple[str, int], tuple[str, str]]]" = {}
     for model in (Transaction, Transfer):
-        for row in _live_rows_of(model, period_ids):
-            if not _regenerable(row):
+        for row in pay_period_discards.live_rows_of(model, period_ids):
+            if not pay_period_discards.regenerable(row):
                 item, name = pay_period_locks.item_of(model, row.id, row.name)
-                why = _HOLDS_A_CARRY if _as_its_rule_wrote_it(row) else _YOURS
+                why = (
+                    _HOLDS_A_CARRY if pay_period_discards.as_its_rule_wrote_it(row)
+                    else _YOURS
+                )
                 held.setdefault(row.pay_period_id, {})[item] = (why, name)
     # Ruling R-PC115's half: every row the delete would take -- hidden ones
     # included -- that holds a payment or purchase.  A transfer holds one only
@@ -685,7 +727,7 @@ def regenerate_keep_through_period(
     **It returns a PERIOD rather than an ordinal, and ``None`` rather than
     ``-1``** (plan step C3-a).  The sentinel had to be a number below every
     real ``period_index`` because the truncate it fed compared ordinals; with
-    :func:`gate_deletable_tail` comparing PAYDAYS there is no "one before the
+    :func:`gate_unlocked_tail` comparing PAYDAYS there is no "one before the
     first payday" to name, and inventing one would be an ordinal surviving in
     a function whose whole point is that ordinals do not.
 
@@ -708,7 +750,7 @@ def regenerate_keep_through_period(
             than re-queried so the boundary and the delete that consumes it
             see one snapshot.
         locks: The caller's lock classification, covering *periods*.  Taken for
-            the reason :func:`gate_deletable_tail` takes it: this function and
+            the reason :func:`gate_unlocked_tail` takes it: this function and
             that one used to classify separately, against two independently
             read clocks.  **Only two of its three reasons are reachable here**,
             and the third is unreachable by proof rather than by data: a
@@ -732,157 +774,6 @@ def regenerate_keep_through_period(
     return periods[-1]
 
 
-
-#: What :func:`_regenerable` reads off a row of each table, loaded with it.
-_REGENERABLE_READS = {
-    Transaction: (
-        Transaction.template, Transaction.carried_from, Transaction.leftover_choice,
-    ),
-    Transfer: (Transfer.template,),
-}
-
-
-def _live_rows_of(model, period_ids):
-    """Load *model*'s live rows in *period_ids*, each with what :func:`_regenerable` reads.
-
-    The ONE query shape both arms of :func:`count_discardable_items` (and of
-    :func:`_reject_held_rows`) load through, so the two cannot come to scope a
-    period differently: the period set, the live filter and the eager load of
-    the definition are stated here.  The transaction arm also passed
-    ``transfer_id IS NULL`` until plan step ``balance:X-bi-6-5`` dropped that
-    column (finding **BAL-571**: an item was a row that is no transfer twin,
-    or a transfer once, spelled again in ``pay_period_locks._items``); no row
-    is a transfer's twin since ``balance:X-bi-6-4d-2``, so every live row of
-    either table is one item.  ``selectinload`` fetches every row's
-    definition, and the envelopes carried into it, in one query each rather
-    than one per row, since this runs over every period a truncate would drop.
-
-    Args:
-        model: ``Transaction`` or ``Transfer``.
-        period_ids: The pay-period ids being deleted.
-
-    Returns:
-        The rows, :data:`_REGENERABLE_READS` loaded.
-    """
-    return (
-        db.session.query(model)
-        .options(*map(selectinload, _REGENERABLE_READS[model]))
-        .filter(
-            model.pay_period_id.in_(period_ids),
-            model.is_deleted.is_(False),
-        )
-        .all()
-    )
-
-
-def count_discardable_items(period_ids):
-    """Count rows in the periods that regeneration cannot reproduce.
-
-    A row needs the user's confirmation before truncate / regenerate
-    wipes it when no rule would write it back (``recurs`` is ``False``: a
-    hand-entered row, or a row of a definition with no cadence), when it is
-    a manual override, when an envelope of another paycheck was carried into
-    it (plan step ``balance:X-ax``), or when it carries a deliberate
-    non-Projected status (Cancelled -- settled rows and transfers, and any row
-    holding a payment or purchase, are already hard-locked upstream,
-    so they never reach here).  Transfers are counted once on their own table
-    by the same questions (the transaction scan's ``transfer_id IS NULL`` kept
-    their twin rows out until plan step ``balance:X-bi-6-4d-2`` deleted
-    them).  That way a recurring transfer (regenerable) does not falsely
-    trip the gate while a one-time or ad-hoc transfer does.  The
-    not-Projected test routes through ``balance_predicates.is_projected``
-    (negated) so no inline status-id comparison lives here (D6-09).
-
-    **Both arms LOAD the rows and ask each one** -- the transaction arm
-    since plan step ``balance:X-bi-7a`` and the transfer arm since
-    ``balance:X-ci-1``, the shape ruling **R-BAL19** gave the companion
-    query for finding **BAL-482**: "no rule would write it back" is
-    ``recurs``'s rule, and a ``WHERE`` restating it -- the ``template_id IS
-    NULL`` / ``transfer_template_id IS NULL`` each arm read until then --
-    was that rule spelled a second time in another language, and wrong in
-    it: a rule-less definition's row is template-linked, so the SQL counted
-    it REGENERABLE and truncate promised a row back that no rule will write
-    (finding **BAL-492**, both halves).  The queries keep the period and
-    live scope (:func:`_live_rows_of`); the owner-held facts
-    are asked in Python, and the two arms ask them through one predicate so
-    a transfer and a transaction cannot be graded by different rules.
-
-    Args:
-        period_ids: The pay-period ids being deleted.
-
-    Returns:
-        The number of unrecoverable rows (transactions plus transfers; a
-        transfer counts once).
-    """
-    transactions = _live_rows_of(Transaction, period_ids)
-    transfers = _live_rows_of(Transfer, period_ids)
-    return (
-        sum(1 for row in transactions if not _regenerable(row))
-        + sum(1 for row in transfers if not _regenerable(row))
-    )
-
-
-def _regenerable(row) -> bool:
-    """Return whether regeneration would write *row* back as it stands.
-
-    A Projected row of a repeating definition that is not an override and
-    that no envelope was carried into: the rule both destructive gates ask,
-    stated once.  **A carry is not regenerable** (plan step ``balance:X-ax``,
-    **ruling#3979**): a rule writes the row back at its own price, so the
-    money rolled over from another paycheck would leave the plan unsaid.  A
-    transfer is never carried into.  It was a nested function
-    of :func:`count_discardable_items` until plan step ``pay_calendar:C21``
-    lifted it, unchanged, for :func:`gate_removable_head`, which asks the
-    same question of the head.  **It does not see a payment or purchase,
-    and no gate relies on it to**: truncate and regenerate refuse a period
-    holding one upstream of their discard count (the lock classifier's
-    ``HOLDS_MOVEMENT``, plan step ``credit_card:CC-5-4a-4``), and the head
-    gate asks
-    :func:`app.services.pay_period_locks.movements_held_in` beside it
-    (:func:`_reject_held_rows`, ruling **R-PC115**).  Ledger row **PC-524**
-    -- a purchase deleted with an untouched template row this calls
-    regenerable, or after Confirm & discard -- was re-measured in its seven
-    cases at plan step ``pay_calendar:C22`` and every one is refused.
-
-    Args:
-        row: A live ``Transaction`` or ``Transfer``.
-
-    Returns:
-        ``True`` when a rule would write the row back exactly.
-    """
-    carried_into = isinstance(row, Transaction) and bool(row.carried_from)
-    return _as_its_rule_wrote_it(row) and not carried_into
-
-
-def _as_its_rule_wrote_it(row) -> bool:
-    """Return whether *row* is a repeating definition's own, untouched since.
-
-    The half of :func:`_regenerable` that is about the OWNER: such a row was
-    neither entered nor changed by them, so where it still cannot be written
-    back, what holds it is the money carried into it
-    (:func:`_items_held` tells the two apart).
-
-    **An envelope the owner set differently for its paycheck is one they changed**
-    (step#6530): the rule writes the row back and not the choice, which goes with
-    the paycheck.  A choice whose row is gone from the paycheck is not asked about:
-    nothing is left there for it to speak of, and no screen shows it to be taken
-    back (a Decision on step#6530).
-
-    Args:
-        row: A live ``Transaction`` or ``Transfer``.
-
-    Returns:
-        ``True`` for a Projected row of a repeating definition that is no
-        override and has no choice of its own for money left over.
-    """
-    chosen = (
-        isinstance(row, Transaction) and row.leftover_choice_in_force is not None
-    )
-    return (
-        row.recurs and not row.is_override and is_projected(row) and not chosen
-    )
-
-
 def settled_item_count(user_id: int) -> int:
     """Count the user's non-deleted settled items (the reset gate).
 
@@ -895,7 +786,7 @@ def settled_item_count(user_id: int) -> int:
     refusal's "you have N settled transaction(s)" said 254 where the owner
     has 214 settled rows and 20 settled transfers (the 2026-09-30 00:11
     production dump: 234 now).  The discard gate
-    (:func:`count_discardable_items`) and the archive receipts count a
+    (``pay_period_discards.count_lost_items``) and the archive receipts count a
     transfer once already.
 
     Args:

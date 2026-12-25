@@ -1,5 +1,5 @@
 """An owner's edits through the app's doors: a row or transfer re-priced, a row moved or deleted,
-and a definition firing twice in one paycheck.
+a definition's schedule cleared, and a definition firing twice in one paycheck.
 """
 
 from datetime import date as _real_date
@@ -157,6 +157,90 @@ def a_deleted_occurrence(db_session, owner, period, **definition):
     transaction_service.delete_transaction(row, owner["user"].id)
     db_session.commit()
     return row
+
+
+def clear_the_schedule(template):
+    """Clear *template*'s schedule, leaving its rows as the app leaves them: none holds a place.
+
+    **A definition with no schedule holds no place** (step#5216, decided on
+    its card in "What a row with no place answers, and a cleared schedule's
+    rows"): each row of a rule-less definition answers its date, as a
+    one-off's does (rulings **R-BAL25**, **R-BAL94**), and a schedule added
+    to it later starts a line of its own.  Setting ``recurrence_rule = None``
+    alone deletes the rule (``delete-orphan``) but leaves every row the
+    place the schedule gave it, a state no door makes: such a row answers
+    by its place, so a fixture built that way grades a path production
+    never takes, and a schedule added later meets a line already held.
+    This is the suite's one way to clear a schedule, so every fixture
+    states the state the app makes.
+
+    * **A transfer template** is cleared by the app's own act, the edit
+      door's (``routes._recurrence_form_helpers._clear_recurrence_rule``):
+      the rule's delete and
+      :func:`~app.services.transfer_service.take_the_places_away` together,
+      then the one the door makes after its pass
+      (:func:`~app.services.transfer_service.undate_transfers_of_a_stopped_repeat`):
+      a transfer due on its payday follows its paycheck again, and keeps the
+      occurrence it answered.  Calling them rather than restating them keeps the
+      fixture from drifting from the door.
+    * **A transaction definition**'s schedule is cleared by no door: its
+      update schema refuses "Does not repeat" (ruling **R-BAL23**,
+      ``TemplateUpdateSchema.validate_a_cadence_is_chosen``).  A rule-less
+      transaction definition is a one-off's, whose row ``one_off.place_one_off``
+      writes with no place, and migration ``6b51949c2c1b`` gave none to the
+      rows of a definition with no schedule.  So the rule goes and every row
+      of the definition loses its place, whatever its state and in every
+      scenario, as the transfer act does for its table.
+
+    Two live rows of one definition may share a date when their places go:
+    each was written by the schedule, and the bills' date index
+    (``idx_transactions_template_scenario_occurrence``) holds only rows no
+    repeat wrote (task#6406).
+
+    Args:
+        template: A flushed
+            :class:`~app.models.transaction_template.TransactionTemplate` or
+            :class:`~app.models.transfer_template.TransferTemplate` that
+            carries a schedule.
+
+    Returns:
+        *template*, flushed, with no ``recurrence_rule`` and no row holding
+        a place.
+
+    Raises:
+        ValueError: *template* carries no schedule.  A clear of nothing is
+            a fixture mistake, and the app's act would pass it over in
+            silence.
+    """
+    # Pylint: ``import-outside-toplevel`` -- this module imports no app
+    # symbol at top level but ``AmountOwnership`` (its collection-time-safety
+    # convention).
+    # pylint: disable=import-outside-toplevel
+    from app.extensions import db
+    from app.models.transaction import Transaction
+    from app.models.transfer_template import TransferTemplate
+    from app.routes._recurrence_form_helpers import _clear_recurrence_rule
+    from app.services.transfer_service import undate_transfers_of_a_stopped_repeat
+
+    if template.recurrence_rule is None:
+        raise ValueError(
+            f"template {template.id} ({template.name!r}) has no schedule to "
+            "clear: a fixture wanting a definition with none builds it without one"
+        )
+    if isinstance(template, TransferTemplate):
+        _clear_recurrence_rule(template)
+        undate_transfers_of_a_stopped_repeat(template)
+        db.session.flush()
+        return template
+    template.recurrence_rule = None
+    for row in db.session.query(Transaction).filter(
+        Transaction.template_id == template.id,
+        Transaction.user_id == template.user_id,
+        Transaction.place_in_line.isnot(None),
+    ):
+        row.place_in_line = None
+    db.session.flush()
+    return template
 
 
 def definition_firing_twice_in_a_paycheck(db_session, seed_user, *, name):

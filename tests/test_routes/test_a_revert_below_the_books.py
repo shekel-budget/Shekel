@@ -19,14 +19,17 @@ did not undo cannot pass for a refusal.
 import html as html_lib
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import StatusEnum
+from app.exceptions import ValidationError
 from app.extensions import db as _db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import planned_rows_books, transfer_service
 from app.services.recurrence import RecurrenceResolutionError
-from tests._test_helpers import transfer_side_record
+from tests._events import events_of, payment_of, side_on
 from tests.test_routes._undo_button import said, undo_button
 from tests.test_routes.test_archived_rows_bound_the_books import (
     _forecast,
@@ -88,8 +91,11 @@ class TestATransactionsRevert:
             ).status_code == 200
             _restate_directly(account, first_due)
             _db.session.expire_all()
-            settled_on = _db.session.get(Transaction, first_id).settled_on
-            assert settled_on > first_due, "precondition: a movement after the books"
+            paid = _db.session.get(Transaction, first_id)
+            settled_on, payment = paid.settled_on, payment_of(paid)
+            assert settled_on == payment.happened_on > first_due, (
+                "precondition: a movement after the books"
+            )
             forecast = _forecast(seed_user, account)
 
             resp = auth_client.patch(
@@ -101,7 +107,7 @@ class TestATransactionsRevert:
             _db.session.expire_all()
             row = _db.session.get(Transaction, first_id)
             assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert row.settled_on == settled_on
+            assert (row.settled_on, payment_of(row)) == (settled_on, payment)
             assert _forecast(seed_user, account) == forecast
 
     def test_the_day_before_its_books_the_revert_goes_through(
@@ -195,6 +201,40 @@ class TestATransfersRevert:
             assert {status for status, _day in before} == {done}
             assert _forecast(seed_user, savings) == forecast
 
+    def test_a_revert_that_moves_its_date_is_judged_on_the_new_one(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """Due after its books open, set back to unpaid and dated the day they open.
+
+        Refused for the day it would be planned on (step#6885).  Judged on the day being
+        replaced, it was let through and stood unpaid inside the opening balance.  Asked of
+        the service: no page sends both.
+        """
+        with app.app_context():
+            savings = _account_opened_early(seed_user, name="Revert savings")
+            template_id = _monthly_save_into(seed_user, seed_periods, savings).id
+            first, second = sorted(
+                _transfers(template_id), key=lambda row: row.due_date,
+            )[:2]
+            opens_on, second_id = first.due_date, second.id
+            for row_id in (first.id, second_id):
+                assert auth_client.post(
+                    f"/transfers/instance/{row_id}/mark-done",
+                ).status_code == 200
+            _restate_directly(savings, opens_on)
+            _db.session.expire_all()
+            before = _transfer_and_sides(second_id)
+
+            held = "on or before Revert savings's books"
+            with pytest.raises(ValidationError, match=held):
+                transfer_service.update_transfer(
+                    second_id, seed_user["user"].id,
+                    status_id=_projected(), due_date=opens_on,
+                )
+            _db.session.rollback()
+
+            assert _transfer_and_sides(second_id) == before
+
 
 class TestThePaidPageSaysSo:
     """The page draws the reason where its Undo button would stand (step#6229)."""
@@ -220,7 +260,7 @@ class TestThePaidPageSaysSo:
 
             row = _db.session.get(Transaction, first_id)
             assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert len(row.covering_movements) == 1
+            assert payment_of(row) is not None
 
     def test_a_paid_transfer_on_its_books(
         self, app, auth_client, seed_user, seed_periods,
@@ -302,7 +342,7 @@ class TestTheCancelledCardSaysSo:
 
 
 def _offers_its_undo_until(client, page, account, books_open):
-    """The cancelled card at *page* offers its undo until *account*'s books open on *books_open*."""
+    """The cancelled card at *page* offers its undo until *account* opens on *books_open*."""
     assert "Undo cancel plans it again. " in said(
         client.get(page).get_data(as_text=True),
     ), "CONTROL: before its books reach it"
@@ -492,19 +532,16 @@ def _paid_then_held(auth_client, seed_user, seed_periods):
 
 
 def _transfer_and_sides(transfer_id):
-    """``(status_id, settled_on)`` of a transfer's two sides, then the parent's status.
+    """``(status_id, bank day)`` of a transfer's two sides, then the parent's status.
 
     Each side's status is its TRANSFER's -- the one status -- and its day is
-    its payment record's, read by independent SQL over the side links; the
-    two shadows' own status and day until plan step ``balance:X-bi-6-4d-2``
-    (ruling R-BAL167 class 4, plan step balance:X-bi-6-4d-2).  ``None`` for a
-    side holding no record.
+    the one its own account's money moved on; the two shadows' own status and
+    day until plan step ``balance:X-bi-6-4d-2`` (ruling R-BAL167 class 4, plan
+    step balance:X-bi-6-4d-2).  ``None`` where no money moved.
     """
     transfer = _db.session.get(Transfer, transfer_id)
-    sides = []
-    for account_id in (transfer.from_account_id, transfer.to_account_id):
-        record = transfer_side_record(_db.session, transfer_id, account_id)
-        sides.append(
-            (transfer.status_id, None if record is None else record.settled_on),
-        )
-    return sides + [(transfer.status_id, None)]
+    moved = events_of(transfer)
+    return [
+        (transfer.status_id, side_on(moved[0], account_id).bank_day if moved else None)
+        for account_id in (transfer.from_account_id, transfer.to_account_id)
+    ] + [(transfer.status_id, None)]

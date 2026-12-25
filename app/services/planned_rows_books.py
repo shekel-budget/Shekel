@@ -66,9 +66,12 @@ developer 2026-09-23, the round-6 review's H1).
 *Does its schedule drop it?*  The WALK decides, never a stored day (this
 step's first review, H1): :func:`~app.services.definition_unarchive
 .books_reading` names the occurrences the books drop from the walk the save
-would leave, and a row is matched to its occurrence by ``occurs_on``, the
-key the maintain pass matches by, so a door refuses exactly the rows the
-pass would stop naming.
+would leave, and a row is matched to one by its DATE, ``occurs_on``.  The
+maintain pass matches by the row's place in its schedule's line first
+(step#5216); the date is right here because the question is which side of the
+books a day falls on, one answer for every row on that day, and because a row
+the save re-dates is not asked this one: it is judged on its new day
+(``_stranded_by``'s ``rewrites``).
 Reading a row's STORED due day instead let a save through that strands one:
 the regeneration re-dates every still-named row by the NEW rule, so funding a
 bill from the paycheck containing its date moves its cash day back onto its
@@ -151,7 +154,11 @@ from app.services.definition_unarchive import (
     unarchive_scope,
     unarchive_scope_on,
 )
-from app.services.generation_schedule import GenerationSchedule
+from app.services.generation_schedule import (
+    GenerationSchedule,
+    TakesEffect,
+    an_edits_reach,
+)
 from app.services.pay_calendar import PayCalendar, calendar_for
 from app.services.recurrence import (
     RecurrenceGenerationError,
@@ -216,7 +223,9 @@ class SaveRegeneration(NamedTuple):
 
     Attributes:
         preview_fn: The engine's ``preview_regeneration_for_template``.
-        effective_from: The date the save's regeneration maintains from.
+        takes_effect: When the save does: how far back
+            its regeneration reaches is worked out from it
+            (:func:`~app.services.generation_schedule.an_edits_reach`).
         comes_on: What the save says of the rows it adds to a card
             (:func:`~app.services.recurring_definition.rows_an_edit_adds`),
             which the regeneration is handed too.
@@ -227,7 +236,7 @@ class SaveRegeneration(NamedTuple):
     """
 
     preview_fn: object
-    effective_from: date
+    takes_effect: TakesEffect
     comes_on: RowsComeOn | None = None
     moves: bool = False
     clears_repeat: bool = False
@@ -251,8 +260,8 @@ def first_row_below_the_books(
 
     * **does its schedule drop it?** -- whether its ``occurs_on`` is an
       occurrence :func:`~app.services.definition_unarchive.books_reading`
-      reports the walk's books floor dropping, the key the maintain pass
-      matches by, so the rows found are the ones a pass would stop naming;
+      reports the walk's books floor dropping (by its date, not its place:
+      the module docstring says why);
     * **do the books of the account it SITS ON hold its own day?**
       (:func:`~app.services.definition_unarchive.own_day_held`) -- the
       balance counts it there, so on or before that opening it is counted a
@@ -354,9 +363,8 @@ def _stranded_by(
         its regeneration rewrites as rewritten, one it deletes not at all
         (the first question still asks that one: R-PC90's loss).  The first asks
         nothing of a row that regeneration KEEPS though its schedule drops it,
-        one left over from an ended paycheck (**ruling#4960**): this save
-        does not delete it, and a later one whose typed date reaches its
-        paycheck is graded itself, so only where it sits can refuse this one.
+        one left over from an ended paycheck (**ruling#4960**): no save
+        deletes it, so only where it sits can refuse this one.
     """
     table_order, model, template_fk = rows_of(walk.definition)
     planned = _planned_rows(model, template_fk, walk)
@@ -889,8 +897,9 @@ def definition_edit_refusal(
     **The state the save leaves includes its own regeneration** (the round-7
     review's M1, :func:`_stranded_by`), read off that pass's OWN decision
     (*regeneration*'s preview), never a second spelling of its window: the
-    rows asked as stored are exactly those it leaves alone -- paychecks
-    ending before the effective date, other scenarios, its conflicts.
+    rows asked as stored are exactly those it leaves alone -- paychecks out of
+    its reach, one its schedule names before the edit takes effect, other
+    scenarios, its conflicts.
 
     **Asked after the edit is applied and before regeneration**, so the
     rule, the floor and the leftover setting are the save's own, all through
@@ -927,8 +936,12 @@ def definition_edit_refusal(
     if ctx.scenario is not None:
         save_pass = regeneration.preview_fn(
             template,
-            GenerationSchedule.for_pass(ctx, comes_on=regeneration.comes_on),
-            ctx.scenario_id, effective_from=regeneration.effective_from,
+            GenerationSchedule.for_pass(
+                ctx, comes_on=regeneration.comes_on,
+                takes_effect=regeneration.takes_effect,
+            ),
+            ctx.scenario_id,
+            effective_from=an_edits_reach(template, ctx, regeneration.takes_effect.on),
         )
     row = first_row_below_the_books(ctx.calendar(), (DefinitionWalk(
         resolved, template, restorable, save_pass=save_pass,

@@ -17,13 +17,17 @@ from app.exceptions import RecurrenceWindowError
 from app.models.account import Account
 from app.models.category import Category
 from app.models.pay_period import PayPeriod
+from app.models.scenario import Scenario
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.user import User, UserSettings
-from app.services import cash_ledger
+from app.services import cash_ledger, recurrence_engine
+from app.services.balance_at import BalanceContext
+from app.services.generation_schedule import GenerationSchedule
 from tests._test_helpers import (
     bare_expense_template,
+    clear_the_schedule,
     create_savings_account,
     definition_firing_twice_in_a_paycheck,
     generate_row_of,
@@ -797,3 +801,95 @@ class TestGenerateTransferOf:
             assert db.session.query(Transfer).filter_by(
                 transfer_template_id=template.id,
             ).count() == 0
+
+
+class TestClearTheSchedule:
+    """The suite's one way to clear a schedule (step#5216, task#5789).
+
+    A definition with no schedule holds no place, so every row of it answers
+    its date as a one-off's does.  These grade that the rows held places
+    before the clear and hold none after, each keeping the date it answers;
+    that only the cleared definition's rows are touched; and that a clear of
+    a definition with no schedule is refused, a helper's refusal being code a
+    green suite never runs otherwise.
+    """
+
+    def test_every_row_of_a_transaction_definition_answers_its_date(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """A deleted row and another scenario's lose their places too; a sibling keeps its own.
+
+        The every-paycheck schedule starts on the opening payday, so the rows
+        in the first two paychecks hold places 1 and 2, and the what-if
+        scenario's row in the first holds place 1 of its own line.
+        """
+        with app.app_context():
+            user_id = seed_user["user"].id
+            template = make_expense_template(db.session, seed_user, name="Cleared")
+            sibling = make_expense_template(db.session, seed_user, name="Still repeating")
+            first = generate_row_of(template, seed_periods[0])
+            second = generate_row_of(template, seed_periods[1])
+            second.is_deleted = True
+            what_if = Scenario(user_id=user_id, name="What-if", is_baseline=False)
+            db.session.add(what_if)
+            db.session.flush()
+            [elsewhere] = recurrence_engine.generate_for_template(
+                template,
+                GenerationSchedule.for_period_ids(
+                    BalanceContext.build(user_id), [seed_periods[0].id],
+                ),
+                what_if.id,
+            )
+            kept = generate_row_of(sibling, seed_periods[0])
+            db.session.commit()
+            rows = (first, second, elsewhere)
+            assert [row.place_in_line for row in rows] == [1, 2, 1]
+            answers = {row.id: row.occurs_on for row in rows}
+            ids = (template.id, kept.id)
+
+            clear_the_schedule(template)
+            db.session.commit()
+            db.session.expire_all()
+
+            assert db.session.get(TransactionTemplate, ids[0]).recurrence_rule is None
+            cleared = db.session.query(Transaction).filter_by(template_id=ids[0]).all()
+            assert {row.id: (row.place_in_line, row.occurs_on) for row in cleared} == {
+                row_id: (None, day) for row_id, day in answers.items()
+            }
+            assert db.session.get(Transaction, ids[1]).place_in_line == 1
+
+    def test_every_transfer_of_a_transfer_template_answers_its_date(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """The edit door's own clear: the rule goes and each transfer leaves its line."""
+        with app.app_context():
+            savings = create_savings_account(
+                seed_user, db.session, "Cleared savings", Decimal("0.00"),
+            )
+            template = make_transfer_template(db.session, seed_user, savings)
+            xfers = [
+                generate_transfer_of(template, period) for period in seed_periods[:2]
+            ]
+            db.session.commit()
+            assert [xfer.place_in_line for xfer in xfers] == [1, 2]
+            answers = {xfer.id: xfer.occurs_on for xfer in xfers}
+            template_id = template.id
+
+            clear_the_schedule(template)
+            db.session.commit()
+            db.session.expire_all()
+
+            cleared = db.session.query(Transfer).filter_by(
+                transfer_template_id=template_id,
+            ).all()
+            assert cleared[0].template.recurrence_rule is None
+            assert {xfer.id: (xfer.place_in_line, xfer.occurs_on) for xfer in cleared} == {
+                xfer_id: (None, day) for xfer_id, day in answers.items()
+            }
+
+    def test_a_definition_with_no_schedule_is_refused(self, app, db, seed_user):
+        """A clear of nothing is a fixture mistake, refused by name."""
+        with app.app_context():
+            template = bare_expense_template(db.session, seed_user, name="Never repeated")
+            with pytest.raises(ValueError, match="has no schedule to clear"):
+                clear_the_schedule(template)

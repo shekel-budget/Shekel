@@ -11,10 +11,13 @@ from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.models.category import Category
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.schemas.validation import end_bound_before_start_message
 from app.services import loan_recurrence_sync
 from app.services.pay_calendar import calendar_for
-from app.services.recurrence import RecurrenceSpec, resolve
+from app.services.recurrence import (
+    RecurrenceSpec,
+    end_bound_before_start_message,
+    resolve,
+)
 from tests._test_helpers import cadence_payload, create_loan_account, make_loan_payment_template
 
 from ._helpers import ORIGINATION, PRINCIPAL

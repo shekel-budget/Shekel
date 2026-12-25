@@ -41,6 +41,7 @@ from tests.test_routes.test_card_repeating_row_moved import (
     _move,
     _reads,
     _row_of,
+    _save,
     _schedule,
     _standing,
 )
@@ -109,6 +110,18 @@ def _followed(client, template, row, **typed):
     response = client.post(url, data=MultiDict(payload))
     assert response.status_code == 302
     db.session.expire_all()
+
+
+def _put_and_followed(client, bill, paycheck, **typed):
+    """Put Jan 30's row of *bill* in *paycheck*, typed over, then follow the template.
+
+    The $130.00 typed is what the save asks about (step#5216, task#6440): a row only moved
+    is not asked, and stays held where its owner put it.
+    """
+    row = _move(client, _row_of(bill, _JAN_30), paycheck)
+    assert _save(client, row, estimated_amount="130.00").status_code == 200
+    _followed(client, bill, row, **typed)
+    return row
 
 
 def _funded_from(template, placement):
@@ -185,14 +198,13 @@ class TestTheLeftoverRowStays:
         assert _checking(seed_user, _FEB_26) == Decimal("900.00")
 
     def test_followed_then_renamed(self, auth_client, seed_user, seed_periods):
-        """finding#3036: moved, followed, then the bill is renamed.
+        """finding#3036: moved and typed over, followed, then the bill is renamed.
 
         The rename names no date, and it was the save that deleted the row.  It takes the
         new name, as every row of the bill does.
         """
         bill = _bill(seed_user, seed_user["account"], _JAN_30)
-        row = _move(auth_client, _row_of(bill, _JAN_30), seed_periods[3])
-        _followed(auth_client, bill, row, amount="120.00")
+        row = _put_and_followed(auth_client, bill, seed_periods[3], amount="120.00")
 
         _saved(auth_client, bill, name="Renamed")
 
@@ -211,8 +223,9 @@ class TestTheLeftoverRowStays:
         # Priced from Jan 1, so that Jan 30 reads the old price and not the edit's.
         state_template_price(bill, Decimal("100.00"), effective_on=_JAN_1)
         db.session.commit()
-        row = _move(auth_client, _row_of(bill, _JAN_30), seed_periods[3])
-        _followed(auth_client, bill, row, amount="120.00", starts_on="2026-02-10")
+        row = _put_and_followed(
+            auth_client, bill, seed_periods[3], amount="120.00", starts_on="2026-02-10",
+        )
 
         _saved(auth_client, bill, name="Renamed")
 
@@ -325,8 +338,7 @@ class TestTheBooksStillBoundIt:
         the row would SIT can refuse it.
         """
         bill = _bill(seed_user, seed_user["account"], _JAN_30)
-        row = _move(auth_client, _row_of(bill, _JAN_30), seed_periods[3])
-        _followed(auth_client, bill, row, amount="120.00")
+        row = _put_and_followed(auth_client, bill, seed_periods[3], amount="120.00")
         later = _account_opened_on(seed_user, "Later", _FEB_10)
 
         page = _edit(
@@ -370,13 +382,14 @@ class TestTheBooksStillBoundIt:
         )
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_bill_of_an_open_paycheck_moved_to_another_date_is_no_leftover(
+    def test_a_bill_before_the_next_due_date_typed_goes_with_its_bill(
         self, auth_client, seed_user,
     ):
-        """ruling#5108: the same edit, and the bill's dates start on Mar 10 as well.
+        """The same edit, and Mar 10 typed as the next due date as well.
 
-        Feb 13's paycheck funded Feb 5's bill and is still open, so the edit replaces it:
-        nothing is left for the new account's opening to hold, and the save goes through.
+        ruling#5860: a date typed for March leaves February's unpaid bill where it is.  Feb
+        13's paycheck funds it, due that day, which is after the new account's books opened
+        on Feb 10, so it goes to that account and the save goes through.
         """
         bill = _bill(seed_user, seed_user["account"], _FEB_5)
         _funded_from(bill, _ON_OR_AFTER)
@@ -387,7 +400,11 @@ class TestTheBooksStillBoundIt:
             recurrence_placement=_placement(_CONTAINING),
         )
 
-        assert _live_dates(bill) == [_MAR_10, date(2026, 4, 10), date(2026, 5, 10)]
+        assert _live_dates(bill) == [
+            _FEB_5, _MAR_10, date(2026, 4, 10), date(2026, 5, 10),
+        ]
+        kept = _row_of(bill, _FEB_5)
+        assert (kept.due_date, kept.account_id) == (date(2026, 2, 13), later.id)
         assert _row_of(bill, _MAR_10).account_id == later.id
 
     def test_an_envelope_the_books_do_not_hold_goes_with_its_bill(

@@ -77,11 +77,11 @@ from app.models.account import Account
 from app.models.transfer import Transfer
 from app.services import balance_at, transfer_service
 from app.utils.dates import add_months, display_today
+from tests._events import Plan, event_of, events_of, side_on
 from tests._test_helpers import (
     add_escrow_line,
     create_loan_account,
     loan_params_for,
-    transfer_side_record,
 )
 from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import parent_of
@@ -544,9 +544,7 @@ class TestLoanPrincipalSettles:
                 f"Pre-condition: the transfer must start unsettled; "
                 f"status={xfer.status.name!r}"
             )
-            assert transfer_side_record(
-                db.session, xfer.id, ctx["mortgage_id"],
-            ) is None, "Pre-condition: the loan side must hold no payment record"
+            assert not events_of(xfer), "Pre-condition: nothing must have reached the loan"
 
             balance = _seam_balance(
                 ctx["mortgage_id"], _after_the_money_moved(),
@@ -732,9 +730,9 @@ def test_the_seam_counts_a_payment_from_the_day_the_money_moved(
         assert resp.status_code == 200
         db.session.expire_all()
 
-        cash_day = transfer_side_record(
-            db.session, xfer_id, mortgage.id,
-        ).settled_on
+        cash_day = side_on(
+            event_of(Plan(xfer_id, is_transfer=True)), mortgage,
+        ).bank_day.day
         assert cash_day == display_today(), (
             "Pre-condition: the settle door stamps the owner's civil day, "
             f"which this test's dates are derived from; got {cash_day}."

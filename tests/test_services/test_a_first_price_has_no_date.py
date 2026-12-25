@@ -41,7 +41,7 @@ def _state(definition, *versions):
     """Append ``(effective_date, amount)`` *versions* in the order given."""
     for effective_date, amount in versions:
         definition.amount_versions.append(TemplateAmountVersion(
-            effective_date=effective_date, amount=Decimal(amount),
+            series_number=1, effective_date=effective_date, amount=Decimal(amount),
         ))
 
 
@@ -129,6 +129,7 @@ class TestTheWriteDoorsReadIt:
 
         tas.restate_in_effect(
             definition, Decimal("105.00"), on=date(2026, 5, 7),
+            series_number=tas.FIRST_SERIES,
         )
 
         assert tas.series_image(definition) == (

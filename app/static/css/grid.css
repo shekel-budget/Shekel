@@ -748,7 +748,8 @@ thead .sticky-col {
   z-index: 1030;
 }
 
-/* Card context line under the transaction name. */
+/* The card's small print: the context line under the transaction name, and the
+   words beside the Due Date box's name. */
 .txn-card-meta {
   font-size: 0.72rem;
   color: var(--shekel-text-muted);

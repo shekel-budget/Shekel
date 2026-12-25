@@ -40,7 +40,6 @@ from app.enums import StatusEnum, TxnTypeEnum
 from app.exceptions import PayPeriodLocked
 from app.extensions import db as _db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import pay_period_admin, transfer_service
 from app.services.pay_calendar import calendar_for
@@ -50,6 +49,7 @@ from app.services.pay_period_locks import (
     movements_held_in,
 )
 from app.utils.dates import display_today
+from tests._events import events_of
 from tests._test_helpers import (
     add_txn,
     all_periods,
@@ -191,12 +191,15 @@ class TestPC524AllSevenAreRefused:
                 _FORMS[door](periods, where),
             )
 
-    @pytest.mark.parametrize("door", ["truncate", "regenerate"])
-    @pytest.mark.parametrize("build", [_overridden_groceries, _one_off_groceries])
+    @pytest.mark.parametrize(("door", "build"), [
+        ("truncate", _overridden_groceries),
+        ("truncate", _one_off_groceries),
+        ("regenerate", _one_off_groceries),
+    ])
     def test_a_discardable_row_is_refused_even_through_the_confirm_panel(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self, app, db, auth_client, seed_user, seed_periods_today, door, build,
     ):
-        """Cases 3, 4, 6 and 7: the panel that once confirmed the loss refuses too.
+        """Cases 3, 4 and 7: the panel that once confirmed the loss refuses too.
 
         The panel is rendered BEFORE the purchase exists -- the owner opens
         it, enters the purchase in another tab, then presses Confirm &
@@ -225,6 +228,35 @@ class TestPC524AllSevenAreRefused:
                 confirmed,
             )
 
+    def test_a_rebuild_keeps_an_override_unasked_and_its_purchase_still_stops_one(
+        self, app, db, auth_client, seed_user, seed_periods_today,
+    ):
+        """Case 6: no panel, since the rebuild keeps the $250.00 (ruling#6242).
+
+        "If nothing would be lost, the rebuild runs with no warning."  The purchase
+        entered on it afterwards refuses the next rebuild by name, as every case does.
+        """
+        with app.app_context():
+            periods = seed_periods_today
+            row_id = _overridden_groceries(seed_user, periods[_FUTURE]).id
+            db.session.commit()
+            form = _FORMS["regenerate"](periods, _FUTURE)
+
+            assert auth_client.post(
+                "/pay-periods/regenerate", data=form,
+            ).status_code == 302
+            assert _take_flashes(auth_client) == ["Rebuilt the schedule: 3 new period(s)."]
+            db.session.expire_all()
+            kept = db.session.get(Transaction, row_id)
+            assert (kept.pay_period_id, kept.estimated_amount) == (
+                periods[_FUTURE].id, Decimal("250.00"),
+            )
+
+            _purchase(auth_client, row_id)
+            self._refused_and_kept(
+                auth_client, seed_user, "regenerate", periods, _FUTURE, row_id, form,
+            )
+
     @staticmethod
     def _refused_and_kept(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         client, seed_user, door, periods, where, row_id, body,
@@ -250,11 +282,11 @@ class TestPC524AllSevenAreRefused:
         assert [
             p.start_date for p in all_periods(seed_user["user"].id)
         ] == before
-        assert _db.session.get(Transaction, row_id) is not None
-        purchases = _db.session.query(
-            TransactionEntry.description, TransactionEntry.amount,
-        ).filter_by(transaction_id=row_id).all()
-        assert purchases == [("Kroger", Decimal("87.43"))]
+        row = _db.session.get(Transaction, row_id)
+        assert row is not None
+        assert [(moved.description, moved.amount) for moved in events_of(row)] == [
+            ("Kroger", Decimal("87.43")),
+        ]
 
 
 def _savings(seed_user):
@@ -446,10 +478,7 @@ class TestTheNamedReaderIsTheLocksReading:
                 period_id for period_id in future
                 if locks[period_id] is PeriodLockReason.SETTLED_TXN
             } == {periods[6].id, periods[7].id}
-            assert _db.session.query(TransactionEntry).filter(
-                (TransactionEntry.expense_transfer_id == hidden.id)
-                | (TransactionEntry.income_transfer_id == hidden.id),
-            ).count() == 0, "the deleted transfer still holds a payment"
+            assert not events_of(hidden), "the deleted transfer still holds a payment"
             assert [
                 (m.period_id, m.item, m.item_name, m.description, m.amount)
                 for m in held

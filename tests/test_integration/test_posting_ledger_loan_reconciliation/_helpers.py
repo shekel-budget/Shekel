@@ -11,15 +11,12 @@ from decimal import Decimal
 from app.extensions import db as _db
 from app.models.account import Account
 from app.models.scenario import Scenario
-from app.models.transaction_entry import TransactionEntry
-from app.models.transfer import Transfer
 from app.services import balance_at, loan_ledger
 # The two families' kind tables are the chart's own, package-private since
 # task#3155 deleted their public sets (the stored chart's writer filed the
 # two under different columns); a family filter reads them by name so the fact
 # keeps one spelling.
 from app.services.ledger_lines._chart import _LOAN_KINDS
-from app.utils.balance_predicates import settled_status_ids
 from app.services.balance_at import BalanceContext
 from tests._ledger_reads import (
     account_net,
@@ -28,7 +25,7 @@ from tests._ledger_reads import (
     scenario_lines,
     trial_balance,
 )
-from tests._records_oracle import settled_transfer_effect
+from tests._records_oracle import paid_transfers_effect, settled_transfer_effect
 from tests._test_helpers import (
     create_loan_with_trueup,
     create_settled_transfer,
@@ -214,8 +211,8 @@ def _settle(
 # ---------------------------------------------------------------------------
 #
 # The ledger side of this oracle is the worked-out read (``tests/_ledger_reads.py``,
-# step#2913), and the source side reads ``transfers`` (status and settled
-# figure) and their side records in ``transaction_entries`` by its own SQL.
+# step#2913), and the source side reads the Paid ``transfers`` and what each one
+# moved (``tests/_records_oracle.py``'s ``paid_transfers_effect``).
 
 
 def _per_loan_correction_net(loan_account_id: int, scenario_id: int) -> Decimal:
@@ -233,53 +230,6 @@ def _per_loan_correction_net(loan_account_id: int, scenario_id: int) -> Decimal:
             if line.key.kind in _LOAN_KINDS and line.key.record_id == loan_account_id
         ),
         Decimal("0.00"),
-    )
-
-
-def _independent_settled_income_cash(
-    loan_account_id: int, scenario_id: int
-) -> Decimal:
-    """Sum a loan's settled payments' loan-side cash (independent query).
-
-    The independent restatement of ``settled_transfer_effect`` for a loan: over
-    the settled, non-deleted transfers INTO the loan in *scenario_id* that
-    hold a loan-side RECORD -- the movement filed under the transfer's to-side
-    (``income_transfer_id``) on the loan -- sum each TRANSFER's settled
-    figure (``budget.transfers.settled_figure``), the figure's one home since
-    plan step ``balance:X-bi-6-4d-2`` (its 4d-4 half; the side's record
-    carried it until then and states no figure now).  A settled transfer with
-    no record is a ``$0.00`` close and adds nothing (R-BAL82).  Every term is
-    ``+figure`` -- the cash that flowed in.  It summed the loan-side income
-    SHADOWS' settled figures by the shadow's status until plan step
-    ``balance:X-bi-6-4d-2`` stopped keeping a shadow's status and moved the
-    record onto the transfer; it reads the transfer's status, figure and the
-    side link by its own SQL now, never through ``transfer_legs``, the
-    producer the reader under test joins (ruling R-BAL167 class 4, plan step
-    balance:X-bi-6-4d-2).  Reads the row tables, so asserting the ledger
-    reconciles against this ties what the read books to the transaction source
-    of truth.
-    """
-    return (
-        _db.session.query(
-            _db.func.coalesce(
-                _db.func.sum(Transfer.settled_figure), Decimal("0"),
-            )
-        )
-        .select_from(Transfer)
-        .join(
-            TransactionEntry,
-            _db.and_(
-                TransactionEntry.income_transfer_id == Transfer.id,
-                TransactionEntry.account_id == loan_account_id,
-            ),
-        )
-        .filter(
-            Transfer.to_account_id == loan_account_id,
-            Transfer.scenario_id == scenario_id,
-            Transfer.is_deleted.is_(False),
-            Transfer.status_id.in_(settled_status_ids()),
-        )
-        .scalar()
     )
 
 
@@ -379,8 +329,8 @@ def _assert_loan_reconciles(loan, scenario_id: int) -> None:
     * (a) the loan-aware superseding invariant, on the read and the independent
       source query: ``linked_net == settled_income_cash - per_loan_correction_net``
       (the loan nets to cash minus the non-principal moved off it);
-    * (b) ``settled_transfer_effect``, a read of the records, equals that
-      independent source query;
+    * (b) ``settled_transfer_effect``, over every transfer that moved money, equals
+      that source query, over the Paid ones: the same transfers count;
     * (c) completeness -- every eligible payment owing a correction has one;
     * (d) the read's zero whole-ledger trial balance.
 
@@ -394,19 +344,15 @@ def _assert_loan_reconciles(loan, scenario_id: int) -> None:
     value assertion -- a hand-computed literal, its arithmetic shown -- which is
     what actually pins the split; the sweep's job is to catch a
     reader / scenario-scope / routing / balance defect the value checks do not.
-    (a)/(b) also assume the loan has NO OUTBOUND transfer:
-    ``_independent_settled_income_cash`` sums transfers INTO the loan only, which
-    restates ``settled_transfer_effect`` faithfully only while every loan side is a
-    to-side (income) -- true for a payment, false for a hypothetical disbursement.
-    That assumption is now ENFORCED, not merely relied on: a transfer OUT of a
+    Every transfer touching a loan is a payment IN by construction: one OUT of a
     loan is rejected at creation
-    (``transfer_service`` / ``_reject_transfer_out_of_loan``, review R6), so every
-    transfer touching a loan is a payment IN by construction.
+    (``transfer_service`` / ``_reject_transfer_out_of_loan``, review R6), so the
+    cash (a) and (b) read is what flowed in.
     """
     loan_id = loan.id
     linked_read = account_net(_db.session, loan_id, scenario_id)
     per_loan = _per_loan_correction_net(loan_id, scenario_id)
-    income_independent = _independent_settled_income_cash(loan_id, scenario_id)
+    income_independent = paid_transfers_effect(loan_id, scenario_id)
     income_reader = settled_transfer_effect(loan_id, scenario_id)
 
     # (a) superseding invariant, on the read and the independent source query.
@@ -414,7 +360,7 @@ def _assert_loan_reconciles(loan, scenario_id: int) -> None:
         f"loan {loan_id}: linked net {linked_read} != income cash "
         f"{income_independent} - non-principal corrections {per_loan}"
     )
-    # (b) the records' settled-transfer effect == the independent query.
+    # (b) every transfer that moved money == the Paid ones.
     assert income_reader == income_independent, (
         f"loan {loan_id}: settled_transfer_effect {income_reader} != independent "
         f"income cash {income_independent}"

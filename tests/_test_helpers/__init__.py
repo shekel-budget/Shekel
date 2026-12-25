@@ -67,6 +67,7 @@ from ._migrations import (
     restore_rule_due_day_column,
     restore_pay_period_derived_columns,
     relax_pay_schedule_shift_not_null,
+    number_an_older_writers_rows,
     run_migration_callable,
     bring_the_leftover_setting_up,
     put_the_envelope_flag_back,
@@ -114,7 +115,6 @@ from ._salary_and_entries import (
     make_salary_profile,
     make_recurring_raise,
     mark_purchase_settled,
-    purchase_row,
 )
 from ._settle_days_and_sides import (
     settle_instant_on,
@@ -131,12 +131,9 @@ from ._settle_days_and_sides import (
     figure_source_columns,
     transfer_side_record,
     side_records_by_key,
-    transfer_side_figure,
-    transfer_side_settle_day,
     press_undo,
     undo_payment,
     leave_a_kept_payment,
-    purchases_of,
 )
 from ._rows import (
     add_txn,
@@ -152,6 +149,7 @@ from ._owner_edits import (
     transfer_repriced_by_the_owner,
     moved_by_the_owner,
     a_deleted_occurrence,
+    clear_the_schedule,
     definition_firing_twice_in_a_paycheck,
 )
 from ._anchors import (
@@ -270,6 +268,7 @@ from ._calendar import (
 )
 from ._amount_bases_and_stubs import (
     rendered_transfer_amount,
+    rendered_due_date,
     amount_basis_for,
     count_amount_bases,
     _A_MATCHED_GROUP,

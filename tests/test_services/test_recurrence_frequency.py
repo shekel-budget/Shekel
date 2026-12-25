@@ -24,6 +24,7 @@ one rhythm has one spelling.
 Clock discipline (``.claude/rules/testing.md``): nothing here reads a clock.
 """
 
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -39,14 +40,16 @@ from app.services.recurrence import (
     Cadence,
     RecurrenceFrequencyError,
     authorable_cadences,
-    can_repeat_within_month,
     canonical_cadence,
     emits_period_starts,
     fires_on_day_of_month,
     follows_card_due_dates,
     has_day_of_month_coordinate,
     is_authorable,
+    place,
+    takes_a_monthly_limit,
 )
+from tests.test_services.test_recurrence_resolution import build_calendar
 
 #: 14 days between paydays, 26 a year.
 _BIWEEKLY = PayCadence(FixedDays(14))
@@ -93,7 +96,7 @@ class TestUnitsPerYearIsExact:
             FixedDays(7),
         ).periods_per_year
 
-    def test_the_period_unit_is_the_OWNER_S_count(self):
+    def test_the_period_unit_is_the_owner_s_count(self):
         """The one unit whose year depends on who is asking.
 
         26 biweekly, 52 weekly, 12 monthly-paid -- three answers for one
@@ -104,7 +107,7 @@ class TestUnitsPerYearIsExact:
         assert cadence.units_per_year(_WEEKLY) == Decimal("52")
         assert cadence.units_per_year(_MONTHLY_PAID) == Decimal("12")
 
-    def test_it_does_NOT_apply_the_interval(self):
+    def test_it_does_not_apply_the_interval(self):
         """Every 3 paychecks still reports 26 units a year, not 8.67.
 
         The accuracy decision this method exists for: handing back the exact
@@ -130,7 +133,11 @@ class TestUnitsPerYearIsExact:
         would put a wrong monthly figure in the emergency-fund baseline.
         """
         class _Unlisted:  # pylint: disable=too-few-public-methods
-            """A unit member this module has no yearly count for."""
+            """A unit member this module has no yearly count for.
+
+            Pylint: ``too-few-public-methods`` (0/2) -- a stand-in with a name to print
+            and nothing to ask.
+            """
 
             def __repr__(self):
                 return "<Unlisted>"
@@ -165,17 +172,17 @@ class TestThePerMonthCeilingCountsAndPrices:
         assert cadence.occurrences_per_year(_MONTHLY_PAID) == Decimal("12")
 
     def test_a_ceiling_the_pair_never_reaches_does_not_bind(self):
-        """Weekly at most 5 a month stays 52: no month holds five weeks."""
+        """Paid weekly, every paycheck at most 5 a month stays 52: no month holds a sixth."""
         cadence = Cadence(
-            interval_n=1, unit=RecurrenceUnitEnum.WEEK, max_per_month=5,
+            interval_n=1, unit=RecurrenceUnitEnum.PERIOD, max_per_month=5,
         )
 
         # 12 x 5 x 1 = 60 is not below 52, so the pair's rate stands.
         assert not cadence.ceiling_binds(_WEEKLY)
         assert cadence.occurrences_per_year(_WEEKLY) == Decimal("52")
-        # 12 x 4 x 1 = 48 IS below 52: the first four weeks of each month.
+        # 12 x 4 x 1 = 48 IS below 52: the first four paychecks of each month.
         assert Cadence(
-            interval_n=1, unit=RecurrenceUnitEnum.WEEK, max_per_month=4,
+            interval_n=1, unit=RecurrenceUnitEnum.PERIOD, max_per_month=4,
         ).ceiling_binds(_WEEKLY)
 
     def test_no_ceiling_never_binds_and_leaves_the_rate_alone(self):
@@ -206,11 +213,11 @@ class TestThePerMonthCeilingCountsAndPrices:
         ) == Decimal("100") * Decimal("26") / Decimal("36")
 
     def test_a_non_binding_ceiling_prices_like_no_ceiling(self):
-        """Weekly at most 5 a month prices as weekly: the pair is the rate."""
+        """Paid weekly, at most 5 a month prices as every paycheck: the pair is the rate."""
         ceilinged = Cadence(
-            interval_n=1, unit=RecurrenceUnitEnum.WEEK, max_per_month=5,
+            interval_n=1, unit=RecurrenceUnitEnum.PERIOD, max_per_month=5,
         )
-        plain = Cadence(interval_n=1, unit=RecurrenceUnitEnum.WEEK)
+        plain = Cadence(interval_n=1, unit=RecurrenceUnitEnum.PERIOD)
 
         assert ceilinged.monthly_equivalent(
             Decimal("10"), _WEEKLY,
@@ -220,23 +227,16 @@ class TestThePerMonthCeilingCountsAndPrices:
         ("unit", "expected"),
         [
             (RecurrenceUnitEnum.PERIOD, True),
-            (RecurrenceUnitEnum.WEEK, True),
+            (RecurrenceUnitEnum.WEEK, False),
             (RecurrenceUnitEnum.MONTH, False),
             (RecurrenceUnitEnum.YEAR, False),
+            (RecurrenceUnitEnum.DUE_DATE, False),
         ],
-        ids=lambda value: str(value),
+        ids=str,
     )
-    def test_which_units_can_repeat_within_a_month(self, unit, expected):
-        """Exactly the units WITHOUT a day-of-month coordinate: paychecks and weeks.
-
-        The EXTENSION written out beside the derivation, for the reason the
-        offer set's is: a predicate asserted only against its own source
-        agrees with any rule at all.
-        """
-        assert can_repeat_within_month(unit) is expected
-        assert can_repeat_within_month(unit) is (
-            not has_day_of_month_coordinate(unit)
-        )
+    def test_which_units_take_a_monthly_limit(self, unit, expected):
+        """Paychecks alone (ruling#6631), every unit written out."""
+        assert takes_a_monthly_limit(unit) is expected
 
     def test_canonical_cadence_carries_the_ceiling(self):
         """The rewrite that folds months into years never sees a ceiling; the rest carry it."""
@@ -335,7 +335,7 @@ class TestTheOfferSetIsWhatTheAppCanHonour:
 
         assert set(authorable_cadences()) == honourable
 
-    def test_the_year_unit_offers_BOTH_placements(self):
+    def test_the_year_unit_offers_both_placements(self):
         """The one reading plan step R8-a WIDENED.
 
         ``anchor_family`` refused ``(YEAR, first paycheck)`` because
@@ -357,7 +357,7 @@ class TestTheOfferSetIsWhatTheAppCanHonour:
 
         assert year_placements == set(PeriodPlacementEnum)
 
-    def test_month_and_year_are_authorable_on_the_SAME_placements(self):
+    def test_month_and_year_are_authorable_on_the_same_placements(self):
         """The property ``canonical_cadence`` rests on, proven not assumed.
 
         That function rewrites ``(12k, MONTH)`` to ``(k, YEAR)`` with no
@@ -419,7 +419,7 @@ class TestTheOfferSetIsWhatTheAppCanHonour:
                 unit, PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,
             )
 
-    def test_the_month_unit_offers_BOTH_placements(self):
+    def test_the_month_unit_offers_both_placements(self):
         """Plan ledger row **D32**'s defect ceasing to exist.
 
         The closed set stored "every 1 month funded from the first paycheck"
@@ -509,15 +509,6 @@ class TestThePlacementIsReallyInertForPaychecks:
         pairs are equal or the unit's placement is not inert and the offer set
         is withholding a real choice.
         """
-        # Pylint: ``import-outside-toplevel`` -- the shared calendar builder
-        # lives in a sibling test module and importing it at module scope would
-        # make this file's collection depend on that one's.
-        # pylint: disable=import-outside-toplevel
-        from app.services.recurrence import place
-        from tests.test_services.test_recurrence_resolution import (
-            build_calendar,
-        )
-
         with app.app_context():
             calendar = build_calendar()
             assert calendar.periods, "the shared schedule must hold periods"
@@ -534,7 +525,7 @@ class TestThePlacementIsReallyInertForPaychecks:
 
                 assert containing == starting, payday
 
-    def test_a_MID_PERIOD_date_is_where_the_two_differ(self, app):
+    def test_a_mid_period_date_is_where_the_two_differ(self, app):
         """The negative control, SHOWN to fire.
 
         Without it the case above passes against a ``place`` that ignored the
@@ -542,14 +533,6 @@ class TestThePlacementIsReallyInertForPaychecks:
         the form inert rather than one unit's.  A date strictly inside a
         paycheck is the shape the two placements exist to tell apart.
         """
-        # pylint: disable=import-outside-toplevel
-        from datetime import timedelta
-
-        from app.services.recurrence import place
-        from tests.test_services.test_recurrence_resolution import (
-            build_calendar,
-        )
-
         with app.app_context():
             calendar = build_calendar()
             mid = calendar.periods[0].start_date + timedelta(days=1)
@@ -609,7 +592,7 @@ class TestOneRhythmHasOneSpelling:
         ) == Cadence(interval_n=interval_n, unit=RecurrenceUnitEnum.MONTH)
 
     @pytest.mark.parametrize("placement", list(PeriodPlacementEnum))
-    def test_the_substitution_holds_under_EVERY_placement(self, placement):
+    def test_the_substitution_holds_under_every_placement(self, placement):
         """The guard that LEFT at plan step R8-a, replaced by this sweep.
 
         ``(12, MONTH, first paycheck)`` used to be the one cadence the

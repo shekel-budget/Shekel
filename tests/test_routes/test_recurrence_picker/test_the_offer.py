@@ -83,7 +83,7 @@ class TestNothingOfferedIsUnauthorable:
             assert is_authorable(1, RecurrenceUnitEnum.YEAR, placement)
             assert is_authorable(1, RecurrenceUnitEnum.MONTH, placement)
 
-    def test_the_month_unit_offers_BOTH_placements(self, app):
+    def test_the_month_unit_offers_both_placements(self, app):
         """Property 2: plan ledger row **D32**'s defect ceasing to exist.
 
         A placement belonged to the ``(unit, interval)`` PAIR while
@@ -304,7 +304,7 @@ class TestBothFormsRenderTheSameControls:
         ],
     )
     def test_the_unit_select_offers_each_offered_unit_once(
-        self, app, auth_client, seed_user, seed_periods_today, url, cadences,
+        self, app, auth_client, seed_periods_today, url, cadences,
     ):
         """One ``<option>`` per unit however many readings it has.
 
@@ -335,7 +335,7 @@ class TestBothFormsRenderTheSameControls:
         ] == [""] + expected
 
     def test_both_forms_offer_identical_cadences(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_periods_today,
     ):
         """A user meets one vocabulary whichever kind they are creating.
 
@@ -362,7 +362,7 @@ class TestBothFormsRenderTheSameControls:
         "url", ["/templates/new", "/transfers/new"],
     )
     def test_the_interval_box_is_drawn_enabled_on_a_create_form(
-        self, app, auth_client, seed_user, seed_periods_today, url,
+        self, auth_client, seed_periods_today, url,
     ):
         """Property 3, at the "Does not repeat" default.
 
@@ -415,7 +415,7 @@ class TestBothFormsRenderTheSameControls:
         "url", ["/templates/new", "/transfers/new"],
     )
     def test_the_funding_row_is_rendered_on_both_forms(
-        self, app, auth_client, seed_user, seed_periods_today, url,
+        self, auth_client, seed_periods_today, url,
     ):
         """Property 2: the "Funded from" control is always on the page.
 

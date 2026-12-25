@@ -14,10 +14,14 @@ import pytest
 
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.services.pay_calendar import paydays_in_month_through
-from app.services.recurrence import DayOfMonth, occurrence_placements
-from app.services.recurrence import _months, _occurrence
-from app.services.recurrence import EndsAfterOccurrences
-
+from app.services.recurrence import (
+    DayOfMonth,
+    EndsAfterOccurrences,
+    occurrence_placements,
+)
+# Pylint: ``shekel-private-module-import`` -- the walk under test, asked for what the
+# package does not publish: its raw dates and the month arithmetic they step by.
+from app.services.recurrence import _months, _occurrence  # pylint: disable=shekel-private-module-import
 from tests.test_services.test_recurrence_resolution import build_calendar
 
 from ._helpers import resolved_value, dates_through, placed_indices
@@ -173,7 +177,7 @@ class TestThePeriodUnit:
             unit=RecurrenceUnitEnum.PERIOD, starts_on=date(2030, 1, 1),
         )
 
-        assert occurrence_placements(value, calendar) == ()
+        assert not occurrence_placements(value, calendar)
         # And with the window stated explicitly, every pair carries no period
         # rather than the composition dropping them.
         past_horizon = occurrence_placements(
@@ -615,7 +619,7 @@ class TestThePerMonthCeiling:
         assert placed_indices(monthly_first, unstated) == from_april
         assert placed_indices(ceilinged, unstated) == [0, *from_april]
 
-    def test_a_paycheck_rule_counts_the_CALENDARS_paydays_not_its_own(self):
+    def test_a_paycheck_rule_counts_the_calendars_paydays_not_its_own(self):
         """Every 2 paychecks at most 1 a month admits only in-phase MONTH-FIRST paydays.
 
         The developer's amendment to R-SAL29 (2026-09-13), pinned in the
@@ -666,7 +670,7 @@ class TestThePerMonthCeiling:
             date(2026, 7, 16), date(2026, 8, 13), date(2026, 8, 27),
         ]
 
-    def test_the_ceiling_is_applied_BEFORE_the_count_bound(self):
+    def test_the_ceiling_is_applied_before_the_count_bound(self):
         """At most 2 a month FOR 12 occurrences runs six months, not five and a third.
 
         A count bound counts occurrences the rule NAMES (ruling R-R6), and a

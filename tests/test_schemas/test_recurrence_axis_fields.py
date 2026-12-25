@@ -38,13 +38,16 @@ from marshmallow import ValidationError
 from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.extensions import db
+# Pylint: ``shekel-private-module-import`` -- the sentence a deduction's owner reads is
+# this function's, and the routes package does not publish it.
+from app.routes._form_errors import flash_message_for_errors  # pylint: disable=shekel-private-module-import
 from app.models.ref import PeriodPlacement, RecurrenceUnit
 from app.schemas.validation import (
     RECURRENCE_SUBMISSION_KEY,
     TemplateCreateSchema,
     TemplateUpdateSchema,
 )
-from app.services.recurrence import UNSET, MonthReading
+from app.services.recurrence import UNSET, EndsOnDate, MonthReading
 from app.schemas.validation.templates import A_CADENCE_IS_REQUIRED
 from app.schemas.validation.salary import (
     PaycheckLineCreateSchema,
@@ -218,7 +221,7 @@ class TestTheModelledCasesStillPass:
 
     @pytest.mark.parametrize("label,schema_cls", _CADENCE_SCHEMAS)
     @pytest.mark.parametrize("field,enum_cls,accessor,_refusal", _AXES)
-    def test_every_modelled_member_deserializes_to_its_member(
+    def test_every_modelled_member_deserializes_to_its_member(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self, app, label, schema_cls, field, enum_cls, accessor, _refusal,
     ):
         """Each id deserializes to the ENUM MEMBER, not back to the integer.
@@ -227,6 +230,9 @@ class TestTheModelledCasesStillPass:
         schema -- the boundary between them -- is where the conversion belongs.
         A field that handed back the id would make every consumer downstream
         repeat a scan that can only ever give one answer.
+
+        Pylint: ``too-many-arguments`` (6/5), ``too-many-positional-arguments`` (6/5) --
+        one per column of the two swept tables, and the app.
 
         **Asked of the FIELD each schema declares rather than through
         ``load()``**, which still sweeps all four schemas and proves each
@@ -643,7 +649,7 @@ class TestTheNominalDayMustFitTheFirstOccurrence:
 
     @pytest.mark.parametrize("label,starts_on,nominal_day", _CONTRADICTORY)
     @pytest.mark.parametrize("schema_label,schema_cls", _SCHEMAS)
-    def test_a_contradictory_pair_is_a_field_error(
+    def test_a_contradictory_pair_is_a_field_error(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self, app, label, starts_on, nominal_day, schema_label, schema_cls,
     ):
         """Every schema that accepts the pair refuses the contradiction.
@@ -651,6 +657,9 @@ class TestTheNominalDayMustFitTheFirstOccurrence:
         Swept over all four because the rule is inherited: an update schema
         that lost it would let the same POST through one door and not the
         other.
+
+        Pylint: ``too-many-arguments`` (6/5), ``too-many-positional-arguments`` (6/5) --
+        one per column of the two swept tables, and the app.
         """
         with app.app_context():
             with pytest.raises(ValidationError) as exc:
@@ -682,7 +691,7 @@ class TestTheNominalDayMustFitTheFirstOccurrence:
                 f"{schema_label}: {label}"
             )
 
-    def test_the_pair_the_date_DOES_leave_open_is_admitted(self, app):
+    def test_the_pair_the_date_does_leave_open_is_admitted(self, app):
         """The control case, and it is what stops the rule refusing everything.
 
         2026-04-30 is April's last day in a 30-day month, so "the last day of
@@ -710,7 +719,7 @@ class TestTheNominalDayMustFitTheFirstOccurrence:
 
             assert loaded[RECURRENCE_SUBMISSION_KEY].reading == MonthReading(nominal_day=31)
 
-    def test_a_MONTHLY_FIRST_cadence_may_carry_one_too(self, app):
+    def test_a_monthly_first_cadence_may_carry_one_too(self, app):
         """The cadence the two day questions disagree about.
 
         ``Monthly First`` anchors on a PAYCHECK, so ``fires_on_day_of_month``
@@ -857,9 +866,6 @@ class TestTheLineSchemasTakeTheCadenceAndTheSpan:
         self, app, label, schema_cls,
     ):
         """``starts_on`` loads; the bound's three controls load as ONE value."""
-        # pylint: disable=import-outside-toplevel
-        from app.services.recurrence import EndsOnDate
-
         with app.app_context():
             loaded = schema_cls().load(
                 {
@@ -882,7 +888,9 @@ class TestTheLineSchemasTakeTheCadenceAndTheSpan:
         assert loaded[RECURRENCE_SUBMISSION_KEY].cadence.unit is RecurrenceUnitEnum.MONTH, label
         assert loaded[RECURRENCE_SUBMISSION_KEY].cadence.interval_n == 1, label
         assert loaded[RECURRENCE_SUBMISSION_KEY].starts_on == date(2026, 4, 1), label
-        assert loaded[RECURRENCE_SUBMISSION_KEY].end_bound == EndsOnDate(on=date(2027, 1, 1)), label
+        assert loaded[RECURRENCE_SUBMISSION_KEY].end_bound == EndsOnDate(
+            on=date(2027, 1, 1),
+        ), label
         # The compose consumed both inputs; the shape kept the one it needed.
         assert "end_date" not in loaded and "max_occurrences" not in loaded, label
 
@@ -895,9 +903,6 @@ class TestTheLineSchemasTakeTheCadenceAndTheSpan:
         if the schema attached it to a different key than the template
         schema does.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.routes._form_errors import flash_message_for_errors
-
         with app.app_context():
             cases = (
                 (

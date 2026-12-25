@@ -46,6 +46,23 @@ from app.enums import (
     RecurrenceUnitEnum,
 )
 from app.services.pay_calendar import PayCalendar
+from app.services.recurrence import (
+    FIRST_PLACE_IN_LINE,
+    NEVER_ENDS,
+    Closing,
+    RecurrenceResolutionError,
+    RecurrenceSpec,
+    ResolvedRecurrence,
+    is_offerable_nominal_day,
+    occurrence_placements,
+    offerable_nominal_days,
+    resolve,
+)
+from tests._test_helpers import (
+    era_of,
+    eras_of,
+    walked_phase,
+)
 from tests.oracles.recurrence_baseline import (
     BASELINE_CADENCES,
     ShapeCadence,
@@ -59,25 +76,7 @@ from tests.oracles.recurrence_baseline import (
     WEEKLY,
     WEEKLY_FIRST,
 )
-from app.services.recurrence import (
-    FIRST_PLACE_IN_LINE,
-    NEVER_ENDS,
-    Closing,
-    RecurrenceResolutionError,
-    RecurrenceSpec,
-    ResolvedRecurrence,
-    is_offerable_nominal_day,
-    occurrence_placements,
-    offerable_nominal_days,
-    resolve,
-)
 
-
-from tests._test_helpers import (
-    era_of,
-    eras_of,
-    walked_phase,
-)
 #: The developer's own schedule shape, so an assertion here can be checked
 #: against the answer measured on live data while building R2b.
 _FIRST_PAYDAY = date(2026, 3, 26)
@@ -573,7 +572,7 @@ class TestTheNominalDayPair:
             (date(2026, 6, 15), ()),
             (date(2026, 2, 27), ()),
         ],
-        ids=lambda value: str(value),
+        ids=str,
     )
     def test_which_days_a_date_leaves_open(self, starts_on, expected):
         """A date is ambiguous only when it is its month's SHORT last day.
@@ -589,9 +588,9 @@ class TestTheNominalDayPair:
 
     def test_a_cadence_with_no_day_coordinate_offers_none(self):
         """A paycheck-space rule has no day of the month for a month to lose."""
-        assert offerable_nominal_days(
+        assert not offerable_nominal_days(
             RecurrenceUnitEnum.PERIOD, date(2026, 4, 30),
-        ) == ()
+        )
 
     def test_the_pair_survives_resolution(self):
         """A stated nominal day reaches the resolved value unchanged."""
@@ -652,9 +651,9 @@ class TestTheNominalDayPair:
             (date(2026, 2, 28), 15),
             (date(2026, 2, 28), 32),
         ],
-        ids=lambda value: str(value),
+        ids=str,
     )
-    def test_a_contradictory_pair_cannot_be_CONSTRUCTED(
+    def test_a_contradictory_pair_cannot_be_constructed(
         self, starts_on, nominal_day,
     ):
         """The spec refuses it, so no caller can pass one on.

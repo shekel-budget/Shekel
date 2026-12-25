@@ -54,7 +54,9 @@ from marshmallow.exceptions import SCHEMA
 
 from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
-from app.routes._form_errors import (
+# Pylint: ``shekel-private-module-import`` -- the module under test: which refusal
+# its owner hears is what these grade, and the routes package publishes none of it.
+from app.routes._form_errors import (  # pylint: disable=shekel-private-module-import
     ACTIONABLE_FLASH_FIELDS,
     GENERIC_VALIDATION_FLASH,
     flash_message_for_errors,
@@ -233,6 +235,38 @@ _DYNAMICALLY_NAMED_FIELDS = frozenset(
 )
 
 
+def _dict_constants(tree):
+    """Return the keys of each module-level ``NAME = {"field": [...]}`` of *tree*.
+
+    So a raise that hands ``ValidationError`` one of them can be resolved to the fields it
+    carries.
+
+    Args:
+        tree: A module's syntax tree.
+
+    Returns:
+        ``{name: keys}``, its string keys alone.
+    """
+    constants = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+        elif isinstance(node, ast.AnnAssign):
+            targets = [node.target]
+        else:
+            continue
+        if not isinstance(node.value, ast.Dict):
+            continue
+        keys = {
+            key.value for key in node.value.keys
+            if isinstance(key, ast.Constant) and isinstance(key.value, str)
+        }
+        constants.update(
+            {target.id: keys for target in targets if isinstance(target, ast.Name)},
+        )
+    return constants
+
+
 def _fields_the_recurrence_schema_refuses():
     """Return every field name ``_recurrence.py`` raises a refusal against.
 
@@ -258,27 +292,7 @@ def _fields_the_recurrence_schema_refuses():
     )
     tree = ast.parse(path.read_text(encoding="utf-8"))
 
-    # Module-level ``NAME = {"field": [...]}`` constants, so a raise that hands
-    # ValidationError one of them can be resolved to the keys it carries.
-    dict_constants = {}
-    for node in tree.body:
-        if not isinstance(node, ast.Assign) and not isinstance(
-            node, ast.AnnAssign,
-        ):
-            continue
-        value = node.value
-        if not isinstance(value, ast.Dict):
-            continue
-        targets = (
-            node.targets if isinstance(node, ast.Assign) else [node.target]
-        )
-        keys = {
-            key.value for key in value.keys
-            if isinstance(key, ast.Constant) and isinstance(key.value, str)
-        }
-        for target in targets:
-            if isinstance(target, ast.Name):
-                dict_constants[target.id] = keys
+    dict_constants = _dict_constants(tree)
 
     fields = set()
     for node in ast.walk(tree):

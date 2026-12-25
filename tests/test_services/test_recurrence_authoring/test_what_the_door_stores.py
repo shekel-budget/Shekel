@@ -11,15 +11,6 @@ from sqlalchemy.exc import IntegrityError
 from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.services.pay_calendar import calendar_for
-from tests.oracles.recurrence_baseline import (
-    EVERY_PERIOD,
-    EVERY_N_PERIODS,
-    MONTHLY,
-    MONTHLY_FIRST,
-    QUARTERLY,
-    SEMI_ANNUAL,
-    ANNUAL,
-)
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
     EmptyAuthoredWindowError,
@@ -34,6 +25,15 @@ from app.services.recurrence import (
     rule_occurrences,
 )
 from tests._test_helpers import bare_expense_template
+from tests.oracles.recurrence_baseline import (
+    EVERY_PERIOD,
+    EVERY_N_PERIODS,
+    MONTHLY,
+    MONTHLY_FIRST,
+    QUARTERLY,
+    SEMI_ANNUAL,
+    ANNUAL,
+)
 
 from ._helpers import derived_columns, resolved_for, spec_for, assert_reauthoring_changes_nothing
 
@@ -410,6 +410,7 @@ class TestTheWeekdayReadingRoundTrips:
         assert scheduling_day_of_month(stored(WeekdayReading.FROM_START)) is None
 
 
+@pytest.mark.usefixtures("seed_periods")
 class TestTheWriteDoorRefusesAnInvertedStoredPair:
     """``EmptyAuthoredWindowError`` (plan step R7d-g): one comparison at the one writer.
 
@@ -425,7 +426,7 @@ class TestTheWriteDoorRefusesAnInvertedStoredPair:
     """
 
     def test_a_paycheck_rule_authored_before_the_schedule_opens_is_refused_with_the_stored_dates(
-        self, seed_user, db, seed_periods,  # pylint: disable=unused-argument
+        self, seed_user, db,
     ):
         """The reviewer's shape: the authored pair is ordered, the stored pair is not."""
         user_id = seed_user["user"].id
@@ -450,7 +451,7 @@ class TestTheWriteDoorRefusesAnInvertedStoredPair:
         assert template.recurrence_rule is None, "the refusal wrote a rule"
 
     def test_a_paycheck_rule_whose_stop_reaches_the_opening_payday_is_written(
-        self, seed_user, db, seed_periods,  # pylint: disable=unused-argument
+        self, seed_user, db,
     ):
         """The boundary: a stop ON the payday the start lifts to names one occurrence."""
         user_id = seed_user["user"].id
@@ -468,7 +469,7 @@ class TestTheWriteDoorRefusesAnInvertedStoredPair:
         assert rule.end_date == date(2026, 1, 2)
 
     def test_a_re_author_that_would_invert_the_stored_pair_leaves_the_row_as_it_was(
-        self, seed_user, db, seed_periods,  # pylint: disable=unused-argument
+        self, seed_user, db,
     ):
         """The update shape: a MONTH rule switched to every paycheck with its bounds kept.
 

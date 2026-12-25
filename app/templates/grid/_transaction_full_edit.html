@@ -1,4 +1,5 @@
 {% from "_cancelled_item_macros.html" import cancelled_card %}
+{% from "_due_date_box.html" import due_date_box %}
 {% from "_money_macros.html" import carried_in_lines, money %}
 {% from "_withdrawal_macros.html" import page_refusal_banner %}
 {# Anchored action card -- renders inside the #txn-popover container
@@ -436,27 +437,22 @@
          instance.  A row NO RULE generated keeps the input -- keyed on
          ``txn.recurs`` since plan step balance:X-bi-7a, not on the link: a
          rule-less DEFINITION's row is due when its owner says, no cadence
-         derives the day and no pass rewrites it.  **The input is
-         ``required``** (plan step balance:X-bi-7b, leaf 7b-2): it shows the
-         day the row is due though nobody gave one, so an empty box cannot yet
-         say *no date* (step#6885), and the browser refuses the clear first; the gate
-         (``_gates._reject_generated_due_date_edit``) is the backstop.  Every
-         row names a definition (``Transaction.recurs`` says why), so a row
-         offered the input is placed or re-dated by a move, and neither may
-         clear its date.
+         derives the day and no pass rewrites it.  **Its box is empty where
+         nobody gave a day, and emptying it takes one back** (step#6885,
+         ``_due_date_box.html``); the door refuses that of a bill its card
+         already counts from its date.  Every row names a definition
+         (``Transaction.recurs`` says why), so a row offered the box is placed or
+         re-dated by a move.
 
          **On a card a move leaves a repeating row's date the owner's**
          (ruling#2991; ``card_today.date_left_by_a_move``): its box opens, so a
          real charge date can be typed, and its hold keeps every pass off it.  It may move
-         but not clear, as a placed row's may not. #}
+         but not clear. #}
       <div class="mb-2">
-        <label class="form-label mb-0 small">Due Date</label>
         {% if not txn.recurs or date_left_by_a_move %}
-        <input type="date" name="due_date"
-               value="{{ txn.due_date.isoformat() }}"
-               class="form-control form-control-sm"
-               required>
+        {{ due_date_box(txn, must_stay=the_date_must_stay) }}
         {% else %}
+        <label class="form-label mb-0 small">Due Date</label>
         <div class="form-control form-control-sm bg-body-secondary">
           {{ txn.due_date.strftime('%b %d, %Y') }}
         </div>

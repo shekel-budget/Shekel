@@ -270,6 +270,7 @@ class TestABillOnTheCard:
 
         response = auth_client.patch(f"/transactions/{row.id}", data={
             "due_date": _JAN_18.isoformat(),
+            "due_date_as_rendered": "",
             "version_id": row.version_id,
         })
 

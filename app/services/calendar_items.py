@@ -252,8 +252,8 @@ def _counted_on(item: PlanItem) -> Account:
         is filed on.
 
     Raises:
-        ValueError: From ``status_seam.covering_movement_of``, on a row
-            holding two covering movements.
+        ValueError: From ``status_seam.card_paid_on``, on a row holding two
+            payments.
     """
     if isinstance(item, TransferLeg):
         return item.account

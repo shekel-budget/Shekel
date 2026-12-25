@@ -32,9 +32,9 @@ from app.enums import PeriodPlacementEnum
 from app.services.pay_calendar import (
     DerivedPeriod,
     PayCalendar,
-    earlier_paydays,
     payday_covering,
     payday_on_or_after,
+    previous_payday,
     span_starting_on_or_after,
 )
 from app.services.recurrence._occurrence import (
@@ -185,7 +185,7 @@ def _funded_from_the_record(
     paydays moved ahead of holidays and a record opening 2026-01-15, that is
     2025-12-31, so a bill dated 2026-01-01 is the record's.  It is the day "Add
     earlier paychecks" would record (:func:`~app.services.pay_calendar
-    .earlier_paydays`), so adding them files each date where this left room for
+    .previous_payday`), so adding them files each date where this left room for
     it and moves none.  It is read for every owner, one who has not said when
     their paychecks began included: it counts no paycheck, it says which days
     the first recorded one does not fund.
@@ -206,7 +206,7 @@ def _funded_from_the_record(
     opening = calendar.opening_bound()
     if opening is None:
         return search
-    _, (before,) = earlier_paydays(calendar.eras, opening, 1)
+    before = previous_payday(calendar, opening)
     return lambda day: None if day <= before else search(day)
 
 

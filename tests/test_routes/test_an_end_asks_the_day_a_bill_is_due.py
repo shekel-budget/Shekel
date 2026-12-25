@@ -23,6 +23,8 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
+from app.extensions import db
+from tests._events import transferred
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes.test_a_change_of_rhythm import _made, _starts
@@ -299,7 +301,8 @@ class TestACardPaymentWhoseTermsWereCorrected:
     def _kept(client, seed_user, today, due):
         """The card and its payment on *today*, January's paid, due on *due*'s day from now on."""
         card, payment = _card_with_payment(seed_user)
-        _pay(client, _row_of(payment, _JAN_27))
+        transferred(_row_of(payment, _JAN_27))
+        db.session.commit()
         _corrected(client, card, payment_due_on=due.isoformat())
         assert _to_pay(payment, today)[:2] == _each(
             [_FEB_27, due.replace(month=3)], _TWO_HUNDRED,

@@ -30,7 +30,7 @@ from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.routes.accounts._anchor_surfaces import SURFACES
+from app.routes.accounts.anchor import SURFACES
 from app.services import cash_ledger, transfer_recurrence, transfer_service
 from app.services.balance_at import BalanceContext, cash_anchor_history
 from app.services.transfer_service import PaymentAnswer
@@ -39,7 +39,6 @@ from app.utils.dates import display_today
 from tests._events import event_of
 from tests._form_controls import press
 from tests._test_helpers import (
-    cadence_payload,
     make_every_period_rule,
     state_template_price,
 )
@@ -51,6 +50,7 @@ from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _saved,
     _typed,
 )
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit
 from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_routes.test_one_time_transfer_doors import _one_time, _submit
@@ -255,13 +255,9 @@ def _each_payday(seed_user, card, amount):
 
 
 def _set_price(client, template, amount):
-    """Save *template*'s edit form on the Recurring page with *amount* in its box."""
-    response = client.post(f"/transfers/{template.id}", data={
-        "name": template.name, "amount": amount, "effective_from": _JAN_2.isoformat(),
-        "from_account_id": template.from_account_id, "to_account_id": template.to_account_id,
-        **cadence_payload(),
-    })
-    assert response.status_code == 302, response.data[:400]
+    """Save *template*'s edit page with *amount* from Jan 2 typed over what it renders."""
+    page = _edit(client, template, amount=amount, effective_from=_JAN_2.isoformat())
+    assert page.status_code == 200, page.data[:400]
 
 
 def _ends_at(seed_user, card, as_of):
@@ -275,13 +271,12 @@ class TestBothExamples:
     """The figures he was shown when he ruled, typed into the form and answered in the window."""
 
     @_ON_JAN_10
-    @pytest.mark.parametrize("already_in, payoff_asks, checking", [
+    @pytest.mark.parametrize("ruled", [
         (True, "800.00", "1000.00"), (False, "600.00", "1200.00"),
     ])
-    def test_an_extra_payment(
-        self, client, seed_user, card, extra, already_in, payoff_asks, checking,
-    ):
+    def test_an_extra_payment(self, client, seed_user, extra, ruled):
         """ruling#6503: 2,000 - 200 - 800 where it was sent, 2,000 - 200 - 600 where not."""
+        (already_in, payoff_asks, checking), card = ruled, extra.to_account
         _checking_typed(seed_user, "2000.00", _JAN_2)
         payoff = _payoff(seed_user, card)
 
@@ -294,13 +289,19 @@ class TestBothExamples:
         assert _reads(_row_of(payoff, _JAN_16), _JAN_10) == Decimal(payoff_asks)
         assert _ends_at(seed_user, card, _JAN_10) == (Decimal(checking), Decimal("0.00"))
 
-    @pytest.mark.parametrize("owes, already_in", [("800.00", False), ("500.00", True)])
-    def test_a_payoff_typed_over(self, client, seed_user, seed_periods, card, owes, already_in):
-        """ruling#6516: Jan 30 asks $500.00 and checking ends at 1,000 - 300 - 500 = $200.00."""
+    @pytest.fixture(name="typed_over")
+    def _a_payoff_typed_over(self, seed_user, seed_periods, card):
+        """Jan 16's payoff at $300.00, with $800.00 bought on the card on Jan 3."""
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        payoff = _payoff(seed_user, card)
-        typed_over = _row_of(payoff, _JAN_16)
-        _type_over(typed_over, "300.00")
+        row = _row_of(_payoff(seed_user, card), _JAN_16)
+        _type_over(row, "300.00")
+        return row
+
+    @pytest.mark.parametrize("ruled", [("800.00", False), ("500.00", True)])
+    def test_a_payoff_typed_over(self, client, seed_user, typed_over, ruled):
+        """ruling#6516: Jan 30 asks $500.00 and checking ends at 1,000 - 300 - 500 = $200.00."""
+        (owes, already_in), card = ruled, typed_over.to_account
+        payoff = typed_over.template
 
         window = _window(client, card, owes)
         response = _answered(client, window, **(_yes if already_in else _no)(typed_over))
@@ -503,27 +504,36 @@ class TestAnsweredShort:
         assert "(Jan 9)" in _says(_question(again, extra))
         assert " checked" not in again
 
+    @pytest.fixture(name="priced", params=["its popup", "the Recurring page"])
+    def _priced_by_its_definition(self, request, client, seed_user, card):
+        """A $200.00 payment its definition prices, and the act that makes it $500.00."""
+        paychecks = request.getfixturevalue("seed_periods")
+        if request.param == "its popup":
+            row = _one_time(client, seed_user, card, paychecks[1], amount="200.00")
+
+            def make_it_500():
+                assert _submit(client, row, amount="500.00").status_code == 200
+        else:
+            row = _each_payday(seed_user, card, "200.00")
+
+            def make_it_500():
+                _set_price(client, row.template, "500.00")
+        return row, make_it_500
+
     @pytest.mark.parametrize("already_in", [True, False])
-    @pytest.mark.parametrize("priced_by", ["its popup", "the Recurring page"])
     def test_an_amount_its_definition_holds_changed_since(
-        self, client, seed_user, seed_periods, card, priced_by, already_in,
+        self, client, card, priced, already_in,
     ):
         """$200.00 asked about, $500.00 typed in another tab: asked again, of $500.00.
 
         Its amount is its definition's, so the payment itself is not edited and its
         version stands.  The answer to the first question recorded $500.00 before.
         """
-        if priced_by == "its popup":
-            row = _one_time(client, seed_user, card, seed_periods[1], amount="200.00")
-        else:
-            row = _each_payday(seed_user, card, "200.00")
+        row, make_it_500 = priced
         window = _window(client, card, "800.00")
         assert "Is the $200.00 payment" in _says(window)
         said, version = (_yes if already_in else _no)(row), row.version_id
-        if priced_by == "its popup":
-            assert _submit(client, row, amount="500.00").status_code == 200
-        else:
-            _set_price(client, row.template, "500.00")
+        make_it_500()
         db.session.expire_all()
         assert (_reads(row, _JAN_17), row.version_id) == (Decimal("500.00"), version)
 
@@ -612,12 +622,13 @@ class TestYourRecords:
             "in this balance."
         )
 
-    @pytest.mark.parametrize("already_in, reads", [
+    @pytest.mark.parametrize("told", [
         (True, "Your records $500.00 You entered $500.00 Difference $0.00"),
         (False, "Your records $800.00 You entered $500.00 Difference -$300.00"),
     ])
-    def test_the_window_counts_each_yes(self, client, seed_user, card, payment, already_in, reads):
+    def test_the_window_counts_each_yes(self, client, seed_user, payment, told):
         """Waits, then shows what the saved balance is measured against."""
+        (already_in, reads), card = told, payment.to_account
         window = _window(client, card, "500.00")
         said = (_yes if already_in else _no)(payment)
 
@@ -631,10 +642,9 @@ class TestYourRecords:
         assert saved.observed_on == _JAN_17
         assert saved.ledger == (Decimal("-500.00") if already_in else Decimal("-800.00"))
 
-    def test_the_window_waits_for_every_answer(
-        self, client, seed_user, seed_periods, card, payment,
-    ):
+    def test_the_window_waits_for_every_answer(self, client, seed_user, seed_periods, payment):
         """One of two told, then both: 800 - 300 - 20 = $480.00."""
+        card = payment.to_account
         other = _one_off(seed_user, card, seed_periods[1], "20.00", _JAN_17)
         window = _window(client, card, "480.00")
 
@@ -659,12 +669,15 @@ class TestTheListAfterTheSave:
         "balance."
     )
 
-    @pytest.mark.parametrize("already_in", [True, False])
-    def test_the_list_that_opens(
-        self, client, seed_user, seed_periods, card, extra, already_in,
-    ):
-        """The $800.00 bill to tick opens it; a No is left out by name, a Yes has nothing said."""
+    @pytest.fixture(name="to_tick")
+    def _a_bill_to_tick(self, seed_user, seed_periods, card):
+        """$800.00 bought on the card on Jan 3."""
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+
+    @pytest.mark.usefixtures("to_tick")
+    @pytest.mark.parametrize("already_in", [True, False])
+    def test_the_list_that_opens(self, client, card, extra, already_in):
+        """The $800.00 bill to tick opens it; a No is left out by name, a Yes has nothing said."""
         window = _window(client, card, "800.00")
 
         opened = _answered(

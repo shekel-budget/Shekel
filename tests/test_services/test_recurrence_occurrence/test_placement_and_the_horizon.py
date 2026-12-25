@@ -8,6 +8,7 @@ placing nothing; and the calendar's horizon and the tiling its searches rely on.
 """
 
 from datetime import date, timedelta
+from itertools import islice
 
 import pytest
 
@@ -17,6 +18,7 @@ from app.services.recurrence import (
     RecurrenceGenerationError,
     occurrence_placements,
     place,
+    paydays_taken,
     projected_occurrence_placements,
 )
 from app.services.recurrence import _placement
@@ -69,7 +71,7 @@ class TestPlacement:
         ``occurrence_placements`` resolves the search once per call instead of
         calling :func:`~app.services.recurrence.place` per occurrence, so the
         two could in principle drift.  They cannot -- both go through
-        ``_placement_search`` -- and this asserts it over both placements
+        ``_searches`` -- and this asserts it over both placements
         rather than leaving it to a reader of the source.
 
         The window runs PAST the horizon so the comparison covers the unplaced
@@ -204,19 +206,97 @@ class TestProjectedPlacement:
             if item.occurrence < opening
         )
 
-    def test_both_searches_are_total_over_the_placement_enum(self):
-        """A member with a saved rule and no projecting one fails HERE, not silently.
+    def test_every_placement_names_all_its_searches(self):
+        """One table, so a member with a rule for rows and none for payroll cannot exist.
 
-        Both tables refuse an unknown member rather than defaulting; a member
-        of the enum must have a rule in each, or the composition would answer
-        ``None`` for an occurrence the owner's schedule can host.
+        An unknown member is refused rather than defaulted: answering ``None``
+        for it would read as a schedule that cannot host the row.
         """
         calendar = build_calendar()
         for placement in PeriodPlacementEnum:
-            _placement._placement_search(calendar, placement)
-            _placement._span_search(calendar, placement)
+            searches = _placement._searches(calendar, placement)
+            assert searches.saved(date(2026, 4, 9)).start_date == date(2026, 4, 9)
+            assert searches.projecting(date(2026, 4, 9)).start_date == date(2026, 4, 9)
+            assert searches.payday(date(2026, 4, 9)) == date(2026, 4, 9)
         with pytest.raises(RecurrenceGenerationError):
-            _placement._span_search(calendar, "not a placement")
+            _placement._searches(calendar, "not a placement")
+
+
+@pytest.mark.usefixtures("app")
+class TestThePaydaysTaken:
+    """:func:`~app.services.recurrence.paydays_taken`, a payroll line's question (step#1084).
+
+    The record opens 2026-03-26, every 14 days; counted back by hand the
+    paydays before it are 03-12, 02-26, 02-12, 01-29 and 01-15.
+    """
+
+    #: Every unit a payroll line's rule can carry: the rest is a card's due
+    #: dates, which only a card's payment walks.
+    UNITS = tuple(
+        unit for unit in RecurrenceUnitEnum if unit is not RecurrenceUnitEnum.DUE_DATE
+    )
+
+    @staticmethod
+    def _taken(value, calendar, count):
+        """The first *count* paydays the rule is taken on."""
+        return list(islice(paydays_taken(value, calendar), count))
+
+    @pytest.mark.parametrize("placement, first", [
+        # The 1st of February is in the paycheck of 01-29, of March in 02-26's,
+        # of April in 03-26's.
+        (PeriodPlacementEnum.CONTAINING_DATE,
+         [date(2026, 1, 29), date(2026, 2, 26), date(2026, 3, 26)]),
+        # The first payday on or after each: 02-12, 03-12, and 04-09.
+        (PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,
+         [date(2026, 2, 12), date(2026, 3, 12), date(2026, 4, 9)]),
+    ])
+    def test_a_stated_history_is_reached(self, placement, first):
+        """A monthly rule from 2026-02-01 is taken on the paydays before the record too."""
+        value = resolved_value(
+            unit=RecurrenceUnitEnum.MONTH, starts_on=date(2026, 2, 1), placement=placement,
+        )
+        assert self._taken(
+            value, build_calendar(history_opens_on=date(2025, 1, 1)), 3,
+        ) == first
+
+    def test_a_date_before_every_known_payday(self):
+        """History from 2026-01-20, so 01-29 is the first payday known.
+
+        A rule dated the 1st from December: 12-01 and 01-01 are taken on 01-29
+        under "on or after", once each, and on none under "containing".
+        """
+        calendar = build_calendar(history_opens_on=date(2026, 1, 20))
+        for placement, first in (
+            (PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,
+             [date(2026, 1, 29), date(2026, 1, 29), date(2026, 2, 12)]),
+            (PeriodPlacementEnum.CONTAINING_DATE,
+             [date(2026, 1, 29), date(2026, 2, 26), date(2026, 3, 26)]),
+        ):
+            value = resolved_value(
+                unit=RecurrenceUnitEnum.MONTH, starts_on=date(2025, 12, 1), placement=placement,
+            )
+            assert self._taken(value, calendar, 3) == first, placement
+
+    def test_with_no_history_stated_it_is_the_estimates_placement(self):
+        """An owner nobody asked: the paydays the projecting search answers, as before step#1084."""
+        calendar = build_calendar(count=6)
+        through = date(2032, 1, 1)
+        for placement in PeriodPlacementEnum:
+            for unit in self.UNITS:
+                value = resolved_value(unit=unit, starts_on=date(2026, 1, 20), placement=placement)
+                placed = [
+                    item.period.start_date
+                    for item in projected_occurrence_placements(value, calendar, through=through)
+                    if item.period is not None
+                ]
+                assert len(placed) >= 4, (placement, unit)
+                assert self._taken(value, calendar, len(placed)) == placed, (placement, unit)
+
+    def test_an_owner_with_no_payday_is_taken_on_none(self):
+        """No payday, no paycheck to take from, whatever the unit."""
+        for unit in self.UNITS:
+            value = resolved_value(unit=unit, starts_on=date(2026, 1, 20))
+            assert not list(paydays_taken(value, _empty_calendar())), unit
 
 
 @pytest.mark.usefixtures("app")

@@ -102,14 +102,21 @@ _BELOW = {
     },
 }
 
-#: What head holds: the two kept columns NOT NULL, nothing else.
-_HEAD = {
+#: What the revision leaves: the two kept columns NOT NULL, nothing else.
+_ABOVE = {
     "columns": {
         "transactions.due_date": ("NO", None),
         "transactions.template_id": ("NO", None),
     },
     "constraints": {},
     "indexes": {},
+}
+
+#: What head holds: the same, but that ``e5a91c7d3f28`` lets a due date be empty
+#: (step#6536, ruling#6883).
+_HEAD = {
+    **_ABOVE,
+    "columns": {**_ABOVE["columns"], "transactions.due_date": ("YES", None)},
 }
 
 
@@ -182,17 +189,17 @@ class TestTheSchemaEachWay:
     """
 
     def test_head_holds_none_of_the_old_shape(self, app):
-        """The template is built at head: the two columns NOT NULL, no flag, no link, no check."""
+        """The template is built at head: the definition NOT NULL, no flag, no link, no check."""
         with app.app_context():
             assert _catalog() == _HEAD
 
     def test_the_downgrade_restores_each_piece_and_the_upgrade_drops_it(self, app):
-        """Down is ``078c307c3932``'s catalog, by name and definition; up is head again."""
+        """Down is ``078c307c3932``'s catalog, by name and definition; up drops it again."""
         with app.app_context():
             _downgrade()
             assert _catalog() == _BELOW
             _upgrade()
-            assert _catalog() == _HEAD
+            assert _catalog() == _ABOVE
 
 
 @pytest.mark.usefixtures("below_the_old_credit_drop")
@@ -250,7 +257,7 @@ class TestTheUpgradeRefuses:
             add_txn(db.session, seed_user, seed_periods[0], "Groceries", "800.00")
             db.session.commit()
             _upgrade()
-            assert _catalog() == _HEAD
+            assert _catalog() == _ABOVE
 
 
 def _stage_transaction(seed_user, seed_periods, category_id):

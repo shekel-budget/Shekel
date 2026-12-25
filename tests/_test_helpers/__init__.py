@@ -75,6 +75,7 @@ from ._migrations import (
     refused_by_database_rule,
     constraint_name_from,
     load_migration_module,
+    require_a_due_date_again,
     step_down_through_the_old_credit_drop,
     step_down_through_the_payment_rule,
     step_down_through_the_transfer_column_drop,

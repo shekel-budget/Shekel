@@ -90,6 +90,11 @@ transaction_table_args = (
     # it would have dropped merely-re-priced rows out of a guarantee they
     # never used to lose.  Migration ``e7c3a1f9b482`` carries the full
     # argument, the measurement and why the undated index differs.
+    #
+    # The undated one covers a re-priced row too where it states NO DUE DATE
+    # (step#6536): that is a one-off nobody dated, known by its item and its
+    # paycheck, and its own figure makes it no less that one row.  What the
+    # exemption is left for is a repeating item's row carried in beside its own.
     db.Index(
         "idx_transactions_template_scenario_occurrence",
         "template_id", "scenario_id", "occurs_on",
@@ -108,7 +113,7 @@ transaction_table_args = (
             "template_id IS NOT NULL "
             "AND occurs_on IS NULL "
             "AND is_deleted = FALSE "
-            "AND is_override = FALSE"
+            "AND (is_override = FALSE OR due_date IS NULL)"
         ),
     ),
     db.CheckConstraint(

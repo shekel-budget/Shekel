@@ -69,10 +69,12 @@ from ._helpers import (
     upgrade,
 )
 
-#: The later revisions that drop what the hand revert needs, in order.
+#: The later revisions whose downgrades the hand revert runs on top of, in order: two
+#: drop what it needs, and the last lets a due date be empty.
 _THE_LATER_DROPS = (
     load_migration_module("b7bf7238c785_every_row_names_a_definition_and_a_due_date.py"),
     load_migration_module("41dcb2a1f33f_credit_leaves_the_status_list.py"),
+    load_migration_module("e5a91c7d3f28_a_due_date_may_be_empty.py"),
 )
 
 _PAYBACK_CATEGORIES = (
@@ -460,7 +462,6 @@ class TestTheDowngrade:
             if row["status_id"] == old_id:
                 row["status_id"] = new_id
         assert _every_row() == before
-
 
     def test_it_finds_an_upgrade_that_deleted_no_payback(self, seed_user, seed_periods):
         """The last CC Payback deleted is an older Undo CC's: that row is left as it was.

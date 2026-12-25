@@ -380,20 +380,10 @@ class Transaction(
     # :attr:`visible_to_companion` read them there.
     # is_override and is_deleted are provided by SoftDeleteOverridableMixin.
     notes = db.Column(db.Text)
-    # EVERY ROW IS DATED, NOT NULL since step#1034.  A row of a definition
-    # always carried this date (plan step **X-bv-2**, rulings **R-BAL6** and
-    # **R-BAL17**, finding **BAL-463**), because amount rule 3 prices it from
-    # its definition's series as of THIS day, ruling **D5** forbids the pay
-    # period's bounds in its place, and an undated one cannot be priced at all.
-    # ``ck_transactions_template_row_needs_due_date`` held that while a row
-    # could name no definition; every row names one now (:attr:`template_id`),
-    # so migration ``b7bf7238c785`` made it this NOT NULL and dropped the CHECK.
-    # A one-off's row is due on its paycheck's start unless the owner states a
-    # day (ruling **R-BAL22**; the cutover at ``X-bi-7d-2`` dated every bare
-    # row so), or on a card today once that paycheck has started
-    # (**ruling#2965**, ``one_off.due_date_for``).
-    # Every reader asks :attr:`due_date` instead (``DueDatedMixin`` says why).
-    stated_due_date = db.Column("due_date", db.Date, nullable=False)
+    # The day a row is DUE is ``DueDatedMixin``'s: :attr:`due_date`, which amount rule 3
+    # prices the row on (rulings **R-BAL6** and **R-BAL17**), over ``stated_due_date``,
+    # the day somebody gave it.  A one-off given none stores none (step#6536).
+    _definition_key = "template_id"
     # WHICH OCCURRENCE this row is: a GENERATED row's is the date the
     # template's cadence named when the recurrence engine wrote it (plan step
     # **R17**, the first leaf of **R5**); a one-off's is its due date (ruling

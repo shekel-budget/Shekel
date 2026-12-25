@@ -112,33 +112,6 @@ class Transfer(
             "(settled_figure IS NULL) = (settled_figure_source_id IS NULL)",
             name="ck_transfers_settled_figure_source_pairing",
         ),
-        # A TRANSFER OF A DEFINITION IS DATED (plan step **X-bv-2**, ruling
-        # **R-BAL17**, finding **BAL-463**): what ``Transaction.due_date``'s
-        # NOT NULL says of a row, every one of which names a definition where a
-        # transfer need not.  Amount rule 3 prices a derived transfer from its
-        # definition's series *as of its own due date*, and ruling **D5**
-        # forbids the pay period's bounds as a substitute -- so a linked
-        # transfer with no date is unpriceable, and the arm of
-        # ``cash_ledger._definition_cash._stated_amount`` that refused one is
-        # deleted with this constraint rather than kept as a fence.  Every
-        # constructor that sets ``transfer_template_id`` dates the row: the
-        # recurrence engine splats ``DerivedTransferFields`` (whose date is
-        # ``compute_due_date``'s answer, never ``None``) and the one-time
-        # transfer's producer (``one_time_transfer.place_one_time_transfer``)
-        # writes the day its caller states or its paycheck's start.  The one
-        # PATCH door left that could clear the date on a linked transfer
-        # refuses it first
-        # (``routes/transfers/_gates._reject_generated_due_date_edit``,
-        # reading ``recurs`` and ``is_placed`` since plan step X-ci-1); this is
-        # its backstop for a writer that is not the application.
-        # An AD-HOC transfer is untouched: it owns its figure, nothing prices
-        # it by its date, and the form still offers the field.  Measured
-        # before binding: 0 of 177 linked transfers undated on production,
-        # 2026-09-12.  Migration ``4d7123cd9803``.
-        db.CheckConstraint(
-            "transfer_template_id IS NULL OR due_date IS NOT NULL",
-            name="ck_transfers_template_row_needs_due_date",
-        ),
         # WHAT A GENERATED ROW IS, stated as storage (plan step **R17**).  A
         # row answers ONE occurrence of its template's cadence; the pay period
         # is where that occurrence's money lands, which is a DERIVED placement
@@ -187,7 +160,7 @@ class Transfer(
                 "transfer_template_id IS NOT NULL "
                 "AND occurs_on IS NULL "
                 "AND is_deleted = FALSE "
-                "AND is_override = FALSE"
+                "AND (is_override = FALSE OR due_date IS NULL)"
             ),
         ),
         # The SUPERKEYS a transfer side's payment names to prove its account is
@@ -426,14 +399,12 @@ class Transfer(
         db.Integer, db.ForeignKey("budget.categories.id", ondelete="SET NULL"),
     )
     notes = db.Column(db.Text)
-    # Calendar date the transfer is due.  Nullable, where ``Transaction.due_date``
-    # is not, because an ad-hoc transfer names no definition and may omit it; a
-    # generated transfer's is ``recurrence.compute_due_date``'s answer, until a
-    # move into a card re-dates it (ruling#2991).  Each side's leg reads
-    # it here (``TransferLeg.due_date``, :mod:`app.services.transfer_legs`).
-    # Until plan step ``balance:X-bi-6-4d-2`` deleted the shadows, the
-    # transfer service mirrored it to both shadow transactions, and the
-    # consumers of a due date read the shadow ``Transaction.due_date``.
+    # The day a transfer is DUE is ``DueDatedMixin``'s: :attr:`due_date`, over
+    # ``stated_due_date``, the day somebody gave it.  A generated transfer's is
+    # ``recurrence.compute_due_date``'s answer, until a move into a card re-dates it
+    # (ruling#2991); a one-time transfer given none stores none (step#6536), and so does
+    # an ad-hoc one, which names no definition and shows none either.  Each side's leg
+    # reads it here (``TransferLeg.due_date``, :mod:`app.services.transfer_legs`).
     #
     # On a LOAN PAYMENT the ``due_date`` is a POSTING INPUT, not
     # display metadata: it is the INSTALLMENT the payment satisfies (the loan
@@ -446,8 +417,7 @@ class Transfer(
     # was in ``transfer_service._POSTING_RELEVANT_FIELDS``, and a writer had to
     # follow it with a posting reconcile, until task#3075 deleted
     # the stored ledger's transfer doors.)
-    # Every reader asks :attr:`due_date` instead (``DueDatedMixin`` says why).
-    stated_due_date = db.Column("due_date", db.Date, nullable=True)
+    _definition_key = "transfer_template_id"
     # WHICH OCCURRENCE this transfer is.  A GENERATED transfer's is the date
     # its template's cadence named when the transfer recurrence engine wrote
     # it: the parallel of ``Transaction.occurs_on``, which carries the full

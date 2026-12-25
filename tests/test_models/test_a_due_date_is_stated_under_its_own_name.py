@@ -5,8 +5,11 @@ Shekel Budget App -- the day a row states and the day it shows have two names
 writer names ``stated_due_date``.  What is pinned is that nothing can assign the first,
 on either table and by any of the three ways a mapped row is written: an edit that read
 a day the app worked out and wrote it back would store it as one the owner gave.
+
+And what the second one answers where nobody gave a day.  A page reads it in Python and
+a query filters on it in SQL, so each case here asks both.
 """
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -14,8 +17,14 @@ import pytest
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db as _db
+from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.services.one_time_transfer import (
+    OneTimeTransferToPlace,
+    place_one_time_transfer,
+)
+from app.services.pay_calendar import calendar_for
 from tests._test_helpers import (
     create_savings_account,
     create_transfer,
@@ -25,6 +34,13 @@ from tests._test_helpers import (
 _TYPED = date(2026, 1, 9)
 _ANOTHER_DAY = date(2026, 1, 12)
 _BOTH_TABLES = pytest.mark.parametrize("model", [Transaction, Transfer])
+
+
+def _savings(seed_user):
+    """A savings account for a transfer to go into, flushed."""
+    return create_savings_account(
+        seed_user, _db.session, "Rainy Day", Decimal("0.00"),
+    )
 
 
 @pytest.fixture(name="rows")
@@ -38,12 +54,15 @@ def _rows(app, db, seed_user, seed_periods):
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             category_id=seed_user["categories"]["Rent"].id, due_date=_TYPED,
         )
-        savings = create_savings_account(
-            seed_user, db.session, "Rainy Day", Decimal("0.00"),
-        )
-        transfer = create_transfer(
-            seed_user, seed_user["account"], savings, seed_periods[0],
-            due_date=_TYPED,
+        transfer = place_one_time_transfer(
+            OneTimeTransferToPlace(
+                user_id=seed_user["user"].id,
+                from_account_id=seed_user["account"].id,
+                to_account_id=_savings(seed_user).id, name="To savings",
+                amount=Decimal("100.00"), category_id=None,
+            ),
+            calendar_for(seed_user["user"].id).period_by_id(seed_periods[0].id),
+            scenario_id=seed_user["scenario"].id, due_date=_TYPED,
         )
         db.session.commit()
         yield {Transaction: bill, Transfer: transfer}
@@ -73,21 +92,72 @@ class TestNothingAssignsTheDayShown:
             model(due_date=_TYPED)
 
 
+def _shown(row):
+    """The day *row* shows, once Python and PostgreSQL are seen to agree on it."""
+    _db.session.commit()
+    model = type(row)
+    in_sql = _db.session.query(model.due_date).filter(model.id == row.id).scalar()
+    assert row.due_date == in_sql, (row.due_date, in_sql)
+    return in_sql
+
+
 @_BOTH_TABLES
 class TestTheDayShown:
-    """What a reader gets from ``due_date``."""
+    """What a reader gets from ``due_date``, from the row and from a query alike."""
 
-    def test_a_stated_day_is_the_one_shown(self, rows, model):
-        """A day typed is read back as typed."""
+    def test_a_day_given_is_the_one_shown(self, rows, model):
+        """Whatever its paycheck and its card say."""
         rows[model].stated_due_date = _ANOTHER_DAY
+        rows[model].on_card_from = _ANOTHER_DAY + timedelta(days=1)
 
-        assert rows[model].due_date == _ANOTHER_DAY
+        assert _shown(rows[model]) == _ANOTHER_DAY
 
-    def test_a_query_filters_on_it(self, rows, model):
-        """The class-level name keys a query as the column did."""
-        found = _db.session.query(model).filter(model.due_date == _TYPED).all()
+    def test_with_none_given_it_is_the_first_day_of_its_paycheck(
+        self, rows, seed_periods, model,
+    ):
+        """And goes with it to another."""
+        rows[model].stated_due_date = None
+        assert _shown(rows[model]) == seed_periods[0].start_date
 
-        assert found == [rows[model]]
+        rows[model].pay_period_id = seed_periods[1].id
+        assert _shown(rows[model]) == seed_periods[1].start_date
+
+    @pytest.mark.parametrize("days, shown", [(-7, 0), (0, 0), (3, 3)])
+    def test_on_a_card_it_is_the_day_it_came_on_where_that_is_later(
+        self, rows, seed_periods, model, days, shown,
+    ):
+        """Added a week before its paycheck began, on the day, and three days in."""
+        payday = seed_periods[0].start_date
+        rows[model].stated_due_date = None
+        rows[model].on_card_from = payday + timedelta(days=days)
+
+        assert _shown(rows[model]) == payday + timedelta(days=shown)
+
+    def test_a_query_that_joins_the_paychecks_reads_each_rows_own(
+        self, rows, seed_periods, model,
+    ):
+        """Asked beside every paycheck there is, the row still shows its own payday."""
+        rows[model].stated_due_date = None
+        _db.session.commit()
+
+        shown = _db.session.query(model.due_date).join(
+            PayPeriod, PayPeriod.user_id == model.user_id,
+        ).filter(model.id == rows[model].id).all()
+
+        assert len(shown) >= len(seed_periods) > 1
+        assert set(shown) == {(seed_periods[0].start_date,)}
+
+
+def test_a_transfer_naming_no_definition_and_given_no_day_shows_none(
+    app, seed_user, seed_periods,
+):
+    """Its loan reads that as its own monthly day, which no paycheck answers."""
+    with app.app_context():
+        transfer = create_transfer(
+            seed_user, seed_user["account"], _savings(seed_user), seed_periods[0],
+        )
+
+        assert _shown(transfer) is None
 
 
 @_BOTH_TABLES

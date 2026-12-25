@@ -134,7 +134,7 @@ def _write_the_fields(
     template: TransactionTemplate, data: dict, pass_ctx: BalanceContext,
     before: PreEditTemplateState,
 ) -> "Response | TakesEffect":
-    """Check and write everything an edit states but its recurrence.
+    """Write everything an edit states but its recurrence.
 
     Three writes in one order, so the edit's flushes advance the item's
     optimistic-lock counter once: what happens to money left over, the amount,
@@ -152,16 +152,6 @@ def _write_the_fields(
     """
     # Read before the refusal's rollback expires the row.
     template_id = template.id
-    invalid = validate_template_form(
-        data,
-        on_invalid=RedirectTarget(
-            "templates.edit_template", {"template_id": template.id},
-        ),
-        template=template,
-    )
-    if invalid is not None:
-        return invalid
-
     # What happens to money left over, and the type it belongs to, from the
     # paycheck the form names (step#6530).  Before the amount and the fields: its
     # refusal reads the rows, and a read flushes whatever is already staged.
@@ -243,6 +233,17 @@ def save_the_edit(
     # each field stated, cleared or not mentioned -- a disabled control, or a
     # partial update, which the helpers read as "leave the stored one alone".
     submission = data.pop(RECURRENCE_SUBMISSION_KEY)
+
+    # Before anything is worked out from the form: settling the date below reads the
+    # account it names and can name that account back (step#5216, task#6738), so whose
+    # it is comes first, as it does for a transfer.
+    invalid = validate_template_form(
+        data,
+        on_invalid=RedirectTarget("templates.edit_template", {"template_id": template_id}),
+        template=template,
+    )
+    if invalid is not None:
+        return invalid
 
     # The before-image, the recurrence and the refusals below run in the order
     # ``transfers.update_transfer_template`` runs them for a transfer.  Each step is

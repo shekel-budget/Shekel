@@ -36,7 +36,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services._line_dates import day_put_by_hand, endless
+from app.services._line_dates import day_put_by_hand, endless, has_passed
 from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
@@ -181,7 +181,11 @@ class DefinitionLine:
         return self.resolved.closing.authored
 
     def places(self) -> Iterator[LinePlace]:
-        """Yield the line's places in order, without end: each row's, else the schedule's."""
+        """Yield the line's places in order, without end: each row's, else the schedule's.
+
+        One no row holds is still to be paid until its date has passed
+        (:func:`~app.services._line_dates.has_passed`).
+        """
         for number in sorted(self.rows):
             if number < self.resolved.starts_at_place:
                 yield self.rows[number]
@@ -191,7 +195,9 @@ class DefinitionLine:
             row = self.rows.get(occurrence.place_in_line)
             yield LinePlace(
                 number=occurrence.place_in_line, day=occurrence.day,
-                is_unpaid=occurrence.day >= self.today,
+                is_unpaid=not has_passed(
+                    self.resolved, self.ctx.calendar(), occurrence.day, self.today,
+                ),
                 is_held=False, scheduled=occurrence.day,
             ) if row is None else replace(row, scheduled=occurrence.day)
 
@@ -252,9 +258,9 @@ class DefinitionLine:
     def places_through(self, day: date) -> tuple[LinePlace, ...]:
         """Return the line's places in order, far enough to answer for *day*.
 
-        Every place a row holds, and the schedule's own up to the first one no row holds
-        that is dated on or after both *day* and today.  That one is unpaid and no later
-        place is nearer *day*, so the answer to either question is among these.
+        Every place a row holds, and the schedule's own up to the first unpaid one no row
+        holds that is dated on or after *day*.  No later place is nearer *day*, so the answer
+        to either question is among these.
 
         Args:
             day: The day being asked about.
@@ -262,12 +268,11 @@ class DefinitionLine:
         Returns:
             The places, ascending.
         """
-        far_enough = max(day, self.today)
         last_row = max(self.rows, default=0)
         found = []
         for place in self.places():
             found.append(place)
-            if place.number > last_row and place.day >= far_enough:
+            if place.number > last_row and place.day >= day and place.is_unpaid:
                 break
         return tuple(found)
 

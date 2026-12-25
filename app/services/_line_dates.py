@@ -50,6 +50,7 @@ from app.services.recurrence import (
     ResolvedRecurrence,
     RowsComeOn,
     RuleReading,
+    books_admit,
     occurrences,
     resolve,
 )
@@ -66,15 +67,8 @@ class LineDates:
             ``starts_at_place`` and stop at its ``closing``.
         dates: ``{place: placement}`` for every occurrence the walk names through the
             schedule's horizon.  Which of them a row moves to, :meth:`moves` says.  **One the
-            books hold is among them**: no opening is in the future, so one a row moves to is
-            today, on the day the books open, and the row stated there is what the edit's
-            books check refuses (ruling **R-PC91**).  Left out, the row had no date of its
-            line's and the pass deleted an unpaid bill with no word.
-        inside_the_books: The places whose date the definition's books already hold, on a
-            pass no edit runs; empty on an edit's.  **Such a date counts as passed**: the
-            row keeps its day (**ruling#5204**), since moved there it would be counted in
-            the opening balance and never leave the account, and no door is asked to refuse
-            it (:attr:`~app.services.generation_schedule.GenerationSchedule.is_an_edit`).
+            books hold is among them**: left out, the row had no date of its line's and the
+            pass deleted an unpaid bill with no word.
         calendar: The owner's pay calendar.
         today: The owner's day.
         comes_on: What the save this pass is says of its rows
@@ -90,7 +84,6 @@ class LineDates:
     today: date
     dates: Mapping[int, OccurrencePlacement] = field(default_factory=dict)
     comes_on: RowsComeOn | None = None
-    inside_the_books: frozenset[int] = frozenset()
 
     @property
     def changes_the_end(self) -> bool:
@@ -100,7 +93,7 @@ class LineDates:
     @classmethod
     def of(
         cls, reading: RuleReading, calendar: PayCalendar, today: date, *,
-        comes_on: RowsComeOn | None = None, is_an_edit: bool = True,
+        comes_on: RowsComeOn | None = None,
     ) -> "LineDates | None":
         """Return the line's dates from one reading of its definition.
 
@@ -110,7 +103,6 @@ class LineDates:
             calendar: See :attr:`calendar`.
             today: See :attr:`today`.
             comes_on: See :attr:`comes_on`.
-            is_an_edit: Whether an owner's save runs the pass.
 
         Returns:
             The :class:`LineDates`, or ``None`` for a definition with no dates: one that
@@ -127,10 +119,11 @@ class LineDates:
                 for placement in (*reading.placements, *reading.below_the_books)
             },
             comes_on=comes_on,
-            inside_the_books=frozenset() if is_an_edit else frozenset(
-                placement.place_in_line for placement in reading.below_the_books
-            ),
         )
+
+    def _has_passed(self, placement: OccurrencePlacement) -> bool:
+        """Whether the date of *placement*, one of the line's, has passed (:func:`has_passed`)."""
+        return has_passed(self.resolved, self.calendar, placement.occurrence, self.today)
 
     def moves(self, row: Transaction | Transfer) -> OccurrencePlacement | None:
         """Return the placement *row* moves to, or ``None`` when it stays where it is.
@@ -152,9 +145,9 @@ class LineDates:
         Returns:
             The placement whose date and paycheck it takes.  ``None`` for a row with no
             place, one already on its place's date, a settled or deleted one (a deleted
-            one moves when it is restored), one whose new date is past, in no saved
-            paycheck or :attr:`inside_the_books`, and one whose owner put it on another
-            date or in another paycheck
+            one moves when it is restored), one whose new date has passed
+            (:func:`has_passed`) or is in no saved paycheck, and one whose owner put it on
+            another date or in another paycheck
             (:func:`~app.services.card_today.sits_off_its_rule_day`), which is theirs
             until they type a date for it.  **That date is the later word**: a bill carried
             into the next paycheck and then typed as due the 25th is due the 25th
@@ -165,11 +158,9 @@ class LineDates:
             return None
         if row.is_deleted or (row.status is not None and row.status.is_immutable):
             return None
-        if row.place_in_line in self.inside_the_books:
-            return None
         put_on = self._day_put_by_hand(row)
         if not takes_its_new_day(
-            placement, self.today,
+            placement, is_past=self._has_passed(placement),
             is_there_now=row.occurs_on == placement.occurrence and (
                 put_on is None or put_on == placement.occurrence
             ),
@@ -211,8 +202,7 @@ class LineDates:
         * **one at a place before the current dates start** (``starts_at_place``,
           **ruling#5685**): an occurrence of the dates before a re-dating, which stays but
           for an end this pass's save sets before it (:func:`stays_from_before`);
-        * **one whose place's new date has passed** (**ruling#5204**), or is
-          :attr:`inside_the_books`.
+        * **one whose place's new date has passed** (**ruling#5204**, :func:`has_passed`).
 
         Args:
             row: A row of the definition, dated, before any write.
@@ -232,9 +222,7 @@ class LineDates:
         return (
             placement is not None
             and placement.occurrence != row.occurs_on
-            and (
-                placement.occurrence < self.today or place in self.inside_the_books
-            )
+            and self._has_passed(placement)
         )
 
 
@@ -283,8 +271,38 @@ def day_due(row: Transaction | Transfer, calendar: PayCalendar) -> date:
     return day_put_by_hand(row, calendar) or row.occurs_on
 
 
+def has_passed(
+    resolved: ResolvedRecurrence, calendar: PayCalendar, day: date, today: date,
+) -> bool:
+    """Whether *day*, a date of a schedule, is one nothing unpaid can be due on any more.
+
+    **One an opening balance counts has passed, the day its account opens** (a Decision on
+    step#5216, task#6738).  What the account held at the end of that day has the day's money
+    in it, so a bill put there would never leave the account.  No account opens after today,
+    so it is today at the latest, and the next day it is before today like any other.
+
+    Asked of every date a schedule gives, so all of them read that one day alike: which row a
+    pass moves (:class:`LineDates`), whether a place no row holds is still to be paid
+    (:meth:`~app.services.line_places.DefinitionLine.places`), what a date gone by says of
+    each bill (:mod:`app.services.next_due`), where a new repeat starts by itself
+    (:meth:`~app.services.new_rhythm.NewRhythm.proposed`) and the edit page's list
+    (:mod:`app.services.coming_dates`).
+
+    Args:
+        resolved: The schedule, its accounts' openings attached.
+        calendar: The owner's pay calendar.
+        day: One of its dates.
+        today: The owner's day.
+
+    Returns:
+        ``True`` before today, and for a day whose row an opening balance would hold
+        (:func:`~app.services.recurrence.books_admit`).
+    """
+    return day < today or not books_admit(resolved, calendar, day)
+
+
 def takes_its_new_day(
-    new: OccurrencePlacement, today: date, *, is_there_now: bool, by_hand: bool,
+    new: OccurrencePlacement, *, is_past: bool, is_there_now: bool, by_hand: bool,
     is_typed: bool,
 ) -> bool:
     """Whether an unpaid row moves to *new*, the date its line now gives it.
@@ -294,13 +312,13 @@ def takes_its_new_day(
 
     Args:
         new: That date, and the paycheck that funds it.
-        today: The owner's day.
+        is_past: Whether it is one nothing unpaid can be due on (:func:`has_passed`).
         is_there_now: Whether *new*'s date is the one its row answers and the day it is due.
         by_hand: Whether its owner put its row where it is (:func:`put_by_hand`).
         is_typed: Whether the save was given *new*'s date for this very occurrence.
 
     Returns:
-        ``True`` for another day than it has, of today or later (**ruling#5204**) and in a
+        ``True`` for another day than it has, not passed (**ruling#5204**) and in a
         saved paycheck, unless its owner put the row elsewhere.  **A date typed for it since
         is the later word**: a bill carried into the next paycheck and then typed as due the
         25th is due the 25th (**ruling#5860**), where a later one also moved by hand stays.
@@ -309,7 +327,7 @@ def takes_its_new_day(
     """
     return (
         new.period is not None and new.period.period_id is not None
-        and not is_there_now and new.occurrence >= today
+        and not is_there_now and not is_past
         and (is_typed or not by_hand)
     )
 
@@ -466,6 +484,7 @@ __all__ = [
     "day_put_by_hand",
     "end_that_follows",
     "endless",
+    "has_passed",
     "last_admitted",
     "put_by_hand",
     "schedule_names",

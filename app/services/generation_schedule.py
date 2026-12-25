@@ -195,18 +195,13 @@ class GenerationSchedule:
             typed day (``recurrence_rules.starts_on``).
         is_an_edit: Whether an owner's own save runs the pass.  ``False`` from a door that
             edits nothing: an unarchive, a loan's sync, a rebuilt pay calendar, a card's
-            corrected terms.  Such a pass differs in two ways:
-
-            * **It states no price**, so a row holding an amount of its own that no owner
-              typed keeps it.  Such a row is a planned paycheck whose salary profile was
-              deactivated (:func:`~app.services.salary_profile_service.archive_profile`):
-              it holds what that paycheck was worth, which the definition's one price
-              cannot say.  An edit, and the profile turned back on, price it again.
-              step#6183 deletes this half with the last such row.
-            * **It has no refusal to give**, so a row keeps its day where the books already
-              hold the date its line now gives it
-              (:attr:`~app.services._line_dates.LineDates.inside_the_books`).  An edit
-              moves it there and its door refuses the save (ruling **R-PC91**).
+            corrected terms.  **Such a pass states no price**, so a row holding an amount
+            of its own that no owner typed keeps it.  Such a row is a planned paycheck whose
+            salary profile was deactivated
+            (:func:`~app.services.salary_profile_service.archive_profile`): it holds what
+            that paycheck was worth, which the definition's one price cannot say.  An edit,
+            and the profile turned back on, price it again.  step#6183 deletes this with
+            the last such row.
         takes_effect: When an owner's save says its changes do (:class:`TakesEffect`);
             ``None`` for a pass that is no such save, which gives every row it keeps the
             definition's account, category and type.  **It is not where the schedule is

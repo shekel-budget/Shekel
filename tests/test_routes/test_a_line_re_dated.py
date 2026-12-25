@@ -445,15 +445,16 @@ def test_a_new_day_of_today_on_books_opened_today_is_refused(
     """Books opened today, Feb 16, due the 18th, moved to the 16th: the save is refused.
 
     What the account held at the end of its opening day already has that day's payments in
-    it, so February due today would count twice (ruling R-PC91).  Nothing is saved.
+    it, so February due today would count twice (ruling R-PC91).  Nothing is saved.  What it
+    says is for a date nothing can be due on (a Decision on step#5216, task#6738); beside a
+    change of how often, ``test_a_date_typed_on_the_opening_day``.
     """
     definition = _paid_from_books_opened_on(seed_user, kind, _FEB_16, _FEB_18)
     before = _line(definition, seed_periods)
 
     page = _edit(auth_client, definition, starts_on="2026-02-16").data.decode()
 
-    assert "This change cannot be saved" in page
-    assert "due 2026-02-16" in page
+    assert "be due Feb 16, 2026. That day is already counted in an opening balance" in page
     db.session.expire_all()
     assert definition.recurrence_rule.starts_on == _FEB_18
     assert _line(definition, seed_periods) == before

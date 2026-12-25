@@ -53,6 +53,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import transfer_service
+from app.services._line_dates import has_passed
 from app.services.line_places import (
     DefinitionLine,
     LinePlace,
@@ -288,11 +289,14 @@ class NewRhythm:
             first payday from Jan 1.  **Never the day of one its owner deleted** (step#5216's
             task#6408), which that row would answer: with Mar 10 deleted, every 2 months
             starts Apr 10.  A deleted one covers no more than its day, so every paycheck
-            still starts Mar 6.
+            still starts Mar 6.  **Nor one its accounts' opening balances count**
+            (:func:`~app.services._line_dates.has_passed`).
         """
         return next(
             day for day in self._dates_from(self.opens_on())
-            if day not in self._days_deleted
+            if day not in self._days_deleted and not has_passed(
+                self.resolved, self.line.ctx.calendar(), day, self.line.today,
+            )
         )
 
     @cached_property

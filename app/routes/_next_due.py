@@ -6,6 +6,9 @@ What the date typed in a bill's or a transfer's edit form does to its schedule i
 update routes make for it, before anything else reads the submission, and it tells the
 owner what they need to hear: why a date is refused, or that one changed nothing.
 
+**The edit page's list settles the same date on the same description of what the save leaves**
+(:func:`definition_left`), so the two cannot part.
+
 A payment whose loan sets its dates has none typed.  The transfer route settles those here
 too (:func:`settle_loan_dates_for_update`), once it knows which account the save leaves it
 paying into.
@@ -37,6 +40,44 @@ from app.services.recurring_definition import UnsavedDefinition
 from app.utils.dates import display_today
 
 
+#: The accounts a definition moves money in, as its form and its row both name them.
+DEFINITION_ACCOUNTS = ("to_account_id", "account_id", "from_account_id")
+
+
+def definition_left(
+    template: TransactionTemplate | TransferTemplate, data: dict[str, Any],
+    ctx: BalanceContext,
+) -> UnsavedDefinition:
+    """Return what saving *data* would leave *template* as, but for how it repeats.
+
+    **Every account it moves money in is named**, for the one whose opening balance counts a
+    day (step#5216, task#6738).  The save named the account a transfer pays into and no
+    other, so it took a bill's due date that the page's list had just refused.
+
+    Args:
+        template: The definition being edited, owner-checked by the route, before any write.
+        data: The validated payload.  An account it does not mention stays the stored one: a
+            transfer pinned to its loan posts no destination.  **Each it does mention is the
+            owner's, checked by the caller already**: its opening day is read, and a refusal
+            names it.
+        ctx: The request's read pass, for its owner's schedule.
+
+    Returns:
+        The :class:`~app.services.recurring_definition.UnsavedDefinition`.
+
+    Raises:
+        ValidationError: The form's "Starting with" names a paycheck its owner has not got
+            (:func:`~app.routes._leftover_answer.stated_answer`).
+    """
+    return UnsavedDefinition(
+        **{
+            field: data.get(field, getattr(template, field, None))
+            for field in DEFINITION_ACCOUNTS
+        },
+        leftover_setting=setting_left(template, data, ctx.calendar(), display_today()),
+    )
+
+
 def settle_next_due_for_update(
     template: TransactionTemplate | TransferTemplate,
     data: dict[str, Any],
@@ -57,10 +98,11 @@ def settle_next_due_for_update(
     Args:
         template: The definition being edited, owner-checked by the route, before any
             write.
-        data: The validated payload, read for the account a transfer is moved to and for
-            what it says of a bill's money left over, which makes it an envelope or not in
-            each paycheck.  That account must already be ownership-checked: a repeat on a
-            card's due dates reads that card's terms.
+        data: The validated payload, read for the accounts the save leaves and for what it
+            says of a bill's money left over, which makes it an envelope or not in each
+            paycheck.  Those accounts must already be ownership-checked
+            (:func:`definition_left`): a repeat on a card's due dates reads that card's terms
+            too.
         submission: What the edit form stated about the recurrence.
         pass_ctx: The read pass the route built before any write.
         redirect: Where a refusal sends the owner (the edit form).
@@ -69,21 +111,17 @@ def settle_next_due_for_update(
         The settled :class:`~app.services.recurrence.RecurrenceSubmission`, or the
         redirect the caller returns verbatim.
     """
-    pays_into = data.get("to_account_id", getattr(template, "to_account_id", None))
-    if bounds_are_the_loans(template, pass_ctx) or a_move_gives_its_dates_to_a_loan(
-        template, pays_into,
-    ):
-        return submission
-    today = display_today()
     try:
-        leftover = setting_left(template, data, pass_ctx.calendar(), today)
+        leaves = definition_left(template, data, pass_ctx)
     except ValidationError as refused:
         flash(str(refused), "danger")
         return redirect.to_response()
+    if bounds_are_the_loans(template, pass_ctx) or a_move_gives_its_dates_to_a_loan(
+        template, leaves.to_account_id,
+    ):
+        return submission
     settled = settle_next_due(
-        template, submission,
-        definition=UnsavedDefinition(to_account_id=pays_into, leftover_setting=leftover),
-        ctx=pass_ctx, today=today,
+        template, submission, definition=leaves, ctx=pass_ctx, today=display_today(),
     )
     if settled.refusal is not None:
         flash(settled.refusal, "danger")
@@ -137,10 +175,7 @@ def settle_loan_dates_for_update(
         line, submission.applied_to(template.recurrence_rule),
     ):
         return submission
-    leaves = UnsavedDefinition(
-        to_account_id=data.get("to_account_id", template.to_account_id),
-        from_account_id=data.get("from_account_id", template.from_account_id),
-    )
+    leaves = definition_left(template, data, pass_ctx)
     if not (
         bounds_are_the_loans(template, pass_ctx)
         or a_move_gives_its_dates_to_a_loan(template, leaves.to_account_id)
@@ -153,4 +188,9 @@ def settle_loan_dates_for_update(
     return settled.submission
 
 
-__all__ = ["settle_loan_dates_for_update", "settle_next_due_for_update"]
+__all__ = [
+    "DEFINITION_ACCOUNTS",
+    "definition_left",
+    "settle_loan_dates_for_update",
+    "settle_next_due_for_update",
+]

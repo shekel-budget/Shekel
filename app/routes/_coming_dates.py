@@ -18,7 +18,6 @@ It writes nothing.  Route-layer because it reads ``request``; the leading unders
 the module as route-internal.
 """
 import logging
-from typing import Any
 
 from flask import render_template, request
 from flask_login import current_user
@@ -30,8 +29,8 @@ from app.enums import TxnTypeEnum
 from app.exceptions import ValidationError
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
-from app.routes._leftover_answer import setting_left
 from app.routes._loan_destination import left_to_its_loan
+from app.routes._next_due import DEFINITION_ACCOUNTS, definition_left
 from app.routes._recurrence_form_refusals import (
     a_move_gives_its_dates_to_a_loan,
     bounds_are_the_loans,
@@ -51,7 +50,6 @@ from app.services.coming_dates import (
 )
 from app.services.line_places import DefinitionLine
 from app.services.recurrence import RecurrenceResolutionError
-from app.services.recurring_definition import UnsavedDefinition
 from app.utils.dates import display_today
 
 logger = logging.getLogger(__name__)
@@ -89,9 +87,11 @@ def coming_dates_fragment(
             type(template).__name__, template.id, refused.messages,
         )
         return muted(NOTHING_TO_PREVIEW)
+    for account in DEFINITION_ACCOUNTS:
+        owned_account_id(data.get(account))
     ctx = BalanceContext.build(current_user.id)
     try:
-        definition = _named_definition(template, data, ctx)
+        definition = definition_left(template, data, ctx)
     except ValidationError as refused:
         return muted(str(refused))
     line = DefinitionLine.of(template, ctx, display_today())
@@ -117,36 +117,6 @@ def coming_dates_fragment(
     return render_template(
         "_coming_dates.html", listed=listed, shown=shown, folded=folded, after=after,
         noun=_noun(template),
-    )
-
-
-def _named_definition(
-    template: TransactionTemplate | TransferTemplate, data: dict[str, Any],
-    ctx: BalanceContext,
-) -> UnsavedDefinition:
-    """Return what the save would leave *template* as, its accounts owner-checked, or abort 404.
-
-    Args:
-        template: The definition being edited.
-        data: What the form stated.  An account it does not mention stays the stored one:
-            a transfer pinned to its loan posts no destination.
-        ctx: The request's read pass, for its owner's schedule.
-
-    Returns:
-        The :class:`~app.services.recurring_definition.UnsavedDefinition`.
-
-    Raises:
-        ValidationError: The form's "Starting with" names a paycheck its owner has not got
-            (:func:`~app.routes._leftover_answer.stated_answer`), which the save refuses in
-            the same words.
-    """
-    named = {
-        field: owned_account_id(data.get(field, getattr(template, field, None)))
-        for field in ("to_account_id", "account_id", "from_account_id")
-    }
-    return UnsavedDefinition(
-        **named,
-        leftover_setting=setting_left(template, data, ctx.calendar(), display_today()),
     )
 
 

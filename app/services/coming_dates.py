@@ -31,7 +31,7 @@ from datetime import date
 from heapq import merge
 from operator import attrgetter
 
-from app.services._line_dates import stays_from_before, takes_its_new_day
+from app.services._line_dates import has_passed, stays_from_before, takes_its_new_day
 from app.services.line_places import DefinitionLine, LinePlace
 from app.services.line_start import BeginningLine, once_it_begins
 from app.services.loan_next_due import settle_on_its_loan
@@ -518,7 +518,8 @@ def _on_its_dates(
             continue
         paycheck = paycheck_of(one.day, calendar, saved.placement)
         if takes_its_new_day(
-            OccurrencePlacement(one.day, row.number, paycheck), line.today,
+            OccurrencePlacement(one.day, row.number, paycheck),
+            is_past=has_passed(saved, calendar, one.day, line.today),
             is_there_now=row.day == row.due == one.day,
             by_hand=row.is_by_hand, is_typed=row.number == typed_place,
         ):

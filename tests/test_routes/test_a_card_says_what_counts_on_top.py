@@ -152,14 +152,16 @@ class TestTheBalanceForm:
         """$55.00 bought from checking and not posted: no line about counting on top.
 
         The available balance typed there has it out already, 1,000 - 55 = $945.00, so
-        the records leave it out too (step#1226's Decision).
+        the records leave it out too (step#1226's Decision).  It checks the records, so
+        the form says whether the two match (ruling#7032).
         """
         row = _envelope(seed_user, seed_periods[1], "500.00")
         bought(row, Decimal("55.00"), _JAN_18)
         db.session.commit()
         words = _words(_preview(auth_client, seed_user["account"], _JAN_20, "945.00"))
 
-        assert "your records agree with this balance" in words
+        assert "Your records $945.00 You typed $945.00 Difference $0.00" in words
+        assert "They match." in words
         assert "count on top" not in words
 
 

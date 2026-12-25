@@ -23,7 +23,7 @@ from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import amounts_by_key
 from app.services.grid_view_service import drawn_status
 from tests._cards import DRAWN_CREDIT, add_card_with_its_payoff
-from tests._events import paid
+from tests._events import events_of, paid
 from tests._test_helpers import one_off_row_of, priced_alone
 
 
@@ -73,7 +73,7 @@ class TestCreditPaybackBalance:
 
             # Drawn as Credit, its $75.00 moved on the card and none on checking.
             assert drawn_status(txn) == DRAWN_CREDIT
-            assert [(m.account_id, m.amount) for m in txn.entries] == [
+            assert [(m.side.account_id, m.amount) for m in events_of(txn)] == [
                 (card.id, Decimal("75.00")),
             ]
 

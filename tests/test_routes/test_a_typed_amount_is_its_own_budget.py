@@ -22,6 +22,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import transaction_service
 from app.services.amount_ownership import owns_its_amount
+from tests._events import events_of
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
@@ -336,4 +337,4 @@ class TestAZeroOfItsOwnIsNotAZeroTotal:
             db.session.expire_all()
             row = db.session.get(Transaction, target.id)
             assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert sum(entry.amount for entry in row.entries) == Decimal("100.00")
+            assert sum(moved.amount for moved in events_of(row)) == Decimal("100.00")

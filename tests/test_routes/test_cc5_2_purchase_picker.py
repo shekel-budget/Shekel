@@ -33,10 +33,10 @@ from pathlib import Path
 
 from app.extensions import db
 from app.models.account import Account
-from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from app.services.movement_account import owner_accounts, paid_from_accounts
 from app.utils.dates import display_today
+from tests._events import Plan, event, events_of
 from tests._test_helpers import (
     capture_sql_statements,
     create_account_of_type,
@@ -85,7 +85,7 @@ def _swipe(
     "Paid from" *account_id*, or the row's account; given *card*, ticked CC
     with *card* picked, which is how a purchase goes on a card.
     """
-    return entry_service.create_entry(
+    recorded = entry_service.create_entry(
         row.id, user_id,
         entry_service.EntryDetails(
             figure=typed(Decimal(amount)), description=description,
@@ -94,6 +94,7 @@ def _swipe(
             card_account_id=None if card is None else card.id,
         ),
     )
+    return event(recorded.id)
 
 
 def _inline_list(html, txn_id, prefix="tp"):
@@ -307,11 +308,10 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
             assert len(offered) == 3
             for account in offered:
                 written = _swipe(row, seed_user["user"].id, account_id=account.id)
-                assert written.account_id == account.id
+                assert written.side.account_id == account.id
             db.session.commit()
             assert sorted(
-                e.account_id for e in
-                db.session.query(TransactionEntry).filter_by(transaction_id=row.id)
+                one.side.account_id for one in events_of(row)
             ) == sorted(a.id for a in offered)
 
 
@@ -532,10 +532,8 @@ class TestThePickerRendersOnEverySurface:
         assert swipe.status_code == 200 and own.status_code == 200
         with app.app_context():
             entries = {
-                e.description: (e.id, e.account_id)
-                for e in db.session.query(TransactionEntry).filter_by(
-                    transaction_id=row_id,
-                )
+                one.description: (one.ref, one.side.account_id)
+                for one in events_of(Plan(row_id))
             }
         assert {d: a for d, (_, a) in entries.items()} == {
             "Kroger": savings_id, "Pharmacy": seed_user["account"].id,

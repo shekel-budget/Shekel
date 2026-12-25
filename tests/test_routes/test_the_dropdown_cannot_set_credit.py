@@ -29,6 +29,7 @@ from app.services import status_seam, transaction_service
 from app.utils.balance_predicates import is_balance_contributing
 from app.utils.dates import display_today
 from tests._cards import add_card
+from tests._events import events_of
 from tests._test_helpers import add_txn, unheld_status_id
 from tests.test_routes._statement_forms import ReconcileFormReader
 
@@ -117,7 +118,7 @@ class TestASaveCannotSetCredit:
         after = _fresh(row.id)
         assert after.status_id == projected
         assert (after.notes, after.version_id) == (None, version), "nothing written"
-        assert not after.entries, "no movement on the card"
+        assert not events_of(after), "no movement on the card"
         assert is_balance_contributing(after), "the $800 stays in checking's projection"
 
 

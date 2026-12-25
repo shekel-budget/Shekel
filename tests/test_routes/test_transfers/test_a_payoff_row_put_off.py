@@ -37,6 +37,7 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from tests._cards import payoffs_around_a_charge
+from tests._events import event_of
 from tests.test_routes._statement_forms import form_fields
 
 _ZERO = Decimal("0.00")
@@ -297,5 +298,5 @@ def test_cancelled_the_payoff_is_paid_the_next_paycheck(
         db.session.expire_all()
         paid = db.session.get(Transfer, after.id)
         assert paid.status_id == ref_cache.status_id(StatusEnum.DONE)
-        assert paid.settled_figure == _OWED
+        assert event_of(paid).amount == _OWED
         assert _shown(auth_client, later, checking) == _ZERO

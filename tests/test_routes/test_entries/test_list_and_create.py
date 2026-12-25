@@ -7,11 +7,11 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.models.ref import TransactionType
 from app.utils.dates import display_today
 
 from tests._cards import add_card
+from tests._events import all_events, event, event_of, events_of
 from tests._test_helpers import create_account_of_type, one_off_row_of
 
 from ._helpers import _add_entry, _create_other_user_txn
@@ -121,7 +121,7 @@ class TestListEntries:
             entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.get(
-                f"/transactions/{txn.id}/entries?editing={entry.id}",
+                f"/transactions/{txn.id}/entries?editing={entry.ref}",
             )
             assert resp.status_code == 200
             # Edit form uses hx-patch for submission.
@@ -168,12 +168,9 @@ class TestCreateEntry:
             assert b"50.00" in resp.data
 
             # Verify database state.
-            entries = db.session.query(TransactionEntry).filter_by(
-                transaction_id=txn.id,
-            ).all()
-            assert len(entries) == 1
-            assert entries[0].amount == Decimal("50.00")
-            assert entries[0].description == "Kroger"
+            entry = event_of(txn)
+            assert entry.amount == Decimal("50.00")
+            assert entry.description == "Kroger"
 
     def test_create_credit_entry(
         self, app, auth_client, seed_user, seed_periods,
@@ -200,10 +197,7 @@ class TestCreateEntry:
             )
             assert resp.status_code == 200
 
-            entry = db.session.query(TransactionEntry).filter_by(
-                transaction_id=txn.id,
-            ).one()
-            assert entry.account_id == card.id
+            assert event_of(txn).side.account_id == card.id
             assert b'title="On Visa"' in resp.data
 
     def test_create_minimum_fields(
@@ -223,10 +217,8 @@ class TestCreateEntry:
             )
             assert resp.status_code == 200
 
-            entry = db.session.query(TransactionEntry).filter_by(
-                transaction_id=txn.id,
-            ).one()
-            assert entry.account_id == txn.account_id
+            entry = event_of(txn)
+            assert entry.side.account_id == txn.account_id
             assert entry.amount == Decimal("25.50")
 
     def test_validation_error_zero_amount(
@@ -347,7 +339,7 @@ class TestCreateEntry:
         self, app, auth_client, seed_user, seed_periods,
         seed_entry_template,
     ):
-        """Created entry's user_id matches the authenticated user."""
+        """The created entry is recorded by the authenticated user."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
             auth_client.post(
@@ -359,10 +351,7 @@ class TestCreateEntry:
                 },
             )
 
-            entry = db.session.query(TransactionEntry).filter_by(
-                transaction_id=txn.id,
-            ).one()
-            assert entry.user_id == seed_user["user"].id
+            assert event_of(txn).record.recorded_by_id == seed_user["user"].id
 
 
 # ---- Future entry date refused (plan step X-c0, ruling R-M) -------------
@@ -400,9 +389,7 @@ class TestAFutureEntryDateIsRefusedAtTheRoute:
 
             assert resp.status_code == 400
             assert b"cannot be in the future" in resp.data
-            assert db.session.query(TransactionEntry).filter_by(
-                transaction_id=txn.id,
-            ).count() == 0
+            assert not events_of(txn)
 
     def test_post_with_todays_date_succeeds(
         self, app, auth_client, seed_user, seed_periods,
@@ -428,10 +415,7 @@ class TestAFutureEntryDateIsRefusedAtTheRoute:
             )
 
             assert resp.status_code == 200
-            entry = db.session.query(TransactionEntry).filter_by(
-                transaction_id=txn.id,
-            ).one()
-            assert entry.purchased_on == today
+            assert event_of(txn).happened_on == today
 
     def test_patch_moving_a_date_forward_is_refused(
         self, app, auth_client, seed_periods,
@@ -443,19 +427,17 @@ class TestAFutureEntryDateIsRefusedAtTheRoute:
             entry = _add_entry(
                 txn, "50.00", "Kroger", purchased_on=display_today() - timedelta(days=2),
             )
-            original = entry.purchased_on
+            original = entry.happened_on
             tomorrow = display_today() + timedelta(days=1)
 
             resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
                 data={"purchased_on": tomorrow.isoformat()},
             )
 
             assert resp.status_code == 400
             db.session.expire_all()
-            assert db.session.get(
-                TransactionEntry, entry.id,
-            ).purchased_on == original
+            assert event(entry.ref).happened_on == original
 
     def test_the_edit_picker_is_bounded_at_the_users_today(
         self, app, auth_client, seed_periods,
@@ -471,7 +453,7 @@ class TestAFutureEntryDateIsRefusedAtTheRoute:
             entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.get(
-                f"/transactions/{txn.id}/entries?editing={entry.id}",
+                f"/transactions/{txn.id}/entries?editing={entry.ref}",
             )
 
             assert resp.status_code == 200
@@ -521,13 +503,12 @@ class TestASignIsPICKEDAndNeverTyped:
             entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
                 data={"amount": "-45.00", "direction": "charge"},
             )
 
             assert resp.status_code == 422
-            db.session.refresh(entry)
-            assert entry.amount == Decimal("50.00"), (
+            assert event(entry.ref).amount == Decimal("50.00"), (
                 "the refused edit must not have written anything"
             )
 
@@ -548,7 +529,7 @@ class TestASignIsPICKEDAndNeverTyped:
             )
 
             assert resp.status_code == 422
-            assert db.session.query(TransactionEntry).count() == 0
+            assert not all_events()
 
     def test_PICKING_refund_is_what_stores_a_negative(
         self, app, auth_client, seed_user, seed_periods,
@@ -573,7 +554,7 @@ class TestASignIsPICKEDAndNeverTyped:
             )
 
             assert resp.status_code == 200
-            [entry] = db.session.query(TransactionEntry).all()
+            [entry] = all_events()
             assert entry.amount == Decimal("-45.00")
 
     def test_FLIPPING_the_control_flips_a_stored_purchase(
@@ -590,13 +571,12 @@ class TestASignIsPICKEDAndNeverTyped:
             entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
                 data={"amount": "50.00", "direction": "refund"},
             )
 
             assert resp.status_code == 200
-            db.session.refresh(entry)
-            assert entry.amount == Decimal("-50.00")
+            assert event(entry.ref).amount == Decimal("-50.00")
 
     def test_an_AMOUNT_without_its_DIRECTION_is_refused(
         self, app, auth_client, seed_periods,
@@ -615,13 +595,12 @@ class TestASignIsPICKEDAndNeverTyped:
             entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
                 data={"amount": "75.00"},
             )
 
             assert resp.status_code == 422
-            db.session.refresh(entry)
-            assert entry.amount == Decimal("50.00")
+            assert event(entry.ref).amount == Decimal("50.00")
 
     def test_an_edit_touching_NEITHER_still_works(
         self, app, auth_client, seed_periods,
@@ -638,14 +617,14 @@ class TestASignIsPICKEDAndNeverTyped:
             entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
                 data={"description": "Kroger Market"},
             )
 
             assert resp.status_code == 200
-            db.session.refresh(entry)
-            assert entry.description == "Kroger Market"
-            assert entry.amount == Decimal("50.00")
+            renamed = event(entry.ref)
+            assert renamed.description == "Kroger Market"
+            assert renamed.amount == Decimal("50.00")
 
     def test_BOTH_forms_render_the_direction_control(
         self, app, auth_client, seed_periods,
@@ -667,7 +646,7 @@ class TestASignIsPICKEDAndNeverTyped:
                 f"/transactions/{txn.id}/entries",
             ).data.decode()
             editing = auth_client.get(
-                f"/transactions/{txn.id}/entries?editing={entry.id}",
+                f"/transactions/{txn.id}/entries?editing={entry.ref}",
             ).data.decode()
 
             assert listing.count('name="direction"') == 1, (
@@ -724,11 +703,8 @@ class TestTheAddFormNamesAnAccount:
             )
             assert resp.status_code == 200
 
-            entry = db.session.query(TransactionEntry).filter_by(
-                transaction_id=txn.id,
-            ).one()
-            assert entry.account_id == savings.id
-            assert entry.transaction.account_id == seed_user["account"].id
+            assert event_of(txn).side.account_id == savings.id
+            assert txn.account_id == seed_user["account"].id
 
     def test_another_owners_account_is_404_as_a_designed_fragment(
         self, app, auth_client, seed_user, seed_periods, seed_entry_template,
@@ -755,9 +731,7 @@ class TestTheAddFormNamesAnAccount:
                 assert resp.status_code == 404, foreign_id
                 assert resp.headers.get("Shekel-Designed-Fragment") == "1"
                 assert b"Account not found." in resp.data
-            assert db.session.query(TransactionEntry).filter_by(
-                transaction_id=txn.id,
-            ).count() == 0
+            assert not events_of(txn)
 
     def test_the_cc_box_beside_the_card_is_refused(
         self, app, auth_client, seed_user, seed_periods, seed_entry_template,
@@ -789,6 +763,4 @@ class TestTheAddFormNamesAnAccount:
             assert (
                 'set "Paid from" back to Checking; if it did not, untick CC.'
             ) in html.unescape(resp.get_data(as_text=True))
-            assert db.session.query(TransactionEntry).filter_by(
-                transaction_id=txn.id,
-            ).count() == 0
+            assert not events_of(txn)

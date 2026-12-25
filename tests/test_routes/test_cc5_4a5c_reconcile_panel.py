@@ -32,6 +32,7 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from tests._events import payment_of
 from tests._test_helpers import (
     create_account_of_type,
     create_transfer,
@@ -137,7 +138,7 @@ class TestAZeroBoxIsRefused:
             assert response.headers.get("Shekel-Designed-Fragment") == "1"
             assert _HOTEL_REFUSED in response.data.decode()
             assert _status(hotel_id) == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert db.session.get(Transaction, hotel_id).covering_movements == []
+            assert payment_of(db.session.get(Transaction, hotel_id)) is None
 
     def test_a_zero_box_left_unticked_is_not_read(
         self, app, auth_client, seed_user, seed_periods_today,

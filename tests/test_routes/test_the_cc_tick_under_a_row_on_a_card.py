@@ -24,12 +24,11 @@ from werkzeug.datastructures import MultiDict
 
 from app.enums import CardItemKindEnum
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.services.balance_at import BalanceContext, cash_balance_at
 from app.utils.dates import display_today
 from tests._card_items import charged_under
 from tests._cards import add_card, add_savings
-from tests._events import bought, purchases_of
+from tests._events import bought, event, purchases_of
 from tests._test_helpers import (
     current_pay_period,
     generate_row_of,
@@ -100,7 +99,7 @@ def _owed(seed_user, *accounts):
 def _account_of(purchase_id):
     """The account the stored purchase *purchase_id* is on."""
     db.session.expire_all()
-    return db.session.get(TransactionEntry, purchase_id).account_id
+    return event(purchase_id).side.account_id
 
 
 def _shell_through_the_add_form(client, seed_user, row, change):

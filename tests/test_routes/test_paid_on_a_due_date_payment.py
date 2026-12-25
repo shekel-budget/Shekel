@@ -34,13 +34,11 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from app import ref_cache
-from app.enums import CardPaymentModeEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import CardPaymentModeEnum, StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext, balance_at
-from app.services.settle_day import SettleDay, recorded_settle_day
-from app.services.transfer_legs import transfer_sides
-from tests._events import shown
+from tests._events import BankDay, HowKnown, event_of, shown
 from tests._test_helpers import freeze_today
 from tests.test_routes._statement_forms import form_fields
 from tests.test_services.test_card_payment_price import (
@@ -88,17 +86,14 @@ def _scheduled(seed_user, seed_periods):
 
 
 def _days(row):
-    """Both sides' recorded days of *row*, expense side first, read fresh."""
+    """The bank day of each side of *row*, the account the money left first, read fresh."""
     db.session.expire_all()
-    return [
-        recorded_settle_day(leg.record)
-        for leg in transfer_sides(db.session.get(Transfer, row.id))
-    ]
+    return [side.bank_day for side in event_of(db.session.get(Transfer, row.id)).sides]
 
 
 def _borrowed(day):
     """What a side with no evidence of its own records on *day*."""
-    return SettleDay(day=day, basis=SettledDayBasisEnum.BORROWED)
+    return BankDay(day, HowKnown.WORKED_OUT)
 
 
 def _press_paid(auth_client, row):
@@ -143,7 +138,7 @@ class TestAScheduledPaymentRecordsItsDueDate:
             _press_paid(auth_client, row)
 
             assert _days(row) == [_borrowed(_JAN_27), _borrowed(_JAN_27)]
-            assert db.session.get(Transfer, row.id).settled_figure == Decimal("800.00")
+            assert event_of(db.session.get(Transfer, row.id)).amount == Decimal("800.00")
             assert _owed(card, date(2026, 1, 26)) == Decimal("-800.00")
             assert _owed(card, _JAN_27) == Decimal("0.00")
 

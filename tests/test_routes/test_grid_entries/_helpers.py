@@ -12,11 +12,11 @@ from app.services.movement_account import OwnerAccounts, owner_accounts
 from app.services.entry_service import build_entry_lists_dict, build_entry_sums_dict
 from app.services.pay_calendar import FiledRow, calendar_for
 
+from tests._events import bought
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
     one_off_row_of,
-    purchase_row,
 )
 
 
@@ -154,9 +154,9 @@ def _add_entry(
         bank_day: The day the bank took it; ``None`` where that is not known yet.
 
     Returns:
-        The stored :class:`TransactionEntry`.
+        The purchase, as an :class:`~tests._events.Event`.
     """
-    return purchase_row(
+    return bought(
         txn, amount, purchased_on or date(2026, 4, 12),
         account=account, bank_day=bank_day, description=description,
     )

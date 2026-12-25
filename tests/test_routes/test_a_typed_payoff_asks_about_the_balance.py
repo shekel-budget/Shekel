@@ -39,7 +39,7 @@ from app.models.transfer import Transfer
 from app.services import cash_ledger, transfer_service
 from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import is_projected
-from tests._events import shown
+from tests._events import event_of, events_of, shown, side_on
 from tests._form_controls import BrowserHoldsThePress, press
 from tests._test_helpers import append_balance_assertion
 from tests.test_routes._statement_forms import form_fields, reconcile_offerable
@@ -153,6 +153,11 @@ def _press_paid(client, row):
     db.session.refresh(row)
 
 
+def _not_yet_in(row, card):
+    """The last balance typed for *card* that *row*, which is Paid, is said not to be in."""
+    return side_on(event_of(row), card).after_balance_id
+
+
 def _status(member):
     """*member*'s id as the Status menu posts it."""
     return str(ref_cache.status_id(member))
@@ -226,12 +231,15 @@ class TestThePopupAsks:
         _saved(client, row, amount="300.00", **_answer(balance, already_in))
 
         assert is_projected(row) is not already_in
-        assert row.after_balance_id == (None if already_in else balance)
+        if already_in:
+            assert _not_yet_in(row, card) is None
+        else:
+            assert row.after_balance_id == balance
         assert _ends_at(seed_user, card, payoff) == (_RIGHT[0], Decimal(owed), _RIGHT[2])
         if not already_in:
             _press_paid(client, row)
         assert _ends_at(seed_user, card, payoff) == _RIGHT
-        assert row.after_balance_id == (None if already_in else balance)
+        assert _not_yet_in(row, card) == (None if already_in else balance)
 
     @_ORDERS
     def test_marked_paid_in_the_same_save(
@@ -246,7 +254,7 @@ class TestThePopupAsks:
             **_answer(balance, already_in),
         )
 
-        assert row.settled_figure == Decimal("300.00")
+        assert event_of(row).amount == Decimal("300.00")
         assert _ends_at(seed_user, card, payoff) == _RIGHT
 
     @_ORDERS
@@ -265,8 +273,8 @@ class TestThePopupAsks:
         ).send(client).status_code == 200
 
         db.session.refresh(row)
-        assert row.settled_figure == Decimal("300.00")
-        assert row.after_balance_id == (None if already_in else balance)
+        assert event_of(row).amount == Decimal("300.00")
+        assert _not_yet_in(row, card) == (None if already_in else balance)
         assert _ends_at(seed_user, card, payoff) == _RIGHT
 
     def test_the_question_holds_paid_until_it_is_answered(self, client, card, payoff):
@@ -476,7 +484,7 @@ class TestTheAnswerAfterwards:
         _press_paid(client, row)
         _saved(client, row, settled_on_from=_JAN_15.isoformat())
 
-        assert row.after_balance_id is None
+        assert _not_yet_in(row, card) is None
         assert _ends_at(seed_user, card, payoff) == _INSIDE
 
     def test_an_answer_changed_beside_that_day_wins(self, client, seed_user, card, payoff):
@@ -492,7 +500,7 @@ class TestTheAnswerAfterwards:
             balance_answer=_said(balance, False),
         )
 
-        assert row.after_balance_id == balance
+        assert _not_yet_in(row, card) == balance
         assert _ends_at(seed_user, card, payoff) == _RIGHT
 
     def test_in_a_later_balance_it_still_came_after_the_first(self, client, card, payoff):
@@ -514,10 +522,10 @@ class TestTheAnswerAfterwards:
             balance_sent_on=_JAN_17.isoformat(),
         )
         assert not is_projected(row)
-        assert row.after_balance_id == first
+        assert _not_yet_in(row, card) == first
 
         _saved(client, row, balance_answer=_said(second, False))
-        assert row.after_balance_id == second
+        assert _not_yet_in(row, card) == second
 
 
 def _checking_typed(seed_user, holds, on=_JAN_17):
@@ -594,7 +602,7 @@ class TestThePayersListAsks:
 
         assert response.status_code == 200
         db.session.refresh(row)
-        assert row.settled_figure == Decimal("300.00")
+        assert event_of(row).amount == Decimal("300.00")
         assert _ends_at(seed_user, card, payoff) == _RIGHT
 
     def test_ticked_at_300_with_no_answer(self, client, seed_user, card, payoff):
@@ -611,6 +619,7 @@ class TestThePayersListAsks:
         db.session.expire_all()
         row = db.session.get(Transfer, row.id)
         assert is_projected(row)
+        assert not events_of(row)
         assert (row.settled_figure, row.after_balance_id) == (None, None)
 
     def test_ticked_as_it_asks(self, client, seed_user, card, payoff):
@@ -653,5 +662,5 @@ class TestThePayersListAsks:
 
         assert response.status_code == 200
         db.session.refresh(row)
-        assert (row.settled_figure, row.after_balance_id) == (Decimal("300.00"), None)
+        assert (event_of(row).amount, _not_yet_in(row, card)) == (Decimal("300.00"), None)
         assert _ends_at(seed_user, card, payoff) == _INSIDE

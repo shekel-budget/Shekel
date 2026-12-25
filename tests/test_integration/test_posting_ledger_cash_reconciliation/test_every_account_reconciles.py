@@ -31,7 +31,11 @@ from tests._ledger_reads import (
     linked_key_of,
     trial_balance,
 )
-from tests._records_oracle import posted_purchase_effect, settled_transfer_effect
+from tests._records_oracle import (
+    counted_moves,
+    posted_purchase_effect,
+    settled_transfer_effect,
+)
 from tests._test_helpers import (
     create_account_of_type,
     create_envelope_txn,
@@ -75,18 +79,16 @@ def _assert_every_settled_transaction_posts(user_id: int) -> None:
     )
     for txn in settled:
         if _signed_cash_effect(txn) == 0:
-            # A zero-effect settled row (no dated movement) books nothing.
+            # A zero-effect settled row (no payment, no posted purchase) books nothing.
             continue
-        # The row's movements (plan step X-bi-3a): a covered bill's money is
-        # its covering movement's, not the row's.
+        # What the row moved (plan step X-bi-3a): a paid bill's money is its
+        # payment's, not the row's.
         booked = Counter(
             (
-                txn.scenario_id, linked_key_of(_db.session, entry.account_id),
-                txn.pay_period_id, entry.settled_on,
-                entry.amount if txn.is_income else -entry.amount,
+                txn.scenario_id, linked_key_of(_db.session, account_id),
+                txn.pay_period_id, day, cash,
             )
-            for entry in txn.entries
-            if entry.settled_on is not None
+            for account_id, day, cash in counted_moves(txn)
         )
         short = booked - unmatched
         assert not short, (

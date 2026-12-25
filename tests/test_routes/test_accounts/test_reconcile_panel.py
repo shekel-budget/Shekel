@@ -11,7 +11,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.utils.dates import display_today
-from tests._events import paid
+from tests._events import events_of, paid
 from tests._test_helpers import (
     an_entered_day,
     append_balance_assertion,
@@ -60,7 +60,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
 
             entries = self._entries_of(txn.id)
             assert len(entries) == 3
-            assert all(e.settled_on is None for e in entries)
+            assert all(e.side.bank_day is None for e in entries)
             # The prompt rides along on the true-up's own response.  The copy
             # widened at plan step X-f2-c2 (ruling R-FD: the panel offers
             # deposits too, so it cannot say "purchases"); what this asserts is
@@ -87,7 +87,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             )
             self._true_up(auth_client, seed_user["account"].id, "4537.66")
             ticked, untouched = self._entries_of(txn.id)
-            ticked_id, untouched_id = ticked.id, untouched.id
+            ticked_id, untouched_id = ticked.ref, untouched.ref
 
             response = auth_client.post(
                 f"/accounts/{seed_user['account'].id}/reconcile",
@@ -96,9 +96,9 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             assert response.status_code == 200
             assert response.headers.get("HX-Trigger") == "balanceChanged"
 
-            by_id = {e.id: e for e in self._entries_of(txn.id)}
-            assert by_id[ticked_id].settled_on == display_today()
-            assert by_id[untouched_id].settled_on is None
+            by_id = {e.ref: e for e in self._entries_of(txn.id)}
+            assert by_id[ticked_id].side.bank_day.day == display_today()
+            assert by_id[untouched_id].side.bank_day is None
             # The re-rendered panel still offers the one left outstanding.
             assert b"249.71" in response.data
 
@@ -157,7 +157,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
                 auth_client, seed_user["account"].id, "5000.00",
                 observed_on=today - timedelta(days=7),
             )
-            entry_id = self._entries_of(txn.id)[0].id
+            entry_id = self._entries_of(txn.id)[0].ref
 
             listed = auth_client.get(
                 f"/accounts/{seed_user['account'].id}/reconcile",
@@ -178,7 +178,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             )
 
             assert response.status_code == 200
-            assert self._entries_of(txn.id)[0].settled_on is None
+            assert self._entries_of(txn.id)[0].side.bank_day is None
 
     def test_a_purchase_on_a_settled_parent_IS_offered(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -216,7 +216,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             paid(txn)
             db.session.commit()
             self._true_up(auth_client, seed_user["account"].id, "5000.00")
-            entry_id = self._entries_of(txn.id)[0].id
+            entry_id = self._entries_of(txn.id)[0].ref
 
             listed = auth_client.get(
                 f"/accounts/{seed_user['account'].id}/reconcile",
@@ -228,7 +228,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
                 data={"entry_ids": [str(entry_id)]},
             )
 
-            assert self._entries_of(txn.id)[0].settled_on is not None
+            assert self._entries_of(txn.id)[0].side.bank_day is not None
 
     def test_an_already_recorded_purchase_is_not_re_stamped(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -248,14 +248,14 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
                 ],
             )
             self._true_up(auth_client, seed_user["account"].id, "5000.00")
-            entry_id = self._entries_of(txn.id)[0].id
+            entry_id = self._entries_of(txn.id)[0].ref
 
             auth_client.post(
                 f"/accounts/{seed_user['account'].id}/reconcile",
                 data={"entry_ids": [str(entry_id)]},
             )
 
-            assert self._entries_of(txn.id)[0].settled_on == past
+            assert self._entries_of(txn.id)[0].side.bank_day.day == past
 
     def test_reconciling_one_account_does_not_touch_another(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -312,8 +312,8 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             self._true_up(auth_client, seed_user["account"].id, "5000.00")
             self._true_up(auth_client, account_b_id, "3000.00")
 
-            entry_a_id = self._entries_of(txn_a.id)[0].id
-            entry_b_id = self._entries_of(txn_b.id)[0].id
+            entry_a_id = self._entries_of(txn_a.id)[0].ref
+            entry_b_id = self._entries_of(txn_b.id)[0].ref
 
             # Reconcile account A, submitting BOTH ids -- the cross-account id
             # is exactly the forged submission the scope has to reject.
@@ -323,8 +323,10 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             )
             assert response.status_code == 200
 
-            assert self._entries_of(txn_a.id)[0].settled_on == display_today()
-            assert self._entries_of(txn_b.id)[0].settled_on is None
+            assert (
+                self._entries_of(txn_a.id)[0].side.bank_day.day == display_today()
+            )
+            assert self._entries_of(txn_b.id)[0].side.bank_day is None
 
     def test_the_stamped_day_is_the_ASSERTED_day_not_today(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -374,7 +376,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
                 Decimal("1000.00"), settle_instant_on(asserted_on),
             )
             db.session.commit()
-            entry_id = self._entries_of(txn.id)[0].id
+            entry_id = self._entries_of(txn.id)[0].ref
 
             # The panel offers it against the BACK-DATED day.
             listed = auth_client.get(f"/accounts/{account.id}/reconcile")
@@ -386,7 +388,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             )
             assert response.status_code == 200
 
-            stamped = self._entries_of(txn.id)[0].settled_on
+            stamped = self._entries_of(txn.id)[0].side.bank_day.day
             assert stamped == asserted_on
             assert stamped != display_today()
 
@@ -457,11 +459,12 @@ class TestTheReconcileRoutesUngradedBranches:
             )
             self._true_up(auth_client, seed_user["account"].id, "4537.66")
             lands, already = self._entries_of(txn.id)
-            lands_id, already_id = lands.id, already.id
+            lands_id, already_id = lands.ref, already.ref
             # The second entry is settled behind the panel's back -- the second
             # device.  The form still posts both ids.
             entry_service.update_entry(
-                already_id, already.user_id, settle_day=an_entered_day(past),
+                already_id, already.record.recorded_by_id,
+                settle_day=an_entered_day(past),
             )
             db.session.commit()
 
@@ -473,8 +476,8 @@ class TestTheReconcileRoutesUngradedBranches:
             assert response.status_code == 200
             assert b"had already been settled elsewhere" in response.data
             assert b"nothing was recorded" not in response.data
-            by_id = {e.id: e for e in self._entries_of(txn.id)}
-            assert by_id[lands_id].settled_on == display_today()
+            by_id = {e.ref: e for e in self._entries_of(txn.id)}
+            assert by_id[lands_id].side.bank_day.day == display_today()
 
     def test_a_submission_that_lands_on_NOTHING_says_something_else(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -491,7 +494,7 @@ class TestTheReconcileRoutesUngradedBranches:
                 [("106.86", past, False, None)],
             )
             self._true_up(auth_client, seed_user["account"].id, "4537.66")
-            entry_id = self._entries_of(txn.id)[0].id
+            entry_id = self._entries_of(txn.id)[0].ref
             entry_service.update_entry(
                 entry_id, txn.user_id, settle_day=an_entered_day(past),
             )
@@ -561,7 +564,10 @@ class TestTheReconcileRoutesUngradedBranches:
             assert b"changed while you were reconciling" in response.data
 
             db.session.expire_all()
-            assert db.session.get(Transaction, bill_id).settled_on is None
+            row = db.session.get(Transaction, bill_id)
+            assert not row.status.is_settled
+            assert row.settled_on is None
+            assert not events_of(row)
 
     def test_an_amount_box_submitted_WITHOUT_its_checkbox_is_inert(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -725,4 +731,5 @@ class TestTheReconcileRoutesUngradedBranches:
                 row = db.session.get(Transaction, row_id)
                 assert row.status_id == projected_id
                 assert row.settled_on is None
+                assert not events_of(row)
                 assert status_seam.recorded_settlement(row) is None

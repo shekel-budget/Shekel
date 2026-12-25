@@ -464,7 +464,7 @@ class TestTheSetupIsTheRemedyAMovementRefusalNames:
         books start on the loan's origination owing its original amount.
         """
         account = _unconfigured_loan(seed_user, db, "Paid On Its Record")
-        with pytest.raises(ValidationError, match=r"this loan is not set up yet"):
+        with pytest.raises(ValidationError, match=r"Paid On Its Record is not set up yet"):
             create_settled_transfer(
                 seed_user, db.session, seed_user["account"], account,
                 seed_periods[0], amount=Decimal("500.00"),

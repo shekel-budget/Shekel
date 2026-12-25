@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
+from app.services.balance_at import BalanceContext
 from tests._events import bought
 from tests._test_helpers import (
     one_off_row_of,
@@ -22,7 +23,11 @@ from tests._test_helpers import (
     make_expense_template,
 )
 from app.models.amount_ownership import AmountOwnership
-from app.utils.dates import display_today
+
+
+def _the_pages_day(seed_user):
+    """The day the page calls today: its read pass's, whatever timezone the process is in."""
+    return BalanceContext.build(seed_user["user"].id).as_of
 
 
 def _street_boxes(client):
@@ -479,7 +484,7 @@ class TestDashboardPulseRendering:
         """In words and to a screen reader, not by its shade alone."""
         with app.app_context():
             boxes = _street_boxes(auth_client)
-            today = display_today()
+            today = _the_pages_day(seed_user)
 
             assert [box for box in boxes if "Today," in box] == [
                 f"Today, {today.strftime('%a %-d')}"
@@ -500,7 +505,7 @@ class TestDashboardPulseRendering:
         today is still on time, so "overdue" is said of yesterday's alone.
         """
         with app.app_context():
-            cur, today = current_pay_period(seed_user["user"].id), display_today()
+            cur, today = current_pay_period(seed_user["user"].id), _the_pages_day(seed_user)
             for name, days in (("Late", -1), ("Now", 0), ("Third", 3), ("Fourth", 4)):
                 _add_txn(
                     db.session, seed_user, cur, name, "10.00",

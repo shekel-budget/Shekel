@@ -41,6 +41,7 @@ from app.services.transfer_service._balance_question import (
     balance_question,
     days_a_statement_shows,
     record_balance_answer,
+    record_yes,
     said_as,
 )
 from app.services.transfer_service._paying_balance import (
@@ -162,8 +163,8 @@ def settle_as_said(
 ) -> None:
     """Mark a payment Paid by the bank line matched to it, as he answered.
 
-    The answer about the card is stored first, since the settle dates the card's side by
-    it, and the one about the paying account last, on the record the settle writes.
+    A No about the card is stored first, since the settle dates the card's side by it; a
+    Yes, and the answer about the paying account, last, on the records the settle writes.
 
     Args:
         asks: What the line left him to say.
@@ -180,4 +181,5 @@ def settle_as_said(
         transfer.id, transfer.user_id, submitted=submitted,
         side_days=days_a_statement_shows(transfer, line, asks.about, said),
     )
+    record_yes(transfer, said)
     record_paying_answer(transfer, said.paying)

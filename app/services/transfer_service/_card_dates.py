@@ -231,7 +231,7 @@ def balance_it_came_after(payment: DatedPayment) -> CashAnchorFact | None:
     every later save, the transfer keeps what it says.  So a corrected amount and a
     bank line matched later move nothing, and a revert and a second Paid lose
     nothing.  What a person says in the act itself, an answer or a day, the transfer
-    already holds by now (:func:`~._balance_question.balance_after_this_save`), so
+    already holds by now (:func:`~._balance_question.said_of_the_card`), so
     nothing is worked out where they said the balance holds it.
 
     ``None``, whatever the transfer says, for a close at ``$0.00``, which moved no

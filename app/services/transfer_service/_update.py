@@ -35,8 +35,9 @@ from app.services.transfer_service._amount import (
     grade_amount_ownership,
 )
 from app.services.transfer_service._balance_question import (
-    balance_after_this_save,
     mark_as_sent,
+    record_yes,
+    said_of_the_card,
 )
 from app.services.transfer_service._endpoints import (
     _apply_endpoint_move,
@@ -559,9 +560,9 @@ def _apply_transfer_updates(
         updates.get("status_id", transfer.status_id), stated,
     )
 
-    # Which of its card's typed balances the payment is not in, as this save says it:
-    # an unanswered question is refused here, before the first write.
-    updates["after_balance_id"] = balance_after_this_save(transfer, updates, stated)
+    # What this save says of its card's typed balances, the ones the payment is not in and
+    # the one that had it: an unanswered question is refused here, before the first write.
+    updates["said_of_the_card"] = said_of_the_card(transfer, updates, stated)
     # And whether the paying account's bank had taken it, which a Yes goes on to say.
     updates["paying_answer"] = paying_answer(
         transfer, updates.get("balance_answer"),
@@ -596,7 +597,7 @@ def _apply_transfer_updates(
 
     # A caller-stated fact too: the settle below dates the card's side by it.  Before
     # the endpoint move, which lets go of a balance of the card it leaves.
-    transfer.after_balance_id = updates.pop("after_balance_id")
+    transfer.after_balance_id = updates["said_of_the_card"].after_balance_id
 
     # ── from_account_id / to_account_id ────────────────────────────
     # A caller-stated fact like the flag above, and applied with it for the
@@ -648,6 +649,7 @@ def _apply_transfer_updates(
     _apply_remaining_fields(
         transfer, remaining, stated=stated, date_moves=date_moves, press=press,
     )
+    record_yes(transfer, updates.pop("said_of_the_card").yes)
     record_paying_answer(transfer, updates.pop("paying_answer"))
     for row in put_off:
         apply_status_to_all_three(row, updates["status_id"], press=press)

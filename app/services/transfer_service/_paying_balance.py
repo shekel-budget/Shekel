@@ -17,7 +17,10 @@ $2,000.00.*
 day he sent it, the next day is in the future, which Paid refuses.  So No names the balance on
 the payment's own record of that account
 (:attr:`~app.models.transaction_entry.TransactionEntry.after_balance_id`), and only a balance
-typed later holds the money.  Yes names none, and the payment's day places it.
+typed later holds the money.  **Yes links the record to the balance** (step#6768), which then
+holds it whatever day the account's own line posts: $2,000.00 typed for checking for Jan 17,
+the $200.00 already out of it, and checking's line of Jan 18 matched reads $2,000.00.  With
+the Yes unstored it read $1,800.00.
 
 **The balance asked about is the last typed for the account**, and only where the payment was
 sent on or before its day: one sent after it was plainly not out of it.
@@ -208,11 +211,14 @@ def record_paying_answer(transfer: Transfer, said: BalanceAnswer | None) -> None
         transfer: The payment, marked Paid.
         said: The answer, or ``None`` for nothing new.
     """
-    if said is not None:
-        status_seam.record_side_left_out(
-            transfer_sides(transfer)[0],
-            None if said.already_in else said.balance_id,
-        )
+    if said is None:
+        return
+    paying = transfer_sides(transfer)[0]
+    if said.already_in:
+        status_seam.record_side_left_out(paying, None)
+        status_seam.record_side_clearing(paying, said.balance_id)
+    else:
+        status_seam.record_side_left_out(paying, said.balance_id)
 
 
 def said_the_same(transfer: Transfer, said: BalanceAnswer | None) -> bool:
@@ -223,5 +229,9 @@ def said_the_same(transfer: Transfer, said: BalanceAnswer | None) -> bool:
         said: The answer, or ``None`` where none was needed.
     """
     record = transfer_sides(transfer)[0].record
-    after = None if said is None or said.already_in else said.balance_id
-    return record is not None and record.after_balance_id == after
+    if record is None:
+        return False
+    if said is None:
+        return record.after_balance_id is None
+    stored = record.reconciled_by_id if said.already_in else record.after_balance_id
+    return stored == said.balance_id

@@ -282,7 +282,10 @@ class TestTheQuestionInThePopup:
     def test_yes_marks_it_paid_on_the_day_given(
         self, client, seed_user, card, extra, balance,
     ):
-        """Status left Projected and Jan 15 typed: Paid, on both accounts, Jan 15."""
+        """Status left Projected and Jan 15 typed: Paid, on both accounts, Jan 15.
+
+        The card's side is in the balance he said had it (a Decision on step#6768).
+        """
         response = _pressed(
             client, extra, "Save", balance_answer=_said(balance, True),
             balance_sent_on=_JAN_15.isoformat(),
@@ -291,9 +294,10 @@ class TestTheQuestionInThePopup:
         assert response.headers["HX-Trigger"] == "gridRefresh"
         assert extra.status_id == ref_cache.status_id(StatusEnum.DONE)
         assert extra.after_balance_id is None
-        assert [side.bank_day for side in event_of(extra).sides] == [
-            BankDay(_JAN_15, HowKnown.OWNER),
-        ] * 2
+        paying, on_the_card = event_of(extra).sides
+        assert paying.bank_day == BankDay(_JAN_15, HowKnown.OWNER)
+        assert on_the_card.bank_day == BankDay(_JAN_15, HowKnown.BALANCE)
+        assert on_the_card.in_balance_id == balance
         assert _ends_at(seed_user, card) == _IN_IT
 
     def test_no_and_paid(self, client, seed_user, card, extra, balance):

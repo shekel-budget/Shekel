@@ -34,8 +34,7 @@ Architecture (per CLAUDE.md "Architecture" and
     :func:`draws_blank` asks a transfer's definition for its card-payment
     settings, which pricing the row has already loaded: ``GET /grid`` issued
     60 statements with it and without it (measured 2026-11-13,
-    task#3698).  The dashboard's due list and the calendar ask it too, and
-    leave out what it answers for (ruling#5174).
+    task#3698).
   * No monetary arithmetic.  Status / category / income-vs-expense
     filtering only; every displayed dollar amount still flows through
     ``balance_resolver`` per mobile-first v3 plan Section 1 rule 2.
@@ -56,9 +55,8 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.category import Category
 from app.models.ref import Status
-from app.models.transaction_template import TransactionTemplate
-from app.models.transfer_template import TransferTemplate
 from app.services.cash_ledger import is_card_payment_definition
+from app.services.nothing_to_pay import has_nothing_to_pay
 from app.services.pay_calendar import DerivedPeriod
 from app.services.status_seam import settled_on_a_card
 from app.services.transfer_legs import (
@@ -68,7 +66,7 @@ from app.services.transfer_legs import (
     TransferLeg,
     cell_key,
 )
-from app.utils.balance_predicates import is_cancelled, is_projected
+from app.utils.balance_predicates import is_cancelled
 
 #: A grid item is a :data:`~app.services.transfer_legs.PlanItem`: a plan
 #: row, or one side of a transfer read off its parent.  Named here for the
@@ -243,46 +241,24 @@ def drawn_status(item: GridItem) -> DrawnStatus | None:
     )
 
 
-def pays_nothing(
-    definition: TransactionTemplate | TransferTemplate | None, figure: Decimal,
-) -> bool:
-    """Return whether *definition* is a card's worked-out payment coming to ``$0.00``.
-
-    :func:`draws_blank`'s question of a payment with no row yet: the calendar's
-    estimated occurrences past the last saved paycheck, which are never paid
-    (ruling#5174).
-
-    Args:
-        definition: The definition the payment is an occurrence of, or ``None``.
-        figure: What it comes to.
-
-    Returns:
-        ``True`` when the card owes nothing for it.
-    """
-    return figure == Decimal("0.00") and is_card_payment_definition(definition)
-
-
 def draws_blank(item: GridItem, shown: Decimal) -> bool:
     """Return whether *item*'s cell draws no figure: a card's payoff row with nothing to pay.
 
     Every card has one payment, a payoff row each payday made with the card,
     blank when nothing is owed (the card's amendment of 2026-11-05,
     task#3698).  So a paycheck where the card owes nothing draws no ``$0``,
-    where every paycheck drew one before.  True for a transfer side, Projected,
+    where every paycheck drew one before.  True for a transfer side with
+    nothing to pay (:func:`~app.services.nothing_to_pay.has_nothing_to_pay`)
     whose definition is the card's worked-out payment
-    (:func:`~app.services.cash_ledger.is_card_payment_definition`), showing
-    ``$0.00``.  The grid cell, the
-    mobile card and the Plan row ask it, each drawing the figure a screen
-    reader still reads and the click the cell still takes.
+    (:func:`~app.services.cash_ledger.is_card_payment_definition`).  The grid
+    cell, the mobile card and the Plan row ask it, each drawing the figure a
+    screen reader still reads and the click the cell still takes.
 
-    **A list of what will move leaves such an item out** (ruling#5174):
-    the dashboard's due list (``dashboard_service._pulse``) and the calendar
-    (``calendar_items``), which drew it "overdue, $0.00" and "$0".  The grid
-    keeps its cell because the payment's line is there whichever paycheck owes.
-
-    False for every other item, a zero included: a ``$0.00`` bill still prints
-    its zero (finding N-344), and a ``$0.00`` payoff marked Paid is a record
-    of paying nothing.
+    **The card's payment alone, where a list of what is due leaves out every
+    item with nothing to pay** (ruling#7018): the grid keeps each one's cell,
+    and every other zero prints, a ``$0.00`` bill's (finding N-344) and an
+    empty envelope's.  A ``$0.00`` payoff marked Paid is a record of paying
+    nothing, and prints its zero too.
 
     Args:
         item: A row or a leg.
@@ -293,8 +269,8 @@ def draws_blank(item: GridItem, shown: Decimal) -> bool:
     """
     return (
         isinstance(item, TransferLeg)
-        and is_projected(item.transfer)
-        and pays_nothing(item.transfer.template, shown)
+        and has_nothing_to_pay(item, shown)
+        and is_card_payment_definition(item.transfer.template)
     )
 
 

@@ -14,7 +14,7 @@ X-f2-c2's own adversarial design review, which measured the package's stated
 cut: :mod:`app.services.reconcile_service` says it has "three row kinds whose
 settle verbs are genuinely different", and only ONE of the three is different
 in shape.  A PURCHASE has already happened, so its arm reads what is recorded
-and its writer is a bulk ``UPDATE`` (:mod:`._purchases`).
+and its writer states a day and a balance (:mod:`._purchases`).
 The other two are both "load what is
 in scope, narrow in Python by attribution date, loop dispatching to a per-item
 service verb" -- so building the transfer arm by copying the transaction arm
@@ -289,7 +289,7 @@ class Statement:
         builds**, for the reason :attr:`observed_on` is: three arms tick against
         one assertion, and three constructions of "what kind of day is this" is
         three chances for one of them to say something the other two do not.
-        The purchase arm's bulk ``UPDATE`` reads it too since task#2958, where
+        The purchase arm's writer reads it too since task#2958, where
         it resolved the same member by name.  On a card a tick records the
         item's own day instead (:meth:`settle_day_of`).
 
@@ -723,7 +723,7 @@ def outstanding_rows(
     writer cannot come to disagree about what "outstanding" means --
     the property the purchase arm gets by sharing a clause list, expressed as a
     shared loader here because the arm's writer needs the ROWS (its settle is a
-    per-row service verb, not a bulk ``UPDATE``).  Both reach it through the
+    per-row service verb).  Both reach it through the
     arm's :attr:`Arm.load`.  **Both source-row arms read it until
     leaf ``balance:X-bi-6-4c-2``**, where the transfer arm moved onto its leg
     loader (the module docstring).

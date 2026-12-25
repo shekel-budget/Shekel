@@ -602,8 +602,8 @@ class TestThePlansLoadedList:
     def test_the_tick_leaves_the_list_fresh(self, app, seed_user):
         """A loaded purchase says it was in the balance as soon as it is ticked.
 
-        ``record_settled_days`` writes the tick as a bulk update and reads again what it wrote;
-        without that the row says for the rest of the request that the bank has not taken it.
+        Written behind the session's back, the row would say for the rest of the request that
+        the bank has not taken it.
         """
         del app
         envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)

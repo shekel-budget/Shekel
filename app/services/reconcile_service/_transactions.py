@@ -21,8 +21,8 @@ here with no date.  An undo takes the payment away since step#6229, so no such
 row exists and the section went with it.
 
 **Its settle is a service verb, and that is the difference from the purchase
-arm.**  A purchase settles by stamping one column and moves no status, so that
-arm's writer is a bulk ``UPDATE``.  A transaction settles through the status
+arm.**  A purchase settles by its day and its balance and moves no status, so that
+arm asks ``money_writer`` for them.  A transaction settles through the status
 seam and an amount rule (and a posting reconcile, until task#3097)
 -- so this writer dispatches to
 ``transaction_service.settle_transaction`` per row, which is the verb the

@@ -193,8 +193,8 @@ class SettledNextDue:
         return self.submission.typed_place
 
 
-def _shows(line: DefinitionLine, submission: RecurrenceSubmission) -> bool:
-    """Whether *submission* leaves the box as it was rendered.
+def _shown(line: DefinitionLine, submission: RecurrenceSubmission) -> LinePlace | None:
+    """Return the place the box still shows, where *submission* leaves it as it was rendered.
 
     Asked of the place the box OPENED on: one paid in another tab since then would
     make the unchanged date another bill's.
@@ -205,7 +205,8 @@ def _shows(line: DefinitionLine, submission: RecurrenceSubmission) -> bool:
             names no place, the first one still to be paid is read.
 
     Returns:
-        ``True`` when the date is that place's own and it is read as it was rendered.
+        The place, when the date is its own and it is read as it was rendered; ``None``
+        where the owner typed another.
         A cadence with no day of a month hides the "repeating on" control, so its
         reading is not asked about; beside one that has a day, a reading not posted
         is the date's own day of the month.
@@ -221,11 +222,47 @@ def _shows(line: DefinitionLine, submission: RecurrenceSubmission) -> bool:
             None,
         )
     if place is None or place.day != submission.starts_on:
-        return False
+        return None
     if not has_day_of_month_coordinate(submission.named_cadence.unit):
-        return True
+        return place
     stated = MonthReading() if submission.reading is UNSET else submission.reading
-    return stated == line.reading_of(place)
+    return place if stated == line.reading_of(place) else None
+
+
+def _on_the_schedules_day(
+    line: DefinitionLine, submission: RecurrenceSubmission, shown: LinePlace,
+) -> RecurrenceSubmission:
+    """Return *submission* on the day the schedule has, its box left showing *shown*.
+
+    A bill kept on its old day (**ruling#5204**) is what the box opens on, and that day is no
+    longer the schedule's (task#6754): $100.00 due Feb 25 and moved to the 10th, made every 2
+    months, is due Mar 10 and May 10.
+
+    Args:
+        line: The line as it stands.
+        submission: What the form stated, a cadence among it.
+        shown: The place the box shows.
+
+    Returns:
+        *submission* itself where *shown* is on the schedule's own day; else with the date of
+        the first one after it that is, and how the schedule reads that date.  Never the date
+        *shown* would have had, which no bill has: every 2 months, next due Apr 10, made
+        weekly is due on Fridays as Apr 10 is, whichever weekday Feb 10 was.
+    """
+    if shown.is_on_schedule:
+        return submission
+    day = next(
+        place.day for place in line.places()
+        if place.number > shown.number and place.is_on_schedule
+    )
+    return replace(
+        submission, starts_on=day,
+        reading=(
+            reading_on(line.resolved, day)
+            if has_day_of_month_coordinate(submission.named_cadence.unit)
+            else submission.reading
+        ),
+    )
 
 
 def _place_taking(
@@ -364,8 +401,11 @@ def settle_on_line(
         The :class:`SettledNextDue`.
     """
     rule = line.template.recurrence_rule
-    is_left_alone = submission.starts_on is UNSET or _shows(line, submission)
-    spec = submission.applied_to(rule)
+    shown = None if submission.starts_on is UNSET else _shown(line, submission)
+    is_left_alone = submission.starts_on is UNSET or shown is not None
+    spec = (
+        submission if shown is None else _on_the_schedules_day(line, submission, shown)
+    ).applied_to(rule)
     if is_a_new_rhythm(line, spec):
         return _in_a_new_rhythm(submission, NewRhythm(
             line=line, spec=spec, definition=definition,

@@ -683,6 +683,58 @@ def restate_account_opening(db_session, account, opened_on):
     db_session.flush()
 
 
+def restate_opening_equity(db_session, account, equity):
+    """Append an opening record restating WHAT the account's books opened with.
+
+    The other half of :func:`restate_account_opening`, which moves the day and keeps the
+    figure: this keeps the day.  It is how a case says what Checking HOLDS, since a
+    balance typed for it is a check and moves nothing (step#1226, ruling#5020):
+    what it holds is its opening and its records.
+
+    Args:
+        db_session: The test ``db.session``.
+        account: The :class:`~app.models.account.Account`, its books already open.
+        equity: What they opened with (Decimal, constructed from a string).
+    """
+    # pylint: disable=import-outside-toplevel  -- same circular-dep avoidance
+    # as the loan helpers in ``_loans.py``.
+    from app.models.account_opening import AccountOpening
+
+    governing = governing_opening_row(db_session, account)
+    db_session.add(AccountOpening(
+        account_id=account.id,
+        opened_on=governing.opened_on,
+        opening_equity=equity,
+        source_id=governing.source_id,
+    ))
+    db_session.flush()
+
+
+def left_unexplained(account, as_of=None):
+    """Return the last balance typed for *account*, less what the records it could hold come to.
+
+    What a balance typed for Checking says since step#1226, where it moves nothing
+    (ruling#5020): ``balance_at.cash_outstanding_difference``'s figure, on a read pass of
+    its own.
+
+    Args:
+        account: The account, a balance typed for it.
+        as_of: The reader's day; today where not said.
+
+    Returns:
+        The difference, a ``Decimal``, positive where more was typed than the records hold.
+    """
+    # pylint: disable=import-outside-toplevel  -- same circular-dep avoidance
+    # as the loan helpers in ``_loans.py``.
+    from app.services.balance_at import BalanceContext, cash_outstanding_difference
+
+    ctx = (
+        BalanceContext.build(account.user_id) if as_of is None
+        else BalanceContext.build(account.user_id, as_of=as_of)
+    )
+    return cash_outstanding_difference(account, ctx).amount
+
+
 def append_balance_assertion(
     db_session, account, balance, at, recorded_at=None,
 ):

@@ -60,6 +60,7 @@ from app.routes.accounts._door_meaning import (
     LOAN_ANCHOR_REFUSAL,
     door_meaning_refusal,
 )
+from app.routes.accounts._check_message import check_message
 from app.routes.accounts._payment_questions import (
     payment_questions_response,
     submitted_answers,
@@ -74,8 +75,11 @@ from app.services import (
 from app.services.account_projection import (
     AccountProjectionKind,
     classify_account,
+    typed_balance_sets_it,
 )
 from app.services.anchor_service import AnchorTrueUpOutcome
+from app.services.balance_at import BalanceContext
+from app.services.bank_check import bank_check
 from app.services.cash_anchor_service import AnchorTrueUpReport
 from app.services.transfer_service import PaymentAnswer, PaymentsUnanswered
 from app.utils.account_validation import _anchor_schema
@@ -248,7 +252,14 @@ def _true_up_success_response(
       both reach all six surfaces by construction;
     * **the ``#anchor-as-of`` caption, for the GRID alone**, because it is the
       only surface whose caption nothing else redraws (see
-      ``grid/_anchor_as_of_oob.html`` for the per-surface measurement).
+      ``grid/_anchor_as_of_oob.html`` for the per-surface measurement), and only
+      where the balance typed is the balance shown.
+
+    **Where a typed balance only checks the account** (checking, and savings whose
+    interest is not estimated), nothing shown moves whatever is typed, so what
+    follows about a moved balance is of the other kinds.  The answer there is
+    whether the bank and the records match
+    (:mod:`app.routes.accounts._check_message`, ruling#7032).
 
     **The prompt and the acknowledgement answer DIFFERENT questions, and
     welding them into one if/else is finding N-204** (plan step X-f2-b).  They
@@ -338,7 +349,15 @@ def _true_up_success_response(
         )
         else ""
     )
-    if not feedback and before is not None and after.balance == before.balance:
+    if not typed_balance_sets_it(account):
+        # The balance only checks this account, so what there is to say is whether it
+        # matched, for the day it was typed for (ruling#7032).
+        feedback += check_message(
+            account, submission.balance,
+            _submitted_or_resolved_day(submission, after), after,
+            list_opened=bool(feedback),
+        )
+    elif not feedback and before is not None and after.balance == before.balance:
         feedback = render_template(
             "accounts/_anchor_recorded_toast.html",
             account=account,
@@ -360,9 +379,10 @@ def _true_up_success_response(
     # its own region on the ``balanceChanged`` fired below and redraws its own
     # caption, while three of them carry no ``#anchor-as-of`` element at all
     # (an out-of-band swap there would orphan-target, htmx:oobErrorNoTarget).
+    # An account a typed balance only checks has its day in the cell itself.
     as_of = (
         ""
-        if revert_context is not None
+        if revert_context is not None or not typed_balance_sets_it(account)
         else render_template(
             "grid/_anchor_as_of_oob.html", observed_on=after.observed_on,
         )
@@ -744,8 +764,11 @@ def _fresh_editor(
 ) -> str:
     """Render the anchor editor as a fresh click opens it, optionally refusing.
 
-    The ONE rendering of an editor that has not been typed into: the standing
-    balance in the door's words, today's date, the day bounds.  :func:`anchor_form`
+    The ONE rendering of an editor that has not been typed into: the figure to
+    confirm in the door's words, today's date, the day bounds.  **On an account
+    a typed balance only checks, that figure is what its bank should show today**
+    (ruling#7035), so Enter says the bank shows the same; everywhere else it is
+    the standing balance.  :func:`anchor_form`
     answers a click with it, and the stale-form refusal (ruling **R-CC61**)
     re-opens with it -- carrying the refusal beside the box, and deliberately
     NOT the figure that was typed (ruling **R-CC62**, plan step
@@ -766,6 +789,9 @@ def _fresh_editor(
     """
     cancel_url = revert_url(account.id, revert_context)
     bounds = _anchor_day_bounds()
+    check = bank_check(
+        account, BalanceContext.build(current_user.id), current_user.settings,
+    )
     return render_template(
         "grid/_anchor_edit.html",
         account=account,
@@ -774,7 +800,9 @@ def _fresh_editor(
         # on 1,000.00 owed, whichever surface opened it; an asset opens on its
         # balance.  The surface the editor replaces keeps its own sign.
         anchor_balance=liability_sign.shown_figure(
-            account.account_type, cash_ledger.resolve_anchor(account).balance,
+            account.account_type,
+            cash_ledger.resolve_anchor(account).balance if check is None
+            else check.shows,
         ),
         editing=True,
         asks_owed=liability_sign.asks_owed(account.account_type),

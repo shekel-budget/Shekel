@@ -26,6 +26,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_settled_cash_transaction,
     create_settled_transfer,
+    make_its_typed_balance_set_it,
     on_both_sides,
     reassert_balance_on,
     restate_account_opening,
@@ -204,22 +205,30 @@ class TestScenarioAndOwnerIsolation:
 class TestOracleIsNotVacuous:
     """Prove the reconciliation and trial-balance checks catch real breakage."""
 
+    @pytest.mark.parametrize("sets_it, compared", [
+        pytest.param(True, "latest anchor", id="a typed balance sets it"),
+        pytest.param(False, "opening equity", id="a typed balance checks it"),
+    ])
     def test_the_anchor_sweep_catches_a_wrong_read(
-        self, app, db, seed_user, monkeypatch,
+        self, app, db, seed_user, monkeypatch, sets_it, compared,
     ):
-        """A read that loses an account's opening fails the anchor comparison.
+        """A read that loses an account's opening fails the sweep's comparison.
 
         A reconciled $500.00 Savings reads ledger 500.00 = latest anchor 500.00 +
-        effect 0.00.  A read dropping every line that names no paycheck (an
-        opening or a true-up) answers ledger 0.00 with the anchor still 500.00, so
-        the sweep FAILS.  ``match`` pins the anchor comparison message
-        specifically, so a future edit that weakened THAT comparison but left
-        another arm firing cannot keep this test green.
+        effect 0.00, or = opening equity 500.00 + effect 0.00 where a typed balance
+        only checks it.  A read dropping every line that names no paycheck (an
+        opening or a true-up) answers ledger 0.00 against the 500.00, so
+        the sweep FAILS.  Every account the owner has is of the one kind, and
+        ``match`` pins that kind's comparison, so a future edit that weakened
+        THAT comparison but left the other firing cannot keep this test green.
         """
+        if sets_it:
+            make_its_typed_balance_set_it(seed_user["account"])
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             savings = create_account_of_type(
-                seed_user, db.session, "Savings", "Wrong Read Savings",
+                seed_user, db.session, "HYSA" if sets_it else "Savings",
+                "Wrong Read Savings",
                 anchor_balance=Decimal("500.00"),
             )
             db.session.commit()
@@ -233,7 +242,7 @@ class TestOracleIsNotVacuous:
             assert account_net(
                 db.session, savings.id, scenario_id,
             ) == Decimal("0.00")
-            with pytest.raises(AssertionError, match="latest anchor"):
+            with pytest.raises(AssertionError, match=compared):
                 _assert_account_anchors_reconcile(scenario_id)
 
     def test_the_trial_balance_catches_a_wrong_read(
@@ -351,11 +360,12 @@ class TestSettledTransferAttributionMutation:
         anchors (rides on top): Savings 200 + 150 = 350, Checking 1000 - 150 =
         850.  Moving its settle day to BEFORE the anchors (a 2024 day)
         through ``update_transfer`` makes the transfer PRE-assertion, so it must
-        be ABSORBED into the openings.  The move re-dates each side's record to
-        2024-01-05, so both endpoints' openings absorb it and the absolute
-        invariant still holds.  Post-move both accounts read their anchors
-        (Savings 200, Checking 1000): the transfer is absorbed, nothing rides
-        on top.  Before F1 the STORED openings stayed at their ride-on-top
+        be ABSORBED by the balance typed for Savings, which a typed balance sets.
+        The move re-dates each side's record to 2024-01-05, and the absolute
+        invariant still holds.  Post-move Savings reads its anchor, 200: the
+        transfer is absorbed, nothing rides on top.  Checking stays at 850: a
+        balance typed for it is a check and absorbs nothing (step#1226,
+        ruling#5020).  Before F1 the STORED openings stayed at their ride-on-top
         values (Savings 350) while the invariant's RHS dropped to 200 -- a
         silently stale correction; since step#2914 this grades the worked-out
         read, which derives the openings from the records.
@@ -365,7 +375,7 @@ class TestSettledTransferAttributionMutation:
             scenario_id = seed_user["scenario"].id
             checking = seed_user["account"]
             savings = create_account_of_type(
-                seed_user, db.session, "Savings", "PaidAt Savings",
+                seed_user, db.session, "HYSA", "PaidAt Savings",
                 anchor_balance=Decimal("200.00"),
             )
             db.session.commit()
@@ -390,13 +400,13 @@ class TestSettledTransferAttributionMutation:
             )
             db.session.commit()
 
-            # Pre-assertion now: absorbed into the openings, nothing on top.
+            # Pre-assertion now: absorbed on Savings, nothing on top.
             assert account_net(
                 _db.session, savings.id, scenario_id,
             ) == Decimal("200.00")
             assert account_net(
                 _db.session, checking.id, scenario_id,
-            ) == Decimal("1000.00")
+            ) == Decimal("850.00")
             latest_asserted_day, _latest = _latest_assertion(savings.id)
             assert _independent_post_assertion_source_effect(
                 savings.id, scenario_id, latest_asserted_day,

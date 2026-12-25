@@ -118,6 +118,9 @@ class TestCashDetailClickToEditHero:
     ):
         """GET (HX) returns the whole band: hero, caption, chips, chart.
 
+        The caption is Checking's: how far the figure is projected, and how the
+        last check against the bank came out (ruling#7032).
+
         The balanceChanged refresh target must carry every
         anchor-derived figure so no band surface can disagree with a
         fresh anchor.  Periods are generated with ``num_periods=10``
@@ -158,7 +161,8 @@ class TestCashDetailClickToEditHero:
             body = response.data.decode()
             assert 'id="cash-balance-hero"' in body
             assert "$2,500.00" in body
-            assert "current period" in body
+            assert "projected through" in body
+            assert "matched your bank on" in body
             assert "In 3 months" in body
             assert 'id="account-detail-chart-canvas"' in body
 

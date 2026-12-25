@@ -174,11 +174,12 @@ class TestTheFormChecksWhatTheSaveWill:
             Decimal("-250.00"), Decimal("20.00"),
         )
 
-    def test_checking_is_what_it_was(self, seed_user, seed_periods):
-        """$1,000.00, $80.00 gone Jan 17 and $55.00 bought Jan 18 not posted: $920.00.
+    def test_checking_takes_what_has_not_posted_off(self, seed_user, seed_periods):
+        """$1,000.00, $80.00 gone Jan 17 and $55.00 bought Jan 18 not posted: $865.00.
 
-        Its balance on that day, and nothing on top: a purchase not posted holds its
-        envelope's budget on checking (ruling R-FM), and no balance there leaves it out.
+        Checking holds ``1,000 - 80 = $920.00`` until the $55.00 posts, and what is typed
+        for it is SECU's available balance, which has the $55.00 out already
+        (step#1226's Decision): ``920 - 55 = $865.00``, with nothing on top.
         """
         checking = seed_user["account"]
         row = _envelope(seed_user, seed_periods[1], "500.00")
@@ -187,7 +188,7 @@ class TestTheFormChecksWhatTheSaveWill:
         db.session.commit()
 
         assert _checked_against(seed_user, checking, _JAN_20) == (
-            Decimal("920.00"), _ZERO,
+            Decimal("865.00"), _ZERO,
         )
         assert cash_balance_at(checking, _pass(seed_user), _JAN_20) == Decimal("920.00")
 

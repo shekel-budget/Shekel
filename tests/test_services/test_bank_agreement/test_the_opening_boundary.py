@@ -6,7 +6,7 @@ from decimal import Decimal
 from app.services import bank_agreement, cash_ledger
 from app.services.balance_at import BalanceContext
 from app.services.scenario_resolver import get_baseline_scenario
-from tests._test_helpers import create_account_of_type
+from tests._test_helpers import create_account_of_type, make_its_typed_balance_set_it
 from tests.test_services.test_outstanding_difference import _assert_balance, _opened_on, _settle
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
@@ -34,7 +34,7 @@ class TestDaysBeforeTheRecordsBeginAreLabelledNotCounted:
         """
         with app.app_context():
             walk = cash_ledger.walk_cash_ledger(
-                seed_user["account"].id,
+                seed_user["account"],
                 get_baseline_scenario(seed_user["user"].id).id,
             )
             before = walk.anchor_facts[0].observed_on.civil - timedelta(days=5)
@@ -76,7 +76,7 @@ class TestDaysBeforeTheRecordsBeginAreLabelledNotCounted:
         """
         with app.app_context():
             walk = cash_ledger.walk_cash_ledger(
-                seed_user["account"].id,
+                seed_user["account"],
                 get_baseline_scenario(seed_user["user"].id).id,
             )
             begins = walk.anchor_facts[0].observed_on.civil
@@ -414,9 +414,14 @@ class TestTheOpeningDifferencePlusEveryDaysMovementIsTheClosingDifference:
         * Feb 3: residue ``0.00``.  Feb 4: residue ``0.00 - (-25.00) =
           +25.00``, correction ``-30.00``.  Feb 5: residue ``0.00``.
         * ``+10.00 + (0.00) + (25.00 - 30.00) + (0.00) = +5.00``, Feb 5's gap.
+
+        On an account a typed balance sets, so a day can carry a correction at all
+        (step#1226).
         """
         with app.app_context():
-            account = _opened_on(seed_user, date(2026, 2, 2), "510.00")
+            account = make_its_typed_balance_set_it(
+                _opened_on(seed_user, date(2026, 2, 2), "510.00"),
+            )
             _seed_import(
                 db, account, stated="430.00", effective_on=date(2026, 2, 5),
                 proved=True,

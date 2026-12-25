@@ -20,7 +20,9 @@
    -- it must keep carrying the raw Decimal whenever a balance resolves.
 
    Context: account (Account), current_balance (Decimal | None --
-   rendered as a non-editable dash when no figure resolves). #}
+   rendered as a non-editable dash when no figure resolves), check
+   (services.bank_check.BankCheck, or None): where a typed balance only
+   checks the account, the editor asks what its bank shows. #}
 {% if current_balance is not none %}
 <div id="cash-balance-hero"
      class="nw-hero__num font-mono hero-edit{% if current_balance < 0 %} nw-hero__num--neg{% endif %}"
@@ -31,8 +33,8 @@
      role="button"
      tabindex="0"
      data-keyboard-activate
-     aria-label="{{ account.name }} balance: {{ money(current_balance, cents=false) }}. Click to update balance."
-     title="Click to update balance">
+     aria-label="{{ account.name }} balance: {{ money(current_balance, cents=false) }}. {% if check %}Click to type what your bank shows.{% else %}Click to update balance.{% endif %}"
+     title="{% if check %}Click to type what your bank shows{% else %}Click to update balance{% endif %}">
   {{ money(current_balance) }}
   <i class="bi bi-pencil-square hero-edit__pencil" aria-hidden="true"></i>
 </div>

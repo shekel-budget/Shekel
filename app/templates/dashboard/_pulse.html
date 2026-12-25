@@ -9,6 +9,8 @@
 
      pulse.hero: balance (Decimal), period_start_date, period_end_date,
        account_name, account_id, last_updated_date (date|None),
+       check (services.bank_check.BankCheck, or None where the typed balance
+       sets the balance and the caption names its day),
        is_stale (bool), next_paycheck_date (date|None)
      pulse.chart_json: JSON string {labels: [str], values: [float],
        threshold: float|null}
@@ -25,6 +27,7 @@
        No bill names the account its money is on (ruling#6211); a bill on a
        card is not in "still due" (ruling#3524). #}
 {% from "_money_macros.html" import money %}
+{% from "_bank_check_macros.html" import check_words %}
 
 <div class="pulse-canvas">
   {# Sky: hero + chips + Open Grid. The due-soon LIST was removed by
@@ -43,8 +46,10 @@
       </div>
       <div class="pulse-hero__cap pulse-hero__cap--faint">
         <span id="anchor-as-of" {% if pulse.hero.is_stale %}class="pulse-stale"{% endif %}>
-          {%- if pulse.hero.is_stale %}<i class="bi bi-exclamation-triangle-fill"></i> {% endif -%}
-          {%- if pulse.hero.last_updated_date -%}
+          {%- if pulse.hero.is_stale %}<i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> {% endif -%}
+          {%- if pulse.hero.check -%}
+          {{ check_words(pulse.hero.check) }}
+          {%- elif pulse.hero.last_updated_date -%}
           last updated {{ pulse.hero.last_updated_date.strftime('%b %-d, %Y') }}
           {%- else -%}
           balance never set

@@ -206,6 +206,9 @@
                            the page's words (``liability_sign.WordedBalance``,
                            ruling#5542): "$640.00 owed" on a card's page, the
                            held balance on every other.
+     only_checked       -- whether the balance typed is one the records are checked
+                           against (ruling#5020), so the list says what was typed
+                           rather than "your balance".
      on_a_card          -- whether the account is a credit card.  A card's
                            company leaves a pending charge out of the balance it
                            shows, so an unticked purchase counts on top of the
@@ -237,9 +240,14 @@
         hx-swap="outerHTML"
         hx-disabled-elt="find button[type=submit]">
     <p class="small text-body-secondary mb-3">
+      {% if only_checked -%}
+      You typed <strong>{{ worded(anchor_balance) }}</strong> for
+      <strong>{{ reconciled_through.strftime('%b %-d') }}</strong>.
+      {%- else -%}
       Your balance for
       <strong>{{ reconciled_through.strftime('%b %-d') }}</strong> is
       <strong>{{ worded(anchor_balance) }}</strong>.
+      {%- endif %}
       {%- if outstanding.groups %}
       {# One line, deliberately: a route test asserts this sentence as a byte
          string to prove the prompt rides on the true-up's own response, and a

@@ -33,6 +33,7 @@ from tests._test_helpers import (
     an_entered_day,
     append_balance_assertion,
     capture_sql_statements,
+    make_its_typed_balance_set_it,
 )
 from tests.test_routes.test_card_repeating_row_moved import _row_of
 from tests.test_services.test_card_payment_follows_what_is_owed import (
@@ -272,9 +273,11 @@ def test_an_account_that_is_no_card_goes_by_its_bank(seed_user, seed_periods):
     """$200.00 into savings sent Jan 17, posted Jan 18, beside $500.00 typed for Jan 17.
 
     A savings balance drops and rises as its bank posts, so the $500.00 did not have it:
-    500 + 200 = $700.00.
+    500 + 200 = $700.00.  The savings here is one whose typed balance sets it.
     """
-    savings = add_savings(seed_user, observed_on=_JAN[2])
+    savings = make_its_typed_balance_set_it(
+        add_savings(seed_user, observed_on=_JAN[2]),
+    )
     payment = _one_off(seed_user, savings, seed_periods[1], "200.00", _JAN[17])
     _settle(payment, _JAN[17])
     append_balance_assertion(

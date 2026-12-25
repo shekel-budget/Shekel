@@ -12,7 +12,7 @@ the event, the day it happened and what it is called, is on the share.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
 
@@ -67,6 +67,9 @@ class Side:
         sent_on: The day the card's own bank line says a payment into it was sent
             (step#6768, :mod:`._made`); ``None`` for a payment no line of the card's
             shows, and for every other side.
+        recorded_at: The moment its record was made, aware-UTC.  It dates no money: what a
+            balance typed on checking is compared with is all that asks it
+            (``balance_at._checked``).
     """
 
     id: int
@@ -75,6 +78,7 @@ class Side:
     balance_id: int | None
     after_balance_id: int | None
     sent_on: date | None
+    recorded_at: datetime
 
     @property
     def in_balances_from(self) -> date | None:

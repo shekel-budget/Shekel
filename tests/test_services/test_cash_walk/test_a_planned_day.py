@@ -4,7 +4,7 @@
 A typed for Jan 5, then B and C both typed for Jan 17.
 """
 
-from datetime import date
+from datetime import date, datetime, time, timezone
 
 import pytest
 
@@ -36,4 +36,5 @@ def test_the_balance_that_holds_it(day, after, held_by):
     assert _TYPED.anchor_holding(Side(
         id=1, account_id=1, bank_day=MovedOn(day, an_entered_day(day).basis),
         balance_id=None, after_balance_id=after, sent_on=None,
+        recorded_at=datetime.combine(day, time(12), tzinfo=timezone.utc),
     )) == held_by

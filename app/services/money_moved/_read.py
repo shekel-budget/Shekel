@@ -33,6 +33,7 @@ from app.services.transfer_legs import (
     recorded_transfer_legs,
 )
 from app.utils.amount_relationships import transfer_period_load_option
+from app.utils.dates import utc_instant
 
 from ._days import _bank_day, _happened
 from ._figure import movement_cash_leg
@@ -116,6 +117,7 @@ def _share(
                 None if isinstance(plan, Transaction) else plan.after_balance_id
             ),
             sent_on=sent_on,
+            recorded_at=utc_instant(entry.created_at),
         ),
         plan=plan,
         amount=movement_cash_leg(plan, entry),

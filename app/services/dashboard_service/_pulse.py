@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 
 from app.models.user import UserSettings
 from app.services import balance_at, cash_ledger
+from app.services.bank_check import bank_check, is_old
 from app.services.nothing_to_pay import has_nothing_to_pay
 from app.services.planned_and_spent import planned_and_spent
 from app.services.transfer_legs import PlanItem, cell_key
@@ -29,7 +30,7 @@ from app.utils.money import round_money
 from app.utils.period_projections import SIX_MONTHS
 
 from ._bills import _query_unpaid_expense_rows, txn_to_bill_dict
-from ._section import _DEFAULT_STALENESS_DAYS, DashboardSection
+from ._section import DashboardSection
 
 if TYPE_CHECKING:
     # The pay calendar's own view of a period.  EVERY period on this page is
@@ -327,6 +328,9 @@ def _hero(
     agree with reads ``cash_balance_map`` for the same reason.  Net pay is
     retired (data-value pass); only the next-paycheck DATE survives.
 
+    ``check`` says how the last check against the bank came out, where a typed
+    balance only checks the account (ruling#7032): a difference that still stands,
+    or an old check, is the warning then.  Everywhere else it is ``None`` and
     ``is_stale`` is ``True`` when the anchor has never been set OR its
     last update is strictly older than ``settings.anchor_staleness_days``
     (the same settings-driven staleness the retired Alerts card used; the
@@ -370,7 +374,7 @@ def _hero(
     Returns:
         A dict with keys ``balance``, ``period_start_date``,
         ``period_end_date``, ``account_name``, ``account_id``,
-        ``last_updated_date``, ``is_stale``, ``next_paycheck_date``.
+        ``last_updated_date``, ``check``, ``is_stale``, ``next_paycheck_date``.
     """
     # The day the balance was TRUE, read as a stored fact -- ONE value feeding
     # both the caption and the staleness count (ruling R-EP, plan step
@@ -387,6 +391,7 @@ def _hero(
     # against the last element of the same ordering, pinned by a test.
     account = section.account
     last_observed_on = cash_ledger.reconciled_through(account.id).observed_day
+    check = bank_check(account, section.balance_ctx, section.settings)
 
     return {
         "balance": balance,
@@ -395,8 +400,12 @@ def _hero(
         "account_name": account.name,
         "account_id": account.id,
         "last_updated_date": last_observed_on,
-        "is_stale": _anchor_is_stale(
-            last_observed_on, section.settings, section.balance_ctx.as_of,
+        "check": check,
+        "is_stale": (
+            _anchor_is_stale(
+                last_observed_on, section.settings, section.balance_ctx.as_of,
+            )
+            if check is None else check.warns
         ),
         "next_paycheck_date": (
             next_period.start_date if next_period is not None else None
@@ -415,8 +424,8 @@ def _anchor_is_stale(
     the day it was asserted for is strictly older than
     ``settings.anchor_staleness_days`` (the same settings-driven threshold
     the retired Alerts card used; the rebuild surfaces it on the "last
-    updated" caption rather than as a separate alert).  A no-settings
-    fallback uses ``_DEFAULT_STALENESS_DAYS``.  Extracted from
+    updated" caption rather than as a separate alert), which
+    :func:`~app.services.bank_check.is_old` reads for every screen.  Extracted from
     :func:`_hero` so the never-set branch is testable without a
     resolvable anchor (the resolver hard-raises on a truly empty history,
     so the never-set state cannot reach the hero's balance call in
@@ -459,13 +468,7 @@ def _anchor_is_stale(
     Returns:
         ``True`` when the anchor is never-set or older than the threshold.
     """
-    if observed_on is None:
-        return True
-    staleness_days = (
-        settings.anchor_staleness_days if settings
-        else _DEFAULT_STALENESS_DAYS
-    )
-    return (as_of - observed_on).days > staleness_days
+    return observed_on is None or is_old(observed_on, settings, as_of)
 
 
 def _chart(

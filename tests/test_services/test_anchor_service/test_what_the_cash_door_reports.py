@@ -17,7 +17,7 @@ from app.services.cash_anchor_service import apply_anchor_true_up
 from app.services.cash_ledger import _facts as cash_ledger_facts
 from app.services.user_write_lock import _USER_WRITE_LOCK_NAMESPACE
 from app.utils.dates import display_today
-from tests._test_helpers import current_pay_period
+from tests._test_helpers import create_hysa_account, current_pay_period
 from app.services import cash_ledger
 
 from ._helpers import _make_checking_account, _make_projected_expense_with_past_dated_entry
@@ -478,6 +478,14 @@ class TestAGridSaveReadsTheGoverningAssertionOncePerFact:
             headers={"HX-Request": "true"},
         )
 
+    def _history_read_after(self, auth_client, account_id):
+        """Save for today; the answer, and each read of the typed balances after its commit."""
+        resp, after_commit = _statements_after_the_commit(
+            lambda: self._grid_save(auth_client, account_id, display_today()),
+        )
+        assert after_commit, "the request emitted nothing after its commit"
+        return resp, [text for text in after_commit if "account_anchor_history" in text]
+
     def test_a_back_dated_grid_save_reads_three_facts(
         self, app, auth_client, monkeypatch, seed_user, seed_periods_today,
     ):
@@ -545,8 +553,9 @@ class TestAGridSaveReadsTheGoverningAssertionOncePerFact:
     def test_nothing_after_the_commit_reads_an_assertion(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The prompt-or-note decision reads the report, not the ledger.
+        """The prompt-or-note decision reads the report, not the ledger, on an HYSA.
 
+        A typed balance sets what an HYSA holds, so its grid says that balance.
         Everything that decides between the reconcile prompt and the
         acknowledgement -- the coverage boundary, the assertion the prompt
         reconciles against, and the governing balance either side -- is the
@@ -558,21 +567,48 @@ class TestAGridSaveReadsTheGoverningAssertionOncePerFact:
         inside the window graded.
         """
         with app.app_context():
+            hysa = create_hysa_account(
+                seed_user, db.session, seed_periods_today[0], Decimal("1000.00"),
+            )
+            _make_projected_expense_with_past_dated_entry(
+                seed_user, current_pay_period(seed_user["user"].id),
+                amount="50.00", account=hysa,
+            )
+
+            resp, read_history = self._history_read_after(auth_client, hysa.id)
+
+            assert resp.status_code == 200, resp.data[:300]
+            assert 'id="reconcileModal"' in resp.data.decode()
+            assert not read_history, (
+                "a statement after the commit read the assertion history"
+            )
+
+    def test_on_checking_only_the_records_themselves_are_read_after_it(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """What the bank should show is worked out, and nothing asks again what governs.
+
+        A balance typed for checking is held against the records (ruling#5020), so the
+        grid's cell says what they come to with how the check came out (ruling#7035), and
+        the save whether the two match (ruling#7032).  Each reads the account's records
+        whole, off a pass opened after the write.  The prompt-or-note decision still reads
+        the report: neither the last day typed for (``MAX``) nor one governing row
+        (``LIMIT``) is asked for once the door has committed.
+        """
+        with app.app_context():
             _make_projected_expense_with_past_dated_entry(
                 seed_user, current_pay_period(seed_user["user"].id),
                 amount="50.00",
             )
 
-            resp, after_commit = _statements_after_the_commit(
-                lambda: self._grid_save(
-                    auth_client, seed_user["account"].id, display_today(),
-                ),
+            resp, read_history = self._history_read_after(
+                auth_client, seed_user["account"].id,
             )
 
             assert resp.status_code == 200, resp.data[:300]
             assert 'id="reconcileModal"' in resp.data.decode()
-            assert after_commit, "the request emitted nothing after its commit"
+            assert read_history, "the cell said nothing of the last check"
             assert not [
-                text for text in after_commit
-                if "account_anchor_history" in text
-            ], "a statement after the commit read the assertion history"
+                text for text in read_history
+                if "max(" in text.lower() or "LIMIT" in text
+            ], "a statement after the commit asked again which balance governs"

@@ -26,6 +26,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_settled_cash_transaction,
     create_settled_transfer,
+    make_its_typed_balance_set_it,
     strip_owner_schedule,
 )
 
@@ -102,7 +103,8 @@ class TestTheReadWritesNothing:
     ):
         """A $1,100.00 balance check staged, not flushed: read, and the one write.
 
-        Checking opens at $1,000.00 and holds no movement.  The check,
+        The seeded account, made one its typed balance sets, opens at $1,000.00
+        and holds no movement.  The check,
         observed today, is added to the session and left pending, so the
         read's first query autoflushes it: the one statement among the
         read's that is not a SELECT is that row's INSERT, and the read
@@ -112,8 +114,7 @@ class TestTheReadWritesNothing:
         staged is read, not missed.
         """
         with app.app_context():
-            _db.session.commit()
-            checking = seed_user["account"]
+            checking = make_its_typed_balance_set_it(seed_user["account"])
             checking_id = checking.id
             ctx = scenario_pass(_db.session, seed_user["scenario"].id)
             pending = AccountAnchorHistory(

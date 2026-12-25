@@ -29,13 +29,11 @@
    dashboard.html is exactly such a loop; its variable is named ``archived`` for
    that reason (plan step X-t5, out of X-t's adversarial design review).
 
-   Its rows are frozen ArchivedAccount(account, last_anchor_balance) values as
-   of plan step X-w2 (ruling R-CH), and ArchivedDebt(account, owed) for a debt
+   Its rows are frozen ArchivedAccount(account, last_balance) values, and ArchivedDebt(account, owed) for a debt
    since plan step CC-5-5c (ruling R-CC67) -- they were {account, current_balance} dicts,
    and the RENAME is what closes the hazard this paragraph describes: the
-   balance there is the account's latest cash ASSERTION (which finding N-103
-   says is not a loan's balance at all), so it no longer answers to the name this
-   partial's seam-derived figure uses.  A cross-include would now render nothing
+   balance there can be the account's latest cash ASSERTION, so it does not answer
+   to the name this partial's seam-derived figure uses.  A cross-include would now render nothing
    rather than the wrong figure under the right name. #}
 {# (This comment still described the rows as dicts one step after they stopped
    being dicts; corrected at plan step X-w6.)
@@ -81,7 +79,7 @@
      tabindex="0"
      data-keyboard-activate
      aria-label="{{ ad.account.name }} {{ 'owed' if ad.is_liability else 'balance' }}: {{ money(ad.shown_balance, cents=false) }}. Click to edit."
-     title="Click to update balance">
+     title="{% if ad.only_checked %}Click to type what your bank shows{% else %}Click to update balance{% endif %}">
   {{ money(ad.shown_balance) }}
   <i class="bi bi-pencil-square acct-card__edit-icon" aria-hidden="true"></i>
 </div>

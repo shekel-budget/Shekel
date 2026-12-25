@@ -42,6 +42,7 @@ from tests._test_helpers import (
     freeze_today,
     generate_row_of,
     make_expense_template,
+    make_its_typed_balance_set_it,
 )
 
 #: The owner's today: every new account's opening observes it, so a payment
@@ -173,6 +174,8 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
     ):
         """A $120.00 payment from Checking moved to Savings: Checking still reads $1,000.00.
 
+        Both are accounts a typed balance sets, which Checking no longer is (step#1226):
+        the seeded account is made interest savings, and keeps its name here.
         The same move between two cash accounts, off one the row does not
         name: a bill on Savings, paid from the owner's Checking on Savings's
         opening day, then corrected to Savings, its own account.  Checking
@@ -186,9 +189,9 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
             Savings  300.00 asserted, the -120.00 payment absorbed = 300.00
         """
         with app.app_context():
-            checking = seed_user["account"]
+            checking = make_its_typed_balance_set_it(seed_user["account"])
             savings = create_account_of_type(
-                seed_user, _db.session, "Savings", "Rainy Day",
+                seed_user, _db.session, "HYSA", "Rainy Day",
                 anchor_balance=Decimal("300.00"),
             )
             _db.session.commit()

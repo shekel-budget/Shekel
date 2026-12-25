@@ -40,6 +40,8 @@ from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
     create_settled_cash_transaction,
+    make_its_typed_balance_set_it,
+    restate_opening_equity,
     today_is,
     last_covered_day,
 )
@@ -201,8 +203,8 @@ class TestEveryFindingIsClosedAtTheSeam:
     ):  # pylint: disable=unused-argument
         """A settle attributed after the assertion is counted (cash D1 closed).
 
-        The developer's reported bug.  Assertion $5,644.27 on 2026-03-01; a
-        $2,000.00 expense settles 2026-04-01, a month later.
+        The developer's reported bug.  Checking holds $5,644.27, typed the same on
+        2026-03-01; a $2,000.00 expense settles 2026-04-01, a month later.
 
         Hand-computed: every entry reads $3,644.27 from 04-01.  Before the
         cutover all three answered $5,644.27 -- the anchor, unmoved, because a
@@ -214,6 +216,7 @@ class TestEveryFindingIsClosedAtTheSeam:
         account = seed_user["account"]
         as_of = date(2026, 4, 5)
         with today_is(as_of):
+            restate_opening_equity(db.session, account, Decimal("5644.27"))
             append_balance_assertion(
                 db.session, account, Decimal("5644.27"),
                 _instant(2026, 3, 1),
@@ -302,8 +305,11 @@ class TestEveryFindingIsClosedAtTheSeam:
         $2,932.41 for 2026-06-03), and the period map omitted the pre-anchor
         periods entirely -- two producers, two different wrong answers.  Every
         assertion is replayed now, so a past column carries a real balance.
+
+        On an account an assertion sets: Checking's moves nothing on any day
+        (step#1226), so it could not tell the two answers apart.
         """
-        account = seed_user["account"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
         as_of = date(2026, 4, 5)
         append_balance_assertion(
             db.session, account, Decimal("5644.27"),
@@ -328,6 +334,10 @@ class TestEveryFindingIsClosedAtTheSeam:
         for period in seed_periods[:4]:
             assert mapped[period.id] == Decimal("1000.00")
             assert folded[last_covered_day(period)] == Decimal("1000.00")
+        # And the later assertion does set the days from its own.
+        assert balance_at.cash_balance_at(
+            account, ctx, date(2026, 3, 1),
+        ) == Decimal("5644.27")
 
     def test_ruling_r_g_the_overdue_bill_the_producers_keep_in_the_past(
         self, db, seed_user, seed_periods,

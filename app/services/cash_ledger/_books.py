@@ -141,11 +141,12 @@ def reject_movement_before_books_open(account_id: int, day: date) -> None:
     defence.**  The fold seeds at the opening equity and
     :func:`~._walk.dated_deltas` emits every source at its own day, so between
     the movement's day and the next assertion the running total carries it a
-    second time.  The next assertion RESETS to what the owner declared, so the
-    rendered balance heals -- but the correction that heals it is booked to the
-    general ledger, and on a MODELLED account (ruling **R-FO**) its counter leg
-    is ``unrealized_change``, not ``anchor_equity``.  A transfer therefore
-    becomes market performance that never unwinds.  Measured on a fixture: a
+    second time.  On an account a typed balance only checks (ruling#5020)
+    nothing ever heals it.  On the others the next assertion RESETS to what the
+    owner declared, so the rendered balance heals -- but the correction that
+    heals it is booked to the general ledger, and on a MODELLED account (ruling
+    **R-FO**) its counter leg is ``unrealized_change``, not ``anchor_equity``.
+    A transfer therefore becomes market performance that never unwinds.  Measured on a fixture: a
     Roth declared ``$1,000.00`` with a ``$1,000.00`` pre-opening transfer
     reports ``$850.00`` of unrealized change against a real ``$150.00``.
 
@@ -672,7 +673,8 @@ def earliest_assertion_day(account_id: int) -> "date | None":
 
     **Every assertion, not the governing one.**  The rule is about the EARLIEST
     balance the owner has stated, because that is the first one the fold resets
-    at -- a later assertion cannot be the one an opening jumps over first.
+    at, or on checking the first one the records are compared with -- a later
+    assertion cannot be the one an opening jumps over first.
 
     Args:
         account_id: The account whose assertions to bound against.
@@ -687,10 +689,9 @@ def earliest_assertion_day(account_id: int) -> "date | None":
         func.min(AccountAnchorHistory.observed_on)
     ).filter(
         AccountAnchorHistory.account_id == account_id,
-        # The first level the fold RESETS at is the owner's earliest; a bank
-        # placement resets nothing until the flip, so it bounds nothing here
-        # (plan step ``balance:X-bj-1``; the same interim narrowing every
-        # cash reader composes, deleted with the reset).
+        # The bound is the owner's earliest typed balance; a bank placement
+        # is no typed balance, so it bounds nothing here (plan step
+        # ``balance:X-bj-1``; the narrowing every cash reader composes).
         owner_declared_clause(),
     ).scalar()
 
@@ -753,16 +754,15 @@ def reject_books_open_after_an_assertion(account_id: int, day: date) -> None:
     with db.session.no_autoflush:
         first = earliest_assertion_day(account_id)
     # **The same predicate, and here it bounds the books from ABOVE.**  An
-    # assertion is the level the fold RESETS to, so the books must open on or
-    # before it: this refuses exactly where books opening on *first* would
-    # hold a movement on *day*, which is the ``>`` the paragraph above calls
-    # the ordinary case at equality.
+    # assertion is the level the fold RESETS to, or on checking the balance the
+    # records are compared with, and books opened later answer neither.  So they
+    # open on or before it: this refuses exactly where books opening on *first*
+    # would hold a movement on *day*, which is the ``>`` the paragraph above
+    # calls the ordinary case at equality.
     if first is None or not books_hold(first, day):
         return
     raise ValidationError(
         f"These books cannot open on {day.isoformat()}: you have already "
-        f"recorded a balance for this account on {first.isoformat()}, and a "
-        "balance you recorded is what the app folds forward from -- so an "
-        "opening after it would be ignored, and the gap would be reported as "
-        "a gain. Open the books on or before that day."
+        f"recorded a balance for this account on {first.isoformat()}. Open the "
+        "books on or before that day."
     )

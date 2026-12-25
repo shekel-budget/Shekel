@@ -8,20 +8,22 @@ balance may still have been inside the balance typed for checking, and a Yes goe
 
 **The example he was shown**, made up.  $1,000.00 is owed on the card.  On Jan 13 $200.00 is sent
 to it, then $2,000.00 is typed for checking and 1,000 - 200 = $800.00 for the card, and he answers
-Yes.  Checking holds, by hand:
+Yes.  Checking's records held $2,000.00 before the payment, so it holds 2,000 - 200 = $1,800.00
+whichever he answers: a balance typed for it is a check, and moves nothing (ruling#5020,
+step#1226).  What the answer decides is what the $2,000.00 is compared with, by hand:
 
-* the bank had taken it: the $2,000.00 has already lost it, so $2,000.00;
-* it had not: the $2,000.00 still held it, so 2,000 - 200 = $1,800.00.
+* the bank had taken it: the $2,000.00 has already lost it, so the records it could hold are the
+  $1,800.00, and $200.00 is unexplained;
+* it had not: the $2,000.00 still held it, so they are the $2,000.00, and nothing is.
 
-**The failing control** is the save before this step, which asked nothing of checking and read
-$2,000.00 both ways.
+*Until step#1226 the answer moved checking itself: $2,000.00 or $1,800.00.*
 
 Every answer posts what the page rendered, through the window a card's balance opens and through
 the payment's popup.
 """
 
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 import pytest
@@ -34,9 +36,14 @@ from app.services import cash_ledger, transfer_service
 from app.services.transfer_legs import leg_of
 from app.services.transfer_service import BalanceAnswer, PaymentsUnanswered, SideDay
 from app.utils.balance_predicates import is_projected
-from tests._events import BankDay, HowKnown, event_of, events_of, side_on
+from tests._events import BankDay, HowKnown, entered_at, event_of, events_of, side_on
 from tests._form_controls import BrowserHoldsThePress, press
-from tests._test_helpers import an_observed_day, create_account_via_service
+from tests._test_helpers import (
+    an_observed_day,
+    create_account_via_service,
+    left_unexplained,
+    restate_opening_equity,
+)
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _answered,
     _no,
@@ -67,11 +74,15 @@ _JAN_15 = date(2026, 1, 15)
 
 _ASKS = "Was it already out of the $2,000.00 you typed for Checking?"
 
-#: What checking holds, by hand above.
-_TAKEN = Decimal("2000.00")
-_NOT_YET = Decimal("1800.00")
+#: What checking holds before the payment and after it, by hand above.
+_BEFORE = Decimal("2000.00")
+_SENT = Decimal("1800.00")
+#: What the $2,000.00 leaves unexplained under each answer.
+_TAKEN = Decimal("200.00")
+_NOT_YET = Decimal("0.00")
 _READS = pytest.mark.parametrize(
-    ("already_out", "holds"), [(True, _TAKEN), (False, _NOT_YET)], ids=["taken", "not yet"],
+    ("already_out", "unexplained"), [(True, _TAKEN), (False, _NOT_YET)],
+    ids=["taken", "not yet"],
 )
 
 
@@ -108,7 +119,8 @@ def _the_payment(seed_user, seed_periods, card):
 
 @pytest.fixture(name="checking")
 def _the_balance_of_checking(seed_user):
-    """$2,000.00 typed for checking for Jan 13; its id."""
+    """$2,000.00 typed for checking for Jan 13, which its records hold too; its id."""
+    restate_opening_equity(db.session, seed_user["account"], _BEFORE)
     return _balance_typed(seed_user, "2000.00", _JAN_13)
 
 
@@ -155,8 +167,13 @@ class TestTheExample:
     """The table he was shown, by each way to answer."""
 
     @_READS
-    def test_in_the_window(self, client, seed_user, card, sent, checking, already_out, holds):
-        """Type the card's $800.00 and answer in the window that opens."""
+    def test_in_the_window(  # pylint: disable=too-many-arguments
+        self, client, seed_user, card, sent, checking, already_out, unexplained,
+    ):
+        """Type the card's $800.00 and answer in the window that opens.
+
+        Pylint: ``too-many-arguments`` -- the fixtures, and the answer with what it leaves.
+        """
         window = _window(client, card, "800.00")
         saved = _answered(
             client, window, **_yes(sent), **_paying(sent, checking, already_out),
@@ -164,19 +181,21 @@ class TestTheExample:
 
         assert saved.status_code == 200
         assert not is_projected(sent)
-        assert _holds(seed_user, card, _JAN_13) == (holds, Decimal("800.00"))
+        assert _holds(seed_user, card, _JAN_13) == (_SENT, Decimal("800.00"))
+        assert left_unexplained(seed_user["account"], _JAN_13) == unexplained
 
     @_READS
     @pytest.mark.usefixtures("checking")
-    def test_in_the_popup(self, client, seed_user, card, sent, already_out, holds):
+    def test_in_the_popup(self, client, seed_user, card, sent, already_out, unexplained):
         """The card's balance typed first, and the payment answered in its own popup."""
         _paid(client, seed_user, card, sent, already_out)
 
-        assert _holds(seed_user, card, _JAN_13) == (holds, Decimal("800.00"))
+        assert _holds(seed_user, card, _JAN_13) == (_SENT, Decimal("800.00"))
+        assert left_unexplained(seed_user["account"], _JAN_13) == unexplained
 
     @pytest.mark.usefixtures("checking")
     def test_paid_pressed_from_the_grid(self, client, seed_user, card, sent):
-        """The popup Paid opens asks it too: not yet taken, $1,800.00."""
+        """The popup Paid opens asks it too: not yet taken, so the $2,000.00 is explained."""
         balance = _typed(card, "800.00", _JAN_13)
         checking = cash_ledger.governing_anchor(seed_user["account"].id).anchor_id
         response = _pressed(
@@ -185,19 +204,25 @@ class TestTheExample:
         )
 
         assert response.status_code == 200
-        assert _holds(seed_user, card, _JAN_13) == (_NOT_YET, Decimal("800.00"))
+        assert _holds(seed_user, card, _JAN_13) == (_SENT, Decimal("800.00"))
+        assert left_unexplained(seed_user["account"], _JAN_13) == _NOT_YET
 
     @pytest.mark.parametrize("today", [_JAN_15], indirect=True)
     @pytest.mark.usefixtures("checking")
     def test_the_next_balance_of_checking_holds_it(self, client, seed_user, card, sent):
-        """Not yet taken on Jan 13; $1,750.00 typed for Jan 15 has lost it, so it stays $1,750.00."""
+        """Not yet taken on Jan 13; the $1,750.00 typed for Jan 15 has lost it.
+
+        So that is compared with the $1,800.00: 1,750 - 1,800 = -$50.00, never with the
+        $2,000.00.  Checking holds its $1,800.00 before it is typed and after.
+        """
         _paid(client, seed_user, card, sent, False)
-        assert _holds(seed_user, card, _JAN_14)[0] == _NOT_YET
+        assert left_unexplained(seed_user["account"], _JAN_15) == _NOT_YET
 
         _checking_typed(seed_user, "1750.00", _JAN_15)
 
-        assert _holds(seed_user, card, _JAN_15)[0] == Decimal("1750.00")
-        assert _holds(seed_user, card, _JAN_14, as_of=_JAN_15)[0] == _NOT_YET
+        assert left_unexplained(seed_user["account"], _JAN_15) == Decimal("-50.00")
+        assert _holds(seed_user, card, _JAN_15)[0] == _SENT
+        assert _holds(seed_user, card, _JAN_14, as_of=_JAN_15)[0] == _SENT
 
 
 class TestWhenItAsks:
@@ -228,21 +253,23 @@ class TestWhenItAsks:
         saved = _answered(client, window, **_yes(sent, "2026-01-14"))
 
         assert saved.status_code == 200
-        assert _holds(seed_user, card, _JAN_14) == (_NOT_YET, Decimal("800.00"))
-        assert _holds(seed_user, card, _JAN_13, as_of=_JAN_14)[0] == _TAKEN
+        assert _holds(seed_user, card, _JAN_14) == (_SENT, Decimal("800.00"))
+        assert _holds(seed_user, card, _JAN_13, as_of=_JAN_14)[0] == _BEFORE
+        assert left_unexplained(seed_user["account"], _JAN_14) == _NOT_YET
 
     def test_sent_before_the_balance(self, client, seed_user, card, sent, checking):
-        """Sent Jan 12 and still not out of Jan 13's $2,000.00: $1,800.00."""
+        """Sent Jan 12 and still not out of Jan 13's $2,000.00: nothing is unexplained."""
         saved = _answered(
             client, _window(client, card, "800.00"),
             **_yes(sent, "2026-01-12"), **_paying(sent, checking, False),
         )
 
         assert saved.status_code == 200
-        assert _holds(seed_user, card, _JAN_13)[0] == _NOT_YET
+        assert _holds(seed_user, card, _JAN_13)[0] == _SENT
+        assert left_unexplained(seed_user["account"], _JAN_13) == _NOT_YET
 
     def test_no_balance_its_records_can_hold_it_by(self, client, seed_user, seed_periods, card):
-        """Paid from savings opened Jan 13 at $500.00: its one balance is its first, so no question."""
+        """Paid from savings opened Jan 13 at $500.00: its one balance is its first, so no ask."""
         savings = create_account_via_service(
             seed_user, db.session, "Savings", "Spare", anchor_balance=Decimal("500.00"),
             observed_on=_JAN_13,
@@ -260,7 +287,7 @@ class TestWhenItAsks:
 
         assert saved.status_code == 200
         assert (is_projected(sent), events_of(sent)) == (True, ())
-        assert _holds(seed_user, card, _JAN_13) == (_TAKEN, Decimal("1000.00"))
+        assert _holds(seed_user, card, _JAN_13) == (_BEFORE, Decimal("1000.00"))
 
 
 class TestAnsweredShort:
@@ -363,7 +390,7 @@ class TestInAPaidPaymentsPopup:
 
     @_READS
     def test_todays_answer_is_picked(
-        self, client, seed_user, card, sent, balance, already_out, holds,
+        self, client, seed_user, card, sent, balance, already_out, unexplained,
     ):
         """And a save of something else leaves it as it was."""
         _paid(client, seed_user, card, sent, already_out)
@@ -372,11 +399,12 @@ class TestInAPaidPaymentsPopup:
         assert _pressed(client, sent, "Save", notes="By phone").status_code == 200
 
         assert _asked(client, sent) == _said(balance, already_out)
-        assert _holds(seed_user, card, _JAN_13) == (holds, Decimal("800.00"))
+        assert _holds(seed_user, card, _JAN_13) == (_SENT, Decimal("800.00"))
+        assert left_unexplained(seed_user["account"], _JAN_13) == unexplained
 
     @pytest.mark.parametrize("first", [True, False])
     def test_the_other_answer_moves_it(self, client, seed_user, card, sent, balance, first):
-        """Each way, by $200.00 on checking and nothing on the card."""
+        """Each way, by $200.00 of what the $2,000.00 leaves unexplained, and no balance moves."""
         _paid(client, seed_user, card, sent, first)
         version = sent.version_id
         response = _pressed(
@@ -385,8 +413,9 @@ class TestInAPaidPaymentsPopup:
 
         assert response.status_code == 200
         assert _asked(client, sent) == _said(balance, not first)
-        assert _holds(seed_user, card, _JAN_13) == (
-            _NOT_YET if first else _TAKEN, Decimal("800.00"),
+        assert _holds(seed_user, card, _JAN_13) == (_SENT, Decimal("800.00"))
+        assert left_unexplained(seed_user["account"], _JAN_13) == (
+            _NOT_YET if first else _TAKEN
         )
         assert sent.version_id > version, "another tab's popup is out of date"
 
@@ -400,7 +429,7 @@ class TestInAPaidPaymentsPopup:
         _pressed(client, sent, "Save", paying_balance_answer=_said(balance, False))
 
         assert side_on(event_of(sent), seed_user["account"]).in_balance_id is None
-        assert _holds(seed_user, card, _JAN_13)[0] == _NOT_YET
+        assert left_unexplained(seed_user["account"], _JAN_13) == _NOT_YET
 
     def test_no_about_the_card_leaves_it(self, client, seed_user, card, sent):
         """The card's answer changed to No asks nothing of checking and moves nothing there."""
@@ -416,7 +445,31 @@ class TestInAPaidPaymentsPopup:
         ).status_code == 200
 
         # The card's $800.00 did not hold it: 800 - 200 = $600.00.
-        assert _holds(seed_user, card, _JAN_13) == (_NOT_YET, Decimal("600.00"))
+        assert _holds(seed_user, card, _JAN_13) == (_SENT, Decimal("600.00"))
+        assert left_unexplained(seed_user["account"], _JAN_13) == _NOT_YET
+
+
+@_READS
+@pytest.mark.parametrize("today", [_JAN_15], indirect=True)
+@pytest.mark.usefixtures("today", "checking")
+def test_a_line_dated_later_leaves_the_answer(  # pylint: disable=too-many-arguments
+    client, seed_user, card, sent, *, already_out, unexplained,
+):
+    """Recorded on Jan 13 and dated Jan 14 by checking's bank: each answer is counted once.
+
+    Money the $2,000.00 had lost comes off its records once, 2,000 - 200 = $1,800.00, and money
+    it still held never does, though the payment was recorded by the 13th (step#1226).
+
+    Pylint: ``too-many-arguments`` (6/5) -- the scenario's fixtures and its two answers.
+    """
+    _paid(client, seed_user, card, sent, already_out)
+    entered_at(event_of(sent), datetime(2026, 1, 13, 15, 0, tzinfo=timezone.utc))
+    transfer_service.update_transfer(sent.id, sent.user_id, side_days=(
+        SideDay(sent.from_account_id, an_observed_day(_JAN_14)),
+    ))
+    db.session.commit()
+
+    assert left_unexplained(seed_user["account"], _JAN_15) == unexplained
 
 
 class TestWhatEndsANo:
@@ -430,13 +483,13 @@ class TestWhatEndsANo:
         """
         _paid(client, seed_user, card, sent, False)
 
-    @pytest.mark.parametrize(("today", "bank_day", "holds", "asks"), [
+    @pytest.mark.parametrize(("today", "bank_day", "unexplained", "asks"), [
         (_JAN_15, _JAN_12, _TAKEN, False),
         (_JAN_15, _JAN_13, _NOT_YET, True),
         (_JAN_15, _JAN_14, _NOT_YET, False),
     ], ids=["before it", "the same day", "after it"], indirect=["today"])
     def test_the_banks_own_line(  # pylint: disable=too-many-arguments
-        self, client, seed_user, card, sent, bank_day, holds, asks,
+        self, client, seed_user, card, sent, bank_day, unexplained, asks,
     ):
         """Before it, the balance had lost the money.  The same day does not say the hour.
 
@@ -447,7 +500,8 @@ class TestWhatEndsANo:
         ))
         db.session.commit()
 
-        assert _holds(seed_user, card, _JAN_14)[0] == holds
+        assert _holds(seed_user, card, _JAN_14)[0] == _SENT
+        assert left_unexplained(seed_user["account"], _JAN_15) == unexplained
         assert (_asked(client, sent) is not None) is asks
 
     def test_a_day_he_types_for_checking(self, client, seed_user, card, sent, checking):
@@ -455,11 +509,12 @@ class TestWhatEndsANo:
         response = _pressed(client, sent, "Save", settled_on_from="2026-01-12")
 
         assert response.status_code == 200
-        assert _holds(seed_user, card, _JAN_13) == (_TAKEN, Decimal("800.00"))
+        assert _holds(seed_user, card, _JAN_13) == (_SENT, Decimal("800.00"))
+        assert left_unexplained(seed_user["account"], _JAN_13) == _TAKEN
         assert _asked(client, sent) == _said(checking, True)
 
     def test_an_answer_changed_beside_that_day_wins(
-        self, client, seed_user, card, sent, checking,
+        self, client, seed_user, sent, checking,
     ):
         """Yes first, then Jan 12 and "not yet" in one save: the answer is the newer word."""
         _pressed(client, sent, "Save", paying_balance_answer=_said(checking, True))
@@ -468,7 +523,7 @@ class TestWhatEndsANo:
             paying_balance_answer=_said(checking, False),
         )
 
-        assert _holds(seed_user, card, _JAN_13)[0] == _NOT_YET
+        assert left_unexplained(seed_user["account"], _JAN_13) == _NOT_YET
 
     def test_a_day_of_the_cards_leaves_it(self, client, seed_user, card, sent, checking):
         """The card's own line of Jan 12 says nothing of checking's bank."""
@@ -477,13 +532,14 @@ class TestWhatEndsANo:
         ))
         db.session.commit()
 
-        assert _holds(seed_user, card, _JAN_13) == (_NOT_YET, Decimal("800.00"))
+        assert _holds(seed_user, card, _JAN_13) == (_SENT, Decimal("800.00"))
+        assert left_unexplained(seed_user["account"], _JAN_13) == _NOT_YET
         assert _asked(client, sent) == _said(checking, False)
 
-    def test_a_day_checking_borrowed_leaves_it(self, client, seed_user, card, sent, checking):
+    def test_a_day_checking_borrowed_leaves_it(self, client, seed_user, sent, checking):
         """Settled by the card's line alone, so checking follows the card's day, back to Jan 12.
 
-        That day says nothing of checking's bank: still $1,800.00.
+        That day says nothing of checking's bank: the $2,000.00 still held it.
         """
         projected = ref_cache.status_id(StatusEnum.PROJECTED)
         transfer_service.update_transfer(sent.id, sent.user_id, status_id=projected)
@@ -492,7 +548,7 @@ class TestWhatEndsANo:
         ))
         db.session.commit()
         _pressed(client, sent, "Save", paying_balance_answer=_said(checking, False))
-        assert _holds(seed_user, card, _JAN_13)[0] == _NOT_YET
+        assert left_unexplained(seed_user["account"], _JAN_13) == _NOT_YET
 
         transfer_service.update_transfer(sent.id, sent.user_id, side_days=(
             SideDay(sent.to_account_id, an_observed_day(_JAN_12)),
@@ -502,21 +558,32 @@ class TestWhatEndsANo:
         assert side_on(event_of(sent), seed_user["account"]).bank_day == BankDay(
             _JAN_12, HowKnown.WORKED_OUT,
         )
-        assert _holds(seed_user, card, _JAN_13)[0] == _NOT_YET
+        assert left_unexplained(seed_user["account"], _JAN_13) == _NOT_YET
 
-    def test_undone_and_paid_again(self, seed_user, card, sent):
-        """Undoing the payment takes the answer with it: nothing says it had not been taken."""
+    @pytest.mark.usefixtures("card")
+    def test_undone_and_paid_again(self, seed_user, sent):
+        """Undoing the payment takes the answer with it: nothing says it had not been taken.
+
+        Paid again after the $2,000.00 had matched, it is new spending and no difference
+        (step#1226's Decision: what is entered later that day, once the two agree).  Recorded
+        before the balance was typed, it was out of it: 2,000 - 1,800 = $200.00, where the
+        answer, had it stayed, would still say $0.00.
+        """
         projected = ref_cache.status_id(StatusEnum.PROJECTED)
         transfer_service.update_transfer(sent.id, sent.user_id, status_id=projected)
         db.session.commit()
         assert events_of(sent) == ()
         transfer_service.settle_transfer(sent.id, sent.user_id)
         db.session.commit()
+        assert left_unexplained(seed_user["account"], _JAN_13) == _NOT_YET
 
-        assert _holds(seed_user, card, _JAN_13)[0] == _TAKEN
+        entered_at(event_of(sent), datetime(2026, 1, 13, 5, 30, tzinfo=timezone.utc))
+        db.session.commit()
+
+        assert left_unexplained(seed_user["account"], _JAN_13) == _TAKEN
 
     def test_paid_from_another_account(self, seed_user, card, sent):
-        """The balance was checking's, so a move to savings lets it go and leaves checking alone."""
+        """The balance was checking's, so a move to savings lets it go; checking is let alone."""
         savings = create_account_via_service(
             seed_user, db.session, "Savings", "Spare", anchor_balance=Decimal("500.00"),
             observed_on=_JAN_3,
@@ -525,7 +592,8 @@ class TestWhatEndsANo:
         db.session.commit()
 
         assert db.session.get(Transfer, sent.id).from_account_id == savings.id
-        assert _holds(seed_user, card, _JAN_13) == (_TAKEN, Decimal("800.00"))
+        assert _holds(seed_user, card, _JAN_13) == (_BEFORE, Decimal("800.00"))
+        assert left_unexplained(seed_user["account"], _JAN_13) == _NOT_YET
 
 
 @pytest.mark.usefixtures("checking")

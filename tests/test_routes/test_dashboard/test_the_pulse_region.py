@@ -21,8 +21,10 @@ from tests._test_helpers import (
     current_pay_period,
     generate_row_of,
     make_expense_template,
+    restate_opening_equity,
 )
 from app.models.amount_ownership import AmountOwnership
+from app.utils.dates import display_today
 
 
 def _the_pages_day(seed_user):
@@ -552,7 +554,7 @@ class TestDashboardPulseRendering:
 
 
 class TestHeroCaptions:
-    """The hero's last-updated caption (staleness) and money formatting."""
+    """The hero's last-checked caption (staleness) and money formatting."""
 
     def test_stale_anchor_caption_warns(
         self, app, auth_client, seed_user, seed_periods_today, db,
@@ -561,8 +563,9 @@ class TestHeroCaptions:
 
         The seeded account asserts on the owner's bootstrap day, which is
         years before the 20-days-ago row appended here, so that row is the
-        latest.  20 > 14 (default threshold), so the hero's last-updated
-        caption carries the stale class + icon.
+        latest.  20 > 14 (default threshold), so the caption carries the stale
+        class + icon.  The balance typed is Checking's own $1,000.00, so it
+        matched, and the words are that it was last checked then (ruling#7032).
 
         *It used to DELETE the origination first, on the ground that the
         factory wrote it "at NOW".  Neither half survives plan step X-f3c-2c:
@@ -578,7 +581,9 @@ class TestHeroCaptions:
             resp = auth_client.get("/dashboard")
             assert resp.status_code == 200
             html = resp.data.decode()
-            assert "last updated" in html
+            checked_on = display_today() - timedelta(days=20)
+            assert f"last checked {checked_on.strftime('%b %-d')}" in html
+            assert "matched your bank" not in html
             # The stale fragment carries the warning class on the caption.
             assert "pulse-stale" in html
 
@@ -587,25 +592,14 @@ class TestHeroCaptions:
     ):
         """A negative as-of-today balance renders -$X.XX, never $-X.XX.
 
-        Anchor $100.00, a $500.00 projected expense due TODAY drives the
-        as-of-today balance to 100.00 - 500.00 = -$400.00.  The shared
+        Checking holds $100.00, and a $500.00 projected expense due TODAY drives
+        the as-of-today balance to 100.00 - 500.00 = -$400.00.  The shared
         money macro must place the sign before the dollar symbol.
         """
         with app.app_context():
             cur = current_pay_period(seed_user["user"].id)
             account = seed_user["account"]
-            # The assertion IS the anchor since ruling R-EH; the cache column
-            # this used to set beside it is deleted.  The row added below is
-            # dated yesterday and the seeded origination on the owner's
-            # bootstrap day years earlier, so this one GOVERNS -- which is what
-            # the figure below is computed from.
-            #
-            # *It used to delete the origination first, to make this the
-            # account's only assertion.  The table is append-only since plan
-            # step X-f3c-2c, and superseding is what an owner does anyway.*
-            _add_anchor_history(
-                db.session, account, "100.00", days_ago=1,
-            )
+            restate_opening_equity(db.session, account, Decimal("100.00"))
             _add_txn(
                 db.session, seed_user, cur, "Big Bill", "500.00",
                 due_date=date.today(),

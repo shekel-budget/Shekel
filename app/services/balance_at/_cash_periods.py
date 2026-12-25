@@ -131,7 +131,8 @@ class CashPeriodFigures:
             the bank actually showed, each time they looked.  **EVERY
             assertion, the account's FIRST included** (see
             :func:`_assertion_sums`).  ``$0.00`` for a period with no true-up,
-            which is every future period.
+            which is every future period, and for every period of checking,
+            where one moves nothing (step#1226).
 
             *This said "Excludes the OPENING assertion" until plan step
             X-f3c-3, and the exclusion had been gone since X-f3c-2a: the fold
@@ -258,9 +259,9 @@ def period_view_of(
     ordinary correction: ``0.00`` where the owner's declaration agrees with the
     books, and a real movement where it does not.
 
-    Kind-blind, as the fold is but for a card's plan dates (ruling R-J): this is the
-    CASH-FLOW view,
-    whose balance has to reconcile with the transaction rows rendered beside it.
+    Kind-blind, as the fold is but for the two things its docstring names: this is
+    the CASH-FLOW view, whose balance has to reconcile with the transaction rows
+    rendered beside it.
     An INTEREST account's accrual is layered on ABOVE this by the grid view,
     which is the ``+ accrual[p]`` term of R-K's identity.
 

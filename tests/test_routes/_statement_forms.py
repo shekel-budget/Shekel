@@ -112,6 +112,9 @@ class ReconcileFormReader(HTMLParser):
     on: the MATCH pane renders it ``value=""`` and ``disabled`` in lockstep
     until the server has a figure, so a browser cannot send an empty consent.
 
+    **So is every control inside a ``disabled`` fieldset**, which the balance
+    question is until a script opens it (``static/js/balance_question.js``).
+
     **It also records what a browser COULD submit, not only what it would.**
     :attr:`offerable` holds every control the page rendered -- an unticked
     checkbox and an unchecked radio included -- as the ``(name, value)`` pair
@@ -134,6 +137,8 @@ class ReconcileFormReader(HTMLParser):
         super().__init__()
         self.fields = []
         self.offerable = set()
+        #: Whether each fieldset open here is disabled, innermost last.
+        self._fieldsets = []
         self._select = None
         self._first = None
         self._chosen = None
@@ -153,6 +158,8 @@ class ReconcileFormReader(HTMLParser):
                 if "selected" in attributes:
                     self._chosen = value
             return
+        if tag == "fieldset":
+            self._fieldsets.append("disabled" in attributes)
         name = attributes.get("name", "")
         if not name or "disabled" in attributes:
             return
@@ -173,13 +180,16 @@ class ReconcileFormReader(HTMLParser):
             )
             if kind in {"checkbox", "radio"} and "checked" not in attributes:
                 return
-            self.fields.append((name, value))
+            if not any(self._fieldsets):
+                self.fields.append((name, value))
         elif tag == "select":
             self.offerable.add((name, None))
             self._select, self._first, self._chosen = name, None, None
 
     def handle_endtag(self, tag):
-        """Close a select, defaulting it to its first option if none was set."""
+        """Close a fieldset, or a select, on its first option if none was set."""
+        if tag == "fieldset" and self._fieldsets:
+            self._fieldsets.pop()
         if tag == "select" and self._select is not None:
             chosen = self._chosen
             self.fields.append(

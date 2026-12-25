@@ -28,8 +28,8 @@ from decimal import Decimal
 
 from app.extensions import db as _db
 from app.services import (
-    anchor_service,
     balance_at,
+    cash_anchor_service,
     cash_ledger,
     reconcile_service,
 )
@@ -349,7 +349,7 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
 
             bought(envelope, _PURCHASE, display_today())
             _db.session.commit()
-            anchor_service.apply_anchor_true_up(
+            cash_anchor_service.apply_anchor_true_up(
                 account=account,
                 new_balance=_ANCHOR_AFTER,
             )
@@ -402,7 +402,7 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
             ) == _PROJECTED_END
 
             # The anchor comes FIRST this time.
-            anchor_service.apply_anchor_true_up(
+            cash_anchor_service.apply_anchor_true_up(
                 account=account,
                 new_balance=_ANCHOR_AFTER,
             )

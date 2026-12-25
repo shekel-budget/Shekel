@@ -67,10 +67,11 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
+from app.services.transfer_service import BalanceAnswer
 from app.utils.digit_strings import parse_row_id
 
 from ._offers import BankLine, day_made
@@ -768,7 +769,7 @@ class ReviewedDifference:
 class MatchSubmission:
     """What the owner accepted: the lines, and the rows AS THEY WERE REVIEWED.
 
-    **Nothing here is written and that has not changed.**  Every figure and
+    **Nothing here is written but** :attr:`answers`.  Every figure and
     every day the door commits it re-derives from the rows the ids name, inside
     the same transaction, so a stale screen still cannot commit a figure the
     database no longer holds -- the same reason
@@ -867,11 +868,19 @@ class MatchSubmission:
             always meant**: a match naming ONE row is answered by ruling
             **R-GD(a)**'s determinacy, and a group naming no member takes
             **R-FN**'s ordinary accepted row.
+        answers: What the owner said of each payment into a card among the rows,
+            by transfer id: whether the balance typed for the card already had it
+            (ruling#6760, :mod:`._payment_asks`).  Each names the balance it is
+            about, so one given on an older page is refused.  **The one thing here
+            that is written**: only he knows it.
     """
 
     lines: "frozenset[ReviewedLine]"
     rows: "frozenset[ReviewedRow]"
     consent: "ReviewedDifference | None" = None
+    answers: "dict[int, BalanceAnswer]" = field(
+        default_factory=dict, hash=False,
+    )
 
     @property
     def line_ids(self) -> "frozenset[int]":

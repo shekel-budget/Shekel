@@ -10,6 +10,7 @@ starts from a state the app can make, and the step that replaces the money table
 Every act flushes and none commits.  A test ABOUT a door calls that door itself.
 """
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -33,6 +34,7 @@ from app.services.reconcile_service import (
     record_reconciliation,
 )
 from app.services.statement_match import ReviewScope, accept_match
+from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import settled_status_ids
 from app.utils.dates import display_today
 from tests._test_helpers import (
@@ -163,7 +165,7 @@ def reopened(plan: Transaction | Transfer) -> None:
 
 def matched(
     line: BankStatementLine, *what: Event | Transaction | Transfer,
-    difference: Decimal | None = None,
+    difference: Decimal | None = None, already_in: bool | None = None,
 ) -> Match:
     """Say that a bank line is *what*, together.
 
@@ -175,6 +177,8 @@ def matched(
             offers.
         difference: What the line says less what *what* comes to, signed as the line is,
             where the owner agreed to one: one thing alone takes the bank's amount.
+        already_in: What the owner says of an open payment into a card: whether the last
+            balance typed for the card already had it.  ``None`` where the page asks nothing.
 
     Returns:
         The match.
@@ -182,26 +186,33 @@ def matched(
     account = db.session.get(Account, line.account_id)
     scope = ReviewScope.build(BalanceContext.build(account.user_id), account.id)
     rows = [_row_behind(one) for one in what]
-    accept_match(
-        a_submission(
-            scope, lines=[line],
-            transactions=[row for row in rows if isinstance(row, Transaction)],
-            entries=[row for row in rows if isinstance(row, TransactionEntry)],
-            transfers=[row for row in rows if isinstance(row, Transfer)],
-            residual=difference,
-        ),
-        scope,
+    transfers = [row for row in rows if isinstance(row, Transfer)]
+    submitted = a_submission(
+        scope, lines=[line],
+        transactions=[row for row in rows if isinstance(row, Transaction)],
+        entries=[row for row in rows if isinstance(row, TransactionEntry)],
+        transfers=transfers, residual=difference,
     )
+    if already_in is not None:
+        submitted = replace(submitted, answers={
+            row.id: BalanceAnswer(governing_anchor(row.to_account_id).anchor_id, already_in)
+            for row in transfers
+        })
+    accept_match(submitted, scope)
     return match_on(line.id)
 
 
-def shown(
+def shown(  # pylint: disable=too-many-arguments
     what: Event | Transaction | Transfer, amount: Decimal, on: date, *,
     account: Account | None = None, difference: Decimal | None = None,
+    already_in: bool | None = None,
 ) -> Match:
     """The bank showed *what*: a line for it on a statement of its own, matched to it.
 
     A line a test already has is :func:`matched`'s.
+
+    Pylint: ``too-many-arguments`` (6/5) -- the line's own facts, and what the owner says as
+    he matches it.
 
     Args:
         what: As :func:`matched`'s.
@@ -210,6 +221,7 @@ def shown(
         account: Whose statement it is on.  A purchase's or a payment's own by default, and
             the account an open bill is planned on; a transfer has two, so it is said.
         difference: As :func:`matched`'s.
+        already_in: As :func:`matched`'s.
 
     Returns:
         The match.
@@ -223,7 +235,7 @@ def shown(
     line = a_bank_line(
         owner, an_import(owner), amount=amount, posted_on=on, description="THE BANK'S WORDS",
     )
-    return matched(line, what, difference=difference)
+    return matched(line, what, difference=difference, already_in=already_in)
 
 
 def in_balance(

@@ -395,6 +395,9 @@ class VerbPanel:
             PASS that the pane reads directly.
         transfer: What TRANSFER offers (:class:`~._transfer_ends.TransferTab`),
             or ``None`` where the verb is shut for this line.
+        proposal_asks: Whether :attr:`proposal` pays a card and waits to be told
+            whether the card's balance already had it
+            (:func:`~._payment_asks.proposals_that_ask`, ruling#6760).
     """
 
     offers: "tuple[VerbOffer, ...]"
@@ -403,6 +406,7 @@ class VerbPanel:
     add: "AddTab | None"
     proposal: "MatchProposal | None"
     transfer: "TransferTab | None"
+    proposal_asks: bool = False
 
     def offer_for(self, verb: Verb) -> VerbOffer:
         """Return this line's offer for one verb.

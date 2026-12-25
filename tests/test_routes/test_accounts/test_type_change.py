@@ -24,7 +24,7 @@ from tests._test_helpers import (
     create_settled_cash_transaction,
 )
 from app.models.ref import AccountType
-from app.services import account_service, anchor_service
+from app.services import account_service, cash_anchor_service
 
 
 def _sheet_line(section, label):
@@ -52,7 +52,7 @@ def _trued_up_account(seed_user, type_name, name, amounts):
         anchor_balance=Decimal(opening),
         observed_on=display_today() - timedelta(days=2),
     )
-    anchor_service.apply_anchor_true_up(
+    cash_anchor_service.apply_anchor_true_up(
         account=account, new_balance=Decimal(trued_to),
         observed_on=display_today() - timedelta(days=1),
     )
@@ -364,7 +364,7 @@ class TestTypeChangeBoundaryGuard:
             account = _trued_up_account(
                 seed_user, "Savings", "Twice Trued Savings", ("0.00", "500.00"),
             )
-            anchor_service.apply_anchor_true_up(
+            cash_anchor_service.apply_anchor_true_up(
                 account=account, new_balance=Decimal("0.00"),
                 observed_on=display_today() - timedelta(days=1 - back_after),
             )

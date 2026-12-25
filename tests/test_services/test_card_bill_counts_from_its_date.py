@@ -330,8 +330,8 @@ class TestWhatKeepsTheStandingRule:
     ):
         """$300 stated Jan 18, the transfer, read Jan 20: -$300.00, then $200.00 Jan 21.
 
-        A true-up holds a transfer dated by its day (ruling#2963), and this one
-        has no date, so it comes on top: -300 + 500 = $200.00.
+        Not marked paid, it comes on top, dated or not (ruling#6503): -300 + 500 =
+        $200.00.
         """
         card = _card(seed_user)
         self._undated_transfer_into_the_card(seed_user, card, seed_periods[1])
@@ -555,7 +555,7 @@ class TestATrueUpIncludesARowDatedByIt:
 
 
 class TestATransferDatedBeforeATrueUp:
-    """Decided under R-BAL207: the stated balance holds money sent by then, marked or not."""
+    """ruling#6503: until it is marked paid it comes on top of every balance typed."""
 
     def _owed_and_sent(self, seed_user, seed_periods):
         """$800 owed from Jan 3, $200 one-off dated Jan 5, each-payday row."""
@@ -564,24 +564,25 @@ class TestATransferDatedBeforeATrueUp:
         extra = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
         return card, _payoff(seed_user, card), extra
 
-    def test_it_is_inside_the_true_up(self, seed_user, seed_periods):
-        """$600 stated Jan 10, read Jan 11: Jan 16 $600.00, where it read $400.00.
+    def test_not_marked_it_comes_on_top_of_the_true_up(self, seed_user, seed_periods):
+        """$600 stated Jan 10 and nobody says it is in there, read Jan 11: Jan 16 $400.00.
 
-        The card stays -$600.00 past tomorrow.  Checking's leg did leave, so 1,000 -
-        200 = $800.00 from Jan 12, and 800 - 600 = $200.00 from Jan 16.
+        Both legs leave tomorrow, Jan 12: the card reads 600 - 200 = $400.00 owed and
+        checking 1,000 - 200 = $800.00, then 800 - 400 = $400.00 from Jan 16.  $200 high
+        if the $600 did hold it, which is what the save that types it asks.
         """
         card, template, _extra = self._owed_and_sent(seed_user, seed_periods)
         _true_up(card, "600.00", _JAN_10)
 
-        assert _price(template, _JAN_16, _JAN_11) == Decimal("600.00")
+        assert _price(template, _JAN_16, _JAN_11) == Decimal("400.00")
         assert _card_at(seed_user, card, _JAN_11, _JAN_11) == Decimal("-600.00")
-        assert _card_at(seed_user, card, _JAN_11, _JAN_12) == Decimal("-600.00")
+        assert _card_at(seed_user, card, _JAN_11, _JAN_12) == Decimal("-400.00")
         assert _checking_at(seed_user, _JAN_11, _JAN_11) == Decimal("1000.00")
         assert _checking_at(seed_user, _JAN_11, _JAN_12) == Decimal("800.00")
-        assert _checking_at(seed_user, _JAN_11, _JAN_16) == Decimal("200.00")
+        assert _checking_at(seed_user, _JAN_11, _JAN_16) == Decimal("400.00")
 
-    def test_marked_on_its_date_it_reads_the_same(self, seed_user, seed_periods):
-        """The same, Paid Jan 5: Jan 16 $600.00 and checking $200.00 from Jan 16."""
+    def test_marked_on_its_date_it_is_inside_the_true_up(self, seed_user, seed_periods):
+        """Paid Jan 5, then $600 stated: Jan 16 $600.00 and checking $200.00 from Jan 16."""
         card, template, extra = self._owed_and_sent(seed_user, seed_periods)
         _settle(extra, _JAN_5)
         _true_up(card, "600.00", _JAN_10)
@@ -617,20 +618,21 @@ class TestATransferDatedBeforeATrueUp:
         assert _card_at(seed_user, card, read, date(2026, 1, 14)) == Decimal("-600.00")
         assert _price(template, _JAN_16, read) == Decimal("600.00")
 
-    def test_its_own_date_decides_and_not_its_paycheck(
+    def test_dated_before_its_paycheck_it_comes_on_top_too(
         self, seed_user, seed_periods,
     ):
-        """Dated Jan 14, filed in Jan 16's paycheck, $600 stated Jan 15: Jan 16 $600.00.
+        """Dated Jan 14, filed in Jan 16's paycheck, $800 stated Jan 15: Jan 16 $600.00.
 
-        Compared at that paycheck's clamp, Jan 16, it would come on top of the true-up:
-        Jan 16 $400.00.  Checking reads 1,000 - 200 - 600 = $200.00 from Jan 16.
+        Neither its own date, by the true-up, nor its paycheck's first day, after it,
+        decides: not marked, the $200 comes off the $800.  Checking reads 1,000 - 200 -
+        600 = $200.00 from Jan 16.
         """
         card = _card(seed_user)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         _one_off(seed_user, card, seed_periods[1], "200.00", date(2026, 1, 14))
         template = _payoff(seed_user, card)
         read = date(2026, 1, 15)
-        _true_up(card, "600.00", read)
+        _true_up(card, "800.00", read)
 
         assert _price(template, _JAN_16, read) == Decimal("600.00")
         assert _checking_at(seed_user, read, _JAN_16) == Decimal("200.00")
@@ -640,8 +642,7 @@ class TestATransferDatedBeforeATrueUp:
     ):
         """Dated Jan 20, filed in Jan 2's paycheck, $800 stated Jan 18: it comes on top.
 
-        Compared at the clamp, Jan 15, the true-up would hold it.  Read Jan 19 the card
-        reads -$800.00, then -$600.00 once it lands Jan 20.
+        Read Jan 19 the card reads -$800.00, then -$600.00 once it lands Jan 20.
         """
         card = _card(seed_user)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
@@ -666,20 +667,21 @@ class TestATransferDatedBeforeATrueUp:
 
         assert _price(template, _JAN_27, _JAN_1) == Decimal("800.00")
 
-    def test_the_cost_when_the_money_had_not_really_gone(
+    def test_not_sent_when_the_balance_was_typed_marking_it_later_moves_nothing(
         self, seed_user, seed_periods,
     ):
-        """$800 stated Jan 10, the $200 unsent: Jan 16 reads $800.00 until he marks it.
+        """$800 stated Jan 10, the $200 unsent: Jan 16 $600.00, before and after it is marked.
 
-        Checking reads 1,000 - 200 - 800 = $0.00 from Jan 16, $200.00 low.  Marked
-        with the day it really moved, Jan 12, it comes on top of the true-up: the card
-        reads -$600.00, Jan 16 is $600.00 and checking is $200.00.
+        Checking reads 1,000 - 200 - 600 = $200.00 from Jan 16.  Marked with the day it
+        moved, Jan 12, the card reads -$600.00, Jan 16 is $600.00 and checking is $200.00.
+        *Until ruling#6503 the $800 was taken to hold it: Jan 16 asked $800.00 and
+        checking read $0.00 until he marked it.*
         """
         card, template, extra = self._owed_and_sent(seed_user, seed_periods)
         _true_up(card, "800.00", _JAN_10)
 
-        assert _price(template, _JAN_16, _JAN_11) == Decimal("800.00")
-        assert _checking_at(seed_user, _JAN_11, _JAN_16) == _ZERO
+        assert _price(template, _JAN_16, _JAN_11) == Decimal("600.00")
+        assert _checking_at(seed_user, _JAN_11, _JAN_16) == Decimal("200.00")
 
         _settle(extra, _JAN_12)
         read = date(2026, 1, 13)
@@ -724,8 +726,7 @@ class TestARefundInFlight:
         """Made Jan 10, the bank at $1,000 on Jan 20, posted Jan 22: -$1,000.00, then -$950.00.
 
         A movement dated after a true-up comes on top of it (ruling R-FL).  Marked with
-        that later day, a refund the Jan 20 figure did hold would read $50 low, the cost
-        ``_day_it_counts_from`` states.
+        that later day, a refund the Jan 20 figure did hold would read $50 low.
         """
         card = _card(seed_user)
         _bought_and_refunded(
@@ -923,17 +924,23 @@ class TestBooksVersusBank:
         assert sum(row.amount for row in detail.rows if not row.waiting) == day.recorded
         assert sum(row.amount for row in detail.rows if row.waiting) == day.waiting
 
-    def test_a_transfer_inside_a_true_up_is_listed_on_its_date(
+    def test_a_payment_not_marked_is_not_listed_on_its_date(
         self, seed_user, seed_periods,
     ):
-        """$200 one-off dated Jan 5, $600 stated Jan 10: Jan 5 lists it at +$200.00."""
-        card = _card(seed_user)
-        _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
-        _true_up(card, "600.00", _JAN_10)
-        ctx = _pass(seed_user, _JAN_11)
+        """$200 one-off dated Jan 5, $600 stated Jan 10: Jan 5 lists nothing (ruling#6503).
 
-        assert _named_lines(card, ctx, _JAN_5) == [
-            (Decimal("200.00"), "Transfer from Checking"),
+        The money has not reached the card that day, so there is nothing to compare with
+        the bank's.  Marked paid Jan 5 it is listed at +$200.00.
+        """
+        card = _card(seed_user)
+        extra = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
+        _true_up(card, "600.00", _JAN_10)
+
+        assert _named_lines(card, _pass(seed_user, _JAN_11), _JAN_5) == []
+
+        _settle(extra, _JAN_5)
+        assert _named_lines(card, _pass(seed_user, _JAN_11), _JAN_5) == [
+            (Decimal("200.00"), None),
         ]
 
     def test_a_row_worth_nothing_is_not_listed(self, seed_user, seed_periods):

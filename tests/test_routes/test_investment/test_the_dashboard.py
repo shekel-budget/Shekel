@@ -744,7 +744,7 @@ class TestInvestmentBalanceHeroTrueUp:
     ):
         """PATCH true-up (revert=investment) records a dated anchor + fires event.
 
-        Reuses accounts.true_up -> anchor_service.apply_anchor_true_up: a
+        Reuses accounts.true_up -> cash_anchor_service.apply_anchor_true_up: a
         new AccountAnchorHistory row is appended carrying the submitted
         balance (as-of today, anchored to the current period), and the
         response fires ``balanceChanged`` so the detail page re-renders its

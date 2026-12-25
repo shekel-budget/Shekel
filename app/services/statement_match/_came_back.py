@@ -12,6 +12,11 @@ answered as they left it.  What it asks reads a loan's record, so the page
 asks it (:func:`~._transfer.transfers_came_back`) and the cards are handed
 the answer.
 
+**A MATCH comes back where it still needs an answer** (ruling#6760): one press
+records many cards, so one that did not say whether a card's balance already had
+a payment is refused alone, and its card is drawn open on MATCH with its ticks,
+what was answered, and the question (:mod:`._opened_panes`).
+
 **What was submitted can have become something else by the time it is drawn.**
 Two lines filed under one new envelope reach one envelope: the first makes it
 and the second joins it.  Where the first lands and the second is refused, the
@@ -30,6 +35,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, TypeVar
 
+from ._opened import MatchReach
+
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._batch import ReviewedBatch
     from ._creations import IncomeCreation, PurchaseCreation, TransferCreation
@@ -37,6 +44,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._opened import OpenedAsk
     from ._outcome import BatchOutcome
     from ._placement import Placement
+    from ._submission import MatchSubmission
 
 #: One door's submitted act: each names the one bank line it is about.
 _Act = TypeVar("_Act", "PurchaseCreation", "IncomeCreation", "TransferCreation")
@@ -54,11 +62,18 @@ class FormEcho:
             (:func:`refused_adds`).  Empty for a request that pressed nothing.
         refused_transfers: Every TRANSFER it submitted that was refused
             (:func:`refused_transfers`), likewise.
+        refused_matches: Every MATCH it submitted that was refused
+            (:func:`refused_matches`), likewise.
+        reach: How far a MATCH pane drawn again looks for rows: every row where
+            the page runs no script, whose list nothing can widen, and otherwise
+            the line's pay period, which the pane's own search widens.
     """
 
     opened: "OpenedAsk | None" = None
     refused_adds: "tuple[PurchaseCreation | IncomeCreation, ...]" = ()
     refused_transfers: "tuple[TransferCreation, ...]" = ()
+    refused_matches: "tuple[MatchSubmission, ...]" = ()
+    reach: MatchReach = MatchReach.EVERY_ROW
 
     def refused_for(
         self, kind: type, item: "CreatableLine | RecordableInflow",
@@ -118,6 +133,25 @@ def refused_transfers(
         Them, in the order the door ran.
     """
     return _refused_of(batch.transfers, outcome)
+
+
+def refused_matches(
+    batch: "ReviewedBatch", outcome: "BatchOutcome",
+) -> "tuple[MatchSubmission, ...]":
+    """Return every MATCH one pass submitted and refused, as it was submitted.
+
+    Args:
+        batch: The pass.
+        outcome: What it did.
+
+    Returns:
+        Them, in the order the door ran.
+    """
+    refused = {item.line_ids for item in outcome.refused}
+    return tuple(
+        match for match in batch.matches
+        if tuple(sorted(match.line_ids)) in refused
+    )
 
 
 def _refused_of(

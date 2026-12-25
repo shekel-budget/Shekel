@@ -6,9 +6,10 @@ past pylint's 1,000-line ceiling: the purchase's content
 into an account (:func:`purchase_account_id`) are one value and its one reading,
 and neither writes.  The edit door's twin is :func:`tick_edit`
 (task#3142): what the CC tick on a recorded purchase asks of it.  What day a card's own
-charge was charged on (:func:`charged_on`, :func:`charge_day_after_edit`) is the two
-doors' too, and the edit door asks what its save leaves of the posting day in one
-place (:func:`posting_day_update`).  :mod:`._doors` reads them all, and nothing here reads back.
+charge was charged on (:func:`charged_on`) is the add door's too, and the edit door asks
+what its save leaves of the posting day in one place (:func:`posting_day_update`), a
+corrected date's among it (:func:`day_with_a_new_date`).  :mod:`._doors` reads them all,
+and nothing here reads back.
 
 Architecture:
   - No Flask imports.
@@ -21,9 +22,10 @@ from datetime import date
 from app.enums import CardItemKindEnum, SettledDayBasisEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.account import Account
+from app.models.account import Account, AccountAnchorHistory
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
+from app.services.balance_at import card_books_open_on, purchase_day_on_a_card
 from app.services.card_item import item_kind_of_row
 from app.services.entry_service._refusals import (
     _reject_tick_beside_another_account,
@@ -326,17 +328,50 @@ def charged_on(txn: Transaction, details: EntryDetails) -> SettleDay | None:
     return SettleDay(day=details.purchased_on, basis=SettledDayBasisEnum.ENTERED)
 
 
-def charge_day_after_edit(
+def _day_its_date_gives(entry: TransactionEntry, made_on: date) -> date | None:
+    """Return the posting day *entry*'s own date gives it, were that date *made_on*.
+
+    Two entries on a card are posted on the owner's word for the day the money was
+    spent, and hold a copy of it: a charge the card makes itself (:func:`charged_on`),
+    and a purchase ticked on the card's list, which records the day the card counts it
+    from (``balance_at.purchase_day_on_a_card``, task#2958).
+
+    Args:
+        entry: The entry as stored.
+        made_on: The date.
+
+    Returns:
+        The day; ``None`` for any other entry, whose date says nothing of when the bank
+        took it.
+    """
+    if item_kind_of_row(entry.transaction) in _CHARGED_BY_THE_CARD:
+        return made_on
+    if entry.reconciled_by_id is None:
+        return None
+    opened_on = card_books_open_on(db.session.get(Account, entry.account_id))
+    return None if opened_on is None else purchase_day_on_a_card(made_on, opened_on)
+
+
+def day_with_a_new_date(
     entry: TransactionEntry, valid_updates: dict,
 ) -> SettleDay | None:
-    """Return the posting day an edit of a card's own charge moves with its date.
+    """Return the posting day a corrected date moves *entry* to.
 
-    :func:`charged_on` for the edit door: the one day such a charge has is the date it
-    was given, so a corrected date corrects it too.  A charge recorded for Feb 27 and
-    put right to Feb 5 is held by a balance typed on Feb 10 again.
+    The posting day such an entry holds is its date said again
+    (:func:`_day_its_date_gives`), so a corrected date corrects it too.  A charge
+    recorded for Feb 27 and put right to Feb 5 is held by a balance typed on Feb 10
+    again.  $800.00 bought and ticked Jan 6, put right to Jan 4, is on the statement
+    that closed Jan 5: left posted Jan 6, the payment due Jan 27 asked $0.00
+    (finding#3043).
 
     **Only where the two are still that one day**: a day a bank line showed, one the owner
     typed apart from the date, and one cleared are each their own, and stay.
+
+    **A tick stays with the day it moves.**  It says which balance typed holds the
+    purchase (ruling#5060), whatever its date; without it a balance typed earlier could
+    take it in.  A date after that balance's day is one it cannot hold, so none is
+    moved there, and the door refuses the date beside the day the tick recorded
+    (``_refusals._reject_settled_before_purchase``).
 
     Args:
         entry: The entry as stored.
@@ -347,16 +382,20 @@ def charge_day_after_edit(
     """
     made_on = valid_updates.get("purchased_on", entry.purchased_on)
     recorded = recorded_settle_day(entry)
+    given = _day_its_date_gives(entry, entry.purchased_on)
     if (
         made_on == entry.purchased_on
-        or recorded != SettleDay(
-            day=entry.purchased_on, basis=SettledDayBasisEnum.ENTERED,
-        )
+        or given is None
+        or recorded != SettleDay(day=given, basis=SettledDayBasisEnum.ENTERED)
         or valid_updates.get("settle_day", recorded) != recorded
-        or item_kind_of_row(entry.transaction) not in _CHARGED_BY_THE_CARD
     ):
         return None
-    return SettleDay(day=made_on, basis=SettledDayBasisEnum.ENTERED)
+    day = _day_its_date_gives(entry, made_on)
+    if entry.reconciled_by_id is not None and day > db.session.get(
+        AccountAnchorHistory, entry.reconciled_by_id,
+    ).observed_on:
+        return None
+    return SettleDay(day=day, basis=SettledDayBasisEnum.ENTERED)
 
 
 def posting_day_update(
@@ -365,8 +404,8 @@ def posting_day_update(
     """Return what a save's other changes make of *entry*'s posting day, as an update.
 
     Two of them do: the CC tick's move to another account
-    (:func:`settle_day_after_move`), and a corrected date on a card's own interest or
-    fee (:func:`charge_day_after_edit`).
+    (:func:`settle_day_after_move`), and a corrected date on an entry whose posting day
+    is that date said again (:func:`day_with_a_new_date`).
 
     Args:
         entry: The entry as stored.
@@ -379,7 +418,7 @@ def posting_day_update(
     """
     if moves:
         return {"settle_day": settle_day_after_move(entry, valid_updates)}
-    corrected = charge_day_after_edit(entry, valid_updates)
+    corrected = day_with_a_new_date(entry, valid_updates)
     return {} if corrected is None else {"settle_day": corrected}
 
 

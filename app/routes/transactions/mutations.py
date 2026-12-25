@@ -149,7 +149,8 @@ def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
         cell on a concurrent commit, or a 400 on a rejected status
         change, a locked-field edit of a finalised row (#26), the income
         purchase-tracking guard, an amount the settle would discard, or a bad
-        FK, or a Credit the row or its card cannot take.
+        FK, a Credit the row or its card cannot take, or a day its card's
+        opening balance already includes.
     """
     # Read before the save: a refusal's rollback expires the row.
     txn_id = txn.id
@@ -315,8 +316,14 @@ def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
     # measured over the whole suite at that task, a PATCH whose reconcile had
     # been its first flush flushes next at the commit below, inside the net.
     try:
-        # ONE press for the save (R-CC135); a field refusal abandons it.
-        with Press(posted.shown) as one_save:
+        # ONE press for the save (R-CC135); a field refusal abandons it.  The day a
+        # card's opening holds is asked of the row as every box leaves it: its date,
+        # its paycheck, its answer for money left over and its status all have a say.
+        # A field refusal has rolled back by then, and the row reads as it did.
+        with (
+            Press(posted.shown) as one_save,
+            transaction_service.kept_out_of_the_opening(txn),
+        ):
             if asked.undoes:
                 transaction_service.undo_payment(txn, press=one_save)
             elif unlocks:

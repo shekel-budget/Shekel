@@ -245,13 +245,22 @@ def _reject_days_before_books(
     the writes write by (:func:`_writes_day`), so the grade is of exactly the
     days the writes write.
 
+    **The refusal names the payment too** (finding#3050): a tick on one account's list
+    settles both sides on the payment's own day (ruling#3046), so the opening in the
+    way can be the other account's.  What else the save held, and whether any of it was
+    saved, is the door's to say: a tick saves all or nothing, and a batch of matches
+    saves its other lines (``statement_match._batch``).
+
     Raises:
         ValidationError: When a written day is on or before its endpoint's
             books.
     """
     for leg, day in written:
         if _writes_day(leg.record, day):
-            reject_movement_before_books_open(_endpoint(leg).id, day.day)
+            reject_movement_before_books_open(
+                _endpoint(leg).id, day.day,
+                about=f"The payment is {leg.transfer.name}.",
+            )
 
 
 def _follow_figure(

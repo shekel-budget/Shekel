@@ -417,7 +417,8 @@ class TestEachStartsRefusalNamesItsOwnDoor:
                 "open with is the closing balance for that day -- so anything "
                 "that moved by then is already inside it.  Set up the loan on "
                 "its own page, entering the day it started as its origination "
-                "date: its books then start on that day."
+                "date: its books then start on that day.  The payment is "
+                "Checking to Not Set Up."
             )
             assert not all_events()
 
@@ -444,8 +445,9 @@ class TestEachStartsRefusalNamesItsOwnDoor:
                 "Money cannot have moved on 2026-03-20: Cash's books "
                 "open on 2026-03-20 with $1,000.00, and that figure is the "
                 "closing balance for its own day -- so anything that moved by "
-                "then is already inside it.  Restate Cash's opening to "
-                "an earlier day if the records really do start before it."
+                "then is already inside it.  Date it after 2026-03-20, or restate "
+                "that opening to an earlier day if the records really do start "
+                "before it."
             )
 
     @pytest.mark.parametrize("held,opens_with", [
@@ -476,7 +478,7 @@ class TestEachStartsRefusalNamesItsOwnDoor:
                 f"Money cannot have moved on 2026-03-13: Visa's books open on "
                 f"2026-03-20 with {opens_with}, and that figure is the closing "
                 "balance for its own day -- so anything that moved by then is "
-                "already inside it.  Restate Visa's opening to an earlier day if "
+                "already inside it.  Restate that opening to an earlier day if "
                 "the records really do start before it.  If that balance left this "
                 "out, date it 2026-03-21 or later, once that day has come."
             )

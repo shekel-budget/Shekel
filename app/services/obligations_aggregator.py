@@ -162,7 +162,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
 # hint names them for IDE / pylint consumption.
 RecurringTemplate = Union[TransactionTemplate, TransferTemplate]
 
-# What a card's worked-out payment asks with no row left to price.
+# What a card's worked-out payment asks with none to come: an archived one.
 _NO_PAYMENT = Decimal("0.00")
 
 # What :func:`committed_monthly_by_key` groups a set by: any hashable value
@@ -219,7 +219,7 @@ class TodaysPrice:
         next_row_on: For a card's worked-out payment, the day of the payment
             *amount* is (:func:`~app.services.balance_at.next_card_payment`),
             which the Recurring page's Next column shows so the two name one
-            payment (task#3894); ``None`` when it has no row left, and
+            payment (task#3894); ``None`` when it has none to come, and
             for every other definition, whose figure is a price as of the day
             and whose Next date is its repeat's.
     """
@@ -285,7 +285,8 @@ def todays_price(
       standing extra in both, because that is what leaves checking;
     * a card's worked-out payment: what its next payment asks of checking, the
       first day one of its rows still planned is dated on or after the pass's
-      day, worked out or typed over, and that day carried for the Recurring
+      day, worked out or typed over, or one estimated where none is left
+      (step#4601), and that day carried for the Recurring
       page's Next column (:func:`~app.services.balance_at.next_card_payment`,
       task#3700 and task#3894), because the rule prices a row off
       the card's balance and a row imagined on the day would read ``$0.00``
@@ -428,12 +429,13 @@ def _definition_prices(
 def _card_payments_today(
     templates: list[RecurringTemplate], ctx: BalanceContext,
 ) -> dict[RecurringTemplate, TodaysPrice]:
-    """The card's rule: what each card payment's next row asks of checking.
+    """The card's rule: what each card payment's next payment asks of checking.
 
     The first of its rows still planned on or after the pass's day, worked
-    out or typed over, and that row's day for the Recurring page's Next
-    column (:func:`~app.services.balance_at.next_card_payment`,
-    task#3700 and task#3894).  The card's balance prices it, folded over the
+    out or typed over, or its first estimated one where no row is left
+    (step#4601), and that payment's day for the Recurring page's Next column
+    (:func:`~app.services.balance_at.next_card_payment`, task#3700 and
+    task#3894).  The card's balance prices it, folded over the
     pass's baseline scenario's rows, so this arm needs that scenario as rule
     4's does.  Each payment is its own card's fold, so they are asked one at
     a time.
@@ -443,8 +445,8 @@ def _card_payments_today(
         ctx: The read pass.
 
     Returns:
-        ``{template: TodaysPrice}``: each next row's figure and day, or
-        ``$0.00`` and no day when no row is left.
+        ``{template: TodaysPrice}``: each next payment's figure and day, or
+        ``$0.00`` and no day with none to come (an archived payment).
 
     Raises:
         AmountUnresolvable: See :func:`todays_price`.

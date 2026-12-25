@@ -44,19 +44,17 @@ rows in one query and writes nothing.
 import enum
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date
-
-from sqlalchemy.orm import contains_eager
 
 from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
-from app.extensions import db
-from app.models.pay_period import PayPeriod
 from app.models.transfer import Transfer
-from app.services.cash_ledger import AmountRule, transfer_amount_rule
 from app.services.pay_calendar import DerivedPeriod
-from app.services.payoff_row import is_payoff_row
+from app.services.payoff_row import (
+    asks_for_what_is_owed,
+    is_payoff_row,
+    payments_beside,
+)
 from app.utils.balance_predicates import is_projected, settled_status_ids
 
 #: What an earlier paycheck is refused with (**ruling#4910**).
@@ -155,7 +153,7 @@ def payoff_moves(
     if not others or not is_payoff_row(transfer):
         return {}
     starts_on = transfer.pay_period.start_date
-    rows = _rows_from(transfer, starts_on)
+    rows = payments_beside(transfer, starts_on)
     return {
         target.period_id: (
             _put_off_to(transfer, target, rows) if target.start_date > starts_on
@@ -165,44 +163,12 @@ def payoff_moves(
     }
 
 
-def _rows_from(transfer: Transfer, starts_on: date) -> "list[Transfer]":
-    """Return the live rows of *transfer*'s definition from its paycheck on.
-
-    Args:
-        transfer: The payoff row.
-        starts_on: Its paycheck's first day.
-
-    Returns:
-        The rows in *transfer*'s scenario, whatever their status, each with its
-        paycheck loaded, in paycheck order.
-    """
-    return (
-        db.session.query(Transfer)
-        .join(Transfer.pay_period)
-        .options(contains_eager(Transfer.pay_period))
-        .filter(
-            Transfer.user_id == transfer.user_id,
-            Transfer.transfer_template_id == transfer.transfer_template_id,
-            Transfer.scenario_id == transfer.scenario_id,
-            Transfer.is_deleted.is_(False),
-            PayPeriod.start_date >= starts_on,
-        )
-        .order_by(PayPeriod.start_date, Transfer.id)
-        .all()
-    )
-
-
-def _asks_for_what_is_owed(row: Transfer) -> bool:
-    """Return whether payoff *row* is unpaid and still the card's to work out."""
-    return is_projected(row) and transfer_amount_rule(row) is AmountRule.CARD_PAYMENT
-
-
 def _state_of(row: "Transfer | None") -> _OwnRow:
     """Return what the chosen paycheck's own payoff *row* does, ``None`` for none."""
     if row is None:
         return _OwnRow.MISSING
     if is_projected(row):
-        return _OwnRow.ASKS if _asks_for_what_is_owed(row) else _OwnRow.TYPED
+        return _OwnRow.ASKS if asks_for_what_is_owed(row) else _OwnRow.TYPED
     if row.status_id in settled_status_ids():
         return _OwnRow.PAID
     return _OwnRow.CANCELLED
@@ -216,7 +182,8 @@ def _put_off_to(
     Args:
         transfer: The row.
         target: The later paycheck.
-        rows: :func:`_rows_from`'s answer for *transfer*.
+        rows: :func:`~app.services.payoff_row.payments_beside`'s answer for
+            *transfer* and its paycheck.
 
     Returns:
         The :class:`PayoffMove`, refusing nothing.
@@ -228,14 +195,14 @@ def _put_off_to(
     )
     in_target = [row for row in rows if row.pay_period_id == target.period_id]
     own = next(
-        (row for row in in_target if _asks_for_what_is_owed(row)),
+        (row for row in in_target if asks_for_what_is_owed(row)),
         next(iter(in_target), None),
     )
     later = next(
         (
             row for row in rows
             if row.pay_period.start_date > target.start_date
-            and _asks_for_what_is_owed(row)
+            and asks_for_what_is_owed(row)
         ),
         None,
     )

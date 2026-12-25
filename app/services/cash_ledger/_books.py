@@ -114,7 +114,9 @@ from app.opening_infrastructure import (
 from ._openings import BooksStart, BooksStartKind, required_books_start
 
 
-def reject_movement_before_books_open(account_id: int, day: date) -> None:
+def reject_movement_before_books_open(
+    account_id: int, day: date, *, about: str = "",
+) -> None:
     """Refuse a cash movement dated on or before the day *account_id*'s books start.
 
     The MOVEMENT side of the boundary (plan step X-f3c-2b, finding **N-378**).
@@ -170,13 +172,15 @@ def reject_movement_before_books_open(account_id: int, day: date) -> None:
         account_id: The account the movement belongs to.  Assumed already
             scoped to the acting user by the caller.
         day: The civil day the movement's cash moved.
+        about: Which money it is, a sentence said last, where the refusal may be read
+            beside others: a transfer's side names the payment (``status_seam._side``).
+            Empty where the door has nothing to add.
 
     Raises:
         ValidationError: When *day* is on or before the day the account's
             books start.  A 400 rather than a programming error: the day
-            arrives from a date box, and the message is whole
-            (:func:`_movement_refusal`), so a surface renders it verbatim and a
-            door adds nothing to it.
+            arrives from a date box, and the message says all there is to do
+            (:func:`_movement_refusal`), so a surface renders it verbatim.
         RuntimeError: When the account is no configured loan and carries no
             opening record, propagated from
             :func:`~._openings.required_books_start` -- a broken invariant,
@@ -201,11 +205,11 @@ def reject_movement_before_books_open(account_id: int, day: date) -> None:
     # (``opening_service.stage_account_opening``) only ever stages, and BOTH
     # of its entrances emit the row before anything else reads: a
     # restatement's opening INSERT is sent by ``apply_opening_restatement``'s
-    # own commit, the door's next act (the posting reconcile's first query
-    # sent it, statement 10 after the INSERT's 9, measured 2026-09-29, until
-    # task#3076 deleted that re-sync), and an origination's is
-    # statement 4 of ``create_account``, sent through the autoflush of
-    # ``stage_anchor_true_up``'s first read,
+    # own flush, the door's next act (its commit until finding#4882, and the
+    # posting reconcile's first query, statement 10 after the INSERT's 9,
+    # measured 2026-09-29, until task#3076 deleted that re-sync), and an
+    # origination's is statement 4 of ``create_account``, sent through the
+    # autoflush of ``stage_anchor_true_up``'s first read,
     # ``cash_ledger.governing_anchor``, at 5 (measured 2026-09-29, statement
     # by statement).  *That read sends it since plan
     # step ``balance:X-bn`` deleted ``stage_anchor_true_up``'s advisory-lock
@@ -220,10 +224,10 @@ def reject_movement_before_books_open(account_id: int, day: date) -> None:
     # the account and its type, are inside it for the first reason.
     with db.session.no_autoflush:
         start = required_books_start(account_id)
-        if not books_hold(start.opened_on, day):
-            raise ValidationError(
-                _movement_refusal(db.session.get(Account, account_id), start, day),
-            )
+        if books_hold(start.opened_on, day):
+            return
+        refusal = _movement_refusal(db.session.get(Account, account_id), start, day)
+    raise ValidationError(f"{refusal}  {about}" if about else refusal)
 
 
 def _books_open(account: Account, start: BooksStart) -> str:
@@ -231,8 +235,9 @@ def _books_open(account: Account, start: BooksStart) -> str:
 
     "Visa's books open on 2026-01-20 with $250.00 owed".  The account is named because
     the act is often on another's page: Credit in Checking's grid dates money on the
-    card (finding#5448).  The figure is as the account's own page states it
-    (:func:`~app.services.liability_sign.worded_balance`).
+    card (finding#5448), and a transfer moves money in two, so a tick on one account's
+    list can be refused by the other's opening (finding#3050).  The figure is as the
+    account's own page states it (:func:`~app.services.liability_sign.worded_balance`).
     """
     opening = worded_balance(account.account_type, start.figure).text
     return f"{account.name}'s books open on {start.opened_on.isoformat()} with {opening}"
@@ -241,13 +246,15 @@ def _books_open(account: Account, start: BooksStart) -> str:
 def _movement_refusal(account: Account, start: BooksStart, day: date) -> str:
     """Return the sentences refusing money moved on *day*, before *start* holds it.
 
-    **Whole here, so no door adds to it** (step#4602).  Two of the three doors that put
-    money on a card each said the last sentence below, and one-click Paid did not.
+    **What to do is said whole here, so no door adds to it** (step#4602).  Two of the
+    three doors that put money on a card each said the last sentence below, and one-click
+    Paid did not.
 
     Three refusals because the three starts (:class:`BooksStartKind`) have
     three remedies, and each sentence names the one door that can act on it.
     An opening record of an account that is no loan can be restated to an
-    earlier day.  A loan's start is part of its terms, so the owner is asked
+    earlier day, or the money dated after it: a payment's date is often what is
+    wrong (finding#3050).  A loan's start is part of its terms, so the owner is asked
     to date the money after it instead.  A loan not yet set up starts on an
     opening record the restatement door refuses to move (task#4207), so
     the owner is sent to the loan's setup: its terms move the books start to the
@@ -259,14 +266,15 @@ def _movement_refusal(account: Account, start: BooksStart, day: date) -> str:
     and the balance history that lists an opening is on the cash detail
     page, which refuses one (``account_resolver.holds_anchored_cash``).
 
-    **A card's adds what to do about a pending charge.**  The card company leaves one
-    out of the balance it shows, so the opening typed may not hold a charge made by then
-    (ruling#5060 and ruling#5061), and only the owner knows.  Dated the day after, it
-    counts on top until it is ticked.  "Date it" and no box's name, because the doors
-    take the day from different ones: Credit's "Money moved on", a purchase's "Posted",
-    and the bill's due date for a one-click Paid.  "Once that day has come", because on
-    the opening day itself the day after is still ahead, and money cannot have moved on
-    it yet (ruling **R-EJ**).
+    **A card's adds what to do about a pending charge.** The card company leaves one out
+    of the balance it shows, so the opening typed may not hold a charge made by then
+    (ruling#5060 and ruling#5061), and only the owner knows. Dated the day after, it
+    counts on top until it is ticked. So a card is told to date it later only on that
+    "if": a charge the balance holds, dated later, would count twice. "Date it" and no
+    box's name, because the doors take the day from different ones: Credit's "Money
+    moved on", a purchase's "Posted", and the bill's due date for a one-click Paid.
+    "Once that day has come", because on the opening day itself the day after is still
+    ahead, and money cannot have moved on it yet (ruling **R-EJ**).
 
     Args:
         account: The account whose books they are.
@@ -297,13 +305,16 @@ def _movement_refusal(account: Account, start: BooksStart, day: date) -> str:
     refusal = (
         f"Money cannot have moved on {day.isoformat()}: {_books_open(account, start)}, "
         "and that figure is the closing balance for its own day -- so anything "
-        f"that moved by then is already inside it.  Restate {account.name}'s "
-        "opening to an earlier day if the records really do start before it."
+        "that moved by then is already inside it."
     )
     if not is_revolving(account):
-        return refusal
+        return (
+            f"{refusal}  Date it after {start.opened_on.isoformat()}, or restate that "
+            "opening to an earlier day if the records really do start before it."
+        )
     return (
-        f"{refusal}  If that balance left this out, date it "
+        f"{refusal}  Restate that opening to an earlier day if the records really do "
+        "start before it.  If that balance left this out, date it "
         f"{first_movement_day(start.opened_on).isoformat()} or later, once that "
         "day has come."
     )

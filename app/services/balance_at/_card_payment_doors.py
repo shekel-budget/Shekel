@@ -85,13 +85,19 @@ def next_card_payment(
     payment that day (two scheduled payments moved into one paycheck are each
     dated its first day, or today once it has started: ruling#4823).
 
+    **Where no saved row is left, the next is the estimate's** (step#4601,
+    finding#5105, :func:`_payments_to_come`): read May 10 with the last saved
+    paycheck ending May 21, the card is paid $800.00 on May 22 as the calendar
+    draws it, where the Recurring page said $0.00 and no day.
+
     Args:
         template: The definition, carrying card-payment settings.
         ctx: The read pass, whose day the next row is dated on or after.
 
     Returns:
-        The :class:`~._statements_due.NextCardPayment`, or ``None`` with no row
-        dated on or after the pass's day.
+        The :class:`~._statements_due.NextCardPayment`, or ``None`` for a payment
+        with none to come: an archived one, and one of an owner with no saved
+        paycheck.
 
     Raises:
         ForeignAccountError: The card belongs to another owner.
@@ -100,7 +106,7 @@ def next_card_payment(
         AmountUnresolvable: See
             :meth:`~._card_payment.CardPayments.price_of`.
     """
-    return _first_day_of(_rows_to_come(template, ctx))
+    return _first_day_of(_payments_to_come(template, ctx, ctx.as_of))
 
 
 def card_payments_through(
@@ -111,9 +117,9 @@ def card_payments_through(
     What a card's page states under what the card owes (ruling#5787 and
     ruling#5817): each payment the card has taken in by the end of the day
     that figure is as of, which the figure is already net of, and the first
-    it takes in after, which pays it.  Its rows are the Recurring page's
-    (:func:`next_card_payment`), each split by the fold's own day the card
-    takes it in, the day its running total steps by it
+    it takes in after, which pays it.  They are the Recurring page's
+    (:func:`next_card_payment`), saved and then estimated, each split by the
+    fold's own day the card takes it in, the day its running total steps by it
     (:class:`~._statements_due.PaymentsThrough`), and then read a day at a
     time.
 
@@ -132,28 +138,41 @@ def card_payments_through(
         AmountUnresolvable: See
             :meth:`~._card_payment.CardPayments.price_of`.
     """
-    rows = _rows_to_come(template, ctx)
+    rows = _payments_to_come(template, ctx, through)
     return PaymentsThrough(
         held=tuple(_payment_days(row for row in rows if row.held_from <= through)),
         after=_first_day_of(row for row in rows if row.held_from > through),
     )
 
 
-def _rows_to_come(
-    template: TransferTemplate, ctx: "BalanceContext",
+def _payments_to_come(
+    template: TransferTemplate, ctx: "BalanceContext", past: date,
 ) -> "list[_Credit]":
-    """Return the definition's rows dated from the pass's day on, as its card takes each in.
+    """Return the definition's payments from the pass's day, past the end of *past*.
+
+    As far as the first its card takes in after that day, if not further: its
+    saved rows, then the estimate's where they leave that first one open.  A
+    saved row answers where it is dated by the last saved paycheck's end: one its
+    owner dated later could follow an estimated payment, so both are read.
 
     Args:
         template: The definition, carrying card-payment settings.
         ctx: The read pass.
+        past: The day, no earlier than the pass's.
 
     Returns:
-        :meth:`~._card_payment.CardPayments.payment_rows` off the card's fold.
+        :meth:`~._card_payment.CardPayments.payment_rows` off the card's fold, with
+        :meth:`~._card_estimate.CardEstimate.payments_to_come` after them, in no set
+        order.
     """
-    return assembled_fold(
-        template.to_account, ctx,
-    ).card_payments.payment_rows(template.id, ctx.as_of)
+    fold = assembled_fold(template.to_account, ctx)
+    saved = fold.card_payments.payment_rows(template.id, ctx.as_of)
+    if any(
+        row.held_from > past and row.dated_on <= ctx.calendar().horizon()
+        for row in saved
+    ):
+        return saved
+    return [*saved, *fold.card_estimate.payments_to_come(past)]
 
 
 def statements_to_fall_due(

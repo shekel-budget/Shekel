@@ -110,7 +110,7 @@ class TestATransactionDefinitionsHiddenRows:
                 account=_fresh(account),
                 opening=BooksOpening(first_due - _ONE_DAY, Decimal("0.00"), rewards=None),
             )
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
             resp = auth_client.post(f"/templates/{template_id}/unarchive")
 
             assert resp.status_code == 302
@@ -399,7 +399,7 @@ class TestARowTheBooksHavePassedStaysDeleted:
                 opening=BooksOpening(next_due - _ONE_DAY, Decimal("0.00"), rewards=None),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
             with pytest.raises(ValidationError, match=r"is archived and still holds"):
                 apply_opening_restatement(
                     account=_fresh(account),
@@ -895,7 +895,8 @@ def _restate_directly(account, day):
     outcome = apply_opening_restatement(
         account=_fresh(account), opening=BooksOpening(day, Decimal("0.00"), rewards=None),
     )
-    assert outcome is OpeningRestatementOutcome.COMMITTED
+    assert outcome is OpeningRestatementOutcome.RESTATED
+    _db.session.commit()
 
 
 def _fresh(account):

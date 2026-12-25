@@ -54,8 +54,8 @@ cash oracle is (the ``test_posting_ledger_cash_reconciliation`` package):
   * **independent cross-table queries** -- the ledger side is the worked-out read
     (``tests/_ledger_reads.py``, step#2913) and the source side
     (``_independent_post_assertion_source_effect``) reads ``transactions``,
-    ``transfers`` and what each one moved with
-    independently-written Python / SQL, so asserting the two reconcile checks
+    ``transfers`` and what each one moved by the tests' own reader
+    (``tests/_events/``), so asserting the two reconcile checks
     what the read BOOKS against the transaction source of truth;
   * **the records oracle** -- ``tests/_records_oracle.py``'s
     ``settled_transfer_effect`` / ``posted_purchase_effect`` must match the

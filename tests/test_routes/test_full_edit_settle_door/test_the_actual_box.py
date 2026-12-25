@@ -206,7 +206,7 @@ class TestTheActualBoxExistsOnlyWhereTheSettleHonoursIt:
             # Still Paid: correcting an observation is not a status change.
             assert reloaded.status_id == paid_status
             payment = payment_of(reloaded)
-            assert payment.happened_on == display_today()
+            assert reloaded.settled_on == payment.happened_on == display_today()
             # And the PLAN is untouched -- two boxes, two facts.  Resolved,
             # because the row is generated and stores no figure of its own.
             assert priced_alone(

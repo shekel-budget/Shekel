@@ -16,7 +16,9 @@ reconciliation suites grade.
 Both start from the money.  Two more start from the PLANS, so a suite can hold
 the one to the other: :func:`paid_transfer_sides`, a side of each transfer that
 is Paid, and :func:`counted_moves`, what one row's payment and posted purchases
-moved.
+moved.  All four read the stored rows by the one package, so holding a plans'
+sum to a money's sum checks WHICH plans count and not how the money is read: the
+ledger, which is the app's own read, and the figures worked by hand check that.
 
 **They read what moved by the tests' own reader and restate the posting rule
 rather than share it** (:mod:`tests._events`) -- the deliberate independence

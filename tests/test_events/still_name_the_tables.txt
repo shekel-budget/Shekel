@@ -89,15 +89,17 @@ tests/test_models/test_the_old_credit_shape_goes.py: tests a migration, and plan
 tests/test_models/test_the_record_is_its_movements.py: tests a migration, and plants the rows it finds
 tests/test_models/test_transaction_constraints.py: lays the settle-day columns of a paid row that holds no payment
 tests/test_models/test_transfer_side_links.py: tests the keys and checks of a transfer side's payment
-tests/test_routes/test_a_row_on_the_card_is_drawn_as_credit.py: checks a paid bill's own day beside its payment's, after a save that corrects the day and one that changes nothing
+tests/test_routes/test_a_revert_below_the_books.py: checks that a refused undo leaves a paid bill's own day alone, beside its payment's
+tests/test_routes/test_a_row_on_the_card_is_drawn_as_credit.py: checks a paid bill's own day beside its payment's, after a save that corrects the day and saves that do not
 tests/test_routes/test_a_typed_payoff_asks_about_the_balance.py: checks that a refused tick leaves no figure stored on the open transfer
 tests/test_routes/test_accounts/test_reconcile_panel.py: checks that a refused save, a box posted for an unticked row and another account's row leave the row's own day alone, which the app still reads
 tests/test_routes/test_accounts/test_reconcile_writes.py: checks the day an envelope itself was closed, which is no payment's day
 tests/test_routes/test_card_cash_back_redeem.py: reads the day a card's Cash back row itself keeps, which is not its money's
 tests/test_routes/test_carry_forward_preview.py: checks that a preview leaves an envelope's own day alone
 tests/test_routes/test_entries/test_a_reference_the_database_refuses.py: stages a purchase the database refuses
+tests/test_routes/test_full_edit_settle_door/test_the_actual_box.py: checks a paid bill's own day beside its payment's, after its amount is corrected
 tests/test_routes/test_full_edit_settle_door/test_the_dropdown_settle.py: checks the day an envelope itself was closed, which is no payment's day, and that an undo leaves no day or link to a balance on the row
-tests/test_routes/test_full_edit_settle_door/test_the_transaction_patch.py: checks the day an envelope itself was closed and how it is known, and that an undo leaves no day on the row
+tests/test_routes/test_full_edit_settle_door/test_the_transaction_patch.py: checks the day an envelope itself was closed and how it is known, that a corrected amount leaves a bill's own day alone, and that an undo leaves no day on the row
 tests/test_routes/test_grid/test_create.py: checks that an item born open keeps no day of its own
 tests/test_routes/test_grid/test_settle_day.py: checks a bill's own day beside its payment's, and that an undo leaves no day on the row
 tests/test_routes/test_mark_paid_entries.py: checks that an envelope closed on its purchases holds no payment record

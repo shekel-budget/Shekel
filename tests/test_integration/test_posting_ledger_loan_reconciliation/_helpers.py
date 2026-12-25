@@ -211,8 +211,8 @@ def _settle(
 # ---------------------------------------------------------------------------
 #
 # The ledger side of this oracle is the worked-out read (``tests/_ledger_reads.py``,
-# step#2913), and the source side reads ``transfers`` (status and settled
-# figure) and their side records in ``transaction_entries`` by its own SQL.
+# step#2913), and the source side reads the Paid ``transfers`` and what each one
+# moved (``tests/_records_oracle.py``'s ``paid_transfers_effect``).
 
 
 def _per_loan_correction_net(loan_account_id: int, scenario_id: int) -> Decimal:
@@ -329,8 +329,8 @@ def _assert_loan_reconciles(loan, scenario_id: int) -> None:
     * (a) the loan-aware superseding invariant, on the read and the independent
       source query: ``linked_net == settled_income_cash - per_loan_correction_net``
       (the loan nets to cash minus the non-principal moved off it);
-    * (b) ``settled_transfer_effect``, a read of the records, equals that
-      independent source query;
+    * (b) ``settled_transfer_effect``, over every transfer that moved money, equals
+      that source query, over the Paid ones: the same transfers count;
     * (c) completeness -- every eligible payment owing a correction has one;
     * (d) the read's zero whole-ledger trial balance.
 
@@ -360,7 +360,7 @@ def _assert_loan_reconciles(loan, scenario_id: int) -> None:
         f"loan {loan_id}: linked net {linked_read} != income cash "
         f"{income_independent} - non-principal corrections {per_loan}"
     )
-    # (b) the records' settled-transfer effect == the independent query.
+    # (b) every transfer that moved money == the Paid ones.
     assert income_reader == income_independent, (
         f"loan {loan_id}: settled_transfer_effect {income_reader} != independent "
         f"income cash {income_independent}"

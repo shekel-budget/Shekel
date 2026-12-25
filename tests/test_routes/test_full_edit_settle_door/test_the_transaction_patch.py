@@ -70,6 +70,7 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
             settled = db.session.get(Transaction, txn_id)
             assert settled_figure(settled) == Decimal("500.00")
             day = payment_of(settled).happened_on
+            assert settled.settled_on == day
 
             response = auth_client.patch(
                 f"/transactions/{txn_id}",
@@ -90,7 +91,7 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
                 MovementFigureSourceEnum.TYPED
             )
             assert reloaded.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert payment_of(reloaded).happened_on == day, (
+            assert reloaded.settled_on == payment_of(reloaded).happened_on == day, (
                 "a figure correction moved the day the money moved"
             )
             assert net_booked_by_day(

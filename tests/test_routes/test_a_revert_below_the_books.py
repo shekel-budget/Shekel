@@ -88,8 +88,9 @@ class TestATransactionsRevert:
             ).status_code == 200
             _restate_directly(account, first_due)
             _db.session.expire_all()
-            payment = payment_of(_db.session.get(Transaction, first_id))
-            assert payment.happened_on > first_due, (
+            paid = _db.session.get(Transaction, first_id)
+            settled_on, payment = paid.settled_on, payment_of(paid)
+            assert settled_on == payment.happened_on > first_due, (
                 "precondition: a movement after the books"
             )
             forecast = _forecast(seed_user, account)
@@ -103,7 +104,7 @@ class TestATransactionsRevert:
             _db.session.expire_all()
             row = _db.session.get(Transaction, first_id)
             assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert payment_of(row) == payment
+            assert (row.settled_on, payment_of(row)) == (settled_on, payment)
             assert _forecast(seed_user, account) == forecast
 
     def test_the_day_before_its_books_the_revert_goes_through(

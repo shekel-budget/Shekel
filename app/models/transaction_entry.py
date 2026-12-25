@@ -739,11 +739,9 @@ class TransactionEntry(
         day's purchases in whatever order the database reads them, which can
         change with no change to the data (step#2289); no two rows share an id.
 
-        **ONE spelling, because three readers list purchases by it**: the
-        row's own list (``Transaction.entries``), the reconcile panel's
-        purchases (``reconcile_service._purchases``) and the refusal to remove
-        or rebuild a paycheck holding some
-        (``pay_period_locks.movements_held_in``).
+        **ONE spelling, because two readers list purchases by it**: the
+        row's own list (``Transaction.entries``) and the reconcile panel's
+        purchases (``reconcile_service._purchases``).
 
         Returns:
             ``(TransactionEntry.purchased_on, TransactionEntry.id)``.

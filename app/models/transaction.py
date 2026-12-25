@@ -682,6 +682,23 @@ class Transaction(
         return [entry for entry in self.entries if entry.covers_settlement]
 
     @hybrid_property
+    def closed_on(self):
+        """Return the day this row was closed, or ``None`` while it is open.
+
+        A fact about the PLAN, which its money's day is not (the Decision on step#6232): an
+        envelope whose last purchase cleared on Oct 6 and that was marked paid on Oct 9 was
+        closed on Oct 9, and no money moved that day.  A bill's payment moved the day the
+        bill was closed.  What moved, and when, is :mod:`app.services.money_moved`'s.
+
+        A name over the column until step#6236 decides whether that day is kept.  On the
+        class it is the column, so a query can filter by it.
+
+        Returns:
+            The civil day, or ``None``.
+        """
+        return self.settled_on
+
+    @hybrid_property
     def estimated_amount(self):
         """Return the figure this row states as its own, or ``None``.
 

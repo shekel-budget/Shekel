@@ -18,7 +18,8 @@ which table answered and step#6237 changes the tables behind it alone.
   and :func:`share_of` one movement already in hand.
 * :mod:`._plan` -- the same money asked of a PLAN already in hand:
   :func:`spent_on` how much, :func:`purchases_of` and :func:`payment_of` which
-  events, and :func:`recorded_load` the one option that loads them (step#6232).
+  events, :func:`recorded_for` both kinds, :func:`holds_money` the plans that
+  hold any, and :func:`recorded_load` the one option that loads them (step#6232).
 
 **It stands below everything that reads it, and that placement is the point.**
 The answer lived in :mod:`app.services.cash_ledger` until step#6231, which
@@ -38,8 +39,10 @@ import, no write.  All money is :class:`~decimal.Decimal`.
 from ._figure import movement_cash_leg, movement_figure_for, signed_by_type
 from ._plan import (
     RECORDED_KEY,
+    holds_money,
     payment_of,
     purchases_of,
+    recorded_for,
     recorded_load,
     spent_on,
 )
@@ -61,6 +64,7 @@ __all__ = [
     "Share",
     "Side",
     "by_account",
+    "holds_money",
     "moved_for_owner",
     "moved_on",
     "movement_cash_leg",
@@ -69,6 +73,7 @@ __all__ = [
     "payment_of",
     "purchases_of",
     "reached_by_transfer",
+    "recorded_for",
     "recorded_load",
     "rows_moving_money_on",
     "share_of",

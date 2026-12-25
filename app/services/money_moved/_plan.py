@@ -2,8 +2,9 @@
 
 The loads next door start from an account or an owner.  These start from a PLAN, a bill, an
 envelope or a transfer, and answer what a screen or a forecast asks of it: what was spent on
-it (:func:`spent_on`), which purchases it holds (:func:`purchases_of`) and its one payment
-(:func:`payment_of`).
+it it (:func:`spent_on`), which purchases it holds (:func:`purchases_of`), its one payment
+(:func:`payment_of`), the two together (:func:`recorded_for`), and which plans hold any
+(:func:`holds_money`).
 
 **None of them asks the plan's state** (step#6230) **or whether the bank has taken the
 money.**  An open envelope's purchases are spent though the envelope is not paid, and a
@@ -21,8 +22,10 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from sqlalchemy import and_
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.interfaces import LoaderOption
+from sqlalchemy.sql.expression import ColumnElement
 
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
@@ -77,6 +80,44 @@ def spent_on(plan: PlanParent) -> Decimal:
     return sum(
         (_moved_figure(plan, entry) for entry in plan.entries), Decimal("0"),
     )
+
+
+def holds_money(plan: type[Transaction] | type[Transfer]) -> ColumnElement[bool]:
+    """Return the clause selecting the plans that money is recorded for.
+
+    A purchase or a payment, dated by the bank or not, whatever became of the plan: hidden ones
+    included, since hiding a plan changes nothing it holds.  One closed at ``$0.00`` holds none
+    (ruling **R-BAL82**).
+
+    **A transfer answers from its stored figure**, as :func:`spent_on` does: it holds its two
+    payments exactly while that figure is above zero.  Written so an open transfer, which
+    stores none, answers false and not unknown: a reader may negate this.
+
+    A function, because building a relationship's clause configures the mappers, which an
+    import must not.
+
+    Args:
+        plan: The table asked, a plan row's or a transfer's.
+
+    Returns:
+        A clause over *plan*, correlated to it.
+    """
+    if plan is Transfer:
+        return and_(Transfer.settled_figure.isnot(None), Transfer.settled_figure != 0)
+    return Transaction.entries.any()
+
+
+def recorded_for(plan: Transaction) -> list[Share]:
+    """Return everything recorded for *plan*: its purchases, or its one payment.
+
+    Args:
+        plan: The plan row.
+
+    Returns:
+        One :class:`~._share.Share` each, in the order a list shows
+        (``TransactionEntry.listed_order``).
+    """
+    return [_share(entry, plan) for entry in plan.entries]
 
 
 def purchases_of(plan: PlanItem | PlanParent) -> list[Share]:

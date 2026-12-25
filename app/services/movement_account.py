@@ -140,6 +140,7 @@ from app.services import account_service, match_withdrawal
 from app.services.account_projection import is_revolving
 from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.match_press import Press
+from app.services.money_moved import recorded_for
 from app.services.transfer_legs import PlanItem
 from app.utils.balance_predicates import settled_status_ids
 
@@ -574,7 +575,8 @@ def has_money_on_a_card(txn: Transaction) -> bool:
         own payment record included, is on one.
     """
     return is_revolving(txn.account) or any(
-        purchase_card(txn, entry.account_id) is not None for entry in txn.entries
+        purchase_card(txn, share.side.account_id) is not None
+        for share in recorded_for(txn)
     )
 
 

@@ -33,11 +33,13 @@ from app.services.money_moved import (
     DayKnown,
     HappenedDay,
     by_account,
+    holds_money,
     moved_for_owner,
     moved_on,
     on_its_way,
     payment_of,
     purchases_of,
+    recorded_for,
     recorded_load,
     rows_moving_money_on,
     share_of,
@@ -320,6 +322,7 @@ class TestWhatAPlanHolds:
             ("Kroger refund", Decimal("7.10")),
         ]
         assert payment_of(world.groceries) is None
+        assert recorded_for(world.groceries) == purchases_of(world.groceries)
 
     def test_a_closed_envelope(self, world):
         """Paid, it still holds its three purchases and no payment: $63.15."""
@@ -345,6 +348,7 @@ class TestWhatAPlanHolds:
         assert electric.side.bank_day.civil == day_of(seed_user, 3)
         assert electric == _one(moved_on(world.checking.id, seed_user["scenario"].id), "Electric")
         assert purchases_of(world.electric) == []
+        assert recorded_for(world.electric) == [electric]
 
     def test_an_envelope_closed_on_one_payment(self, seed_user):
         """Closed at a typed $100.00 with nothing bought, it holds that payment."""
@@ -382,6 +386,36 @@ class TestWhatAPlanHolds:
         assert [
             payment_of(plan) for plan in (unpaid, closed, *transfer_sides(planned))
         ] == [None] * 4
+
+    def test_which_plans_hold_money(self, world, seed_user):
+        """Money recorded, not money spent: $10.00 bought and refunded is held, $0.00 paid is not.
+
+        Each clause and its opposite split the plans of its table between them.
+        """
+        a_plan(seed_user, "Internet", "60.00")
+        paid(a_plan(seed_user, "Gym", "50.00"), amount=Decimal("0.00"))
+        shoes = a_plan(seed_user, "Shoes", "80.00", is_envelope=True)
+        for amount in ("10.00", "-10.00"):
+            bought(shoes, Decimal(amount), day_of(seed_user, 1))
+        planned, nothing_sent = (
+            create_transfer(
+                seed_user, world.checking, world.savings, seed_user["bootstrap_period"],
+                amount=Decimal(amount),
+            ) for amount in ("25.00", "30.00")
+        )
+        transferred(nothing_sent, amount=Decimal("0.00"))
+        db.session.commit()
+
+        def which(plan, said_by, clause):
+            return {getattr(row, said_by) for row in db.session.query(plan).filter(clause)}
+
+        held, sent = holds_money(Transaction), holds_money(Transfer)
+        assert which(Transaction, "name", held) == {
+            "Groceries", "Electric", "Paycheck", "Shoes",
+        }
+        assert which(Transaction, "name", ~held) == {"Internet", "Gym"}
+        assert which(Transfer, "id", sent) == {world.transfer.id}
+        assert which(Transfer, "id", ~sent) == {planned.id, nothing_sent.id}
 
     def test_a_share_carries_its_version(self, world, seed_user):
         """The count a form posts back: 1 for Target, untouched, and 2 once it is saved again."""

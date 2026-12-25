@@ -575,8 +575,8 @@ class Transfer(
         """Return what this transfer's money moved once it settled, or ``None``.
 
         The read-only projection of :attr:`settled_figure_pair`, a hybrid for
-        the reason :attr:`amount` is one: a query selects it by the class
-        name (``pay_period_locks._movement_arms``).
+        the reason :attr:`amount` is one: a query filters by it by the class
+        name (``money_moved.holds_money``).
 
         Returns:
             The stored figure (``0.00`` for a close of nothing, ruling

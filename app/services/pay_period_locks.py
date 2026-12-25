@@ -79,10 +79,14 @@ from sqlalchemy.orm import Query
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
+from app.services.money_moved import (
+    movement_figure_for,
+    recorded_for,
+    recorded_load,
+    holds_money,
+)
 from app.services.pay_calendar import DerivedPeriod, PayCalendar
-from app.utils import archive_helpers
 from app.utils.balance_predicates import settled_status_ids
 from app.utils.money import money_text
 
@@ -287,7 +291,7 @@ def rows_holding_a_movement(periods: "list[int] | Query") -> Query:
     """
     return db.session.query(Transaction.pay_period_id).filter(
         Transaction.pay_period_id.in_(periods),
-        archive_helpers.holds_a_movement(),
+        holds_money(Transaction),
     )
 
 
@@ -355,8 +359,8 @@ def movements_held_in(periods: "list[int] | Query") -> "list[HeldMovement]":
     (plan step ``pay_calendar:C22``, ruling **R-PC116**): truncate and
     regenerate name each movement in their refusal, and "Remove earlier
     paychecks" names each holding row (ruling **R-PC115**).  It is
-    :func:`rows_holding_a_movement`'s query with each row's movements joined
-    on, so it reaches exactly the rows that question reaches -- every status,
+    :func:`rows_holding_a_movement`'s query with each row and what it holds
+    loaded, so it reaches exactly the rows that question reaches -- every status,
     soft-deleted or not -- and a period the lock calls ``HOLDS_MOVEMENT`` is
     one this names.  Movements are never collapsed: two equal purchases are
     two purchases.
@@ -365,24 +369,21 @@ def movements_held_in(periods: "list[int] | Query") -> "list[HeldMovement]":
         periods: The pay-period ids to look in -- a list or a query of ids.
 
     Returns:
-        The movements, ordered by period, then row name, then row, then
-        ``TransactionEntry.listed_order``: a row's purchases as its own list
-        names them.
+        The movements, ordered by period, then row name, then row, then as the
+        row's own list names them.
     """
     held = []
-    for period_id, row_id, name, description, amount in (
-        rows_holding_a_movement(periods)
-        .join(Transaction.entries)
-        .with_entities(
-            Transaction.pay_period_id, Transaction.id, Transaction.name,
-            TransactionEntry.description, TransactionEntry.amount,
+    for row in rows_holding_a_movement(periods).with_entities(
+        Transaction,
+    ).options(recorded_load()):
+        item, item_name = item_of(Transaction, row.id, row.name)
+        held.extend(
+            HeldMovement(
+                row.pay_period_id, item, item_name, share.name,
+                movement_figure_for(row, share.amount),
+            )
+            for share in recorded_for(row)
         )
-        .order_by(*TransactionEntry.listed_order())
-    ):
-        item, item_name = item_of(Transaction, row_id, name)
-        held.append(HeldMovement(
-            period_id, item, item_name, description, amount,
-        ))
     # Stable, so the listed order survives inside one row.
     return sorted(
         held, key=lambda each: (each.period_id, each.item_name, each.item),

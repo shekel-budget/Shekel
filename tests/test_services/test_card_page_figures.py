@@ -888,12 +888,14 @@ class TestWhatACardCannotAnswer:
         assert figures.payments.pays_it.amount == Decimal("800.00")
 
     def test_no_saved_paycheck(self, seed_user):
-        """No paycheck saved, the card trued up to $250 owed Jan 3; read Jan 8.
+        """No paycheck saved since Jan 5 2024, the card trued up to $250 owed Jan 3; read Jan 8.
 
         No paycheck holds Jan 8, so the figure is the day's own, $250.00 as of
         Jan 8.  The Jan 5 statement holds it: $250.00, minimum $25.00 (2% is
-        $5.00), due Jan 27, all of it left.  No row exists to be the next
-        payment, so no payment line is drawn.
+        $5.00), due Jan 27, all of it left.  No saved row is left to be the next
+        payment, so the next payday's estimated one is it (step#4601): Jan 5 2024
+        and 53 fortnights is Jan 16 2026, which pays the $250.00.  No line was
+        drawn until then.
         """
         card = _card(seed_user)
         _payoff(seed_user, card)
@@ -902,7 +904,10 @@ class TestWhatACardCannotAnswer:
         figures = _figures(card, _JAN_8)
 
         assert (figures.owed, figures.owed_on) == (Decimal("250.00"), _JAN_8)
-        assert figures.payments == CardPaymentLines(taken_off=(), pays_it=None)
+        assert figures.payments == CardPaymentLines(taken_off=(), pays_it=CardNextPayment(
+            dated_on=_JAN_16, amount=Decimal("250.00"),
+            leaves=seed_user["account"].name, on_paydays=True,
+        ))
         latest = figures.statement.latest
         assert (latest.closes, latest.balance, latest.minimum, latest.due_on) == (
             _JAN_5, Decimal("250.00"), Decimal("25.00"), _JAN_27,

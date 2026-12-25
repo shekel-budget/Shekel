@@ -172,8 +172,8 @@ class CardPaymentLines:
             takes in by the end of the day what it owes is as of, ascending;
             empty with none.
         pays_it: The first it takes in after that day: the one that pays what
-            it owes.  ``None`` for a card no payment names, and when the plan
-            holds no row it takes in later.
+            it owes, saved or estimated.  ``None`` for a card no payment names,
+            and for one whose payment has none to come.
     """
 
     taken_off: "tuple[CardNextPayment, ...]"
@@ -196,8 +196,8 @@ def next_payment(card: Account, ctx: BalanceContext) -> CardNextPayment | None:
     Returns:
         The :class:`CardNextPayment`; ``None`` for a card no payment names
         (:func:`app.services.card_payoff.card_payment_on`), and for one whose
-        payment has no row dated on or after the pass's day, which an owner
-        with no saved paycheck has none of.
+        payment has none to come: an archived one, and one of an owner with no
+        saved paycheck.
 
     Raises:
         BaselineMissingError: The pass has no baseline scenario.

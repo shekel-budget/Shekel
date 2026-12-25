@@ -19,22 +19,31 @@ the other: ``._credit`` enters the settle verb (``._settle.settle_onto_card``),
 so the verb cannot reach a day that lived in ``._credit`` (rule 14: where a
 layer puts the shared leaf out of reach, move the leaf).
 
+**And why an unpaid row can't be dated by its card's opening** (finding#3037), for the
+popover that dates one (:func:`kept_out_of_the_opening`) and the forms that add one
+(:func:`reject_a_new_row_the_opening_holds`): the card would count the row nowhere,
+and Paid would then be refused.
+
 Architecture: no Flask imports; reads the row and the account its payment lands
 on; writes nothing.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date
 
 from app.enums import SettledDayBasisEnum
+from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services.account_projection import is_revolving
-from app.services.balance_at import card_books_open_on
+from app.services.balance_at import OwnDay, card_books_open_on, own_day_on_a_card
 from app.services.settle_day import SettleDay
 from app.services.status_seam import booked_tender_id
+from app.utils.balance_predicates import is_projected
 from app.utils.books_boundary import first_movement_day
 from app.utils.dates import display_today
 
@@ -167,4 +176,93 @@ def past_the_opening(txn: Transaction, card: Account, *, act: str) -> str:
     return (
         f"If that balance left {txn.name} out, {act}{tomorrow} with "
         f'{first_day.isoformat()} or later under "Money moved on".'
+    )
+
+
+def _day_its_card_counts(txn: Transaction) -> OwnDay | None:
+    """Return the day the card *txn* lives on counts it from, or ``None`` for no such day.
+
+    The fold's own answer (``balance_at.own_day_on_a_card``), so what a door refuses
+    is exactly what the balance would leave out.
+
+    Args:
+        txn: The row, on the account its ``account_id`` names now.
+
+    Returns:
+        The :class:`~app.services.balance_at.OwnDay`; ``None`` for a row on any other
+        account and for an envelope, whose date no card counts from.
+    """
+    opened_on = card_books_open_on(db.session.get(Account, txn.account_id))
+    return None if opened_on is None else own_day_on_a_card(txn, opened_on)
+
+
+@contextmanager
+def kept_out_of_the_opening(txn: Transaction) -> Iterator[None]:
+    """Run a save's writes to *txn*, refusing a day its card's opening balance holds.
+
+    A card counts a bill from its date and opens holding everything dated by the close
+    of its opening day, so a bill dated by then is counted nowhere: the payoff drops it
+    and checking reads too high.  ruling#4879 says that balance already includes it,
+    and refuses moving a bill onto the card that day; this is the same answer for a bill
+    dated there by hand.
+
+    **It asks about the opening and never a later typed balance**: a bill dated by one
+    of those is inside it on purpose (ruling#2926).  **Only of a save that changed the
+    day**: a row an opening later passed over can still have its notes edited or be
+    cancelled.  A row the save leaves paid is graded by its payment's day
+    (``settle_day_writer.record_settle_day``).
+
+    Args:
+        txn: The row, before the save's first write to it.
+
+    Yields:
+        Nothing; the day is read again as the block leaves the row, not yet committed.
+
+    Raises:
+        ValidationError: Where the card's opening holds the day the save gave the row.
+    """
+    before = _day_its_card_counts(txn)
+    yield
+    now = _day_its_card_counts(txn)
+    if now is None or now.moves or now == before or not is_projected(txn):
+        return
+    opened_on = card_books_open_on(db.session.get(Account, txn.account_id))
+    raise _held_by_the_opening(
+        txn, f"date it {first_movement_day(opened_on):%b %-d, %Y} or later",
+    )
+
+
+def reject_a_new_row_the_opening_holds(txn: Transaction) -> None:
+    """Refuse a row added to a card where the card's opening balance holds its day.
+
+    :func:`kept_out_of_the_opening`'s answer for a row a form adds.  Neither form offers
+    a date: a row on a card is due the day it is added (ruling#2965), so only one added
+    the day the card is opened is refused, and it is told to come back tomorrow.
+
+    Args:
+        txn: The row as the save adds it, not yet committed.
+
+    Raises:
+        ValidationError: Where the card's opening holds the day it was given.
+    """
+    now = _day_its_card_counts(txn)
+    if now is not None and not now.moves:
+        raise _held_by_the_opening(txn, "add it tomorrow")
+
+
+def _held_by_the_opening(txn: Transaction, way_out: str) -> ValidationError:
+    """Return the refusal of a day *txn*'s card opened holding.
+
+    Args:
+        txn: The row, on a card.
+        way_out: What its owner does if the balance typed left it out.
+
+    Returns:
+        The refusal, for its caller to raise.
+    """
+    card = db.session.get(Account, txn.account_id)
+    return ValidationError(
+        f"Nothing was saved. The balance you typed for {card.name} for "
+        f"{card_books_open_on(card):%b %-d, %Y} already includes anything dated by "
+        f"then. If it left {txn.name} out, {way_out}."
     )

@@ -362,7 +362,13 @@ from ._cash_flow import (
     cash_estimated_flows,
     cash_last_record_on,
 )
-from ._cash_plan import OwnDatedItem, OwnDay, card_books_open_on, tick_day_on_a_card
+from ._cash_plan import (
+    OwnDatedItem,
+    OwnDay,
+    card_books_open_on,
+    own_day_on_a_card,
+    tick_day_on_a_card,
+)
 from ._card_books import CardBooks, card_books, movements_on_top
 from ._card_owed import InterestCharge
 from ._card_rewards import AutomaticRedemption, CardRewards, CashBackShort
@@ -608,6 +614,7 @@ __all__ = [
     "money_account_columns",
     "movements_on_top",
     "next_card_payment",
+    "own_day_on_a_card",
     "payments_lowered_on",
     "payments_raised_on",
     "plan_item_day",

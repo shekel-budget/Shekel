@@ -9,7 +9,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ValidationError
-from app.services import anchor_service, balance_at, cash_ledger
+from app.services import balance_at, cash_anchor_service, cash_ledger
 from app.services.balance_at._assertions import assertion_corrections
 from tests._seed_owner_fixtures import SEED_USER_BOOTSTRAP_START
 from tests._test_helpers import (
@@ -88,7 +88,7 @@ class TestRecordsBalanceAt:
                 account, balance_at.BalanceContext.build(user_id), day,
             ).balance
 
-            anchor_service.apply_anchor_true_up(
+            cash_anchor_service.apply_anchor_true_up(
                 account=account, new_balance=before + Decimal("625.00"),
                 observed_on=day,
             )
@@ -124,7 +124,7 @@ class TestRecordsBalanceAt:
 
             for balance in (Decimal("900.00"), Decimal("800.00"),
                             Decimal("700.00")):
-                anchor_service.apply_anchor_true_up(
+                cash_anchor_service.apply_anchor_true_up(
                     account=account, new_balance=balance, observed_on=day,
                 )
                 db.session.commit()
@@ -232,7 +232,7 @@ class TestCashAnchorHistory:
                 (Decimal("500.00"), last_covered_day(periods[1])),
                 (Decimal("400.00"), last_covered_day(periods[2])),
             ):
-                anchor_service.apply_anchor_true_up(
+                cash_anchor_service.apply_anchor_true_up(
                     account=account, new_balance=balance, observed_on=day,
                 )
                 db.session.commit()
@@ -355,7 +355,7 @@ class TestCashAnchorHistory:
                 account=later, is_income=True, name="Income after the books",
                 settled_on=periods[3].start_date,
             )
-            anchor_service.apply_anchor_true_up(
+            cash_anchor_service.apply_anchor_true_up(
                 account=later, new_balance=Decimal("2746.58"),
                 observed_on=last_covered_day(periods[3]),
             )
@@ -405,7 +405,7 @@ class TestCashAnchorHistory:
             user_id = seed_user["user"].id
             periods = all_periods(user_id)
             hysa = _make_hysa(db, seed_user, periods[0], Decimal("5000.00"))
-            anchor_service.apply_anchor_true_up(
+            cash_anchor_service.apply_anchor_true_up(
                 account=hysa, new_balance=Decimal("5100.00"),
                 observed_on=last_covered_day(periods[2]),
             )
@@ -427,7 +427,7 @@ class TestCashAnchorHistory:
             # Non-vacuity: the PLAIN account beside it does publish a pair for
             # its own non-opening row, so the withholding above is a property
             # of the KIND rather than of the fixture.
-            anchor_service.apply_anchor_true_up(
+            cash_anchor_service.apply_anchor_true_up(
                 account=seed_user["account"], new_balance=Decimal("900.00"),
                 observed_on=last_covered_day(periods[2]),
             )
@@ -542,7 +542,7 @@ class TestCashAnchorHistory:
 
             for balance in (Decimal("1172.44"), Decimal("1133.47"),
                             Decimal("1087.61")):
-                anchor_service.apply_anchor_true_up(
+                cash_anchor_service.apply_anchor_true_up(
                     account=account, new_balance=balance, observed_on=day,
                 )
                 db.session.commit()

@@ -36,6 +36,7 @@ from app.services.transfer_service._amount import (
 )
 from app.services.transfer_service._balance_question import (
     balance_after_this_save,
+    mark_as_sent,
 )
 from app.services.transfer_service._endpoints import (
     _apply_endpoint_move,
@@ -49,6 +50,10 @@ from app.services.transfer_service._placed import (
 from app.services.transfer_service._ownership import (
     _get_owned_category,
     _get_owned_period,
+)
+from app.services.transfer_service._paying_balance import (
+    paying_answer,
+    record_paying_answer,
 )
 from app.services.transfer_service._payoff_move import put_a_payoff_off
 from app.services.match_press import Press
@@ -478,6 +483,9 @@ def _apply_transfer_updates(
     # also what ownership-checks both accounts before any refusal can name one
     # (plan step R10-b).
     endpoints = _resolve_endpoints(transfer, user_id, updates)
+    # A Yes about an unpaid payment IS its Paid, on the day given (ruling#6698), so it
+    # is read before the days and the status are.
+    mark_as_sent(transfer, updates)
     # The days a door STATED, by side, against the endpoints this update leaves
     # (the transfer's own account columns name the OLD accounts until the
     # flush after the move below).  Before any write, like every refusal here.
@@ -554,6 +562,10 @@ def _apply_transfer_updates(
     # Which of its card's typed balances the payment is not in, as this save says it:
     # an unanswered question is refused here, before the first write.
     updates["after_balance_id"] = balance_after_this_save(transfer, updates, stated)
+    # And whether the paying account's bank had taken it, which a Yes goes on to say.
+    updates["paying_answer"] = paying_answer(
+        transfer, updates.get("balance_answer"),
+    )
 
     # A PLACED transfer's typed figure RESTATES its definition (ruling
     # **R-BAL92**; **R-BAL96** as amended): the first write of this update,
@@ -636,6 +648,7 @@ def _apply_transfer_updates(
     _apply_remaining_fields(
         transfer, remaining, stated=stated, date_moves=date_moves, press=press,
     )
+    record_paying_answer(transfer, updates.pop("paying_answer"))
     for row in put_off:
         apply_status_to_all_three(row, updates["status_id"], press=press)
 
@@ -683,6 +696,7 @@ def settle_transfer(
     *,
     submitted: StatedFigure | None = None,
     side_days: "tuple[SideDay, ...]" = (),
+    asks: bool = False,
 ) -> bool:
     """Settle a transfer: both legs and the parent, on the day the money moved.
 
@@ -723,6 +737,9 @@ def settle_transfer(
             leg on the statement's account; the other side borrows it.  Empty
             on a Paid press: both sides borrow the writer's fallback day
             (``_status._fallback_day``: the owner's today, or a due date).
+        asks: Whether a person pressed Paid with no page to answer on, so a payment
+            into a card that nobody has been asked about is refused
+            (:class:`~._balance_question.AskedBeforePaid`, **ruling#6698**).
 
     Returns:
         Whether the settle booked *submitted* as a human's CORRECTION --
@@ -745,6 +762,8 @@ def settle_transfer(
         updates["figure"] = submitted
     if side_days:
         updates["side_days"] = side_days
+    if asks:
+        updates["balance_answer"] = None
     _, corrected = _apply_transfer_updates(
         transfer_id, user_id, updates, settle_only=True,
     )
@@ -857,9 +876,11 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
         balance_answer -- What a person said of whether the last balance typed
                           for the card already includes this payment
                           (:class:`~._balance_question.BalanceAnswer`,
-                          **ruling#5127**), or ``None`` for a figure typed over a
-                          payoff with no answer, which is refused where the
-                          question stands.  OMITTED by a door that asks nobody.
+                          **ruling#5127**), or ``None`` for no answer, which is
+                          refused where the question stands and the save types
+                          another amount or marks the payment Paid.  A Yes about an
+                          unpaid payment marks it Paid on the day it gives
+                          (**ruling#6698**).  OMITTED by a door that asks nobody.
                           The card's own list sends it of any payment already paid
                           (**ruling#5128**).
         is_override    -- Override flag on the transfer.  It no

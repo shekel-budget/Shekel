@@ -8,14 +8,14 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import entry_service, status_seam, transaction_service
 from app.services.row_valuation import settled_figure
 
 from tests._events import event, shown
-from tests._test_helpers import an_entered_day, observed, typed
+from tests._test_helpers import an_entered_day, an_observed_day, observed, typed
 
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -23,7 +23,6 @@ from tests.test_services.test_statement_match._builders import (
     a_transaction,
     an_import,
 )
-from app.services.settle_day import SettleDay
 
 from ._helpers import _posted_cash_by_day, _submit
 
@@ -338,10 +337,10 @@ class TestASettledPurchaseTakesTheBanksFigure:
         )
         assert purchase.settled_on == day
 
-    @pytest.mark.parametrize("basis", [
-        None, SettledDayBasisEnum.ENTERED, SettledDayBasisEnum.OBSERVED,
+    @pytest.mark.parametrize("stated_as", [
+        None, an_entered_day, an_observed_day,
     ], ids=["no_day", "an_entered_day", "an_observed_day"])
-    def test_a_TYPED_figure_lands_as_typed(self, app, db, seed_user, basis):
+    def test_a_TYPED_figure_lands_as_typed(self, app, db, seed_user, stated_as):
         """The owner's own correction, whatever day is sent beside it.
 
         The last case is the one that matters: a person's figure beside the
@@ -355,11 +354,8 @@ class TestASettledPurchaseTakesTheBanksFigure:
         envelope, purchase = self._settled_envelope_with_a_purchase(
             seed_user, day,
         )
-        stated_day = (
-            {} if basis is None
-            else {"settle_day": SettleDay(day=day, basis=basis)}
-        )
-        if basis is SettledDayBasisEnum.OBSERVED:
+        stated_day = {} if stated_as is None else {"settle_day": stated_as(day)}
+        if stated_as is an_observed_day:
             shown(event(purchase.id), Decimal("-121.12"), day)
 
         entry_service.update_entry(

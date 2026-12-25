@@ -24,19 +24,18 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import transaction_service, transfer_service
 from app.models.statement_match import StatementMatch
 from app.services.balance_at import BalanceContext, cash_balance_at
-from app.services.settle_day import SettleDay
 from app.services.statement_match import accept_match, matched_subjects, release_match
 from app.utils.dates import display_today
 from app.utils.log_events import EVT_CREDIT_UNMARKED
 from tests._cards import add_card, add_card_by_its_door
-from tests._test_helpers import add_txn, derived_span, on_both_sides
+from tests._test_helpers import add_txn, an_entered_day, derived_span, on_both_sides
 from tests.test_services.test_service_log_events import _LogCapture
 from tests.test_routes._undo_button import said, undo_button
 from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import (
@@ -116,7 +115,7 @@ def _paid_off_on_the_card(auth_client, seed_user, periods, *, lives_there=False)
         payoff.id, payoff.user_id,
         side_days=on_both_sides(
             payoff.from_account_id, payoff.to_account_id,
-            SettleDay(day=payday, basis=SettledDayBasisEnum.ENTERED),
+            an_entered_day(payday),
         ),
     )
     db.session.commit()

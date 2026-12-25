@@ -4,17 +4,15 @@
 
 from __future__ import annotations
 
-from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import pay_period_gates
 from app.services.pay_calendar import calendar_for
 from app.services.pay_period_locks import PeriodLockReason, classify_schedule_locks
-from app.services.settle_day import SettleDay
 from app.services.transaction_service import settle_transaction
 from app.utils.dates import display_today
-from tests._test_helpers import generate_row_of, make_expense_template
+from tests._test_helpers import an_entered_day, generate_row_of, make_expense_template
 from tests.test_routes._statement_forms import ReconcileFormReader
 
 
@@ -32,9 +30,7 @@ def _occurrence(seed_user, period, *, name, amount, is_envelope):
 
 def _settle(row, day):
     """Mark *row* Paid on *day* through the settle verb (its payment record)."""
-    settle_transaction(row, settle_day=SettleDay(
-        day=day, basis=SettledDayBasisEnum.ENTERED,
-    ))
+    settle_transaction(row, settle_day=an_entered_day(day))
     db.session.commit()
 
 

@@ -54,6 +54,13 @@ class SettleDay:
             ``| None`` on every parameter typed with it means.
         basis: How that day is known
             (:class:`app.enums.SettledDayBasisEnum`).
+        made_on: The day the bank says the money was sent, where a door states
+            :attr:`day` from a matched bank line, whatever row it is matched to;
+            ``None`` everywhere else, a stored day included.  Read only for a payment
+            into a card, as its own line is matched: which typed balance it came after
+            (``transfer_service._card_dates.balance_it_came_after``) and whether to ask
+            (``_matched_line.line_asks``).  Never stored: the matched line keeps it
+            (step#6768).
 
     **The ``datetime`` refusal is in the constructor**, which is one layer
     earlier than it used to be reachable.  ``datetime`` subclasses ``date``, so
@@ -68,6 +75,7 @@ class SettleDay:
 
     day: date
     basis: SettledDayBasisEnum
+    made_on: date | None = None
 
     def __post_init__(self) -> None:
         """Refuse a value that is not a civil day.

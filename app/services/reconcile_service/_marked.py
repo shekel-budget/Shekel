@@ -23,8 +23,10 @@ date already.
 
 **Which payments.**  Those whose first balance is one typed for this day, so a payment
 an earlier balance held is not asked about again, and a second balance typed for the
-same day asks again.  A payment the card itself showed is not listed: one ticked on
-this list before it was marked, or matched to the card's own bank line.  An unpaid one
+same day asks again.  A payment the card itself showed is not listed: one matched to the
+card's own bank line.  Nor is one he has said this balance has and on which day, by a tick
+on this list or a Yes that marked it Paid (step#6768).  One marked Paid from the paying
+account, and answered Yes there or in its popup, stays, ticked.  An unpaid one
 is in no balance (ruling#6698): a tick marks it Paid, and says this balance holds it.
 
 Architecture (``CLAUDE.md``): no Flask import; the writer mutates and does NOT commit.
@@ -149,18 +151,26 @@ def _not_shown_by_the_card(statement: Statement) -> "list[TransferLeg]":
     Its owner's, each holding a dated record on the card's side.  A deleted payment and
     one set back to Projected hold none (``app.deleted_row_infrastructure``,
     ``app.side_band_infrastructure``), nor does one closed at ``$0.00``.
+
+    A record linked to a balance on a day of the card's own is one he ticked here, or
+    marked Paid by saying the balance had it, so it is shown already.  Linked on a day
+    borrowed from the paying account, he said only that the balance had it.
     """
     legs = transfer_legs.recorded_transfer_legs(
         Transfer.user_id == statement.owner_id,
         Transfer.to_account_id == statement.account_id,
         TransactionEntry.account_id == statement.account_id,
         TransactionEntry.settled_on.isnot(None),
-        TransactionEntry.reconciled_by_id.is_(None),
     )
-    return [
-        leg for leg in legs
-        if recorded_settle_day(leg.record).basis is not SettledDayBasisEnum.OBSERVED
-    ]
+    return [leg for leg in legs if not _shown_already(leg.record)]
+
+
+def _shown_already(record: TransactionEntry) -> bool:
+    """Return whether the card has shown the payment *record* is of."""
+    basis = recorded_settle_day(record).basis
+    if record.reconciled_by_id is None:
+        return basis is SettledDayBasisEnum.OBSERVED
+    return basis is not SettledDayBasisEnum.BORROWED
 
 
 def leave_out(

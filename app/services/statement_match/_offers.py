@@ -38,6 +38,10 @@ from datetime import date
 from typing import TYPE_CHECKING
 from decimal import Decimal
 
+from app.enums import SettledDayBasisEnum
+from app.services.bank_line_days import day_made, first_day_made, first_day_sent
+from app.services.settle_day import SettleDay
+
 from ._sides import MatchSides
 from ._subjects import CandidateRow, RowKind
 
@@ -183,43 +187,10 @@ class BankLine:  # pylint: disable=too-many-instance-attributes
     def happened_on(self) -> date:
         """Return the day the bank says this movement was MADE.
 
-        :func:`day_made`, read off this value; the rule and its reasons are
-        stated there once.
+        :func:`~app.services.bank_line_days.day_made`, read off this value; the
+        rule and its reasons are stated there once.
         """
         return day_made(self)
-
-
-def day_made(line) -> date:
-    """Return the day the bank says *line*'s money was MADE.
-
-    **THE ONE SPELLING** of the budget-clock day a bank line supports, since
-    plan step ``bank_import:X-f6b-2`` (ruling **bank_import:R-BI14**).  The
-    stated transaction day where the source states one, else the day it
-    posted -- which is the tightest bound the statement supports, since
-    money cannot clear before it moves.  **It is a fallback and not a claim
-    of equality**, which is exactly the distinction a line's
-    ``transaction_on`` is NULLABLE to express: callers that must write a day
-    get an answer here, and callers that need to know whether the bank
-    OBSERVED it read the fact itself.
-
-    **Structurally typed, like** :meth:`MatchDays.of`: *line* exposes
-    ``posted_on`` (a ``date``) and ``transaction_on`` (``date | None``),
-    which :class:`BankLine` and
-    :class:`~app.models.statement_import.BankStatementLine` both do, so one
-    rule serves the offer value the screen renders and the locked row the
-    door writes from.  *It was spelled three times until X-f6b-2* -- on
-    :attr:`BankLine.happened_on`, inside :meth:`MatchDays.of`, and as
-    ``_create._made_on`` -- and that step compares the day the screen showed
-    against the day the door derives, which is a comparison with no meaning
-    unless both sides are ONE derivation.
-
-    Args:
-        line: A bank line, in either shape.
-
-    Returns:
-        Its budget-clock day.
-    """
-    return line.transaction_on or line.posted_on
 
 
 def as_bank_line(row: "BankStatementLine") -> BankLine:
@@ -291,11 +262,21 @@ class MatchDays:
             against 06-10 leaves an impossibility uncorrected, which
             ``update_entry``'s own check (against the LATEST day) would not
             catch either.  Found by adversarial design review 2026-08-18.
+        sent_on: The day a payment into a card the lines show was sent, which says what
+            balances typed for the card already had it (step#6768).
     """
 
     posts_on: date
     happened_on: date
     posted_first: date
+    sent_on: date
+
+    @property
+    def settle_day(self) -> SettleDay:
+        """Return the day as the matched rows are settled on it: the bank showed it."""
+        return SettleDay(
+            day=self.posts_on, basis=SettledDayBasisEnum.OBSERVED, made_on=self.sent_on,
+        )
 
     @classmethod
     def of(cls, lines) -> "MatchDays":
@@ -318,8 +299,9 @@ class MatchDays:
         """
         return cls(
             posts_on=max(line.posted_on for line in lines),
-            happened_on=min(day_made(line) for line in lines),
+            happened_on=first_day_made(lines),
             posted_first=min(line.posted_on for line in lines),
+            sent_on=first_day_sent(lines),
         )
 
 

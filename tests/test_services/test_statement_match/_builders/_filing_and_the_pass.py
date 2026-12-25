@@ -35,9 +35,7 @@ from app.services.statement_match import (
 from app.services.statement_match._accounts import PassAccounts
 from app.services.statement_match._cash_back_lines import CashBackLines
 from app.services.statement_match._vocabulary import FiledMerchants
-from app.services.statement_match._offers import (  # pylint: disable=protected-access
-    day_made,
-)
+from app.services.bank_line_days import day_made
 from app.services.one_off import OneOffToPlace, place_one_off
 from app.services.pay_calendar import calendar_for
 from tests._test_helpers import last_covered_day, leftover_answer_for
@@ -615,7 +613,7 @@ def a_submission(
         lines: Bank line rows.  **Each is carried AS IT STANDS when this
             helper reads it** (plan step ``bank_import:X-f6b-2``, ruling
             **R-BI14**): the day the bank says it was made, by the package's
-            own :func:`~app.services.statement_match._offers.day_made` --
+            own :func:`~app.services.bank_line_days.day_made` --
             the two-moment flow the rows already have.  A case about a day
             RESTATED between render and Apply builds the submission first
             and moves the day afterwards, exactly as a screen would be

@@ -752,13 +752,14 @@ class TestAYesTakenBack:
         """The balance is no longer said to have shown it, so the next one's list has it."""
         balance = self._yes_on_jan_10(client, card, extra)
         assert _ends_at(seed_user, card, _JAN_17) == self._IN_IT
-        days = {account: side[0] for account, side in _sides(extra).items()}
+        before = _sides(extra)
 
         _saved(client, extra, balance_answer=_said(balance, False))
 
         assert extra.after_balance_id == balance
-        assert _sides(extra)[card.id][1:] == (HowKnown.OWNER, None)
-        assert {account: side[0] for account, side in _sides(extra).items()} == days
+        checking, now = extra.from_account_id, _sides(extra)
+        assert now[card.id] == (before[card.id][0], HowKnown.OWNER, None)
+        assert now[checking][:2] == before[checking][:2]
         assert _ends_at(seed_user, card, _JAN_17) == self._NOT_IN_IT
 
         after = _typed(card, "600.00")

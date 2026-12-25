@@ -207,7 +207,7 @@ tests/test_services/test_books_boundary/test_the_boundary_and_its_writers.py: te
 tests/test_services/test_books_boundary/test_the_database_trigger.py: tests the database's rule on a day before the books open
 tests/test_services/test_books_boundary/test_the_governing_row.py: re-dates and deletes stored rows, to see the database refuse them
 tests/test_services/test_card_page_figures.py: reads the purchases a card's statement charges, which the app works out
-tests/test_services/test_card_reconcile_tick_keeps_its_date.py: checks which kind of day a tick on a card stores, where the item's date is the balance's own day
+tests/test_services/test_card_reconcile_tick_keeps_its_date.py: checks which kind of day a tick on a card stores, where that day is the balance's own
 tests/test_services/test_carry_forward_service/test_a_revert_undoes_the_carry.py: checks the day an envelope itself was closed, which is no payment's day
 tests/test_services/test_carry_forward_service/test_what_carries.py: marks a bill paid by SQL in the middle of a carry, which is the race it tests
 tests/test_services/test_cash_fold/test_the_plan_is_priced_in_one_load.py: tests which tables the balance's one load reads
@@ -225,7 +225,7 @@ tests/test_services/test_covering_movement/test_a_paycheck_and_a_transfer.py: ma
 tests/test_services/test_covering_movement/test_a_rows_settle_and_revert.py: tests the payment the status code writes and takes away
 tests/test_services/test_covering_movement/test_an_undone_close_reads_as_never_paid.py: checks that an envelope closed on its purchases holds no payment record
 tests/test_services/test_covering_movement/test_who_wrote_the_figure.py: tests the figure's source, some of it missing or doubled on purpose
-tests/test_services/test_entry_service/test_a_settled_row_gaining_a_purchase.py: checks that an envelope closed on its purchases holds no payment record
+tests/test_services/test_entry_service/test_a_settled_row_gaining_a_purchase.py: checks that an envelope closed on its purchases holds no payment record, and hands the app its stored purchases
 tests/test_services/test_entry_service/test_a_settled_rows_purchases.py: checks that an envelope closed on its purchases holds no payment record
 tests/test_services/test_frozen_db_clock.py: tests the day the database gives a purchase that states none
 tests/test_services/test_ledger_lines/test_a_movements_lines/test_a_half_pair.py: deletes one side's payment, which no door does

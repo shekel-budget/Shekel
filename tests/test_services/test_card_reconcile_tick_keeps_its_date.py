@@ -46,6 +46,7 @@ from tests._events import (
 )
 from tests._test_helpers import (
     add_txn,
+    an_asserted_day,
     append_balance_assertion,
     create_account_via_service,
     freeze_today,
@@ -267,9 +268,12 @@ class TestABillOnTheCard:
         row = _the_row(card)
 
         assert _tick(_statement(seed_user, card), rows={row.id}) == 1
-        assert event_of(_the_row(card)).side.bank_day == BankDay(
+        row = _the_row(card)
+        assert event_of(row).side.bank_day == BankDay(
             _JAN_20, HowKnown.BALANCE,
         )
+        # The stored word, for the reason :func:`_stored_kind` gives.
+        assert recorded_settle_day(row) == an_asserted_day(_JAN_20)
 
     def test_a_bill_inside_the_opening_keeps_the_statements_day(
         self, seed_user, seed_periods,
@@ -285,9 +289,12 @@ class TestABillOnTheCard:
         row = _the_row(card)
 
         assert _tick(_statement(seed_user, card), rows={row.id}) == 1
-        assert event_of(_the_row(card)).side.bank_day == BankDay(
+        row = _the_row(card)
+        assert event_of(row).side.bank_day == BankDay(
             _JAN_20, HowKnown.BALANCE,
         )
+        # The stored word, for the reason :func:`_stored_kind` gives.
+        assert recorded_settle_day(row) == an_asserted_day(_JAN_20)
 
 
 def _sides(transfer):
@@ -297,6 +304,21 @@ def _sides(transfer):
         side.account_id: (side.bank_day.day, side.bank_day.known, side.in_balance_id)
         for side in event_of(transfer).sides
     }
+
+
+def _stored_kind(transfer, card):
+    """How *card*'s side of *transfer* stores that its day is known, in the tables' word.
+
+    Asked where that day is the balance's own.  On a card the package reads "the owner said
+    so" beside a balance as the balance's word too, so only the stored kind tells an item's
+    own date from the balance's day, and the new tables keep no such kind.
+    """
+    [stored] = [
+        side.record
+        for side in transfer_sides(db.session.get(Transfer, transfer.id))
+        if side.account_id == card.id
+    ]
+    return recorded_settle_day(stored).basis
 
 
 def _checking_at(seed_user, day, as_of=_JAN_21):
@@ -446,15 +468,8 @@ class TestAPaymentIntoTheCard:
         _true_up(card, "600.00", _JAN_20)
 
         assert _tick(_statement(seed_user, card), transfers={transfer.id}) == 1
-        # In the tables' words: the payment's date and the balance's are both Jan 20, so
-        # only the stored kind tells which was taken, and the new tables keep no such kind.
-        [took] = [
-            side.record
-            for side in transfer_sides(db.session.get(Transfer, transfer.id))
-            if side.account_id == card.id
-        ]
-        assert took.settled_on == _JAN_20
-        assert recorded_settle_day(took).basis is SettledDayBasisEnum.ENTERED
+        assert _sides(transfer)[card.id][0] == _JAN_20
+        assert _stored_kind(transfer, card) is SettledDayBasisEnum.ENTERED
 
     def test_one_dated_after_the_statement_is_not_offered(
         self, seed_user, seed_periods,
@@ -614,6 +629,7 @@ class TestAPaymentOnTheCardsBooks:
             card.id: (_JAN_20, HowKnown.BALANCE),
             seed_user["account"].id: (_JAN_20, HowKnown.WORKED_OUT),
         }
+        assert _stored_kind(transfer, card) is SettledDayBasisEnum.ASSERTED
 
     def test_one_the_paying_accounts_books_hold_is_refused(
         self, seed_user, seed_periods,

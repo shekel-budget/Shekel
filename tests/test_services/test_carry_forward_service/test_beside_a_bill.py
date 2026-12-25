@@ -34,6 +34,7 @@ from app.utils.dates import day_with_year_if_not_this
 from tests import _events
 from tests._test_helpers import (
     bare_expense_template,
+    clear_the_schedule,
     derived_span,
     freeze_today,
     generate_row_of,
@@ -410,8 +411,7 @@ class TestTheBillIsStillPlanned:
             line = source.rolled_into
             assert bill.occurs_on.day != 15
 
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
             make_cadence_rule(template, MONTHLY, fires_on_day=15)
             db.session.refresh(template)
             assert _engine_pass(seed_user, template, [there]) == [line.id]

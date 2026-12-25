@@ -386,7 +386,9 @@ def _posted_opening(page) -> dict[str, list[str]]:
 
 
 def _watch_previews(page) -> tuple[list[str], Callable[[], None]]:
-    """Start recording the live preview's requests; return the record and its stop.
+    """Start recording what the form asks as it changes; return the record and its stop.
+
+    The live preview's requests, or an edit form's for its list of what is due next.
 
     The REQUEST is the evidence that an act re-fetched the preview, where
     the text left on screen is not: it reads the same whether or not a fetch
@@ -405,7 +407,7 @@ def _watch_previews(page) -> tuple[list[str], Callable[[], None]]:
     previews: list[str] = []
 
     def capture(request) -> None:
-        if "preview-recurrence" in request.url:
+        if "preview-recurrence" in request.url or "/coming-dates?" in request.url:
             previews.append(request.url)
 
     page.on("request", capture)

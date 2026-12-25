@@ -31,10 +31,14 @@ from typing import TypeVar
 
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.models.recurrence_rule import RecurrenceRule
-from app.services.recurrence._bounds import NEVER_ENDS, EndBound
+from app.services.recurrence._bounds import (
+    NEVER_ENDS,
+    EndBound,
+    end_bound_from_columns,
+)
 from app.services.recurrence._picker import MonthReading
 from app.services.recurrence._reading import recurrence_spec_with_cadence
-from app.services.recurrence._spec import RecurrenceSpec
+from app.services.recurrence._spec import DueOn, RecurrenceSpec
 
 
 class Unset(Enum):
@@ -142,12 +146,33 @@ class RecurrenceSubmission:
         end_bound: When the recurrence stops, as the ONE value the "Ends"
             controls composed, or :data:`UNSET`.  ``NEVER_ENDS`` is a stated
             bound, not the absence of one.
+        starts_at_place: The place in the schedule's line that takes *starts_on*
+            (**ruling#5860**), or :data:`UNSET`.  **No form states it**: an edit's
+            "Next due" date is turned into the pair before anything reads this value
+            (:func:`~app.services.next_due.settle_next_due`), so it too is applied
+            only with a stated start.
+        opened_on: The place an edit form's "Next due" box opened on, or :data:`UNSET`.
+            What tells a date left alone from one typed, read by that function and by
+            nothing after it.
+        taken_by: The place the owner PICKED to take the date typed, from the ones the
+            edit page offered, or :data:`UNSET` to let the app choose.  Once settled it is
+            the place that takes the date, picked or chosen; the first, where a definition
+            that did not repeat is given a "Starts on"; and :data:`UNSET` where no date its
+            owner named is any one bill's: none was typed, it has gone by, or a loan sets it.
     """
 
     cadence: SubmittedCadence | None | Unset = UNSET
     starts_on: date | Unset = UNSET
     reading: MonthReading | Unset = UNSET
     end_bound: EndBound | Unset = UNSET
+    starts_at_place: int | Unset = UNSET
+    opened_on: int | Unset = UNSET
+    taken_by: int | Unset = UNSET
+
+    @property
+    def typed_place(self) -> int | None:
+        """The place a settled submission's typed date goes to, or ``None`` for no such date."""
+        return None if self.taken_by is UNSET else self.taken_by
 
     @property
     def mentions_the_cadence(self) -> bool:
@@ -204,9 +229,14 @@ class RecurrenceSubmission:
         """Return the day the rows this EDIT adds come onto the card they are on.
 
         The start typed in the edit, else *today* (**ruling#4836**).  The form
-        posts its "Starts on" box on every save, so a start equal to the one it was
+        posts its date box on every save, so a start equal to the one it was
         rendered with was not typed.  Read before the save writes the rule, which may
         keep another day: a paycheck's repeat stores the payday hosting the one typed.
+
+        **A past date typed for a definition that repeats already is not one**: its
+        box asks when it is next due, and a date gone by states the day alone
+        (**ruling#5860**), so the rows come on *today*.  One that has no repeat yet is
+        asked when it starts, and a past start is kept (**ruling#4837**).
 
         Args:
             rule: The stored rule, before this save writes it, or ``None`` where the
@@ -214,11 +244,31 @@ class RecurrenceSubmission:
             today: The owner's day.
 
         Returns:
-            The stated start where it differs from *rule*'s, else *today*.
+            The stated start where it differs from *rule*'s, else *today*; never a day
+            before today where *rule* is stored.
         """
-        stored = None if rule is None else rule.starts_on
-        stated = self.starts_on_over(stored)
-        return today if stated is None or stated == stored else stated
+        if rule is None:
+            stated = self.starts_on_over(None)
+            return today if stated is None else stated
+        stated = self.starts_on_over(rule.starts_on)
+        return today if stated == rule.starts_on else max(stated, today)
+
+    def changes_the_end(self, rule: RecurrenceRule | None) -> bool:
+        """Whether this EDIT states another end than *rule* stores.
+
+        The form posts its "Ends" controls on every save, so an end equal to the stored one
+        was not typed.  Read before the save writes the rule, as :meth:`rows_come_on` is.
+
+        Args:
+            rule: The stored rule, or ``None`` where the definition has none.
+
+        Returns:
+            ``False`` too for a submission that applies no end: one that names no cadence.
+        """
+        if rule is None or self.named_cadence is None:
+            return False
+        stored = end_bound_from_columns(rule.end_date, rule.max_occurrences)
+        return self.end_bound_over(stored) != stored
 
     def end_bound_over(self, stored: EndBound | None) -> EndBound | None:
         """Return the closing bound the definition has once this is applied.
@@ -249,6 +299,11 @@ class RecurrenceSubmission:
         replacing it raises -- the one repair the surface advertises would be a
         500.  The same read DROPS a stored nominal day, weekday reading or
         ceiling the stated unit cannot hold.
+
+        **A start is the very day the first is due once it is SETTLED**
+        (:class:`~app.services.recurrence.DueOn`, **ruling#6630**): the box's
+        date has been read against the bills there are, and states the place that
+        takes it.  Before that a paycheck cadence reads it as a day of a paycheck.
 
         Args:
             rule: The stored rule the submission edits.
@@ -284,9 +339,13 @@ class RecurrenceSubmission:
             reading = self._reading_of_the_start()
             current = replace(
                 current,
-                starts_on=self.starts_on,
+                starts_on=(
+                    self.starts_on if self.starts_at_place is UNSET
+                    else DueOn(self.starts_on)
+                ),
                 nominal_day=reading.nominal_day,
                 weekday_reading=reading.weekday_reading,
+                starts_at_place=_over(self.starts_at_place, current.starts_at_place),
             )
         return replace(current, end_bound=self.end_bound_over(current.end_bound))
 

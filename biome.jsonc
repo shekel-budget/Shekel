@@ -74,6 +74,7 @@
     // another, plus the vendored libs). Any growth here is a design smell.
     "globals": [
       "ShekelChart",
+      "recurrenceDates",
       "Chart",
       "htmx",
       "bootstrap",

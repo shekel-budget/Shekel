@@ -115,6 +115,7 @@ def _cash_asks(templates, to_account_id):
         DefinitionRow(
             template=template, due_date=_PRICED_ON,
             period_start=_PRICED_ON, to_account_id=to_account_id,
+            series_number=None,
         ): "a cash ask"
         for template in templates
     }
@@ -359,6 +360,7 @@ class TestADefinitionStatingNoPriceReadsNoSeries:
             DefinitionRow(
                 template=template, due_date=due_date,
                 period_start=period_start, to_account_id=to_account_id,
+                series_number=None,
             ): "a loan payment",
         }
 
@@ -429,6 +431,7 @@ def _every_arm(seed_user, seed_periods):
         DefinitionRow(
             template=transfer, due_date=_PRICED_ON,
             period_start=_PRICED_ON, to_account_id=savings.id,
+            series_number=None,
         ): "the transfer",
     }
     for payment in (derived, manual):
@@ -436,6 +439,7 @@ def _every_arm(seed_user, seed_periods):
             template=payment.template, due_date=payment.due_date,
             period_start=payment.pay_period.start_date,
             to_account_id=payment.to_account_id,
+            series_number=None,
         )] = "a loan payment"
     saved = BalanceContext.build(seed_user["user"].id, _PRICED_ON).calendar(
     ).period_by_id(seed_periods[1].id)

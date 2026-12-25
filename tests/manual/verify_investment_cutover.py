@@ -2,8 +2,8 @@
 
 The regression harness for pay-calendar plan step **C2-f2c**, and it exists
 because none of the harnesses in ``docs/plans/verification.md`` covers this
-surface end to end.  ``verify_balance_baseline`` walks the
-:mod:`app.services.balance_at` seam, whose inputs this leaf does not touch;
+surface end to end.  ``verify_balance_baseline`` (deleted at task#6487) walked
+the :mod:`app.services.balance_at` seam, whose inputs this leaf does not touch;
 ``verify_reader_baseline`` calls
 :func:`~app.services.investment_dashboard_service.compute_dashboard_data` but
 neither of the package's two other public entries; ``verify_projection_axis``

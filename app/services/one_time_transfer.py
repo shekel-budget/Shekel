@@ -272,6 +272,7 @@ def place_one_time_transfer(
             due_date=due_date,
             occurs_on=due_date,
             on_card_from=on_card_from,
+            series_number=template_amount_service.current_series(definition),
         ),
     )
 

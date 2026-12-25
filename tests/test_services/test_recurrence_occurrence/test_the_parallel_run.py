@@ -13,7 +13,7 @@ from datetime import date, timedelta
 import pytest
 
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
-from app.services.recurrence import occurrence_placements, resolve
+from app.services.recurrence import Occurrence, occurrence_placements, resolve
 from app.services.recurrence import _placement
 
 from tests.oracles import recurrence_baseline
@@ -725,8 +725,13 @@ class TestTheParallelRunFiringControls:
         def one_extra(resolved, calendar, *, through):
             emitted = list(real_occurrences(resolved, calendar, through=through))
             # A day past every payday but inside the covered span: emitted, and
-            # placeable by neither rule.
-            return iter(emitted + [calendar.horizon()])
+            # placeable by neither rule.  It takes the line's next place, as
+            # any occurrence the walk names does (step#5216).
+            next_place = (
+                emitted[-1].place_in_line + 1 if emitted
+                else resolved.starts_at_place
+            )
+            return iter(emitted + [Occurrence(next_place, calendar.horizon())])
 
         monkeypatch.setattr(_placement, "occurrences", one_extra)
 

@@ -9,6 +9,7 @@ from app.models.template_amount_version import TemplateAmountVersion
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from tests._test_helpers import generate_row_of, make_expense_template
+from tests._test_helpers import clear_the_schedule
 
 from ._helpers import _one_off, _recurring
 
@@ -80,7 +81,7 @@ class TestDelete:
             )
             first = generate_row_of(template, seed_periods_today[0])
             second = generate_row_of(template, seed_periods_today[1])
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             second.is_deleted = True
             db.session.commit()
             first_id, second_id, template_id = first.id, second.id, template.id
@@ -136,7 +137,7 @@ class TestDelete:
             )
             first = generate_row_of(template, seed_periods_today[0])
             generate_row_of(template, seed_periods_today[1])
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             db.session.commit()
             _rule_naming(seed_user, template)
             first_id = first.id
@@ -206,7 +207,7 @@ class TestDelete:
             )
             first = generate_row_of(template, seed_periods_today[0])
             generate_row_of(template, seed_periods_today[1])
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             db.session.commit()
             assert first.is_placed is True
             html = auth_client.get(

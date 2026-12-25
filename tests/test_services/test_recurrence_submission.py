@@ -23,6 +23,7 @@ from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
     NEVER_ENDS,
     UNSET,
+    DueOn,
     EndsAfterOccurrences,
     EndsOnDate,
     MonthReading,
@@ -32,6 +33,7 @@ from app.services.recurrence import (
     SubmittedCadence,
     WeekdayReading,
     author_rule,
+    reauthor_rule,
     recurrence_spec,
 )
 from tests._test_helpers import bare_expense_template
@@ -237,6 +239,52 @@ class TestAStatedFieldReplacesTheStoredOne:
 
 
 @pytest.mark.usefixtures("seed_periods")
+class TestAStartStatedOverPaychecks:
+    """Which day a start means, of a repeat by paycheck (step#5216's task#6624)."""
+
+    #: Inside the paycheck of 2026-01-30.
+    _FEB_4 = date(2026, 2, 4)
+
+    _PAYCHECK = SubmittedCadence(
+        unit=RecurrenceUnitEnum.PERIOD, interval_n=1,
+        placement=PeriodPlacementEnum.CONTAINING_DATE,
+    )
+
+    def test_a_settled_one_is_the_day_itself(self, db, seed_user):
+        """With the place that takes it, it is stored as typed and read back as the day."""
+        rule = _stored_capped_paycheck_rule(db, seed_user)
+        applied = RecurrenceSubmission(
+            cadence=self._PAYCHECK, starts_on=self._FEB_4, starts_at_place=3,
+        ).applied_to(rule)
+
+        assert applied.starts_on == DueOn(self._FEB_4)
+        reauthor_rule(rule, applied, calendar_for(rule.user_id))
+        assert (rule.starts_on, rule.starts_at_place) == (self._FEB_4, 3)
+        assert recurrence_spec(rule) == applied
+
+    def test_one_not_settled_names_its_paycheck(self, db, seed_user):
+        """No place takes it yet, so it is the payday of the paycheck it falls in."""
+        rule = _stored_capped_paycheck_rule(db, seed_user)
+        applied = RecurrenceSubmission(
+            cadence=self._PAYCHECK, starts_on=self._FEB_4,
+        ).applied_to(rule)
+
+        assert applied.starts_on == self._FEB_4
+        reauthor_rule(rule, applied, calendar_for(rule.user_id))
+        assert rule.starts_on == date(2026, 1, 30)
+
+    def test_a_date_stored_by_a_monthly_rule_names_its_paycheck(self, db, seed_user):
+        """Made every paycheck with no date stated, 2026-02-10 is a day of 01-30's paycheck."""
+        rule = _stored_monthly_rule(db, seed_user)
+
+        applied = RecurrenceSubmission(cadence=self._PAYCHECK).applied_to(rule)
+
+        assert applied.starts_on == _STORED_START
+        reauthor_rule(rule, applied, calendar_for(rule.user_id))
+        assert rule.starts_on == date(2026, 1, 30)
+
+
+@pytest.mark.usefixtures("seed_periods")
 class TestThePerMonthCeiling:
     """The ceiling's three states: stated, cleared, and not mentioned."""
 
@@ -317,6 +365,38 @@ class TestOnlyANamedCadenceIsApplied:
 
         with pytest.raises(ValueError, match="only a submission that names a cadence"):
             RecurrenceSubmission(cadence=cadence).applied_to(rule)
+
+
+class TestWhetherTheEndIsChanged:
+    """:meth:`changes_the_end`: a stated end the rule does not already have (task#6607)."""
+
+    @pytest.mark.parametrize("cadence, end, changes", [
+        (_MONTHLY, _STORED_STOP, False),
+        (_MONTHLY, UNSET, False),
+        (_MONTHLY, EndsOnDate(on=date(2026, 12, 30)), True),
+        (_MONTHLY, EndsAfterOccurrences(count=11), True),
+        (_MONTHLY, NEVER_ENDS, True),
+        (_EVERY_PAYCHECK, _STORED_STOP, False),
+        (UNSET, NEVER_ENDS, False),
+        (None, NEVER_ENDS, False),
+    ])
+    def test_against_the_stored_end(self, db, seed_user, cadence, end, changes):
+        """The form posts the stored end back on every save, which changes nothing.
+
+        Nor does one naming no repeat, whose end no door applies.  A count of 11 stops where
+        the stored date does, Dec 10, and is another end all the same: more bills later, or a
+        start moved, part the two.
+        """
+        rule = _stored_monthly_rule(db, seed_user)
+        submission = RecurrenceSubmission(cadence=cadence, end_bound=end)
+
+        assert submission.changes_the_end(rule) is changes
+
+    def test_a_definition_with_no_rule(self):
+        """There is no stored end to change."""
+        submission = RecurrenceSubmission(cadence=_MONTHLY, end_bound=_STORED_STOP)
+
+        assert submission.changes_the_end(None) is False
 
 
 class TestACreateAuthorsFromTheSubmission:

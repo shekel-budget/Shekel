@@ -26,6 +26,7 @@ from tests._test_helpers import (
     settled_day_basis_id,
     leftover_answer_for,
 )
+from tests._test_helpers import clear_the_schedule
 
 from ._helpers import _create_transaction, _create_template
 
@@ -601,7 +602,7 @@ class TestCarryForwardStatusRecheck:
                 seed_user, name="Cleared Cadence", category_key="Groceries",
             )
             txn = generate_row_of(template, seed_periods[0])
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             db.session.commit()
             assert txn.due_date == derived_span(seed_periods[0]).start_date
             assert txn.is_override is False

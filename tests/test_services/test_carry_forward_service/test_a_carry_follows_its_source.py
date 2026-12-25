@@ -35,6 +35,7 @@ from tests._test_helpers import (
     typed,
     leftover_answer_for,
 )
+from tests._test_helpers import clear_the_schedule
 
 from ._helpers import (
     _add_entry,
@@ -322,7 +323,7 @@ class TestAFullySpentEnvelopeIsLinkedToo:
             template = _create_envelope_template(seed_user, name="Father's Day")
             source = generate_row_of(template, seed_periods[0])
             sibling = generate_row_of(template, seed_periods[1])
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             _add_entry(source, "100.00")
             _add_entry(sibling, "5.00")
             transaction_service.settle_transaction(sibling)

@@ -9,6 +9,7 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import PaycheckLineKindEnum, TaxTypeEnum
 from app.services.pay_calendar import DerivedPeriod
+from app.services.recurrence import FIRST_PLACE_IN_LINE
 from app.services.tax_config_service import StateWithholdingRules
 from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import payroll_basis
@@ -129,6 +130,10 @@ class FakeRule:
         self.weekday_reading = None
         self.end_date = None
         self.max_occurrences = None
+        # The column step#5216 (task#5687) added, which ``recurrence_spec``
+        # carries off every row: where the line's current dates start, the
+        # line's first place on every migrated line's rule.
+        self.starts_at_place = FIRST_PLACE_IN_LINE
 
 
 def twenty_four_rule(starts_on, **kwargs):

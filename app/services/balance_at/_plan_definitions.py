@@ -133,8 +133,8 @@ def estimated_from_definitions(
         through=through, paychecks=WalkedPaychecks.SAVED_OR_PROJECTED,
     )
     # A list, not the map the door takes: two occurrences whose rows would
-    # carry the same four values are two payments, and the map below prices
-    # them once because the rule is a function of those four alone.
+    # carry the same five values are two payments, and the map below prices
+    # them once because the rule is a function of those five alone.
     occurrences: list[tuple[UnwrittenOccurrence, DefinitionRow, str]] = [
         (
             unwritten,
@@ -143,6 +143,7 @@ def estimated_from_definitions(
                 due_date=unwritten.due_date,
                 period_start=unwritten.period.start_date,
                 to_account_id=account.id,
+                series_number=None,
             ),
             (
                 f"Template {template.id}'s occurrence "

@@ -94,9 +94,9 @@ probe:
 * the plan SWITCHED figures at the materialized horizon, projecting a payoff of
   ``2030-02-22`` with rows to 2028-07 and ``2030-04-22`` with rows to 2029-01 --
   the owner's figure inside the horizon and the servicer's past it;
-* and the payoff moved with materialization.  ``regenerate_pay_periods`` deletes
+* and the payoff moved with materialization.  ``regenerate_pay_periods`` deleted
   the rebuildable tail of pay periods (``budget.transfers.pay_period_id``
-  CASCADEs) and repopulates, and the payoff read AT that moment was
+  CASCADEs) and repopulated it until task#5692, and the payoff read AT that moment was
   ``2029-02-22`` against ``2030-02-22`` before and after -- twelve months early,
   on the very figure the recurrence's closing bound is derived from.
 

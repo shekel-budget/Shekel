@@ -51,9 +51,8 @@ def _make_template_with_cadence(
         cadence: A ``tests.oracles.recurrence_baseline`` cadence constant.
             A definition that does not repeat -- which since plan step
             R2e-3 means it names NO rule at all -- is built by a case that
-            generates under a cadence and then CLEARS it, the way the edit
-            door does (``_clear_recurrence_rule``), since a rule-less
-            definition has rows only that way.
+            generates under a cadence and then CLEARS it as the app leaves
+            a definition with no schedule (``clear_the_schedule``).
         interval_n: The authored interval, read only by the cadence that
             fixes none of its own.
         name: The definition's name, which its rows carry.

@@ -4,7 +4,7 @@ is read under.
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -553,83 +553,39 @@ class TestLoanPaymentWindowResolver:
             assert window == ClosesOn(on=date(2026, 7, 1))
             assert window.admits(date(2026, 7, 1)) is True
 
-    def test_the_EMPTY_test_uses_the_RESOLVED_first_occurrence_not_the_column(
-        self, app, db, seed_user, seed_periods,
+    def test_a_loan_closed_before_its_first_payday_has_no_payment(
+        self, db, seed_user, seed_periods,
     ):
-        """The `PERIOD`-unit case that REFUTED this step's first premise.
+        """The first payment is read off the schedule, and never the stored start.
 
-        The premise was that ``budget.recurrence_rules.starts_on`` IS the
-        rule's first occurrence, so the EMPTY test could read the column.
-        True for MONTH, WEEK and YEAR -- ``_authoring._author`` writes
-        ``resolve``'s normalised date, and it was measured equal for all 43
-        live rules on a production clone -- and FALSE for ``PERIOD``, which
-        ``_resolution`` re-normalises on every read to the START of the
-        paycheck covering the stored date.  Once a schedule edit leaves that
-        date mid-period, the walk's first occurrence lands BEFORE the column
-        (plan ledger row **D39**'s drift).
-
-        This test puts the rule in exactly that state and asserts the window
-        the WALK implies.  Reading the column answers `EMPTY` -- "this loan is
-        finished" about a definition with a live occurrence -- which is what
-        plan step R7d-f would then tell the owner.
-
-        The two dates are read off the calendar rather than hardcoded, so the
-        test states the RELATION (the resolved occurrence precedes the stored
-        column, and the loan's life ends between them) rather than a pair of
-        literals a schedule change would silently invalidate.
+        The two differ for one kind of rule: a repeat by paycheck stored before the
+        owner's first recorded payday, whose first payment that payday makes.  Stored
+        as Dec 30, with paydays from Jan 2, it first pays on Jan 2.  The loan closed on
+        Dec 31, so no payment ever comes due; read from the stored Dec 30, it would
+        still owe one.  A start stored inside a paycheck is the day itself since
+        step#5216's task#6624 (**ruling#6630**), so it differs no more.
         """
-        with app.app_context():
-            loan = create_loan_account(
-                seed_user, db.session, name="Paycheck-Cadence Loan",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 1, 2), payment_day=1,
-            )
-            insert_trueup_event(
-                loan_params_for(db.session, loan.id), Decimal("0.00"),
-            )
-            # The PERIOD unit is this test's subject: only a paycheck-space
-            # cadence normalises its first occurrence onto a payday, which is
-            # the drift the column can then leave behind.  Stated, since the
-            # fixture's default became the loan door's monthly rule at plan
-            # step R16-b-2.
-            tpl = make_loan_payment_template(
-                db.session, seed_user, loan, cadence=EVERY_PERIOD,
-            )
-            rule = tpl.recurrence_rule
-            db.session.flush()
+        assert seed_periods[0].start_date == date(2026, 1, 2)
+        loan = create_loan_account(
+            seed_user, db.session, name="Paycheck-Cadence Loan",
+            principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+            term=24, origination_date=date(2025, 12, 1), payment_day=1,
+        )
+        insert_trueup_event(
+            loan_params_for(db.session, loan.id), Decimal("0.00"), date(2025, 12, 31),
+        )
+        payment = make_loan_payment_template(
+            db.session, seed_user, loan, cadence=EVERY_PERIOD,
+        )
+        payment.recurrence_rule.starts_on = date(2025, 12, 30)
+        db.session.flush()
+        ctx = BalanceContext.build(seed_user["user"].id, date(2026, 1, 5))
+        assert balance_at.loan_figures(loan, ctx).closing_date == date(2025, 12, 31)
+        assert resolved_recurrence(
+            payment.recurrence_rule, ctx.calendar(),
+        ).starts_on == date(2026, 1, 2)
 
-            ctx = self._ctx(seed_user)
-            calendar = ctx.calendar()
-            # Drift the column INTO a period rather than onto its payday --
-            # the state a pay-schedule edit leaves behind, which no door
-            # writes but every schedule rebuild can produce.
-            resolved_first = rule.starts_on
-            drifted = resolved_first + timedelta(days=3)
-            rule.starts_on = drifted
-            db.session.flush()
-            assert resolved_recurrence(rule, calendar).starts_on == (
-                resolved_first
-            ), (
-                "precondition: the resolved first occurrence must precede the "
-                f"stored column; got {resolved_recurrence(rule, calendar).starts_on} "
-                f"against a column of {drifted}"
-            )
-
-            # A read pass BETWEEN the two: the loan's life covers the real
-            # occurrence and stops before the column claims the rule starts.
-            between = BalanceContext.build(
-                seed_user["user"].id, resolved_first + timedelta(days=1),
-            )
-            figures = balance_at.loan_figures(loan, between)
-            assert figures.is_retired is True, "precondition: it owes nothing"
-
-            window = _window(tpl, between)
-
-            assert window == ClosesOn(on=figures.closing_date), (
-                "the window was decided against the stored column, so a "
-                "definition with a live occurrence reads as finished"
-            )
-            assert window.admits(resolved_first) is True
+        assert _window(payment, ctx) == EMPTY
 
     def test_a_transfer_into_a_NON_loan_has_no_derived_window(
         self, app, db, seed_user, seed_periods,

@@ -491,7 +491,7 @@ class TestARowLeavingACard:
     def test_a_cards_row_moved_and_handed_back_is_its_bills_own(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Moved to Savings and handed back for its price, a row held by a card move is unheld.
+        """Moved to Savings and handed back for the price typed on it, a card's row is unheld.
 
         The card's move door holds a bill it moved back a paycheck
         (ruling#2991); off the card that reason is gone.  The row's account was
@@ -512,6 +512,8 @@ class TestARowLeavingACard:
                 auth_client, db.session.get(Transaction, hand), seed_periods_today[TODAY],
             )
             assert moved.is_override is True
+            repriced_by_the_owner(moved, "1300.00")
+            db.session.commit()
 
             resp = auth_client.post(f"/templates/{bill.tid}", data=_apply(
                 bill, {

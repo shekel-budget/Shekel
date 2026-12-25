@@ -14,6 +14,7 @@ from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
 )
+from tests._test_helpers import clear_the_schedule
 from app.models.transaction import Transaction
 
 
@@ -80,7 +81,7 @@ class TestHardDeleteAndTheAccountsDefinitions:
                 db.session, seed_user, name="Kindle", account=account,
             )
             row = generate_row_of(template, seed_periods_today[0])
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             db.session.commit()
 
             response = auth_client.post(
@@ -116,7 +117,7 @@ class TestHardDeleteAndTheAccountsDefinitions:
                 db.session, seed_user, name="Moved Away",
             )
             row = generate_row_of(template, seed_periods_today[0])
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             # The definition moves to the fresh account; its row stays on the
             # seed account, as a retained row does.
             template.account_id = account.id
@@ -174,7 +175,7 @@ class TestHardDeleteAndTheAccountsDefinitions:
             # The definition moves to the fresh account and loses its cadence.
             template = db.session.get(TransactionTemplate, template_id)
             template.account_id = account.id
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             db.session.commit()
 
             response = auth_client.post(
@@ -221,7 +222,7 @@ class TestHardDeleteAndTheAccountsDefinitions:
             assert db.session.get(Transaction, row_id).is_deleted is True
             template = db.session.get(TransactionTemplate, template_id)
             template.account_id = account.id
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             db.session.commit()
 
             response = auth_client.post(
@@ -257,7 +258,7 @@ class TestHardDeleteAndTheAccountsDefinitions:
                 db.session, seed_user, name="Kindle", account=account,
             )
             row = generate_row_of(template, seed_periods_today[0])
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             db.session.commit()
             template_id = template.id
             # The one-off's row is hard-deleted at the grid (this step's
@@ -411,7 +412,7 @@ class TestHardDeleteAndTheMovementsOnAnAccount:
             swipe = self._swipe(row, card)
             db.session.commit()
             template = row.template
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             template.account_id = card.id
             db.session.commit()
             db.session.expire_all()

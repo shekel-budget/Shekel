@@ -156,7 +156,8 @@
                                    recurrence.starts_on_min,
                                    recurrence.starts_on_max) }}
           {{ recurrence_end_bound(recurrence.picker, recurrence.selected_end) }}
-          {{ recurrence_preview(url_for('templates.preview_recurrence')) }}
+          {{ recurrence_preview(url_for('templates.preview_recurrence'),
+                                url_for('templates.coming_dates', template_id=template.id) if recurrence.lists_coming_dates else none) }}
         </div>
       </div>
 
@@ -175,6 +176,7 @@
 {% endblock content %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/recurrence_dates.js') }}"></script>
 <script src="{{ url_for('static', filename='js/recurrence_form.js') }}"></script>
 <script src="{{ url_for('static', filename='js/bill_account_label.js') }}"></script>
 {% endblock scripts %}

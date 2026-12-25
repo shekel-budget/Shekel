@@ -21,7 +21,7 @@ since plan step salary:R15-c, the paycheck-deduction schema
 docstring, because the layer that holds the other half cannot be reached from a
 schema: a schema never sees the template being edited, so it cannot know whether
 an update AUTHORS a rule (``RECURRENCE_NEEDS_A_START``) or what the STORED half
-of a validity window is (:func:`end_bound_before_start_message`).  Both name the
+of a validity window is (:func:`require_end_bound_after_start`).  Both name the
 route helper that completes them.
 """
 
@@ -400,37 +400,6 @@ def compose_end_bound(data):
     return data
 
 
-def end_bound_before_start_message(end_date: date, starts_on: date) -> str:
-    """Return the refusal for a closing bound that precedes the first occurrence.
-
-    **Named because TWO doors raise it and they must say the same thing**, the
-    same reason :data:`RECURRENCE_NEEDS_A_START` is named: this schema, for a
-    submission that states both values, and
-    ``_recurrence_form_refusals.refuse_inverted_window`` for an UPDATE, where
-    either value may be the STORED one and no schema can see the pair.
-
-    ``ck_recurrence_rules_valid_window`` stands behind them since plan step
-    R7d-g, as a backstop and not as the rule: a CHECK answers with an
-    ``IntegrityError`` and these two doors answer with this sentence.  Plan
-    step R7c-b held the CHECK back on a developer ruling while the columns
-    carried user-authored windows AND derived loan-payment ones (an empty
-    DERIVED window is a correct answer a CHECK cannot tell from a user's
-    mistake); the derived window is stored nowhere now.
-
-    Args:
-        end_date: The stated closing date.
-        starts_on: The rule's first occurrence.
-
-    Returns:
-        The refusal sentence, naming both dates.
-    """
-    return (
-        f"This stops repeating on {end_date:%b %-d, %Y}, before it first "
-        f"happens on {starts_on:%b %-d, %Y}.  A recurrence that ends before it "
-        f"starts names no occurrence at all."
-    )
-
-
 def require_end_bound_after_start(data):
     """Reject a closing bound that falls before the rule's first occurrence.
 
@@ -471,6 +440,12 @@ def require_end_bound_after_start(data):
     end_date = bound.columns().end_date
     if end_date is None or end_date >= starts_on:
         return
+    # Pylint: ``import-outside-toplevel`` -- see
+    # :meth:`RecurrenceUnitField._member_for`.
+    from app.services.recurrence import (  # pylint: disable=import-outside-toplevel
+        end_bound_before_start_message,
+    )
+
     raise ValidationError(
         end_bound_before_start_message(end_date, starts_on),
         field_name="end_date",
@@ -597,12 +572,10 @@ class RecurrenceCadenceFieldsMixin:
     # rule, for no ceiling (plan step
     # salary:R15-a, ruling **R-SAL29**).  "Every paycheck, at most 2 a month"
     # is a payroll benefit taken on a month's first two paychecks, which the
-    # two axes could not say (ledger row **D59**).  The form renders the
-    # control ONLY beside a unit whose occurrences can repeat within a month
-    # (paychecks and weeks); a calendar-month
-    # cadence fires at most once a month by construction, and
-    # :meth:`validate_ceiling_fits_the_unit` refuses the pair a hand-assembled
-    # POST could state.
+    # two axes could not say (ledger row **D59**).  The form shows the control
+    # beside paychecks alone (ruling#6631), and
+    # :meth:`validate_ceiling_fits_the_unit` refuses the pair a page opened
+    # before that, or a hand-assembled POST, could state.
     #
     # ``min=1`` mirrors ``ck_recurrence_rules_positive_max_per_month`` -- a
     # zero would be a rule that never fires spelled as a cadence -- and ``max``
@@ -639,16 +612,15 @@ class RecurrenceCadenceFieldsMixin:
 
     @validates_schema
     def validate_ceiling_fits_the_unit(self, data, **kwargs):
-        """Reject a per-month ceiling on a unit that cannot repeat within a month.
+        """Reject a per-month ceiling on any repeat but one by paycheck.
 
         **The submission's half of the ``(unit, max_per_month)`` pair** that
         :class:`~app.services.recurrence.RecurrenceSpec` refuses at
-        construction (plan step salary:R15-a): a cadence measured in whole
-        months fires at most once a month by construction, so a ceiling
-        beside it is a value the walk applies and never reads -- and the pair
-        reaching the write door would be a ``RecurrenceResolutionError``
-        turned into a flash rather than a field error naming the control.
-        Asked through :func:`~app.services.recurrence.can_repeat_within_month`,
+        construction (plan step salary:R15-a): only the paycheck walk reads a
+        ceiling (ruling#6631), and the pair reaching the write door would be a
+        ``RecurrenceResolutionError`` turned into a flash rather than a field
+        error naming the control.
+        Asked through :func:`~app.services.recurrence.takes_a_monthly_limit`,
         the same predicate the picker offers the control on, so the form, this
         door and the write door cannot disagree about which units admit one.
 
@@ -666,19 +638,18 @@ class RecurrenceCadenceFieldsMixin:
         # Pylint: ``import-outside-toplevel`` -- see
         # :meth:`RecurrenceUnitField._member_for`.
         from app.services.recurrence import (  # pylint: disable=import-outside-toplevel
-            can_repeat_within_month,
+            takes_a_monthly_limit,
         )
 
         unit = data.get("recurrence_unit")
         max_per_month = data.get("max_per_month")
         if unit is None or max_per_month is None:
             return
-        if can_repeat_within_month(unit):
+        if takes_a_monthly_limit(unit):
             return
         raise ValidationError(
-            "A monthly or yearly schedule already happens at most once a "
-            "month, so a per-month limit has nothing to limit. Clear it, or "
-            "choose a paycheck schedule.",
+            "A limit of so many a month goes with an item that repeats by "
+            "paycheck. Clear the limit, or repeat it by paycheck.",
             field_name="max_per_month",
         )
 
@@ -796,6 +767,11 @@ class RecurrenceFormFieldsMixin(RecurrenceCadenceFieldsMixin):
     #: alone".  See :meth:`validate_recurrence_states_a_start`.
     recurrence_start_is_required: bool = True
 
+    #: Whether THIS form's date is the next one due (**ruling#5860**) rather than the
+    #: first there ever was.  Such a date is graded against the end only once the door
+    #: has settled it: "stop on Jan 31" leaves a box showing Feb 1 as it was.
+    date_box_is_next_due: bool = False
+
     @validates_schema
     def validate_repeats_on_fits_the_start(self, data, **kwargs):
         """Reject a "repeating on" choice the submitted first occurrence does not allow.
@@ -906,7 +882,8 @@ class RecurrenceFormFieldsMixin(RecurrenceCadenceFieldsMixin):
         three controls are composed into one value first
         (:func:`compose_end_bound`, which carries the reasoning) and the
         window rule is checked once the bound is a value rather than three
-        controls (:func:`require_end_bound_after_start`).  Then every
+        controls (:func:`require_end_bound_after_start`), except where the date is
+        the next one due (:attr:`date_box_is_next_due`).  Then every
         recurrence key is CONSUMED into one
         :class:`~app.services.recurrence.RecurrenceSubmission` under
         :data:`~app.schemas.validation._recurrence_submission.RECURRENCE_SUBMISSION_KEY`
@@ -937,7 +914,8 @@ class RecurrenceFormFieldsMixin(RecurrenceCadenceFieldsMixin):
                 :func:`require_end_bound_after_start`.
         """
         composed = compose_end_bound(data)
-        require_end_bound_after_start(composed)
+        if not self.date_box_is_next_due:
+            require_end_bound_after_start(composed)
         composed[RECURRENCE_SUBMISSION_KEY] = consume_recurrence_submission(
             composed,
         )

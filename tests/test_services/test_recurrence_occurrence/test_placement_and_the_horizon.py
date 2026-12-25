@@ -429,8 +429,8 @@ class TestThePaydaysTaken:
             for unit in self.UNITS:
                 value = resolved_value(unit=unit, starts_on=date(2026, 1, 20), placement=placement)
                 found = [
-                    search(day)
-                    for day in occurrences(value, calendar, through=date(2032, 1, 1))
+                    search(occurrence.day)
+                    for occurrence in occurrences(value, calendar, through=date(2032, 1, 1))
                 ]
                 opened = [period.start_date for period in found if period is not None]
                 assert len(opened) >= 4, (placement, unit)

@@ -154,7 +154,11 @@ class TestTheCeilingIsHeldToTheUnit:
 
     @pytest.mark.parametrize("unit", _REPEATING_UNITS)
     def test_a_repeating_unit_holds_one(self, app, db, seed_user, unit):
-        """The positive control: production's 12 ceilinged period rules stay legal."""
+        """The positive control: production's 12 ceilinged period rules stay legal.
+
+        A weekly one passes too, its flag being a paycheck's: the application refuses it
+        (ruling#6631), and migration ``6b51949c2c1b`` one stored before that.
+        """
         with app.app_context():
             rule = _rule(seed_user, db, unit, max_per_month=2)
             db.session.flush()

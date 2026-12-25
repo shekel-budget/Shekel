@@ -520,7 +520,7 @@ class TestOneTimeTransfer:
 
         The record was the payment a revert kept until step#6229, whose undo
         removes it; the owner's note is the one record an unpaid transfer
-        holds now (``transfer_recurrence._rows_holding_owner_records``).
+        holds now (``transfer_recurrence.rows_holding_owner_records``).
         """
         with app.app_context():
             savings = _create_savings_account(seed_user)

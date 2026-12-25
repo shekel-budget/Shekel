@@ -29,7 +29,6 @@ tests/figures/outstanding.py: reads the app's list of outstanding purchases, whi
 tests/figures/plant.py: gives every stored payment and purchase a new number, to show that no figure rests on it
 tests/manual/measure_settled_derived_plan_reproduction.py: finds a copy's paid rows by SQL, to measure one migration
 tests/manual/move_hand_built_rows.py: rewrites tests that built rows by their columns, and names those columns
-tests/manual/verify_statement_baseline.py: reads every day a paid row keeps, a closed envelope's among them, as a second opinion beside the ledger
 tests/test_adversarial/test_hostile_qa/test_the_state_machine.py: checks that a reopened paycheck keeps no day and no balance of its own, beside that what moved went
 tests/test_events/test_building.py: counts the stored rows, to hold the package's acts to them
 tests/test_events/test_reading.py: changes one stored column at a time, to hold the package's readings to it

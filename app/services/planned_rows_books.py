@@ -131,6 +131,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.recurrence_rule import RecurrenceRule
 from app.models.transaction_template import TransactionTemplate
+from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import (
     BalanceContext,
@@ -159,6 +160,7 @@ from app.services.generation_schedule import (
     TakesEffect,
     an_edits_reach,
 )
+from app.services.old_card_payment import is_an_old_payment, set_back_refusal
 from app.services.pay_calendar import PayCalendar, calendar_for
 from app.services.recurrence import (
     RecurrenceGenerationError,
@@ -809,8 +811,17 @@ def revert_refusal(row) -> str | None:
         row: See :func:`reject_revert_below_the_books`.
 
     Returns:
-        The refusal's sentence, or ``None`` when nothing refuses it.
+        The refusal's sentence, or ``None`` when nothing refuses it.  A card's payment
+        left from before it was paid each payday answers for itself, whatever the books
+        hold: undone, it is no plan (:mod:`app.services.old_card_payment`).
     """
+    if isinstance(row, Transfer) and is_an_old_payment(row):
+        return set_back_refusal(row)
+    return _refused_by_the_books(row)
+
+
+def _refused_by_the_books(row) -> str | None:
+    """Return :func:`revert_refusal`'s answer for a *row* its accounts' books decide."""
     definition = row.template
     if (
         row.is_deleted or definition is None or not definition.recurs

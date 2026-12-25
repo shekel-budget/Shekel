@@ -16,9 +16,12 @@ maintain pass (:func:`~app.services.transfer_recurrence.regenerate_for_template`
 those, retires the others, and writes each new date its row.  A row holding the owner's
 notes is retained where it is and reported, as at every other door that regenerates.
 
-**One only put in another paycheck is asked about too** (step#5216, task#6440), with no
-amount spoken of as typed: kept, it goes on being worked out, and what it pays is paid on its
-own day and not on the payday.
+**One with no amount typed on it is never asked about** (step#4601, finding#4927): beside a
+payday's own payment it asks for the same money, so a switch to paydays takes it off before
+this runs (:func:`~app.services.card_payoff.switch_payment`), and the page says which it took
+(:func:`_flash_the_old_ones_gone`).  A payday's own is never moved (ruling#4910), so what a
+switch to due dates asks about was typed over too.  Kept, a typed one is money of its own, on
+its own day.
 
 **Asked of the rows this switch moved, and of no others**: those that left the line and the
 new repeat's did not take in (:func:`_rows_moved`).  The pass reports every row changed by hand or
@@ -47,6 +50,7 @@ Route-layer module (leading underscore = route-internal) because it consumes
 """
 
 from dataclasses import dataclass
+from datetime import date
 
 from flask import Response, flash, request, url_for
 
@@ -68,7 +72,7 @@ from app.routes._redirect_target import RedirectTarget
 from app.routes._retained_notice import flash_retained_notice
 from app.routes._transfer_creation_helpers import TRANSFER_TEMPLATE_KIND
 from app.services.balance_at import BalanceContext
-from app.services.card_payoff import RepeatChange
+from app.services.card_payoff import OldPaymentsGone, RepeatChange
 from app.services.generation_schedule import GenerationSchedule
 from app.services.recurrence import definition_recurs, follows_card_due_dates
 
@@ -208,8 +212,42 @@ def _apply_the_answers(
     )
 
 
+def _days_said(days: tuple[date, ...]) -> str:
+    """Return *days* as a sentence names them: "Jan 5", "Jan 5 and Jan 27"."""
+    named = [f"{day:%b} {day.day}" for day in days]
+    return named[0] if len(named) == 1 else f"{', '.join(named[:-1])} and {named[-1]}"
+
+
+def _flash_the_old_ones_gone(gone: OldPaymentsGone) -> None:
+    """Tell the owner which old payments the switch to paydays took off the plan.
+
+    Args:
+        gone: What :func:`~app.services.card_payoff.switch_payment` says of them.  Nothing
+            is flashed where it names none.
+    """
+    said = []
+    if gone.removed:
+        one = len(gone.removed) == 1
+        said.append(
+            f"The unpaid {_days_said(gone.removed)} payment{'' if one else 's'} "
+            f"{'was' if one else 'were'} removed."
+        )
+    if gone.cancelled:
+        one = len(gone.cancelled) == 1
+        said.append(
+            f"The unpaid {_days_said(gone.cancelled)} payment{'' if one else 's'} "
+            f"{'was' if one else 'were'} cancelled, to keep "
+            f"{'its note' if one else 'their notes'}."
+        )
+    if said:
+        flash(
+            f"{' '.join(said)} Each payday's payment asks for what the card owes now.",
+            "info",
+        )
+
+
 def _maintain_or_ask(
-    template: TransferTemplate, left: frozenset[int], framing: _Framing,
+    template: TransferTemplate, change: RepeatChange, framing: _Framing,
     door: PaymentsDoor, ctx: BalanceContext,
 ) -> str | None:
     """Apply the owner's answers, run the payment's pass once, then ask.
@@ -219,7 +257,7 @@ def _maintain_or_ask(
 
     Args:
         template: The card's payment, its repeat rewritten.
-        left: See :func:`_rows_moved`.
+        change: The switch, and the payments it left or took off.
         framing: What the page calls the switch.
         door: The door whose write is pending.
         ctx: The door's read pass.
@@ -230,11 +268,12 @@ def _maintain_or_ask(
     """
     decisions = parse_conflict_decisions(request.form)
     if decisions is not None:
-        _apply_the_answers(template, left, decisions, ctx)
+        _apply_the_answers(template, change.left, decisions, ctx)
     held = _maintained(template, ctx)
     if held is None:
+        _flash_the_old_ones_gone(change.gone)
         return None
-    asked = _rows_moved(held, left)
+    asked = _rows_moved(held, change.left)
     if decisions is None and (asked.overridden or asked.deleted):
         page = render_chooser_page(
             _PAYMENTS_CHOOSER_PAGE,
@@ -252,6 +291,7 @@ def _maintain_or_ask(
         )
         db.session.rollback()
         return page
+    _flash_the_old_ones_gone(change.gone)
     flash_retained_notice(held.retained)
     return None
 
@@ -271,7 +311,8 @@ def follow_the_switch_or_ask(
 
     Args:
         template: The card's payment.
-        change: The repeat it wrote, and the payments that left the old one.
+        change: The repeat it wrote, the payments that left the old one, and those it
+            took off the plan.
         door: The door (:class:`PaymentsDoor`).
         ctx: The door's read pass.
 
@@ -289,7 +330,7 @@ def follow_the_switch_or_ask(
         else _PAYOFF_FRAMING
     )
     try:
-        return _maintain_or_ask(template, change.left, framing, door, ctx)
+        return _maintain_or_ask(template, change, framing, door, ctx)
     except (NotFoundError, ShekelValidationError) as exc:
         db.session.rollback()
         flash(f"Could not move this card's payments: {exc}", "danger")

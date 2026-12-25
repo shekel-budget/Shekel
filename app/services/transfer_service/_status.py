@@ -64,6 +64,7 @@ from app.models.transfer import Transfer
 from app.services import status_seam
 from app.services.cash_ledger import CashAnchorFact
 from app.services.match_press import Press
+from app.services.old_card_payment import is_an_old_payment
 from app.services.planned_rows_books import reject_revert_below_the_books
 from app.services.settle_day import recorded_settle_day
 from app.services.state_machine import verify_transition
@@ -385,6 +386,11 @@ def apply_status_to_all_three(
     first write -- so an illegal request leaves the transfer and both records
     untouched (F-047 / commit C-21).
 
+    **An undone payment is left CANCELLED where it is a card's old one** (step#4601,
+    :mod:`app.services.old_card_payment`): the card is paid each payday now, so unpaid
+    again it would ask for the money that payday's own payment asks for.  Two moves in
+    one act, since a paid transfer becomes nothing but unpaid (``state_machine``).
+
     Args:
         transfer: The transfer; only it and its sides' records are written.
         new_status_id: The ``ref.statuses.id`` the transfer moves to.  The
@@ -457,7 +463,12 @@ def apply_status_to_all_three(
         # A balance it is not in did not show it: a Yes given as that one, or one
         # before it, was typed had linked the two.
         status_seam.release_side_clearing(legs[1], balances_without_it(transfer))
+    undoes = transfer.status_id in settled_status_ids() and not settles
     status_seam.apply_status_change(transfer, new_status_id)
+    if undoes and is_an_old_payment(transfer):
+        status_seam.apply_status_change(
+            transfer, ref_cache.status_id(StatusEnum.CANCELLED),
+        )
 
 
 def return_to_plan(transfer: Transfer, *, took_off: bool) -> None:

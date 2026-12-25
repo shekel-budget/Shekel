@@ -62,21 +62,25 @@ Boundary discipline: no Flask import; the caller owns the transaction.
 
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from datetime import date
 
 from app import ref_cache
-from app.enums import CardPaymentModeEnum, RecurrenceUnitEnum
+from app.enums import CardPaymentModeEnum, RecurrenceUnitEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.models.card_payment_settings import CardPaymentSettings
+from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import transfer_recurrence, transfer_service
+from app.services._recurrence_common import holds_a_note
 from app.services.balance_at import BalanceContext
 from app.services.card_terms import is_configured_card
 from app.services.generation_schedule import GenerationSchedule
 from app.services.line_places import DefinitionLine
 from app.services.line_start import begin_the_line
 from app.services.new_rhythm import NewRhythm, end_the_old_line
+from app.services.old_card_payment import is_an_old_payment
 from app.services.recurrence import (
     RecurrenceSpec,
     author_rule,
@@ -84,6 +88,7 @@ from app.services.recurrence import (
     reauthor_rule,
     recurrence_spec,
 )
+from app.utils.balance_predicates import is_projected_clause
 
 #: The payment's name: plain words with the card's own name in them, never an
 #: id (task#2933).
@@ -180,6 +185,23 @@ PAYMENT_CHOICES: dict[str, PaymentShape] = {
 
 
 @dataclass(frozen=True)
+class OldPaymentsGone:
+    """The unpaid payments a switch to paydays took off the plan, by the day each was due.
+
+    Only those their owner would look for (step#4601's Decision): one they moved, one
+    holding a note, and one due before today.  The plain ones to come are what the switch
+    says it replaces, and go without a list.
+
+    Attributes:
+        removed: The days of those removed, in order.
+        cancelled: The days of those cancelled to keep their note, in order.
+    """
+
+    removed: tuple[date, ...] = ()
+    cancelled: tuple[date, ...] = ()
+
+
+@dataclass(frozen=True)
 class RepeatChange:
     """A switch that rewrote the payment's repeat.
 
@@ -190,10 +212,13 @@ class RepeatChange:
             take in (:func:`~app.services.line_start.begin_the_line`): each is on a day the
             new repeat has nothing for, or beside the one it has.  Empty where it had no
             repeat.
+        gone: The old payments a switch to paydays took off the plan
+            (:func:`_take_the_old_ones_off`).
     """
 
     after: RecurrenceSpec
     left: frozenset[int]
+    gone: OldPaymentsGone
 
 
 @dataclass(frozen=True)
@@ -438,10 +463,12 @@ def switch_payment(
 ) -> RepeatChange | None:
     """Make the card's payment *shape*: its mode, and its repeat when its kind changes.
 
-    The rows are not touched here: they follow through the maintain pass,
-    which the door runs so that rows the owner typed over can be asked about
-    first.  A change of amount alone moves no row, because no row stores a
-    worked-out figure (ruling#2667), so it needs no pass.
+    The rows follow through the maintain pass, which the door runs so that rows the
+    owner typed over can be asked about first.  **But for the old ones a switch to
+    paydays leaves with no amount typed on them**, which go here
+    (:func:`_take_the_old_ones_off`): the pass keeps one its owner moved or wrote a note
+    on, and one from a paycheck that has ended.  A change of amount alone moves no row,
+    because no row stores a worked-out figure (ruling#2667), so it needs no pass.
 
     The repeat is re-authored in place (``recurrence.reauthor_rule``), so the rule keeps
     its id and every row its lineage.  **It is a change of how often the payment repeats**
@@ -477,7 +504,10 @@ def switch_payment(
         begin_the_line(
             template, ctx, pays_into=template.to_account_id, typed_place=None,
         )
-        return RepeatChange(after=recurrence_spec(rule), left=frozenset())
+        return RepeatChange(
+            after=recurrence_spec(rule), left=frozenset(),
+            gone=_take_the_old_ones_off(template, ctx.as_of),
+        )
     line = DefinitionLine.of(template, ctx, ctx.as_of)
     if line is not None:
         rhythm = NewRhythm(
@@ -486,9 +516,58 @@ def switch_payment(
         spec = replace(spec, starts_at_place=rhythm.place_of_a_cards_payment())
     reauthor_rule(rule, spec, ctx.calendar())
     if line is None:
-        return RepeatChange(after=recurrence_spec(rule), left=frozenset())
+        return RepeatChange(
+            after=recurrence_spec(rule), left=frozenset(), gone=OldPaymentsGone(),
+        )
     left = end_the_old_line(template)
     taken = begin_the_line(
         template, ctx, pays_into=template.to_account_id, typed_place=None, left=left,
     )
-    return RepeatChange(after=recurrence_spec(rule), left=left - taken)
+    return RepeatChange(
+        after=recurrence_spec(rule), left=left - taken,
+        gone=_take_the_old_ones_off(template, ctx.as_of),
+    )
+
+
+def _take_the_old_ones_off(template: TransferTemplate, today: date) -> OldPaymentsGone:
+    """Leave the card's payment no unpaid row but its paydays' own and those typed over.
+
+    step#4601's Decision on finding#4927: a payment with no amount typed on it asks for
+    whatever the card owes, so an old one beside the payday's is a second payment for the
+    same money (:mod:`app.services.old_card_payment`).  Each is removed, one from a
+    paycheck that has ended too, which narrows **ruling#4960** for this payment alone: the
+    card still owes the money, and the next payday asks for it.  One holding a note is
+    cancelled, so the note is kept.
+
+    Args:
+        template: The card's payment, its repeat rewritten and its line begun
+            (:func:`~app.services.line_start.begin_the_line`), so each row says which
+            repeat it is of.
+        today: The owner's day.
+
+    Returns:
+        The :class:`OldPaymentsGone`; empty for a payment on each due date, whose old
+        rows ask for nothing twice.
+    """
+    old = [
+        row for row in db.session.query(Transfer).filter(
+            Transfer.transfer_template_id == template.id,
+            Transfer.user_id == template.user_id,
+            Transfer.is_deleted.is_(False),
+            is_projected_clause(Transfer),
+        )
+        if is_an_old_payment(row)
+    ]
+    removed, cancelled = [], []
+    for row in sorted(old, key=lambda row: (row.due_date, row.id)):
+        if holds_a_note(row):
+            cancelled.append(row.due_date)
+            transfer_service.update_transfer(
+                row.id, template.user_id,
+                status_id=ref_cache.status_id(StatusEnum.CANCELLED),
+            )
+            continue
+        if row.is_override or row.due_date < today:
+            removed.append(row.due_date)
+        transfer_service.delete_transfer(row.id, template.user_id)
+    return OldPaymentsGone(removed=tuple(removed), cancelled=tuple(cancelled))

@@ -55,27 +55,16 @@
 
 {% block chooser_note %}
 <ul class="text-muted small">
-  {#- A payment only moved to another paycheck has no amount its owner typed
-      (ShownAmount), so none is spoken of as kept or dropped. #}
-  {%- set live = choices | rejectattr("is_deleted_conflict") | list %}
-  {%- set typed = live | selectattr("amount.is_its_own") | list %}
-  {%- set all_typed = typed|length == live|length %}
-  {% if live %}
+  {#- Each one asked about has an amount its owner typed: one with none is
+      never asked about (routes/card/_payments_follow). #}
+  {% if choices | rejectattr("is_deleted_conflict") | list %}
   <li>
-    Keep: this payment stays on its date for the amount
-    {{ 'you typed' if all_typed else 'shown' }}, and
+    Keep: this payment stays on its date for the amount you typed, and
     {{ new_date }} gets a payment of its own as well.
   </li>
   <li>
-    Move:
-    {% if typed %}{{ 'the' if all_typed else 'any' }} amount you typed is dropped, and{% endif %}
-    the payment on {{ new_date }} takes this one's place.
-  </li>
-  {% endif %}
-  {% if not all_typed %}
-  <li>
-    Marked "once saved": you typed no amount for that payment, so it can still
-    change. That is what it comes to today.
+    Move: the amount you typed is dropped, and the payment on {{ new_date }}
+    takes this one's place.
   </li>
   {% endif %}
   {% if choices | selectattr("is_deleted_conflict") | list %}

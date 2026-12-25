@@ -29,6 +29,7 @@ from app.services.money_moved import (
     purchases_of,
     spent_on,
 )
+from app.services.old_card_payment import what_an_undo_leaves
 from app.services.planned_and_spent import PlannedAndSpent
 from app.services.status_seam import UndoAct, undo_act, undo_refusal
 
@@ -100,11 +101,16 @@ class TransferUndo:
         refusal: Why it would be refused, or ``None`` when it would not.
         moved: The days it moved, or ``None`` for one closed at ``$0.00``,
             which holds no payment on either side.
+        leaves_it: What the undo leaves the transfer, where that is not waiting to
+            be paid again: a card's payment from before it was paid each payday is
+            left cancelled (:func:`~app.services.old_card_payment.what_an_undo_leaves`).
+            ``None`` for every other.
     """
 
     act: UndoAct
     refusal: str | None
     moved: TransferMove | None
+    leaves_it: str | None
 
 
 def row_undo(txn: Transaction, budget: Decimal) -> RowUndo | None:
@@ -168,4 +174,5 @@ def transfer_undo(xfer: Transfer) -> TransferUndo | None:
             left_on=days[xfer.from_account_id],
             reached_on=days[xfer.to_account_id],
         ) if days else None,
+        leaves_it=what_an_undo_leaves(xfer),
     )

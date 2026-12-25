@@ -1,10 +1,12 @@
 {% from "_money_macros.html" import money, worded %}
-{# Outstanding difference: what this account's own records cannot explain.
+{# Outstanding difference: what a credit card's own records cannot explain.  On an
+   account a typed balance only checks it is another card, in the owner's words of
+   ruling#7032 (``_does_your_bank_agree.html``), which this file draws in its place.
 
    The last balance the owner typed, beside what the account's records say it could hold
-   -- its stored opening equity plus every record through that day, less what its bank
-   had not posted -- and beside whether an imported bank statement has checked the days
-   between them.  It moves no money and offers no act.
+   -- its stored opening equity plus every record through that day -- and beside whether
+   an imported bank statement has checked the days between them.  It moves no money and
+   offers no act.
 
    ONE FIGURE, NEVER ONE PER BALANCE TYPED.  Each true-up of a card books the jump to the
    balance just typed, so they telescope and their net is a function of the LAST one
@@ -57,18 +59,19 @@
                        against THEM and not against re-typed literals.
      reconciliation -- SpanAgreement, or None when no statement has been
                        imported for the account at all.
-     owes           -- True for a debt, whose sentences say what is OWED,
-                       because "more than the account holds" reads backwards
-                       over a debt.  Its figures are ``figures``': owed on a
-                       card's page, held on a custom debt's, as the page
-                       around the card states them.
+     owes           -- True for a debt, whose sentences say what is OWED.  A
+                       credit card always is one, so only the other card reads it.
      panel_id       -- the page region's DOM id.
      account_id     -- for the link to the day-by-day comparison.
+     only_checks    -- whether the balance typed is only checked against the
+                       records (ruling#5020): that card is its own file, in the
+                       owner's words of ruling#7032.
 #}
-{% if books_difference.difference is not none %}
+{% if books_difference.difference is not none and books_difference.only_checks %}
+{% include "accounts/_does_your_bank_agree.html" %}
+{% elif books_difference.difference is not none %}
 {% set d = books_difference.difference %}
 {% set f = books_difference.figures %}
-{% set r = books_difference.reconciliation %}
 <div class="card mb-3">
   <div class="card-header">
     <h6 class="mb-0">
@@ -112,8 +115,8 @@
       </div>
       {% endif %}
       {# So does a payment to the card marked paid after that balance was typed
-         (task#5093), and on the account that paid it one its bank had yet to take
-         (step#6528): in the books, and not in the balance. #}
+         (task#5093), and one out of it its bank had yet to take (step#6528): in the
+         books, and not in the balance. #}
       {% if d.leaves_payments_out %}
       <div class="text-body-secondary fs-xs">
         {% if f.paid_out > 0 %}
@@ -123,14 +126,6 @@
         Leaves out {{ money(f.paid_in) }} paid to the card after you recorded
         that balance. It comes off what the card owes.
         {% endif %}
-      </div>
-      {% endif %}
-      {# And on checking the purchases its bank had not posted are taken off, because
-         the available balance typed leaves them out already (step#1226). #}
-      {% if d.takes_purchases_off %}
-      <div class="text-body-secondary fs-xs">
-        Leaves out {{ money(f.not_posted) }} you spent that your bank had not posted
-        by that day.
       </div>
       {% endif %}
       <div class="d-flex justify-content-between gap-3 border-top pt-1 mt-1">
@@ -153,84 +148,15 @@
       {% if books_difference.verdict == books_difference.verdicts.DIFF_AGREES %}
         Everything you have recorded adds up to the balance you declared.
       {% elif books_difference.verdict == books_difference.verdicts.DIFF_UNRECORDED_SPEND %}
-        {# Books HIGHER than the declaration, so what is missing went OUT.  The
-           asset sentence named the two causes of the opposite sign until
-           task#5053: spend recorded twice, or income not recorded, each leave
-           the books LOWER. #}
-        {% if books_difference.owes %}
         You say you owe more than your records account for: a charge Shekel has
         not recorded, or a payment or refund it recorded that never arrived.
-        {% else %}
-        Your records account for more than you say the account holds: spend
-        Shekel has not recorded, or income it recorded that never arrived.
-        {% endif %}
-      {% elif books_difference.owes %}
+      {% else %}
         You say you owe less than your records account for: a payment or refund
         Shekel has not recorded, or a charge it recorded that has not posted.
-      {% else %}
-        Your records do not account for what you say the account holds: money
-        Shekel has not recorded, or spend it recorded that never left.
       {% endif %}
     </p>
   </div>
 
-  {# WHAT HAS CHECKED THESE DAYS: the ones the figure above accumulated over,
-     not a statement's own period, which would let one reconciled week vouch for
-     months nobody has read.
-
-     THE UNCOMPARED DAYS ARE TWO PARTS THAT SHARE NO DAY, ONE SENTENCE EACH.
-     A day is compared only when both records cover it (ruling R-BAL291), so
-     every compared day is an imported one and ``unchecked`` is
-     ``unimported`` plus ``imported_unchecked`` (plan step
-     balance:X-f3c-2b-2c, finding BAL-650).  The first sentence counts the
-     days no statement covers and the second only the imported days the
-     comparison did not draw, so neither recounts the other's.  *Until that
-     step the two counts overlapped and each was phrased as its own fact
-     about the whole span.*
-
-     "YOUR STATEMENTS COVER" IS EACH FILE'S OWN CLAIM.  An import stores the
-     days it DECLARES (``declared_start`` / ``declared_end``, plan step
-     bank_import:X-f6b-1, which closed finding N-434), and the comparison takes
-     every one of them, quiet or not (finding#1516).  The SECU CSV states
-     no range, so it declares its own first..last line day: a March statement
-     whose first transaction is the 5th does not vouch for the 1st here even
-     though it read it, which claims too little and never too much.  The card's
-     OFX states its range and is held to it. #}
-  <div class="card-footer text-muted small">
-    {% if d.span.is_empty %}
-      Your books open on {{ d.opened_on.strftime('%b %-d, %Y') }}, on or after
-      the day you last recorded a balance, so there is nothing between them for
-      a statement to check.
-    {% elif r is none %}
-      No bank statement has been imported for this account, so nothing has
-      checked these days.
-      <a href="{{ url_for('accounts.statements', account_id=books_difference.account_id) }}">Import one</a>.
-    {% elif r.reconciles %}
-      Your statements cover all {{ r.day_count }} days from
-      {{ r.first_day.strftime('%b %-d, %Y') }} to
-      {{ r.last_day.strftime('%b %-d, %Y') }}, and on every one of them what
-      your bank moved and what you recorded come to the same total.
-      <a href="{{ url_for('accounts.statement_agreement', account_id=books_difference.account_id) }}">Compare against your bank, day by day</a>.
-    {% else %}
-      These {{ r.day_count }} days run from
-      {{ r.first_day.strftime('%b %-d, %Y') }} to
-      {{ r.last_day.strftime('%b %-d, %Y') }}.
-      {% if r.unimported %}
-      {{ r.unimported }} of them fall outside every statement you have
-      imported, so they could not be compared.
-      {% endif %}
-      {% if r.imported_unchecked %}
-      {{ r.imported_unchecked }} of them fall inside an imported statement but
-      could not be compared, because they lie outside the range this
-      comparison draws.
-      {% endif %}
-      {% if r.disagreeing %}
-      On {{ r.disagreeing }} of the {{ r.compared }} days that were compared,
-      what your bank moved and what you recorded do not come to the same
-      total.
-      {% endif %}
-      <a href="{{ url_for('accounts.statement_agreement', account_id=books_difference.account_id) }}">Compare against your bank, day by day</a>.
-    {% endif %}
-  </div>
+  {% include "accounts/_what_checked_these_days.html" %}
 </div>
 {% endif %}

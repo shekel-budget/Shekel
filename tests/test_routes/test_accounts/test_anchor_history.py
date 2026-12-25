@@ -211,7 +211,7 @@ class TestAnchorDifference:
             assert f"${records + Decimal('625.00'):,.2f}" not in html
             # And the sign is the TRUE one -- money the records do not account
             # for -- not the "-$180.00" a comparison against the entry produces.
-            assert "money Shekel has not accounted for" in html
+            assert "Your bank has more: money that came in is not recorded here" in html
 
     def test_the_three_verdicts_each_render_their_own_sentence(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -221,7 +221,8 @@ class TestAnchorDifference:
         The sign's MEANING is decided in the route (``difference_verdict``) and
         the partial only maps it to copy -- but nothing asserted the mapping, so
         a wrong caption was invisible to the suite.  All three branches, one
-        case, because the value of this control is that it covers the set.
+        case, because the value of this control is that it covers the set.  The
+        words are ruling#7032's, which a credit card's preview does not use.
         """
         with app.app_context():
             user_id = seed_user["user"].id
@@ -232,9 +233,13 @@ class TestAnchorDifference:
             ).balance
 
             for delta, expected in (
-                (Decimal("-25.00"), "spend Shekel has not recorded"),
-                (Decimal("0.00"), "your records agree with this balance"),
-                (Decimal("25.00"), "money Shekel has not accounted for"),
+                (Decimal("-25.00"),
+                 "Your bank has less: something you spent is not recorded here, or money you "
+                 "recorded has not arrived."),
+                (Decimal("0.00"), "They match."),
+                (Decimal("25.00"),
+                 "Your bank has more: money that came in is not recorded here, or something "
+                 "you recorded has not left."),
             ):
                 html = self._preview(
                     auth_client, account.id,
@@ -457,7 +462,7 @@ class TestTheBalanceHistoryCard:
                 f"/accounts/{acct_id}/details",
             ).data.decode()
 
-            assert "Balance history" in html
+            assert "Balances you typed" in html
             assert f'id="balance-history-{acct_id}"' in html
             assert f"/accounts/{acct_id}/balance-history" in html
             region = html.split(f'id="balance-history-{acct_id}"', 1)[1]

@@ -44,7 +44,8 @@
    read as the bank saying MORE is owed, and it says less.
 
    Context (accounts.statement_agreement): account, agreement (BankAgreement or
-   None), evidence_copy, owes. #}
+   None), evidence_copy, owes, only_checks (whether a balance typed only checks
+   this account, so it corrects nothing and has no column here: ruling#5020). #}
 
 {% block content %}
 <div class="d-flex justify-content-between align-items-center gap-2 mb-3 flex-wrap">
@@ -103,7 +104,7 @@
     {% endif %}
   </div>
   <div class="card-body">
-    <div class="row text-center g-3 row-cols-2 row-cols-lg-{{ 6 if agreement.waiting_days else 5 }}">
+    <div class="row text-center g-3 row-cols-2 row-cols-lg-{{ 4 + (1 if agreement.waiting_days else 0) + (0 if only_checks else 1) }}">
       <div class="col">
         <div class="fs-4 font-mono">{{ agreement.disagreeing | length }}</div>
         <div class="text-muted small">days that disagree,
@@ -140,11 +141,15 @@
           books, not posted by your bank yet</div>
       </div>
       {% endif %}
+      {# Only where a typed balance moves the account's: on checking it corrects
+         nothing (ruling#5020), so this and its column could only read zero. #}
+      {% if not only_checks %}
       <div class="col">
         <div class="fs-4 font-mono">{{ money(agreement.asserted_total) }}</div>
         <div class="text-muted small">your balance corrections moved,
           {{ money(agreement.asserted_gross) }} gross</div>
       </div>
+      {% endif %}
       {# THE LEVEL.  The residue is per day and cannot answer "how far apart are
          my books and my bank right now"; that is the running totals, and a
          reader should be given it rather than subtracting two columns by eye
@@ -259,7 +264,7 @@
           <th scope="col" class="text-end">Bank moved</th>
           <th scope="col" class="text-end">You recorded</th>
           <th scope="col" class="text-end">Difference</th>
-          <th scope="col" class="text-end">You corrected</th>
+          {% if not only_checks %}<th scope="col" class="text-end">You corrected</th>{% endif %}
           <th scope="col" class="text-end">Bank balance</th>
           <th scope="col" class="text-end">Your balance</th>
           <th scope="col" class="text-end">Apart</th>
@@ -313,7 +318,7 @@
              it state none.  Which of the two a row is, is read off the
              figures the service already decided, never a date compared
              here. #}
-          <td colspan="3" class="small text-muted">
+          <td colspan="{{ 2 if only_checks else 3 }}" class="small text-muted">
             {% if row.app_balance is none %}before your books open{% if loop.first %}
             (your books open on {{ agreement.books_opened_on }}){% endif %}
             {% else %}inside your opening balance{% endif %}
@@ -339,10 +344,12 @@
             {% if row.compared and not row.agrees %}{{ money(row.residue) }}
             {% else %}<span class="text-muted">--</span>{% endif %}
           </td>
+          {% if not only_checks %}
           <td class="text-end font-mono small">
             {% if row.asserted != 0 %}{{ money(row.asserted) }}
             {% else %}<span class="text-muted">--</span>{% endif %}
           </td>
+          {% endif %}
           {% endif %}
           <td class="text-end font-mono small">
             {% if row.bank_balance is none %}<span class="text-muted">--</span>

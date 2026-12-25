@@ -304,11 +304,11 @@ class TestTheOutstandingDifference:
          "$80.00 credit at opening, plus every transaction",
          "You say you owe less than your records account for"),
         (_CHECKING, ["$440.00", "$450.00", "-$10.00"],
-         "$500.00 opening, plus every transaction",
-         "Your records account for more than you say the account holds"),
+         "$500.00 opening, plus everything you have recorded",
+         "Your bank has less: something you spent is not recorded here"),
         (_CUSTOM_DEBT, ["-$1,000.00", "-$990.00", "-$10.00"],
-         "-$900.00 opening, plus every transaction",
-         "You say you owe more than your records account for"),
+         "-$900.00 opening, plus everything you have recorded",
+         "More is owed at your bank: a charge is not recorded here"),
     ], ids=["owing", "in_credit", "checking", "custom_debt"])
     def test_each_figure_reads_in_the_pages_words(
         self, auth_client, seed_user, seed_periods, case,
@@ -316,7 +316,8 @@ class TestTheOutstandingDifference:
         """You last recorded, your books produce, and the outstanding difference.
 
         *case* is the account, the three figures, the opening's words and the
-        sentence under them.
+        sentence under them.  An account a balance typed only checks has its own
+        words (ruling#7032), a debt's saying what is owed.
         """
         account, figures, opening, sentence = case
         stated = _account(seed_user, seed_periods, account)
@@ -354,10 +355,10 @@ class TestTheReconcileList:
             "as posted: 1 purchase ($55.00) counting on top of that balance until ticked."
         ) in words
 
-    def test_checking_states_its_balance_as_it_did(
+    def test_checking_states_what_was_typed(
         self, auth_client, seed_user, seed_periods,
     ):
-        """Checking holding $1,000.00 reads "$1,000.00", with no word after it."""
+        """$1,000.00 typed for Checking: a check, so what he typed and not his balance."""
         checking = seed_user["account"]
         row = _envelope(seed_user, seed_periods[1], "500.00")
         bought(row, Decimal("55.00"), _JAN_18)
@@ -366,7 +367,7 @@ class TestTheReconcileList:
         words = _words(_get(auth_client, f"/accounts/{checking.id}/reconcile"))
 
         assert (
-            "Your balance for Jan 20 is $1,000.00. Tick everything your statement shows:"
+            "You typed $1,000.00 for Jan 20. Tick everything your statement shows:"
         ) in words
 
     def test_a_custom_debt_states_its_held_balance(
@@ -384,4 +385,4 @@ class TestTheReconcileList:
 
         words = _words(_get(auth_client, f"/accounts/{stated.id}/reconcile"))
 
-        assert "Your balance for Jan 20 is -$1,000.00." in words
+        assert "You typed -$1,000.00 for Jan 20." in words

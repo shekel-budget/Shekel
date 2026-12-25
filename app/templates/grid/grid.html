@@ -15,11 +15,17 @@
          It read ``account.updated_at`` -- the row's last-touched instant, which
          any account edit moved and which a true-up stopped moving once the
          true-up stopped writing the row. #}
-      {% if anchor_as_of %}
+      {% if check %}
+      {# Its records are its balance (ruling#5020), so what is said here is what to hold
+         against the bank, and the line in the cell says how the last check came out. #}
+      <small class="text-muted">your bank should show, today</small>
+      {% elif anchor_as_of %}
       <small class="text-muted" id="anchor-as-of">as of {{ anchor_as_of.strftime('%b %-d, %Y') }}</small>
       {% endif %}
     </div>
-    {% if account %}
+    {% if check %}
+    {% include "grid/_checked_balance.html" %}
+    {% elif account %}
     {% include "grid/_anchor_edit.html" with context %}
     {% else %}
     <span class="text-muted">No account configured</span>

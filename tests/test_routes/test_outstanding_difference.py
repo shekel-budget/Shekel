@@ -1,4 +1,4 @@
-"""The Outstanding difference card, at its two mounts (plan step X-f3c-3).
+"""The Outstanding difference card, "Does your bank agree?" on checking, at its two mounts.
 
 What an account's own books cannot explain, beside whether an imported bank
 statement has checked the days it accumulated over.  Money-neutral: nothing on
@@ -186,16 +186,17 @@ class TestTheFragmentSaysTheSameThing:
             body = resp.get_data(as_text=True)
 
             assert resp.status_code == 200
-            assert "Outstanding difference" in body
+            assert "Does your bank agree?" in body
             assert "$1,000.00" in body
             assert "$850.00" in body
             assert "$150.00" in body
             # Positive means the account holds money nothing recorded put
             # there, which is the verdict the shared classifier decides.  The
-            # SENTENCE is this card's own: the true-up preview renders on the
-            # same page off a different subtraction, and the two publishing one
-            # vocabulary is the defect this arc has measured three times.
-            assert "Your records do not account for what you say" in body
+            # SENTENCE is the form's own, since on this account the two draw
+            # one subtraction (ruling#7032).
+            said = " ".join(body.split())
+            assert "Your bank has more: money that came in is not recorded here" in said
+            assert "your balance does not change." in said
 
     def test_it_names_what_has_checked_those_days(
         self, app, auth_client, seed_user, seed_periods,
@@ -251,6 +252,7 @@ class TestTheCardIsWithheldWhereTheQuestionDoesNotApply:
 
             assert f'id="outstanding-difference-{hysa.id}"' in page
             assert "Outstanding difference" not in page
+            assert "Does your bank agree?" not in page
             assert fragment.status_code == 200
             assert fragment.get_data(as_text=True).strip() == ""
 
@@ -329,7 +331,7 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
             ).get_data(as_text=True)
 
             assert "$0.00" in body
-            assert "Everything you have recorded adds up to" in body
+            assert "Your bank and your records match." in body
             assert "come to the same total" in body
             assert f"/accounts/{account.id}/statements/agreement" in body
 
@@ -525,7 +527,7 @@ class TestABankFileAnswersIt:
         db.session.commit()
 
         assert self._card(auth_client, checking) == ""
-        assert "Outstanding difference" not in auth_client.get(
+        assert "Does your bank agree?" not in auth_client.get(
             f"/accounts/{checking.id}/details",
         ).get_data(as_text=True)
 

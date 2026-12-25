@@ -1,0 +1,72 @@
+{% from "_money_macros.html" import money, worded %}
+{% from "_bank_check_macros.html" import why_they_differ %}
+{# Does your bank agree?  The last balance typed for an account it only checks, beside what
+   the account's records come to for its day (ruling#5020, ruling#7032).
+
+   It shows until a bank file imported since covers the day, which the route decides, and
+   offers no act: the balance does not change whatever this says.  Neither the subtraction
+   nor what its sign means is here.
+
+   Included by ``_outstanding_difference.html``, whose header states the context. #}
+{% set d = books_difference.difference %}
+{% set f = books_difference.figures %}
+{% set v = books_difference.verdicts %}
+<div class="card mb-3">
+  <div class="card-header">
+    <h6 class="mb-0">
+      <i class="bi bi-question-circle" aria-hidden="true"></i>
+      Does your bank agree?
+    </h6>
+  </div>
+
+  <div class="card-body">
+    <dl class="mb-2 mw-px-500">
+      <div class="d-flex justify-content-between gap-3">
+        <dt class="fw-normal text-body-secondary">
+          You typed
+          <span class="fs-xs">{{ d.asserted_on.strftime('%b %-d, %Y') }}</span>
+        </dt>
+        <dd class="font-mono mb-0">{{ worded(f.asserted) }}</dd>
+      </div>
+      <div class="d-flex justify-content-between gap-3">
+        <dt class="fw-normal text-body-secondary">
+          Your records
+          <span class="fs-xs">
+            {{ worded(f.opening) }} opening, plus everything you have recorded
+            up to that day
+          </span>
+        </dt>
+        <dd class="font-mono mb-0">{{ worded(f.books) }}</dd>
+      </div>
+      {# What is typed is the bank's AVAILABLE balance, which leaves these out already. #}
+      {% if d.takes_purchases_off %}
+      <div class="text-body-secondary fs-xs">
+        Leaves out {{ money(f.not_posted) }} you spent that your bank had not posted
+        by that day.
+      </div>
+      {% endif %}
+      {% if d.leaves_payments_out %}
+      <div class="text-body-secondary fs-xs">
+        Leaves out {{ money(f.paid_out) }} your bank had not taken by the time you
+        typed that balance. It comes out after it.
+      </div>
+      {% endif %}
+      <div class="d-flex justify-content-between gap-3 border-top pt-1 mt-1">
+        <dt>Difference</dt>
+        <dd class="font-mono mb-0">{{ money(f.amount) }}</dd>
+      </div>
+    </dl>
+
+    <p class="small text-body-secondary mb-0">
+      {% if books_difference.verdict == v.DIFF_AGREES %}
+      Your bank and your records match.
+      {% else %}
+      {{ why_they_differ(books_difference.verdict == v.DIFF_UNRECORDED_SPEND, books_difference.owes) }}
+      It shows here until you import a bank file that covers this day, and your
+      balance does not change.
+      {% endif %}
+    </p>
+  </div>
+
+  {% include "accounts/_what_checked_these_days.html" %}
+</div>

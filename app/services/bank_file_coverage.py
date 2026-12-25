@@ -15,7 +15,7 @@ readers of the one window merge (:func:`merged_runs`): the runs the bank's
 balance is walked over (:func:`covered_runs`), and the stretch each placed
 balance was worked out over (:func:`~app.services.statement_import._balance
 .placements_of`); and for whether a file has covered a day since a balance was typed
-for it (:func:`covered_since`).  A reader taking the declared window instead would be a
+for it (:func:`answered_through`).  A reader taking the declared window instead would be a
 second spelling of coverage, and would walk across a removed line's day.
 
 **A module of its own, outside** :mod:`app.services.statement_import` (step#1247):
@@ -151,15 +151,15 @@ def coverage_by_import(account_id: int) -> "list[ImportCoverage]":
     ]
 
 
-def covered_since(account_id: int, day: date, moment: datetime) -> bool:
-    """Return whether a file imported after *moment* covers *day*.
+def answered_through(account_id: int, day: date, moment: datetime) -> date | None:
+    """Return the last day the files cover, once one imported after *moment* covers *day*.
 
     What a balance typed for checking is no longer asked about (ruling#5020): the bank's
     own lines for the day have landed since, and they are what the records are compared
     with now.  Typed Dec 17 for that day, and a file covering Dec 1 to Dec 18 imported on
-    Dec 21: from then on the file says what the day held.  One already imported when the
-    balance was typed does not count, since a balance typed after a file is the owner
-    asking again.
+    Dec 21: from then on the file says what the day held, and the bank has been read
+    through Dec 18.  One already imported when the balance was typed does not count,
+    since a balance typed after a file is the owner asking again.
 
     Args:
         account_id: The account.
@@ -167,12 +167,16 @@ def covered_since(account_id: int, day: date, moment: datetime) -> bool:
         moment: The moment, aware.
 
     Returns:
-        Whether one does.
+        The last day any of its files covers, or ``None`` while no file imported since
+        covers *day*.
     """
-    return any(
+    coverages = coverage_by_import(account_id)
+    if not any(
         coverage.imported_at > moment and coverage.covers(day)
-        for coverage in coverage_by_import(account_id)
-    )
+        for coverage in coverages
+    ):
+        return None
+    return max(last for coverage in coverages for _, last in coverage.pieces)
 
 
 def withdraw_coverage(
@@ -355,10 +359,10 @@ def charges_shown(account_id: int) -> ChargesShown:
 __all__ = [
     "ChargesShown",
     "ImportCoverage",
+    "answered_through",
     "charges_shown",
     "coverage_by_import",
     "covered_runs",
-    "covered_since",
     "merged_runs",
     "withdraw_coverage",
 ]

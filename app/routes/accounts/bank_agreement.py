@@ -39,6 +39,7 @@ from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts._cash_page import load_cash_account_or_404
 from app.routes.accounts._statement_receipt import EVIDENCE_COPY
 from app.services import balance_at, bank_agreement, liability_sign
+from app.services.account_projection import typed_balance_sets_it
 from app.utils.auth_helpers import require_owner
 
 
@@ -68,6 +69,7 @@ def statement_agreement(account_id):
         account=account,
         agreement=agreement,
         evidence_copy=EVIDENCE_COPY,
+        only_checks=not typed_balance_sets_it(account),
         owes=liability_sign.asks_owed(account.account_type),
     )
 
@@ -94,6 +96,7 @@ def statement_agreement_day(account_id):
     return render_template(
         "accounts/_statement_agreement_day.html",
         account=account,
+        only_checks=not typed_balance_sets_it(account),
         detail=bank_agreement.day_detail(
             account, balance_at.BalanceContext.build(current_user.id), day,
         ),

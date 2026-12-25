@@ -22,6 +22,7 @@ from tests._test_helpers import (
     restate_opening_equity,
 )
 from app.models.amount_ownership import AmountOwnership
+from app.utils.dates import display_today
 
 
 # ── Page rendering: the pulse region ────────────────────────────────
@@ -448,7 +449,7 @@ class TestDashboardPulseRendering:
 
 
 class TestHeroCaptions:
-    """The hero's last-updated caption (staleness) and money formatting."""
+    """The hero's last-checked caption (staleness) and money formatting."""
 
     def test_stale_anchor_caption_warns(
         self, app, auth_client, seed_user, seed_periods_today, db,
@@ -457,8 +458,9 @@ class TestHeroCaptions:
 
         The seeded account asserts on the owner's bootstrap day, which is
         years before the 20-days-ago row appended here, so that row is the
-        latest.  20 > 14 (default threshold), so the hero's last-updated
-        caption carries the stale class + icon.
+        latest.  20 > 14 (default threshold), so the caption carries the stale
+        class + icon.  The balance typed is Checking's own $1,000.00, so it
+        matched, and the words are that it was last checked then (ruling#7032).
 
         *It used to DELETE the origination first, on the ground that the
         factory wrote it "at NOW".  Neither half survives plan step X-f3c-2c:
@@ -474,7 +476,9 @@ class TestHeroCaptions:
             resp = auth_client.get("/dashboard")
             assert resp.status_code == 200
             html = resp.data.decode()
-            assert "last updated" in html
+            checked_on = display_today() - timedelta(days=20)
+            assert f"last checked {checked_on.strftime('%b %-d')}" in html
+            assert "matched your bank" not in html
             # The stale fragment carries the warning class on the caption.
             assert "pulse-stale" in html
 

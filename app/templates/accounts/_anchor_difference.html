@@ -1,4 +1,5 @@
 {% from "_money_macros.html" import money %}
+{% from "_bank_check_macros.html" import why_they_differ %}
 {# The true-up form's DIFFERENCE preview (plan step X-f2-a, ruling R-EU).
 
    "Your records produce $X, you entered $Y, difference $Z" -- the sentence
@@ -35,6 +36,9 @@
                    modelled account, where a bank reconciliation is not the
                    question being asked.
      observed_on, records, recorded, verdict -- present whenever difference is.
+     only_checks -- whether the balance typed is only checked against the records
+                   (ruling#5020), whose sentences say what differs and not what moves.
+     owes       -- whether the account is a debt.
      on_top     -- Decimal or None, present whenever difference is.  On a card, the
                    purchases nobody has seen post by that day, which the records
                    above leave out and the balance does not hold (ruling#5060);
@@ -72,7 +76,7 @@
     <dd class="font-mono mb-0">{{ money(records) }}</dd>
   </div>
   <div class="d-flex justify-content-between gap-3">
-    <dt class="fw-normal text-body-secondary">You entered</dt>
+    <dt class="fw-normal text-body-secondary">{% if only_checks %}You typed{% else %}You entered{% endif %}</dt>
     <dd class="font-mono mb-0">{{ money(recorded) }}</dd>
   </div>
   <div class="d-flex justify-content-between gap-3 border-top pt-1 mt-1">
@@ -81,7 +85,9 @@
   </div>
   <div class="text-body-secondary fs-xs mt-1">
     as of {{ observed_on.strftime('%b %-d, %Y') }} &middot;
-    {% if verdict == DIFF_AGREES %}
+    {% if only_checks %}
+      {% if verdict == DIFF_AGREES %}They match.{% else %}{{ why_they_differ(verdict == DIFF_UNRECORDED_SPEND, owes) }}{% endif %}
+    {% elif verdict == DIFF_AGREES %}
       your records agree with this balance
     {% elif verdict == DIFF_UNRECORDED_SPEND %}
       spend Shekel has not recorded, or a payment that moved early

@@ -47,6 +47,7 @@ from app.services import (
     liability_sign,
     outstanding_difference as service,
 )
+from app.services.account_projection import typed_balance_sets_it
 from app.utils.auth_helpers import require_owner
 from app.utils.money import ZERO
 
@@ -178,14 +179,17 @@ def outstanding_context(
         ``verdicts`` (the three names, so the template compares against THEM
         rather than against re-typed literals), ``owes`` (whether the account
         is a debt, whose sentences say what is OWED;
-        :func:`app.services.liability_sign.asks_owed`), ``panel_id`` and
-        ``account_id``.  **The FIGURES are ``figures``, in the page's words**
-        (ruling#5542, amending R-CC57 for a card's page): a card's balances are
-        what it owes, positive, and its difference keeps its sign in owed
-        terms.  Every other page keeps the held figures (R-CC57), a custom
-        debt's too, whose sentences still say what is owed (``owes``).  The
-        verdict is decided on the held ``difference``, which the card still
-        reads for its days and its flags.
+        :func:`app.services.liability_sign.asks_owed`), ``only_checks`` (whether the
+        balance typed is only checked against the records, whose card asks "Does your
+        bank agree?", ruling#7032), ``panel_id`` and ``account_id``.
+
+        **The FIGURES are ``figures``, in the page's words** (ruling#5542,
+        amending R-CC57 for a card's page): a card's balances are what it owes,
+        positive, and its difference keeps its sign in owed terms.  Every other
+        page keeps the held figures (R-CC57), a custom debt's too, whose
+        sentences still say what is owed (``owes``).  The verdict is decided on
+        the held ``difference``, which the card still reads for its days and its
+        flags.
 
         **``difference`` is ``None`` for an account this question does not
         apply to**, and the template renders nothing at all then: an account
@@ -214,6 +218,7 @@ def outstanding_context(
         # own words rather than rendering a zero-of-zero tally.
         "reconciliation": resolved.reconciliation,
         "verdicts": DIFF_VERDICT_NAMES,
+        "only_checks": not typed_balance_sets_it(account),
         "owes": liability_sign.asks_owed(account.account_type),
         "panel_id": _panel_id(account.id),
         "account_id": account.id,

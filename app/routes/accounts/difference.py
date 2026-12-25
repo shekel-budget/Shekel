@@ -68,6 +68,7 @@ from app.services import (
 from app.services.account_projection import (
     AccountProjectionKind,
     classify_account,
+    typed_balance_sets_it,
 )
 from app.utils.account_validation import _anchor_schema
 from app.utils.auth_helpers import get_or_404, require_owner
@@ -308,13 +309,13 @@ def _anchor_difference_context(account: Account) -> dict:
     Returns:
         The template context: ``refusal`` (str or ``None``), and when there is a
         comparison to draw, ``observed_on`` / ``records`` / ``recorded`` /
-        ``difference`` / ``verdict`` / ``on_top`` / ``not_posted``.  ``difference`` is
-        ``None`` whenever there is nothing to compare, ``on_top`` whenever nothing
-        counts on top of the balance typed (ruling#5060), and ``not_posted`` whenever no
-        purchase was taken off the records, an amount spent, positive.  ``waits_for`` is how
-        many payments the comparison waits to be told of, present only where it
-        does, with ``asked_here``, whether the window asking them holds this.  The
-        figures are
+        ``difference`` / ``verdict`` / ``only_checks`` / ``owes`` / ``on_top`` /
+        ``not_posted``.  ``difference`` is ``None`` whenever there is nothing to
+        compare, ``on_top`` whenever nothing counts on top of the balance typed
+        (ruling#5060), and ``not_posted`` whenever no purchase was taken off the
+        records, an amount spent, positive.  ``waits_for`` is how many payments the
+        comparison waits to be told of, present only where it does, with
+        ``asked_here``, whether the window asking them holds this.  The figures are
         in the DOOR's language (the amount owed, for a liability; plan step
         credit_card:CC-5-5b) and ``verdict`` is decided on the HELD difference,
         so it means the same thing on every account.
@@ -355,6 +356,8 @@ def _anchor_difference_context(account: Account) -> dict:
         "observed_on": day,
         "records": liability_sign.shown_figure(acct_type, records_come_to),
         "recorded": form.recorded,
+        "only_checks": not typed_balance_sets_it(account),
+        "owes": liability_sign.asks_owed(acct_type),
         "difference": liability_sign.shown_figure(acct_type, difference),
         "verdict": difference_verdict(difference),
         # Said, because the records above leave these out: $305.00 typed with a

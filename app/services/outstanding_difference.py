@@ -9,7 +9,7 @@ Facts that only mean anything together, resolved in ONE call:
   accumulated over, which is a reading of
   :func:`app.services.bank_agreement.bank_agreement`;
 * whether the bank has answered it since: a file imported after the balance was typed
-  covers its day (:func:`app.services.bank_file_coverage.covered_since`), so on an
+  covers its day (:func:`app.services.bank_file_coverage.answered_through`), so on an
   account a typed balance only checks the question is over (ruling#5020).
 
 **Money-neutral.**  Nothing here writes, and the difference is stored nowhere.
@@ -47,7 +47,7 @@ from itertools import groupby
 from app.models.account import Account
 from app.services import balance_at, bank_agreement
 from app.services.account_projection import typed_balance_sets_it
-from app.services.bank_file_coverage import covered_since
+from app.services.bank_file_coverage import answered_through
 
 #: One civil day, in the list's calendar arithmetic only: a stretch or piece
 #: ends the day before the next begins, a window's END edge is the day after
@@ -492,9 +492,9 @@ def outstanding_difference(
         ),
         bank_has_answered=(
             not typed_balance_sets_it(account)
-            and covered_since(
+            and answered_through(
                 account.id, difference.asserted_on, difference.asserted_at,
-            )
+            ) is not None
         ),
     )
 

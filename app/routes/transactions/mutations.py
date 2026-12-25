@@ -65,6 +65,7 @@ from app.routes._popup_act import take_act
 from app.routes._typed_figure import typed_figure
 from app.utils.rendered_figure import as_rendered_field
 from app.routes._render_helpers import (
+    refresh_after,
     render_carried_into_cells,
     render_transaction_cell,
 )
@@ -381,7 +382,7 @@ def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
         render_transaction_cell(txn) + render_carried_into_cells(carried_into),
         200,
         {
-            "HX-Trigger": "gridRefresh" if reloads else "balanceChanged",
+            "HX-Trigger": "gridRefresh" if reloads else refresh_after(txn),
         },
     )
 

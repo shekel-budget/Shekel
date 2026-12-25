@@ -308,10 +308,9 @@ class TestACarriedForwardLeftoverRowIsDated:
     ):
         """R-BAL44's one refusal: the target's row of the definition has finalised.
 
-        A second row there would answer the occurrence the closed one does
-        (R-BAL25: a placed row answers its paycheck's start), and the
-        occurrence index refuses it -- so the door refuses first, in its own
-        words, and the preview blocks with the same code.  A recurring
+        A second row there would be due on the day the closed one is, and an item
+        is due once a day (``one_off.another_row_answers``), so the door refuses
+        in its own words and the preview blocks with the same code.  A recurring
         definition in this state takes a fresh override row instead, which
         answers no occurrence; that arm is graded by its own cases above.
         """

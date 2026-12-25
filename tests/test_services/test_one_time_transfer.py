@@ -14,7 +14,7 @@ states:
 * its PRICE is one version, its first price, with no date (step#5313), so an
   edit of the amount from any day up to its due date reaches the transfer;
 * the transfer is due on its paycheck's START unless a day is stated
-  (**R-BAL22**) and answers that day as its occurrence (**R-BAL94**), is born
+  (**R-BAL22**), answers a stated day as its occurrence (**R-BAL94**), is born
   Projected and unflagged, and is priced ``derived(TEMPLATE)``;
 * a NAME the owner holds, archived or not, is refused before anything is
   written, another owner's is not, and :func:`free_name` numbers a taken one

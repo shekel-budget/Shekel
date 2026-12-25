@@ -255,7 +255,7 @@ class TestTheAccessors:
 
 
 class TestBirth:
-    """R-BAL94 at the one producer: the transfer answers its own due date."""
+    """The one producer: given no day it states none and answers none (step#6536)."""
 
     def test_a_one_time_transfer_given_no_day_states_none(
         self, app, auth_client, seed_user, seed_periods_today,

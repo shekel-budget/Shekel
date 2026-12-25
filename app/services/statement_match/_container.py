@@ -539,7 +539,7 @@ def _placed_or_held(
     here is a definition with no offerable row in this paycheck.
 
     **Placed only where the paycheck holds NO row of the definition and no
-    row of it answers the paycheck's start** (``one_off.holds_a_row_in``,
+    row of it is due on the paycheck's start** (``one_off.holds_a_row_in``,
     ``one_off.another_row_answers``: R-BAL24's one row per paycheck and the
     occurrence index's own predicate, asked at the door as the placement
     asks them at the screen).  A cancelled, credited, match-claimed or

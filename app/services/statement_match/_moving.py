@@ -184,7 +184,7 @@ def _apply_day(
       payment yet, and a SETTLEMENT is a movement ON this account -- which is how a
       checking bill's payment matched on the CARD's screen stays on the
       card, and the movement follows the row's new day
-      (``status_seam._covering._mirror_assertion``).
+      (``money_writer.state_bank_day``).
 
     Args:
         row: The member being moved.

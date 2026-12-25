@@ -24,7 +24,7 @@ import pytest
 from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from app.models.statement_import import BankStatementLine
-from app.services import bank_agreement, cash_ledger, status_seam
+from app.services import bank_agreement, cash_ledger, money_writer
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import StatementCoverage
 from app.services.money_moved import Side
@@ -105,8 +105,9 @@ def test_a_line_against_what_was_known(sent, not_in, held_by, counted):
 
 def _names(payment, account, side):
     """Mark *payment* as in *account*'s last typed balance, on *side*, and commit."""
-    status_seam.record_side_clearing(
-        transfer_sides(payment)[side], cash_ledger.governing_anchor(account.id).anchor_id,
+    money_writer.in_balance(
+        [transfer_sides(payment)[side].record.id],
+        cash_ledger.governing_anchor(account.id).anchor_id,
     )
     db.session.commit()
 

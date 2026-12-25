@@ -38,6 +38,7 @@ from app.services.transfer_service._balance_question import (
     record_yes,
     said_of_the_card,
 )
+from app.services.transfer_service._card_dates import say_it_is_not_in
 from app.services.transfer_service._endpoints import (
     _apply_endpoint_move,
     _resolve_endpoints,
@@ -587,7 +588,8 @@ def _apply_transfer_updates(
 
     # A caller-stated fact too: the settle below dates the card's side by it.  Before
     # the endpoint move, which lets go of a balance of the card it leaves.
-    transfer.after_balance_id = updates["said_of_the_card"].after_balance_id
+    if updates["said_of_the_card"].after_balance_id != transfer.after_balance_id:
+        say_it_is_not_in(transfer, updates["said_of_the_card"].after_balance_id)
 
     # ── from_account_id / to_account_id ────────────────────────────
     # A caller-stated fact like the flag above, and applied with it for the

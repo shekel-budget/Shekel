@@ -104,7 +104,7 @@ def side_movements(
     ``..._one_income_side_record``), exactly as a plan row holds its payment
     in ``Transaction.entries``.  Its readers: :attr:`TransferLeg.record`, the
     one removal act's list (``_records.parent_entries``) and the status
-    seam's write of a new record (``status_seam._side._cover_side``), so the
+    seam's write of a new record (``status_seam._side._record_side``), so the
     list a record is appended to, taken out of and read from is one list.
 
     Reading it LOADS the collection when nothing has (``lazy="select"``,

@@ -89,11 +89,10 @@ six readers spelled *a purchase is money leaving* and a covered paycheck read
 ``-figure``; ``X-bi-3c`` covered the two shadows of a TRANSFER.  A
 transfer's sides have their own arm since plan step ``balance:X-bi-6-4d-2``
 (:mod:`._side`, through ``transfer_service._status.apply_status_to_all_three``),
-which writes each side's record under the transfer's side link and asks this
-module only :func:`raises_basis`.  Each side's record moves the transfer's
-one figure in its own side's direction -- ``-figure`` off the from-account,
-``+figure`` into the to-account -- through the same producer a bill's and a
-paycheck's read.
+which writes each side's record under the transfer's side link.  Each side's
+record moves the transfer's one figure in its own side's direction --
+``-figure`` off the from-account, ``+figure`` into the to-account -- through
+the same producer a bill's and a paycheck's read.
 
 **A transfer's movements BOOK, each as its own pair, since plan step
 ``balance:X-bi-6-3``** (ruling **R-BAL45**'s shape C, built under
@@ -131,7 +130,7 @@ where it is EXPECTED to be paid from; for a correction of a settled row, the
 account its movement is on).  A named tender re-points a settled row's
 movement (``_re_point``: both clearing links released, the day re-graded
 against the new account's opening); the row's clearing link reaches only a movement on the row's
-account (``_links_the_row``); and a settled row is worth its
+account (:func:`_date_a_new_payment`); and a settled row is worth its
 covering movement's cash ON THE ACCOUNT ASKED ABOUT (ruling **R-CC40**).
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): no Flask imports;
@@ -164,13 +163,12 @@ from typing import Optional
 from sqlalchemy.orm.attributes import flag_modified
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import match_withdrawal, money_writer
 from app.services.match_press import Press
-from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
+from app.services.settle_day import recorded_settle_day
 from app.services.settle_day_writer import record_settle_day
 from app.services.status_seam._record import (
     Settlement,
@@ -180,125 +178,6 @@ from app.services.status_seam._record import (
 from app.utils.log_events import BUSINESS, EVT_CREDIT_UNMARKED, log_event
 
 logger = logging.getLogger(__name__)
-
-
-def _mirror_assertion(row: Transaction, movement: TransactionEntry) -> None:
-    """Bring *movement*'s settle-day pair and statement link up to the row's.
-
-    **A day that did not MOVE never lowers evidence, and a confirmation
-    RAISES it** -- the seam's own rule for the row, applied to its movement.
-    The ROW is what the matcher offers and the panel ticks (its mirror is
-    kept out of the purchase candidates), so the row's assertion is the one
-    that moves and the movement follows it:
-
-    * the row's day DIFFERS from the movement's -- a settle or a
-      settle-day correction: the movement takes the row's
-      pair, through ``record_settle_day`` so the pair keeps its one writer and
-      its books-boundary refusal, and the row's link with it (the row's own
-      release logic already decided that link for this move).  A covering
-      movement's purchase day IS its settle day (ruling R-BAL39), so the
-      correction moves both;
-    * the days are EQUAL and the row's basis RAISES the movement's -- a bank
-      line confirmed the day the panel had only bounded (``_moving``, finding
-      **N-332**): the movement takes the row's pair and the link stands, the
-      same change of basis the row itself records.  A raise is the row's
-      ``observed``, or any basis over a movement holding no evidence of its
-      own (:func:`~app.services.settle_day.is_evidence`); the three evidence
-      members are separated by provenance and not ranked, so nothing else
-      moves.  **The movement's own evidence is never lowered**, the contract
-      ``TestTheMirrorNeverLowersEvidence``
-      (``tests/test_services/test_covering_movement/test_who_wrote_the_figure.py``)
-      holds the seam to with a bank-observed movement planted under an ``entered`` row.  No
-      door on this tree writes that state -- the statement matcher and the
-      reconcile tick settle the ROW, a card tender only re-points its
-      movement (:func:`_re_point`), and the entry doors refuse a payment
-      record -- so on door-written data this arm and a copy of any differing
-      basis agree, and the planted case is the one that tells them apart
-      (measured at this leaf's review).  One rule for every row, not a
-      transfer branch;
-    * the days are EQUAL otherwise: the pair stands, and the movement takes
-      the row's link only where it holds none -- the reconcile panel ticked
-      the row on an asserted day, and the movement sits inside that assertion
-      too.  An identity re-submit (a popover Save with the status untouched)
-      lands here and changes nothing.
-
-    **The row's link reaches only a movement on the ROW's account** (plan
-    step ``credit_card:CC-5-3``, ruling **R-CC15**; :func:`_links_the_row`).
-    A movement on another account -- the card, for a bill charged to it --
-    carries its own link, if any (the statement matcher offers it since
-    ``CC-5-4a-1`` and writes no link, ruling **R-FV**), and the row's link
-    stays the row's: the checking statement the row's link names never showed money
-    that moved on the card, and ``fk_transaction_entries_reconciled_by``
-    holds the movement's link to the movement's account, so the copy would
-    be unstorable as well as false.  **A day move still WITHDRAWS such a
-    movement's own link** (ruling **R-FL**: the observation was of money on
-    a named day), and only the COPY is gated.
-
-    Asked only of a row in the settled band, which always carries a day: a
-    row leaving the band keeps no movement to bring up to it
-    (:func:`_undo_payment`).
-    """
-    if movement.settled_on != row.settled_on:
-        # A covering movement's purchase day IS its settle day (ruling
-        # R-BAL39: a bill's payment has no other day), so a correction moves
-        # both -- and ``ck_transaction_entries_settled_not_before_purchase``
-        # holds as the equality it always was.
-        movement.purchased_on = row.settled_on
-        record_settle_day(movement, recorded_settle_day(row))
-        movement.reconciled_by_id = (
-            row.reconciled_by_id if _links_the_row(row, movement) else None
-        )
-        return
-    row_day = recorded_settle_day(row)
-    if raises_basis(row_day, recorded_settle_day(movement)):
-        record_settle_day(movement, row_day)
-    if movement.reconciled_by_id is None and _links_the_row(row, movement):
-        movement.reconciled_by_id = row.reconciled_by_id
-
-
-def raises_basis(stated: SettleDay, held: SettleDay) -> bool:
-    """Return whether *stated*, on the SAME day as *held*, raises what the movement knows.
-
-    The equal-days arm of the mirror's rule, stated once for both arms of the
-    seam -- :func:`_mirror_assertion` for a row's covering movement and
-    ``_side`` for a transfer side's record (plan step
-    ``balance:X-bi-6-4d-2``): a bank line's ``observed`` raises any basis, and
-    any basis raises a movement holding no evidence of its own
-    (:func:`~app.services.settle_day.is_evidence`, a ``borrowed`` day).  The
-    three evidence members are separated by provenance and not ranked, so
-    nothing else moves, and a movement's own evidence is never lowered.
-
-    Args:
-        stated: The day the act resolved for the movement, on the same civil
-            day as *held*.
-        held: What the movement records now.
-
-    Returns:
-        ``True`` when the movement should take *stated*'s pair.
-    """
-    return stated != held and (
-        stated.basis is SettledDayBasisEnum.OBSERVED or not is_evidence(held)
-    )
-
-
-def _links_the_row(row: Transaction, movement: TransactionEntry) -> bool:
-    """Return whether the row's clearing link describes *movement* too.
-
-    The predicate :func:`_mirror_assertion` copies ``reconciled_by_id`` off
-    the row by: a statement that showed the ROW's money on the row's account
-    showed this movement exactly when the movement is on that account.  The
-    composite key ``fk_transaction_entries_reconciled_by`` says the same in
-    the storage tier; this is the seam's spelling, so the false state is
-    refused before the flush rather than by it.
-
-    Args:
-        row: The settled transaction.
-        movement: Its covering movement.
-
-    Returns:
-        ``True`` when the movement is on the row's own account.
-    """
-    return movement.account_id == row.account_id
 
 
 def _record_moved(row: Transaction) -> None:
@@ -356,8 +235,26 @@ def _record_onto(
     # rename of the plan no more rewrites this than renaming an envelope
     # rewrites its purchases.  Its day, likewise its own, is the mirror's.
     changed = record_figure(movement, settlement, row.name)
-    _mirror_assertion(row, movement)
+    if movement.id is None:
+        _date_a_new_payment(row, movement)
+    else:
+        money_writer.state_bank_day({movement.id: recorded_settle_day(row)})
     return changed
+
+
+def _date_a_new_payment(row: Transaction, movement: TransactionEntry) -> None:
+    """Give *row*'s new payment the row's day, and the balance the row was found in.
+
+    A bill ticked on Reconcile, corrected to ``$0.00`` and given an amount again takes
+    back the balance the tick named: the row kept it while it held no payment.  Only for a
+    payment on the ROW's account (ruling **R-CC15**): a checking statement never showed
+    money that moved on the card, and ``fk_transaction_entries_reconciled_by`` holds the
+    link to the payment's own account.
+    """
+    movement.purchased_on = row.settled_on
+    record_settle_day(movement, recorded_settle_day(row))
+    if movement.account_id == row.account_id:
+        movement.reconciled_by_id = row.reconciled_by_id
 
 
 def record_figure(
@@ -407,9 +304,9 @@ def _re_point(
     the account assigned.  What stays here is the row's half:
 
     * **the day graded is the ROW's**, which the seam has written before
-      anything reaches :func:`_cover` and which ``_mirror_assertion`` copies
-      onto the movement next: the day writer asks the boundary only when a
-      day is written, the mirror writes one only when the days differ, and a
+      anything reaches :func:`_cover` and which ``money_writer.state_bank_day``
+      puts on the movement next: that asks the boundary only when a day is
+      written, and writes one only when the days differ, and a
       tender correction on a settled row leaves them equal -- so without it
       a payment dated before the card's opening could be moved onto the card
       unrefused.  The row's day rather than the movement's OLD one, because a
@@ -462,8 +359,8 @@ def _cover(
 
     **A settle writes a NEW movement and a correction writes onto the one the
     settled row holds**, found by its mark: the figure and its source over the
-    old ones, the plan's name as it reads now, and ``_mirror_assertion`` for
-    the day.  The id survives a correction, so a match or a log line that named
+    old ones, the plan's name as it reads now, and ``money_writer.state_bank_day``
+    for the day.  The id survives a correction, so a match or a log line that named
     it still names it.  A row that is not settled holds no movement
     (step#6229), so a settle never meets one.
 
@@ -639,15 +536,25 @@ def _undo_payment(
         press.owe_event(taken_off)
 
 
+def _payment_ids(row: Transaction) -> list[int]:
+    """Return the id of *row*'s payment, by which the writer is told of it, or nothing.
+
+    A payment this same save made has none until it is flushed.  Only then is there a flush:
+    a save that corrects a payment writes its row once.
+    """
+    if any(movement.id is None for movement in row.covering_movements):
+        db.session.flush()
+    return [movement.id for movement in row.covering_movements]
+
+
 def record_clearing(row: Transaction, anchor_id: int) -> None:
     """Record WHICH statement showed *row*'s money, on the row and on its payment.
 
     The ONE writer of a transaction's ``reconciled_by_id`` outside the seam's
     own release arms (plan step **X-bi-3a**, ruling **R-FL**), for a plain
     row: the reconcile panel's transaction arm calls it.  A transfer side's
-    record is linked by the Transfer arm's twin,
-    ``_side.record_side_clearing`` (plan step ``balance:X-bi-6-4d-2``;
-    through a transfer shadow and this function until then).  The reconcile panel
+    record is linked by ``money_writer.in_balance`` alone, which this calls
+    for the row's payment.  The reconcile panel
     records the link AFTER the settle verb returns -- the verb is shared with
     the grid's Mark Paid, which no statement has shown -- and the settle has
     by then mirrored the row's money onto its covering movement, whose fact
@@ -672,8 +579,7 @@ def record_clearing(row: Transaction, anchor_id: int) -> None:
         anchor_id: The ``account_anchor_history`` row that was being read.
     """
     row.reconciled_by_id = anchor_id
-    for movement in row.covering_movements:
-        movement.reconciled_by_id = anchor_id
+    money_writer.in_balance(_payment_ids(row), anchor_id)
 
 
 def sync_covering_movement(
@@ -700,9 +606,9 @@ def sync_covering_movement(
       (``_cover``), or none for a ``$0.00`` figure.  A ``purchases`` record
       covers nothing: the row's purchases are the record, and only a settle
       states one, on a row that holds no payment yet (step#6229);
-    * **in the band with none** -- a settle-day correction, whose day and link
-      the mirror takes, or an identity re-submit, which moves nothing
-      (``_mirror_assertion``).
+    * **in the band with none** -- a settle-day correction, whose day the
+      payment takes, or an identity re-submit, which moves nothing
+      (``money_writer.state_bank_day``).
 
     **The seam does not call it for a row in the band neither before nor
     after the act**: such a row holds no movement, and reading it would cost a
@@ -737,8 +643,9 @@ def sync_covering_movement(
         _undo_payment(row, press, off_the_card=off_the_card)
         return
     if settlement is None:
-        for movement in row.covering_movements:
-            _mirror_assertion(row, movement)
+        money_writer.state_bank_day(
+            dict.fromkeys(_payment_ids(row), recorded_settle_day(row)),
+        )
         return
     # A record that STATES a figure names who wrote it (``Settlement`` refuses
     # one without the other), and only such a record has anything to mirror: a

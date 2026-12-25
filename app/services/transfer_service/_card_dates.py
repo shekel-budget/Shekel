@@ -45,6 +45,7 @@ from itertools import takewhile
 from app.enums import SettledDayBasisEnum
 from app.models.account import Account
 from app.models.transfer import Transfer
+from app.services import money_writer
 from app.services.balance_at import card_books_open_on, tick_day_on_a_card
 from app.services.cash_ledger import (
     AmountRule,
@@ -64,6 +65,7 @@ from app.services.transfer_service._side_days import (
     PairCardDates,
     PairDays,
 )
+from app.utils.balance_predicates import settled_status_ids
 
 
 def pair_card_dates(
@@ -167,22 +169,25 @@ def named_balance(transfer: Transfer) -> CashAnchorFact | None:
     )
 
 
-def balances_without_it(transfer: Transfer) -> frozenset[int]:
-    """Return each balance of the card *transfer* says its payment is not in.
+def say_it_is_not_in(transfer: Transfer, balance_id: int | None) -> None:
+    """Write the last balance of its card *transfer*'s payment was not in.
 
-    The one its ``after_balance_id`` names and every one before it: money sent after Jan
-    17's figure was read is not in Jan 10's either.
+    Of a payment not made yet it is said of a plan, and written here.  Of one made it is
+    said of the money, and the writer writes it, forgetting that one of those balances was
+    ever found to have it (step#6235's Decision).
 
     Args:
-        transfer: The transfer.
-
-    Returns:
-        The balances' ids, none where it names none.
+        transfer: The payment, in the status it is in before this act.
+        balance_id: The balance, or ``None`` where its days alone place it.
     """
-    if transfer.after_balance_id is None:
-        return frozenset()
-    ids = [fact.anchor_id for fact in cash_anchor_facts(transfer.to_account_id)]
-    return frozenset(ids[:ids.index(transfer.after_balance_id) + 1])
+    made = None
+    if transfer.status_id in settled_status_ids():
+        # A close at ``$0.00`` made none either.
+        made = transfer_sides(transfer)[1].record
+    if made is None:
+        transfer.after_balance_id = balance_id
+    else:
+        money_writer.not_in_balance(made.id, balance_id)
 
 
 @dataclass(frozen=True)

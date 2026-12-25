@@ -54,7 +54,8 @@ part from the one stored until step#6237 stores none (finding#6793).  Undoing th
 takes its records and figure away (step#6229) and leaves this key: it says what a balance
 the owner typed held, which the undo does not change.
 
-Flask-isolated; it writes one column and neither flushes nor commits.
+Flask-isolated; it writes one column and never commits, and flushes only as
+:func:`side_id_of` says.
 """
 
 from dataclasses import dataclass, replace
@@ -65,9 +66,10 @@ from typing import NamedTuple
 from app import ref_cache
 from app.enums import SettledDayBasisEnum, StatusEnum
 from app.exceptions import PageOutOfDate
+from app.extensions import db
 from app.models.account import Account
 from app.models.transfer import Transfer
-from app.services import liability_sign, status_seam
+from app.services import liability_sign, money_writer, status_seam
 from app.services.account_projection import is_revolving
 from app.services.cash_ledger import (
     AmountRule,
@@ -81,7 +83,7 @@ from app.services.cash_ledger import (
 from app.services.money_moved import Side, share_of
 from app.services.pay_calendar import FiledRow, PayCalendar, calendar_for
 from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
-from app.services.transfer_legs import transfer_sides
+from app.services.transfer_legs import TransferLeg, transfer_sides
 from app.services.transfer_service._card_dates import dated_from, named_balance
 from app.services.transfer_service._side_days import PairDays, SideDay
 from app.services.transfer_service._status import days_by_date
@@ -615,14 +617,36 @@ def record_yes(transfer: Transfer, said: BalanceAnswer | None) -> None:
 
     On the card's side of the payment, so asked once its records are written.  The bank's
     line, matched later, says nothing against it, and a No or a later day he types ends it
-    (``status_seam._side._follow_day``).
+    (``money_writer.state_bank_day``).
 
     Args:
         transfer: The payment, marked Paid.
         said: His answer.  ``None`` or a No links nothing: a No is the transfer's own key's.
     """
-    if said is not None and said.already_in:
-        status_seam.record_side_clearing(transfer_sides(transfer)[1], said.balance_id)
+    if said is None or not said.already_in:
+        return
+    made = side_id_of(transfer_sides(transfer)[1])
+    if made is not None:
+        money_writer.in_balance([made], said.balance_id)
+
+
+def side_id_of(leg: TransferLeg) -> int | None:
+    """Return the id of *leg*'s record, by which the writer is told of it.
+
+    One this same save made has none until it is flushed.  Only then is there a flush: a save
+    that corrects a payment writes its transfer once.
+
+    Args:
+        leg: A side of a transfer marked Paid.
+
+    Returns:
+        The id, or ``None`` for a ``$0.00`` close, which moved nothing for a balance to hold.
+    """
+    if leg.record is None:
+        return None
+    if leg.record.id is None:
+        db.session.flush()
+    return leg.record.id
 
 
 def day_after_its_balance(transfer: Transfer, day: SettleDay) -> SettleDay:

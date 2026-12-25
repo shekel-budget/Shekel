@@ -26,17 +26,8 @@ for both sides, under ONE press.
   (``app.side_band_infrastructure.FIGURE_ARM``) holds the figure to the
   records at commit;
 * the DAY and how it is known -- the side's resolved day
-  (``transfer_service._side_days``) through ``settle_day_writer.record_settle_day``,
-  so the books boundary refuses a day the account's books do not reach; a
-  payment's purchase day IS its settle day (ruling **R-BAL39**), so
-  ``purchased_on`` follows a day that moves;
-* the STATEMENT LINK, which says a balance the owner typed already had the
-  money.  It outlives the bank's day (step#6768): a line can post after the
-  balance that had the payment, and says nothing against it.  A day the owner
-  types after that balance's own does, and ends it (:func:`_follow_day`).  A day
-  re-stated on the SAME day raises the basis by
-  :func:`._covering.raises_basis`, never lowering a side's own evidence
-  (``settle_day.is_evidence``);
+  (``transfer_service._side_days``) through ``money_writer.state_bank_day``,
+  which decides what a changed day does to the balance the side was found in;
 * NO RECORD on either side where nothing moved: a payment UNDONE, the transfer
   leaving the settled band (step#6229, ruling#2030; a revert un-dated both
   records and kept them until then, ruling **R-BAL61**), and a close at
@@ -70,23 +61,20 @@ a match named a movement, and the caller owns the session boundary.
 
 from __future__ import annotations
 
-from collections.abc import Collection
 from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy.orm.attributes import flag_modified
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum
 from app.extensions import db
-from app.models.account import Account, AccountAnchorHistory
+from app.models.account import Account
 from app.models.settled_figure import SettledFigure
 from app.models.transaction_entry import TransactionEntry
 from app.services import money_writer
 from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.match_press import Press
-from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
+from app.services.settle_day import SettleDay
 from app.services.settle_day_writer import record_settle_day
-from app.services.status_seam._covering import raises_basis
 from app.services.status_seam._record import Settlement
 from app.services.status_seam._refusals import (
     reject_future_settle_day,
@@ -135,12 +123,9 @@ def sync_side_records(
 
     Every refusal runs before the first write, for the seam's reason: a
     refused act leaves both records untouched.  That includes the books
-    boundary: each day this act will write is graded against its side's
-    endpoint here (``cash_ledger.reject_movement_before_books_open``, the
-    producer ``settle_day_writer.record_settle_day`` asks again at the write), so a
-    day the second side's books do not reach is refused before the first
-    side is written (the cp2a review's L1, measured: a settle naming the
-    from-side's day onto a to-side whose books open later left the new
+    boundary: a day the second side's books do not reach is refused before
+    the first side is written (the cp2a review's L1, measured: a settle naming
+    the from-side's day onto a to-side whose books open later left the new
     from-side record staged when the to-side was refused).  The removal act
     is the exception: it refuses a line the press did not name before taking
     either record off, and the transfer's figure is written after it.
@@ -195,63 +180,24 @@ def sync_side_records(
     # figure here is one that moved.
     covers = settlement is not None and settlement.amount != 0
     withdraws = not now_settled or (settlement is not None and not covers)
-    # The sides this act writes a day onto, each with its day: every side
-    # when the act records a figure, none when an undo or a ``$0.00`` close
-    # takes both records off, else each side holding a record.  One list, read by the
-    # books grade and by the writes, so the grade asks of exactly the days
-    # the writes write.
     if covers:
-        written = tuple(zip(legs, days))
+        moved = _cover_sides(legs, days)
     elif withdraws:
-        written = ()
-    else:
-        written = tuple(
-            (leg, day) for leg, day in zip(legs, days)
-            if leg.record is not None
-        )
-    _reject_days_before_books(written)
-    if covers:
-        moved = [
-            _cover_side(leg, day, typed=_he_typed(day, days)) for leg, day in written
-        ]
-    elif withdraws:
-        moved = [_withdraw_sides(
+        moved = _withdraw_sides(
             legs, press,
             because=(
                 money_writer.RE_RECORDED if now_settled
                 else money_writer.UNDONE
             ),
-        )]
+        )
     else:
-        moved = [
-            _follow_day(leg.record, day, typed=_he_typed(day, days))
-            for leg, day in written
-        ]
+        # A ``$0.00`` close holds none to date.
+        moved = bool(held_records(legs)) and _state_days(legs, days)
     _follow_figure(transfer, settlement, now_settled=now_settled)
-    if any(moved):
+    if moved:
         # ``status_id`` for the row arm's reason (``_covering._record_moved``):
         # the one column every path here has loaded, re-written at its value.
         flag_modified(transfer, "status_id")
-
-
-def _reject_days_before_books(
-    written: "tuple[tuple[TransferLeg, SettleDay], ...]",
-) -> None:
-    """Refuse the act when a day it writes is one its side's books do not reach.
-
-    :func:`sync_side_records`' books grade, before its first write: each side
-    the act writes a day onto, with that day, asked of the side's endpoint
-    (``cash_ledger.reject_movement_before_books_open``) by the one predicate
-    the writes write by (:func:`_writes_day`), so the grade is of exactly the
-    days the writes write.
-
-    Raises:
-        ValidationError: When a written day is on or before its endpoint's
-            books.
-    """
-    for leg, day in written:
-        if _writes_day(leg.record, day):
-            reject_movement_before_books_open(_endpoint(leg).id, day.day)
 
 
 def _follow_figure(
@@ -288,51 +234,58 @@ def _state_figure(transfer, settlement: Settlement) -> None:
         transfer.settled_figure_pair = stated
 
 
-def _he_typed(
-    day: SettleDay, days: "tuple[Optional[SettleDay], Optional[SettleDay]]",
+def _cover_sides(
+    legs: "tuple[TransferLeg, TransferLeg]", days: "tuple[SettleDay, SettleDay]",
 ) -> bool:
-    """Return whether *day* is one the owner typed, for its own side or the other.
+    """Ensure each side holds one record, named for the side, on its day.
 
-    A borrowed day is as good as the one it follows: a card's side with no day of its
-    own takes the bank's day for checking, or the one he typed for checking.
-
-    Args:
-        day: One side's day.
-        days: Both sides' days in this act, which say whose day a borrowed one is.
-    """
-    word = SettledDayBasisEnum.ENTERED
-    if day.basis is not SettledDayBasisEnum.BORROWED:
-        return day.basis is word
-    return any(other is not None and other.basis is word for other in days)
-
-
-def _cover_side(leg: "TransferLeg", day: SettleDay, *, typed: bool) -> bool:
-    """Ensure *leg*'s side holds one record, named for the side, on *day*.
-
-    The record states no figure: the act's figure is the transfer's
-    (:func:`_state_figure`, ruling **R-BAL366**).  A side holding a record --
-    a correction of a settled transfer -- takes the side's leg label
-    as its name and its day, so its id survives and a match or a log
-    line naming it still names it.  A side holding none gets a new record,
-    filed under the transfer by its side link, on the side's endpoint
-    (:func:`_endpoint`), owned and authored by the transfer's owner, marked
-    ``covers_settlement``.
+    A record states no figure: the act's figure is the transfer's
+    (:func:`_state_figure`, ruling **R-BAL366**).  Sides holding records -- a
+    correction of a settled transfer -- keep them, so a match or a log line
+    naming one still names it.  Sides holding none each get a new one.
 
     Returns:
-        Whether the side's record -- its name, day or link -- netted a
-        change.
+        Whether a record -- its name, day or link -- netted a change.
     """
-    record = leg.record
-    if record is not None:
-        renamed = record.description != leg.name
-        record.description = leg.name
-        return _follow_day(record, day, typed=typed) or renamed
+    if any(leg.record is None for leg in legs):
+        # Before either is written: the second account's books may refuse its day.
+        for leg, day in zip(legs, days, strict=True):
+            reject_movement_before_books_open(_endpoint(leg).id, day.day)
+        for leg, day in zip(legs, days, strict=True):
+            _record_side(leg, day)
+        return True
+    dated = _state_days(legs, days)
+    renamed = False
+    for leg in legs:
+        renamed = renamed or leg.record.description != leg.name
+        leg.record.description = leg.name
+    return dated or renamed
+
+
+def _state_days(
+    legs: "tuple[TransferLeg, TransferLeg]", days: "tuple[SettleDay, SettleDay]",
+) -> bool:
+    """State the day each side's bank took the money; say whether either changed.
+
+    Both in one call: a day the second account's books do not reach is refused
+    before the first is written (the cp2a review's L1).
+    """
+    return bool(money_writer.state_bank_day({
+        leg.record.id: day for leg, day in zip(legs, days, strict=True)
+    }))
+
+
+def _record_side(leg: "TransferLeg", day: SettleDay) -> None:
+    """Write *leg*'s side a new record on *day*, on the side's endpoint.
+
+    Filed under the transfer by its side link, owned and authored by the
+    transfer's owner, marked ``covers_settlement``.
+    """
     transfer = leg.transfer
-    endpoint = _endpoint(leg)
     record = TransactionEntry(
         expense_transfer_id=None if leg.is_income else transfer.id,
         income_transfer_id=transfer.id if leg.is_income else None,
-        account_id=endpoint.id,
+        account_id=_endpoint(leg).id,
         # The transfer's OWNER: the record's account is the owner's
         # (``fk_transaction_entries_owner_account``), the side key makes it
         # the endpoint, and the endpoint is the owner's (ruling R-BAL107).
@@ -341,108 +294,14 @@ def _cover_side(leg: "TransferLeg", day: SettleDay, *, typed: bool) -> bool:
         user_id=transfer.user_id,
         covers_settlement=True,
         description=leg.name,
+        purchased_on=day.day,
     )
-    _follow_day(record, day, typed=typed)
+    record_settle_day(record, day)
     # Appended to the side's list, the one list the leg's record is read off
     # and the one removal act takes a record out of
     # (``transfer_legs.side_movements``, ruling#1984).
     side_movements(transfer, is_income=leg.is_income).append(record)
     db.session.add(record)
-    return True
-
-
-def _follow_day(record: TransactionEntry, day: SettleDay, *, typed: bool) -> bool:
-    """Bring *record*'s day pair to *day*, and end what it says of a balance *day* denies.
-
-    * The civil day DIFFERS -- a settle or a correction: the record takes the
-      pair, and its purchase day follows it (ruling **R-BAL39**).
-    * The day is the SAME: the pair is re-stated only where *day* raises the
-      basis (:func:`~._covering.raises_basis`).
-    * The link to a balance that had the money ends where the owner types a later day
-      (:func:`_he_dates_it_after`).  *Any new day ended it until step#6768*, so
-      $200.00 in the $800.00 typed for Jan 17 came off a second time once the bank's
-      line of Jan 18 was matched: $600.00 owed.
-    * Evidence that the money moved before the balance the record says it
-      was not yet out of ends that (:func:`_was_out_by_then`).
-
-    Args:
-        record: The side's record.
-        day: The day being written.
-        typed: Whether the owner typed it (:func:`_he_typed`).
-
-    Returns:
-        Whether the record's day pair or link netted a change.
-    """
-    if not _writes_day(record, day):
-        return False
-    moves = record.settled_on != day.day
-    if moves:
-        record.purchased_on = day.day
-    record_settle_day(record, day)
-    if typed and _he_dates_it_after(record, day):
-        record.reconciled_by_id = None
-    if _was_out_by_then(record, day):
-        record.after_balance_id = None
-    return True
-
-
-def _he_dates_it_after(record: TransactionEntry, day: SettleDay) -> bool:
-    """Return whether *day* is after the balance *record* is linked to.
-
-    Args:
-        record: The side's record.
-        day: A day the owner typed.
-
-    Returns:
-        ``False`` too for a record linked to no balance.
-    """
-    if record.reconciled_by_id is None:
-        return False
-    named = db.session.get(AccountAnchorHistory, record.reconciled_by_id)
-    return day.day > named.observed_on
-
-
-def _was_out_by_then(record: TransactionEntry, day: SettleDay) -> bool:
-    """Return whether *day* shows money left before the balance *record* names.
-
-    $200.00 not yet out of the $2,000.00 typed for Jan 14, and the bank's own line then
-    dates it Jan 13: the $2,000.00 had already lost it.  A line of Jan 14 itself does not
-    say the hour, so what the owner said stands (ruling#6700's rule for a card), and a day
-    borrowed from the card's side says nothing of this account's bank.
-
-    Args:
-        record: The side's record.
-        day: The day being written.
-
-    Returns:
-        ``False`` too for a record naming no balance.
-    """
-    if record.after_balance_id is None or not is_evidence(day):
-        return False
-    named = db.session.get(AccountAnchorHistory, record.after_balance_id)
-    return day.day < named.observed_on
-
-
-def _writes_day(record: Optional[TransactionEntry], day: SettleDay) -> bool:
-    """Return whether this arm writes *day*'s pair onto a side holding *record*.
-
-    The one predicate :func:`_follow_day` writes by and
-    :func:`sync_side_records`' books grade asks by, so the grade is of exactly
-    the days the writes write.  A side holding no record takes *day* with
-    the new record :func:`_cover_side` files; a record whose civil day
-    differs takes it; on the SAME day, only a day that raises the record's
-    basis (:func:`~._covering.raises_basis`) is written.
-
-    Args:
-        record: The side's record, or ``None`` when it holds none.
-        day: The day the act resolved for the side.
-
-    Returns:
-        Whether the record's day pair is (re-)written.
-    """
-    if record is None or record.settled_on != day.day:
-        return True
-    return raises_basis(day, recorded_settle_day(record))
 
 
 def _endpoint(leg: "TransferLeg") -> Account:
@@ -485,71 +344,3 @@ def _withdraw_sides(
         because=because, press=press,
     )
     return True
-
-
-def record_side_clearing(leg: "TransferLeg", anchor_id: int) -> None:
-    """Record WHICH statement showed one side of a transfer (ruling **R-FL**).
-
-    The side twin of :func:`._covering.record_clearing`.  A statement of
-    account X links the record on X, whose account is its side's endpoint.
-    Per SIDE and never mirrored to the other: a transfer leaves one bank and
-    arrives at another, and the other account's statement is a document nobody
-    read in this act.  A side holding no record -- a ``$0.00`` close -- keeps
-    no link (ruling **R-BAL141**): there is no money on that account for the
-    statement to have shown.  The caller settles first, so the record it links
-    exists.
-
-    The account is read off the assertion the link names, never passed beside
-    it: a caller handing both could pair one account's assertion with another
-    account (rule 14).
-
-    Args:
-        leg: The side, its record read as it stands now (live, off the
-            transfer's list for the side, **ruling#1984**).
-        anchor_id: The ``budget.account_anchor_history`` row that was read.
-    """
-    record = leg.record
-    if record is None:
-        return
-    statement_account_id = db.session.get(
-        AccountAnchorHistory, anchor_id,
-    ).account_id
-    if record.account_id == statement_account_id:
-        record.reconciled_by_id = anchor_id
-
-
-def release_side_clearing(leg: "TransferLeg", anchor_ids: Collection[int]) -> None:
-    """Take back that one of *anchor_ids* showed *leg*'s side, where one did.
-
-    :func:`record_side_clearing` undone, for a payment its owner now says was not in a
-    balance he had said it was in (step#6528).  Its day stands, and so does a link to a
-    balance that is none of these.
-
-    Args:
-        leg: The side.
-        anchor_ids: The ``budget.account_anchor_history`` rows that did not show it.
-    """
-    record = leg.record
-    if record is not None and record.reconciled_by_id in anchor_ids:
-        record.reconciled_by_id = None
-
-
-def record_side_left_out(leg: "TransferLeg", anchor_id: int | None) -> None:
-    """Record the last balance *leg*'s money was not yet out of, or that there is none.
-
-    What the owner says of the paying side (step#6528, ruling#6763).  Money not out of the
-    LAST balance typed for the account is out of none before it either, so a link saying
-    one had shown it goes.  A side holding no record, a ``$0.00`` close, moved nothing.
-
-    Args:
-        leg: The paying side, its record read as it stands now.
-        anchor_id: The account's last balance, or ``None`` where the side's day places it.
-    """
-    record = leg.record
-    if record is None:
-        return
-    record.after_balance_id = anchor_id
-    if anchor_id is not None:
-        record.reconciled_by_id = None
-    # The transfer's version covers its sides' records (:func:`sync_side_records`).
-    flag_modified(leg.transfer, "status_id")

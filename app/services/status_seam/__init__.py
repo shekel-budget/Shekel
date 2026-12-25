@@ -127,9 +127,6 @@ from app.services.status_seam._covering import (
     record_clearing,
 )
 from app.services.status_seam._side import (
-    record_side_clearing,
-    record_side_left_out,
-    release_side_clearing,
     sync_side_records,
 )
 from app.services.status_seam._way_back import (
@@ -153,9 +150,6 @@ __all__ = [
     "apply_status_change",
     "pending_payment_withdrawal",
     "record_clearing",
-    "record_side_clearing",
-    "record_side_left_out",
-    "release_side_clearing",
     "sync_side_records",
     "figure_for_status",
     "tender_for_status",

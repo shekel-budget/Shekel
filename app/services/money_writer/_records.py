@@ -2,6 +2,7 @@
 
 from collections.abc import Collection
 
+from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.orm.util import identity_key
 
 from app.extensions import db
@@ -43,3 +44,23 @@ def records(side_ids: Collection[int]) -> list[TransactionEntry]:
 def transfer_of(record: TransactionEntry) -> Transfer | None:
     """Return the transfer *record* is a side of; a purchase or a bill's payment has none."""
     return record.expense_transfer or record.income_transfer
+
+
+def raise_plans_version(record: TransactionEntry) -> None:
+    """Raise the version of the bill or transfer whose popup shows *record*.
+
+    The popup posts its plan's version, so a save drawn before this change must find it
+    raised, whatever the plan's own columns did.  Never an envelope's for a purchase: what a
+    match made is taken back only while its version stands, so an envelope a purchase had
+    raised would outlive the undo that should remove it.
+
+    ``status_id`` is written again at its own value: the one column every caller has loaded.
+
+    Args:
+        record: A record this act changed.
+    """
+    plan = transfer_of(record)
+    if plan is None and record.covers_settlement:
+        plan = record.transaction
+    if plan is not None:
+        flag_modified(plan, "status_id")

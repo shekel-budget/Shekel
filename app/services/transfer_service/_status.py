@@ -19,7 +19,7 @@ side's record and settle day move with it here on every status move.  Two
 acts that move no status write a side's record elsewhere: a delete takes it
 off the books (``_delete``, through ``money_writer.remove``), and a reconcile
 marks it cleared by a statement (``_settle.record_leg_clearing``, through
-``status_seam.record_side_clearing``).  Plan step
+``money_writer.in_balance``).  Plan step
 X-f2-c3 then made ``transfer_service`` a PACKAGE (**N-152** / **N-156**) and
 this module a leaf of it; the responsibility is unchanged and the file moved from
 ``app/services/_transfer_status.py``.
@@ -69,9 +69,9 @@ from app.services.transfer_legs import TransferLeg, side_legs, transfer_sides
 from app.services.transfer_service._card_dates import (
     DatedPayment,
     balance_it_came_after,
-    balances_without_it,
     pair_card_dates,
     repeats_on_due_dates,
+    say_it_is_not_in,
 )
 from app.services.transfer_service._side_days import (
     NO_DAYS,
@@ -439,20 +439,17 @@ def apply_status_to_all_three(
     days, after = (
         _resolved_days(legs, stated, settlement) if settles else (NO_DAYS, None)
     )
+    if settles:
+        # Kept when the payment is undone, where the figure is not: it is what
+        # the owner said about the plan, not about the payment, and the next
+        # Paid reads it (step#6229's first Decision).
+        say_it_is_not_in(transfer, None if after is None else after.anchor_id)
     # The sides BEFORE the transfer's status, so the arm reads the status the
     # act is leaving.
     status_seam.sync_side_records(
         legs, new_status_id, days=tuple(days), settlement=settlement,
         press=press,
     )
-    if settles:
-        # Kept when the payment is undone, where the figure is not: it is what
-        # the owner said about the plan, not about the payment, and the next
-        # Paid reads it (step#6229's first Decision).
-        transfer.after_balance_id = None if after is None else after.anchor_id
-        # A balance it is not in did not show it: a Yes given as that one, or one
-        # before it, was typed had linked the two.
-        status_seam.release_side_clearing(legs[1], balances_without_it(transfer))
     status_seam.apply_status_change(transfer, new_status_id)
 
 

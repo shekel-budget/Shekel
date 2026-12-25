@@ -521,13 +521,6 @@ def update_entry(
     # would otherwise carry through -- of which production has none.
     _reject_future_posting_day(resulting_posting_day)
 
-    # The edit that makes a recorded clearing fact FALSE: the day moving.  It
-    # releases it below; see the comment there for why releasing rather than
-    # refusing.  A move releases it too, in the one write of the account.
-    releases_the_link = (
-        "settle_day" in valid_updates
-        and resulting_posting_day != entry.settled_on
-    )
     # **The tick's MOVE, before the loop** (task#3142): through the
     # one write of a movement's account, which grades the day the purchase
     # ends with on the new account's books, withdraws every match naming it
@@ -560,7 +553,7 @@ def update_entry(
         # -- but the point of the branch is that the pair has exactly one writer,
         # not that the constraint would catch a second one.
         if field == "settle_day":
-            record_settle_day(entry, value)
+            money_writer.state_bank_day({entry.id: value})
             continue
         # ``figure`` is the amount AND who wrote it (plan step **X-bi-3e-1**,
         # ruling **R-BAL61**): the source moves exactly when the figure is
@@ -579,50 +572,6 @@ def update_entry(
             )
             continue
         setattr(entry, field, value)
-    # **Moving the posting day RELEASES the clearing fact** (plan step X-f3a-1,
-    # ruling **R-FL**).  ``reconciled_by_id`` records that a named statement was
-    # seen to show this purchase ON that day; a user moving the day is
-    # correcting the observation, not confirming it, and the two facts must not
-    # be left to disagree.
-    #
-    # **Releasing rather than refusing is deliberate, and the alternative was
-    # measured.**  A link whose day the date rule would not pick is
-    # UNRENDERABLE while an assertion resets the ledger -- the fold emits the
-    # purchase on its settle day and the correction on the statement's, so the
-    # balance stops equalling what the user asserted (see
-    # ``StatementCoverage._index_holding`` for the theorem and the
-    # production figure).  Refusing the edit would trap a user who is doing
-    # exactly what the panel's own copy asks -- *"correct it if your statement
-    # shows a different day"* -- so the day wins and the observation is dropped
-    # back to UNKNOWN, where the date rule answers it exactly as it did before
-    # any of this shipped.  Re-ticking on the next statement records it again.
-    #
-    # It fires on ANY move of the DAY, including to ``None``, which is also what
-    # ``ck_transaction_entries_cleared_needs_settle_day`` requires.
-    #
-    # **It does NOT fire when only the BASIS moves** (plan step **X-az**).  The
-    # link records that a named statement was seen to show this purchase ON a
-    # named day; re-stating the same day on a better-known basis agrees with
-    # that observation rather than contradicting it.  That is the case the
-    # statement matcher produces when a bank line CONFIRMS a day the reconcile
-    # panel had recorded as an upper bound -- the day is unchanged, the basis
-    # rises from ``asserted`` to ``observed``, and releasing the link there
-    # would drop a true observation for a write that strengthened it.  The
-    # predicate above compares ``resulting_posting_day`` with the stored day for
-    # exactly that reason, where a naive ``valid_updates["settle_day"] !=
-    # <the stored pair>`` would compare the BASIS too and release on a
-    # confirmation.
-    #
-    # **Putting a purchase on the CARD released it too, and that arm was a 500
-    # fix** (found by X-f3b's trace, 2026-08-15): the flag flipped on beside a
-    # standing link, which ``ck_transaction_entries_card_purchase_clears_nowhere``
-    # refused, raised an unhandled ``IntegrityError`` (reproduced on a
-    # production clone against entry 87).  The flag and its CHECK went at
-    # step#1034, and the tick's move releases the link in the one write
-    # of the account (``money_writer.move_account``), for the same
-    # reason: a statement of the old account never showed money on the new one.
-    if releases_the_link:
-        entry.reconciled_by_id = None
     db.session.flush()
 
     log_event(

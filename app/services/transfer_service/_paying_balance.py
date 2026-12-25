@@ -25,7 +25,8 @@ the Yes unstored it read $1,800.00.
 **The balance asked about is the last typed for the account**, and only where the payment was
 sent on or before its day: one sent after it was plainly not out of it.
 
-Flask-isolated; it neither flushes nor commits.
+Flask-isolated; it never commits, and flushes only as
+:func:`~._balance_question.side_id_of` says.
 """
 
 from dataclasses import dataclass
@@ -36,7 +37,7 @@ from app.enums import SettledDayBasisEnum
 from app.exceptions import PageOutOfDate
 from app.models.account import Account
 from app.models.transfer import Transfer
-from app.services import liability_sign, status_seam
+from app.services import liability_sign, money_writer
 from app.services.cash_ledger import CashAnchorFact, cash_anchor_facts
 from app.services.money_moved import share_of
 from app.services.settle_day import recorded_settle_day
@@ -47,6 +48,7 @@ from app.services.transfer_service._balance_question import (
     a_balance_has,
     records_reach,
     said_as,
+    side_id_of,
 )
 from app.utils.balance_predicates import is_projected, settled_status_ids
 
@@ -217,12 +219,12 @@ def record_paying_answer(transfer: Transfer, said: BalanceAnswer | None) -> None
     """
     if said is None:
         return
-    paying = transfer_sides(transfer)[0]
+    paying = side_id_of(transfer_sides(transfer)[0])
+    if paying is None:
+        return
+    money_writer.not_in_balance(paying, None if said.already_in else said.balance_id)
     if said.already_in:
-        status_seam.record_side_left_out(paying, None)
-        status_seam.record_side_clearing(paying, said.balance_id)
-    else:
-        status_seam.record_side_left_out(paying, said.balance_id)
+        money_writer.in_balance([paying], said.balance_id)
 
 
 def said_the_same(transfer: Transfer, said: BalanceAnswer | None) -> bool:

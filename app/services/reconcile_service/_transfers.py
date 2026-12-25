@@ -202,7 +202,7 @@ def _settle_one(
     # service, the one door onto a side's payment record (``CLAUDE.md``'s
     # transfer invariant 4).  Only this leg takes it, even though the settle
     # above moved both: the other leg is on another account, whose own
-    # statement nobody read in this act.  ``status_seam.record_side_clearing``
+    # statement nobody read in this act.  ``money_writer.in_balance``
     # carries why that asymmetry is correct.
     transfer_service.record_leg_clearing(leg, statement.anchor.anchor_id)
     # And the balance of the CARD's he says had it, where the tick is on the paying

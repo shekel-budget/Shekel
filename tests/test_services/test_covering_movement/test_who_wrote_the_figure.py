@@ -212,7 +212,7 @@ class TestTheMirrorNeverLowersEvidence:
             # A STATE NO DOOR MAKES, kept because it is what the case is about: the
             # payment knows more of its day than the bill's own copy does.  Only here
             # do the seam's rule and a plain copy of the bill's day part
-            # (``_mirror_assertion``).  It goes with the bill's copy, at step#6236.
+            # (``money_writer.state_bank_day``).  It goes with the bill's copy, at step#6236.
             record_settle_day(txn, an_entered_day(day))
             txn.reconciled_by_id = None
             db.session.flush()

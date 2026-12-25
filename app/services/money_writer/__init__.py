@@ -11,7 +11,9 @@ decide it again.
 * :func:`attach`: these records ARE these bank lines (a match), and what the match made;
 * :func:`release`: these records leave whatever bank lines they were joined to;
 * :func:`remove`: these records leave the books, their bank lines freed first;
-* :func:`move_account`: the money was on another account, its bank lines freed likewise.
+* :func:`move_account`: the money was on another account, its bank lines freed likewise;
+* :func:`state_bank_day`: the day the bank took it;
+* :func:`in_balance` and :func:`not_in_balance`: which typed balance had it, or had not.
 
 **Who decides, and who writes.**  A door reads what is there, refuses what it refuses, and
 asks for an act by name; this package writes it.  An act told what is already true writes
@@ -28,6 +30,8 @@ caller owns the session boundary; an act that flushes says so.
 """
 
 from ._account import move_account
+from ._balance_link import in_balance, not_in_balance
+from ._bank_day import state_bank_day
 from ._bank_line import Joined, Made, attach, release
 from ._freeing import LEFT_THE_BOOKS, RE_RECORDED, UNDONE
 from ._removal import remove
@@ -39,7 +43,10 @@ __all__ = [
     "RE_RECORDED",
     "UNDONE",
     "attach",
+    "in_balance",
     "move_account",
+    "not_in_balance",
     "release",
     "remove",
+    "state_bank_day",
 ]

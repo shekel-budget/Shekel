@@ -487,7 +487,7 @@ def _survivor(seed_user, to_account, period, day, *, name):
     template.name = name
     xfer = generate_transfer_of(template, period)
     template.recurrence_rule = None
-    xfer.due_date = day
+    xfer.stated_due_date = day
     xfer.occurs_on = day
     db.session.commit()
     assert xfer.is_placed is True

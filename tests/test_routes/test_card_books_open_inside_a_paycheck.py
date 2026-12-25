@@ -590,7 +590,7 @@ class TestWhichRowSpeaksForAnOccurrence:
             if column.key not in ("id", "version_id", "created_at", "updated_at")
         }
         db.session.add(Transaction(**{
-            **copied, "is_deleted": True, "due_date": _JAN_16, "on_card_from": _JAN_16,
+            **copied, "is_deleted": True, "stated_due_date": _JAN_16, "on_card_from": _JAN_16,
         }))
         db.session.commit()
 

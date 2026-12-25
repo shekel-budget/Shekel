@@ -249,7 +249,7 @@ def create_transfer(spec: TransferSpec) -> Transfer:
         amount_ownership=ownership,
         category_id=spec.category_id,
         notes=spec.notes,
-        due_date=spec.due_date,
+        stated_due_date=spec.due_date,
         occurs_on=spec.occurs_on,
         on_card_from=spec.on_card_from,
         first_due_on=spec.first_due_on,

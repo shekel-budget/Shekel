@@ -440,7 +440,7 @@ def state_due_date(row: Transaction, due: date) -> None:
         row: A placed :class:`~app.models.transaction.Transaction`.
         due: The day it is due, which is the occurrence it answers.
     """
-    row.due_date = due
+    row.stated_due_date = due
     row.occurs_on = due
 
 
@@ -527,7 +527,7 @@ def place_row_of(
     """
     due = due_date_for(due_date, period)
     row = Transaction(
-        **unruled_row_fields(definition, due)._asdict(),
+        **unruled_row_fields(definition, due).columns(),
         user_id=definition.user_id,
         template_id=definition.id,
         pay_period_id=period.period_id,

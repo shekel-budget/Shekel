@@ -154,7 +154,7 @@ def _row(  # pylint: disable=too-many-arguments
     """
     txn = generate_row_of(template, period)
     txn.amount_ownership = AmountOwnership.own(Decimal(amount))
-    txn.due_date = due_date
+    txn.stated_due_date = due_date
     txn.status_id = ref_cache.status_id(status)
     txn.is_override = is_override
     txn.is_deleted = is_deleted
@@ -196,7 +196,7 @@ def _transfer_row(template, period, amount, due_date, *, is_override=False):
     """
     xfer = generate_transfer_of(template, period)
     xfer.amount_ownership = AmountOwnership.own(Decimal(amount))
-    xfer.due_date = due_date
+    xfer.stated_due_date = due_date
     xfer.is_override = is_override
     _db.session.flush()
     return xfer

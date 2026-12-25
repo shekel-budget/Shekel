@@ -290,7 +290,9 @@ class RowDating:
             Its :class:`RowDates`; *row*'s own where it is on that account already.
         """
         if destination_id(row) == self.account_id:
-            return RowDates(row.due_date, row.on_card_from, row.first_due_on)
+            return RowDates(
+                row.stated_due_date, row.on_card_from, row.first_due_on,
+            )
         today = self._today_for(row)
         if today is None:
             return RowDates(row.due_date, None, row.first_due_on)

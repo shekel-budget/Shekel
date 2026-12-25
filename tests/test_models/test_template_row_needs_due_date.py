@@ -245,7 +245,7 @@ class TestATransactionOfADefinitionIsDated:
             template = make_expense_template(db.session, seed_user)
             db.session.add(_make_transaction(
                 seed_user, seed_periods,
-                template_id=template.id, due_date=None,
+                template_id=template.id, stated_due_date=None,
             ))
             _flush_refused_as_null("due_date")
 
@@ -262,12 +262,12 @@ class TestATransactionOfADefinitionIsDated:
             template = make_expense_template(db.session, seed_user)
             txn = _make_transaction(
                 seed_user, seed_periods,
-                template_id=template.id, due_date=date(2026, 3, 15),
+                template_id=template.id, stated_due_date=date(2026, 3, 15),
             )
             db.session.add(txn)
             db.session.commit()
 
-            txn.due_date = None
+            txn.stated_due_date = None
             _flush_refused_as_null("due_date")
 
     def test_an_undated_row_that_names_no_link_at_all_is_refused(
@@ -284,7 +284,7 @@ class TestATransactionOfADefinitionIsDated:
         NULLs in column order, and ``template_id`` precedes ``due_date``.
         """
         with app.app_context():
-            txn = _make_transaction(seed_user, seed_periods, due_date=None)
+            txn = _make_transaction(seed_user, seed_periods, stated_due_date=None)
             db.session.add(txn)
             _flush_refused_as_null("template_id")
 
@@ -296,7 +296,7 @@ class TestATransactionOfADefinitionIsDated:
             template = make_expense_template(db.session, seed_user)
             txn = _make_transaction(
                 seed_user, seed_periods,
-                template_id=template.id, due_date=date(2026, 3, 15),
+                template_id=template.id, stated_due_date=date(2026, 3, 15),
             )
             db.session.add(txn)
             db.session.commit()
@@ -329,7 +329,7 @@ class TestATransferOfADefinitionIsDated:
             template = make_transfer_template(db.session, seed_user, savings)
             db.session.add(_make_transfer(
                 seed_user, seed_periods, savings,
-                transfer_template_id=template.id, due_date=None,
+                transfer_template_id=template.id, stated_due_date=None,
             ))
             _flush_refused_by(_XFER_CONSTRAINT)
 
@@ -349,12 +349,12 @@ class TestATransferOfADefinitionIsDated:
             template = make_transfer_template(db.session, seed_user, savings)
             xfer = _make_transfer(
                 seed_user, seed_periods, savings,
-                transfer_template_id=template.id, due_date=date(2026, 3, 15),
+                transfer_template_id=template.id, stated_due_date=date(2026, 3, 15),
             )
             db.session.add(xfer)
             db.session.commit()
 
-            xfer.due_date = None
+            xfer.stated_due_date = None
             _flush_refused_by(_XFER_CONSTRAINT)
 
     def test_linking_an_undated_transfer_to_a_definition_is_refused(
@@ -364,7 +364,7 @@ class TestATransferOfADefinitionIsDated:
         with app.app_context():
             savings = _savings(seed_user)
             template = make_transfer_template(db.session, seed_user, savings)
-            xfer = _make_transfer(seed_user, seed_periods, savings, due_date=None)
+            xfer = _make_transfer(seed_user, seed_periods, savings, stated_due_date=None)
             db.session.add(xfer)
             db.session.commit()
 
@@ -377,7 +377,7 @@ class TestATransferOfADefinitionIsDated:
         """The control against over-refusal: an ad-hoc transfer may carry no date."""
         with app.app_context():
             savings = _savings(seed_user)
-            xfer = _make_transfer(seed_user, seed_periods, savings, due_date=None)
+            xfer = _make_transfer(seed_user, seed_periods, savings, stated_due_date=None)
             db.session.add(xfer)
             db.session.commit()
             assert xfer.id is not None
@@ -392,7 +392,7 @@ class TestATransferOfADefinitionIsDated:
             template = make_transfer_template(db.session, seed_user, savings)
             xfer = _make_transfer(
                 seed_user, seed_periods, savings,
-                transfer_template_id=template.id, due_date=date(2026, 3, 15),
+                transfer_template_id=template.id, stated_due_date=date(2026, 3, 15),
             )
             db.session.add(xfer)
             db.session.commit()
@@ -436,7 +436,7 @@ class TestTheMigrationRoundTrips:
             # upgrade refuses naming the transactions constraint.
             undated_txn = _make_transaction(
                 seed_user, seed_periods,
-                template_id=txn_template.id, due_date=None,
+                template_id=txn_template.id, stated_due_date=None,
             )
             db.session.add(undated_txn)
             db.session.commit()
@@ -461,7 +461,7 @@ class TestTheMigrationRoundTrips:
             # transaction, so the rollback is what un-binds it.
             undated_xfer = _make_transfer(
                 seed_user, seed_periods, savings,
-                transfer_template_id=xfer_template.id, due_date=None,
+                transfer_template_id=xfer_template.id, stated_due_date=None,
             )
             db.session.add(undated_xfer)
             db.session.commit()
@@ -488,13 +488,13 @@ class TestTheMigrationRoundTrips:
 
             db.session.add(_make_transaction(
                 seed_user, seed_periods,
-                template_id=txn_template.id, due_date=None,
+                template_id=txn_template.id, stated_due_date=None,
             ))
             _flush_refused_by(_TXN_CONSTRAINT)
             db.session.rollback()
 
             db.session.add(_make_transfer(
                 seed_user, seed_periods, savings,
-                transfer_template_id=xfer_template.id, due_date=None,
+                transfer_template_id=xfer_template.id, stated_due_date=None,
             ))
             _flush_refused_by(_XFER_CONSTRAINT)

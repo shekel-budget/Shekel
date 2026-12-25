@@ -375,7 +375,7 @@ def _apply_remaining_fields(
     # not move it; an ad-hoc transfer answers no occurrence.
     if "due_date" in updates:
         new_due = updates["due_date"]
-        transfer.due_date = new_due
+        transfer.stated_due_date = new_due
         if date_moves:
             transfer.occurs_on = new_due
 

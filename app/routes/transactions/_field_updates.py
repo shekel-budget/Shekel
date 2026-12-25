@@ -252,7 +252,12 @@ def _write_the_rows_fields(txn: Transaction, data: dict, *, placed: bool) -> Non
             write.
     """
     for field, value in data.items():
-        if field in _SEAM_OWNED_FIELDS or (placed and field == "due_date"):
+        if field in _SEAM_OWNED_FIELDS:
+            continue
+        if field == "due_date":
+            # The form's word for it; the row states it under a name of its own.
+            if not placed:
+                txn.stated_due_date = value
             continue
         setattr(txn, field, value)
 

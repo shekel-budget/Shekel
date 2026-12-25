@@ -81,7 +81,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
                 seed_user, db.session, seed_periods[6], "Groceries",
                 Decimal("200.00"),
             )
-            envelope.due_date = date(2026, 4, 5)
+            envelope.stated_due_date = date(2026, 4, 5)
             add_entry(
                 db.session, seed_user, envelope, Decimal("60.00"), date(2026, 4, 1),
             )

@@ -87,7 +87,7 @@ def _make_transaction(seed_user, seed_periods, **overrides):
         "category_id": seed_user["categories"]["Rent"].id,
         "transaction_type_id": expense_type.id,
         "amount_ownership": AmountOwnership.own(Decimal("300.00")),
-        "due_date": period.start_date,
+        "stated_due_date": period.start_date,
         "occurs_on": period.start_date,
     }
     fields.update(overrides)
@@ -213,7 +213,7 @@ def _insert_transaction_row(seed_user, seed_periods, *, figure, source_id,
         "transaction_type_id": expense_type.id,
         "estimated_amount": figure,
         "amount_source_id": source_id,
-        "due_date": seed_periods[0].start_date,
+        "stated_due_date": seed_periods[0].start_date,
         "occurs_on": seed_periods[0].start_date,
     }
     # Overrides FIRST: ``settle_day_columns`` reads ``settled_on`` to decide
@@ -258,7 +258,7 @@ def _insert_transfer_row(data, *, figure, source_id, **overrides):
         # constraints and matched one would be green only by the order
         # PostgreSQL reports them in, which is not the control.  Legal in
         # every respect but the pairing under test.
-        "due_date": data["periods"][0].start_date,
+        "stated_due_date": data["periods"][0].start_date,
     }
     values.update(overrides)
     return db.session.execute(insert(Transfer).values(**values))

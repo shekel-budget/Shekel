@@ -238,7 +238,7 @@ def _date_again(row: Transaction, dates: RowDates) -> None:
     if row.is_placed:
         state_due_date(row, dates.due_date)
         return
-    row.due_date = dates.due_date
+    row.stated_due_date = dates.due_date
     row.on_card_from = dates.on_card_from
 
 

@@ -260,7 +260,7 @@ class TestTheSubtotalsCountEveryAttributedRow:
             seed_user, db.session, seed_periods[2], "Groceries",
             Decimal("200.00"),
         )
-        txn.due_date = date(2026, 2, 10)
+        txn.stated_due_date = date(2026, 2, 10)
         add_entry(
             db.session, seed_user, txn, Decimal("120.00"), date(2026, 1, 31),
         )

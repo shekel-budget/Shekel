@@ -237,6 +237,31 @@ def _derive_unruled_fields(template, xfer) -> DerivedTransferFields:
     )
 
 
+def _what_differs(
+    fields: DerivedTransferFields, xfer: Transfer,
+) -> dict[str, object]:
+    """Return the *fields* that *xfer* does not already hold.
+
+    What both maintain paths send ``transfer_service.update_transfer``, so a
+    transfer equal to its definition is not written at all.  **The due date is
+    compared with the one the transfer STATES**, not the one it shows
+    (:class:`~app.models._due_date.DueDatedMixin`): what is sent is stored.
+
+    Args:
+        fields: What the definition says about the transfer.
+        xfer: The transfer, before any write.
+
+    Returns:
+        ``{update_transfer's name for the field: its value}``.
+    """
+    held = {field: getattr(xfer, field) for field in fields._fields}
+    held["due_date"] = xfer.stated_due_date
+    return {
+        field: value for field, value in fields._asdict().items()
+        if held[field] != value
+    }
+
+
 def propagate_to_unruled_template(template, transfers) -> "list[int]":
     """Apply a RULE-LESS template's definition to the transfers it created.
 
@@ -307,13 +332,7 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
         reattributed=_rows_the_definition_reattributes(transfers, template),
     )
     for xfer in work.update:
-        changed = {
-            field: value
-            for field, value in _derive_unruled_fields(
-                template, xfer,
-            )._asdict().items()
-            if getattr(xfer, field) != value
-        }
+        changed = _what_differs(_derive_unruled_fields(template, xfer), xfer)
         if changed:
             # The DEFINITION is speaking, not a human.  It used to say so with
             # an ``amount_authored=False`` kwarg riding beside a figure; the
@@ -688,11 +707,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     """
     updated = []
     for xfer in work.update:
-        changed = {
-            field: value
-            for field, value in derived.kept[xfer.id]._asdict().items()
-            if getattr(xfer, field) != value
-        }
+        changed = _what_differs(derived.kept[xfer.id], xfer)
         if not changed:
             continue
         # The DEFINITION is speaking; see the propagate pass above.  The

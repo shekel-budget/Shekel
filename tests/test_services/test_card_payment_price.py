@@ -348,7 +348,7 @@ class TestEverythingOnTheCard:
         first = _row(template, date(2026, 1, 16))
         second = _row(template, date(2026, 1, 30))
         second.pay_period_id = seed_periods[1].id
-        second.due_date = date(2026, 1, 16)
+        second.stated_due_date = date(2026, 1, 16)
         db.session.commit()
         ctx = BalanceContext.build(template.user_id, as_of=_JAN_1)
 

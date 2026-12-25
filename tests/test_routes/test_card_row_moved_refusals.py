@@ -147,7 +147,7 @@ class TestADayAnotherRowAnswers:
         )
         row.occurs_on = date(2026, 1, 10)
         sibling = _a_second_row_of(row, seed_periods[3], _JAN_16, seed_user)
-        sibling.due_date = _FEB_13
+        sibling.stated_due_date = _FEB_13
         db.session.commit()
 
         modal = _modal(auth_client, seed_periods[1])
@@ -284,7 +284,7 @@ class TestADayAnotherRowAnswers:
         the batch does.
         """
         kept, other = _two_survivors_in_one_paycheck(seed_user, seed_periods)
-        kept.due_date = _FEB_1
+        kept.stated_due_date = _FEB_1
         kept.occurs_on = date(2026, 1, 10)
         db.session.commit()
         assert kept.id < other.id
@@ -307,10 +307,10 @@ class TestADayAnotherRowAnswers:
         alone.
         """
         kept, other = _two_survivors_in_one_paycheck(seed_user, seed_periods)
-        kept.due_date = _FEB_1
+        kept.stated_due_date = _FEB_1
         kept.occurs_on = date(2026, 1, 10)
         other.pay_period_id = seed_periods[3].id
-        other.due_date = _FEB_13
+        other.stated_due_date = _FEB_13
         other.occurs_on = _FEB_1
         db.session.commit()
 
@@ -330,7 +330,7 @@ def _two_survivors_in_one_paycheck(seed_user, seed_periods):
     second = generate_transfer_of(template, seed_periods[0])
     template.recurrence_rule = None
     second.pay_period_id = seed_periods[1].id
-    second.due_date = _JAN_20
+    second.stated_due_date = _JAN_20
     second.occurs_on = _JAN_20
     db.session.commit()
     assert first.is_placed is True

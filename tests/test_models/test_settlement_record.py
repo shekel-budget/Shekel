@@ -128,7 +128,7 @@ def _make_transaction(seed_user, seed_periods, **overrides):
         "category_id": seed_user["categories"]["Rent"].id,
         "transaction_type_id": expense_type.id,
         "estimated_amount": Decimal("300.00"),
-        "due_date": seed_periods[0].start_date,
+        "stated_due_date": seed_periods[0].start_date,
         "occurs_on": seed_periods[0].start_date,
     }
     fields.update(overrides)

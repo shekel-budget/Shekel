@@ -369,7 +369,7 @@ def _put_on_its_definitions_account(txn: Transaction) -> None:
     """
     dates = RowDating.of(txn.template).of_a_row_put_here(txn)
     txn.account = db.session.get(Account, txn.template.account_id)
-    txn.due_date = dates.due_date
+    txn.stated_due_date = dates.due_date
     txn.on_card_from = dates.on_card_from
 
 

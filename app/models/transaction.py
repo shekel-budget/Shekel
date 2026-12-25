@@ -17,6 +17,7 @@ from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.models.amount_ownership import from_columns
 from app.models._derived_flag import DerivedFlag
+from app.models._due_date import DueDatedMixin
 from app.models._transaction_table_args import transaction_table_args
 from app.models.mixins import (
     OptimisticLockMixin,
@@ -24,13 +25,13 @@ from app.models.mixins import (
     SoftDeleteOverridableMixin,
     TimestampMixin,
 )
-from app.models.pay_period import PayPeriod
 from app.models.paycheck_leftover_choice import PaycheckLeftoverChoice
 from app.models.transaction_entry import TransactionEntry
 from app.utils.dates import days_paid_before_due
 
 
 class Transaction(
+    DueDatedMixin,
     OptimisticLockMixin,
     SettleDatedMixin,
     SoftDeleteOverridableMixin,
@@ -391,7 +392,8 @@ class Transaction(
     # day (ruling **R-BAL22**; the cutover at ``X-bi-7d-2`` dated every bare
     # row so), or on a card today once that paycheck has started
     # (**ruling#2965**, ``one_off.due_date_for``).
-    due_date = db.Column(db.Date, nullable=False)
+    # Every reader asks :attr:`due_date` instead (``DueDatedMixin`` says why).
+    stated_due_date = db.Column("due_date", db.Date, nullable=False)
     # WHICH OCCURRENCE this row is: a GENERATED row's is the date the
     # template's cadence named when the recurrence engine wrote it (plan step
     # **R17**, the first leaf of **R5**); a one-off's is its due date (ruling
@@ -858,24 +860,6 @@ class Transaction(
         if not self.recurs or not self.tracks_purchases:
             return None
         return self.leftover_choice
-
-    @property
-    def payday(self) -> date:
-        """The first day of the paycheck this row is in NOW.
-
-        ``row.pay_period`` keeps naming the old paycheck after
-        ``row.pay_period_id`` is written, until the row is expired, and the doors
-        that move a row ask what it takes in its new one before that: so it is
-        read only where it still names the column's, and the column's is fetched
-        where it does not.  Read through the row first because the row then HOLDS
-        its paycheck: the session keeps no hold of its own, and a page asking
-        each row several times fetched one paycheck once a question (the grid's
-        141 statements were 181, measured 2026-12-24 with every item changed).
-        """
-        period = self.pay_period
-        if period is None or period.id != self.pay_period_id:
-            period = db.session.get(PayPeriod, self.pay_period_id)
-        return period.start_date
 
     @DerivedFlag
     def visible_to_companion(self):

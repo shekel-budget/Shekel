@@ -115,7 +115,7 @@ class TestGridCells:
                 template, Decimal("450.00"),
                 effective_on=due + timedelta(days=30),
             )
-            xfer.due_date = due
+            xfer.stated_due_date = due
             # The state X-au-f-3's migration writes: the definition prices this
             # row, so the row stores no figure at all.
             declare_derived(xfer, AmountSourceEnum.TEMPLATE)

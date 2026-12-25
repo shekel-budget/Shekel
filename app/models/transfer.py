@@ -11,6 +11,7 @@ from sqlalchemy.ext.hybrid import hybrid_property
 
 from app.extensions import db
 from app.models._derived_flag import DerivedFlag
+from app.models._due_date import DueDatedMixin
 from app.models.amount_ownership import from_columns
 from app.models.settled_figure import settled_figure_from_columns
 from app.models.mixins import (
@@ -22,8 +23,8 @@ from app.models.mixins import (
 
 
 class Transfer(
-    UserScopedMixin, OptimisticLockMixin, SoftDeleteOverridableMixin,
-    TimestampMixin, db.Model,
+    DueDatedMixin, UserScopedMixin, OptimisticLockMixin,
+    SoftDeleteOverridableMixin, TimestampMixin, db.Model,
 ):
     """A transfer between two accounts within a pay period.
 
@@ -445,7 +446,8 @@ class Transfer(
     # was in ``transfer_service._POSTING_RELEVANT_FIELDS``, and a writer had to
     # follow it with a posting reconcile, until task#3075 deleted
     # the stored ledger's transfer doors.)
-    due_date = db.Column(db.Date, nullable=True)
+    # Every reader asks :attr:`due_date` instead (``DueDatedMixin`` says why).
+    stated_due_date = db.Column("due_date", db.Date, nullable=True)
     # WHICH OCCURRENCE this transfer is.  A GENERATED transfer's is the date
     # its template's cadence named when the transfer recurrence engine wrote
     # it: the parallel of ``Transaction.occurs_on``, which carries the full

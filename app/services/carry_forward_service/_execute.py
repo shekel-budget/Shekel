@@ -382,9 +382,11 @@ def _move_empty_row(row: Transaction, ctx: _CarryForwardContext) -> None:
         if due != row.due_date:
             state_due_date(row, due)
     elif row.occurs_on is None:
-        row.due_date = _undated_rows_day(row, ctx)
+        row.stated_due_date = _undated_rows_day(row, ctx)
     else:
-        row.due_date = day_on_a_card(row.due_date, _card_today(row, ctx))
+        row.stated_due_date = day_on_a_card(
+            row.due_date, _card_today(row, ctx),
+        )
     row.pay_period_id = ctx.target_period.period_id
 
 
@@ -798,7 +800,7 @@ def _create_target_override_row(
         category_id=source_txn.category_id,
         transaction_type_id=source_txn.transaction_type_id,
         amount_ownership=AmountOwnership.own(Decimal("0")),
-        due_date=_undated_rows_day(source_txn, ctx),
+        stated_due_date=_undated_rows_day(source_txn, ctx),
         is_override=True,
         is_deleted=False,
     )

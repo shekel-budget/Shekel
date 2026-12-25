@@ -151,6 +151,20 @@ class DerivedRowFields(NamedTuple):
     on_card_from: date | None
     first_due_on: date | None
 
+    def columns(self) -> dict[str, object]:
+        """Return these fields by the names a row is WRITTEN under.
+
+        What every write path splats.  The due date alone has a second name: a row
+        shows ``due_date``, which nothing may assign, and states ``stated_due_date``
+        (:class:`~app.models._due_date.DueDatedMixin`).
+
+        Returns:
+            ``{attribute: value}``, for a new row or one brought into line.
+        """
+        columns = self._asdict()
+        columns["stated_due_date"] = columns.pop("due_date")
+        return columns
+
 
 def _derive_row_fields(template, dates: RowDates) -> DerivedRowFields:
     """Resolve what *template* derives on a row dated *dates*.
@@ -229,5 +243,7 @@ def _derive_unruled_fields(template, row) -> DerivedRowFields:
         The :class:`DerivedRowFields` this definition says about *row*.
     """
     return _derive_row_fields(
-        template, RowDates(row.due_date, row.on_card_from, row.first_due_on),
+        template, RowDates(
+            row.stated_due_date, row.on_card_from, row.first_due_on,
+        ),
     )

@@ -96,7 +96,7 @@ def _move_discrete_rows(ctx: _CarryForwardContext) -> int:
                     Transaction.pay_period_id: target_period_id,
                     Transaction.is_override: True,
                     Transaction.version_id: Transaction.version_id + 1,
-                    **({} if due is None else {Transaction.due_date: due}),
+                    **({} if due is None else {Transaction.stated_due_date: due}),
                 },
                 synchronize_session="fetch",
             )
@@ -115,7 +115,7 @@ def _move_discrete_rows(ctx: _CarryForwardContext) -> int:
             .update(
                 {
                     Transaction.pay_period_id: target_period_id,
-                    Transaction.due_date: due,
+                    Transaction.stated_due_date: due,
                     Transaction.occurs_on: due,
                     Transaction.version_id: Transaction.version_id + 1,
                 },

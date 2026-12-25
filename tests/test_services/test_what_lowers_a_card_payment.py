@@ -222,7 +222,7 @@ def test_a_payment_the_redemptions_raise_says_nothing(seed_user, seed_periods):
     template = _works_out(seed_user, card, _CARD)
     # Written past the door, which moves no payoff row (ruling#4910): the state a
     # scheduled payment moved there and kept through a switch to paydays leaves.
-    _row(template, _FEB_13).due_date = _day(3, 2)
+    _row(template, _FEB_13).stated_due_date = _day(3, 2)
     db.session.commit()
     _bill(seed_user, seed_periods, card, "500.00", _FEB_10)
     _bill(seed_user, seed_periods, card, "600.00", _day(3, 4))

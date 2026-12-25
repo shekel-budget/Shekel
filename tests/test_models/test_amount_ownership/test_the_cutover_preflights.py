@@ -120,7 +120,7 @@ class TestTheTemplateCutoverRefusesRatherThanStrandingARow:
             _make_transaction(
                 seed_user, seed_periods,
                 template_id=template.id,
-                due_date=date(2026, 3, 1),
+                stated_due_date=date(2026, 3, 1),
                 amount_ownership=AmountOwnership.own(Decimal("7.77")),
             )
             db.session.commit()
@@ -147,7 +147,7 @@ class TestTheTemplateCutoverRefusesRatherThanStrandingARow:
             txn = _make_transaction(
                 seed_user, seed_periods,
                 template_id=template.id,
-                due_date=date(2026, 3, 1),
+                stated_due_date=date(2026, 3, 1),
                 amount_ownership=AmountOwnership.own(Decimal("999.00")),
             )
             db.session.commit()
@@ -220,7 +220,7 @@ class TestTheTransferCutoverRefusesRatherThanStrandingARow:
             data = seed_full_user_data
             _state_series(data, Decimal("100.00"))
             _make_transfer(
-                data, due_date=date(2026, 3, 1),
+                data, stated_due_date=date(2026, 3, 1),
                 amount_ownership=AmountOwnership.own(Decimal("100.00")),
             )
             db.session.commit()
@@ -242,7 +242,7 @@ class TestTheTransferCutoverRefusesRatherThanStrandingARow:
             data = seed_full_user_data
             _state_series(data, Decimal("100.00"))
             xfer = _make_transfer(
-                data, due_date=date(2026, 3, 1),
+                data, stated_due_date=date(2026, 3, 1),
                 amount_ownership=AmountOwnership.own(Decimal("250.00")),
             )
             db.session.commit()
@@ -290,7 +290,7 @@ class TestTheTransferCutoverRefusesRatherThanStrandingARow:
                 derive_from_loan=False, extra_principal=Decimal("25.00"),
             ))
             _make_transfer(
-                data, due_date=date(2026, 3, 1),
+                data, stated_due_date=date(2026, 3, 1),
                 amount_ownership=AmountOwnership.own(Decimal("100.00")),
             )
             db.session.commit()
@@ -321,7 +321,7 @@ class TestTheTransferCutoverRefusesRatherThanStrandingARow:
                 derive_from_loan=True,
             ))
             xfer = _make_transfer(
-                data, due_date=date(2026, 3, 1),
+                data, stated_due_date=date(2026, 3, 1),
                 amount_ownership=AmountOwnership.own(Decimal("999.99")),
             )
             db.session.commit()
@@ -345,7 +345,7 @@ class TestTheTransferCutoverRefusesRatherThanStrandingARow:
             data = seed_full_user_data
             _state_series(data, Decimal("100.00"))
             _make_transfer(
-                data, due_date=date(2026, 3, 1), is_override=True,
+                data, stated_due_date=date(2026, 3, 1), is_override=True,
                 amount_ownership=AmountOwnership.own(Decimal("250.00")),
             )
             db.session.commit()

@@ -62,10 +62,10 @@ class RecordsBalance:
             typed (ruling#5060 and ruling#5061; :func:`~._assertions.on_top_by`).  Negative
             for purchases, positive where refunds outweigh them, ``0.00`` off a
             card.
-        not_posted: On checking, the purchases recorded by the day that the bank had not
+        not_posted: On checking, what had been spent by the day that the bank had not
             posted, taken off :attr:`balance` because the available balance typed leaves
-            them out (:attr:`~._outstanding.CouldHold.not_posted`): negative, and
-            ``0.00`` on a card.
+            it out (:attr:`~._outstanding.CouldHold.not_posted`): negative, and ``0.00``
+            on a card.
     """
 
     balance: Decimal

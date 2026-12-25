@@ -16,7 +16,7 @@ The payment is marked as in its balance straight through the status seam here, t
 test.  The pages that mark it are graded where they are.
 """
 
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 import pytest
@@ -43,6 +43,9 @@ from tests.test_services.test_card_payment_follows_what_is_owed import (
     _scheduled,
     _true_up,
 )
+
+#: When a side built here was recorded, which no rule graded here reads.
+_RECORDED = datetime(2026, 1, 21, 12, 0, tzinfo=timezone.utc)
 from tests.test_services.test_card_payment_price import _card, _one_off, _price, _spent
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
@@ -78,6 +81,7 @@ def test_the_balance_that_holds_it_and_the_day_it_counts(
         id=1, account_id=1,
         bank_day=MovedOn(_JAN[bank_day], an_entered_day(_JAN[bank_day]).basis),
         balance_id=names, after_balance_id=not_in, sent_on=None,
+        recorded_at=_RECORDED,
     )
 
     assert _TYPED.anchor_holding(side) == held_by
@@ -101,6 +105,7 @@ def test_a_line_against_what_was_known(sent, not_in, held_by, counted):
         id=1, account_id=1,
         bank_day=MovedOn(_JAN[21], an_observed_day(_JAN[21]).basis),
         balance_id=None, after_balance_id=not_in, sent_on=_JAN[sent],
+        recorded_at=_RECORDED,
     )
 
     assert _TYPED.anchor_holding(side) == held_by

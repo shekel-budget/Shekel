@@ -50,6 +50,7 @@ from app.services import (
 )
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._cash_fold import assembled_fold
+from tests._events import entered_at, event_of
 from tests._test_helpers import (
     account_never_asserted,
     append_balance_assertion,
@@ -83,12 +84,19 @@ def _difference(seed_user, account=None):
 def _settle(
     seed_user, period, amount, day, *, is_income=False, account=None,
 ):
-    """Settle one ordinary cash row on *day* through the production door."""
-    return create_settled_cash_transaction(
+    """Settle one ordinary cash row on *day* through the production door.
+
+    Entered as the day starts, so no later than a balance :func:`_assert_balance` types for
+    it, as every case here tells it: what is entered after one has matched is new spending,
+    which ``test_a_check_that_matched_stays_matched.py`` grades.
+    """
+    row = create_settled_cash_transaction(
         seed_user, period, Decimal(str(amount)),
         is_income=is_income, settled_on=day, name=f"row {day}",
         account=account,
     )
+    entered_at(event_of(row), _instant(day.year, day.month, day.day))
+    return row
 
 
 def _resolved(seed_user, account=None):

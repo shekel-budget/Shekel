@@ -45,6 +45,13 @@
         by that day.
       </div>
       {% endif %}
+      {# Entered after the two had matched, so it is new spending and no difference
+         (balance_at._checked.left_out_since). #}
+      {% if d.spent_since %}
+      <div class="text-body-secondary fs-xs">
+        Leaves out what you entered later that day, after the two had matched.
+      </div>
+      {% endif %}
       {% if d.leaves_payments_out %}
       <div class="text-body-secondary fs-xs">
         Leaves out {{ money(f.paid_out) }} your bank had not taken by the time you

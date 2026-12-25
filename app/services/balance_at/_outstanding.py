@@ -12,12 +12,14 @@ the balance, and what is typed is what they are checked against.  On a credit ca
 typed balance also sets what is owed (:mod:`._assertions`), and this is the same
 subtraction with every such reset left out.
 
-**On checking, a purchase its bank had not posted is taken off the records**
-(step#1226's Decision).  What is typed there is SECU's AVAILABLE balance, which already
-leaves out what is pending, while the records hold that purchase only once it posts.
-$1,000.00 of posted records, a $40.00 purchase entered and not posted, $960.00 typed:
-``1,000.00 - 40.00 = 960.00``, and nothing is unexplained.  *Compared with the posted
-records alone it read $40.00 of spend nobody had recorded, of a purchase he had.*
+**On checking, what its bank had not posted is taken off the records**
+(:func:`~._checked.not_posted_by`, step#1226's Decision).  What is typed there is SECU's
+AVAILABLE balance, which already leaves out what is pending, while the records hold a
+purchase only once it posts.  $1,000.00 of posted records, a $40.00 purchase entered and
+not posted, $960.00 typed: ``1,000.00 - 40.00 = 960.00``, and nothing is unexplained.
+*Compared with the posted records alone it read $40.00 of spend nobody had recorded, of a
+purchase he had.*  **And what he spent later that day, once the two had matched, is left
+out** (:func:`~._checked.left_out_since`), so a check that came out right stays right.
 
 **PLAIN accounts only**, the scope :func:`~._records.records_balance_at` states too.  A
 modelled account's typed balance is not a check against recorded cash: an IRA has no
@@ -28,6 +30,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -40,11 +43,13 @@ from app.services.account_projection import (
 )
 from app.services.cash_ledger import CashLedgerWalk
 from app.services.liability_sign import asks_owed
+from app.services.money_moved import Share
 from app.utils.books_boundary import first_movement_day
 from app.utils.money import ZERO, round_money
 
 from . import _cash_fold
-from ._assertions import held_by_then, not_posted_by, on_top_by
+from ._assertions import held_by_then, on_top_by
+from ._checked import left_out_since, not_posted_by
 from ._inputs import _require_scenario
 
 if TYPE_CHECKING:
@@ -54,19 +59,31 @@ if TYPE_CHECKING:
 
 
 class CouldHold(NamedTuple):
-    """What a balance typed for a day could hold, and the purchases taken off to say so.
+    """What a balance typed for a day could hold, and what was taken off to say so.
 
     Attributes:
         balance: What the balance typed is compared with: the opening and the records it
-            holds, :attr:`not_posted` taken off.  Signed into the account.
-        not_posted: The purchases recorded by the day that the bank had not posted, which
-            the available balance typed leaves out already: negative, and ``0.00`` on a
-            debt, whose lender leaves a pending charge out of what is owed, as the
-            records do (ruling#5060).
+            holds, :attr:`waiting` taken off.  Signed into the account.
+        waiting: What had been spent or paid by the day that the bank had not posted,
+            which the available balance typed leaves out already: none on a debt, whose
+            lender leaves a pending charge out of what is owed, as the records do
+            (ruling#5060).
+        movement_ids: The recorded movements :attr:`balance` holds, :attr:`waiting` apart.
     """
 
     balance: Decimal
-    not_posted: Decimal
+    waiting: list[Share]
+    movement_ids: frozenset[int]
+
+    @property
+    def not_posted(self) -> Decimal:
+        """Return what :attr:`waiting` comes to: negative, or ``0.00``."""
+        return _total(self.waiting)
+
+
+def _total(shares: Iterable[Share]) -> Decimal:
+    """Return what *shares* move the account by together."""
+    return sum((share.amount for share in shares), ZERO)
 
 
 def could_hold(
@@ -91,12 +108,13 @@ def could_hold(
     Returns:
         The :class:`CouldHold`, exact.
     """
-    not_posted = ZERO if asks_owed(account.account_type) else not_posted_by(
-        walk, folded.plan.on_their_way, day,
+    held = held_by_then(walk, folded.card_lines, day)
+    waiting = [] if asks_owed(account.account_type) else not_posted_by(
+        walk, folded.plan.on_their_way, held.movement_ids, day,
     )
     return CouldHold(
-        balance=held_by_then(walk, folded.card_lines, day) + not_posted,
-        not_posted=not_posted,
+        balance=held.total + _total(waiting), waiting=waiting,
+        movement_ids=held.movement_ids,
     )
 
 
@@ -159,8 +177,8 @@ class BooksSpan:
 class CashOutstandingDifference:  # pylint: disable=too-many-instance-attributes
     """What an account's owner typed, beside what its records say it could hold.
 
-    Pylint: ``too-many-instance-attributes`` (9/7) -- the two sides of one subtraction,
-    the day and moment it is about, and the four parts that say what the second side
+    Pylint: ``too-many-instance-attributes`` (10/7) -- the two sides of one subtraction,
+    the day and moment it is about, and the five parts that say what the second side
     starts from and leaves out, each of which the page prints as its own line.
 
     The output of :func:`cash_outstanding_difference`.
@@ -181,7 +199,8 @@ class CashOutstandingDifference:  # pylint: disable=too-many-instance-attributes
         books: What the account's records say that balance could hold
             (:func:`could_hold`): :attr:`opening_equity` plus every record dated on or
             before the day, no assertion applied, :attr:`not_posted` taken off and
-            :attr:`on_top` and :attr:`paid_since` left out.  Cent-quantized.
+            :attr:`on_top`, :attr:`paid_since` and :attr:`spent_since` left out.
+            Cent-quantized.
         on_top: The purchases on a card nobody had seen post by that day, which
             the declared balance leaves out and :attr:`books` therefore does too
             (ruling#5060): negative for purchases, ``0.00`` off a card.
@@ -190,9 +209,12 @@ class CashOutstandingDifference:  # pylint: disable=too-many-instance-attributes
             signed into the account: positive into a card, for one that came after
             its balance (task#5093), and negative out of the account that paid it,
             for one its bank had yet to take (step#6528).
-        not_posted: The purchases recorded by that day that the bank had not posted,
+        not_posted: What had been spent by that day that the bank had not posted,
             taken off :attr:`books` (:attr:`CouldHold.not_posted`): negative, and
             ``0.00`` on a card, whose own are :attr:`on_top`.
+        spent_since: Whether :attr:`books` leaves out what was entered later that day,
+            the balance having matched before it (:func:`~._checked.left_out_since`).
+            Never on a card.
     """
 
     opened_on: date
@@ -204,6 +226,7 @@ class CashOutstandingDifference:  # pylint: disable=too-many-instance-attributes
     on_top: Decimal
     paid_since: Decimal
     not_posted: Decimal
+    spent_since: bool
 
     @property
     def span(self) -> BooksSpan:
@@ -238,7 +261,7 @@ class CashOutstandingDifference:  # pylint: disable=too-many-instance-attributes
 
     @property
     def takes_purchases_off(self) -> bool:
-        """Return whether :attr:`books` has purchases taken off that had not posted.
+        """Return whether :attr:`books` has anything taken off that had not posted.
 
         Returns:
             True when :attr:`not_posted` is not zero, so the page says what it took off.
@@ -331,14 +354,28 @@ def cash_outstanding_difference(
     typed_for = governing.observed_on.civil
     on_top = on_top_by(folded.walk, folded.card_lines, typed_for)
     compared_with = could_hold(account, folded, folded.walk, typed_for)
+    since = [] if folded.walk.typed_balance_sets_it else left_out_since(
+        governing, compared_with.balance, [
+            *(
+                share for share in folded.walk.moved
+                if share.side.id in compared_with.movement_ids
+            ),
+            *compared_with.waiting,
+        ],
+    )
+    since_ids = {share.side.id for share in since}
+    not_posted = _total(
+        share for share in compared_with.waiting if share.side.id not in since_ids
+    )
     return CashOutstandingDifference(
         opened_on=folded.walk.opening.opened_on,
         opening_equity=round_money(folded.walk.opening.opening_equity),
         asserted_on=typed_for,
         asserted_at=governing.asserted_at,
         asserted=round_money(governing.anchor_balance),
-        books=round_money(compared_with.balance),
+        books=round_money(compared_with.balance - _total(since)),
         on_top=round_money(on_top.purchases),
         paid_since=round_money(on_top.payments),
-        not_posted=round_money(compared_with.not_posted),
+        not_posted=round_money(not_posted),
+        spent_since=bool(since),
     )

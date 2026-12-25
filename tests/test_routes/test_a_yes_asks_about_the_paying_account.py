@@ -23,7 +23,7 @@ the payment's popup.
 """
 
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 import pytest
@@ -36,7 +36,7 @@ from app.services import cash_ledger, transfer_service
 from app.services.transfer_legs import leg_of
 from app.services.transfer_service import BalanceAnswer, PaymentsUnanswered, SideDay
 from app.utils.balance_predicates import is_projected
-from tests._events import BankDay, HowKnown, event_of, events_of, side_on
+from tests._events import BankDay, HowKnown, entered_at, event_of, events_of, side_on
 from tests._form_controls import BrowserHoldsThePress, press
 from tests._test_helpers import (
     an_observed_day,
@@ -449,6 +449,29 @@ class TestInAPaidPaymentsPopup:
         assert left_unexplained(seed_user["account"], _JAN_13) == _NOT_YET
 
 
+@_READS
+@pytest.mark.parametrize("today", [_JAN_15], indirect=True)
+@pytest.mark.usefixtures("today", "checking")
+def test_a_line_dated_later_leaves_the_answer(  # pylint: disable=too-many-arguments
+    client, seed_user, card, sent, *, already_out, unexplained,
+):
+    """Recorded on Jan 13 and dated Jan 14 by checking's bank: each answer is counted once.
+
+    Money the $2,000.00 had lost comes off its records once, 2,000 - 200 = $1,800.00, and money
+    it still held never does, though the payment was recorded by the 13th (step#1226).
+
+    Pylint: ``too-many-arguments`` (6/5) -- the scenario's fixtures and its two answers.
+    """
+    _paid(client, seed_user, card, sent, already_out)
+    entered_at(event_of(sent), datetime(2026, 1, 13, 15, 0, tzinfo=timezone.utc))
+    transfer_service.update_transfer(sent.id, sent.user_id, side_days=(
+        SideDay(sent.from_account_id, an_observed_day(_JAN_14)),
+    ))
+    db.session.commit()
+
+    assert left_unexplained(seed_user["account"], _JAN_15) == unexplained
+
+
 class TestWhatEndsANo:
     """Evidence that the bank had taken the money before that balance."""
 
@@ -539,12 +562,22 @@ class TestWhatEndsANo:
 
     @pytest.mark.usefixtures("card")
     def test_undone_and_paid_again(self, seed_user, sent):
-        """Undoing the payment takes the answer with it: nothing says it had not been taken."""
+        """Undoing the payment takes the answer with it: nothing says it had not been taken.
+
+        Paid again after the $2,000.00 had matched, it is new spending and no difference
+        (step#1226's Decision: what is entered later that day, once the two agree).  Recorded
+        before the balance was typed, it was out of it: 2,000 - 1,800 = $200.00, where the
+        answer, had it stayed, would still say $0.00.
+        """
         projected = ref_cache.status_id(StatusEnum.PROJECTED)
         transfer_service.update_transfer(sent.id, sent.user_id, status_id=projected)
         db.session.commit()
         assert events_of(sent) == ()
         transfer_service.settle_transfer(sent.id, sent.user_id)
+        db.session.commit()
+        assert left_unexplained(seed_user["account"], _JAN_13) == _NOT_YET
+
+        entered_at(event_of(sent), datetime(2026, 1, 13, 5, 30, tzinfo=timezone.utc))
         db.session.commit()
 
         assert left_unexplained(seed_user["account"], _JAN_13) == _TAKEN

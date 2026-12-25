@@ -53,7 +53,6 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from itertools import chain
 from typing import NamedTuple
 
 from app.enums import SettledDayBasisEnum
@@ -622,11 +621,23 @@ def on_top_by(
     )
 
 
+class Held(NamedTuple):
+    """What a balance typed for a day holds of an account's books.
+
+    Attributes:
+        total: The account's opening and every line held, signed into the account.
+        movement_ids: The recorded movements among those lines.
+    """
+
+    total: Decimal
+    movement_ids: frozenset[int]
+
+
 def held_by_then(
     walk: CashLedgerWalk,
     card_lines: Iterable[CardLine] | None,
     day: date,
-) -> Decimal:
+) -> Held:
     """Return what the account's opening and the lines in a balance typed by *day* come to.
 
     The records' part of what a balance typed for *day* is compared with
@@ -645,51 +656,19 @@ def held_by_then(
         day: The assertion's day.
 
     Returns:
-        The sum, exact and signed into the account.
+        The :class:`Held`, its total exact.
     """
     typed_by_then = _typed_by(walk, day)
-    return walk.opening.opening_equity + sum(
-        (
-            line.amount for line in _lines(walk, card_lines)
-            if line.held_by in typed_by_then
+    held = [
+        line for line in _lines(walk, card_lines) if line.held_by in typed_by_then
+    ]
+    return Held(
+        total=walk.opening.opening_equity + sum(
+            (line.amount for line in held), _ZERO_MONEY,
         ),
-        _ZERO_MONEY,
-    )
-
-
-def not_posted_by(
-    walk: CashLedgerWalk, on_their_way: Iterable[Share], day: date,
-) -> Decimal:
-    """Return the purchases recorded by *day* that the bank had not posted by then.
-
-    What an AVAILABLE balance typed for *day* leaves out and :func:`held_by_then` does not
-    hold, on an account that is no card: a purchase bought by *day* and still on its way,
-    and one the bank has posted since.  $40.00 bought Dec 20, $960.00 typed for Dec 21 and
-    the purchase posted Dec 23: ``-$40.00`` for Dec 21, before the 23rd and after it.  One
-    ticked as in the balance is dated by it (``reconcile_service``), so it is one of the
-    records, and a later day its own line gives it ends that tick
-    (``entry_service.update_entry``).  A refund still to come is not counted: no bank
-    has it available.
-
-    Args:
-        walk: The account's walk, carrying an assertion dated *day*.
-        on_their_way: The account's purchases the bank has not been seen to take
-            (:attr:`~._cash_plan._CashPlan.on_their_way`).
-        day: The assertion's day.
-
-    Returns:
-        The sum, signed into the account: ``0.00`` or negative.
-    """
-    posted_since = (
-        share for share in walk.moved if share.side.bank_day.civil > day
-    )
-    return sum(
-        (
-            share.amount for share in chain(on_their_way, posted_since)
-            if share.is_purchase and share.amount < _ZERO_MONEY
-            and share.happened.day <= day
+        movement_ids=frozenset(
+            line.movement_id for line in held if line.movement_id is not None
         ),
-        _ZERO_MONEY,
     )
 
 

@@ -5,7 +5,7 @@ and what the owner types is what they are checked against (ruling#5020).  This i
 the screens say of that, in one place for the budget grid, the dashboard and the
 account's page (ruling#7032, ruling#7035):
 
-* **what the bank should show today**: the records, less the purchases it has not posted.
+* **what the bank should show today**: the records, less what was spent that it has not posted.
   It is the figure the owner holds against his bank's available balance;
 * **how the last check came out**: the last balance he typed beside the records for its
   day, until a file imported since covers that day, and from then on that file.
@@ -84,8 +84,8 @@ class BankCheck:
 
     Attributes:
         shows: What the bank should show today, signed into the account: every record by
-            today, less the purchases the bank has not posted.
-        not_posted: Those purchases, an amount spent: positive, or ``0.00``.
+            today, less what the owner spent that the bank has not posted.
+        not_posted: What that came to, an amount spent: positive, or ``0.00``.
         last: The last balance typed, compared for its own day.
         read_through: The last day the account's files cover, once one imported since the
             balance was typed covers its day, which ends the question the balance asked;

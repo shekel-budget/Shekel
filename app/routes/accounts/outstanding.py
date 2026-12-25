@@ -75,8 +75,8 @@ class _StatedFigures:  # pylint: disable=too-many-instance-attributes
             an amount paid, positive in both signs.
         paid_out: The payments out of the account the books leave out, which its bank
             had not taken by the balance; an amount paid, the same way.
-        not_posted: The purchases taken off the books because the bank had not posted
-            them by that day; an amount spent, positive.
+        not_posted: What was spent that the bank had not posted by that day, taken off
+            the books; an amount spent, positive.
         amount: The outstanding difference, recorded minus books in the page's
             sign: on a card, positive when the owner says more is owed than
             the records account for.

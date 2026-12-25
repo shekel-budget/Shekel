@@ -178,7 +178,7 @@ def _container_survives(
         return True
     # **Read off the row's loaded list, which every purchase write keeps
     # current**: ``entry_service.create_entry`` expires it and the one removal act
-    # takes a purchase out of it (``movement_removal.remove_movements``).  A
+    # takes a purchase out of it (``money_writer.remove``).  A
     # SELECT for each container was the first spelling, and it cost the bulk fold
     # a query an act: measured, 8 acts took 18 statements where 2 took 12.  The
     # PURCHASES alone (ruling R-BAL68): what a container still HOLDS is what
@@ -420,7 +420,7 @@ def _remove(row: PlannedRemoval, owner_id: int) -> None:
 
     A PURCHASE goes through ``entry_service.delete_entry``, which is the one
     door for removing one: it takes the purchase off the books through the one
-    removal act (``movement_removal.remove_movements``).  **Its settled-parent
+    removal act (``money_writer.remove``).  **Its settled-parent
     refusal is what plan step X-f6f corrected at the root** rather than
     bypassed here: removing a
     purchase that carries a posting day cannot change what a
@@ -484,7 +484,7 @@ def _remove(row: PlannedRemoval, owner_id: int) -> None:
     purchase now takes that purchase alone off the books
     (``entry_service._doors.delete_entry``).  Neither arm passes a press, so each
     removal is a press of one call naming nothing, which refuses any line it
-    would free (``money_writer.free_lines``, ruling
+    would free (``money_writer.remove``, ruling
     **R-CC127**): a fence the arguments above keep from firing.
 
     **It removes the row it was HANDED, and does not look one up** (finding

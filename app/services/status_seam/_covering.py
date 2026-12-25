@@ -57,7 +57,7 @@ not the row's payment and stays (ruling **R-BAL375**): an envelope closed
 from its purchases reopens with them.
 
 **Two acts take the movement off** (:func:`_withdraw`), each through the
-ONE act that does (``movement_removal.remove_movements``, ruling **R-CC54**),
+ONE act that does (``money_writer.remove``, ruling **R-CC54**),
 which takes it out of every match naming it before it deletes it (finding
 **CC-358**): that undo, and a correction to ``$0.00``, which
 ``ck_transaction_entries_positive_amount`` lets no movement carry.  Every
@@ -168,9 +168,8 @@ from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import match_withdrawal, money_writer, movement_removal
+from app.services import match_withdrawal, money_writer
 from app.services.match_press import Press
-from app.services.movement_account import re_point_movement
 from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
 from app.services.settle_day_writer import record_settle_day
 from app.services.status_seam._record import (
@@ -401,7 +400,7 @@ def _re_point(
     The TENDER's write onto a movement that already exists (plan step
     ``credit_card:CC-5-3``): a "Paid from" correction on a settled row.  **Through
     the one write of a movement's account**,
-    ``movement_account.re_point_movement`` (task#3142, which moved
+    ``money_writer.move_account`` (task#3142, which moved
     this function's body there when a recorded purchase's CC tick became its
     second caller): the day graded on the new account's books, every match
     naming the movement withdrawn under *press*, its clearing link released,
@@ -441,8 +440,8 @@ def _re_point(
             account's opening, or when the matches the move withdraws free
             other lines than *press*'s page named (ruling **R-CC127**).
     """
-    if not re_point_movement(
-        movement, account_id, day=row.settled_on, press=press,
+    if not money_writer.move_account(
+        movement.id, account_id, day=row.settled_on, press=press,
     ):
         return False
     row.reconciled_by_id = None
@@ -530,7 +529,7 @@ def _withdraw(
 
     **Through the ONE act that takes a movement off the books** (plan step
     ``credit_card:CC-5-4a-3``, ruling **R-CC54**;
-    ``movement_removal.remove_movements``): out of every match naming it,
+    ``money_writer.remove``): out of every match naming it,
     deleted, and taken out of ``row.entries``.  Until that step this deleted the
     payment itself and asked no match (finding **CC-358**): the act naming it
     kept its bank line alone, and matching that line again raised on
@@ -549,8 +548,9 @@ def _withdraw(
     movements = list(row.covering_movements)
     if not movements:
         return
-    movement_removal.remove_movements(
-        movements, row.user_id, because=because, press=press,
+    money_writer.remove(
+        [movement.id for movement in movements], row.user_id,
+        because=because, press=press,
     )
     _record_moved(row)
 
@@ -561,9 +561,9 @@ def pending_payment_withdrawal(
     """Return what taking *row*'s payment out of its matches would withdraw, or ``None``.
 
     **The read twin of the two writes above**: the re-point
-    (:func:`_re_point` calls ``movement_account.re_point_movement``)
+    (:func:`_re_point` calls ``money_writer.move_account``)
     and the removal an undo and a ``$0.00`` record make (:func:`_withdraw`
-    calls ``movement_removal.remove_movements``), so a caption that names the
+    calls ``money_writer.remove``), so a caption that names the
     lines and the act under it come from one derivation, the shape the delete
     dialog has over ``preview_deletion``.  One read serves both, because an
     act names the MOVEMENT and neither write keeps it named.

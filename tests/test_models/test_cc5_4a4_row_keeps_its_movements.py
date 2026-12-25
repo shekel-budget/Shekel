@@ -40,7 +40,7 @@ from app.extensions import db as _db
 from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import match_press, match_withdrawal, money_writer, movement_removal
+from app.services import match_press, match_withdrawal, money_writer
 from tests._events import bought
 from tests._test_helpers import (
     create_account_of_type,
@@ -255,7 +255,7 @@ class TestTheKeysRefuse:
 
 
 class TestTheOneActStillRemovesAMovement:
-    """``movement_removal`` deletes each movement itself; its row stays."""
+    """``money_writer.remove`` deletes each movement itself; its row stays."""
 
     def test_an_unmatched_purchase_goes_and_its_row_stays(
         self, app, db, seed_user,
@@ -271,8 +271,8 @@ class TestTheOneActStillRemovesAMovement:
             row = _unmatched_purchase(seed_user)
             (purchase,) = row.entries
             purchase_id = purchase.id
-            movement_removal.remove_movements(
-                [purchase], seed_user["user"].id,
+            money_writer.remove(
+                [purchase.id], seed_user["user"].id,
                 because=money_writer.LEFT_THE_BOOKS,
                 press=None,
             )
@@ -289,8 +289,8 @@ class TestTheOneActStillRemovesAMovement:
             with match_press.Press(match_press.Shown(
                     match_withdrawal.pending_for_movements([purchase.id]).line_ids,
                 )) as press:
-                movement_removal.remove_movements(
-                    [purchase],
+                money_writer.remove(
+                    [purchase.id],
                     seed_user["user"].id,
                     because=money_writer.LEFT_THE_BOOKS,
                     press=press,

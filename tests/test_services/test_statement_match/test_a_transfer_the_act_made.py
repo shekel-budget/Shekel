@@ -250,7 +250,7 @@ class TestAWithdrawalCountsWhatStays:
         with match_press.Press(
             match_press.Shown(frozenset({line.id})),
         ) as press:
-            withdrawn = money_writer.free_lines(
+            withdrawn = money_writer.remove(
                 [record.id for record in _side_records(transfer)],
                 seed_user["user"].id,
                 because=money_writer.LEFT_THE_BOOKS, press=press,

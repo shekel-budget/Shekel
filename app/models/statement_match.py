@@ -248,7 +248,7 @@ class StatementMatchMember(db.Model):
     (finding **CC-363**).  Both ends are closed now, so there is nothing for
     that predicate to catch and it is deleted: an ordinary delete never
     reaches this key, because the ONE act that takes a movement off the books
-    (:mod:`app.services.movement_removal`) takes it out of every match first
+    (:func:`app.services.money_writer.remove`) takes it out of every match first
     -- withdrawing an act left naming no app row and saying which line it
     freed, or leaving a group smaller for its ``agrees`` flag
     (:class:`~app.services.statement_match.AcceptedGroup`) to report -- and

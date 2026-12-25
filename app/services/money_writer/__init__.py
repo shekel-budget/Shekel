@@ -10,8 +10,8 @@ decide it again.
 
 * :func:`attach`: these records ARE these bank lines (a match), and what the match made;
 * :func:`release`: these records leave whatever bank lines they were joined to;
-  :func:`free_lines` does it for a record leaving the books or its account, once the page
-  is found to have named each line that frees.
+* :func:`remove`: these records leave the books, their bank lines freed first;
+* :func:`move_account`: the money was on another account, its bank lines freed likewise.
 
 **Who decides, and who writes.**  A door reads what is there, refuses what it refuses, and
 asks for an act by name; this package writes it.  An act told what is already true writes
@@ -27,23 +27,19 @@ Services-boundary discipline (``CLAUDE.md`` Architecture): no Flask import, no c
 caller owns the session boundary; an act that flushes says so.
 """
 
+from ._account import move_account
 from ._bank_line import Joined, Made, attach, release
-from ._freeing import (
-    LEFT_THE_BOOKS,
-    MOVED_ACCOUNTS,
-    RE_RECORDED,
-    UNDONE,
-    free_lines,
-)
+from ._freeing import LEFT_THE_BOOKS, RE_RECORDED, UNDONE
+from ._removal import remove
 
 __all__ = [
     "Joined",
     "LEFT_THE_BOOKS",
-    "MOVED_ACCOUNTS",
     "Made",
     "RE_RECORDED",
     "UNDONE",
     "attach",
-    "free_lines",
+    "move_account",
     "release",
+    "remove",
 ]

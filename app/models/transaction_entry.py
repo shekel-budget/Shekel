@@ -456,7 +456,7 @@ class TransactionEntry(
         # this key alone would move the money with nothing said.  **No
         # ``ondelete`` -- NO ACTION** (rulings **R-CC54**, **R-CC64**): a
         # transfer holding a payment is history, and the one removal act
-        # (:mod:`app.services.movement_removal`) takes a record off first and
+        # (:func:`app.services.money_writer.remove`) takes a record off first and
         # on purpose.
         db.ForeignKeyConstraint(
             ["expense_transfer_id", "account_id"],
@@ -507,7 +507,7 @@ class TransactionEntry(
     # money that moved, so a row holding one is history, and a statement that
     # deletes such a row is REFUSED rather than taking the payment or
     # purchase with it.  The ONE act that takes a movement off the books
-    # (:mod:`app.services.movement_removal`) deletes it first and on
+    # (:func:`app.services.money_writer.remove`) deletes it first and on
     # purpose; the doors that delete rows as a side effect of something else
     # -- a definition's, an account's or a pay period's removal -- keep a
     # holding row instead (:mod:`app.utils.archive_helpers`).  NO ACTION

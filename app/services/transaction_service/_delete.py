@@ -44,7 +44,7 @@ door's own precondition, asked before the sequence starts.
    writes a ledger.  The worked-out ledger reads the records, and a movement
    this act deletes is gone from it.
 2. **Take the movements off the books through the ONE act**
-   (:mod:`app.services.movement_removal`, plan step ``credit_card:CC-5-4a-3``,
+   (:func:`app.services.money_writer.remove`, plan step ``credit_card:CC-5-4a-3``,
    ruling **R-CC54**) -- the row's purchases and payment, because all of them
    go in this one commit.  The act
    takes them out of every match, withdrawing one left naming no app row
@@ -127,7 +127,6 @@ from app.services import (
     definition_delete,
     match_withdrawal,
     money_writer,
-    movement_removal,
 )
 from app.services.match_press import Press
 from app.services.match_withdrawal import MatchWithdrawal
@@ -421,9 +420,9 @@ def delete_transaction(
     definition = txn.template if last_row_of_definition else None
     # On both arms (rulings R-CC75, R-CC84): a tombstone keeps its place in
     # the table and nothing it held, and counts as gone.
-    withdrawn = movement_removal.remove_movements(
-        list(txn.entries), owner_id, because=money_writer.LEFT_THE_BOOKS,
-        press=press, rows_leaving=[txn],
+    withdrawn = money_writer.remove(
+        [entry.id for entry in txn.entries], owner_id,
+        because=money_writer.LEFT_THE_BOOKS, press=press, plans_leaving=[txn],
     )
 
     txn.rolled_into = None

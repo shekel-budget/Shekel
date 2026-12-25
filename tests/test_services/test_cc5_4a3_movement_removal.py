@@ -41,7 +41,6 @@ from app.services import (
     match_press,
     match_withdrawal,
     money_writer,
-    movement_removal,
     status_seam,
     transaction_service,
     transfer_service,
@@ -422,8 +421,8 @@ class TestTheActWithdrawsWhatItsReadPrinted:
             assert len(act.members) == 3
             payment = hotel.covering_movements[0]
 
-            movement_removal.remove_movements(
-                [payment], seed_user["user"].id,
+            money_writer.remove(
+                [payment.id], seed_user["user"].id,
                 because=money_writer.RE_RECORDED,
                 press=None,
             )
@@ -436,7 +435,7 @@ class TestTheActWithdrawsWhatItsReadPrinted:
     def test_the_read_and_the_act_agree_on_a_matched_payment(
         self, app, seed_user,
     ):
-        """``pending_for_movements`` before; ``remove_movements``' return after."""
+        """``pending_for_movements`` before; ``remove``'s return after."""
         with app.app_context():
             hotel = _settled(seed_user, "Hotel", "120.00")
             line = _line(seed_user, "-120.00", "HOTEL")
@@ -445,8 +444,8 @@ class TestTheActWithdrawsWhatItsReadPrinted:
 
             pending = match_withdrawal.pending_for_movements([payment.id])
             with match_press.Press(match_press.Shown(pending.line_ids)) as press:
-                done = movement_removal.remove_movements(
-                    [payment], seed_user["user"].id,
+                done = money_writer.remove(
+                    [payment.id], seed_user["user"].id,
                     because=money_writer.RE_RECORDED,
                     press=press,
                 )
@@ -467,7 +466,7 @@ class TestEveryDoorWithdrawsTheActItself:
     reads unclaimed through that check (finding **CC-363**'s state).  Plan
     step ``credit_card:CC-5-4a-4`` deletes the check (ruling **R-CC54**), so
     each door here is graded on the act's own row -- a control that fails
-    with the door's ``remove_movements`` call deleted.
+    with the door's ``remove`` call deleted.
     """
 
     def test_deleting_a_matched_purchase_withdraws_its_act(
@@ -642,8 +641,8 @@ class TestTheRemovedMovementLeavesItsParentsLoadedList:
             (payment,) = hotel.covering_movements
             assert payment in family
 
-            movement_removal.remove_movements(
-                [payment], seed_user["user"].id,
+            money_writer.remove(
+                [payment.id], seed_user["user"].id,
                 because=money_writer.RE_RECORDED,
                 press=None,
             )
@@ -683,8 +682,9 @@ class TestTheRemovedMovementLeavesItsParentsLoadedList:
             )
             assert payment in family
 
-            movement_removal.remove_movements(
-                [payment], seed_user["user"].id,
+            money_writer.remove(
+                [payment.id, *(other.id for other in xfer.income_movements)],
+                seed_user["user"].id,
                 because=money_writer.RE_RECORDED,
                 press=None,
             )

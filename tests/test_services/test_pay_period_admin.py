@@ -39,7 +39,6 @@ from app.models.pay_period import PayPeriod
 from app.models.transfer import Transfer
 from app.services import (
     money_writer,
-    movement_removal,
     pay_period_admin,
     pay_period_gates,
     pay_period_locks,
@@ -202,8 +201,8 @@ class TestClassifyPeriodLock:
             # in that order, because the database refuses a payment written
             # under a hidden row (R-CC89) and a row hidden holding one
             # (R-CC92).  Rule-5 re-expressions, developer-confirmed 2026-09-23.
-            movement_removal.remove_movements(
-                list(deleted.entries), seed_user["user"].id,
+            money_writer.remove(
+                [entry.id for entry in deleted.entries], seed_user["user"].id,
                 because=money_writer.LEFT_THE_BOOKS,
                 press=None,
             )

@@ -25,9 +25,8 @@ from app.models.user import User
 from app import ref_cache
 from app.enums import LeftoverAnswerEnum
 from app.exceptions import NotFoundError, ValidationError
-from app.services import match_press, money_writer, movement_removal
+from app.services import match_press, money_writer
 from app.services.money_moved import Share, purchases_of
-from app.services.movement_account import re_point_movement
 from app.services.owned_transaction import load_owned_transaction
 from app.services.settle_day import recorded_settle_day
 from app.services.settle_day_writer import record_settle_day
@@ -71,7 +70,7 @@ _UPDATABLE_FIELDS = frozenset({
 
 # The CC tick and its "Which card" pick (task#3142): what they ask
 # is ``_details.tick_edit``'s, and the door writes it as a MOVE of the
-# purchase's account (``movement_account.re_point_movement``), never as
+# purchase's account (``money_writer.move_account``), never as
 # columns of these names.
 _TICK_FIELDS = frozenset({"on_card", "card_account_id"})
 
@@ -382,7 +381,7 @@ def update_entry(
     (task#3142, ruling#2888): changing the tick MOVES the purchase -- onto
     the owner's card, back to its row's account, or to another card -- through
     the one write of a movement's account
-    (``movement_account.re_point_movement``): the day it ends with graded on
+    (``money_writer.move_account``): the day it ends with graded on
     the new account's books, every match naming it withdrawn under *press*,
     its clearing link released.  The posting day the save left unmoved goes
     with the old account (``_details.settle_day_after_move``).  What the tick
@@ -540,9 +539,8 @@ def update_entry(
     # moves it onto the card and frees that line, where it was admitted with
     # the match standing.
     if moves_to is not None:
-        re_point_movement(
-            entry, moves_to, day=resulting_posting_day,
-            press=press,
+        money_writer.move_account(
+            entry.id, moves_to, day=resulting_posting_day, press=press,
         )
     # The tick and its pick are written above, as the move, so the loop
     # writes the rest.
@@ -621,7 +619,7 @@ def update_entry(
     # refused, raised an unhandled ``IntegrityError`` (reproduced on a
     # production clone against entry 87).  The flag and its CHECK went at
     # step#1034, and the tick's move releases the link in the one write
-    # of the account (``movement_account.re_point_movement``), for the same
+    # of the account (``money_writer.move_account``), for the same
     # reason: a statement of the old account never showed money on the new one.
     if releases_the_link:
         entry.reconciled_by_id = None
@@ -705,9 +703,8 @@ def delete_entry(
     # asserting exactly what they did.  The X names the line first since plan
     # step ``credit_card:CC-5-4a-5`` (ruling **R-CC80**, closing finding
     # **CC-367**), and the act compares what it named (ruling **R-CC127**).
-    movement_removal.remove_movements(
-        [entry], owner_id, because=money_writer.LEFT_THE_BOOKS,
-        press=press,
+    money_writer.remove(
+        [entry.id], owner_id, because=money_writer.LEFT_THE_BOOKS, press=press,
     )
     db.session.flush()
 

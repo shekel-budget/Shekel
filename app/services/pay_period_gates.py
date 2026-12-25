@@ -228,7 +228,7 @@ def gate_deletable_tail(
         # confirmation reaches it.  Its refusal names every purchase, its
         # amount and its row (plan step pay_calendar:C22,
         # ruling R-PC116).  Whoever relaxes these locks MUST first take the
-        # movements off the books (movement_removal.remove_movements, the one
+        # movements off the books (money_writer.remove, the one
         # act that deletes a movement, which reversed their stored postings
         # until task#3097 / the loan sync).
         # A correction, an opening or a true-up, locks nothing

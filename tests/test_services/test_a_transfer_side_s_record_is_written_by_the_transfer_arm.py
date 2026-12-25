@@ -39,7 +39,6 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import (
     money_writer,
-    movement_removal,
     transfer_legs,
     transfer_service,
 )
@@ -437,8 +436,9 @@ class TestTheRemovalActsListIsTheSidesCollection:
 
             event.listen(db.engine, "before_cursor_execute", _capture)
             try:
-                movement_removal.remove_movements(
-                    [payment], _owner(seed_user),
+                money_writer.remove(
+                    [payment_id, *(other.id for other in transfer.income_movements)],
+                    _owner(seed_user),
                     because=money_writer.RE_RECORDED, press=None,
                 )
                 assert payment not in transfer.expense_movements

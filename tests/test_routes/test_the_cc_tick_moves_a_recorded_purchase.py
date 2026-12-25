@@ -5,7 +5,7 @@ pick only for two or more cards".  On the edit form the tick says where the
 purchase's money went, as the add form's does (task#2930), so
 changing it MOVES the purchase -- onto the owner's card, back to its row's
 account, or between cards -- through the one write of a movement's account
-(``movement_account.re_point_movement``, the core ``status_seam._covering.
+(``money_writer.move_account``, the core ``status_seam._covering.
 _re_point`` moved there): the day it ends with graded on the new account's
 books, every match naming it withdrawn under the save's press, its clearing
 link released.  The edit form names the lines a move would unmatch before the
@@ -571,7 +571,7 @@ class TestTheMoveIsOneWrite:
     """Rule 14: the two doors that move a movement's account reach one function."""
 
     def test_both_doors_call_the_one_write_and_neither_assigns_the_column(self, app):
-        """Source census: the seam's re-point and the edit door call ``re_point_movement``.
+        """Source census: the seam's re-point and the edit door call ``move_account``.
 
         Behaviour cannot tell one write from two spellings that agree, so the
         census is of the source: each door calls the shared write, and neither
@@ -581,7 +581,7 @@ class TestTheMoveIsOneWrite:
         services = Path(app.root_path) / "services"
         for door in ("status_seam/_covering.py", "entry_service/_doors.py"):
             source = (services / door).read_text(encoding="utf-8")
-            assert "re_point_movement(" in source, door
+            assert "money_writer.move_account(" in source, door
             assigned = [
                 node for node in ast.walk(ast.parse(source))
                 if isinstance(node, ast.Assign)

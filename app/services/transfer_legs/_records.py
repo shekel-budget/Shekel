@@ -562,7 +562,7 @@ def parent_entries(movement: TransactionEntry) -> list[TransactionEntry]:
     """Return the loaded list of movements *movement*'s parent holds, it among them.
 
     The list the one removal act takes a movement out of after deleting it
-    (``movement_removal.remove_movements``, its step 3), so a reconcile that
+    (``money_writer.remove``, its step 3), so a reconcile that
     walks the parent's movements later in the same request -- the settle
     verbs', the entry door's re-derivation -- never meets one that is gone.
     **Asked here since leaf ``X-bi-6-4c-4``** because a transfer's payment

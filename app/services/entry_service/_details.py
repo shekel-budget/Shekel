@@ -272,7 +272,7 @@ def tick_edit(
 
     Returns:
         The account the tick moves the purchase to, through
-        ``movement_account.re_point_movement`` -- onto the card, back to its
+        ``money_writer.move_account`` -- onto the card, back to its
         row's account, or to another card -- or ``None`` where it stays.
 
     Raises:
@@ -402,7 +402,7 @@ def settle_day_after_move(
     put there is, until that account's statement shows it.  A day the save
     DID move is the owner's word for the new account, typed in the same Save,
     and is kept: the books boundary grades it there
-    (``movement_account.re_point_movement``).  Read by the edit door
+    (``money_writer.move_account``).  Read by the edit door
     (``_doors.update_entry``, through :func:`posting_day_update`) before its two day
     rules, so they are checked on the day the save leaves.
 

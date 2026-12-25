@@ -119,7 +119,7 @@ class Press:
     Plan step ``credit_card:CC-5-4a-5`` (leaf 5c-2b), ruling **R-CC135**
     (developer 2026-10-04, "One check per save").  A door opens it over what
     its page declared and threads it to every call of
-    :func:`~app.services.money_writer.free_lines` its save
+    :func:`~app.services.money_writer.remove` its save
     makes::
 
         with match_press.Press(shown) as press:
@@ -157,7 +157,7 @@ class Press:
     **A door's unit of work is one press**: a door making several calls opens
     one and threads it; a door making one opens one around it; a settle verb
     a door calls with none is told the page named nothing
-    (:func:`~app.services.money_writer.free_lines`, ruling
+    (:func:`~app.services.money_writer.remove`, ruling
     **R-CC127**: *"A button with no warning sends nothing"*).  A press that
     records state must not span a savepoint its door rolls back alone -- the
     statement review's batch, the one door that does, names nothing, so its
@@ -243,7 +243,7 @@ class Press:
 
         Args:
             log: The act's own log call, taking nothing
-                (``money_writer.free_lines``), so the event keeps the
+                (``money_writer.remove``), so the event keeps the
                 act's logger and fields.
         """
         self._state.events.append(log)

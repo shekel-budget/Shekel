@@ -7,7 +7,7 @@ from decimal import Decimal
 
 from app.enums import StatusEnum
 from app.models.category import Category
-from app.services import money_writer, movement_removal
+from app.services import money_writer
 from app.services.money_moved import spent_on
 from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import SpendingWindow, compute_spending_report
@@ -156,8 +156,8 @@ class TestBreakdown:
                  actual="999.00", is_income=True, status_enum=StatusEnum.RECEIVED)
             deleted = _txn(db, seed_user, seed_periods[0], "Del", "Rent",
                            "999.00", actual="999.00")
-            movement_removal.remove_movements(
-                list(deleted.entries), seed_user["user"].id,
+            money_writer.remove(
+                [entry.id for entry in deleted.entries], seed_user["user"].id,
                 because=money_writer.LEFT_THE_BOOKS,
                 press=None,
             )

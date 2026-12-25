@@ -42,7 +42,7 @@ for both sides, under ONE press.
   records and kept them until then, ruling **R-BAL61**), and a close at
   ``$0.00`` (rulings **R-BAL82**, **R-BAL141**).  Both sides' records are taken
   off the books through the one removal act
-  (:mod:`app.services.movement_removal`) in ONE call under the save's press, so
+  (:func:`app.services.money_writer.remove`) in ONE call under the save's press, so
   a matched line is freed only where the page named it (rulings **R-CC127**,
   **R-CC135**).
 
@@ -81,7 +81,7 @@ from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.settled_figure import SettledFigure
 from app.models.transaction_entry import TransactionEntry
-from app.services import money_writer, movement_removal
+from app.services import money_writer
 from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.match_press import Press
 from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
@@ -261,11 +261,11 @@ def _follow_figure(
 
     * A settle or a correction (the act carries a *settlement*): the figure
       and who wrote it, ``0.00`` for a close of nothing (ruling **R-BAL365**).
-    * Out of the band: cleared, whether the undo took two records off or the
-      close was of nothing, so the next settle prices from the plan (step#6229,
-      ruling#2030); the delete's return to plan is the same move, after its own
-      removal act.  The figure's lifetime is its records' (the build plan's
-      O4), and a ``$0.00`` close still SETTLED keeps its ``0.00``.
+    * Out of the band: cleared, so the next settle prices from the plan
+      (step#6229, ruling#2030).  An undone payment's went with its two records
+      (``money_writer.remove``); what is left to clear here is a close of
+      nothing, which held none, and the delete's return to plan.  A ``$0.00``
+      close still SETTLED keeps its ``0.00``.
     * Otherwise kept: an act in the band stating no figure leaves it alone.
     """
     if settlement is not None:
@@ -480,8 +480,8 @@ def _withdraw_sides(
     records = held_records(legs)
     if not records:
         return False
-    movement_removal.remove_movements(
-        records, legs[0].transfer.user_id,
+    money_writer.remove(
+        [record.id for record in records], legs[0].transfer.user_id,
         because=because, press=press,
     )
     return True

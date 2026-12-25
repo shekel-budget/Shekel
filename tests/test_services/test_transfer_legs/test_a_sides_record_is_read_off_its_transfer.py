@@ -187,7 +187,7 @@ class TestALegBuiltFromItsMovementHoldsIt:
         record the next flush removes, where a read that loads the list lands
         the delete first (its autoflush) and answers what is stored.  (The
         one removal act loads the list BEFORE it stages a delete and takes
-        the movement out of it, ``movement_removal.remove_movements``.)
+        the movement out of it, ``money_writer.remove``.)
         """
         with app.app_context():
             checking = seed_user["account"]

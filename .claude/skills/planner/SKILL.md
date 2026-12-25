@@ -87,7 +87,9 @@ no test suite.
    session would be better off with it built. Trace the sentence CLAUDE.md rule 4 asks for, who
    meets it, doing what, and what they then see, lose or pay, in the code and in the records of what
    they do; the card's own claim is not evidence. It is never wrong money, nor a security hole, that
-   the app lets somebody reach. A safeguard goes by ruling#6809: it stays where it gives a money
+   the app lets somebody reach: that they have never done it is no ground to drop one, and it stays,
+   for the sub-goal that keeps production right, its text opening with who would reach it (CLAUDE.md
+   rule 4, ruling#7103). A safeguard goes by ruling#6809: it stays where it gives a money
    calculation its one home or closes a gap in the one that is there.
 4. **Sub-goal L**: some of L's words are false until it is built. Where that is so of several, L is
    the first of them in Josh's order, his goals' rank and then his order in each, since he cannot

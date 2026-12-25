@@ -640,7 +640,8 @@ def fresh_login_required(
     """Require a recent re-authentication for high-value operations.
 
     Wraps a route handler and redirects to ``/reauth`` (with
-    ``?next=`` set to the original URL) when the user's last
+    ``?next=`` naming the page the user was on, so the re-confirm
+    returns them to it) when the user's last
     password verification is older than ``max_age_minutes``, or leaves
     less than *leaving* of them.  HTMX
     requests receive a ``204`` (no body) with an ``HX-Redirect``
@@ -708,11 +709,16 @@ def fresh_login_required(
             left = fresh_login_left(max_age_minutes)
             if left is not None and left >= leaving:
                 return f(*args, **kwargs)
-            # The user must re-authenticate.  Build a /reauth URL
-            # carrying the current request URL as ``next``, which the
-            # /reauth doors read through :func:`own_page`.
+            # The user must re-authenticate, and comes back to the page
+            # they were on: the one this request asked for, or the one
+            # holding the form it posted, which the browser names in the
+            # Referer.  The act itself is not repeated: they press again.
+            # With neither a page of Shekel's own there is no ``next``.
+            asked_from = (
+                request.url if request.method == "GET" else request.referrer
+            )
             return full_page_redirect(
-                url_for("auth.reauth", next=request.url),
+                url_for("auth.reauth", next=own_page(asked_from)),
             )
         return wrapper
     return decorator

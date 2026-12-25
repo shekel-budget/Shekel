@@ -220,7 +220,7 @@ def reauth():
     than ``FRESH_LOGIN_MAX_AGE_MINUTES``.  Successful POST stamps
     ``_fresh_login_at`` to ``now`` via
     :func:`~app.utils.session_helpers.stamp_reauth_session` and
-    redirects to the validated ``next`` URL.
+    redirects to the page ``next`` names, the one the user was on.
 
     For an account holding a passkey the page offers it too, beside the
     password and code, which stay (ruling#3541): its answer posts to
@@ -279,13 +279,13 @@ def reauth():
 
     The ``next`` parameter is looked up among Shekel's own pages on every
     read (:func:`~app.utils.auth_helpers.own_page`), so an attacker cannot
-    stage an open redirect via the step-up flow: what is not a page here is
-    no ``next``, and the user lands where a finished sign-in lands them, to
-    re-issue their action, as does direct navigation to /reauth: the one
-    landing rule (``_landing_page``), so an owner lands on the dashboard and
-    a companion on her own page, never on the owner's dashboard, which
-    answers her 404 (step#2407).  An owner's ``next`` is honoured; a
-    companion always lands on her own page, as at sign-in.
+    stage an open redirect via the step-up flow.  ``fresh_login_required``
+    writes there the page the user was on, and an owner or a companion comes
+    back to it, to press the button again (step#2174).  With no ``next``, or
+    one that names no page here, as on direct navigation to /reauth, the user
+    lands where a finished sign-in lands them (``_landing_page``): an owner on
+    the dashboard and a companion on her own page, never on the owner's
+    dashboard, which answers her 404 (step#2407).
     """
     safe_next = own_page(request.args.get("next"))
 

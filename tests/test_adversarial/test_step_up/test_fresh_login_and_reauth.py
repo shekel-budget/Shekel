@@ -153,16 +153,17 @@ class TestFreshLoginRequiredRedirects:
 
             resp = auth_client.post(
                 f"/accounts/{account_id}/hard-delete",
+                headers={"Referer": f"http://localhost/accounts/{account_id}/edit"},
                 follow_redirects=False,
             )
             # The POST carries no ``HX-Request`` header so the
             # decorator returns a 302 (rather than the HX-Redirect
             # 204).  The location must point at /reauth carrying
-            # the original action URL as ``next``.
+            # the page the Delete button is on as ``next``.
             assert resp.status_code == 302
-            location = resp.headers.get("Location", "")
-            assert "/reauth" in location
-            assert "next=" in location
+            assert resp.headers["Location"] == (
+                f"/reauth?next=/accounts/{account_id}/edit"
+            )
             # The account must be untouched: the decorator ran before
             # the route body.
             assert db.session.get(Account, account_id) is not None
@@ -213,13 +214,14 @@ class TestFreshLoginRequiredRedirects:
 
             resp = auth_client.post(
                 f"/settings/companions/{comp_id}/reactivate",
+                headers={"Referer": "http://localhost/settings?section=companions"},
             )
             # No HX-Request header -> the decorator returns a 302 to
-            # /reauth carrying the original action URL as ``next``.
+            # /reauth carrying the page the button is on as ``next``.
             assert resp.status_code == 302
-            location = resp.headers.get("Location", "")
-            assert "/reauth" in location
-            assert "next=" in location
+            assert resp.headers["Location"] == (
+                "/reauth?next=/settings?section%3Dcompanions"
+            )
 
     def test_htmx_request_returns_hx_redirect(
         self, app, auth_client, seed_user,

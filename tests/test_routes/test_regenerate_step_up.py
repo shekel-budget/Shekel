@@ -4,7 +4,7 @@ Shekel Budget App -- Regenerate backup codes takes a step-up.
 New codes void the old ones, so a stolen session must not be able to mint them.
 The route takes the same re-confirm screen as deleting an account
 (ruling#3010): past the fresh-login window it sends the person to ``/reauth``, they
-land on the dashboard, and they press Regenerate again.
+come back to the Security page (step#2174), and they press Regenerate again.
 
 That screen takes no backup code, so someone without their phone can replace
 their codes only inside the window a sign-in opens.  A backup-code sign-in says
@@ -167,14 +167,13 @@ class TestRegenerateTakesAStepUp:
             assert len(after) == 10
             assert mfa_service.verify_backup_code(_ORIGINAL_CODE, after) < 0
 
-    def test_after_the_reconfirm_the_person_lands_on_the_dashboard_and_can_regenerate(
+    def test_after_the_reconfirm_the_person_is_back_on_security_and_can_regenerate(
         self, app, auth_client, seed_user,
     ):
-        """What the person actually does: bounced, re-confirm, dashboard, press again.
+        """What the person actually does: bounced, re-confirm, Security, press again.
 
-        ``fresh_login_required`` sends an absolute ``next``, which ``/reauth``'s
-        open-redirect check refuses, so they land on the dashboard rather than
-        back on a route that only answers POST.
+        ``next`` is the page the button is on, never the route it posts to,
+        which only answers POST.
         """
         with app.app_context():
             user_id = seed_user["user"].id
@@ -182,8 +181,10 @@ class TestRegenerateTakesAStepUp:
             before = _stored_codes(user_id)
             _make_session_stale(auth_client)
 
-            bounced = auth_client.post(_ROUTE)
-            assert "/reauth" in bounced.headers["Location"]
+            bounced = auth_client.post(
+                _ROUTE, headers={"Referer": "http://localhost/security"},
+            )
+            assert bounced.headers["Location"] == "/reauth?next=/security"
             assert _stored_codes(user_id) == before
 
             confirmed = auth_client.post(bounced.headers["Location"], data={
@@ -191,7 +192,7 @@ class TestRegenerateTakesAStepUp:
                 "totp_code": code_now(secret),
             })
             assert confirmed.status_code == 302
-            assert confirmed.headers["Location"].endswith("/dashboard")
+            assert confirmed.headers["Location"] == "/security"
 
             response = auth_client.post(_ROUTE)
             assert response.status_code == 200

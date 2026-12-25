@@ -431,10 +431,12 @@ def _complete_re_confirm(
     response.  Then ``_fresh_login_at`` restarts and the request is activity
     (:func:`~app.utils.session_helpers.stamp_reauth_session`); the session's
     sign-in stamp and the record's thirty days do not move, because a
-    re-confirm is not a sign-in (ruling#3069).  It lands where a sign-in
-    lands the user (:func:`_landing_page`): an owner on the safe ``next`` or
-    the dashboard, and a companion on her own page always, never on the
-    owner's dashboard, which answers her 404.
+    re-confirm is not a sign-in (ruling#3069).  It lands on the page the
+    re-confirm was asked for from, whoever the user is: Shekel writes there
+    only a page they already had open (step#2174).  With none it lands where a
+    sign-in lands the user (:func:`_landing_page`): an owner on the dashboard,
+    and a companion on her own page, never on the owner's dashboard, which
+    answers her 404.
 
     The record is read again for the renewal, never handed in: with a code,
     the code's commit has ended the transaction that read it, and a copy of
@@ -468,7 +470,7 @@ def _complete_re_confirm(
     # Both read before the commit expires the row, so this function reads
     # nothing of it afterwards.
     user_id = user.id
-    landing = _landing_page(user, safe_next)
+    landing = safe_next or _landing_page(user, None)
     token = None
     if known:
         token = known_device_service.record_re_confirm(

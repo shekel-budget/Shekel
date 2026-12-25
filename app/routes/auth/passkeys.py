@@ -242,9 +242,9 @@ def passkey_re_confirm():
     from the password's, as each of the app's doors does.
 
     Returns:
-        A redirect: to the safe ``next``, else the dashboard, carrying a known
-        browser's renewed cookie, or back to ``/reauth`` (its ``next`` kept)
-        with the refusal's sentence flashed.
+        A redirect: to the page ``next`` names, else where a sign-in lands the
+        account, carrying a known browser's renewed cookie, or back to
+        ``/reauth`` (its ``next`` kept) with the refusal's sentence flashed.
     """
     # Out of the session whatever happens next, so a second submit of the
     # same answer meets no ceremony in flight.

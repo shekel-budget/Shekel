@@ -14,32 +14,31 @@ it stands and the calendar the change leaves, so the page can say what a rebuild
 really lose (**ruling#6242**) and a refusal writes nothing.
 :mod:`app.services.pay_period_write` carries it out beside the paydays, in one operation.
 
-Three answers, each stated once here:
+**Which payday takes another's place is** :class:`~app.services.payday_move.PaydayMove`'s.
+Three answers rest on it, each stated once here:
 
-* **The payday that takes another's place** (:meth:`PaydayMove.taken_by`).  One the change
-  leaves as it is, recorded or before the record (:attr:`PaydayMove.standing`), is itself.
-  A rebuilt one is the payday in the same position after the last kept one, wherever every
-  step to it is as long as before: Feb 13 rebuilt three days later is Feb 16, and June 19
-  paid before the holiday is June 18.  With none kept the positions are counted from a
-  paycheck both schedules have (:attr:`PaydayMove.same_paycheck`).  Where the rhythm changed
-  no position matches, and it is the first new payday on or after the old one.
 * **Where a line starts** (:func:`restated`).  "At most one a month" counts the paydays of
   the month on the owner's calendar, so a change of how many come before a payday would
   number a limited line afresh: it goes on from the first bill the change counts as before
   (:func:`_counted_as_before`).
 * **Where a kept bill goes** (:func:`_kept_bill`).
+* **Which paycheck a change of an item's answer for money left over starts with**
+  (:func:`_answers_moved`, step#6852).  It is stored as that paycheck's payday, so it is
+  restated here, for every item that has one, whatever the item repeats by.  A line's dates
+  read it too, an envelope being due on its payday: **the old calendar is always read with
+  the answers as they stand, and the new one with the answers as they will be**
+  (:class:`EnvelopesMoved`).
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain values and rows in, a plan
-out; no Flask symbol.  :meth:`LinesPlan.settle_bills` and :meth:`LinesPlan.restate_rules`
-are the writes, and they never commit.
+out; no Flask symbol.  :meth:`LinesPlan.restate_answers`, :meth:`LinesPlan.settle_bills` and
+:meth:`LinesPlan.restate_rules` are the writes, and they never commit.
 """
 
 from calendar import monthrange
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
-from functools import cached_property
-from itertools import islice, takewhile
+from itertools import takewhile
 
 from sqlalchemy import or_
 from sqlalchemy.orm import selectinload
@@ -54,7 +53,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services import transfer_service
+from app.services import leftover_setting_service, transfer_service
 from app.services._line_dates import (
     end_that_follows,
     last_admitted,
@@ -65,14 +64,12 @@ from app.services.card_row_dates import RowDating
 from app.services.pay_calendar import (
     DerivedPeriod,
     PayCalendar,
-    era_index_at,
     payday_covering,
     paydays_from,
     paydays_in_month_through,
-    span_starting_on_or_after,
 )
-from app.services.pay_rhythm import FixedDays
 from app.services.paycheck_leftover_service import choose_again
+from app.services.payday_move import PaydayMove, paydays_after
 from app.services.recurrence import (
     DueOn,
     EndsOnDate,
@@ -86,149 +83,39 @@ from app.services.recurrence import (
     resolve,
     stored_cadence,
 )
-from app.utils.dates import CALENDAR_DATE_MIN
-from app.utils.leftover import EnvelopePaychecks, leftover_setting_of
+from app.utils.leftover import (
+    EnvelopePaychecks,
+    LeftoverSetting,
+    leftover_setting_of,
+)
 
 
 @dataclass(frozen=True)
-class PaydayMove:
-    """An owner's calendar either side of one change of their paydays.
+class EnvelopesMoved:
+    """The paychecks an item is an envelope in, either side of a change of paydays.
 
     Attributes:
-        before: The calendar as it stands, or ``None`` where there is none to read: no
-            payday yet, or a schedule the application cannot derive, which a reset repairs.
-        after: The calendar the change leaves.  A payday not saved yet carries a
-            placeholder id, so the calendar answers for it as it will once it is.
-        kept: The paydays saved before and after, by the same row.
+        before: As stored, for the old calendar.
+        after: Once each change of its answer is on its paycheck's new payday, for the new one.
     """
 
-    before: PayCalendar | None
-    after: PayCalendar
-    kept: frozenset[date]
+    before: EnvelopePaychecks = EnvelopePaychecks()
+    after: EnvelopePaychecks = EnvelopePaychecks()
 
-    @cached_property
-    def standing(self) -> frozenset[date]:
-        """The paydays the change leaves as they are, on both sides of the record.
 
-        :attr:`kept`, and each one before the first of them that both calendars know with
-        the same paydays from it on.  An owner who has said when their paychecks began has
-        paydays before the first recorded one, and an item may start on one (step#1084).
-        **It is the same paycheck only where every one after it is the same too**: earlier
-        paychecks added on another rhythm can land on an old payday with more of them
-        between it and the record, and a place counted from it would be another paycheck's.
+@dataclass(frozen=True)
+class _RuleMoved:
+    """One rule repeating by paycheck, either side of a change of paydays.
 
-        With none kept they are asked before the later of the two first recorded paydays,
-        from which :attr:`same_paycheck` counts.
-        """
-        if self.before is None:
-            return self.kept
-        until = min(self.kept) if self.kept else max(
-            self.before.opening_bound(), self.after.opening_bound(),
-        )
-        was, now = (
-            list(takewhile(lambda day: day < until, paydays_from(calendar, CALENDAR_DATE_MIN)))
-            for calendar in (self.before, self.after)
-        )
-        alike = takewhile(lambda pair: pair[0] == pair[1], zip(reversed(was), reversed(now)))
-        return self.kept | {day for day, _same in alike}
+    Attributes:
+        before: Its spec as stored.
+        after: Its spec on the new paydays (:func:`restated`).
+        envelopes: The paychecks its definition is an envelope in.
+    """
 
-    @property
-    def last_kept(self) -> date | None:
-        """The last payday the change keeps, or ``None`` when it keeps none."""
-        return max(self.kept, default=None)
-
-    @property
-    def same_paycheck(self) -> tuple[date, date] | None:
-        """A payday, and the one its paycheck has afterwards: where positions are counted from.
-
-        The last kept one is itself.  **With none kept it is the paycheck holding the later of
-        the two first paydays**, on either side: with the first payday corrected from Jan 2 to
-        Dec 30, Jan 2's paycheck is Dec 30's, and corrected to Jan 5 it is Jan 5's.  Counted
-        from each first payday instead, a schedule taken two paychecks further back on the
-        same paydays would move a bill that starts Jan 2 to Dec 5.
-
-        Returns:
-            ``(before, after)``, or ``None`` with nothing kept and no :attr:`before` to read.
-        """
-        if self.last_kept is not None:
-            return self.last_kept, self.last_kept
-        if self.before is None:
-            return None
-        shared = max(self.before.opening_bound(), self.after.opening_bound())
-        return payday_covering(self.before, shared), payday_covering(self.after, shared)
-
-    def taken_by(self, payday: date) -> date | None:
-        """Return the payday that takes *payday*'s place (the module docstring's rule).
-
-        Args:
-            payday: A payday of :attr:`before`, saved or projected.
-
-        Returns:
-            Its day afterwards, or ``None`` for a calendar left with no payday.
-        """
-        if payday in self.standing:
-            return payday
-        same_position = self._in_its_position(payday)
-        if same_position is not None:
-            return same_position
-        opening = span_starting_on_or_after(self.after, payday)
-        return None if opening is None else opening.start_date
-
-    def paycheck_taking(self, payday: date) -> DerivedPeriod | None:
-        """Return the paycheck that has afterwards what an owner put in *payday*'s by hand.
-
-        **Where the rhythm changed it is the one that holds the old payday**, not the next to
-        open: rent put in Apr 10's paycheck, with pay made monthly on the 1st, is paid by Apr
-        1's.  In May 1's it would be paid beside May's.
-
-        Args:
-            payday: A payday of :attr:`before`.
-
-        Returns:
-            The paycheck, saved or projected; the first one for a payday before them all.
-        """
-        now = self.taken_by(payday) if self.keeps_its_rhythm(payday) else payday
-        return self.after.span_containing(max(now, self.after.opening_bound()))
-
-    def keeps_its_rhythm(self, payday: date) -> bool:
-        """Whether the paydays from :attr:`same_paycheck` to *payday* only moved.
-
-        Args:
-            payday: A payday of :attr:`before`.
-
-        Returns:
-            ``True`` for a :attr:`standing` one, and for one whose position after that
-            paycheck means the same paycheck as before.
-        """
-        return payday in self.standing or self._in_its_position(payday) is not None
-
-    def _in_its_position(self, payday: date) -> date | None:
-        """Return the payday in *payday*'s position, or ``None`` where positions do not match.
-
-        Args:
-            payday: A payday of :attr:`before`.
-
-        Returns:
-            The payday as many steps after :attr:`same_paycheck`'s, where each step is of the
-            same length as it was.  ``None`` for one before it.
-        """
-        same = self.same_paycheck
-        if same is None or payday < same[0]:
-            return None
-        was, now = same
-        if payday == was:
-            return now
-        old = []
-        for day in _paydays_after(self.before, was):
-            if day > payday:
-                break
-            old.append(day)
-        new = list(islice(_paydays_after(self.after, now), len(old)))
-        if [_step_to(self.before, day) for day in old] != [
-            _step_to(self.after, day) for day in new
-        ]:
-            return None
-        return new[-1]
+    before: RecurrenceSpec
+    after: RecurrenceSpec
+    envelopes: EnvelopesMoved
 
 
 @dataclass(frozen=True)
@@ -257,6 +144,8 @@ class LinesPlan:
     """What one change of paydays does to the owner's recurring definitions.
 
     Attributes:
+        answers: Each item with a change of its answer for money left over that moves, with
+            its setting afterwards.
         rules: Each rule repeating by paycheck whose start or end moves, with its spec
             afterwards.
         bills: Every bill the change keeps out of a paycheck it deletes or rebuilds.
@@ -264,6 +153,7 @@ class LinesPlan:
             a plan that moves nothing.
     """
 
+    answers: tuple[tuple[TransactionTemplate, LeftoverSetting], ...] = ()
     rules: tuple[tuple[RecurrenceRule, RecurrenceSpec], ...] = ()
     bills: tuple[KeptBill, ...] = ()
     after: PayCalendar | None = None
@@ -289,6 +179,38 @@ class LinesPlan:
             eras=self.after.eras, user_id=self.after.user_id,
             history_opens_on=self.after.history_opens_on,
         )
+
+    def made_bills(self) -> list[KeptBill]:
+        """Return each kept row that is an envelope where it is and a bill where it goes.
+
+        One its schedule dates, such as a monthly item's, can leave an envelope's paycheck for
+        a bill's: its item's answer is read as stored for the paycheck it is in, and as it
+        will be for the one it goes to.
+        """
+        answers = dict(self.answers)
+        turned = []
+        for bill in self.bills:
+            if not isinstance(bill.row, Transaction) or bill.row.is_deleted:
+                continue
+            item = bill.row.template
+            stands = item.leftover_setting
+            # An item with one answer is the same thing in every paycheck, and which one its
+            # row is in is a load of its own.
+            if stands.changes and stands.is_envelope_on(bill.row.payday) and not (
+                answers.get(item, stands).is_envelope_on(bill.payday)
+            ):
+                turned.append(bill)
+        return turned
+
+    def restate_answers(self) -> None:
+        """Store each change of an item's answer on the payday its paycheck has now.
+
+        **Before** :meth:`settle_bills`, which dates a card's bills by whether their item is
+        an envelope in the paycheck they go to, and reads that from what is stored.
+        """
+        for definition, setting in self.answers:
+            leftover_setting_service.restate_changes(definition, setting)
+        db.session.flush()
 
     def settle_bills(self, ids: Mapping[date, int]) -> None:
         """Put each kept bill in its paycheck, on its date, with what was chosen for it.
@@ -336,7 +258,8 @@ def planned(
     """Return what *move* does to every recurring definition of *user_id*.
 
     Every definition that repeats by paycheck is asked, whatever it is and archived ones
-    included: a bill or income, a transfer, a line of a paycheck.
+    included: a bill or income, a transfer, a line of a paycheck.  So is every item with a
+    change of its answer for money left over, whatever it repeats by.
 
     Args:
         user_id: The owner.
@@ -349,27 +272,73 @@ def planned(
     """
     if not move.after.periods:
         return LinesPlan()
-    rules = []
-    for rule in _rules_by_paycheck(user_id):
-        spec = recurrence_spec(rule)
-        new = restated(
-            spec, move,
-            leftover_setting_of(rule.transaction_template).envelope_paychecks(),
-            has_bills=rule.paycheck_line is None,
-        )
-        rules.append((rule, spec, new))
+    answers = _answers_moved(user_id, move)
+    rules = {
+        rule: _rule_moved(rule, move, answers) for rule in _rules_by_paycheck(user_id)
+    }
     return LinesPlan(
-        rules=tuple((rule, new) for rule, spec, new in rules if new != spec),
-        bills=_kept_bills(
-            move, rebuilt, {rule: (spec, new) for rule, spec, new in rules},
+        answers=tuple(answers.items()),
+        rules=tuple(
+            (rule, moved.after) for rule, moved in rules.items()
+            if moved.after != moved.before
         ),
+        bills=_kept_bills(move, rebuilt, rules),
         after=move.after,
+    )
+
+
+def _answers_moved(
+    user_id: int, move: PaydayMove,
+) -> dict[TransactionTemplate, LeftoverSetting]:
+    """Return each item whose answer for money left over changes on a payday that moves.
+
+    Args:
+        user_id: The owner.
+        move: The change.
+
+    Returns:
+        ``{item: its setting afterwards}``, an item with no change that moves left out.
+    """
+    moved = {
+        item: item.leftover_setting.redated(move.day_taking)
+        for item in leftover_setting_service.items_with_changes(user_id)
+    }
+    return {
+        item: setting for item, setting in moved.items()
+        if setting != item.leftover_setting
+    }
+
+
+def _rule_moved(
+    rule: RecurrenceRule, move: PaydayMove,
+    answers: Mapping[TransactionTemplate, LeftoverSetting],
+) -> _RuleMoved:
+    """Return *rule* either side of *move*.
+
+    Args:
+        rule: A rule repeating by paycheck.
+        move: The change.
+        answers: :func:`_answers_moved`'s.
+
+    Returns:
+        The :class:`_RuleMoved`.
+    """
+    stands = leftover_setting_of(rule.transaction_template)
+    envelopes = EnvelopesMoved(
+        before=stands.envelope_paychecks(),
+        after=answers.get(rule.transaction_template, stands).envelope_paychecks(),
+    )
+    spec = recurrence_spec(rule)
+    return _RuleMoved(
+        before=spec,
+        after=restated(spec, move, envelopes, has_bills=rule.paycheck_line is None),
+        envelopes=envelopes,
     )
 
 
 def restated(
     spec: RecurrenceSpec, move: PaydayMove,
-    envelopes: EnvelopePaychecks = EnvelopePaychecks(), *, has_bills: bool = True,
+    envelopes: EnvelopesMoved = EnvelopesMoved(), *, has_bills: bool = True,
 ) -> RecurrenceSpec:
     """Return *spec*, which repeats by paycheck, with its start and end on the new paydays.
 
@@ -399,7 +368,7 @@ def restated(
     Args:
         spec: The rule as stored.
         move: The change.
-        envelopes: The paychecks its definition is an envelope in.
+        envelopes: The paychecks its definition is an envelope in, either side of it.
         has_bills: Whether its dates have bills, as every definition's do but a line of a
             paycheck's.
 
@@ -407,7 +376,7 @@ def restated(
         The spec to store; *spec* itself where the end would come before the line's first
         bill of all, which has no bill for a new payday to be about.
     """
-    first = _first_left(spec, move, envelopes, has_bills=has_bills)
+    first = _first_left(spec, move, envelopes.before, has_bills=has_bills)
     if first is None:
         return spec
     new = replace(spec, starts_on=DueOn(first.day), starts_at_place=first.place_in_line)
@@ -661,7 +630,7 @@ def _within_the_limit(
     ):
         return instead
     return next(
-        (day for day in _paydays_after(move.after, taken_by)
+        (day for day in paydays_after(move.after, taken_by)
          if _lets_through(move.after, day, limit)),
         taken_by,
     )
@@ -672,29 +641,9 @@ def _lets_through(calendar: PayCalendar, payday: date, limit: int) -> bool:
     return len(paydays_in_month_through(calendar, payday)) <= limit
 
 
-def _paydays_after(calendar: PayCalendar, day: date) -> Iterator[date]:
-    """Yield *calendar*'s paydays after *day*, saved and then projected."""
-    return (payday for payday in paydays_from(calendar, day) if payday > day)
-
-
-def _step_to(calendar: PayCalendar, payday: date) -> object:
-    """Return how long the step to *payday* is, as two calendars' steps are compared.
-
-    Args:
-        calendar: The calendar *payday* is of.
-        payday: One of its paydays.
-
-    Returns:
-        The number of days for a fixed count of them; for a rhythm counted by the month,
-        its kind, since moving the day of the month leaves one paycheck (or two) a month.
-    """
-    cadence = calendar.eras[era_index_at(calendar.eras, payday)].rhythm.cadence
-    return cadence if isinstance(cadence, FixedDays) else type(cadence)
-
-
 def _end_date(
     spec: RecurrenceSpec, new: RecurrenceSpec, move: PaydayMove,
-    envelopes: EnvelopePaychecks,
+    envelopes: EnvelopesMoved,
 ) -> date:
     """Return the end date *new* stores (:func:`restated`).
 
@@ -702,7 +651,7 @@ def _end_date(
         spec: The rule as stored, with an end date.
         new: The same with its new start.
         move: The change.
-        envelopes: The paychecks its definition is an envelope in.
+        envelopes: The paychecks its definition is an envelope in, either side of it.
 
     Returns:
         The date.  With no old calendar to read which bill it admits last, it stands.
@@ -711,9 +660,9 @@ def _end_date(
     if move.before is None:
         return end
     last = last_admitted(
-        without_its_end(spec, move.before, envelopes=envelopes), end,
+        without_its_end(spec, move.before, envelopes=envelopes.before), end,
     )
-    after = without_its_end(new, move.after, envelopes=envelopes)
+    after = without_its_end(new, move.after, envelopes=envelopes.after)
     if last is None or last.place_in_line < new.starts_at_place:
         # None of the line's dates from its new start on was within the end, and none is now.
         return end_that_follows(end, new.starts_at_place - 1, after)
@@ -797,8 +746,7 @@ class _MovedDates:
 
 
 def _kept_bills(
-    move: PaydayMove, rebuilt: Collection[int],
-    specs: Mapping[RecurrenceRule, tuple[RecurrenceSpec, RecurrenceSpec]],
+    move: PaydayMove, rebuilt: Collection[int], rules: Mapping[RecurrenceRule, _RuleMoved],
 ) -> tuple[KeptBill, ...]:
     """Return where every bill of the *rebuilt* paychecks goes, those with nowhere left out.
 
@@ -809,7 +757,7 @@ def _kept_bills(
     Args:
         move: The change.
         rebuilt: The paychecks a rebuild deletes and records again.
-        specs: Each rule repeating by paycheck, with its spec either side.
+        rules: Each rule repeating by paycheck, either side of it.
 
     Returns:
         The :class:`KeptBill` values.
@@ -823,7 +771,7 @@ def _kept_bills(
     dates: dict[RecurrenceRule, _MovedDates] = {}
     bills = []
     for row in _bills_in(asked):
-        bill = _kept_bill(row, move, specs, dates)
+        bill = _kept_bill(row, move, rules, dates)
         if bill is None:
             continue
         if row.pay_period_id in rebuilt or (
@@ -856,7 +804,7 @@ def _bills_in(period_ids: Collection[int]) -> list[Transaction | Transfer]:
 
 def _kept_bill(
     row: Transaction | Transfer, move: PaydayMove,
-    specs: Mapping[RecurrenceRule, tuple[RecurrenceSpec, RecurrenceSpec]],
+    rules: Mapping[RecurrenceRule, _RuleMoved],
     dates: dict[RecurrenceRule, _MovedDates],
 ) -> KeptBill | None:
     """Return where *row* goes, or ``None`` where no saved paycheck is left for it.
@@ -864,7 +812,7 @@ def _kept_bill(
     Args:
         row: A row :func:`_bills_in` returned.
         move: The change.
-        specs: Each rule repeating by paycheck, with its spec either side.
+        rules: Each rule repeating by paycheck, either side of it.
         dates: The caller's memo of what each of those rules' places fall on.
 
     Returns:
@@ -878,13 +826,16 @@ def _kept_bill(
         )
     rule = row.template.recurrence_rule
     due = row.occurs_on
-    if rule in specs:
+    if rule in rules:
         if rule not in dates:
-            old, new = specs[rule]
-            envelopes = leftover_setting_of(row.template).envelope_paychecks()
+            moved = rules[rule]
             dates[rule] = _MovedDates(
-                before=_dates_through_the_horizon(old, move.before, envelopes),
-                after=_dates_through_the_horizon(new, move.after, envelopes),
+                before=_dates_through_the_horizon(
+                    moved.before, move.before, moved.envelopes.before,
+                ),
+                after=_dates_through_the_horizon(
+                    moved.after, move.after, moved.envelopes.after,
+                ),
                 calendar=move.before,
             )
         due = dates[rule].of(row)
@@ -933,4 +884,4 @@ def _follow_the_paycheck(row: Transaction | Transfer, pay_period_id: int) -> Non
         row.pay_period_id = pay_period_id
 
 
-__all__ = ["KeptBill", "LinesPlan", "PaydayMove", "planned", "restated"]
+__all__ = ["EnvelopesMoved", "KeptBill", "LinesPlan", "planned", "restated"]

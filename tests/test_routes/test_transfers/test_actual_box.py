@@ -6,7 +6,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
@@ -17,18 +17,22 @@ from tests._ledger_reads import (
     linked_net_by_date,
     net_booked_by_day,
 )
-from tests._events import shown
+from tests._events import (
+    BankDay,
+    HowKnown,
+    WhoSaid,
+    event_of,
+    events_of,
+    share_for,
+    shown,
+    side_on,
+)
 from tests._test_helpers import (
     an_entered_day,
-    an_observed_day,
     field_is_disabled,
     on_both_sides,
-    transfer_side_figure,
-    transfer_side_record,
-    transfer_side_settle_day,
     typed,
 )
-from app.services.settle_day import SettleDay
 
 from ._helpers import _create_savings_account, _create_transfer, _THREE_DAYS_AGO
 
@@ -54,18 +58,9 @@ class TestThePatchGradesEachBoxOnItsOwn:
 
     @staticmethod
     def _days(xfer):
-        """Return ``(from side, to side)`` recorded days, freshly read.
-
-        Each off the side's payment RECORD, which hangs off the transfer since
-        plan step ``balance:X-bi-6-4d-2``; it read the twins until then, which
-        held no day from that step until plan step balance:X-bi-6-4d-2 deleted
-        them (ruling R-BAL167 class 4, plan step balance:X-bi-6-4d-2).
-        """
+        """Return the ``(from side, to side)`` bank days, freshly read."""
         db.session.expire_all()
-        return tuple(
-            transfer_side_settle_day(db.session, xfer.id, account_id)
-            for account_id in (xfer.from_account_id, xfer.to_account_id)
-        )
+        return tuple(side.bank_day for side in event_of(xfer).sides)
 
     def test_an_untouched_save_states_nothing_for_either_box(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -76,8 +71,7 @@ class TestThePatchGradesEachBoxOnItsOwn:
             xfer = self._checking_observed(seed_user, seed_periods_today, day)
             before = self._days(xfer)
             assert before == (
-                an_observed_day(day),
-                SettleDay(day=day, basis=SettledDayBasisEnum.BORROWED),
+                BankDay(day, HowKnown.BANK), BankDay(day, HowKnown.WORKED_OUT),
             )
 
             response = auth_client.patch(
@@ -114,7 +108,9 @@ class TestThePatchGradesEachBoxOnItsOwn:
                 as_text=True,
             )[:300]
 
-            assert self._days(xfer) == (an_observed_day(day), an_entered_day(day))
+            assert self._days(xfer) == (
+                BankDay(day, HowKnown.BANK), BankDay(day, HowKnown.OWNER),
+            )
 
     def test_another_day_typed_into_the_empty_box_moves_that_side_only(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -137,7 +133,7 @@ class TestThePatchGradesEachBoxOnItsOwn:
             )[:300]
 
             assert self._days(xfer) == (
-                an_observed_day(day), an_entered_day(arrived),
+                BankDay(day, HowKnown.BANK), BankDay(arrived, HowKnown.OWNER),
             )
 
 
@@ -184,23 +180,6 @@ class TestTransferActualBox:
         )
         db.session.commit()
         return xfer
-
-    @staticmethod
-    def _side_records(xfer_id):
-        """Return *xfer_id*'s two sides' payment records, the from-side (expense) first.
-
-        A side's record hangs off the TRANSFER since plan step
-        ``balance:X-bi-6-4d-2``, where a ``_legs`` helper's twins held it
-        until then; that helper went at ``balance:X-bi-6-4d-2``, which
-        births no twin (ruling R-BAL167 class 4, plan step
-        balance:X-bi-6-4d-2).  Read by independent SQL
-        (``transfer_side_record``); ``None`` for a side holding none.
-        """
-        xfer = db.session.get(Transfer, xfer_id)
-        return tuple(
-            transfer_side_record(db.session, xfer_id, account_id)
-            for account_id in (xfer.from_account_id, xfer.to_account_id)
-        )
 
     def test_the_box_renders_on_a_settled_transfer_and_is_not_disabled(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -287,9 +266,6 @@ class TestTransferActualBox:
             day = _THREE_DAYS_AGO()
             xfer = self._settled_transfer(seed_user, seed_periods_today, day)
             version = db.session.get(Transfer, xfer.id).version_id
-            typed_id = ref_cache.movement_figure_source_id(
-                MovementFigureSourceEnum.TYPED,
-            )
 
             response = auth_client.patch(
                 f"/transfers/instance/{xfer.id}",
@@ -302,14 +278,15 @@ class TestTransferActualBox:
             assert response.status_code == 200, response.get_data(as_text=True)
             db.session.expire_all()
             held = db.session.get(Transfer, xfer.id)
-            assert (held.settled_figure, held.settled_figure_source_id) == (
-                Decimal("214.37"), typed_id,
+            moved = event_of(held)
+            assert (moved.amount, share_for(moved, held).said_by) == (
+                Decimal("214.37"), WhoSaid.OWNER,
             ), (
                 f"transfer {xfer.id} did not record the correction as a "
                 "person's"
             )
-            for record in self._side_records(xfer.id):
-                assert record.settled_on == day, (
+            for side in moved.sides:
+                assert side.bank_day.day == day, (
                     "a figure correction moved the settle day"
                 )
             assert net_booked_by_day(
@@ -364,13 +341,9 @@ class TestTransferActualBox:
             xfer = self._settled_transfer(
                 seed_user, seed_periods_today, _THREE_DAYS_AGO(),
             )
-            resolved_id = ref_cache.movement_figure_source_id(
-                MovementFigureSourceEnum.RESOLVED,
+            assert share_for(event_of(xfer), xfer).said_by is WhoSaid.PLAN, (
+                "fixture precondition: a plain settle records the PLAN's figure"
             )
-            assert None not in self._side_records(xfer.id)
-            assert db.session.get(Transfer, xfer.id).settled_figure_source_id == (
-                resolved_id
-            ), "fixture precondition: a plain settle records a RESOLVED figure"
             version = db.session.get(Transfer, xfer.id).version_id
 
             response = auth_client.patch(
@@ -380,10 +353,9 @@ class TestTransferActualBox:
 
             assert response.status_code == 200
             db.session.expire_all()
-            assert None not in self._side_records(xfer.id)
-            assert db.session.get(Transfer, xfer.id).settled_figure_source_id == (
-                resolved_id
-            ), "an echoed prefill was recorded as a human's correction"
+            assert share_for(event_of(xfer), xfer).said_by is WhoSaid.PLAN, (
+                "an echoed prefill was recorded as a human's correction"
+            )
 
     def test_a_REVERT_carrying_the_box_drops_it_and_still_reverts(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -421,7 +393,7 @@ class TestTransferActualBox:
             assert db.session.get(Transfer, xfer.id).status_id == (
                 ref_cache.status_id(StatusEnum.PROJECTED)
             ), "the unlock path was broken by the echoed figure"
-            assert self._side_records(xfer.id) == (None, None)
+            assert not events_of(xfer)
             assert db.session.get(Transfer, xfer.id).settled_figure is None
 
     def test_a_figure_on_a_PROJECTED_transfer_is_REFUSED(
@@ -465,8 +437,7 @@ class TestTransferActualBox:
             assert response.status_code == 400, response.status_code
             assert "has nothing to record" in response.get_data(as_text=True)
             db.session.expire_all()
-            for record in self._side_records(xfer.id):
-                assert record is None, "a refused figure was written anyway"
+            assert not events_of(xfer), "a refused figure was written anyway"
 
     def test_a_status_IN_HAND_carrying_a_correction_does_BOTH(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -520,19 +491,15 @@ class TestTransferActualBox:
                 "the status was dropped while the figure was recorded"
             )
             for account_id in (held.from_account_id, held.to_account_id):
-                assert transfer_side_settle_day(
-                    db.session, xfer.id, account_id,
-                ).day == day
-                assert transfer_side_figure(
-                    db.session, xfer.id, account_id,
-                ) == Decimal("187.65")
+                assert side_on(event_of(held), account_id).bank_day.day == day
+            assert event_of(held).amount == Decimal("187.65")
             assert net_booked_by_day(
                 db.session, held.scenario_id,
             ) == {day: Decimal("187.65")}
             # Each LEG on its own account's ledger, signed as the ledger signs
             # it (out of Checking negative, into Savings positive).  The
-            # figure read above asks the transfer's one figure once per side,
-            # and the per-day read keeps the LARGEST per-account residue, so it
+            # figure read above is the transfer's one figure, and the per-day
+            # read keeps the LARGEST per-account residue, so it
             # catches a to-side still booking the $200.00 plan only because
             # 200.00 > 187.65: a correction UP would hide the same defect
             # behind the from-side's larger figure.  Hand arithmetic on the
@@ -598,7 +565,7 @@ class TestTransferActualBox:
             )
             db.session.commit()
             db.session.expire_all()
-            assert self._side_records(xfer.id) == (None, None), (
+            assert not events_of(xfer), (
                 "fixture: the $0.00 close kept a side's record"
             )
 
@@ -642,9 +609,7 @@ class TestTransferActualBox:
                 "amount the bank took to date it."
             ) in day_only.get_data(as_text=True)
             db.session.expire_all()
-            assert self._side_records(xfer.id) == (None, None), (
-                "the refused day wrote a record"
-            )
+            assert not events_of(xfer), "the refused day wrote a record"
             # Asked of the account, never of the pair's movements: a $0.00
             # close holds no record, and a read of no movement answers nothing
             # whatever the ledger holds.  Checking holds its seeded $1,000.00
@@ -670,25 +635,12 @@ class TestTransferActualBox:
 
             assert repair.status_code == 200, repair.get_data(as_text=True)
             db.session.expire_all()
-            typed_id = ref_cache.movement_figure_source_id(
-                MovementFigureSourceEnum.TYPED,
-            )
+            assert events_of(xfer), "the repair left the transfer holding no record"
+            moved = event_of(xfer)
             for account_id in (xfer.from_account_id, xfer.to_account_id):
-                record = transfer_side_record(db.session, xfer.id, account_id)
-                assert record is not None, (
-                    f"the repair left the side on account {account_id} "
-                    "holding no record"
-                )
-                assert record.settled_on == display_today()
-                assert transfer_side_figure(
-                    db.session, xfer.id, account_id,
-                ) == Decimal("200.00")
-            # Who wrote the figure is the TRANSFER's, its one home since plan
-            # step balance:X-bi-6-4d-2's 4d-4 half (ruling R-BAL366), where
-            # each side's record carried a copy until then.
-            assert db.session.get(Transfer, xfer.id).settled_figure_source_id == (
-                typed_id
-            )
+                assert side_on(moved, account_id).bank_day.day == display_today()
+            assert moved.amount == Decimal("200.00")
+            assert share_for(moved, xfer).said_by is WhoSaid.OWNER
 
     def test_an_undone_transfers_card_names_its_plan_alone(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -782,23 +734,6 @@ class TestAStalePopoverCannotOverwriteAFigureOrADay:
         db.session.expire_all()
         return xfer
 
-    @staticmethod
-    def _side_figures(xfer_id):
-        """Return *xfer_id*'s settled figure as each side reads it, the from-side first.
-
-        Each is the figure the TRANSFER stores (``transfer_side_figure``,
-        ``None`` while it is not settled): a side's payment record holds no
-        figure since plan step ``balance:X-bi-6-4d-2``'s 4d-4 half (rulings
-        **R-BAL365**, **R-BAL366**).  This read the twins' figures until
-        that step, which they keep no longer (ruling R-BAL167 class 4, plan
-        step balance:X-bi-6-4d-2).
-        """
-        xfer = db.session.get(Transfer, xfer_id)
-        return [
-            transfer_side_figure(db.session, xfer_id, account_id)
-            for account_id in (xfer.from_account_id, xfer.to_account_id)
-        ]
-
     def test_a_stale_tab_cannot_overwrite_a_figure_correction(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
@@ -828,10 +763,9 @@ class TestAStalePopoverCannotOverwriteAFigureOrADay:
                 "a stale tab overwrote a figure correction and reported success"
             )
             db.session.expire_all()
-            for figure in self._side_figures(xfer.id):
-                assert figure == Decimal("214.37"), (
-                    "the stale save landed anyway"
-                )
+            assert event_of(xfer).amount == Decimal("214.37"), (
+                "the stale save landed anyway"
+            )
 
     def test_a_settle_day_correction_moves_the_counter_too(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -870,7 +804,7 @@ class TestAStalePopoverCannotOverwriteAFigureOrADay:
         """
         with app.app_context():
             xfer = self._settled(seed_user, seed_periods_today)
-            recorded = self._side_figures(xfer.id)[0]
+            recorded = event_of(xfer).amount
             pin = db.session.get(Transfer, xfer.id).version_id
 
             assert auth_client.patch(
@@ -922,5 +856,4 @@ class TestAStalePopoverCannotOverwriteAFigureOrADay:
             assert db.session.get(Transfer, xfer.id).status_id == (
                 ref_cache.status_id(StatusEnum.DONE)
             ), "a refused request reverted the transfer anyway"
-            for figure in self._side_figures(xfer.id):
-                assert figure == Decimal("214.37")
+            assert event_of(xfer).amount == Decimal("214.37")

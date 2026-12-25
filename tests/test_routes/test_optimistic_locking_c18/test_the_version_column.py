@@ -310,7 +310,7 @@ def test_concurrent_update_raises_stale_data_error(
                 o.amount = Decimal("999.99")
         else:  # transaction_entry
             _tmpl, txn = _make_envelope_template_and_txn(seed_user, period)
-            obj = _make_entry(txn.id)
+            obj = db.session.get(TransactionEntry, _make_entry(txn.id).ref)
             schema, table, model = (
                 "budget", "transaction_entries", TransactionEntry,
             )

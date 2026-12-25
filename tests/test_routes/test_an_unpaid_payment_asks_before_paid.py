@@ -40,6 +40,7 @@ from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _answer,
     _checking_typed,
     _List,
+    _not_yet_in,
     _said,
     _typed,
     _words,
@@ -210,7 +211,7 @@ class TestOneClickPaidAsks:
         assert response.status_code == 200
         assert response.headers["HX-Trigger"] == "gridRefresh"
         assert extra.status_id == ref_cache.status_id(StatusEnum.DONE)
-        assert extra.after_balance_id == (None if already_in else balance)
+        assert _not_yet_in(extra, card) == (None if already_in else balance)
         assert _ends_at(seed_user, card) == (_IN_IT if already_in else _NOT_IN_IT)
         assert _ends_at(seed_user, card, _JAN_17) == (
             _IN_IT if already_in else _NOT_IN_IT
@@ -233,7 +234,7 @@ class TestOneClickPaidAsks:
 
         assert response.status_code == 200
         db.session.expire_all()
-        assert extra.after_balance_id == balance
+        assert _not_yet_in(extra, card) == balance
         assert _ends_at(seed_user, card, _JAN_17) == _NOT_IN_IT
 
 
@@ -295,8 +296,8 @@ class TestTheQuestionInThePopup:
 
         assert response.headers["HX-Trigger"] == "gridRefresh"
         assert extra.status_id == ref_cache.status_id(StatusEnum.DONE)
-        assert extra.after_balance_id is None
         paying, on_the_card = event_of(extra).sides
+        assert on_the_card.after_balance_id is None
         assert paying.bank_day == BankDay(_JAN_15, HowKnown.OWNER)
         assert on_the_card.bank_day == BankDay(_JAN_15, HowKnown.BALANCE)
         assert on_the_card.in_balance_id == balance
@@ -307,7 +308,7 @@ class TestTheQuestionInThePopup:
         _pressed(client, extra, "Paid", balance_answer=_said(balance, False))
 
         assert not is_projected(extra)
-        assert extra.after_balance_id == balance
+        assert _not_yet_in(extra, card) == balance
         assert _ends_at(seed_user, card, _JAN_17) == _NOT_IN_IT
 
     @pytest.mark.parametrize("paycheck,due,filled", [
@@ -518,7 +519,7 @@ class TestTheCardsOwnList:
         assert _tick(_statement(seed_user, card), transfers={row.id}) == 1
 
         db.session.expire_all()
-        assert row.after_balance_id == first
+        assert _not_yet_in(row, card) == first
         assert [day for day, _basis in _days(row)] == [_JAN_10, _JAN_10]
         assert [
             _ends_at(seed_user, card, day)[1] for day in (_JAN_10, _JAN_16, _JAN_17)
@@ -545,4 +546,4 @@ class TestTheCardsOwnLine:
         db.session.commit()
 
         assert _ends_at(seed_user, card) == reads
-        assert db.session.get(Transfer, extra.id).after_balance_id == balance
+        assert _not_yet_in(db.session.get(Transfer, extra.id), card) == balance

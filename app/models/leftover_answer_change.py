@@ -12,6 +12,9 @@ paycheck before the first change; each later answer is a row here.
 on or before its own first day.  Tied to the paycheck, a change would be deleted
 with it, or would refuse the deletion, when the owner rebuilds the schedule; the
 setting belongs to the item and outlives any one paycheck (step#6530's Decision).
+**The day is that paycheck's name, so a change of the paydays restates it** where the
+paycheck is paid on another day, in the same write (step#6852,
+:mod:`app.services.pay_period_lines`).
 
 **The type is here so the database can hold the rule on every change**: only an
 expense goes back or carries over.  ``fk_leftover_answer_changes_definition``

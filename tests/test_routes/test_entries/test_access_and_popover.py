@@ -5,9 +5,9 @@ access, and the edit popover's entries section.
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.models.ref import TransactionType
 
+from tests._events import event, event_of
 from tests._test_helpers import generate_row_of, make_expense_template, one_off_row_of
 from tests._two_factor_sign_in import sign_in_seed_companion
 
@@ -45,7 +45,7 @@ class TestEntryTransactionMismatch:
 
             # Try to PATCH via txn1's URL.
             resp = auth_client.patch(
-                f"/transactions/{txn1.id}/entries/{entry.id}",
+                f"/transactions/{txn1.id}/entries/{entry.ref}",
                 data={"amount": "75.00", "direction": "charge"},
             )
             assert resp.status_code == 404
@@ -63,7 +63,7 @@ class TestEntryTransactionMismatch:
             entry = _add_entry(txn2, "50.00", "Aldi")
 
             resp = auth_client.delete(
-                f"/transactions/{txn1.id}/entries/{entry.id}",
+                f"/transactions/{txn1.id}/entries/{entry.ref}",
             )
             assert resp.status_code == 404
 
@@ -101,7 +101,7 @@ class TestEntryTransactionMismatch:
             # Companion logs in and uses visible txn URL with hidden entry ID.
             comp = sign_in_seed_companion(app)
             resp = comp.patch(
-                f"/transactions/{txn_visible.id}/entries/{entry.id}",
+                f"/transactions/{txn_visible.id}/entries/{entry.ref}",
                 data={"amount": "75.00", "direction": "charge"},
             )
             assert resp.status_code == 404
@@ -131,7 +131,7 @@ class TestCompanionAccess:
         self, app, auth_client, seed_user, seed_periods,
         seed_companion,
     ):
-        """Companion can create entries; entry.user_id is the companion's ID."""
+        """Companion can create entries; each is recorded by the companion."""
         with app.app_context():
             data = _create_visible_tracked_txn(seed_user, seed_periods)
             txn = data["transaction"]
@@ -147,10 +147,7 @@ class TestCompanionAccess:
             )
             assert resp.status_code == 200
 
-            entry = db.session.query(TransactionEntry).filter_by(
-                transaction_id=txn.id,
-            ).one()
-            assert entry.user_id == seed_companion["user"].id
+            assert event_of(txn).record.recorded_by_id == seed_companion["user"].id
 
     def test_companion_updates_entry_on_visible_txn(
         self, app, auth_client, seed_user, seed_periods,
@@ -164,14 +161,13 @@ class TestCompanionAccess:
 
             comp = sign_in_seed_companion(app)
             resp = comp.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
                 data={"amount": "60.00", "direction": "charge"},
             )
             assert resp.status_code == 200
 
             db.session.expire_all()
-            entry = db.session.get(TransactionEntry, entry.id)
-            assert entry.amount == Decimal("60.00")
+            assert event(entry.ref).amount == Decimal("60.00")
 
     def test_companion_deletes_entry_on_visible_txn(
         self, app, auth_client, seed_user, seed_periods,
@@ -182,16 +178,15 @@ class TestCompanionAccess:
             data = _create_visible_tracked_txn(seed_user, seed_periods)
             txn = data["transaction"]
             entry = _add_entry(txn, "50.00", "Kroger")
-            entry_id = entry.id
 
             comp = sign_in_seed_companion(app)
             resp = comp.delete(
-                f"/transactions/{txn.id}/entries/{entry_id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
             )
             assert resp.status_code == 200
 
             db.session.expire_all()
-            assert db.session.get(TransactionEntry, entry_id) is None
+            assert event(entry.ref) is None
 
     def test_companion_rejected_for_non_visible_txn(
         self, app, auth_client, seed_user, seed_periods,

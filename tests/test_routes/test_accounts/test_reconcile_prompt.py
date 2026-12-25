@@ -9,15 +9,14 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.utils.dates import display_today
+from tests._events import WhoSaid, event_of, events_of, share_for, side_on
 from tests._test_helpers import (
     create_transfer,
     open_books_before_the_first_assertion,
-    transfer_side_figure,
-    transfer_side_record,
 )
 from app.models.transfer import Transfer
 from app.services import account_service, cash_ledger
@@ -513,23 +512,14 @@ class TestTheTransferArmThroughItsROUTE:
             done_id = ref_cache.status_id(StatusEnum.DONE)
             parent = db.session.get(Transfer, transfer_id)
             assert parent.status_id == done_id
-            resolved = ref_cache.movement_figure_source_id(
-                MovementFigureSourceEnum.RESOLVED,
-            )
+            assert events_of(parent), "the tick recorded no payment"
+            moved = event_of(parent)
             for account_id in (parent.from_account_id, parent.to_account_id):
-                record = transfer_side_record(
-                    db.session, transfer_id, account_id,
-                )
-                assert record is not None, (
-                    f"the tick recorded no payment on account {account_id}"
-                )
-                assert record.settled_on == display_today()
-            # Nobody typed a figure, so the transfer's figure source is
-            # ``resolved`` -- which is where "did a human correct this" lives
-            # since plan step X-au-c3 (on the covering movement since X-bi-4b-2,
-            # and on the transfer, the figure's one home, since X-bi-6-4d-2's
-            # 4d-4 half), rather than in the figure's NULL-ness.
-            assert parent.settled_figure_source_id == resolved
+                assert side_on(moved, account_id).bank_day.day == display_today()
+            # Nobody typed a figure, so the plan stated it -- which is where
+            # "did a human correct this" lives since plan step X-au-c3, rather
+            # than in the figure's NULL-ness.
+            assert share_for(moved, parent).said_by is WhoSaid.PLAN
 
     def test_a_correction_typed_on_a_transfer_lands_on_BOTH_legs(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -562,10 +552,8 @@ class TestTheTransferArmThroughItsROUTE:
 
             db.session.expire_all()
             parent = db.session.get(Transfer, transfer_id)
+            assert event_of(parent).amount == Decimal("80.25")
             for account_id in (parent.from_account_id, parent.to_account_id):
-                assert transfer_side_figure(
-                    db.session, transfer_id, account_id,
-                ) == Decimal("80.25")
                 assert settled_contribution(
                     parent_of(leg_of(parent, account_id)),
                 ) == Decimal("80.25")
@@ -579,10 +567,10 @@ class TestTheTransferArmThroughItsROUTE:
         the figure the row would book anyway.  Without this case the
         correction test is satisfied by a verb that writes whatever it is
         handed, which would record every settled transfer's figure as typed
-        and destroy the signal that says a human typed one: the transfer's
-        figure source, read below, its one home since plan step
-        ``balance:X-bi-6-4d-2``'s 4d-4 half (ruling **R-BAL366**), where each
-        side record carried a copy until then.  Each
+        and destroy the signal that says a human typed one: who stated the
+        transfer's amount, read below, one answer for the transfer since plan
+        step ``balance:X-bi-6-4d-2``'s 4d-4 half (ruling **R-BAL366**), where
+        each side record carried a copy until then.  Each
         leg is its side's payment RECORD since plan step
         ``balance:X-bi-6-4d-2``; the shadows held it until then (ruling
         R-BAL167 class 1, plan step balance:X-bi-6-4d-2).
@@ -605,22 +593,16 @@ class TestTheTransferArmThroughItsROUTE:
 
             db.session.expire_all()
             parent = db.session.get(Transfer, transfer_id)
-            resolved = ref_cache.movement_figure_source_id(
-                MovementFigureSourceEnum.RESOLVED,
-            )
-            # An ECHOED prefill is not a correction: the transfer says
-            # ``resolved`` and states the figure the settle booked.
-            assert parent.settled_figure_source_id == resolved
+            assert events_of(parent), "the tick recorded no payment"
+            moved = event_of(parent)
+            # An ECHOED prefill is not a correction: the plan states the
+            # amount the settle booked.
+            assert share_for(moved, parent).said_by is WhoSaid.PLAN
+            assert moved.amount == Decimal("75.00")
+            assert [side.account_id for side in moved.sides] == [
+                parent.from_account_id, parent.to_account_id,
+            ]
             for account_id in (parent.from_account_id, parent.to_account_id):
-                record = transfer_side_record(
-                    db.session, transfer_id, account_id,
-                )
-                assert record is not None, (
-                    f"the tick recorded no payment on account {account_id}"
-                )
-                assert transfer_side_figure(
-                    db.session, transfer_id, account_id,
-                ) == Decimal("75.00")
                 assert settled_contribution(
                     parent_of(leg_of(parent, account_id)),
                 ) == Decimal("75.00")

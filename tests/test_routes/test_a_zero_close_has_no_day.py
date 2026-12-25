@@ -18,13 +18,12 @@ from __future__ import annotations
 from datetime import timedelta
 from decimal import Decimal
 
-from sqlalchemy import or_
 from werkzeug.datastructures import MultiDict
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import transfer_service
+from tests._events import events_of
 from tests._test_helpers import create_account_of_type, create_transfer, typed
 from tests.test_routes._statement_forms import form_fields
 
@@ -53,15 +52,6 @@ def _closed_at_zero(seed_user):
     return xfer
 
 
-def _records(xfer_id):
-    """Every payment record either side of *xfer_id* holds, as stored."""
-    db.session.expire_all()
-    return db.session.query(TransactionEntry).filter(or_(
-        TransactionEntry.expense_transfer_id == xfer_id,
-        TransactionEntry.income_transfer_id == xfer_id,
-    )).all()
-
-
 def test_a_day_typed_into_the_popover_of_a_zero_close_is_refused(
     app, auth_client, seed_user,
 ):
@@ -70,7 +60,7 @@ def test_a_day_typed_into_the_popover_of_a_zero_close_is_refused(
         xfer = _closed_at_zero(seed_user)
         url = f"/transfers/instance/{xfer.id}"
         before = (xfer.status_id, xfer.version_id)
-        assert _records(xfer.id) == []
+        assert not events_of(xfer)
 
         page = auth_client.get(f"/transfers/{xfer.id}/full-edit")
         assert page.status_code == 200
@@ -94,6 +84,7 @@ def test_a_day_typed_into_the_popover_of_a_zero_close_is_refused(
 
         assert response.status_code == 400, response.get_data(as_text=True)[:400]
         assert _SENTENCE in response.get_data(as_text=True)
-        assert _records(xfer.id) == []
+        db.session.expire_all()
         stored = db.session.get(Transfer, xfer.id)
+        assert not events_of(stored)
         assert (stored.status_id, stored.version_id) == before

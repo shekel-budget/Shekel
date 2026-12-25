@@ -29,15 +29,11 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
-from app.services import (
-    transfer_legs,
-    transfer_service,
-)
-from app.services.statement_match import accept_match
+from app.services import transfer_service
 from app.services.transaction_service import settle_transaction
 from tests._cards import add_savings
+from tests._events import event_of, matched, matches, payment_of, side_on
 from tests._explained import lines_explained_on
 from tests._test_helpers import (
     an_entered_day,
@@ -52,8 +48,6 @@ from tests.test_routes._undo_button import said
 # pylint: disable=shekel-private-module-import
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
-    a_scope,
-    a_submission,
     a_transaction,
     an_import,
 )
@@ -77,8 +71,7 @@ def _matched(seed_user, txn):
         posted_on=_day(seed_user), description="HOTEL",
     )
     db.session.commit()
-    scope = a_scope(seed_user)
-    accept_match(a_submission(scope, lines=[line], transactions=[txn]), scope)
+    matched(line, txn)
     db.session.commit()
     return line
 
@@ -193,12 +186,12 @@ class TestTheAmountBoxSaysWhatAZeroWouldFree:
             ).status_code == 200
 
             db.session.expire_all()
-            (movement,) = db.session.get(Transaction, txn.id).covering_movements
+            payment = payment_of(db.session.get(Transaction, txn.id))
             assert str({
-                "settled_amount": movement.amount,
-                "settled_on": movement.settled_on,
-                "tender_account_id": movement.account_id,
-            }[box]) == fields[box], "CONTROL: the box was saved"
+                "settled_amount": lambda: payment.amount,
+                "settled_on": lambda: payment.happened_on,
+                "tender_account_id": lambda: payment.side.account_id,
+            }[box]()) == fields[box], "CONTROL: the box was saved"
             assert _claimed(seed_user, line) is matched_after
 
     def test_saving_zero_from_the_popover_withdraws_the_match(
@@ -215,7 +208,7 @@ class TestTheAmountBoxSaysWhatAZeroWouldFree:
 
             assert response.status_code == 200
             db.session.expire_all()
-            assert db.session.query(StatementMatch).count() == 0
+            assert not matches()
             assert not _claimed(seed_user, line)
 
 
@@ -280,22 +273,19 @@ def _matched_transfer(seed_user, *, legs=("checking",)):
     )
     db.session.commit()
     sides = {
-        "checking": (seed_user["account"], False, "-500.00", "TRANSFER OUT"),
-        "savings": (savings, True, "500.00", "TRANSFER IN"),
+        "checking": (seed_user["account"], "-500.00", "TRANSFER OUT"),
+        "savings": (savings, "500.00", "TRANSFER IN"),
     }
     lines = []
     for leg in legs:
-        account, is_income, amount, description = sides[leg]
-        record = transfer_legs.transfer_side_leg(xfer, is_income=is_income).record
+        account, amount, description = sides[leg]
         line = a_bank_line(
             seed_user, an_import(seed_user, account), amount=amount,
-            posted_on=record.settled_on, description=description,
+            posted_on=side_on(event_of(xfer), account).bank_day.day,
+            description=description,
         )
         db.session.commit()
-        scope = a_scope(seed_user, account)
-        accept_match(
-            a_submission(scope, lines=[line], transfers=[xfer]), scope,
-        )
+        matched(line, xfer)
         db.session.commit()
         lines.append(line)
     return xfer, lines
@@ -393,5 +383,5 @@ class TestTheTransferAmountBoxSaysWhatAZeroWouldFree:
 
             assert response.status_code == 200
             db.session.expire_all()
-            assert db.session.query(StatementMatch).count() == 0
+            assert not matches()
             assert not _claimed(seed_user, lines[0])

@@ -14,6 +14,7 @@ from app.services.cash_ledger import amounts_by_key
 from app.services.row_valuation import settled_contribution, settled_figure
 from app.services.state_machine import allowed_transitions
 from app.utils.dates import display_today
+from tests._events import events_of, purchases_of
 from tests._test_helpers import (
     amount_basis_for,
     an_entered_day,
@@ -74,9 +75,9 @@ class TestTheDropdownBooksWhatTheRowCost:
             # The ledger books nothing at the close -- neither the budget nor
             # the in-flight purchase -- and the purchase's own leg once dated.
             assert _cash_leg(txn_id, seed_user["account"].id) == Decimal("0")
-            [purchase] = reloaded.purchases
+            [purchase] = purchases_of(reloaded)
             entry_service.update_entry(
-                purchase.id, seed_user["user"].id,
+                purchase.ref, seed_user["user"].id,
                 settle_day=an_entered_day(display_today()),
             )
             db.session.commit()
@@ -118,9 +119,9 @@ class TestTheDropdownBooksWhatTheRowCost:
             # legs would agree whatever either door did: the ledger half compares
             # what each row books once its purchase is dated.
             for row in (dropdown_row, button_row):
-                [purchase] = row.purchases
+                [purchase] = purchases_of(row)
                 entry_service.update_entry(
-                    purchase.id, seed_user["user"].id,
+                    purchase.ref, seed_user["user"].id,
                     settle_day=an_entered_day(display_today()),
                 )
             db.session.commit()
@@ -410,7 +411,7 @@ class TestARevertTakesBackWhatTheSettleDerived:
             reverted = db.session.get(Transaction, txn_id)
             assert reverted.settled_on is None
             assert reverted.reconciled_by_id is None
-            assert reverted.entries == []
+            assert not events_of(reverted)
             assert status_seam.recorded_settlement(reverted) is None
             assert settled_figure(reverted) is None
             assert _plan_worth(reverted) == Decimal("500.00")

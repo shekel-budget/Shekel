@@ -15,6 +15,7 @@ from app.models.ref import TransactionType
 from app import ref_cache
 from app.enums import TxnTypeEnum
 
+from tests._events import events_of
 from tests._test_helpers import (
     current_pay_period,
     one_off_row_of,
@@ -156,6 +157,7 @@ class TestBornProjected:
             ).one()
             assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             assert txn.settled_on is None
+            assert not events_of(txn)
 
     def test_inline_create_with_settled_status_yields_projected(
         self, app, auth_client, seed_user, seed_periods_today

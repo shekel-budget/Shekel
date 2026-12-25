@@ -94,11 +94,15 @@ class Side:
         account_id: The account.
         in_balance_id: The balance the owner said the money was in, or ``None``.
         held_bank_day: What the tables hold for :attr:`bank_day`.
+        after_balance_id: The last balance the money was said not to be in yet, or not to be
+            out of yet, or ``None``.  Only a transfer's side has one: a plan not paid yet can
+            say it too, and that is the transfer's own.
     """
 
     account_id: int
     in_balance_id: int | None
     held_bank_day: BankDay | NotHeld | None
+    after_balance_id: int | None = None
 
     @property
     def bank_day(self) -> BankDay | None:

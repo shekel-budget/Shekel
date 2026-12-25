@@ -8,12 +8,12 @@ import sqlalchemy as sa
 
 from app.models.account_opening import AccountOpening
 from app.services.cash_ledger import account_opening_fact
+from tests._events import bought
 from tests._test_helpers import (
     add_txn,
     append_only_guard_lifted,
     create_account_of_type,
     create_settled_cash_transaction,
-    purchase_row,
     refused_by_database_rule,
     restate_account_opening,
 )
@@ -305,7 +305,7 @@ class TestTheGoverningRowIsWhatIsGraded:
             # UPDATE below writes, or
             # ``ck_transaction_entries_settled_not_before_purchase``
             # refuses first and this case would grade that instead.
-            entry = purchase_row(
+            made = bought(
                 parent, Decimal("10.00"), opened_on - _ONE_DAY,
                 bank_day=opened_on + timedelta(days=5), description="purchase",
             )
@@ -316,7 +316,7 @@ class TestTheGoverningRowIsWhatIsGraded:
                     "UPDATE budget.transaction_entries SET settled_on = :d "
                     "WHERE id = :i"
                 ),
-                {"d": opened_on, "i": entry.id},
+                {"d": opened_on, "i": made.ref},
             )
             with refused_by_database_rule("books open"):
                 db.session.commit()

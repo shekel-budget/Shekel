@@ -24,18 +24,19 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import reconcile_service, transfer_service
 from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import is_projected
-from tests._events import shown
+from tests._events import WhoSaid, event_of, share_for, shown
 from tests._test_helpers import create_account_via_service
 from tests.test_routes._statement_forms import form_fields, reconcile_offerable
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _checking_typed,
     _chosen,
+    _not_yet_in,
     _said,
     _saved,
     _typed,
@@ -125,7 +126,7 @@ def _the_paid_row(payoff):
     """Jan 16's payoff, marked paid that day at the $800.00 it asked."""
     row = _row_of(payoff, _JAN_16)
     _pay(row, _JAN_16)
-    assert row.settled_figure == Decimal("800.00")
+    assert event_of(row).amount == Decimal("800.00")
     return row
 
 
@@ -257,7 +258,7 @@ class TestTheListThatOpens:
 
         assert saved.status_code == 200
         db.session.refresh(paid)
-        assert paid.after_balance_id == balance
+        assert _not_yet_in(paid, card) == balance
         assert _ends_at(seed_user, card, payoff) == _CLEARED
         # Checking is unmoved: the money left it on Jan 16.
         assert _sides(paid)[seed_user["account"].id][0] == _JAN_16
@@ -271,7 +272,7 @@ class TestTheListThatOpens:
         assert saved.status_code == 200
         assert "alert" not in saved.get_data(as_text=True)
         db.session.refresh(paid)
-        assert (paid.after_balance_id, paid.version_id) == (None, version)
+        assert (_not_yet_in(paid, card), paid.version_id) == (None, version)
         assert _ends_at(seed_user, card, payoff) == _CLEARED
 
     @pytest.mark.usefixtures("bill_ticked")
@@ -300,7 +301,7 @@ class TestTheListThatOpens:
         assert _chosen(client, paid) == _said(balance, False)
 
         _saved(client, paid, balance_answer=_said(balance, True))
-        assert paid.after_balance_id is None
+        assert _not_yet_in(paid, card) is None
         assert _ends_at(seed_user, card, payoff) == _STILL_OWED
         assert _shown(_list(client, card)) == {(_field(paid), _said(balance, True))}
 
@@ -368,7 +369,7 @@ class TestEveryKindOfPayment:
         _unticked(client, card, paid)
 
         db.session.refresh(extra)
-        assert (paid.after_balance_id, extra.after_balance_id) == (balance, None)
+        assert (_not_yet_in(paid, card), _not_yet_in(extra, card)) == (balance, None)
         db.session.expire_all()
         assert _balances(seed_user, card, _JAN_17, _JAN_17)[1] == _ZERO
 
@@ -403,7 +404,7 @@ class TestTheNextBalance:
         assert _shown(_list(client, card)) == {(_field(paid), _said(second, True))}
 
         _unticked_on(_JAN_19, seed_user, card, paid)
-        assert paid.after_balance_id == second
+        assert _not_yet_in(paid, card) == second
         assert _ends_at(seed_user, card, payoff, as_of=_JAN_19) == _CLEARED
 
     def test_shown_by_a_later_balance(self, client, seed_user, card, payoff, paid):
@@ -415,7 +416,7 @@ class TestTheNextBalance:
         assert _save(client, card, _list(client, card)).status_code == 200
 
         db.session.refresh(paid)
-        assert paid.after_balance_id == first
+        assert _not_yet_in(paid, card) == first
         assert _ends_at(seed_user, card, payoff, as_of=_JAN_19) == _CLEARED
 
     def test_a_second_balance_the_same_day_asks_again(
@@ -427,7 +428,7 @@ class TestTheNextBalance:
         assert _shown(_list(client, card)) == {(_field(paid), _said(second, True))}
 
         _unticked(client, card, paid)
-        assert paid.after_balance_id == second
+        assert _not_yet_in(paid, card) == second
         assert _ends_at(seed_user, card, payoff) == _CLEARED
 
     def test_unticked_then_shown_the_same_day(
@@ -515,7 +516,7 @@ class TestAPageOutOfDate:
         assert response.status_code == 400
         assert "The balance it asked about is no longer the last one" in _words(response)
         db.session.refresh(paid)
-        assert paid.after_balance_id is None
+        assert _not_yet_in(paid, card) is None
         assert _ends_at(seed_user, card, payoff)[1] == Decimal("810.00")
 
     def test_set_back_to_unpaid_since(self, client, card, paid):
@@ -571,7 +572,7 @@ class TestAPageOutOfDate:
         assert response.status_code == 400
         assert _GONE in _words(response)
         db.session.refresh(paid)
-        assert paid.after_balance_id is None
+        assert _not_yet_in(paid, card) is None
 
 
 def test_ticks_are_saved_first(client, seed_user, seed_periods, card, payoff):
@@ -594,9 +595,9 @@ def test_ticks_are_saved_first(client, seed_user, seed_periods, card, payoff):
     assert "alert" not in response.get_data(as_text=True)
     db.session.expire_all()
     row, extra = (db.session.get(Transfer, xfer.id) for xfer in (row, extra))
-    assert extra.after_balance_id == balance
-    assert (row.settled_figure, row.settled_figure_source_id) == (
-        Decimal("500.00"),
-        ref_cache.movement_figure_source_id(MovementFigureSourceEnum.RESOLVED),
+    assert _not_yet_in(extra, card) == balance
+    moved = event_of(row)
+    assert (moved.amount, share_for(moved, row).said_by) == (
+        Decimal("500.00"), WhoSaid.PLAN,
     )
     assert _balances(seed_user, card, _JAN_17, _JAN_17)[1] == Decimal("-300.00")

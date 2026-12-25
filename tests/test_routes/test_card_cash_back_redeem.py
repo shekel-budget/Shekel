@@ -26,15 +26,9 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from app import ref_cache
-from app.enums import (
-    MovementFigureSourceEnum,
-    StatementSourceEnum,
-    StatusEnum,
-    TxnTypeEnum,
-)
+from app.enums import StatementSourceEnum, StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import balance_at, entry_service
 from app.services.balance_at import BalanceContext, card_rewards
 from app.services.cash_ledger import account_opening_fact
@@ -42,7 +36,7 @@ from app.services.opening_service import BooksOpening, apply_opening_restatement
 from app.services.statement_match import RowKind, file_new_swipes, review_set
 from app.utils.dates import display_today
 from tests._card_items import held_cash_back_item
-from tests._events import bought
+from tests._events import Plan, WhoSaid, all_events, bought, event, share_for
 from tests._request_race import race_two_requests, signed_in_clients
 from tests._seed_owner_fixtures import build_periods_today
 from tests._test_helpers import create_account_of_type
@@ -106,17 +100,22 @@ def _redeem(client, card, amount, on=None):
 
 
 def _redemptions(card):
-    """The entries under *card*'s Cash back item, oldest first; none before one is made."""
+    """The events under *card*'s Cash back item, oldest first; none before one is made."""
     item = held_cash_back_item(card.id)
     if item is None:
         return []
-    return (
-        db.session.query(TransactionEntry)
-        .join(Transaction, Transaction.id == TransactionEntry.transaction_id)
-        .filter(Transaction.template_id == item.id)
-        .order_by(TransactionEntry.id)
-        .all()
-    )
+    rows = {
+        Plan(row.id) for row in db.session.query(Transaction).filter_by(template_id=item.id)
+    }
+    return [
+        one for one in all_events() if any(share.plan in rows for share in one.shares)
+    ]
+
+
+def _row_of(redemption):
+    """The budget row the event *redemption* is for now."""
+    (share,) = event(redemption.ref).shares
+    return db.session.get(Transaction, share.plan.id)
 
 
 def _cash_back(card):
@@ -192,16 +191,14 @@ class TestARedemptionIsRecorded:
         assert resp.status_code == 302
         assert resp.headers["Location"].endswith(f"/accounts/{card.id}/card")
         assert _flashes(auth_client) == [_recorded("10.00", today)]
-        (entry,) = _redemptions(card)
-        assert entry.account_id == card.id
-        assert entry.amount == Decimal("-10.00")
-        assert entry.purchased_on == today
+        (redemption,) = _redemptions(card)
+        row = _row_of(redemption)
+        assert redemption.side.account_id == card.id
+        assert redemption.amount == Decimal("-10.00")
+        assert redemption.happened_on == today
         # On no statement yet, and the owner's own figure.
-        assert entry.settled_on is None
-        assert entry.figure_source_id == ref_cache.movement_figure_source_id(
-            MovementFigureSourceEnum.TYPED,
-        )
-        row = entry.transaction
+        assert redemption.side.bank_day is None
+        assert share_for(redemption, row).said_by is WhoSaid.OWNER
         assert row.transaction_type_id == ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
         assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
         assert row.settled_on == today
@@ -239,7 +236,7 @@ class TestARedemptionIsRecorded:
 
         first, second = _redemptions(card)
         assert (first.amount, second.amount) == (Decimal("-5.00"), Decimal("-5.00"))
-        assert first.transaction_id == second.transaction_id
+        assert _row_of(first).id == _row_of(second).id
         assert _cash_back(card) == Decimal("8.00")
 
 
@@ -258,7 +255,7 @@ class TestOneTheCashBackDoesNotCoverIsRecorded:
 
         assert resp.status_code == 302
         assert _flashes(auth_client) == [_recorded(amount, today), _short(today, "0.01")]
-        assert [entry.amount for entry in _redemptions(card)] == [-Decimal(amount)]
+        assert [one.amount for one in _redemptions(card)] == [-Decimal(amount)]
         assert _cash_back(card) == Decimal("-0.01")
 
     def test_one_earned_on_a_purchase_no_statement_has_shown_yet(
@@ -271,10 +268,8 @@ class TestOneTheCashBackDoesNotCoverIsRecorded:
         """
         today = display_today()
         card = _visa(seed_user, seed_periods_today)
-        row = db.session.query(TransactionEntry).filter_by(
-            account_id=card.id,
-        ).one().transaction
-        bought(row, Decimal("1000.00"), today - timedelta(days=2))
+        (posted,) = all_events()
+        bought(_row_of(posted), Decimal("1000.00"), today - timedelta(days=2))
         db.session.commit()
 
         _redeem(auth_client, card, "33.00")
@@ -333,7 +328,7 @@ class TestOneTheCashBackDoesNotCoverIsRecorded:
         assert _flashes(auth_client) == [
             _recorded("5.00", yesterday), _short(today, "5.00"),
         ]
-        assert [(entry.amount, entry.purchased_on) for entry in _redemptions(card)] == [
+        assert [(one.amount, one.happened_on) for one in _redemptions(card)] == [
             (Decimal("-18.00"), today), (Decimal("-5.00"), yesterday),
         ]
 
@@ -494,8 +489,8 @@ class TestOneFormRecordsOneRedemption:
         assert again.status_code == 302
         assert again.headers["Location"].endswith(f"/accounts/{card.id}/card")
         assert _said(auth_client, card) == [_already("$5.00", today)]
-        (entry,) = _redemptions(card)
-        assert entry.amount == Decimal("-5.00")
+        (redemption,) = _redemptions(card)
+        assert redemption.amount == Decimal("-5.00")
         assert _cash_back(card) == Decimal("13.00")
 
     def test_two_forms_drawn_before_either_is_sent(
@@ -509,7 +504,7 @@ class TestOneFormRecordsOneRedemption:
             auth_client.post(_door(card.id), data=form)
 
         assert forms[0]["form_key"] != forms[1]["form_key"]
-        assert [entry.amount for entry in _redemptions(card)] == [
+        assert [one.amount for one in _redemptions(card)] == [
             Decimal("-5.00"), Decimal("-5.00"),
         ]
         assert _cash_back(card) == Decimal("8.00")
@@ -529,8 +524,8 @@ class TestOneFormRecordsOneRedemption:
         auth_client.post(_door(card.id), data=form)
 
         assert _said(auth_client, card) == [_already("$5.00", today)]
-        (entry,) = _redemptions(card)
-        assert (entry.amount, entry.purchased_on) == (Decimal("-5.00"), today)
+        (redemption,) = _redemptions(card)
+        assert (redemption.amount, redemption.happened_on) == (Decimal("-5.00"), today)
         assert _cash_back(card) == Decimal("13.00")
 
     def test_sent_again_it_says_what_is_short(
@@ -579,7 +574,7 @@ class TestOneFormRecordsOneRedemption:
         form = _form(auth_client, card, "5.00")
         auth_client.post(_door(card.id), data=form)
         _kept, deleted = _redemptions(card)
-        entry_service.delete_entry(deleted.id, seed_user["user"].id)
+        entry_service.delete_entry(deleted.ref, seed_user["user"].id)
         db.session.commit()
         assert _cash_back(card) == Decimal("17.00")
         _said(auth_client, card)
@@ -587,7 +582,7 @@ class TestOneFormRecordsOneRedemption:
         auth_client.post(_door(card.id), data=form)
 
         assert _said(auth_client, card) == [_recorded("5.00", today)]
-        assert [entry.amount for entry in _redemptions(card)] == [
+        assert [one.amount for one in _redemptions(card)] == [
             Decimal("-1.00"), Decimal("-5.00"),
         ]
         assert _cash_back(card) == Decimal("12.00")
@@ -682,7 +677,7 @@ class TestTwoPressesAtOnce:
             today = display_today()
             assert _flashes(one) == [_recorded("10.00", today)]
             assert _flashes(two) == [_already("$10.00", today)]
-            assert [entry.amount for entry in _redemptions(card)] == [Decimal("-10.00")]
+            assert [one.amount for one in _redemptions(card)] == [Decimal("-10.00")]
             assert _cash_back(card) == Decimal("8.00")
 
     def test_the_second_waits_and_counts_the_first(
@@ -718,7 +713,7 @@ class TestTwoPressesAtOnce:
             today = display_today()
             assert _flashes(one) == [_recorded("10.00", today)]
             assert _flashes(two) == [_recorded("10.00", today), _short(today, "2.00")]
-            assert [entry.amount for entry in _redemptions(card)] == [
+            assert [one.amount for one in _redemptions(card)] == [
                 Decimal("-10.00"), Decimal("-10.00"),
             ]
             assert _cash_back(card) == Decimal("-2.00")
@@ -760,6 +755,6 @@ class TestTheImportOffersItAsTheLinesMatch:
         (proposal,) = review_set(a_scope(seed_user, card)).proposals
         assert [one.line_id for one in proposal.lines] == [line.id]
         assert [(row.kind, row.row_id) for row in proposal.rows] == [
-            (RowKind.PURCHASE, redeemed.id),
+            (RowKind.PURCHASE, redeemed.ref),
         ]
         assert _cash_back(card) == Decimal("8.00")

@@ -9,13 +9,12 @@ from app.models.ref import Status, TransactionType
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 
-from tests._events import paid
+from tests._events import bought, paid
 from tests._test_helpers import (
     append_balance_assertion,
     current_pay_period,
     mark_purchase_settled,
     one_off_row_of,
-    purchase_row,
     settle_instant_on,
 )
 
@@ -535,11 +534,11 @@ class TestGridPeriodSubtotalCanonical:
                 Decimal("442.34"),
                 Decimal("100.00"),
             ):
-                entry = purchase_row(
+                purchase = bought(
                     txn, amt, current.start_date, description="confirmed purchase",
                 )
                 mark_purchase_settled(
-                    db.session, seed_user["account"], entry,
+                    db.session, seed_user["account"], purchase,
                 )
             db.session.commit()
 
@@ -667,11 +666,11 @@ class TestGridPeriodSubtotalCanonical:
                 settle_instant_on(target_period.start_date),
             )
             for amt in (Decimal("100.00"), Decimal("150.00")):
-                entry = purchase_row(
+                purchase = bought(
                     txn, amt, target_period.start_date, description="confirmed purchase",
                 )
                 mark_purchase_settled(
-                    db.session, seed_user["account"], entry,
+                    db.session, seed_user["account"], purchase,
                 )
             db.session.commit()
 

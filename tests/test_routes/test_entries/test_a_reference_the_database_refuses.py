@@ -21,6 +21,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from app.utils.error_fragments import INVALID_REFERENCE_MSG
 
+from tests._events import all_events
 from tests._test_helpers import figure_source_columns
 
 from ._helpers import _PURCHASED_ON, _add_entry
@@ -49,7 +50,7 @@ def test_the_door_answers_its_list_and_a_400(
     """Add, edit and delete: a 400 saying so, over the list as it is stored: Kroger $50.00."""
     txn = seed_entry_template["transaction"]
     kroger = _add_entry(txn, "50.00", "Kroger")
-    kroger_id, owner_id, account_id = kroger.id, txn.user_id, txn.account_id
+    kroger_id, owner_id, account_id = kroger.ref, txn.user_id, txn.account_id
     url = f"/transactions/{txn.id}/entries{suffix.format(entry_id=kroger_id)}"
 
     def _refused_by_the_database(*_args, **_kwargs):
@@ -70,6 +71,5 @@ def test_the_door_answers_its_list_and_a_400(
     assert INVALID_REFERENCE_MSG in page
     assert "Kroger" in page and "50.00" in page
     assert [
-        (entry.id, entry.description, entry.amount)
-        for entry in db.session.query(TransactionEntry)
+        (entry.ref, entry.description, entry.amount) for entry in all_events()
     ] == [(kroger_id, "Kroger", Decimal("50.00"))]

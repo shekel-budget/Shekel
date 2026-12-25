@@ -8,16 +8,12 @@ from __future__ import annotations
 from collections import Counter
 from decimal import Decimal
 
-from sqlalchemy import case
-
-from app import ref_cache
-from app.enums import LedgerAccountClassEnum, LedgerAccountKindEnum, TxnTypeEnum
+from app.enums import LedgerAccountClassEnum, LedgerAccountKindEnum
 from app.extensions import db as _db
 from app.models.account import Account
 from app.models.ref import AccountType
 from app.models.scenario import Scenario
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services.ledger_lines import category_key, transit_key
 # The two families' kind tables are the chart's own, package-private since
@@ -25,9 +21,10 @@ from app.services.ledger_lines import category_key, transit_key
 # two under different columns); a family filter reads them by name so the fact
 # keeps one spelling.
 from app.services.ledger_lines._chart import _ACCOUNT_COUNTER_KINDS
-from app.utils.balance_predicates import settled_status_ids
 from app.services import cash_ledger
+from tests._events import events_of
 from tests._ledger_reads import account_net, scenario_lines, trial_balance
+from tests._records_oracle import counted_moves, paid_transfers_effect
 
 
 # ---------------------------------------------------------------------------
@@ -36,8 +33,8 @@ from tests._ledger_reads import account_net, scenario_lines, trial_balance
 #
 # The ledger side of this oracle is the worked-out read (``tests/_ledger_reads.py``,
 # step#2913).  The source side below re-derives each account's effect
-# from ``transactions``, ``transfers`` and ``transaction_entries`` with
-# independently-written SQL/Python, and both are also pinned to hand-computed
+# from the plans and what each one moved, by the tests' own reader
+# (``tests/_events/``), and both are also pinned to hand-computed
 # literals.  (The source side necessarily restates the one correct definition of a
 # family's cash effect -- its dated movements, plan step
 # ``balance:X-bi-4a`` -- so the hand-computed literals, not these queries, are what
@@ -62,103 +59,38 @@ def _opening_anchor(account_id: int) -> Decimal:
     ).balance
 
 
-def _independent_transfer_shadow_effect(
-    account_id: int, scenario_id: int
-) -> Decimal:
-    """Sum an account's settled transfer-side effect (independent query).
-
-    The transfer half of the balance-side truth: over the RECORDS on the
-    account filed under a side of a settled (``status.is_settled``),
-    non-deleted transfer in *scenario_id*, add the TRANSFER's settled figure
-    (``budget.transfers.settled_figure``) as ``+figure`` for a to-side record
-    (``income_transfer_id``, money in) and ``-figure`` for a from-side record
-    (``expense_transfer_id``, money out).  The figure is stored once on the
-    transfer since plan step ``balance:X-bi-6-4d-2`` (its 4d-4 half); each
-    side's record carried it until then and states no figure now.  A settled
-    transfer holding no record is a ``$0.00`` close and adds nothing
-    (R-BAL82).  The same shape as the Step-2 oracle's transfer
-    reconciliation, read from the row tables.  It summed the settled transfer
-    SHADOWS' figures by each shadow's status and type until plan step
-    ``balance:X-bi-6-4d-2`` stopped keeping a shadow's status and moved the
-    record onto the transfer; it reads the transfer's status, figure and the
-    side links by its own SQL now, never through ``transfer_legs``, the
-    producer ``settled_transfer_effect`` joins (ruling R-BAL167 class 4, plan
-    step balance:X-bi-6-4d-2).  The name is kept.
-    """
-    signed = case(
-        (
-            TransactionEntry.income_transfer_id.isnot(None),
-            Transfer.settled_figure,
-        ),
-        else_=-Transfer.settled_figure,
-    )
-    return (
-        _db.session.query(
-            _db.func.coalesce(_db.func.sum(signed), Decimal("0"))
-        )
-        .select_from(Transfer)
-        .join(
-            TransactionEntry,
-            _db.or_(
-                TransactionEntry.income_transfer_id == Transfer.id,
-                TransactionEntry.expense_transfer_id == Transfer.id,
-            ),
-        )
-        .filter(
-            TransactionEntry.account_id == account_id,
-            Transfer.scenario_id == scenario_id,
-            Transfer.is_deleted.is_(False),
-            Transfer.status_id.in_(settled_status_ids()),
-        )
-        .scalar()
-    )
-
-
 def _independent_movement_effect(account_id: int, scenario_id: int) -> Decimal:
-    """Sum an account's DATED movements' effect (independent query).
+    """Sum an account's payments and posted purchases (independent query).
 
     The non-transfer half of the balance-side truth since plan step
     ``balance:X-bi-4a`` (ruling **R-BAL80**): a plan row posts nothing of its
     own, so every cash leg the ledger holds for an ordinary transaction's
-    family is a movement's.  Over every ``transaction_entries`` row
-    carrying a ``settled_on`` ON THIS ACCOUNT (``TransactionEntry.account_id``,
-    the movement's own -- ruling **R-BAL75**) whose parent is a
-    NON-transfer transaction in *scenario_id*, sum the
-    amount signed by the PARENT's type (``+`` income / ``-`` expense; plan
-    step X-bi-3b, ruling **R-BAL35**), whatever the parent's STATE, cancelled
-    and deleted included (step#6230): a dated
-    purchase under an open envelope and a settled bill's covering movement
-    are one kind of fact.  Asserting it equal to the worked-out read reconciles
-    what the read books against the source of truth.
+    family is its payment's or a purchase's.  Over every transaction in
+    *scenario_id*, sum what its money moved ON THIS ACCOUNT (the account the
+    money moved through, ruling **R-BAL75**), signed by the plan's type,
+    whatever the plan's STATE, cancelled and deleted included (step#6230): a
+    posted purchase under an open envelope and a paid bill's payment are one
+    kind of fact.  Asserting it equal to the worked-out read reconciles what
+    the read books against the source of truth.
 
     **It replaced two helpers** that between them spelled the pre-4a rule --
     ``effective - Sigma(credit)`` over SETTLED rows, plus the purchases posted
     under UNSETTLED parents -- an oracle that would have stayed green had the
     ledger regressed to booking the row's own leg beside its movement.
 
-    Restated in SQL rather than shared with ``cash_ledger``'s one movement
-    scope or ``cash_ledger.movement_cash_leg``, for the reason every helper in this
-    file is: an oracle that imported the rule it grades could not grade it.
+    Restated by the tests' own reader (:func:`tests._records_oracle.counted_moves`)
+    rather than shared with ``cash_ledger``'s one movement scope or
+    ``cash_ledger.movement_cash_leg``: an oracle that imported the rule it
+    grades could not grade it.
     """
-    income_type_id = ref_cache.txn_type_id(TxnTypeEnum.INCOME)
-    signed = case(
+    return sum(
         (
-            Transaction.transaction_type_id == income_type_id,
-            TransactionEntry.amount,
+            cash
+            for txn in _db.session.query(Transaction).filter_by(scenario_id=scenario_id)
+            for moved_through, _day, cash in counted_moves(txn)
+            if moved_through == account_id
         ),
-        else_=-TransactionEntry.amount,
-    )
-    return (
-        _db.session.query(
-            _db.func.coalesce(_db.func.sum(signed), Decimal("0"))
-        )
-        .join(Transaction, TransactionEntry.transaction_id == Transaction.id)
-        .filter(
-            TransactionEntry.account_id == account_id,
-            Transaction.scenario_id == scenario_id,
-            TransactionEntry.settled_on.isnot(None),
-        )
-        .scalar()
+        Decimal("0"),
     )
 
 
@@ -168,14 +100,14 @@ def _independent_combined_source_effect(
     """Sum an account's combined settled transfer + transaction source effect.
 
     The full balance-side truth a linked account's ledger must equal in Step 3:
-    transfer sides' records AND every dated movement of an ordinary
+    each Paid transfer's side AND every payment and posted purchase of an ordinary
     transaction, both
     signed debit-positive (plan step ``balance:X-bi-4a``, ruling **R-BAL80**).
     The independent restatement of ``settled_transfer_effect +
     posted_purchase_effect``.
     """
     return (
-        _independent_transfer_shadow_effect(account_id, scenario_id)
+        paid_transfers_effect(account_id, scenario_id)
         + _independent_movement_effect(account_id, scenario_id)
     )
 
@@ -184,10 +116,10 @@ def _signed_cash_effect(txn: Transaction) -> Decimal:
     """Return a transaction family's signed, debit-positive cash effect.
 
     The per-row independent computation used by the per-counter sweep: the
-    sum of the row's DATED movements, signed ``+`` for income / ``-``
+    sum of the row's payment and posted purchases, signed ``+`` for income / ``-``
     for an expense, whatever the row's state --
     a plan row posts nothing of its own since plan step ``balance:X-bi-4a``
-    (ruling **R-BAL80**), so its family's whole effect is its movements', and
+    (ruling **R-BAL80**), so its family's whole effect is theirs, and
     what became of the plan changes none of it (step#6230).
     (It was ``settled_contribution - Sigma(credit)``
     for a settled row through ``X-bi-3e``.)  Independent of ``ledger_lines``
@@ -195,14 +127,7 @@ def _signed_cash_effect(txn: Transaction) -> Decimal:
     ledger should hold for
     *txn* is the negation of this.
     """
-    effect = sum(
-        (
-            entry.amount for entry in txn.entries
-            if entry.settled_on is not None
-        ),
-        Decimal("0"),
-    )
-    return effect if txn.is_income else -effect
+    return sum((cash for _account, _day, cash in counted_moves(txn)), Decimal("0"))
 
 
 # ---------------------------------------------------------------------------
@@ -251,55 +176,35 @@ def _assert_linked_accounts_reconcile(scenario_id: int) -> None:
 
 
 def _expected_counter_lines(scenario_id: int) -> Counter:
-    """Return the counter line each dated movement in *scenario_id* must book.
+    """Return the counter line each piece of money moved in *scenario_id* must book.
 
-    Test-authored from the row tables, one per movement, as ``(chart key,
-    paycheck, day, amount)``.  A movement under a plan row counters on the key the
+    Test-authored from what moved, one for each payment, posted purchase and side
+    of a transfer, as ``(chart key, paycheck, day, amount)``.  Money under a plan
+    row counters on the key the
     row's CURRENT category and type give, the Uncategorized bucket for a row with
-    none, in the row's paycheck; a transfer side's record counters on Transfers in
+    none, in the row's paycheck; a transfer's side counters on Transfers in
     transit, in the transfer's, and nowhere else -- a transfer between the
     owner's own accounts is neither income nor expense, so a category counter
     would be the very mis-post ruling R-BAL45 rejected.  Each is the negation of
-    the movement's signed cash, dated the movement's own day.  A side's figure is
-    the TRANSFER's ``settled_figure`` column, its one home, read by the side
-    links and not through ``transfer_legs`` (ruling R-BAL167 class 4).
+    the signed cash, dated the day it counts from.
     """
     expected = Counter()
-    for entry, txn in (
-        _db.session.query(TransactionEntry, Transaction)
-        .join(Transaction, TransactionEntry.transaction_id == Transaction.id)
-        .filter(
-            Transaction.scenario_id == scenario_id,
-            TransactionEntry.settled_on.isnot(None),
-        )
-    ):
+    for txn in _db.session.query(Transaction).filter_by(scenario_id=scenario_id):
         ledger_class = (
             LedgerAccountClassEnum.INCOME if txn.is_income
             else LedgerAccountClassEnum.EXPENSE
         )
-        expected[(
-            category_key(txn.category_id, ledger_class), txn.pay_period_id,
-            entry.settled_on, -entry.amount if txn.is_income else entry.amount,
-        )] += 1
-    for record, transfer in (
-        _db.session.query(TransactionEntry, Transfer)
-        .join(
-            Transfer,
-            _db.or_(
-                TransactionEntry.income_transfer_id == Transfer.id,
-                TransactionEntry.expense_transfer_id == Transfer.id,
-            ),
-        )
-        .filter(
-            Transfer.scenario_id == scenario_id,
-            TransactionEntry.settled_on.isnot(None),
-        )
-    ):
-        figure = transfer.settled_figure
-        expected[(
-            transit_key(), transfer.pay_period_id, record.settled_on,
-            -figure if record.income_transfer_id is not None else figure,
-        )] += 1
+        for _account, day, cash in counted_moves(txn):
+            expected[(
+                category_key(txn.category_id, ledger_class), txn.pay_period_id, day, -cash,
+            )] += 1
+    for transfer in _db.session.query(Transfer).filter_by(scenario_id=scenario_id):
+        for moved in events_of(transfer):
+            left, reached = moved.sides
+            for side, counter in ((left, moved.amount), (reached, -moved.amount)):
+                expected[(
+                    transit_key(), transfer.pay_period_id, side.bank_day.day, counter,
+                )] += 1
     return expected
 
 

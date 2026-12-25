@@ -1,7 +1,8 @@
 """What a SET of purchases adds up to, and the contexts a screen renders.
 
-``entry_service``'s derivation half: the pure per-set reductions (the debit /
-credit split, the remaining budget, the settled actual, the percent complete)
+``entry_service``'s derivation half: the pure per-set reductions (how much is on
+a card, the percent complete; what is spent, left or over is
+:mod:`app.services.planned_and_spent`'s)
 and the three builders that assemble the whole context an envelope's cell or
 entry list renders from.  One builder is not pure since plan step
 ``credit_card:CC-5-4a-5``: :func:`build_entry_lists_dict` asks
@@ -31,6 +32,7 @@ Architecture:
   - All monetary arithmetic uses Decimal.
 """
 
+from collections.abc import Iterable
 from decimal import Decimal
 
 from app.models.transaction_entry import TransactionEntry
@@ -47,6 +49,7 @@ from app.services.movement_account import (
     purchase_choices,
 )
 from app.services.pay_calendar import DerivedPeriod
+from app.services.planned_and_spent import PlannedAndSpent, planned_and_spent
 from app.services.transfer_legs import PlanItem
 from app.utils.money import percent_complete
 
@@ -99,42 +102,27 @@ def purchase_amount(magnitude: Decimal, *, records_a_refund: bool) -> Decimal:
     return -magnitude if records_a_refund else magnitude
 
 
-def compute_entry_sums(
-    entries: list[TransactionEntry],
-) -> tuple[Decimal, Decimal]:
-    """Compute (sum_debit, sum_credit) from a list of entries: off a card, and on one.
+def spent_on_a_card(purchases: Iterable[TransactionEntry]) -> Decimal:
+    """Return how much of an envelope's spending is ON A CARD, for the cell's "on CC".
 
-    **The credit half is every purchase ON A CARD** (task#3143,
-    :func:`~app.services.movement_account.on_a_card`): a purchase on a card
-    other than its row's account, which is how the CC tick files one since
-    task#2930 (the old CC flag was a second arm until step#1034's task#5586).
-    It split on the flag alone until then, so the
-    cell's "includes $X on CC" missed every ticked purchase: a $120.00 tick in
-    an $800.00 envelope said nothing on CC, and beside an old $100.00 flagged
-    line a $50.00 tick said "includes $100.00 on CC".
+    **On a card is one rule** (task#3143,
+    :func:`~app.services.movement_account.on_a_card`): a purchase on a card other
+    than its row's account, which is how the CC tick files one.  A ``$120.00``
+    tick in an ``$800.00`` envelope is ``120.00`` here.
 
-    The two halves partition *entries* (one boolean per purchase), so
-    ``sum_debit + sum_credit`` is every purchase's sum whatever the split,
-    which is all the dashboard's bill row reads of it.
-
-    The predicate reads each purchase's row, which is the caller's and in
-    the identity map, and the account of a purchase off its row's account.
+    The predicate reads each purchase's row, which is the caller's and in the
+    identity map, and the account of a purchase off its row's account.
 
     Args:
-        entries: List of TransactionEntry objects, each one's
-            ``transaction`` and ``account`` loadable.
+        purchases: The row's purchases, each one's ``transaction`` and ``account``
+            loadable.
 
     Returns:
-        Tuple of (sum_debit, sum_credit) as Decimals.
+        Their sum, ``Decimal("0")`` where none is on a card.
     """
-    sum_debit = Decimal("0")
-    sum_credit = Decimal("0")
-    for entry in entries:
-        if on_a_card(entry):
-            sum_credit += entry.amount
-        else:
-            sum_debit += entry.amount
-    return sum_debit, sum_credit
+    return sum(
+        (entry.amount for entry in purchases if on_a_card(entry)), Decimal("0"),
+    )
 
 
 def build_entry_sums_dict(
@@ -155,12 +143,12 @@ def build_entry_sums_dict(
     close as one purchase (8 such rows on production, `$794.79`), and a
     reverted one would show the withdrawn close under a Projected row.
 
-    The dict carries ``budget``, ``remaining`` and ``over_budget`` so the
-    grid cell template renders without inline Jinja arithmetic
-    (E-16 / MED-04).  ``remaining`` is computed via
-    :func:`compute_remaining` (the E-21 declared base minus the sum of all
-    entries), so the cell's over-budget styling is driven by the same single
-    rule that the dashboard bill row sees via ``bill.entry_remaining``.
+    The dict carries ``left``, ``over`` and ``over_budget`` so the grid cell
+    template renders without inline Jinja arithmetic (E-16 / MED-04).  They and
+    ``total`` are read off one
+    :class:`~app.services.planned_and_spent.PlannedAndSpent` (step#6232), the
+    value the forecast and the dashboard's bill row read, so the cell cannot
+    say one thing is left while the balance holds back another.
 
     **The base arrives as an ARGUMENT** (plan step X-au-c2b).  It was read here
     as ``txn.estimated_amount``, the COLUMN -- and under the amount model a
@@ -174,7 +162,7 @@ def build_entry_sums_dict(
     No write, and no database access beyond what is loaded on the
     Transaction objects (expects entries to be accessible, either via eager
     load or lazy access) but for one: the "on CC" split reads the account of
-    each purchase off its row's account (:func:`compute_entry_sums`), a
+    each purchase off its row's account (:func:`spent_on_a_card`), a
     primary-key load the session answers from its identity map when the
     request has read that account already (the owner's active cash
     accounts and cards, ``movement_account.owner_accounts``) and with one
@@ -189,11 +177,11 @@ def build_entry_sums_dict(
             set, and a default here would be a fabricated budget.
 
     Returns:
-        dict mapping transaction ID to {"debit": Decimal, "credit": Decimal,
-        "total": Decimal, "count": int, "budget": Decimal,
-        "remaining": Decimal, "over_budget": bool, "pct": Decimal}, the
+        dict mapping transaction ID to {"credit": Decimal, "total": Decimal,
+        "count": int, "budget": Decimal, "left": Decimal, "over": Decimal,
+        "over_budget": bool, "pct": Decimal}, the
         ``credit`` the purchases on a card, which the cell's title and the
-        phone card's label say are "on CC" (:func:`compute_entry_sums`,
+        phone card's label say are "on CC" (:func:`spent_on_a_card`,
         task#3143).  Empty dict
         if no transactions have entries.  ``pct`` is the entries-to-estimate ratio clamped
         to [0, 100] via :func:`pct_complete`; it drives the mobile
@@ -204,19 +192,16 @@ def build_entry_sums_dict(
     for txn in transactions:
         purchases = txn.purchases
         if purchases:
-            debit, credit = compute_entry_sums(purchases)
-            total = debit + credit
-            budget = budgets[txn.id]
-            remaining = compute_remaining(budget, purchases)
+            money = planned_and_spent(txn, budgets[txn.id])
             result[txn.id] = {
-                "debit": debit,
-                "credit": credit,
-                "total": total,
+                "credit": spent_on_a_card(purchases),
+                "total": money.spent,
                 "count": len(purchases),
-                "budget": budget,
-                "remaining": remaining,
-                "over_budget": remaining < Decimal("0"),
-                "pct": pct_complete(total, budget),
+                "budget": money.planned,
+                "left": money.left,
+                "over": money.over,
+                "over_budget": money.over > 0,
+                "pct": pct_complete(money.spent, money.planned),
             }
     return result
 
@@ -338,7 +323,7 @@ def build_entry_lists_dict(
     return {
         txn.id: entry_list_view(
             txn.purchases,
-            budgets[txn.id],
+            planned_and_spent(txn, budgets[txn.id]),
             periods[txn.pay_period_id],
             purchase_choices(txn, owner),
             controls[txn.id],
@@ -349,7 +334,7 @@ def build_entry_lists_dict(
 
 def entry_list_view(
     entries: list[TransactionEntry],
-    budget: Decimal,
+    money: PlannedAndSpent,
     period: "DerivedPeriod",
     choices: PurchaseChoices,
     controls: PurchaseControls,
@@ -393,7 +378,7 @@ def entry_list_view(
     statement is where the pairing is MADE rather than that it cannot go
     wrong.**  It went the other way for one value: the period used to be
     derived from *txn* here, so a period belonging to another row was not
-    expressible, and now it is -- the same exposure *entries* and *budget*
+    expressible, and now it is -- the same exposure *entries* and *money*
     already carried.  What holds it is that ``app/`` has exactly TWO callers
     and each derives the period from the ROW's own ``pay_period_id``:
     :func:`build_entry_lists_dict` indexes its map with it, and
@@ -412,11 +397,11 @@ def entry_list_view(
             :func:`get_entries_for_transaction`, the grid off an eager-loaded
             relationship -- and neither may lose its scoping to share this
             derivation.
-        budget: What the row's amount RESOLVES to -- the E-21 declared base the
-            remaining figure is computed against
-            (:func:`~app.services.cash_ledger.amounts_by_key`).  An argument
-            rather than a read of ``txn.estimated_amount`` since plan step
-            X-au-c2b: a derived row stores no figure in that column.
+        money: The row's RESOLVED amount (:func:`~app.services.cash_ledger
+            .amounts_by_key`, never the column, which a derived row leaves NULL)
+            beside everything recorded for it
+            (:func:`~app.services.planned_and_spent.planned_and_spent`), which is
+            more than *entries* where one payment closed the envelope.
         period: The paycheck the entries' row is FILED in, as the owner's pay
             calendar DERIVES it.  It bounds the out-of-period warning below,
             and it is a :class:`~app.services.pay_calendar.DerivedPeriod`
@@ -482,8 +467,9 @@ def entry_list_view(
             and holds no budget back (ruling#5060).  Not ``on_a_card``,
             which is ``False`` for a purchase under a row that itself lives on
             the card.  A map for that key's reason.
-          - ``remaining`` (Decimal): the row's resolved budget minus the sum
-            of all entries (debit + credit), via :func:`compute_remaining`.
+          - ``remaining`` (Decimal): what was planned less everything recorded
+            under it, a payment as well as a purchase (**ruling#6878**), below
+            zero where more was spent than planned: *money*'s signed figure.
           - ``out_of_period_ids`` (set[int]): entry IDs whose ``purchased_on``
             falls outside *period*, surfacing the OP-4 date-awareness warning.
             Informational: nothing refuses such a purchase, because a
@@ -528,7 +514,7 @@ def entry_list_view(
         "counts_on_a_card": {
             entry.id: is_revolving(entry.account) for entry in entries
         },
-        "remaining": compute_remaining(budget, entries),
+        "remaining": -money.variance,
         "out_of_period_ids": {
             e.id for e in entries if not period.covers(e.purchased_on)
         },
@@ -536,67 +522,6 @@ def entry_list_view(
             e.id for e in entries if e.settled_on is not None
         },
     }
-
-
-def compute_remaining(
-    budget: Decimal,
-    entries: list[TransactionEntry],
-) -> Decimal:
-    """Compute remaining budget: the declared base minus the sum of ALL entries.
-
-    Uses the sum of ALL entries regardless of payment method (debit +
-    credit) because the remaining balance represents budget consumption,
-    not checking impact.  Negative values indicate overspending.
-
-    **THE BASE IS A NET CASH TARGET, SO THIS IS UNBOUNDED IN BOTH DIRECTIONS**
-    (developer ruling **bank_import:R-IK**, 2026-09-01, ruling **bank_import:R-II**, plan step
-    ``bank_import:X-gj-2b-3``).  A merchant credit files as a NEGATIVE
-    purchase, so ``sum(entries)`` can be negative and this can exceed the
-    budget: an envelope budgeting `$100.00` that holds one `-$50.00` refund and
-    nothing else answers `$150.00`, which is *`$150.00` of net spending may
-    still be recorded against a `$100.00` plan*.  The alternative -- clamping
-    at the budget -- was put to the developer with those numbers and refused,
-    because it breaks the identity every surface that renders this depends on
-    (``sum(entries) + remaining == budget``) and because
-    ``planned_and_spent`` already reads the plan the
-    same way: its own derivation says that treating a refund as spending
-    nothing further *is the opposite of what a reservation is for*.
-
-    **The COST is recorded rather than hidden.**  A refund of a purchase made
-    in an EARLIER pay period lands in the period the bank posted it (the same
-    developer's ruling of 2026-09-01, on the cash basis, because the
-    alternative moves a figure the balance projection depends on), so it
-    enlarges an envelope whose own purchases it did not reverse.  That is a
-    known and accepted consequence, not a defect to re-report.
-
-    Per E-21 (audit MED-03 / F-028 / F-056) the budget base for an
-    entry-tracked bill row is the row's own AMOUNT unconditionally --
-    never ``actual_amount`` and never status-dependent.  This is why
-    the signature takes that base directly rather than the whole
-    ``Transaction``: the base cannot be switched on at runtime;
-    callers that want to display "remaining" against a different base
-    are out of contract and must compute it themselves.
-
-    **The parameter was named ``estimated_amount`` until plan step X-au-c2b**,
-    and renaming it is the point rather than tidying: a parameter named after a
-    COLUMN invites the next caller to pass that column, and under the amount
-    model a derived row's is ``NULL``.  Every caller now passes what the row's
-    amount RESOLVES to (:func:`~app.services.cash_ledger.amounts_by_key`), so
-    the row's amount cell, its remaining and its over-budget flag share one
-    declared base by construction.
-
-    Pure function -- no database access.
-
-    Args:
-        budget: The transaction's resolved amount -- the E-21 declared base for
-            the row's plan-vs-actual figures.
-        entries: List of TransactionEntry objects.
-
-    Returns:
-        Decimal -- the remaining budget (negative means overspent).
-    """
-    total_spent = sum((e.amount for e in entries), Decimal("0"))
-    return budget - total_spent
 
 
 def pct_complete(total: Decimal, target: Decimal) -> Decimal:

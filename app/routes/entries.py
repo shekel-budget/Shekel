@@ -39,6 +39,7 @@ from app.services.card_cash_back_item import holds_cash_back
 from app.services.movement_account import owner_accounts, purchase_choices
 from app.services.match_press import OwnerOnly, Press, Shown
 from app.services.pay_calendar import FiledRow, calendar_for
+from app.services.planned_and_spent import planned_and_spent
 from app.exceptions import NotFoundError, PageOutOfDate, ValidationError
 from app.utils.auth_helpers import (
     get_accessible_transaction,
@@ -229,7 +230,7 @@ def _render_entry_list(
     # off the same row the list is: its purchases ARE ``entries``
     # (``get_entries_for_transaction`` returns ``txn.purchases``).
     view = entry_service.entry_list_view(
-        entries, budgets[txn.id], period,
+        entries, planned_and_spent(txn, budgets[txn.id]), period,
         purchase_choices(txn, owner_accounts(txn.user_id)),
         entry_service.purchase_controls([txn], current_user.id)[txn.id],
     )

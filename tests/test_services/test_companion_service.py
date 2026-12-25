@@ -29,6 +29,7 @@ from app.models.user import User, UserSettings
 from app.services import companion_service
 from app.services.auth_service import hash_password
 from app.services.pay_calendar import PayCalendarError, calendar_for
+from app.services.planned_and_spent import planned_and_spent
 from tests._test_helpers import (
     capture_sql_statements,
     figure_source_columns,
@@ -634,23 +635,20 @@ class TestEntryDataComputation:
         assert len(txns[0].entries) == 2
 
         # Verify the service functions produce correct values.
-        from app.services.entry_service import compute_entry_sums, compute_remaining
-        sum_debit, sum_credit = compute_entry_sums(txns[0].entries)
-        total = sum_debit + sum_credit
         # The row is DERIVED: its budget is what the amount model says, which
         # is what the companion route hands ``build_entry_sums_dict``.
-        remaining = compute_remaining(resolved_amount(txns[0]), txns[0].entries)
+        money = planned_and_spent(txns[0], resolved_amount(txns[0]))
 
-        assert total == Decimal("150.00")
-        assert remaining == Decimal("350.00")
+        assert money.spent == Decimal("150.00")
+        assert money.left == Decimal("350.00")
 
-    def test_over_budget_remaining_negative(
+    def test_over_budget(
         self, app, db, seed_user, seed_periods_today, seed_companion,
     ):
-        """Over-budget scenario: remaining is negative.
+        """Over-budget scenario: $20.00 over, and nothing left.
 
         Arithmetic: estimated=$100, entries=$70+$50=$120.
-        remaining = $100 - $120 = -$20.
+        over = $120 - $100 = $20.
         """
         template = _make_template(
             seed_user, companion_visible=True, track=True, name="Gas",
@@ -675,9 +673,8 @@ class TestEntryDataComputation:
         txns = companion_service.get_visible_transactions(
             companion.id, period_id=seed_periods_today[0].id,
         ).transactions
-        from app.services.entry_service import compute_remaining
-        remaining = compute_remaining(resolved_amount(txns[0]), txns[0].entries)
-        assert remaining == Decimal("-20.00")
+        money = planned_and_spent(txns[0], resolved_amount(txns[0]))
+        assert (money.left, money.over) == (Decimal("0"), Decimal("20.00"))
 
 
 # ── period navigation ────────────────────────────────────────────────

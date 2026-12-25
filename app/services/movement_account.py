@@ -549,7 +549,7 @@ def on_a_card(entry: TransactionEntry) -> bool:
 
     **The one predicate the screens mark a purchase CC by**
     (task#3143): the grid cell's and the phone card's "includes $X on CC"
-    (``entry_service.compute_entry_sums``), and the purchase list's card mark
+    (``entry_service.spent_on_a_card``), and the purchase list's card mark
     and its edit tick's checked state (``entry_service.entry_list_view``),
     so the cell's figure is the sum of the purchases the list marks.  Until
     then the screen had two spellings: the sum and the mark read the old

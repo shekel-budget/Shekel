@@ -258,9 +258,9 @@ class TestCarryForwardEnvelopeRefundedBelowZero:
     so ``entries_sum`` can be below zero and ``max(0, budget - entries_sum)``
     can exceed the budget.  The `max` clamps an OVERSPENT envelope and was
     never a bound against a refunded one -- and it must not become one:
-    ``entry_service.compute_remaining`` answers the same figure for the same
-    row on screen, so a cap here would make the rollover disagree with the
-    number the owner reads beside it.
+    the row's page and the forecast read this same value
+    (``planned_and_spent.PlannedAndSpent.left``), so a cap in it would move all
+    three.
 
     **What the pair conserves is the PLAN.**  A `$100.00` envelope holding one
     `-$50.00` refund settles at `-$50.00` and rolls `$150.00` -- `$100.00`

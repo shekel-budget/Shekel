@@ -27,8 +27,8 @@ from app.services.cash_flow_set import (
     StatusBand,
     load_plan_items,
 )
-from app.services.entry_service import compute_entry_sums, compute_remaining
-from app.services.money_moved import recorded_load
+from app.services.money_moved import purchases_of, recorded_load
+from app.services.planned_and_spent import planned_and_spent
 from app.services.transfer_legs import PlanItem, cell_key
 from app.utils.amount_relationships import transfer_period_load_option
 
@@ -169,9 +169,8 @@ def txn_to_bill_dict(
 
     E-21 / MED-03 / F-028 / F-056: for entry-tracked (envelope) bills
     the ``amount`` field is set from the row's resolved BUDGET so it shares
-    the same declared base as ``entry_remaining`` and
-    ``entry_over_budget`` (built from the same figure in
-    :func:`_entry_progress_fields`).  Non-entry-tracked rows show what
+    the same declared base as ``entry_over_budget`` (built from the same
+    figure in :func:`_entry_progress_fields`).  Non-entry-tracked rows show what
     the row CONTRIBUTES.
 
     **That contribution arrives as an ARGUMENT** (plan step X-au-c2).  It
@@ -220,79 +219,38 @@ def txn_to_bill_dict(
 
 
 def _entry_progress_fields(txn: PlanItem, budget: Decimal) -> dict:
-    """Build entry progress fields for a bill dict from a Transaction.
+    """Build the spending half of a bill dict: what was bought, and whether it is too much.
 
-    Returns a dict with keys is_tracked, entry_total, entry_count,
-    entry_remaining, and entry_over_budget.  When the transaction is
-    not entry-capable (its item takes no purchases in its paycheck) or has no
-    recorded entries, the progress fields are None/0/False and the
-    dashboard template falls back to the standard amount display.
-    Otherwise returns the debit+credit sum, the remaining budget,
-    and a flag indicating whether the sum exceeds the estimated
-    amount.
-
-    Per E-21 / MED-03 / F-028 / F-056 the remaining and over-budget
-    figures are computed against the row's RESOLVED amount -- the
-    declared E-21 budget base -- so the row's three numbers (amount,
-    remaining, over-budget) all share one base.  ``entry_remaining`` is the
-    NET-basis figure :func:`~app.services.entry_service.compute_remaining`
-    states, so it can EXCEED the base for a row whose refunds exceeded its
-    purchases (developer ruling **bank_import:R-IK**, 2026-09-01); the reason is written once,
-    there.  ``txn_to_bill_dict`` anchors the amount cell on the same base and
-    passes it in.
-
-    Expects txn.template and txn.entries to already be loaded on the
-    transaction object (eager-loaded by the caller).  Read over the row's
-    PURCHASES (:attr:`~app.models.transaction.Transaction.purchases`, ruling
-    **R-BAL68**), never the family: the seam's covering movement is not
-    something the owner spent, and over ``entries`` a settled envelope
-    closed at the door with no purchases read its own close as one.
+    ``entry_over_budget`` is read off the row's
+    :class:`~app.services.planned_and_spent.PlannedAndSpent` (step#6232), the one
+    value the grid's cell and the forecast read, against the row's RESOLVED
+    amount.  :func:`txn_to_bill_dict` draws the amount cell on that same amount,
+    so the bill's two figures and its colour share one base (E-21 / MED-03).
 
     Args:
-        txn: The row or transfer leg to inspect; a leg tracks no purchases.
+        txn: The row or transfer leg to inspect, what was recorded for it loaded
+            by the caller; a leg tracks no purchases.
         budget: The row's resolved amount -- the E-21 base, resolved once for
-            the whole row set by the caller (plan step X-au-c2b).  It was read
-            here as ``txn.estimated_amount``, the COLUMN a derived row does not
-            carry.
+            the whole row set by the caller, never the column, which a derived
+            row leaves NULL.
 
     Returns:
-        Dict with the five entry progress fields.
+        ``is_tracked`` (whether the item takes purchases in its paycheck),
+        ``entry_total`` (what was spent on it) and ``entry_over_budget``.  The
+        total is ``None`` where the item takes no purchases or holds none, which
+        an envelope closed on one payment does not either: the page then shows
+        the bill's amount alone.
     """
     is_tracked = txn.tracks_purchases
-    purchases = txn.purchases if is_tracked else []
-    if not purchases:
+    if not is_tracked or not purchases_of(txn):
         return {
             "is_tracked": is_tracked,
             "entry_total": None,
-            "entry_count": 0,
-            "entry_remaining": None,
             "entry_over_budget": False,
-            "entry_over_budget_amount": None,
         }
-
-    debit, credit = compute_entry_sums(purchases)
-    total = debit + credit
-    remaining = compute_remaining(budget, purchases)
-    # **ONE spelling of over-budget** (plan step ``bank_import:X-gj-2b-3``).
-    # It read ``total > budget`` while ``entry_service._sums`` asks
-    # ``remaining < 0`` for the same row on the grid -- two statements of one
-    # rule that agree only because ``remaining`` IS ``budget - total``.  Asking
-    # the figure this function already computed makes them one rule rather than
-    # two that reconcile by hand, which is what kept the grid cell and the
-    # dashboard bill row in step by luck.
-    over_budget = remaining < Decimal("0")
-    # Templates display, never compute (coding-standards): the
-    # over-budget overage is the positive dollar amount by which the
-    # entries exceed the declared budget base.  Computing it here keeps
-    # the ``|abs`` arithmetic out of the bill-row template, where it
-    # previously lived.  ``None`` when the row is not over budget so the
-    # template renders the "remaining" branch instead.
-    over_budget_amount = total - budget if over_budget else None
+    money = planned_and_spent(txn, budget)
     return {
         "is_tracked": True,
-        "entry_total": total,
-        "entry_count": len(purchases),
-        "entry_remaining": remaining,
-        "entry_over_budget": over_budget,
-        "entry_over_budget_amount": over_budget_amount,
+        "entry_total": money.spent,
+        "entry_over_budget": money.over > 0,
     }

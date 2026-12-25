@@ -24,7 +24,7 @@ Rendering pipeline (mobile-first v3 plan Commit 13):
     sections; ``grid_view_service.build_matched_by_row_period``
     builds the per-cell match dict.
   * ``entry_service.build_entry_sums_dict`` produces the unified
-    entry aggregate (debit, credit, total, count, remaining,
+    entry aggregate (credit, total, count, left, over,
     over_budget, pct) consumed by the mobile progress bar.
   * The shared ``grid/_mobile_this_period.html`` partial renders
     the cards via ``render_row_card`` with ``can_edit=False``

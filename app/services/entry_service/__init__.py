@@ -68,13 +68,12 @@ from ._removals import (
 from ._sums import (
     build_entry_lists_dict,
     build_entry_sums_dict,
-    compute_entry_sums,
     CHARGE,
     REFUND,
-    compute_remaining,
     entry_list_view,
     pct_complete,
     purchase_amount,
+    spent_on_a_card,
 )
 
 __all__ = [
@@ -83,10 +82,8 @@ __all__ = [
     "build_entry_sums_dict",
     "closed_purchases_refusal",
     "purchases_are_closed",
-    "compute_entry_sums",
     "CHARGE",
     "REFUND",
-    "compute_remaining",
     "create_entry",
     "delete_entry",
     "deleted_row_purchase_refusal",
@@ -99,5 +96,6 @@ __all__ = [
     "purchase_controls",
     "purchase_removals",
     "resolve_owner_id",
+    "spent_on_a_card",
     "update_entry",
 ]

@@ -35,7 +35,8 @@
                           indicator does not (its comment says why).  A map,
                           so a caller that forgets it raises rather than
                           drawing False.
-     remaining         -- Decimal remaining budget (negative = overspent)
+     remaining         -- Decimal: planned less everything recorded under it
+                          (negative = overspent)
      today             -- the USER's today (display timezone): the add form's
                           default purchased_on AND both pickers' ``max``.
                           Must be the same clock entry_service refuses a future

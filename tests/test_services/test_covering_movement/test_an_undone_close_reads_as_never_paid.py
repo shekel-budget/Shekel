@@ -149,7 +149,6 @@ class TestAnUndoneCloseReadsAsNeverPaid:
             envelope = _undone_manual_close(seed_user, seed_periods[0])
             progress = _entry_progress_fields(envelope, Decimal("100.00"))
             assert progress["is_tracked"] is True
-            assert progress["entry_count"] == 0
             assert progress["entry_total"] is None
 
     def test_a_re_settle_after_one_real_purchase_offers_and_books_the_purchase(
@@ -200,7 +199,7 @@ class TestAnUndoneCloseReadsAsNeverPaid:
             assert close.amount == Decimal("100.00")
             budgets = {envelope.id: Decimal("100.00")}
             assert build_entry_sums_dict([envelope], budgets) == {}
-            assert _entry_progress_fields(envelope, Decimal("100.00"))["entry_count"] == 0
+            assert _entry_progress_fields(envelope, Decimal("100.00"))["entry_total"] is None
             assert entry_service.get_entries_for_transaction(
                 envelope.id, seed_user["user"].id,
             ) == []

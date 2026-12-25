@@ -429,7 +429,6 @@
   {% set es = entry_sums.get(key) if entry_sums is defined else none %}
   {% set show_progress = es is not none and txn.status_id == STATUS_PROJECTED %}
   {% if show_progress %}
-    {% set remaining = es.remaining %}
     {% set over_budget = es.over_budget %}
   {% endif %}
   {% set _card_id = card_dom_id(txn, id_prefix or "") %}
@@ -443,7 +442,7 @@
         role="button" tabindex="0"
         aria-expanded="false"
         aria-controls="{{ _aid }}"
-        aria-label="{% if show_progress %}{{ txn.name }}: {{ money(es.total) }} / {{ money(es.budget) }} -- {{ money(remaining|abs) }} {% if over_budget %}over{% else %}remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ txn.name }}: {{ money(display_amount) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% endif %}">
+        aria-label="{% if show_progress %}{{ txn.name }}: {{ money(es.total) }} / {{ money(es.budget) }} -- {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ txn.name }}: {{ money(display_amount) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% endif %}">
       <span class="text-truncate me-2{% if cancelled %} text-muted{% endif %}">
         {{ rk.display_name }}
         {% if drawn %}
@@ -525,10 +524,10 @@
           <div class="d-flex justify-content-between small text-muted mt-1">
             <span>{{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}</span>
             <span class="font-mono{% if over_budget %} text-danger{% endif %}">
-              {% if remaining >= 0 %}
-                {{ money(remaining, cents=false) }} left
+              {% if over_budget %}
+                {{ money(es.over, cents=false) }} over
               {% else %}
-                {{ money(remaining|abs, cents=false) }} over
+                {{ money(es.left, cents=false) }} left
               {% endif %}
             </span>
           </div>

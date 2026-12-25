@@ -20,8 +20,8 @@ from typing import TYPE_CHECKING
 
 from app.models.user import UserSettings
 from app.services import balance_at, cash_ledger
-from app.services.entry_service import compute_remaining
 from app.services.grid_view_service import draws_blank
+from app.services.planned_and_spent import planned_and_spent
 from app.services.transfer_legs import PlanItem, cell_key
 from app.utils.money import round_money
 from app.utils.period_projections import SIX_MONTHS
@@ -757,10 +757,11 @@ def _row_still_due(
 ) -> Decimal:
     """Return one row's still-due contribution on the locked basis (B4a).
 
-    An entry-tracked (envelope) row contributes its entries-aware
-    remaining (its resolved BUDGET minus the sum of all recorded
-    entries, via :func:`compute_remaining`) floored at zero -- so an
-    over-budget envelope contributes ``0`` rather than a negative.
+    An envelope contributes what it has LEFT, its resolved budget less
+    everything spent of it
+    (:attr:`~app.services.planned_and_spent.PlannedAndSpent.left`, the
+    figure the forecast holds back for the same row), so an over-budget
+    one contributes ``0`` rather than a negative.
 
     **It is floored BELOW and deliberately not above** (developer ruling
     2026-09-01, plan step ``bank_import:X-gj-2b-3``).  Since ruling
@@ -795,10 +796,7 @@ def _row_still_due(
         The row's still-due ``Decimal`` contribution (>= 0).
     """
     if txn.tracks_purchases:
-        # The row's PURCHASES, never the family (ruling R-BAL68): the seam's
-        # covering movement is not spend against the budget.
-        remaining = compute_remaining(budget, txn.purchases)
-        return remaining if remaining > _ZERO else _ZERO
+        return planned_and_spent(txn, budget).left
     return contribution
 
 

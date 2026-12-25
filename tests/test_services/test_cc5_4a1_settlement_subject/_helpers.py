@@ -7,12 +7,10 @@ from __future__ import annotations
 from datetime import timedelta
 from decimal import Decimal
 
-from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.statement_match import StatementMatchMember
 from app.services import match_press, match_withdrawal, transaction_service
 from app.services.money_moved import moved_on
-from app.services.settle_day import SettleDay
 from app.services.statement_match import accept_match
 from tests._cards import add_savings
 from tests._test_helpers import (
@@ -83,10 +81,6 @@ def _correct_tender(txn, account_id):
             press=press,
         )
     db.session.commit()
-
-
-def _entered(day):
-    return SettleDay(day=day, basis=SettledDayBasisEnum.ENTERED)
 
 
 def _on_the_card(txn, card, day):

@@ -497,6 +497,7 @@ def submitted_match(submitted) -> MatchSubmission:
         # stated no consent, which is what the schema's own ``load_default``
         # says and what the door refuses where a difference would be written.
         consent=submitted["consent"],
+        answers=dict(submitted["answers"]),
     )
 
 

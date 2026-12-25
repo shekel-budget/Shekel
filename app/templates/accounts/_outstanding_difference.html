@@ -53,8 +53,8 @@
                        and the same subtraction there is its gain (R-FO,
                        finding N-213).  The cash detail page serves those kinds
                        too, so the card has to be able to not exist.  Its HELD
-                       figures are not printed; the card reads its days, its
-                       flags and ``paid_since`` off it.
+                       figures are not printed; the card reads its days and its
+                       flags off it.
      figures        -- the figures printed, in the page's words
                        (``accounts.outstanding._StatedFigures``, ruling#5542):
                        on a card's page each balance is what it owes
@@ -122,11 +122,17 @@
       </div>
       {% endif %}
       {# So does a payment to the card marked paid after that balance was typed
-         (task#5093): in the books, and not in the balance. #}
+         (task#5093), and on the account that paid it one its bank had yet to take
+         (step#6528): in the books, and not in the balance. #}
       {% if d.leaves_payments_out %}
       <div class="text-body-secondary fs-xs">
-        Leaves out {{ money(d.paid_since) }} paid to the card after you recorded
+        {% if f.paid_out > 0 %}
+        Leaves out {{ money(f.paid_out) }} your bank had not taken by the time you
+        typed that balance. It comes out after it.
+        {% else %}
+        Leaves out {{ money(f.paid_in) }} paid to the card after you recorded
         that balance. It comes off what the card owes.
+        {% endif %}
       </div>
       {% endif %}
       <div class="d-flex justify-content-between gap-3 border-top pt-1 mt-1">

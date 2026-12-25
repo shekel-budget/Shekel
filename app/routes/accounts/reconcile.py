@@ -168,10 +168,10 @@ def _submitted_balance_answers(
     """Return ``{transfer id: answer}`` for the answers the panel posted.
 
     Whether the balance typed for a card already includes a payment: on the paying
-    account's list one whose amount the owner typed over (**ruling#5127**), on the
-    card's each it shows already marked paid (**ruling#5128**).  A value that spells
-    no answer is dropped, and the save is then refused as unanswered where the question
-    stands.
+    account's list one whose amount the card does not work out (**ruling#5127**,
+    **ruling#6698**), on the card's each it shows already marked paid (**ruling#5128**).
+    A value that spells no answer is dropped, and the save is then refused as unanswered
+    where the question stands.
 
     **The last value posted under a name is the answer.**  A payment shown ticked posts
     "not in it" from a hidden field and "in it" from the box after it, which a browser
@@ -410,7 +410,9 @@ def reconcile_context(
         itself empty (the partial says so) for an account with nothing to
         reconcile or no assertion at all.  ``marked`` is the payments into a card
         already marked paid (:class:`~app.services.reconcile_service.MarkedPayments`,
-        **ruling#5128**), none off a card.  ``on_a_card`` and ``ticks_open_on``
+        **ruling#5128**), none off a card.  ``not_in_it`` is the unpaid ones he said
+        are not in the balance (:class:`~app.services.reconcile_service.NotInIt`),
+        which a card's list leaves out and names.  ``on_a_card`` and ``ticks_open_on``
         choose the partial's words on a card (ruling#5060): an unticked
         purchase counts on top of the balance, and nothing can be ticked on one
         dated by the day the card's books open
@@ -432,6 +434,10 @@ def reconcile_context(
             reconcile_service.MarkedPayments()
             if statement is None
             else reconcile_service.marked_payments(statement)
+        ),
+        "not_in_it": (
+            () if statement is None
+            else reconcile_service.said_not_in_it(statement, ctx.amounts())
         ),
         "reconciled_through": (
             None if statement is None else statement.observed_on
@@ -464,7 +470,7 @@ def prompt_fragment(
     """Return the out-of-band reconcile prompt, or ``""`` when there is none.
 
     Appended to a successful true-up's body so the modal lands in
-    ``#modal-mount`` (``base.html``) whichever of the five surfaces opened the
+    ``#modal-mount`` (``base.html``) whichever of the six surfaces opened the
     editor.  It is empty whenever the account has nothing outstanding.
 
     **It reconciles against the assertion its caller HOLDS, and reads none**
@@ -679,8 +685,8 @@ def record_reconciliation(account_id):
         db.session.commit()
     except PageOutOfDate as exc:
         # What the page showed about a card's balance has changed: a payment
-        # unticked that the list no longer shows, or an amount typed over a
-        # payoff with nobody saying whether the balance includes it
+        # unticked that the list no longer shows, or a payment ticked with
+        # nobody saying whether the balance includes it
         # (**ruling#5127**, **ruling#5128**).  The panel is drawn again from
         # current state below, so the refusal's facts are followed by the
         # panel's own remedy rather than the reload a plain surface needs --

@@ -187,8 +187,7 @@ def next_payment(card: Account, ctx: BalanceContext) -> CardNextPayment | None:
     (:func:`app.services.balance_at.next_card_payment`, task#3700 and
     task#3894), so the card's tile and the Recurring page name one day at one
     figure.  The card page's payment lines (:func:`payment_lines`) start on
-    that day, at that figure unless it holds two rows and what the card owes is
-    net of one alone.
+    that day, at that figure.
 
     Args:
         card: The card, owner-checked by the caller.

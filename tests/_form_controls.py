@@ -209,7 +209,7 @@ class _Presses(HTMLParser):
     request, and checks none of its boxes.  A button's form is the one its
     ``form`` attribute names, else the one it stands in.  A disabled one is left
     out, as a browser presses none.  A submit with ``formnovalidate`` is never
-    held for what a box holds.
+    held for what a box holds.  A button of an icon alone says its ``aria-label``.
     """
 
     def __init__(self):
@@ -229,6 +229,7 @@ class _Presses(HTMLParser):
                 return
             self._open = {
                 "form": attributes.get("form", self._form), "says": "",
+                "label": attributes.get("aria-label", ""),
                 "name": attributes.get("name"), "value": attributes.get("value", ""),
                 "submits": submits, "holds": submits and "formnovalidate" not in attributes,
                 "door": None if submits else attributes["hx-patch"],
@@ -243,6 +244,8 @@ class _Presses(HTMLParser):
     def handle_endtag(self, tag):
         """Close a button or a form."""
         if tag == "button":
+            if self._open is not None:
+                self._open["says"] = self._open["says"] or self._open["label"]
             self._open = None
         elif tag == "form":
             self._form = None
@@ -255,8 +258,10 @@ class _PopupControls(EnabledFormControls):
     and that reader refuses: named buttons (a button posts only when pressed,
     which :func:`press` adds), a disabled option (not offered), a control
     outside the form that names it, and the balance question's disabled
-    fieldset, which ``static/js/balance_question.js`` opens while the box it
-    names holds another amount than it was drawn with.
+    fieldsets, one inside the other, which ``static/js/balance_question.js``
+    opens and shuts: the question while the box it names holds another amount than
+    it was drawn with, what a Yes gives while that Yes is chosen, and what is asked of
+    the paying account while the day in the box it names is by that account's balance.
     """
 
     def __init__(self, form_id, typed):
@@ -266,7 +271,8 @@ class _PopupControls(EnabledFormControls):
         self.offered: "dict[str, list[str]]" = {}
         self.limits: "dict[str, dict[str, str | None]]" = {}
         self._boxes: "dict[str, tuple[str, str]]" = {}
-        self._shut = False
+        #: Whether each fieldset open here is shut, innermost last.
+        self._fieldsets: "list[bool]" = []
 
     def handle_starttag(self, tag, attrs):
         """Read one control by the browser's rules, or pass over it."""
@@ -276,9 +282,15 @@ class _PopupControls(EnabledFormControls):
             self.form = attributes if self._inside else self.form
             return
         if tag == "fieldset":
-            self._shut = "disabled" in attributes and not self._opens(attributes)
+            follows = attributes.keys() & {"data-shown-by", "data-shown-while-day"}
+            self._fieldsets.append(
+                bool(follows or "disabled" in attributes) and not self._opens(attributes),
+            )
             return
-        if tag == "button" or self._shut or (tag == "option" and "disabled" in attributes):
+        if (
+            tag == "button" or any(self._fieldsets)
+            or (tag == "option" and "disabled" in attributes)
+        ):
             assert "selected" not in attributes, f"a browser posts no {attributes}"
             return
         stands_in = self._inside
@@ -294,13 +306,23 @@ class _PopupControls(EnabledFormControls):
             self.offered.setdefault(self._select, []).append(attributes["value"])
 
     def handle_endtag(self, tag):
-        """Open what follows a shut fieldset, and close the rest as the shared reader does."""
+        """Close a fieldset, and the rest as the shared reader does."""
         if tag == "fieldset":
-            self._shut = False
+            self._fieldsets.pop()
         super().handle_endtag(tag)
 
     def _opens(self, attributes):
-        """Whether the script has opened this fieldset, by the amount box it names."""
+        """Whether the script has opened this fieldset, by the control it names."""
+        if "data-shown-by" in attributes:
+            # None where the radio stands in a question still shut, which is unread.
+            name, says = self._boxes.get(attributes["data-shown-by"], (None, None))
+            if name in self.typed:
+                return self.typed[name] == says
+            return says in self.controls.get(name, [])
+        if "data-shown-while-day" in attributes:
+            name, drawn = self._boxes.get(attributes["data-shown-while-day"], (None, None))
+            day = self.typed.get(name, drawn)
+            return bool(day) and day <= attributes["data-is-by"]
         name, drawn = self._boxes.get(attributes.get("data-asks-of-amount"), (None, None))
         return name in self.typed and Decimal(self.typed[name]) != Decimal(drawn)
 
@@ -363,7 +385,7 @@ def press(html, says, **typed):
 
     Raises:
         BrowserHoldsThePress: A required box is empty, or a box is outside its bounds,
-            and the button does not carry ``formnovalidate``.
+            and neither the button carries ``formnovalidate`` nor its form ``novalidate``.
         AssertionError: No one button says *says*, or the popup does not offer
             what was typed.
     """
@@ -380,7 +402,7 @@ def press(html, says, **typed):
     reader = _PopupControls(button["form"], typed)
     reader.feed(html)
     posted = reader.with_typed()
-    if button["holds"]:
+    if button["holds"] and "novalidate" not in reader.form:
         reader.hold(posted)
     if button["name"]:
         posted[button["name"]] = [*posted.get(button["name"], []), button["value"]]

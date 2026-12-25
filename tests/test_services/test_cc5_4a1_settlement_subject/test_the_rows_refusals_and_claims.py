@@ -20,6 +20,7 @@ from app.services.statement_match import (
 from app.services.statement_match._claims import unmatched_rows
 from app.services.transaction_service import settle_transaction
 from tests._test_helpers import (
+    an_entered_day,
     create_account_of_type,
     create_transfer,
     on_both_sides,
@@ -36,7 +37,6 @@ from tests.test_services.test_statement_match._builders import (
 from ._helpers import (
     _hotel_bill,
     _correct_tender,
-    _entered,
     _first_day,
     _offered_for,
     _accept,
@@ -79,7 +79,7 @@ class TestTheRowsRefusalsApplyToItsPayment:
                 transfer.id, seed_user["user"].id,
                 side_days=on_both_sides(
                     transfer.from_account_id, transfer.to_account_id,
-                    _entered(bank_day),
+                    an_entered_day(bank_day),
                 ),
             )
             db.session.commit()
@@ -125,7 +125,7 @@ class TestTheClaimsSeeARowThroughItsPayment:
             bank_day = _first_day(seed_user)
             txn = _hotel_bill(seed_user, seed_user["bootstrap_period"], account=savings)
             settle_transaction(
-                txn, settle_day=_entered(bank_day), tender_account_id=checking.id,
+                txn, settle_day=an_entered_day(bank_day), tender_account_id=checking.id,
             )
             db.session.commit()
             line = a_bank_line(
@@ -172,7 +172,7 @@ class TestTheClaimsSeeARowThroughItsPayment:
             savings = _savings(seed_user)
             bank_day = _first_day(seed_user)
             txn = _hotel_bill(seed_user, seed_user["bootstrap_period"])
-            settle_transaction(txn, settle_day=_entered(bank_day))
+            settle_transaction(txn, settle_day=an_entered_day(bank_day))
             db.session.commit()
             line = a_bank_line(
                 seed_user, an_import(seed_user), amount="-120.00", posted_on=bank_day,

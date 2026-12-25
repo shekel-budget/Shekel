@@ -133,7 +133,6 @@ class TestTheRulingsExample:
         assert offered.offered == (
             (_STATEMENT, Decimal("800.00")), (_CARD, Decimal("800.00")),
         )
-        assert offered.due_date_stated is False
 
     def test_800_planned_pays_it_and_the_minimum_row_reads_zero(
         self, seed_user, seed_periods,
@@ -282,16 +281,16 @@ class TestAPressMovesTheFigures:
 
 
 class TestADueDateWhoseBalanceIsStated:
-    """A payment dated by the card's last true-up is inside it (ruling#2963)."""
+    """A planned payment is in no typed balance, so one can be planned (ruling#6699)."""
 
-    def test_a_true_up_on_the_due_date_offers_nothing(self, seed_user, seed_periods):
-        """$800 owed stated Jan 27 and read that day: below the minimum, nothing offered.
+    def test_a_true_up_on_the_due_date_leaves_it_offered(self, seed_user, seed_periods):
+        """$800 owed stated Jan 27 and read that day: below the minimum, each amount offered.
 
         Jan 16's payoff row is cancelled, so nothing pays the statement: the
         payment asked of Jan 27 lands Jan 28 (ruling R-G) and reads the true-up,
-        ``800.00`` owed, so ``25.00``, ``800.00`` and ``800.00`` are left.  A
-        payment planned dated Jan 27 would be inside that true-up and pay none
-        of it, so none is offered.
+        ``800.00`` owed, so ``25.00``, ``800.00`` and ``800.00`` are left.  One
+        planned dated Jan 27 comes off the ``800.00``, and nothing else counts
+        it, so each offer is what is left.
         """
         card = _card(seed_user)
         template = _payoff(seed_user, card)
@@ -306,19 +305,19 @@ class TestADueDateWhoseBalanceIsStated:
             Decimal("25.00"), Decimal("800.00"), Decimal("800.00"),
         )
         assert jan_27.shortfall is StatementShortfall.BELOW_THE_MINIMUM
-        assert offered.due_date_stated is True
-        assert offered.offered == ()
-        assert offered.figures == {_MINIMUM: _ZERO, _STATEMENT: _ZERO, _CARD: _ZERO}
+        assert offered.offered == (
+            (_MINIMUM, Decimal("25.00")),
+            (_STATEMENT, Decimal("800.00")),
+            (_CARD, Decimal("800.00")),
+        )
 
     def test_a_true_up_before_the_due_date_leaves_it_offered(
         self, seed_user, seed_periods,
     ):
         """$800 owed stated Jan 8, read Jan 8: the Jan 27 statement is offered as ever.
 
-        The true-up is dated before the due date, so a payment dated Jan 27
-        lands after it (ruling R-G) and counts: ``25.00``, ``800.00`` and
-        ``800.00``, as with none.  The control for the stated day being the
-        due date's, never the pass's.
+        A payment dated Jan 27 comes off what was stated: ``25.00``, ``800.00``
+        and ``800.00``, as with no true-up.
         """
         card = _card(seed_user)
         template = _payoff(seed_user, card)
@@ -328,7 +327,6 @@ class TestADueDateWhoseBalanceIsStated:
 
         offered = _offered(card)
 
-        assert offered.due_date_stated is False
         assert offered.offered == (
             (_MINIMUM, Decimal("25.00")),
             (_STATEMENT, Decimal("800.00")),
@@ -352,7 +350,6 @@ class TestADueDateWhoseBalanceIsStated:
 
         offered = _offered(card, as_of=_JAN_27)
 
-        assert offered.due_date_stated is False
         assert offered.offered == (
             (_MINIMUM, Decimal("25.00")),
             (_STATEMENT, Decimal("800.00")),

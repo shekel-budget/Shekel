@@ -1,10 +1,12 @@
 """Account, account-type, anchor, and HYSA interest-params schemas."""
 
 
+from dataclasses import replace
 from decimal import Decimal
 
 from marshmallow import (
     fields,
+    post_load,
     pre_load,
     validate,
     validates_schema,
@@ -19,6 +21,8 @@ from app.schemas.validation._helpers import (
     _normalize_empty_inputs,
     _normalize_percent_fields,
 )
+from app.schemas.validation.transfers import BalanceAnswerField
+from app.services.transfer_service import PaymentAnswer
 
 
 def _valid_compounding_frequency_ids() -> set[int]:
@@ -81,6 +85,38 @@ class AnchorUpdateSchema(BaseSchema):
     # also fails a pre-CC-5-5b card editor closed -- that page pre-filled the
     # held figure.
     asks_owed = fields.Boolean(load_default=False)
+    # Whether the window that asks about a card's unpaid payments sent this
+    # (task#6704): then an answer still missing is said in the window, where the
+    # form's own save opens it.
+    payments_shown = fields.Boolean(load_default=False)
+
+
+class PaymentAnswerSchema(BaseSchema):
+    """What the balance form's window posts of one payment (ruling#6503, task#6704).
+
+    Loads a :class:`~app.services.transfer_service.PaymentAnswer`.  The day, and whether
+    the paying account's balance had lost the money (ruling#6763), come with a Yes alone,
+    which opens both; a Yes with one missing is the service's to refuse.
+    """
+
+    @pre_load
+    def strip_empty_strings(self, data, **kwargs):
+        """Drop a day left blank, and an answer not given."""
+        return _normalize_empty_inputs(self, data)
+
+    answer = BalanceAnswerField(PaymentAnswer, required=True)
+    sent_on = fields.Date()
+    paying = BalanceAnswerField()
+
+    @post_load
+    def complete_the_answer(self, data, **kwargs):
+        """Put the day the payment was sent, and the paying account's answer, on a Yes."""
+        answer = data["answer"]
+        if not answer.already_in:
+            return answer
+        return replace(
+            answer, sent_on=data.get("sent_on"), paying=data.get("paying"),
+        )
 
 
 def _cash_back_field() -> fields.Decimal:

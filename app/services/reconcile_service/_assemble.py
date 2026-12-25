@@ -551,11 +551,11 @@ def record_reconciliation(
             ticks, already parsed and owner-scoped by the route.
         balance_answers: ``{transfer id: answer}``, whether the balance typed for the
             card already includes a payment.  On the paying account's list, of a
-            payment whose amount the owner typed over (**ruling#5127**): a door
-            that could ask passes a map, empty where nobody answered, and an
-            unanswered question refuses the save.  On the card's own, of each payment
-            it shows already marked paid (**ruling#5128**).  ``None`` is a door
-            that asks nobody.
+            payment whose amount the card does not work out (**ruling#5127**,
+            **ruling#6698**): a door that could ask passes a map, empty where nobody
+            answered, and an unanswered question refuses the save.  On the card's
+            own, of each payment it shows already marked paid (**ruling#5128**).
+            ``None`` is a door that asks nobody.
 
     Returns:
         How many of the submitted ticks actually LANDED, across all three arms

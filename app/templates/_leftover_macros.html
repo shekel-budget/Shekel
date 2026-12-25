@@ -7,18 +7,23 @@
    **Each control sits in a fieldset marked `data-leftover-setting`**, and
    `static/js/leftover_setting.js` turns it off when the form's Type becomes
    Income: a disabled fieldset is hidden, posts nothing and is never asked for,
-   and the server gives income its one answer.  `off` renders it so from the
-   start, for a form that opens on income.
+   and the server gives income its one answer.  `off` draws it hidden, for a form
+   that opens on income.
 
    **An expense with nothing picked cannot be sent** (ruling#6635, "4B"):
-   `required` stops it in the browser, and the schema refuses it besides. #}
+   `required` stops it in the browser, and the schema refuses it besides.
+
+   **No control here is drawn `disabled`** (step#4991): after the browser's Back,
+   Chromium puts no choice back into a control that is off when it looks, so the
+   script alone turns one off.  Drawn `off`, the answers are not `required`
+   either: a box asked for and not seen would stop every save of an income. #}
 
 {% set NOTHING_PICKED = 'What should happen to money you planned and did not spend?' %}
 
 {# The fieldset both controls sit in; what each holds is its `call` block. #}
 {% macro _setting(off, class) %}
 <fieldset class="{{ class }}{{ ' d-none' if off else '' }}" data-leftover-setting
-          data-expense-type-id="{{ TXN_TYPE_EXPENSE }}"{{ ' disabled' if off else '' }}>
+          data-expense-type-id="{{ TXN_TYPE_EXPENSE }}">
 {{ caller() }}
 </fieldset>
 {% endmacro %}
@@ -30,8 +35,9 @@
    **"Starting with" shows once another answer is picked** (ruling#6635, "1A"),
    which `leftover_setting.js` does: until then there is nothing to date.  It is
    drawn open where a change is already set for a later paycheck, since picking
-   that paycheck with today's answer takes the change back.  Closed, its select is
-   off and posts nothing, and the answer starts with this paycheck. #}
+   that paycheck with today's answer takes the change back.  Closed, the script
+   turns its select off and it posts nothing, which starts the answer with this
+   paycheck; as drawn it posts this paycheck, which says the same. #}
 {% macro leftover_choices(state, off=false) %}
 {% call _setting(off, 'form-section') %}
   <h6 class="form-section__title" id="leftover-title">Money left over</h6>
@@ -39,7 +45,8 @@
     {% for choice in LEFTOVER_CHOICES|sort(attribute='name') %}
     <label class="leftover-choice" for="leftover-{{ choice.id }}">
       <input type="radio" class="form-check-input" id="leftover-{{ choice.id }}"
-             name="leftover_answer_id" value="{{ choice.id }}" required
+             name="leftover_answer_id" value="{{ choice.id }}"
+             {{- '' if off else ' required' }}
              {{- ' checked' if choice.id == state.in_force else '' }}>
       <span>
         <span class="leftover-choice__name">{{ choice.name }}</span>
@@ -55,8 +62,7 @@
     <label class="form-label" for="leftover-start">Starting with</label>
     {# In the order the paychecks come, which is how one is found. #}
     <select id="leftover-start" name="leftover_start_period_id" class="form-select"
-            aria-describedby="leftover-start-help"
-            {{- '' if state.changes_later else ' disabled' }}>
+            aria-describedby="leftover-start-help">
       {% for start in state.starts %}
       <option value="{{ start.period_id }}">{{ start.label }}</option>
       {% endfor %}

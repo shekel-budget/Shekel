@@ -220,7 +220,10 @@ class StatementCoverage:
 
         The clearing rule of money known NOT to be in one assertion: a payment into
         a card marked paid after the card's balance was typed (task#5093;
-        :attr:`~app.models.transfer.Transfer.after_balance_id`).  An assertion closes
+        :attr:`~app.models.transfer.Transfer.after_balance_id`), or one the paying
+        account's bank had yet to take when that account's was (step#6528;
+        :attr:`~app.models.transaction_entry.TransactionEntry.after_balance_id`).  An
+        assertion closes
         its own day, so the date rule alone puts a payment made on that day inside
         it: $800.00 typed Jan 17 and the $800.00 payment marked paid that day, and
         the card went on owing $800.00.  From the named assertion on it is the date
@@ -247,9 +250,9 @@ class StatementCoverage:
         """Return the assertion that holds money that moved, or ``None`` where none does.
 
         The clearing rule (:meth:`clearing_anchor_id`), but a payment into a card
-        that came after a balance is held by none up to it (:meth:`_first_after`,
-        task#5093).  Asked by the fold's replay (``balance_at._assertions``) and by
-        the card's list of payments already marked paid
+        known not to be in a balance, on either account, is held by none up to it
+        (:meth:`_first_after`, task#5093).  Asked by the fold's replay
+        (``balance_at._assertions``) and by the card's list of payments already marked paid
         (``reconcile_service._marked``), so what the list shows ticked is what the
         balance holds.
 
@@ -268,10 +271,13 @@ class StatementCoverage:
     ) -> "int | None":
         """Return the assertion that holds money a card counts from *day* with no record.
 
-        A row or a payment dated on a card and not marked (ruling#2926).  No
-        statement can have been recorded as showing it, so its day answers, by the
-        two rules a recorded side's day is asked: marking it paid on that day moves
-        it into no balance and out of none.
+        A bill on a card not marked paid (ruling#2926), and a payment into one as it
+        is being marked, whose day follows from the answer
+        (``transfer_service._card_dates``).  No statement can have been recorded as
+        showing either, so the day answers, by the two rules a recorded side's day is
+        asked: marking the bill paid on that day moves it into no balance and out of
+        none.  Never asked of a payment nobody is marking: that is in no typed balance
+        (ruling#6503).
 
         Args:
             day: The day the card counts it from.

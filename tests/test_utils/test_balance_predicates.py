@@ -65,7 +65,9 @@ def _make_txn(db, seed_user, seed_periods, status_member, *, is_deleted=False):
     plumbing. Uses cached IDs (``ref_cache.status_id``) per E-15; the
     transaction type comes from the seeded ``txn_type_id`` cache rather
     than a name-string query so the helper itself never violates the
-    rule the module under test enforces.
+    rule the module under test enforces.  The status is laid by hand, with
+    no payment under a paid one: the predicates read the row's status and
+    whether it is hidden, and nothing else.
     """
     txn = one_off_row_of(
         seed_periods[0],

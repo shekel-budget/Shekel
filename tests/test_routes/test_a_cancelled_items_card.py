@@ -21,7 +21,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import StatusEnum
+from app.enums import CardItemKindEnum, StatusEnum
 from app.extensions import db
 from app.services import transfer_service
 from app.services.entry_service import hand_purchase_refusal
@@ -305,8 +305,10 @@ class TestWhatABillsCardKeeps:
         """It takes no purchase by hand once planned again either, so it never says to undo."""
         row = _cancel(auth_client, _planned("envelope", seed_user, seed_periods_today))
 
-        assert hand_purchase_refusal(row, is_cash_back=False) == _TAKES_NO_MORE
-        assert "Redeem on the card's page" in hand_purchase_refusal(row, is_cash_back=True)
+        assert hand_purchase_refusal(row, item=None) == _TAKES_NO_MORE
+        assert "Redeem on the card's page" in hand_purchase_refusal(
+            row, item=CardItemKindEnum.CASH_BACK,
+        )
 
     def test_deleting_it_frees_no_money_and_says_so(
         self, auth_client, seed_user, seed_periods_today,

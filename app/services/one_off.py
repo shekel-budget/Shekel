@@ -211,7 +211,7 @@ class RowToMove:
             (:func:`~app.services.card_today.today_on_a_card`), resolved by the door
             because this module reads no clock; ``None`` for any other row.  An envelope
             on a card is one of those: no card counts from an envelope's date
-            (``balance_at._cash_plan._day_it_counts_from``).
+            (``balance_at._cash_plan.own_day_on_a_card``).
         is_extra_payment: Whether the row is a transfer rather than a bill, one-time or
             standing (ruling#2991).  Read only beside *card_today*.
         was_envelope: Whether the row is an envelope in the paycheck it leaves
@@ -240,9 +240,9 @@ def day_kept_by_a_move(row: RowToMove) -> "date | None":
     honestly.  The balance is identical under either date: a one-off's series is flat
     (**R-BAL21**) and ``attribution_day`` budgets the row to its paycheck.
 
-    **On a card the date decides money** (**ruling#2976**).  A row counts from its date
-    (ruling#2926) and a true-up includes what is dated on or before it (ruling#2963), so
-    the date says whether the bill was bought, whoever gave it:
+    **On a card the date decides money** (**ruling#2976**).  A bill counts from its date
+    and a true-up includes the bills dated on or before it (ruling#2926), so the date says
+    whether the bill was bought, whoever gave it:
 
     * **A bill whose date has passed keeps it**, because it was bought.  Checking
       starts at $1,000.  $100 dated Jan 16, $100 trued up Jan 20, Carry Forward Feb 1:

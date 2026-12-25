@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from app.models.amount_ownership import AmountOwnership
 
-from ._settle_days_and_sides import an_entered_day, typed, settlement_if_settling
+from ._settle_days_and_sides import typed
 from ._rows import one_off_row_of
 
 
@@ -334,17 +334,16 @@ def create_settled_transfer(
     recorded; a test whose subject is a day the owner TYPED states it per side
     through the verb (``side_days``) rather than through this builder.
 
-    **The press lands on *settled_on*** through :func:`press_paid_on_transfer`, and
-    the build CHECKS its own result: both sides must read ``borrowed`` on
-    *settled_on* afterwards.
+    **The press is** :func:`tests._events.transferred`'s, which checks that what the
+    app stored is the day and the figure asked for.
 
     Flushes via the service; the caller commits.
 
     Args:
         seed_user: The ``seed_user`` fixture dict (supplies ``user_id`` and
             the baseline scenario).
-        db_session: The test ``db.session``.  The service owns the writes;
-            this reads the two sides back for the check above.
+        db_session: The test ``db.session``.  Read by nothing since step#6466: the
+            package's act checks what the app stored.
         from_account: The :class:`~app.models.account.Account` money leaves
             (the from-side).
         to_account: The account money enters (the to-side).
@@ -363,11 +362,7 @@ def create_settled_transfer(
             on the SETTLED date -- typically the period's ``start_date``.  It
             took an INSTANT until plan step X-f1 and callers wrapped their day
             in ``settle_instant_on``; the column stores the day now, so the
-            day is passed directly.  A fixture that genuinely needs the broken
-            settled-with-no-day row builds it with the bare :func:`add_txn`,
-            which is what that builder is for: no door writes one (a
-            :class:`~app.services.transfer_service.SideDay` cannot wrap
-            ``None``).
+            day is passed directly.
         name: Optional transfer display name.
         due_date: Optional due date stored on the transfer, passed straight
             through to :func:`create_transfer`.
@@ -390,40 +385,19 @@ def create_settled_transfer(
     # pylint: disable=import-outside-toplevel  -- same lazy-app-import
     # convention every helper in this module follows, ``AmountOwnership``
     # alone excepted.
-    from app.enums import SettledDayBasisEnum
-    from app.models.transaction_entry import TransactionEntry
-    from app.services.settle_day import SettleDay, recorded_settle_day
+    from tests._events import transferred
 
+    del db_session
     transfer = create_transfer(
         seed_user, from_account, to_account, period,
         amount=amount, name=name, scenario=scenario, due_date=due_date,
     )
-    press_paid_on_transfer(
-        transfer, settled_amount=settled_amount, settled_on=settled_on,
-    )
-    if settled_on is None:
-        return transfer
-    pressed = SettleDay(day=settled_on, basis=SettledDayBasisEnum.BORROWED)
-    # Each side's day is its RECORD's since plan step ``balance:X-bi-6-4d-2``
-    # (R-BAL167 class 4: read by its own SQL over the side links, not through
-    # the producer under test); a ``$0.00`` close keeps no record on either
-    # side (R-BAL141), so it has no day to read.
-    sides = [
-        recorded_settle_day(record)
-        for record in db_session.query(TransactionEntry).filter(
-            (TransactionEntry.expense_transfer_id == transfer.id)
-            | (TransactionEntry.income_transfer_id == transfer.id),
-        )
-    ]
-    expected = (
-        [] if settled_amount is not None and not settled_amount
-        else [pressed, pressed]
-    )
-    assert sides == expected, (
-        f"create_settled_transfer pressed Paid on {settled_on} but the sides "
-        f"read {sides}: the pin on the writer's clock read no longer reaches "
-        "it (see press_paid_on_transfer)"
-    )
+    if settled_on is not None and settled_amount == 0:
+        # A transfer of $0.00 happened on no day, so the package takes none for one: this
+        # is only the day Paid is pressed, for a test that the press day counts for nothing.
+        press_paid_on_transfer(transfer, settled_amount=settled_amount, settled_on=settled_on)
+    else:
+        transferred(transfer, on=settled_on, amount=settled_amount)
     return transfer
 
 
@@ -439,12 +413,7 @@ def create_settled_cash_transaction(  # pylint: disable=too-many-arguments
     Step 3 posting-ledger oracle: a ONE-OFF placed through
     :func:`one_off_row_of` (plan step balance:X-bi-7c; it built a link-less
     row owning its figure until then, the shape the cutover deleted), then
-    settled through :func:`settle_cash_row` -- the REAL go-forward
-    production primitive, the status seam, as the mark-done route applies
-    it.  So the returned transaction is genuinely settled
-    (``status.is_settled``, ``settled_on`` stamped, its covering movement
-    dated), exactly as production produces it when a user marks a
-    transaction Paid / Received.
+    paid through :func:`tests._events.paid`, the door the Paid button uses.
 
     Flushes; the caller commits.  It took the test ``db.session`` as its
     second argument until task#3084, and read nothing of it.
@@ -467,9 +436,10 @@ def create_settled_cash_transaction(  # pylint: disable=too-many-arguments
         category: The :class:`~app.models.category.Category` the counter leg
             files under, or ``None``.
         settled_amount: The figure the owner typed at the settle, or ``None``
-            for the row's own (see :func:`settle_cash_row`).
+            for the row's own.
         name: The transaction name.
-        settled_on: See :func:`settle_cash_row`.
+        settled_on: The civil day the money moved, today at the latest, or ``None``
+            for the app's own: today, or the row's own date where it is on a card.
         due_date: See :func:`one_off_row_of`.
 
     Returns:
@@ -478,92 +448,21 @@ def create_settled_cash_transaction(  # pylint: disable=too-many-arguments
     # pylint: disable=import-outside-toplevel  -- the module convention.
     from app import ref_cache
     from app.enums import TxnTypeEnum
+    from tests._events import paid
 
     account = seed_user["account"] if account is None else account
     scenario = seed_user["scenario"] if scenario is None else scenario
     type_id = ref_cache.txn_type_id(
         TxnTypeEnum.INCOME if is_income else TxnTypeEnum.EXPENSE
     )
-    return settle_cash_row(
-        one_off_row_of(
-            period, name=name, amount=amount,
-            user_id=period.user_id, account_id=account.id,
-            scenario_id=scenario.id, transaction_type_id=type_id,
-            category_id=None if category is None else category.id,
-            due_date=due_date,
-        ),
-        is_income=is_income, settled_amount=settled_amount,
-        settled_on=settled_on,
+    txn = one_off_row_of(
+        period, name=name, amount=amount,
+        user_id=period.user_id, account_id=account.id,
+        scenario_id=scenario.id, transaction_type_id=type_id,
+        category_id=None if category is None else category.id,
+        due_date=due_date,
     )
-
-
-def settle_cash_row(
-    txn, *, is_income=False, settled_amount=None, settled_on=None,
-):
-    """Settle the Projected row *txn* go-forward.
-
-    The settle half of :func:`create_settled_cash_transaction`, its own
-    function since plan step balance:X-bi-7c so a case that builds its row
-    another way settles it through the same primitive without re-spelling
-    it (ruling **R-BAL59**; the legacy link-less builder was its first
-    other caller, until the cutover ``balance:X-bi-7d-2`` deleted that
-    shape).  Income settles to Received and expenses to Paid (Done) -- the
-    same split the mark-done route applies (``mutations.py``).  A plain
-    transaction carries no entries, so its effect is its resolved figure;
-    callers needing the envelope debit-only effect attach credit entries
-    separately (the lifecycle suites cover that path).  *It also reconciled
-    the stored ledger to the row (``posting_service.sync_transaction_postings``,
-    as the mark-done route did) until task#3132 deleted that call
-    after task#3097 had deleted the route's.*
-
-    Args:
-        txn: The Projected :class:`~app.models.transaction.Transaction`,
-            flushed.
-        is_income: When True the row settles to Received, else to Paid.
-        settled_amount: The figure the owner typed, or ``None`` for the
-            row's own -- which :func:`settlement_if_settling` records as the
-            panel's prefill coming back untouched (``derived``).
-        settled_on: The civil day the money moved.  Omit it for the seam's
-            own stamp, today; pass a day to pin the cash somewhere specific.
-            The seam refuses a day after today.
-
-    Returns:
-        *txn*, settled and flushed.
-    """
-    # pylint: disable=import-outside-toplevel  -- the module convention.
-    from app import ref_cache
-    from app.enums import StatusEnum
-    from app.extensions import db
-    from app.services import status_seam
-
-    # Settle through the real go-forward path: the seam flips the status and
-    # stamps settled_on, and the optional manual actual is applied AFTER (as the
-    # route does).
-    settled_status = StatusEnum.RECEIVED if is_income else StatusEnum.DONE
-    # A settle RECORDS what moved (plan step X-au-c3), and this goes through
-    # :func:`settlement_if_settling` rather than calling
-    # ``Settlement.from_settle`` directly so the ECHO rule applies here too: a
-    # ``settled_amount`` equal to the row's own figure is the panel's prefill
-    # coming back untouched, which the app records as ``derived``.  Calling
-    # ``from_settle`` with the raw submission recorded ``corrected`` for it --
-    # two fixture doors answering one rule two ways, which is the drift this
-    # helper exists to prevent (found by adversarial review, 2026-08-17).
-    #
-    # A pinned day goes through the same door (step#6465), which refuses one
-    # after today: a case that needs a later day moves its own today there.
-    # Until then the day was laid on after the settle, around that refusal, for
-    # suites that settled a day or three ahead of the server's clock.
-    status_seam.apply_status_change(
-        txn, ref_cache.status_id(settled_status),
-        settle_day=None if settled_on is None else an_entered_day(settled_on),
-        settlement=settlement_if_settling(
-            txn, ref_cache.status_id(settled_status), settled_amount,
-        ),
-    )
-    # The flush the ledger sync's queries gave this helper by autoflush until
-    # task#3132, kept explicit so the row returns flushed, as the
-    # docstring says.
-    db.session.flush()
+    paid(txn, on=settled_on, amount=settled_amount)
     return txn
 
 

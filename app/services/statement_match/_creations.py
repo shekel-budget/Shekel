@@ -40,8 +40,10 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
+from app.enums import CardItemKindEnum
 from app.utils.digit_strings import parse_row_id
 
+from ._item_lines import item_token
 from ._subjects import CandidateRow, RowKind
 from ._outcome import FiledMerchant
 from ._submission import parse_day
@@ -130,7 +132,7 @@ class PurchaseDestination:
             the owner made at the grid under that name is not doubled beside
             (finding **N-327**); a recurring definition's row is a different
             answer's and is never converged on.  Leaf 7b-1 carried ``recurs``
-            here for that reader and for :func:`~._stating.rule_naming`; leaf
+            here for that reader and for :func:`~._rule_submission.rule_naming`; leaf
             7b-3 (``X-f6c``'s shape, ruling **R-BAL24**) made a rule-less
             definition a rule's destination in its own right, and the field
             became this one.
@@ -376,9 +378,10 @@ class PurchaseCreation:
 
     **Exactly one destination arm is set**, and :mod:`._create` refuses every
     other shape rather than preferring one -- a door that silently picked an
-    arm would record something nobody asked for.  THREE arms since leaf 7b-3
-    of ``balance:X-bi-7b`` (ruling **R-BAL24**): an existing envelope, a new
-    one, or a row of a rule-less definition PLACED in the line's period.
+    arm would record something nobody asked for.  FOUR arms: an existing
+    envelope, a new one, a row of a rule-less definition PLACED in the line's
+    period (leaf 7b-3 of ``balance:X-bi-7b``, ruling **R-BAL24**), or one of
+    the card's own items (step#1247, ruling#6720).
 
     **It names no OWNER and no ACCOUNT** (plan step ``bank_import:X-f6a-3c-2``).
     Whose account this is, is the :class:`~._scope.ReviewScope`'s -- one
@@ -398,6 +401,10 @@ class PurchaseCreation:
         template_id: A rule-less definition to PLACE a row of, in the line's
             period, or ``None`` -- the arm a TEMPLATE merchant answer comes to
             where the paycheck holds none of its rows (leaf 7b-3).
+        card_item: Which of the card's items the line is, its Interest or its
+            Fees (:mod:`._item_lines`), or ``None``.  The KIND and not a row
+            or a definition: the door finds or places the item's row, as the
+            first charge makes the item.
         reviewed_line: The bank line as the card showed it, its made day
             included, or ``None`` where no card did: a standing rule filed it,
             or the page did not say, which the door refuses.
@@ -410,6 +417,7 @@ class PurchaseCreation:
     transaction_id: "int | None" = None
     new_envelope: "NewEnvelope | None" = None
     template_id: "int | None" = None
+    card_item: "CardItemKindEnum | None" = None
     reviewed_line: "ReviewedLine | None" = None
     separate_from: "frozenset[ReviewedRow]" = frozenset()
 
@@ -428,6 +436,8 @@ class PurchaseCreation:
             return NEW_ENVELOPE
         if self.template_id is not None:
             return place_token(self.template_id)
+        if self.card_item is not None:
+            return item_token(self.card_item)
         return str(self.transaction_id)
 
 
@@ -555,8 +565,8 @@ def created_with_its_row(
 class CreatedPurchase:  # pylint: disable=too-many-instance-attributes
     """What recording one bank line as a purchase did.
 
-    Pylint: too-many-instance-attributes -- **eleven because the act genuinely
-    produces eleven facts**, with five separate consumers reading disjoint
+    Pylint: too-many-instance-attributes -- **because the act genuinely
+    produces that many facts**, with five separate consumers reading disjoint
     subsets: the structured log takes the three ids and both days, the flash
     takes the container's label and whether it was created plus the figure and
     the posting day, the tests take the ids,
@@ -564,9 +574,7 @@ class CreatedPurchase:  # pylint: disable=too-many-instance-attributes
     standing-rule offer takes the merchant.  ``CandidateRow`` beside it
     carries the same disable for the same reason.  Splitting the container's
     fields into a nested value would be the speculative shape rule 13 forbids
-    -- nothing asks for the container alone.  *(The tenth is
-    :attr:`records_a_refund`, added at plan step ``bank_import:X-gj-2b-3``;
-    the eleventh is :attr:`merchant`, at ``bank_import:X-gx``.)*
+    -- nothing asks for the container alone.
 
     Attributes:
         entry_id: The ``budget.transaction_entries`` row now holding the
@@ -642,6 +650,10 @@ class CreatedPurchase:  # pylint: disable=too-many-instance-attributes
     #: definition and re-flipped the rule onto it (found by both of 7b-3's
     #: adversarial reviews).
     answer_named: "NewEnvelope | None" = None
+    #: Which of the card's items the line was recorded under (step#1247), or
+    #: ``None`` for one in an envelope.  The receipt says so and counts these
+    #: apart: *a purchase your records did not have* is false of a charge.
+    card_item: CardItemKindEnum | None = None
 
 
 @dataclass(frozen=True)

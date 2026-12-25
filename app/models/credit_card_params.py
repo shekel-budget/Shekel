@@ -51,7 +51,7 @@ these terms and the fold at the close instant, never stored (**R-CC2**, CC-3's
 is a derived figure, and so is a redemption the card has yet to make by itself
 (**R-CC4** as amended by **ruling#5569**, CC-9:
 :mod:`app.services.balance_at._card_rewards`), while a redemption made is a
-recorded entry (:mod:`app.models.card_cash_back_item`).  These rows are the
+recorded entry (:mod:`app.models.card_item`).  These rows are the
 terms those derivations read, each the version in force on the day it governs:
 a statement's at its close, a purchase's cash back at its purchase, an automatic
 redemption's on the day the cash back reaches the threshold.

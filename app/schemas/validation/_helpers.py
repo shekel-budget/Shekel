@@ -559,7 +559,7 @@ class PopupAct(Enum):
 #: rides no undo a page sends; one crafted beside it is left out like the rest.
 _PAYMENT_FIELDS = frozenset({
     "settled_amount", "tender_account_id", "settled_on",
-    "settled_on_from", "settled_on_to", "balance_answer", "status_id",
+    "settled_on_from", "settled_on_to", "balance_answer", "balance_sent_on", "status_id",
 })
 
 

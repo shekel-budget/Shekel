@@ -594,7 +594,7 @@ class ArchivedAccount:
     ``account_anchor_history`` via
     :func:`app.services.cash_ledger.resolve_anchor`, and for an amortizing loan
     it is not a balance at all --
-    :class:`~app.services.anchor_service.AmortizingAccountAnchorError` says so in
+    :class:`~app.services.cash_anchor_service.AmortizingAccountAnchorError` says so in
     terms (a loan's balance is ledger-derived) and a loan true-up appends a
     ledger event that never becomes a cash assertion.  Two different facts under
     one key on one page is the shape this arc keeps finding; the key now says

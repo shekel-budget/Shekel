@@ -643,7 +643,12 @@ class TestEditFormFlagDisplay:
             ) in html
 
     def test_income_opens_with_the_choices_off(self, app, auth_client, seed_user):
-        """They are drawn hidden and disabled, none picked, for a Type changed to Expense."""
+        """They are drawn hidden, none picked and none asked for, for a Type changed to Expense.
+
+        ``leftover_setting.js`` turns them off, and asks for one once the Type is Expense.  The
+        server draws them on (step#4991): after the browser's Back, Chromium puts no pick back
+        into a control that is off.
+        """
         with app.app_context():
             template = _make_template(seed_user, name="Salary", txn_type="Income")
 
@@ -652,9 +657,11 @@ class TestEditFormFlagDisplay:
 
                 opening = re.search(r"<fieldset[^>]*data-leftover-setting[^>]*>", html)
                 assert opening is not None
-                assert " disabled" in opening.group(0)
+                assert " disabled" not in opening.group(0)
                 assert "d-none" in opening.group(0)
                 assert not any(_choices_drawn(html).values())
+                for tag in re.findall(r'<input[^>]*name="leftover_answer_id"[^>]*>', html):
+                    assert " required" not in tag
 
     def test_edit_form_companion_checkbox_checked(self, app, auth_client, seed_user):
         """Edit form shows companion checkbox as checked when flag is True."""

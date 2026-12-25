@@ -1,6 +1,6 @@
 """The settle verb, graded as a service, and the freshest figure a settle books."""
 
-from app.utils.dates import display_today
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -12,7 +12,9 @@ from app.extensions import db
 from app.services import status_seam, transaction_service
 from app.services.transaction_service import _settle
 from app.services.row_valuation import settled_contribution, settled_figure
+from app.utils.dates import display_today
 from app.services.cash_ledger import amounts_by_key, derived_amount_basis
+from tests._events import bought
 from tests._test_helpers import NO_TAX_LAW
 from tests._test_helpers import (
     amount_basis_for,
@@ -120,10 +122,8 @@ class TestSettleTransactionTheVerb:
             template = _make_template(seed_user)
             txn = generate_row_of(template, seed_periods[0])
             db.session.flush()
-            _make_entry(txn.id, seed_user["user"].id,
-                        Decimal("40.00"), "Walmart")
-            _make_entry(txn.id, seed_user["user"].id,
-                        Decimal("50.00"), "Sam's")
+            _make_entry(txn.id, Decimal("40.00"), "Walmart")
+            _make_entry(txn.id, Decimal("50.00"), "Sam's")
             db.session.flush()
 
             transaction_service.settle_transaction(
@@ -505,8 +505,7 @@ class TestASettleBooksTheFreshestFigure:
             template = _make_template(seed_user)
             txn = generate_row_of(template, seed_periods[0])
             db.session.flush()
-            _make_entry(txn.id, seed_user["user"].id,
-                        Decimal("12.34"), "Refund")
+            bought(txn, Decimal("12.34"), date(2026, 1, 5), description="Refund")
             db.session.commit()
 
             transaction_service.settle_transaction(txn)

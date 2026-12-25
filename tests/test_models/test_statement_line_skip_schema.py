@@ -340,7 +340,7 @@ class TestTheColumnsAreWhatTheRulingSaid:
         """The premise :func:`~._undisposed.skipped` rests on, asked of the DB.
 
         **That reader carries no ``IS NOT NULL`` guard where its sibling
-        :func:`~._undisposed._spoken_for` does**, and the asymmetry is only
+        :func:`~app.services.bank_file_coverage.lines_matched` does**, and the asymmetry is only
         safe because this column cannot be NULL.  It is not a style point: in
         SQL, ``x NOT IN (subquery containing NULL)`` is NULL for every row, so
         ONE null here would make

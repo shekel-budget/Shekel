@@ -633,7 +633,7 @@ class TestALaterPurchaseIsALaterRowsToPay:
 
 
 class TestOneFigureMarkedOrNot:
-    """Marking a row records it; it does not change what the next row asks."""
+    """Marking a row records it; what a true-up holds is what is marked by it (ruling#6503)."""
 
     def _before_a_true_up(self, seed_user, seed_periods):
         """$800 statement, $200 dated Jan 15, trued up to $600 on Jan 20."""
@@ -645,20 +645,21 @@ class TestOneFigureMarkedOrNot:
         )
         return card, template, extra
 
-    def test_unmarked_money_dated_before_a_true_up_is_inside_it(
+    def test_unmarked_money_dated_before_a_true_up_is_not_inside_it(
         self, seed_user, seed_periods,
     ):
-        """The website's $600 already holds Jan 15's $200, so it is not taken twice.
+        """Jan 15's $200, not marked, is still to come off the $600: $400.00.
 
-        800 - 200 = $600.00, and not 600 - 200 = $400.00.
+        The $600 is 800 - 200 = $200 below the records, and the $200 to come takes the
+        statement's 600 - 200 = $400.00.
         """
         card, template, _extra = self._before_a_true_up(seed_user, seed_periods)
         _true_up_holding_it(card, "600.00", date(2026, 1, 20))
 
-        assert _price(template, _JAN_27, date(2026, 1, 21)) == Decimal("600.00")
+        assert _price(template, _JAN_27, date(2026, 1, 21)) == Decimal("400.00")
 
-    def test_marked_it_reads_the_same(self, seed_user, seed_periods):
-        """The control: the same $200 marked Paid Jan 15 reads $600.00 too."""
+    def test_marked_before_it_the_money_is_inside(self, seed_user, seed_periods):
+        """The same $200 marked Paid Jan 15: the $600 holds it, so $600.00."""
         card, template, extra = self._before_a_true_up(seed_user, seed_periods)
         _settle(extra, date(2026, 1, 15))
         _true_up_holding_it(card, "600.00", date(2026, 1, 20))
@@ -678,20 +679,17 @@ class TestOneFigureMarkedOrNot:
 
         assert _price(template, _JAN_27, date(2026, 1, 26)) == Decimal("400.00")
 
-    def test_unmarked_money_dated_on_the_true_ups_day_is_inside_it(
+    def test_unmarked_money_dated_on_the_true_ups_day_is_not_inside_it(
         self, seed_user, seed_periods,
     ):
-        """$200 dated Jan 20, unmarked, trued up to $600 that day: $600.00.
-
-        A true-up closes its own day, so 800 - 200 = $600.00 and not $400.00.
-        """
+        """$200 dated Jan 20, unmarked, trued up to $600 that day: 600 - 200 = $400.00."""
         card = _card(seed_user)
         _on_the_card(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
         template = _scheduled(seed_user, card)
         _one_off(seed_user, card, seed_periods[1], "200.00", date(2026, 1, 20))
         _true_up_holding_it(card, "600.00", date(2026, 1, 20))
 
-        assert _price(template, _JAN_27, date(2026, 1, 21)) == Decimal("600.00")
+        assert _price(template, _JAN_27, date(2026, 1, 21)) == Decimal("400.00")
 
     def test_money_on_the_true_ups_day_is_inside_it(self, seed_user, seed_periods):
         """$100 Paid Jan 20, trued up to $300 on Jan 20: $300.00, and not $200.00."""

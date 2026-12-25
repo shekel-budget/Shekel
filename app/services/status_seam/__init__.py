@@ -66,7 +66,7 @@ Architecture:
     the settle-day, cash-ledger, pay-period and transfer-leg readers
     (``settle_day``, ``cash_ledger``, ``pay_period_service``,
     ``transfer_legs``), the books grade (``planned_rows_books``), whether a
-    row is a card's cash back (``card_cash_back_item``), the figure
+    row is one of a card's own items (``card_item``), the figure
     and press values (``stated_figure``, ``match_press``), the match
     withdrawal (``match_withdrawal``) and the one act that takes a movement
     off the books (``movement_removal``, which reaches
@@ -137,11 +137,13 @@ from app.services.status_seam._side import (
     free_moving_side_record,
     land_moved_side_record,
     record_side_clearing,
+    record_side_left_out,
+    release_side_clearing,
     sync_side_records,
 )
 from app.services.status_seam._way_back import (
     UndoAct,
-    cash_back_refusal,
+    card_item_refusal,
     locked_edit_refusal,
     reject_an_undo_of_nothing,
     undo_act,
@@ -165,6 +167,8 @@ __all__ = [
     "free_moving_side_record",
     "land_moved_side_record",
     "record_side_clearing",
+    "record_side_left_out",
+    "release_side_clearing",
     "sync_side_records",
     "figure_for_status",
     "tender_for_status",
@@ -176,7 +180,7 @@ __all__ = [
     "is_put_on_a_card",
     "settled_on_a_card",
     "tender_account_id_of",
-    "cash_back_refusal",
+    "card_item_refusal",
     "locked_edit_refusal",
     "UndoAct",
     "reject_an_undo_of_nothing",

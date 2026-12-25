@@ -41,8 +41,8 @@ from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import match_press, match_withdrawal, movement_removal
+from tests._events import bought
 from tests._test_helpers import (
-    add_entry,
     create_account_of_type,
     create_settled_transfer,
     load_migration_module,
@@ -184,9 +184,7 @@ def _home_improvement(seed_user):
 def _unmatched_purchase(seed_user):
     """A one-off envelope holding a $25.00 purchase no match names."""
     row = _envelope(seed_user)
-    add_entry(
-        _db.session, seed_user, row, Decimal("25.00"), _day(seed_user),
-    )
+    bought(row, Decimal("25.00"), _day(seed_user))
     _db.session.commit()
     return row
 

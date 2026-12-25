@@ -27,7 +27,6 @@ from werkzeug.datastructures import MultiDict
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.balance_at import BalanceContext
-from app.services.card_cash_back import held_cash_back_item
 from app.services.ledger_report_service import (
     StatementWindow,
     compute_income_statement,
@@ -37,6 +36,7 @@ from app.services.spending_report_service import (
     compute_spending_report,
 )
 from app.utils.dates import display_today
+from tests._card_items import held_cash_back_item
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_cash_back_redeem import _redeem, _redemptions
 from tests.test_routes.test_card_rewards_card import _card, _period, _posted

@@ -77,10 +77,12 @@ class CardLine(NamedTuple):
     """A line of a card's books that no dated movement records, as the replay asks it.
 
     What a card counts beside its recorded movements, whatever it is: a plan item
-    on its own date (:meth:`~._cash_plan.OwnDatedItem.as_line`, ruling#2926) and a
+    on its own date (:meth:`~._cash_plan.OwnDatedItem.as_line`, ruling#2926), a
     redemption the card makes by itself on its own day
-    (:meth:`~._card_rewards.AutomaticRedemption.as_line`, task#6167).  One shape, so
-    every reader of the books takes both in one list
+    (:meth:`~._card_rewards.AutomaticRedemption.as_line`, task#6167) and the
+    interest worked out for a cycle on its closing day
+    (:meth:`~._card_owed.InterestCharge.as_line`, step#1247).  One shape, so
+    every reader of the books takes them in one list
     (:func:`~._cash_steps.card_lines`) and none can leave a kind out.
 
     Attributes:
@@ -88,18 +90,14 @@ class CardLine(NamedTuple):
         net: What it moves the card by, signed into the account.
         counts_on_top: Whether no balance typed for the card holds it: a purchase
             or refund the bank has not been seen to take (ruling#5060).
-        after_balance_id: The last balance typed for the card that it is not in,
-            for a payment into the card known to have come after one; ``None``
-            for everything else, whose day decides.
         movement_id: The ``budget.transaction_entries`` row it is, for a purchase
             in flight; ``None`` for one with no movement yet.
-        name: What it is called; a transfer's side can have no name.
+        name: What it is called.
     """
 
     day: date
     net: Decimal
     counts_on_top: bool
-    after_balance_id: int | None
     movement_id: int | None
     name: str | None
 
@@ -261,7 +259,7 @@ def _true_up_holding(
     A bill that lives on the card goes by its own date, ticked or not
     (ruling#2926, "marked or not"), by the rule a planned one's day is asked
     (:meth:`~app.services.cash_ledger.StatementCoverage.planned_anchor_holding`), so
-    marking a payment paid moves it into no balance and out of none.
+    marking it paid moves it into no balance and out of none.
 
     Args:
         share: The movement, not waiting to post.
@@ -280,6 +278,69 @@ def _true_up_holding(
     return coverage.anchor_holding(share.side)
 
 
+def _card_line_held_by(
+    coverage: StatementCoverage, line: CardLine,
+) -> "int | None":
+    """Return the assertion a line of a card's books that nothing records is inside.
+
+    The clearing rule for a :class:`CardLine`: its day decides, but for one that
+    counts on top of every balance typed, which none holds (ruling#5060).
+
+    Args:
+        coverage: The account's clearing rule.
+        line: The line.
+
+    Returns:
+        The assertion's id, or ``None`` where none holds it.
+    """
+    if line.counts_on_top:
+        return None
+    return coverage.planned_anchor_holding(line.day, None)
+
+
+def day_held(walk: CashLedgerWalk, line: CardLine) -> "date | None":
+    """Return the day of the balance typed for a card that first holds *line*.
+
+    The clearing rule the replay asks (:func:`_card_line_held_by`), as a day: what a
+    charge the walk of a card's closes works out needs to know, because from that day
+    on what the card owes is the figure typed, the charge in it
+    (:mod:`._card_owed`).
+
+    Args:
+        walk: The card's walk.
+        line: The line.
+
+    Returns:
+        The day, or ``None`` where no balance typed holds it.
+    """
+    return _day_of(walk, _card_line_held_by(walk.coverage, line))
+
+
+def day_recorded_held(walk: CashLedgerWalk, share: Share) -> "date | None":
+    """Return the day of the balance typed for a card that first holds a recorded charge.
+
+    :func:`day_held` for a movement the walk records, by the rule the replay places it
+    with (:func:`_true_up_holding`): what a card would owe without a charge its bank
+    dated (:attr:`~._card_owed._CardOwed.without`) needs to know when a figure typed has
+    it.
+
+    Args:
+        walk: The card's walk.
+        share: One of its movements, not waiting to post (:func:`_waits_to_post`), as
+            no interest charge is: it is an entry under the card's Interest item, whose
+            row budgets nothing of its own.
+
+    Returns:
+        The day, or ``None`` where no balance typed holds it.
+    """
+    return _day_of(walk, _true_up_holding(share, walk.coverage, on_a_card=True))
+
+
+def _day_of(walk: CashLedgerWalk, anchor_id: "int | None") -> "date | None":
+    """Return the day the assertion *anchor_id* was typed for; ``None`` for ``None``."""
+    return None if anchor_id is None else walk.coverage.day_of(anchor_id).civil
+
+
 @dataclass(frozen=True)
 class _Line:
     """One line of the account's books, and the assertion it is inside.
@@ -296,11 +357,13 @@ class _Line:
         held_by: The assertion's id, or ``None`` where no assertion holds it:
             always for a line :attr:`waiting`, and for any other line dated after
             the last balance typed.
-        came_after: Whether it is a payment into a card known to have come after a
-            balance typed for the card.
+        came_after: Whether it is a payment known not to be in a balance typed for
+            the account: into a card, made after it, or out of the account that paid
+            one, whose bank had yet to take it.
         movement_id: The ``budget.transaction_entries`` row it is, recorded or in
-            flight; ``None`` for a planned row or payment, and for a redemption the
-            card makes by itself, which have none yet.
+            flight; ``None`` for a planned row or payment, for a redemption the
+            card makes by itself and for its worked-out interest, which have none
+            yet.
         name: What a :class:`CardLine` is called (a transfer's side can have no
             name); ``None`` for a recorded movement, which its movement names.
     """
@@ -321,8 +384,10 @@ class OnTop(NamedTuple):
         purchases: The purchases on a card nobody had seen post by the day, a row
             Credit put on it among them (ruling#5060 and ruling#5061): negative,
             or positive where refunds outweigh them.
-        payments: The payments into the card that came after its last balance by
-            the day (task#5093): positive.
+        payments: The payments known not to be in the account's last balance by the
+            day, signed into the account: into a card and made after it, positive
+            (task#5093), or out of the account that paid one, whose bank had yet to
+            take it, negative (step#6528).
         purchase_ids: The movements :attr:`purchases` sums, which the card's tick
             list offers (:func:`~._card_books.movements_on_top`), so the list and
             the balance read one rule (task#5094).
@@ -368,11 +433,8 @@ def _lines(
     lines.extend(
         _Line(
             day=line.day, amount=line.net, waiting=line.counts_on_top,
-            held_by=None if line.counts_on_top
-            else coverage.planned_anchor_holding(
-                line.day, line.after_balance_id,
-            ),
-            came_after=line.after_balance_id is not None,
+            held_by=_card_line_held_by(coverage, line),
+            came_after=False,
             movement_id=line.movement_id, name=line.name,
         )
         for line in card_lines or ()
@@ -386,8 +448,8 @@ class DatedLines(NamedTuple):
     Attributes:
         recorded: ``(day, amount)`` for every line not waiting to post: the
             account's settled movements, and on a card its rows and payments
-            counted from their own dates (ruling#2926) and the redemptions it
-            makes by itself (task#6167).
+            counted from their own dates (ruling#2926), the redemptions it
+            makes by itself (task#6167) and its worked-out interest (step#1247).
         waiting: ``(day, amount)`` for every line of a card's waiting to post
             (:attr:`_Line.waiting`); empty on every other account.
     """
@@ -429,13 +491,13 @@ class BooksLine(NamedTuple):
     Attributes:
         movement_id: The ``budget.transaction_entries`` row it is, recorded or in
             flight, or ``None`` for a card's row or payment counted from its date
-            (ruling#2926) and a redemption the card makes by itself (task#6167),
-            which no movement records yet.
+            (ruling#2926), a redemption the card makes by itself (task#6167) and
+            its worked-out interest (step#1247), which no movement records yet.
         amount: What it moves the account by, signed into the account.
         waiting: Whether it is a card's line waiting to post (:attr:`_Line.waiting`,
             ruling#5371): in the day's ``waiting``, not its ``recorded``.
-        name: What a card's item counted from its own date, or its own
-            redemption, is called, or ``None`` for a recorded movement, which
+        name: What a card's item counted from its own date, its own redemption or
+            its interest is called, or ``None`` for a recorded movement, which
             its movement names, and for a transfer's side, which has no name of
             its own.
     """
@@ -490,7 +552,10 @@ def on_top_by(
     And the payments into it that came after the day's last balance
     (task#5093): $800.00 typed Jan 17 and the $800.00 payment marked paid that day is
     ``$800.00``, and the card owes nothing.
-    ``$0.00`` on every other account, whose assertion holds everything dated by it.
+    On the account that paid it, the payments its bank had yet to take (step#6528):
+    $200.00 sent Jan 13 and not yet out of the $2,000.00 typed that day is ``-$200.00``,
+    and the account holds $1,800.00.  Otherwise ``$0.00`` off a card, whose assertion
+    holds everything dated by it.
 
     Asked only of a day the walk carries an assertion FOR: on any other day a line
     waiting for the next assertion is held by none yet and would be counted here.
@@ -620,6 +685,12 @@ def assertion_corrections(
     Feb 4, and $1,225.00 typed Feb 10 measures $0.00 of difference.  *Until then the
     redemption was dated the reader's tomorrow, after every true-up, so the
     $25.00 came off the $1,225.00 a second time.*
+
+    **It includes the interest worked out for a cycle that closed on or before its
+    day** (step#1247): $800.00 owed, $19.94 charged Feb 5 and $819.94 typed Feb 10
+    measure $0.00 of difference.  One typed on the closing day is taken to hold it,
+    though the card company may post it that night; the next one typed puts that
+    right.
 
     **Every caller says whether the account is a card, and what it lays on the
     records, and nothing is the default** (task#4583): the read fold hands a

@@ -24,9 +24,30 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
 3. **No guessing.** If uncertain, read the code and Josh's records (copies of production's data, his
    statements and exports); never assume what a function returns, what columns a table has or what
    state an object is in. Ask him only for a fact they cannot show (rule 8's first kind).
-4. **Never ignore a problem.** A failing test, bug, lint error or logic flaw you find, whether you
-   caused it or not, is either fixed or filed as a card that states it in full. Never dismiss one as
-   pre-existing, and never call one unrelated without investigating and reporting it.
+4. **Settle every problem you find, by who meets it.** Trace a failing test, bug, lint error or
+   logic flaw, whether you caused it or not, until one sentence says who meets it, doing what, and
+   what they then see, lose or pay. Never call one pre-existing or unrelated in place of tracing it.
+   Someone who meets it is Josh or his wife, using the app as their records show they do, or a
+   screen too new for records as it is meant to be used; or a session or a release it would stop or
+   mislead. A fault your card's own work makes is fixed in that card before it lands, whatever its
+   size, when it is wrong money or someone would meet it. For any other, do the first of these that
+   fits:
+   - **Wrong money is never let go**: a wrong amount, date or paid state that the app shows, stores,
+     plans or moves. Where their use reaches it, or will, file its step and raise it
+     (`quill raise step#N --test amount`). Where only something the app offers and they have never
+     done reaches it, file its step, its first sentence saying so. A figure you cannot explain is
+     wrong until you have traced it. A security hole is held the same: raised when production is
+     open to it now (`--test hole`), filed when something else must fail first.
+   - **A small one is fixed now**, in a commit of its own made before the card's review, and no card
+     is filed for it. Small is one place to change, no figure moved, no migration, no package, and
+     nothing rule 8 would ask or record.
+   - **One that someone will meet is filed**, its first sentence the one you traced, for the
+     sub-goal it serves. So is a money calculation with a second home (rule 14).
+   - **One their records cannot settle is asked of Josh**: whether either of them would ever do it
+     is a fact only he has (rule 8's first kind). All of a card's go in one question.
+   - **The rest is let go**: a case their records never reach, a fault that only a later change to
+     the code could cause, a wording, a tidier way. It gets one line in a comment on your card, your
+     sentence and why, and no card of its own.
 5. **Never modify a test to make it pass.** If a test fails after your change, your code is wrong:
    its financial assertions were computed by hand. An expected value changes only when the expected
    behaviour has, by a record made before the change that moves it: Josh's ruling where that change
@@ -34,8 +55,8 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
    kind), a Decision (rule 8) anywhere else. Each changed value is worked by hand from that record
    and graded by the card's adversarial review. A failure no earlier ruling or Decision explains
    means the code is wrong.
-6. **Stay in scope.** Change only code the task needs. File out-of-scope issues as cards, and fix
-   them there: unscoped changes are unreviewed changes.
+6. **Stay in scope.** Change only the code the task needs, and what rule 4 has you fix now. Being in
+   a file is no reason to change more of it: an unscoped change is an unreviewed change.
 7. **Trace impact before changing an interface.** Before changing a function signature, return
    value, model property or column, grep the whole codebase for its callers, consumers and template
    references, and update every one.
@@ -79,10 +100,11 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
     one value with two homes and a maintenance contract, and the remedy is to delete a home rather
     than keep them in step. An invariant that cannot be violated because there is nothing to violate
     is worth more than one a reconciler enforces. So the goal of every arc is a defect made
-    unrepresentable and its fence (a checker, an allowlist, a reconciler) deleted. No fence is kept:
-    each stands only until the structural fix that makes its defect unrepresentable, and goes with
-    it (ruling#5824). `docs/audits/fence_census_2026-10-11.md` names the step that ends each one the
-    fence census had kept, and holds the test that tells a fence from a structure.
+    unrepresentable and its fence (a checker, an allowlist, a reconciler) deleted. A fence goes with
+    the structural fix that ends it (ruling#5824), and a step is built for that only where it gives
+    a money calculation its one home, or where the fence has a gap: one that works may stand, and no
+    step is filed to put a second lock on it (ruling#6809). `docs/audits/fence_census_2026-10-11.md`
+    holds the test that tells a fence from a structure.
 
 ## Multi-session operation
 
@@ -124,8 +146,11 @@ of rule 8's four kinds with `/design-forks`, and stop with `/handoff` when a sto
   that lands in `main` (a release, a hotfix, a records-only merge) is followed by a resync, a pull
   request from `main` into `dev` through `dev`'s queue.
 - **The plan is sorted by a session of its own**, `/planner`, which one `lane` start is once a step
-  has gone unsorted a week: each open step into the goal it serves or the Backlog, with its reason.
-  A session filing a step names its goal as it sees it, and the planner judges it again.
+  has gone unsorted a week or a sub-goal has no step: each open step to the sub-goal it serves or
+  the Backlog, with its reason. A session filing a step names its sub-goal as it sees it, and the
+  planner judges it again.
+- **Only Josh ticks a sub-goal**, and what he wishes for that none holds goes on his Later list in
+  his own words, the day he says it (`quill wish`), never into a comment alone.
 - **A step only Josh can do for a card's work to count** (a figure he enters, a button he presses on
   production) is recorded by `quill by-hand` before the card lands, never in a memory or a note: the
   board shows it under Needs you, from the release that frees it for one that waits, until his Done
@@ -190,7 +215,8 @@ quill next                 # what the next session does, and why
 quill claim step#N         # claim card N by hand: branch card/N, checked out
 quill show ruling#N        # a card of any kind, its comments and its git history
 quill file step|finding|ruling|question|task ...
-quill goals                # Josh's goals: a top-level step is filed --goal G, or --backlog
+quill goals                # Josh's goals and their sub-goals: a top-level step is filed --goal L,
+                           # a sub-goal's number, or --backlog
 quill unsorted             # the open steps /planner has yet to sort
 quill decide step#N --says S --departs ruling#R --body-file B    # a decision (rule 8), on the
                            # card it was made for; --departs-none for one against no ruling
@@ -265,7 +291,7 @@ A card is not done until all of these hold:
 7. A migration is tested in both directions, upgrade and downgrade.
 8. The card's one neutral adversarial review, of its design and whole diff, ran before its pull
    request (its "Adversarial review" task): a fresh subagent grading the change's claims about
-   itself hardest, since its tests cannot grade them. Each finding is fixed or filed.
+   itself hardest, since its tests cannot grade them. Each finding is settled by rule 4.
 9. Each commit message reads `<type>(<scope>): <what changed>`.
 
 ## Style

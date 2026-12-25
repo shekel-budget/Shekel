@@ -17,7 +17,8 @@ from app.services.statement_match import (
     RuleSubmission,
     state_rules,
 )
-from app.services.statement_match._rules import offerable_templates, rules_for
+from app.services.statement_match._offerable import offerable_templates
+from app.services.statement_match._rules import rules_for
 from app.services.statement_match._stating import _refuse_unknown_merchants
 
 from tests.test_services.test_statement_match._builders import (
@@ -156,7 +157,7 @@ class TestStatingAndRestatingARule:
         assert by_name["Amazon"].answer is RuleAnswer.TEMPLATE
         assert by_name["Amazon"].template_id == envelope.template_id
         assert by_name["Lowe's"].answer is RuleAnswer.NEW_ENVELOPE
-        assert by_name["Lowe's"].envelope_name == "Lowe's"
+        assert by_name["Lowe's"].new_envelope.name == "Lowe's"
         assert by_name["Capital One Credit Card"].answer is RuleAnswer.NEVER
 
     def test_restating_the_SAME_answer_writes_nothing_and_says_so(
@@ -628,7 +629,7 @@ class TestRestatingOneCOLUMNIsStillAChange:
         assert len(recorded.stated) == 1
         assert rules_for(
             seed_user["user"].id, seed_user["account"].id,
-        )[a_merchant(seed_user, "Lowe's").id].envelope_name == "Yard & Garden"
+        )[a_merchant(seed_user, "Lowe's").id].new_envelope.name == "Yard & Garden"
 
     def test_changing_only_the_CATEGORY_is_written(self, app, db, seed_user):
         """Delete the ``category_id`` term and this restatement is dropped.
@@ -652,7 +653,7 @@ class TestRestatingOneCOLUMNIsStillAChange:
         assert len(recorded.stated) == 1
         assert rules_for(
             seed_user["user"].id, seed_user["account"].id,
-        )[a_merchant(seed_user, "Lowe's").id].category_id == now.id
+        )[a_merchant(seed_user, "Lowe's").id].new_envelope.category_id == now.id
 
     def test_a_NEW_answer_is_stored_TRIMMED(self, app, db, seed_user):
         """The write-path trim, which the no-op case above cannot observe.
@@ -678,7 +679,7 @@ class TestRestatingOneCOLUMNIsStillAChange:
 
         assert rules_for(
             seed_user["user"].id, seed_user["account"].id,
-        )[a_merchant(seed_user, "Lowe's").id].envelope_name == "Lowe's"
+        )[a_merchant(seed_user, "Lowe's").id].new_envelope.name == "Lowe's"
 
     def test_a_name_differing_only_by_WHITESPACE_is_not_a_change(
         self, app, db, seed_user,

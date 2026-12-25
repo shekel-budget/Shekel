@@ -38,6 +38,7 @@ The helpers fall into two groups:
   card payment names a card (plan step credit_card:CC-6).
 
 The Marshmallow schema singletons (``_anchor_schema``,
+``_payment_answer_schema``,
 ``_create_schema``, ``_update_schema``, ``_type_create_schema``,
 ``_type_update_schema``, ``_interest_params_schema``,
 ``_opening_schema``) are also kept
@@ -66,11 +67,12 @@ from app.schemas.validation import (
     AnchorUpdateSchema,
     OpeningRestatementSchema,
     AppreciationParamsUpdateSchema,
+    PaymentAnswerSchema,
     InterestParamsUpdateSchema,
 )
 from app.services.account_category import is_liability_category
 from app.services.account_projection import is_revolving_type
-from app.services.card_cash_back import holds_a_cash_back_item
+from app.services.card_item import CARD_ITEM_WORDS, item_kind_held_by
 from app.services.card_payoff import card_payment_on
 from app.services.ledger_lines import accounts_hold_lines
 from app.services.recurring_transfer_query import due_date_repeats_into
@@ -81,6 +83,7 @@ from app.services.recurring_transfer_query import due_date_repeats_into
 # split behaviour ("one schema instance shared across every endpoint
 # that consumes it") is preserved.
 _anchor_schema = AnchorUpdateSchema()
+_payment_answer_schema = PaymentAnswerSchema()
 _appreciation_params_schema = AppreciationParamsUpdateSchema()
 _create_schema = AccountCreateSchema()
 _update_schema = AccountUpdateSchema()
@@ -128,13 +131,14 @@ DUE_DATE_REPEAT_KEEPS_ITS_CARD = (
 )
 
 
-#: The refusal of a re-type that would leave a card's Cash back item on an
-#: account that is not a card (step#1038, ruling#5568): only a credit card
-#: earns and redeems cash back, and the item is what holds its redemptions.
-#: Formatted with the card's name.  The item exists only while it has a row (it
+#: The refusal of a re-type that would leave one of a card's own items on an
+#: account that is not a card (step#1038, ruling#5568; step#1247): only a
+#: credit card redeems cash back or charges interest and fees by the
+#: statement, and the item is what holds them.  Formatted with the card's name
+#: and the item's words (``CARD_ITEM_WORDS``).  The item exists only while it has a row (it
 #: goes with its last one), so the one way out is a new account.
-CASH_BACK_ITEM_KEEPS_ITS_CARD = (
-    "'{card}' holds the cash back it has redeemed, so it must stay a credit "
+CARD_ITEM_KEEPS_ITS_CARD = (
+    "'{card}' holds the {money} it has {done}, so it must stay a credit "
     "card. To use another type, create a new account of that type."
 )
 
@@ -355,8 +359,8 @@ def _validate_account_type_change(account, new_type_id, balance_ctx):
     the account must stay a card, the rule
     :mod:`app.card_only_infrastructure` backstops.  Asked of the target
     type alone, so a move between two revolving types passes.  **The same for a
-    card holding its Cash back item** (:data:`CASH_BACK_ITEM_KEEPS_ITS_CARD`,
-    step#1038): its redemptions are a card's.  **The same for a
+    card holding an item of its own** (:data:`CARD_ITEM_KEEPS_ITS_CARD`,
+    step#1038, step#1247): its redemptions, interest and fees are a card's.  **The same for a
     transfer repeating on the account's due dates**
     (:data:`DUE_DATE_REPEAT_KEEPS_ITS_CARD`): its dates are the card's terms',
     and the read pass refuses every walk of one paying no card.
@@ -417,8 +421,8 @@ def _refuse_leaving_the_card_kind(account):
             owner-checked by the route.
 
     Returns:
-        ``(message, category)`` when a worked-out card payment, its Cash back
-        item or a repeat on its due dates names the account, else ``None``.
+        ``(message, category)`` when a worked-out card payment, an item of
+        its own or a repeat on its due dates names the account, else ``None``.
     """
     payment = card_payment_on(account.id)
     if payment is not None:
@@ -428,9 +432,14 @@ def _refuse_leaving_the_card_kind(account):
             ),
             "warning",
         )
-    if holds_a_cash_back_item(account.id):
+    item = item_kind_held_by(account.id)
+    if item is not None:
+        words = CARD_ITEM_WORDS[item]
         return (
-            CASH_BACK_ITEM_KEEPS_ITS_CARD.format(card=account.name), "warning",
+            CARD_ITEM_KEEPS_ITS_CARD.format(
+                card=account.name, money=words.money, done=words.done,
+            ),
+            "warning",
         )
     repeats = due_date_repeats_into(account.id)
     if repeats:
@@ -655,7 +664,7 @@ def _validate_update_account(account, form, balance_ctx):
     # and the real Mortgage's cache column was once set to $1.00 with an HTTP
     # 200 while the ledger said $177,277.97).  That rule is not weakened by its
     # removal here -- it is enforced where the assertion is WRITTEN rather than
-    # at one of the doors reaching it: ``anchor_service.apply_anchor_true_up``
+    # at one of the doors reaching it: ``cash_anchor_service.apply_anchor_true_up``
     # raises ``AmortizingAccountAnchorError`` on the kind, and this route no
     # longer reaches any anchor writer at all.  ``AccountUpdateSchema`` now
     # discards ``anchor_balance``, so there is no submitted value left for a

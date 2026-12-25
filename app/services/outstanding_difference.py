@@ -121,7 +121,7 @@ class SpanAgreement:
             DECLARES and still covers -- a line removed on its own takes its
             day out of each import that showed it (ruling#5438) -- merged
             across overlapping and adjacent imports
-            (:func:`app.services.statement_import.covered_runs`, carried on the
+            (:func:`app.services.bank_file_coverage.covered_runs`, carried on the
             report as :attr:`~app.services.bank_agreement.BankAgreement.runs`
             and clipped to the span by
             :func:`~app.services.bank_agreement.covered_pieces`).

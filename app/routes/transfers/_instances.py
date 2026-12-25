@@ -142,9 +142,9 @@ def create_one_time_transfer(data, amount, start_period):
     read it from.
 
     **An extra payment to a card is due today once the CHOSEN period has
-    started** (**ruling#2965**), because a true-up includes a transfer dated on or before it
-    (**ruling#2963**): this form offers no date, and dated the period's start
-    a true-up since then would hold money the owner has only now added.
+    started** (**ruling#2965**):
+    this form offers no date, and marked paid on the period's start, a payment
+    the owner has only now added would be inside every balance typed since.
     This door resolves that day and states it to the producer, as the
     budget-line twin's door states its own
     (``routes/transactions/create``); only the destination is asked, since

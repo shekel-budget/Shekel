@@ -679,10 +679,11 @@ EVT_STATEMENT_RULES_FILED = _register(
 EVT_MERCHANT_RULE_STATED = _register(
     "merchant_rule_stated", BUSINESS,
     "An owner said where one merchant's spending goes on one account -- a "
-    "recurring envelope's template, a new envelope, never a purchase, or ask "
-    "me every time.  It MOVES NO MONEY and can move none: a rule is read to "
-    "SUGGEST a destination, and the only thing that records a purchase is an "
-    "explicit destination submitted for one specific line.  Logged because "
+    "recurring envelope's template, a new envelope, what its deposits are, a "
+    "card's own interest or fees, never a purchase, or ask me every time.  It "
+    "MOVES NO MONEY and can move none: a rule is read to SUGGEST a "
+    "destination, and the only thing that records a purchase is an explicit "
+    "destination submitted for one specific line.  Logged because "
     "the decision governs where later money is filed, and because the row is "
     "EDITED in place rather than superseded -- so this and the audit trail "
     "are the only record of what was said before.",

@@ -512,8 +512,9 @@ def entry_list_view(
           - ``purchases_closed`` (str | None): the add door's own
             refusal, printed where the add form would stand, or ``None``
             where it admits a purchase (**ruling#4901**).
-          - ``is_cash_back`` (bool): whether the row is one of its card's Cash
-            back item, for which the list draws no Remaining (step#1038).
+          - ``card_item`` (CardItemWords | None): the words of the card's own
+            item the row is of, for which the list draws no Remaining
+            (step#1038, step#1247), or ``None``.
     """
     return {
         "removals": {
@@ -521,7 +522,7 @@ def entry_list_view(
         },
         "owner_viewing": controls.owner_viewing,
         "purchases_closed": controls.closed,
-        "is_cash_back": controls.is_cash_back,
+        "card_item": controls.card_item,
         "entries": entries,
         "accounts": choices.accounts,
         "tick_cards": choices.cards,

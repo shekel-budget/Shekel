@@ -12,7 +12,6 @@ from app.models.salary_profile import SalaryProfile
 from app.services import balance_at, growth_engine
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import current_pay_period, last_covered_day, start_test_pay_list
-from tests._test_helpers import open_books_before_the_first_assertion
 from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import (
@@ -92,12 +91,6 @@ class TestInvestmentEntryAwareRouting:
                     Decimal("20.00"), Decimal("15.71"), Decimal("10.00"),
                 ),
             )
-            # The purchases above are dated by their builder, BEFORE this
-            # calendar's first period, so the books move again now that the
-            # rows exist (plan step X-f3c-2b, ruling **R-HG**).  The helper
-            # bounds on the earliest settled row as well as on the assertion,
-            # which is why calling it a second time is the whole repair.
-            open_books_before_the_first_assertion(db.session, acct)
             db.session.commit()
 
             # The entries-aware CASH BASIS the modelled balance is computed
@@ -180,12 +173,6 @@ class TestInvestmentEntryAwareRouting:
                     Decimal("20.00"), Decimal("15.71"), Decimal("10.00"),
                 ),
             )
-            # The purchases above are dated by their builder, BEFORE this
-            # calendar's first period, so the books move again now that the
-            # rows exist (plan step X-f3c-2b, ruling **R-HG**).  The helper
-            # bounds on the earliest settled row as well as on the assertion,
-            # which is why calling it a second time is the whole repair.
-            open_books_before_the_first_assertion(db.session, acct)
             db.session.commit()
 
             resp = auth_client.get(

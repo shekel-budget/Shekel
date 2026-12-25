@@ -18,6 +18,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import (
+    CardItemKindEnum,
     MovementFigureSourceEnum,
     SettledDayBasisEnum,
     StatementSourceEnum,
@@ -25,7 +26,7 @@ from app.enums import (
     TxnTypeEnum,
 )
 from app.extensions import db
-from app.models.card_cash_back_item import CardCashBackItem
+from app.models.card_item import CardItem
 from app.models.merchant_rule import MerchantRule
 from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
@@ -33,10 +34,10 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import balance_at, statement_match
 from app.services.balance_at import BalanceContext
-from app.services.card_cash_back import CASH_BACK_ITEM_NAME, held_cash_back_item
 from app.services.statement_match import (
     Consent,
     IncomeCreation,
+    PurchaseCreation,
     ReviewedBatch,
     RuleAnswer,
     apply_reviewed,
@@ -48,6 +49,7 @@ from app.services.statement_match._card_sections import to_explain_sections
 from app.services.statement_match._directory import NOT_SAID
 from app.services.statement_match._panel import AddAct
 from app.services.statement_match._rules import LinePipeline
+from tests._card_items import CASH_BACK_ITEM_NAME, held_cash_back_item
 from tests._test_helpers import create_account_of_type, is_an_envelope
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -227,8 +229,43 @@ class TestTheImportRecordsARedemption:
             Decimal("-15.00"), Decimal("-25.00"),
         ]
         assert row.settled_on == _day(seed_user)
-        assert db.session.query(CardCashBackItem).count() == 1
+        assert db.session.query(CardItem).count() == 1
         assert _balance(seed_user, card) == Decimal("-760.00")
+
+    def test_the_card_s_interest_joins_its_own_row_the_same_way(
+        self, app, db, seed_user, card,
+    ):
+        """Two charges of one press (step#1247): the row keeps its first one's day.
+
+        One press is what could part them: its second line finds the row the
+        first one placed, which an envelope's row moves its day for.
+        """
+        first, second = (
+            _money_in(seed_user, card, "INTEREST CHARGE", amount, offset=day)
+            for amount, day in (("-19.94", 5), ("-0.50", 7))
+        )
+
+        scope = a_scope(seed_user, card)
+        outcome = apply_reviewed(
+            ReviewedBatch(
+                skips=(), consent=Consent.TICKED, matches=(), incomes=(),
+                transfers=(), creations=answered(scope, *(
+                    PurchaseCreation(
+                        line_id=line.id, card_item=CardItemKindEnum.INTEREST,
+                    )
+                    for line in (first, second)
+                )),
+            ),
+            scope,
+        )
+        db.session.commit()
+
+        assert (len(outcome.applied), outcome.refused) == (2, ())
+        (row,) = db.session.query(Transaction).all()
+        assert row.settled_on == _day(seed_user)
+        assert [entry.settled_on for entry in row.entries] == [
+            _day(seed_user), _day(seed_user, 7),
+        ]
 
     def test_its_undo_takes_the_row_and_the_item_with_its_last_row(
         self, app, db, seed_user, card,
@@ -240,7 +277,7 @@ class TestTheImportRecordsARedemption:
 
         assert db.session.query(Transaction).count() == 0
         assert held_cash_back_item(card.id) is None
-        assert db.session.query(CardCashBackItem).count() == 0
+        assert db.session.query(CardItem).count() == 0
         assert _balance(seed_user, card) == _OWED
         assert [one.line_id for one in review_set(
             a_scope(seed_user, card),
@@ -330,7 +367,7 @@ class TestNoAnswerDivertsIt:
         assert row.account_id == checking.id
         assert row.template.name == _CASH_BACK[0]
         assert row.estimated_amount is None
-        assert db.session.query(CardCashBackItem).count() == 0
+        assert db.session.query(CardItem).count() == 0
 
 
 class TestTheRuleDoorTakesOnlyNever:

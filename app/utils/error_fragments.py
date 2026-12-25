@@ -105,11 +105,14 @@ def designed_error(
             the request's own swap style still applies.  ``None`` for a
             body built for the request's target, which is every caller but
             the readiness what-if's refusal (plan step salary:S3-f-4,
-            ruling **R-SAL33**) and a full-edit popover's out-of-date
-            refusal (ruling **R-CC128**).
+            ruling **R-SAL33**), a full-edit popover's out-of-date
+            refusal (ruling **R-CC128**) and the window that asks about a
+            card's unpaid payments, drawn again in its own place (ruling#6697).
         reswap: An htmx swap style that replaces the request's own
             (:data:`RESWAP_HEADER`), or ``None`` to keep it.  ``"outerHTML"``
-            for the popover's redraw, whose body is the whole card.
+            for the popover's redraw, whose body is the whole card; ``"none"``
+            for a body swapped out-of-band alone, which leaves the request's
+            target as it is.
 
     Returns:
         Flask response tuple ``(body, status, headers)`` carrying the

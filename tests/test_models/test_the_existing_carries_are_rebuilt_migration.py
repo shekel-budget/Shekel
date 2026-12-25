@@ -37,8 +37,8 @@ from app.services.amount_ownership import (
     derived_ownership,
     state_own_amount,
 )
+from tests._events import bought
 from tests._test_helpers import (
-    add_entry,
     generate_row_of,
     load_migration_module,
     make_expense_template,
@@ -74,13 +74,13 @@ def _envelope(db_session, seed_user, name="Spending Money"):
     )
 
 
-def _spend(db_session, seed_user, row, *amounts) -> list:
+def _spend(db_session, row, *amounts) -> list:
     """Record a purchase of each of *amounts* on *row*; return every entry it holds, in order.
 
     Expires the row's entries, so the settle that follows reads all of them.
     """
     for amount in amounts:
-        add_entry(db_session, seed_user, row, Decimal(amount), _DAY)
+        bought(row, Decimal(amount), _DAY)
     db_session.flush()
     db_session.expire(row, ["entries"])
     return sorted(row.entries, key=lambda entry: entry.id)
@@ -181,7 +181,7 @@ def _carried(db, seed_user, seed_periods):
     template = _envelope(db.session, seed_user)
     source = generate_row_of(template, seed_periods[0])
     target = generate_row_of(template, seed_periods[1])
-    _spend(db.session, seed_user, source, "40.00")
+    _spend(db.session, source, "40.00")
     return source, target
 
 
@@ -257,7 +257,7 @@ class TestEachKindOfTarget:
     def test_a_row_the_carry_made_owns_nothing(self, db, seed_user, seed_periods):
         """Inserted at `$60.00` under the flag: its own is `$0.00`, worth `$60.00`."""
         source = generate_row_of(_envelope(db.session, seed_user), seed_periods[0])
-        _spend(db.session, seed_user, source, "40.00")
+        _spend(db.session, source, "40.00")
         db.session.commit()
         transaction_service.settle_from_entries(source)
         target = _new_row(
@@ -281,7 +281,7 @@ class TestEachKindOfTarget:
         """
         template = _envelope(db.session, seed_user)
         source = generate_row_of(template, seed_periods[0])
-        _spend(db.session, seed_user, source, "40.00")
+        _spend(db.session, source, "40.00")
         db.session.commit()
         transaction_service.settle_from_entries(source)
         target = generate_row_of(template, seed_periods[1])
@@ -304,7 +304,7 @@ class TestEachKindOfTarget:
         template = _envelope(db.session, seed_user)
         source = generate_row_of(template, seed_periods[0])
         template.recurrence_rule = None
-        _spend(db.session, seed_user, source, "40.00")
+        _spend(db.session, source, "40.00")
         db.session.commit()
         transaction_service.settle_from_entries(source)
         target = _new_row(
@@ -334,12 +334,12 @@ class TestARebuiltCarryFollowsItsEnvelope:
         """
         template = _envelope(db.session, seed_user)
         first, second, third = (generate_row_of(template, p) for p in seed_periods[:3])
-        _spend(db.session, seed_user, first, "20.00")
+        _spend(db.session, first, "20.00")
         _fold(db.session, first, second, "80.00")
-        _spend(db.session, seed_user, second, "50.00")
+        _spend(db.session, second, "50.00")
         _fold(db.session, second, third, "130.00")
         assert _state(db.session, third.id).worth == Decimal("230.00")
-        _spend(db.session, seed_user, first, "30.00")
+        _spend(db.session, first, "30.00")
         db.session.commit()
 
         _upgrade(db.session)
@@ -363,7 +363,7 @@ class TestARebuiltCarryFollowsItsEnvelope:
                 template, Decimal(amount), effective_on=period.start_date,
             )
         source, target = (generate_row_of(template, p) for p in seed_periods[:2])
-        _spend(db.session, seed_user, source, "40.00")
+        _spend(db.session, source, "40.00")
         _fold(db.session, source, target, "60.00")
 
         _upgrade(db.session)
@@ -397,7 +397,7 @@ class TestARebuiltCarryFollowsItsEnvelope:
         """
         template = _envelope(db.session, seed_user)
         source, target = (generate_row_of(template, p) for p in seed_periods[:2])
-        kept, removed = _spend(db.session, seed_user, source, "20.00", "15.00")
+        kept, removed = _spend(db.session, source, "20.00", "15.00")
         _fold(db.session, source, target, "65.00")
         kept.amount = Decimal("25.00")
         db.session.delete(removed)
@@ -418,9 +418,7 @@ class TestARebuiltCarryFollowsItsEnvelope:
         """
         template = _envelope(db.session, seed_user)
         source, target = (generate_row_of(template, p) for p in seed_periods[:2])
-        recosted, _, removed = _spend(
-            db.session, seed_user, source, "20.00", "15.00", "5.00",
-        )
+        recosted, _, removed = _spend(db.session, source, "20.00", "15.00", "5.00")
         _fold(db.session, source, target, "60.00")
         db.session.execute(text(
             "DELETE FROM system.audit_log WHERE table_name = 'transaction_entries'"
@@ -428,7 +426,7 @@ class TestARebuiltCarryFollowsItsEnvelope:
         db.session.commit()
         recosted.amount = Decimal("25.00")
         db.session.delete(removed)
-        _spend(db.session, seed_user, source, "10.00")
+        _spend(db.session, source, "10.00")
         db.session.commit()
 
         _upgrade(db.session)
@@ -446,8 +444,8 @@ class TestARebuiltCarryFollowsItsEnvelope:
         """
         template = _envelope(db.session, seed_user)
         first, second, target = (generate_row_of(template, p) for p in seed_periods[:3])
-        _spend(db.session, seed_user, first, "40.00")
-        _spend(db.session, seed_user, second, "70.00")
+        _spend(db.session, first, "40.00")
+        _spend(db.session, second, "70.00")
         if together:
             db.session.commit()
             transaction_service.settle_from_entries(first)
@@ -495,7 +493,7 @@ class TestWhatIsNotACarry:
         """
         template = _envelope(db.session, seed_user)
         source = generate_row_of(template, seed_periods[0])
-        _spend(db.session, seed_user, source, "40.00")
+        _spend(db.session, source, "40.00")
         db.session.commit()
         transaction_service.settle_from_entries(source)
         added = generate_row_of(template, seed_periods[1])
@@ -515,7 +513,7 @@ class TestWhatIsNotACarry:
         rolled, and would stop the revision.
         """
         source = generate_row_of(_envelope(db.session, seed_user), seed_periods[0])
-        _spend(db.session, seed_user, source, "40.00")
+        _spend(db.session, source, "40.00")
         db.session.commit()
         target = _new_row(
             source, seed_periods[1], AmountOwnership.own(Decimal("0.00")), is_override=True,
@@ -641,7 +639,7 @@ class TestWhatTheLogCannotRebuildStopsIt:
         for name in ("Gas", "Food", "Clothes"):
             template = _envelope(db.session, seed_user, name)
             source, target = (generate_row_of(template, p) for p in seed_periods[:2])
-            _spend(db.session, seed_user, source, "40.00")
+            _spend(db.session, source, "40.00")
             _fold(db.session, source, target, "60.00")
             targets.append(target)
         state_own_amount(targets[0], Decimal("175.00"))
@@ -675,11 +673,11 @@ class TestTheDowngradeFoldsEveryCarryBack:
         """
         template = _envelope(db.session, seed_user)
         first, second, third = (generate_row_of(template, p) for p in seed_periods[:3])
-        _spend(db.session, seed_user, first, "20.00")
+        _spend(db.session, first, "20.00")
         _fold(db.session, first, second, "80.00")
-        _spend(db.session, seed_user, second, "50.00")
+        _spend(db.session, second, "50.00")
         _fold(db.session, second, third, "130.00")
-        _spend(db.session, seed_user, first, "30.00")
+        _spend(db.session, first, "30.00")
         db.session.commit()
         _upgrade(db.session)
 
@@ -703,8 +701,8 @@ class TestTheDowngradeFoldsEveryCarryBack:
         """
         template = _envelope(db.session, seed_user)
         source, overspent = (generate_row_of(template, p) for p in seed_periods[:2])
-        _spend(db.session, seed_user, source, "40.00")
-        _spend(db.session, seed_user, overspent, "130.00")
+        _spend(db.session, source, "40.00")
+        _spend(db.session, overspent, "130.00")
         target = _new_row(
             source, seed_periods[2], AmountOwnership.own(Decimal("0.00")), is_override=True,
         )

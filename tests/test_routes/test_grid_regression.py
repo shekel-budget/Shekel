@@ -40,11 +40,12 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.models.ref import Status, TransactionType
+from app.models.ref import TransactionType
 from app.services import cash_ledger, status_seam
 from app.services.balance_at import BalanceContext
 from app.services.grid_view_service import drawn_status
 
+from tests._events import paid
 from tests._test_helpers import (
     current_pay_period,
     derived_span,
@@ -174,9 +175,6 @@ class TestPaydayWorkflowRegression:
         forward so they remain visible in the current view.
         """
         with app.app_context():
-            done_status = (
-                db.session.query(Status).filter_by(name="Paid").one()
-            )
             expense_type = (
                 db.session.query(TransactionType)
                 .filter_by(name="Expense").one()
@@ -214,7 +212,7 @@ class TestPaydayWorkflowRegression:
                 transaction_type_id=expense_type.id,
                 category_id=seed_user["categories"]["Car Payment"].id,
             )
-            txn_done.status_id = done_status.id
+            paid(txn_done)
             db.session.commit()
 
             response = auth_client.post(

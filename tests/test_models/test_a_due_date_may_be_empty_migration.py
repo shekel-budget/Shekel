@@ -200,7 +200,7 @@ class TestTheRevision:
 
     def test_revision_and_down_revision(self):
         """It follows step#6530's last."""
-        assert (M.revision, M.down_revision) == ("e5a91c7d3f28", "d4b7e1a90c36")
+        assert (M.revision, M.down_revision) == ("e5a91c7d3f28", "f2a7c5e1d843")
 
 
 class TestADayTheAppChoseIsCleared:

@@ -52,6 +52,9 @@ class TransactionEntry(
                            **R-BAL88**).  Exactly one of these two and
                            ``transaction_id`` is set
                            (``ck_transaction_entries_one_parent``).
+        after_balance_id -- On a transfer's PAYING side alone: the last balance
+                           typed for its account that its money was not yet out
+                           of, or NULL (step#6528).
         account_id      -- The account this movement's money moved THROUGH:
                            its own, and free to differ from its parent's since
                            plan step ``credit_card:CC-5-1`` (rulings
@@ -327,6 +330,29 @@ class TransactionEntry(
             ondelete="RESTRICT",
         ),
         db.Index("idx_transaction_entries_reconciled_by", "reconciled_by_id"),
+        # WHICH BALANCE A PAYMENT WAS NOT YET OUT OF (step#6528, ruling#6763): the
+        # opposite fact, held to a balance of the record's own account by the same
+        # kind of key.
+        db.ForeignKeyConstraint(
+            ["account_id", "after_balance_id"],
+            ["budget.account_anchor_history.account_id",
+             "budget.account_anchor_history.id"],
+            name="fk_transaction_entries_after_balance",
+            ondelete="RESTRICT",
+        ),
+        db.Index("idx_transaction_entries_after_balance", "after_balance_id"),
+        # Only the PAYING side of a transfer holds one.  What a card's balance leaves
+        # out can be said of a payment not sent yet, which has no record, so it is the
+        # transfer's (``budget.transfers.after_balance_id``) and has no second home here.
+        db.CheckConstraint(
+            "after_balance_id IS NULL OR expense_transfer_id IS NOT NULL",
+            name="ck_transaction_entries_after_balance_paying_side",
+        ),
+        # One balance cannot both have shown the money and have been read before it left.
+        db.CheckConstraint(
+            "after_balance_id <> reconciled_by_id",
+            name="ck_transaction_entries_after_balance_not_shown",
+        ),
         # A statement cannot have shown money that never moved: the link and the
         # posting day are one fact in two columns, and every door that clears
         # one releases the other (``entry_service.update_entry``).  This refuses
@@ -517,6 +543,15 @@ class TransactionEntry(
     # The to-side twin of ``expense_transfer_id``: keyed onto
     # ``uq_transfers_id_to_account`` by ``fk_transaction_entries_income_side``.
     income_transfer_id = db.Column(db.Integer, nullable=True)
+    # The last balance typed for the paying account that this payment was NOT yet out of
+    # (step#6528, ruling#6763), said by its owner as it is marked Paid or in its popup
+    # (``transfer_service._paying_balance``).  A balance closes its own day, so a day
+    # cannot say that the bank had yet to take money sent that day; from here on only a
+    # later balance holds it (``StatementCoverage.anchor_holding``).  NULL is every other
+    # movement, and a payment its day places.  It goes with the record when the payment
+    # is undone, and when a bank line or a typed day dates the money before that balance
+    # (``status_seam._side``).
+    after_balance_id = db.Column(db.Integer, nullable=True)
     # The account this movement's money moved THROUGH -- its OWN fact since
     # plan step ``credit_card:CC-5-1`` (rulings **R-BAL75**, **R-BAL76**), read
     # on this account by the fold (``money_moved._read._on_account``)

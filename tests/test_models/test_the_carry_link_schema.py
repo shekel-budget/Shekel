@@ -15,7 +15,7 @@ the legal shape beside it is admitted, since a key that refuses every link
 would pass the refusals just as well.  The link is the only axis a case varies:
 the rows are the engine's (:func:`~tests._test_helpers.generate_row_of`), the
 source is settled through the app's own settle path
-(:func:`~tests._test_helpers.settle_cash_row`), and a row is built by hand only
+(:func:`~tests._events.paid`), and a row is built by hand only
 where it is a state the app cannot write, which is what the key exists to
 refuse.
 
@@ -51,6 +51,7 @@ from app.enums import StatusEnum
 from app.models.scenario import Scenario
 from app.models.transaction import Transaction
 from app.services.settle_day_writer import record_settle_day
+from tests._events import paid
 from tests._test_helpers import (
     an_entered_day,
     constraint_name_from,
@@ -58,7 +59,6 @@ from tests._test_helpers import (
     load_migration_module,
     make_expense_template,
     run_migration_callable as _run,
-    settle_cash_row,
 )
 
 #: This task's own revision, loaded so its SHIPPED callables are what runs.
@@ -125,7 +125,7 @@ def _settled_source(db_session, seed, periods, template=None):
     """
     template = template or _envelope(db_session, seed)
     source = generate_row_of(template, periods[0])
-    settle_cash_row(source)
+    paid(source)
     db_session.flush()
     return source
 
@@ -200,8 +200,8 @@ class TestTheLegalShapeIsAdmitted:
         first = generate_row_of(template, seed_periods[0])
         second = generate_row_of(template, seed_periods[1])
         target = generate_row_of(template, seed_periods[2])
-        settle_cash_row(first)
-        settle_cash_row(second)
+        paid(first)
+        paid(second)
         first.rolled_into = target
         second.rolled_into = target
         db.session.commit()

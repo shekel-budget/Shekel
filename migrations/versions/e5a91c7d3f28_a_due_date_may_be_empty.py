@@ -1,7 +1,7 @@
 """a due date is empty where nobody gave one
 
 Revision ID: e5a91c7d3f28
-Revises: d4b7e1a90c36
+Revises: f2a7c5e1d843
 Create Date: 2026-12-24
 Review: Josh, 2026-12-24 (ruling#6883: the release clears the due dates the app
 filled in and drops the rule that every item has one, keeping any the change log
@@ -34,9 +34,10 @@ its paycheck's first day, unless somebody gave that day.  ``system.audit_log`` s
   statements.
 * **How the row was made**, where nothing has changed its date.  No form that adds a
   one-time item has offered a due date, so only two makers gave a day.  One is a bank line:
-  a bill it made on a card is dated the day it posted, as is any transfer it made.  (A
-  card's Cash back row is not such a bill: no day was passed for it.)  The other is a
-  payment planned toward a card's statement, dated its due date.  Both make a transfer with
+  a bill it made on a card is dated the day it posted, as is any transfer it made.  (The
+  row of a card's own item, its Cash back, Interest or Fees, is not such a bill: no day
+  was passed for it.)  The other is a payment planned toward a card's statement, dated its
+  due date.  Both make a transfer with
   no category, which the form that adds one by hand refuses, so a transfer into a card is
   cleared where the log holds its definition made WITH one.  One older than the log keeps
   its date.
@@ -62,7 +63,7 @@ import sqlalchemy as sa
 
 # Revision identifiers, used by Alembic.
 revision = "e5a91c7d3f28"
-down_revision = "d4b7e1a90c36"
+down_revision = "f2a7c5e1d843"
 branch_labels = None
 depends_on = None
 
@@ -98,7 +99,7 @@ _MADE_WITH_A_DAY_SQL = {
             WHERE c.transaction_id = t.id
         )
         AND NOT EXISTS (
-            SELECT 1 FROM budget.card_cash_back_items i
+            SELECT 1 FROM budget.card_items i
             WHERE i.transaction_template_id = t.template_id
         )
     """,

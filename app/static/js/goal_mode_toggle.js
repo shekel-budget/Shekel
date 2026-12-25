@@ -62,6 +62,7 @@
   modeSelect.addEventListener('change', toggleMode);
   accountSelect.addEventListener('change', toggleAccountKind);
 
-  // Set initial state on page load (for edit mode).
-  toggleAccountKind();
+  // Set the page from its controls, an edit's stored ones among them.  Not as the
+  // script runs: the browser's Back puts the account and the mode back later.
+  window.addEventListener('pageshow', toggleAccountKind);
 })();

@@ -11,10 +11,8 @@ those facts became one submodule of the ``cash_ledger`` package.
 The leaf's other two concerns now have their own suites, one per submodule --
 what one row is WORTH in ``test_cash_amounts/`` and what a set of rows SUMS
 TO in ``test_cash_flows.py`` -- which is the relocation this docstring used to
-anticipate as "its own commit".  It happened at plan step X-c2c2, and the
-promotion it named happened with it: ``tests/_test_helpers.add_entry`` gained
-the three bucket flags those tests need, so neither suite carries a private
-entry builder.  This file is the FACTS file, and only that.
+anticipate as "its own commit".  It happened at plan step X-c2c2.  This file is
+the FACTS file, and only that.
 
 The resolver reads the most recent ``AccountAnchorHistory`` row as the
 dated source of truth for E-19.  It is the ONE answer to "what balance has

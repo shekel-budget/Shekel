@@ -6,8 +6,8 @@ from decimal import Decimal
 from app.services import cash_ledger, transaction_service
 from app.services.balance_at._cash_fold import assembled_fold, balances_at
 from tests._cards import add_card
+from tests._events import bought
 from tests._test_helpers import (
-    add_entry,
     add_txn,
     an_entered_day,
     append_balance_assertion,
@@ -145,14 +145,8 @@ class TestTheSubtotalsCountEveryAttributedRow:
             seed_user, db.session, seed_periods[2], "Groceries",
             Decimal("200.00"),
         )
-        add_entry(
-            db.session, seed_user, txn, Decimal("120.00"), date(2026, 2, 4),
-            settled_on=date(2026, 2, 5),
-        )
-        add_entry(
-            db.session, seed_user, txn, Decimal("80.00"), date(2026, 2, 4),
-            account_id=card.id,
-        )
+        bought(txn, Decimal("120.00"), date(2026, 2, 4), bank_day=date(2026, 2, 5))
+        bought(txn, Decimal("80.00"), date(2026, 2, 4), account=card)
         transaction_service.settle_transaction(
             txn, settle_day=an_entered_day(date(2026, 2, 5)),
         )
@@ -192,9 +186,9 @@ class TestTheSubtotalsCountEveryAttributedRow:
             seed_user, db.session, seed_periods[2], "Groceries",
             Decimal("80.00"),
         )
-        add_entry(
-            db.session, seed_user, txn, Decimal("-30.00"), date(2026, 2, 4),
-            settled_on=date(2026, 2, 5), description="refund",
+        bought(
+            txn, Decimal("-30.00"), date(2026, 2, 4),
+            bank_day=date(2026, 2, 5), description="refund",
         )
         transaction_service.settle_transaction(
             txn, settle_day=an_entered_day(date(2026, 2, 5)),
@@ -261,9 +255,7 @@ class TestTheSubtotalsCountEveryAttributedRow:
             Decimal("200.00"),
         )
         txn.stated_due_date = date(2026, 2, 10)
-        add_entry(
-            db.session, seed_user, txn, Decimal("120.00"), date(2026, 1, 31),
-        )
+        bought(txn, Decimal("120.00"), date(2026, 1, 31))
         mark_purchase_settled(db.session, account, txn.entries[0])
         db.session.commit()
 

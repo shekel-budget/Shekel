@@ -130,51 +130,46 @@ class TestOnTheCardsDueDates:
 
 
 class TestTheDayTheCardTakesItIn:
-    """The split is the fold's own day a payment is taken in, not its date nor R-G's."""
+    """The split is the fold's own day a payment is taken in, not its date."""
 
-    def test_a_typed_payment_a_true_up_holds_today_is_off_the_figure(
+    def test_a_typed_payment_dated_today_pays_the_balance_typed_today(
         self, seed_user, seed_periods,
     ):
-        """Due on the 29th, read Jan 29, the paycheck's last day: today's typed $800 is inside.
+        """Due on the 29th, read Jan 29, the paycheck's last day: today's typed $800 pays it.
 
         $800 bought Jan 3 is the Jan 5 statement, due Jan 29.  Its payment is
-        typed at $800.00, and the card is trued up to $0.00 owed that day: a
-        balance read off the card's website holds money sent by its day
-        (ruling#2963), so the card holds the payment from Jan 29 itself, not
-        from tomorrow as an untyped row dated today would land (ruling R-G).
-        So what the card owes at the end of today, $0.00, is net of it, and
-        the payment that pays that figure is the next, Feb 28's (the 29th
-        clamped into February): the Feb 5 statement, what the card owed at
-        the end of Feb 5, $0.00.
+        typed at $800.00 and not marked, and the card is trued up to $800.00
+        owed that day.  No typed balance holds the payment until it is marked
+        paid (ruling#6516), so it reaches the card tomorrow (ruling R-G): what
+        the card owes at the end of today, $800.00, is not net of it, and it is
+        the payment that pays that figure.
         """
         card = _card(seed_user, due_day=29)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         template = _scheduled(seed_user, card)
         _type_over(_row(template, _JAN_29), "800.00")
-        _true_up(card, "0.00", _JAN_29)
+        _true_up(card, "800.00", _JAN_29)
 
         figures = _figures(card, _JAN_29)
 
-        assert (figures.owed, figures.owed_on) == (Decimal("0.00"), _JAN_29)
+        assert (figures.owed, figures.owed_on) == (Decimal("800.00"), _JAN_29)
         assert figures.payments == CardPaymentLines(
-            taken_off=(_payment(seed_user, _JAN_29, "800.00", on_paydays=False),),
-            pays_it=_payment(seed_user, _FEB_28, "0.00", on_paydays=False),
+            taken_off=(),
+            pays_it=_payment(seed_user, _JAN_29, "800.00", on_paydays=False),
         )
 
-    def test_two_rows_dated_today_part_where_the_card_does(
+    def test_two_rows_dated_today_pay_it_together(
         self, seed_user, seed_periods, monkeypatch,
     ):
-        """$300 typed for today and inside today's true-up; the $500.00 left pays the figure.
+        """$300 typed for today and the $500.00 left of the statement: $800.00 pays $800.00.
 
         Due on the 29th, read Jan 29, the paycheck's last day.  $800 bought
         Jan 3 is the Jan 5 statement.  Its payment is typed at $300.00, and
-        the card trued up to $500.00 owed that day, which holds the $300
-        (ruling#2963).  Feb 28's payment is moved into this paycheck today, so
+        the card trued up to $800.00 owed that day, which holds neither payment
+        (ruling#6516).  Feb 28's payment is moved into this paycheck today, so
         it is dated today too (ruling#4823) and pays what is left of the
-        statement, 800 - 300 = $500.00; it reaches the card tomorrow (ruling
-        R-G).  So the $500.00 owed at the end of today is net of the $300.00
-        and not of the $500.00, which pays it.  Taken together the day reads
-        $800.00, which the figure is neither net of nor paid by.
+        statement, 800 - 300 = $500.00.  Both reach the card tomorrow (ruling
+        R-G), one payment of 300 + 500 = $800.00 that day.
         """
         freeze_today(monkeypatch, _JAN_29)
         card = _card(seed_user, due_day=29)
@@ -186,13 +181,13 @@ class TestTheDayTheCardTakesItIn:
             moved.id, moved.user_id, pay_period_id=seed_periods[1].id,
         )
         db.session.commit()
-        _true_up(card, "500.00", _JAN_29)
+        _true_up(card, "800.00", _JAN_29)
 
         figures = _figures(card, _JAN_29)
 
         assert moved.due_date == _JAN_29
-        assert (figures.owed, figures.owed_on) == (Decimal("500.00"), _JAN_29)
+        assert (figures.owed, figures.owed_on) == (Decimal("800.00"), _JAN_29)
         assert figures.payments == CardPaymentLines(
-            taken_off=(_payment(seed_user, _JAN_29, "300.00", on_paydays=False),),
-            pays_it=_payment(seed_user, _JAN_29, "500.00", on_paydays=False),
+            taken_off=(),
+            pays_it=_payment(seed_user, _JAN_29, "800.00", on_paydays=False),
         )

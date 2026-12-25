@@ -13,7 +13,8 @@ records and a $55.00 purchase bought Jan 18:
 * the Outstanding difference read $305.00 of books and $55.00 unexplained;
 * a purchase ticked on Jan 22's balance was in the form's figure for Jan 20, and not in
   what a balance saved for Jan 20 was checked against;
-* $200.00 sent to the card and not marked was out of the form's figure and in the save's.
+* $200.00 sent to the card and not marked was out of the form's figure and in the save's; it
+  is out of both now, until it is marked paid (ruling#6503).
 
 **Paydays are Jan 2, Jan 16, Jan 30 and Feb 13.**  Every read is held at Jan 23.
 """
@@ -32,7 +33,8 @@ from app.services.balance_at import (
     cash_outstanding_difference,
     records_balance_at,
 )
-from tests._test_helpers import add_entry, create_account_via_service
+from tests._events import bought
+from tests._test_helpers import create_account_via_service
 from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought, _posted
 from tests.test_services.test_card_bill_counts_from_its_date import _envelope
 from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
@@ -141,11 +143,11 @@ class TestTheFormChecksWhatTheSaveWill:
 
         assert _checked_against(seed_user, card, day) == checked
 
-    def test_a_payment_sent_and_not_marked_is_in_it(self, seed_user, seed_periods):
-        """$800.00 owed, $200.00 sent Jan 5 and not marked: 800 - 200 = $600.00 on Jan 10.
+    def test_a_payment_not_marked_paid_is_not_in_it(self, seed_user, seed_periods):
+        """$800.00 owed, $200.00 dated Jan 5 and not marked: $800.00 on Jan 10, before and after.
 
-        A balance typed from Jan 5 holds the payment, marked or not (ruling#2963),
-        so the save checks $600.00; the form printed $800.00.
+        No typed balance holds the payment until it is marked paid (ruling#6503), so
+        $600.00 typed is $200.00 off the $800.00.
         """
         card = _card(seed_user)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
@@ -154,9 +156,11 @@ class TestTheFormChecksWhatTheSaveWill:
 
         _true_up(card, "600.00", _JAN_10)
 
-        assert before == (Decimal("-600.00"), _ZERO)
+        assert before == (Decimal("-800.00"), _ZERO)
         assert _checked_against(seed_user, card, _JAN_10) == before
-        assert _history(seed_user, card, _JAN_10) == (Decimal("-600.00"), _ZERO)
+        assert _history(seed_user, card, _JAN_10) == (
+            Decimal("-800.00"), Decimal("200.00"),
+        )
 
     def test_a_refund_not_yet_posted_is_on_top_the_other_way(
         self, seed_user, seed_periods,
@@ -178,10 +182,8 @@ class TestTheFormChecksWhatTheSaveWill:
         """
         checking = seed_user["account"]
         row = _envelope(seed_user, seed_periods[1], "500.00")
-        add_entry(
-            db.session, seed_user, row, Decimal("80.00"), _JAN_17, settled_on=_JAN_17,
-        )
-        add_entry(db.session, seed_user, row, Decimal("55.00"), _JAN_18)
+        bought(row, Decimal("80.00"), _JAN_17, bank_day=_JAN_17)
+        bought(row, Decimal("55.00"), _JAN_18)
         db.session.commit()
 
         assert _checked_against(seed_user, checking, _JAN_20) == (

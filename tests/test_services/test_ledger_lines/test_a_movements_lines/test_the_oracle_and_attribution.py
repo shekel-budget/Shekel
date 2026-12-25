@@ -10,19 +10,17 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import LedgerAccountClassEnum, StatusEnum
 from app.extensions import db as _db
-from app.services import status_seam, transfer_service
+from app.services import transfer_service
 from app.services.ledger_lines import category_key, linked_key
 from app.utils.dates import display_today
 from tests._cards import add_card
+from tests._events import paid, reopened
 from tests._ledger_reads import account_net, budgeted_nets_by_period
 from tests._records_oracle import posted_purchase_effect
 from tests._test_helpers import (
     add_txn,
-    an_entered_day,
     create_envelope_txn,
-    settlement_if_settling,
 )
-from app.services.settle_day_writer import record_settle_day
 
 from tests._test_helpers import create_settled_transfer
 
@@ -98,18 +96,12 @@ class TestPostedPurchaseEffect:
                 seed_user, _db.session, period, "Groceries Env",
                 Decimal("200.00"),
             )
-            sixty = _add_txn_entry(seed_user, txn, "60.00")
-            fifty = _add_txn_entry(seed_user, txn, "50.00")
-            on_card = _add_txn_entry(
-                seed_user, txn, "40.00", account_id=add_card(seed_user).id,
+            _add_txn_entry(txn, "60.00", bank_day=display_today())
+            _add_txn_entry(txn, "50.00", bank_day=display_today())
+            _add_txn_entry(
+                txn, "40.00", account=add_card(seed_user), bank_day=display_today(),
             )
-            record_settle_day(sixty, an_entered_day(display_today()))
-            record_settle_day(fifty, an_entered_day(display_today()))
-            record_settle_day(on_card, an_entered_day(display_today()))
-            status_seam.apply_status_change(
-                txn, ref_cache.status_id(StatusEnum.DONE),
-                settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.DONE)),
-            )
+            paid(txn)
             _db.session.commit()
 
             assert posted_purchase_effect(
@@ -129,8 +121,7 @@ class TestPostedPurchaseEffect:
             envelope = create_envelope_txn(
                 seed_user, _db.session, period, "Open Env", Decimal("200.00"),
             )
-            thirty = _add_txn_entry(seed_user, envelope, "30.00")
-            record_settle_day(thirty, an_entered_day(display_today()))
+            _add_txn_entry(envelope, "30.00", bank_day=display_today())
             add_txn(
                 _db.session, seed_user, period, "Rent", "50.00",
                 status_enum=StatusEnum.DONE, category_key="Rent",
@@ -196,16 +187,10 @@ class TestPeriodAttribution:
                 },
             }
 
-            # The revert-and-move PATCH, exactly as ``_apply_regular_update``
-            # applies it: the new period lands, and the status goes through the
-            # SEAM -- which is what clears the settle day, since plan step X-f1
-            # made the two one write.
+            # The revert-and-move PATCH: the new period lands, and the undo
+            # clears the settle day with the payment.
             txn.pay_period_id = moved_to.id
-            status_seam.apply_status_change(
-                txn, ref_cache.status_id(StatusEnum.PROJECTED),
-                settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.PROJECTED)),
-            )
-            _db.session.flush()
+            reopened(txn)
             assert txn.settled_on is None
 
             # Neither paycheck holds a line.
@@ -213,10 +198,7 @@ class TestPeriodAttribution:
 
             # A later re-settle books into the NEW period alone, on the seam's
             # stamp.
-            status_seam.apply_status_change(
-                txn, ref_cache.status_id(StatusEnum.DONE),
-                settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.DONE)),
-            )
+            paid(txn)
             _db.session.commit()
             assert txn.settled_on == display_today()
             assert budgeted_nets_by_period(_db.session, seed_user["scenario"].id) == {

@@ -9,7 +9,9 @@ counts toward the statement:
 2. with one typed later, for what it asked by that day, reading no balance and no
    money after it, and for no more, together and oldest first, than the first
    day after it with a balance typed shows the card went down by;
-3. with none typed since, for what it asks today.
+3. with none typed since, for what it asks today: from its own date, or from the
+   day after today where a balance typed on or after that date shows it had not
+   gone (finding#6661).
 
 Until then it was read at today's price, which that later balance lowers: the
 update that confirmed a payment erased it, and the statement read as missed.
@@ -31,9 +33,10 @@ from app.enums import CardPaymentModeEnum
 from app.services.balance_at import (
     BalanceContext,
     NextCardPayment,
+    cash_balance_at,
     statement_closed_on,
 )
-from app.services.balance_at._card_interest import card_interest
+from app.services.balance_at._card_cycle_doors import card_interest
 from tests.test_services.test_card_interest_for_a_cycle import _at_29
 from tests.test_services.test_card_payment_dates import _bought_and_refunded
 from tests.test_services.test_card_payment_follows_what_is_owed import (
@@ -67,8 +70,10 @@ _FEB_2 = date(2026, 2, 2)
 _FEB_3 = date(2026, 2, 3)
 _FEB_5 = date(2026, 2, 5)
 _FEB_6 = date(2026, 2, 6)
+_FEB_10 = date(2026, 2, 10)
 _FEB_20 = date(2026, 2, 20)
 _FEB_28 = date(2026, 2, 28)
+_MAR_5 = date(2026, 3, 5)
 _MAR_20 = date(2026, 3, 20)
 _MAR_21 = date(2026, 3, 21)
 
@@ -378,7 +383,7 @@ class TestThePaymentThatComesNext:
 
 
 class TestAPaymentTypedOver:
-    """The owner's own figure is taken as made, whatever is typed after (ruling#2963)."""
+    """The owner's own figure counts in full, whatever is typed after it (ruling#6516)."""
 
     @pytest.mark.parametrize("typed", ["0.00", "900.00"])
     def test_it_counts_in_full(self, paid_each_payday, typed):
@@ -405,15 +410,85 @@ class TestTheInterest:
         assert _interest(card, as_of) == _ZERO
 
     def test_one_it_shows_short_is_charged_on_the_rest(self, paid_each_payday):
-        """$300.00 typed Jan 28: $200.00 was left on Jan 27, and $5.08 accrues.
+        """$300.00 typed Jan 28: $200.00 was left on Jan 27, and $6.99 accrues.
 
         Jan 6 to 11, $200.00 for 6 days x 0.004776602 = 0.955320.  From Jan 12 to 28
         the $100.00 bought joins it: 17 days of 300.955320 x 0.013593043 = 4.090899.
-        From Jan 29 Jan 16's row, still unmarked, asks the $300.00 left and reads as
-        made: 8 days of the 5.046219 of interest alone x 0.006373868 = 0.032164.
-        Together 5.078383.
+        Jan 16's row, still unmarked, asks the $300.00 left, which that balance
+        shows had not gone, so it is owed to the close: 8 days of 305.046219 x
+        0.006373868 = 1.944324.  Together 6.990543.
         """
         card, _template = paid_each_payday
         _true_up(card, "300.00", _JAN_28)
 
-        assert _interest(card, _FEB_6) == Decimal("5.08")
+        assert _interest(card, _FEB_6) == Decimal("6.99")
+
+
+class TestAPaymentABalanceShowsHadNotGone:
+    """finding#6661: with none typed since, it is unpaid until the plan lands it, tomorrow.
+
+    $800.00 bought Jan 3 at 29%, a payment of the statement on each due date, Jan
+    27's never sent and unmarked, and $800.00 typed Feb 10.
+
+    Feb 5's statement holds the $19.94 charged that day (step#1247), $819.94, and the
+    balance typed shows $19.94 of it gone: all of Jan 27's row that can have been sent,
+    so it counts from the first day and $800.00 accrues throughout.
+    """
+
+    @pytest.fixture(name="never_sent")
+    def _never_sent(self, seed_user, seed_periods):
+        """The card, its $800.00 typed on Feb 10 as still owed."""
+        card = _at_29(_card(seed_user))
+        _spent(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        _scheduled(seed_user, card)
+        _true_up(card, "800.00", _FEB_10)
+        return card
+
+    @pytest.mark.parametrize(("as_of", "charge"), [
+        # Feb 6 to 20, 15 days: 800 x 0.011984319 = 9.587455, then 13 days on that
+        # interest alone: x 0.010378149 = 0.099500.  Together 9.686955.
+        (_FEB_20, "9.69"),
+        # Feb 6 to 28, 23 days: 800 x 0.018434574 = 14.747659, then 5 days on it:
+        # x 0.003978920 = 0.058680.  Together 14.806339.
+        (_FEB_28, "14.81"),
+        # All 28 days: 800 x 0.022486844 = 17.989475.
+        (_MAR_20, "17.99"),
+    ])
+    def test_it_goes_on_accruing_until_today(self, never_sent, as_of, charge):
+        """Mar 5's charge counts $800.00 to the end of the day it is read on: $3.24 before."""
+        ctx = BalanceContext.build(never_sent.user_id, as_of=as_of)
+
+        assert card_interest(never_sent, ctx, _MAR_5) == Decimal(charge)
+
+    def test_the_cards_balance_owes_it_as_long(self, never_sent):
+        """Read Feb 20, the balance owes $800.00 through Feb 20, as the interest does."""
+        ctx = BalanceContext.build(never_sent.user_id, as_of=_FEB_20)
+
+        assert cash_balance_at(never_sent, ctx, _FEB_20) == Decimal("-800.00")
+        assert cash_balance_at(never_sent, ctx, date(2026, 2, 21)) == _ZERO
+
+    def test_a_due_date_passed_since_was_missed(self, never_sent):
+        """Feb 5's statement, due Feb 27 and read Mar 20: $800.00 left, as the card owes."""
+        statement = _statement(never_sent, _MAR_20, closes=_FEB_5)
+
+        assert statement.left_by_due_date == _left("25.00", "800.00", "800.00")
+        assert (statement.minimum_met, statement.grace_kept) == (False, False)
+
+    def test_a_balance_typed_since_that_shows_it_went_is_believed(self, never_sent):
+        """$0.00 typed Feb 28: it went by then, so Feb 5's statement was paid by Feb 27."""
+        _true_up(never_sent, "0.00", _FEB_28)
+
+        statement = _statement(never_sent, _MAR_20, closes=_FEB_5)
+
+        assert (statement.minimum_met, statement.grace_kept) == (True, True)
+
+    def test_a_balance_typed_before_its_date_says_nothing_of_it(
+        self, seed_user, seed_periods,
+    ):
+        """$800.00 typed Jan 20, Jan 27's row unmarked, read Feb 2: made on time, $0.00."""
+        card = _at_29(_card(seed_user))
+        _spent(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        _scheduled(seed_user, card)
+        _true_up(card, "800.00", date(2026, 1, 20))
+
+        assert _interest(card, _FEB_2) == _ZERO

@@ -11,8 +11,7 @@ from app.exceptions import RecurrenceConflict
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
-from tests._test_helpers import resolved_amount, cover_bare_settled_row, state_template_price
-from app.services.settle_day_writer import record_settle_day
+from tests._test_helpers import resolved_amount, state_template_price
 from app.services.amount_ownership import state_own_amount
 
 from ._helpers import _TestRegenerateForTemplateMembers

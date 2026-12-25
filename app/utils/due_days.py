@@ -12,16 +12,19 @@ from datetime import date
 def day_on_a_card(day: date, since: date | None) -> date:
     """Return the day a row due on *day* is dated, on a card since *since*.
 
-    **A card counts a row from its date** (ruling#2926) and a true-up holds what is
-    dated on or before it (ruling#2963), so a row dated before it came onto the card
-    is one a true-up made in between takes for money already in the card's balance, and it
-    is never paid.  A row is therefore dated no earlier than the day it came on
-    (**ruling#2965**, **ruling#4836**).  $100 set up on Jan 22 in Jan 16's paycheck, the card
-    trued up to $0 on Jan 20: dated Jan 16 the true-up holds it and Jan 30 pays $0.00;
-    dated Jan 22 Jan 30 pays $100.00.
+    **A card counts a bill from its date** (ruling#2926) and a true-up holds the bills
+    dated on or before it, so a bill dated before it came onto the card is one a true-up
+    made in between takes for money already in the card's balance, and it is never paid.
+    A row, bill or payment, is therefore dated no earlier than the day it came on
+    (**ruling#2965**, **ruling#4836**).  A $100 bill set up on Jan 22 in Jan 16's
+    paycheck, the card trued up to $0 on Jan 20: dated Jan 16 the true-up holds it and
+    Jan 30 pays $0.00; dated Jan 22 Jan 30 pays $100.00.  An extra payment takes the same
+    day: no true-up holds one until it is marked paid
+    (``balance_at._cash_plan.own_day_on_a_card``), and its date is then the day the card
+    counts it from.
 
-    **The day of a true-up is inside it.**  A true-up closes its own day, so a row that
-    comes on the day of one is held by it, as a row dated any earlier day is.
+    **The day of a true-up is inside it.**  A true-up closes its own day, so a bill that
+    comes on the day of one is held by it, as a bill dated any earlier day is.
 
     Args:
         day: The day it would be due off a card: its paycheck's first day, or the one

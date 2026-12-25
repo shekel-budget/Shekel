@@ -13,6 +13,7 @@ from app.models.transaction import Transaction
 from app.services import status_seam, transaction_service
 from app.services.cash_ledger import amounts_by_key
 from app.services.row_valuation import settled_figure
+from tests._events import reopened
 from tests._test_helpers import (
     amount_basis_for,
     create_envelope_txn,
@@ -304,9 +305,7 @@ class TestWhatAReSettleBooksIsWhatTheOfferSHOWED:
             txn, submitted=typed(Decimal("245.32")),
         )
         db.session.commit()
-        status_seam.apply_status_change(
-            txn, ref_cache.status_id(StatusEnum.PROJECTED),
-        )
+        reopened(txn)
         db.session.commit()
         return txn
 

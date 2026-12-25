@@ -18,6 +18,10 @@ Jan 16 payoff asks $800.00.  He sends $300.00.  By hand, either way: the card is
 **The failing control**, measured at 1acc8d187, which never asked: balance first read $800.00
 owed, $800.00 asked and checking at 1,000 - 300 - 800 = -$100.00.
 
+**An unpaid payment is in no balance** (**ruling#6698**, developer 2026-12-24), so a Yes about
+one marks it Paid on the day given, here Jan 16; ``test_an_unpaid_payment_asks_before_paid.py``
+holds that rule's own cases.
+
 Every save posts what the page rendered, with what a person typed over it.
 """
 
@@ -32,7 +36,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
-from app.services import cash_ledger
+from app.services import cash_ledger, transfer_service
 from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import is_projected
 from tests._events import shown
@@ -53,7 +57,6 @@ from tests.test_services.test_card_payment_follows_what_is_owed import (
     _true_up,
 )
 from tests.test_services.test_card_payment_price import _card, _one_off, _spend
-from tests.test_services.test_card_reconcile_tick_keeps_its_date import _sides
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_10 = date(2026, 1, 10)
@@ -72,8 +75,8 @@ _INSIDE = (Decimal("-100.00"), Decimal("800.00"), Decimal("800.00"))
 
 _ASKS = "Is this payment already in the $800.00 you typed for Jan 17?"
 _UNANSWERED = (
-    "Nothing was saved. When you type another amount for this payment, say whether it is "
-    "already in the balance you typed for this card for Jan 17."
+    "Nothing was saved. Say whether this payment is already in the balance you typed for "
+    "this card for Jan 17."
 )
 
 
@@ -116,6 +119,12 @@ def _typed(card, owed, on=_JAN_17):
 def _said(balance_id, already_in):
     """The value the page posts for an answer about *balance_id*."""
     return BalanceAnswer(balance_id, already_in).posted
+
+
+def _answer(balance_id, already_in):
+    """What an unpaid payment's popup posts for an answer: a Yes gives the day it was sent."""
+    answer = {"balance_answer": _said(balance_id, already_in)}
+    return {**answer, "balance_sent_on": _JAN_16.isoformat()} if already_in else answer
 
 
 def _words(response):
@@ -208,17 +217,19 @@ class TestThePopupAsks:
     ):
         """$300.00 typed over it and answered, then Paid: $200.00, $500.00, $500.00.
 
-        Unpaid and not in it, the $300.00 leaves tomorrow, so the card still owes $800.00
-        today; the rest reads the same.
+        In it, the answer marks it Paid (ruling#6698).  Not in it, it is unpaid and leaves
+        tomorrow, so the card still owes $800.00 today; the rest reads the same.
         """
         owed, already_in = order
         balance = _typed(card, owed)
         row = _row_of(payoff, _JAN_16)
-        _saved(client, row, amount="300.00", balance_answer=_said(balance, already_in))
+        _saved(client, row, amount="300.00", **_answer(balance, already_in))
 
+        assert is_projected(row) is not already_in
         assert row.after_balance_id == (None if already_in else balance)
         assert _ends_at(seed_user, card, payoff) == (_RIGHT[0], Decimal(owed), _RIGHT[2])
-        _press_paid(client, row)
+        if not already_in:
+            _press_paid(client, row)
         assert _ends_at(seed_user, card, payoff) == _RIGHT
         assert row.after_balance_id == (None if already_in else balance)
 
@@ -232,7 +243,7 @@ class TestThePopupAsks:
         row = _row_of(payoff, _JAN_16)
         _saved(
             client, row, amount="300.00", status_id=_status(StatusEnum.DONE),
-            balance_answer=_said(balance, already_in),
+            **_answer(balance, already_in),
         )
 
         assert row.settled_figure == Decimal("300.00")
@@ -294,6 +305,25 @@ class TestThePopupAsks:
         assert row.amount is None
 
 
+    def test_a_payment_on_the_due_date(self, client, seed_user, card):
+        """Due Jan 27, $800.00 typed that day and $300.00 typed over it: asked like any other.
+
+        An amount he types says nothing of when it was sent, whatever repeats the payment
+        (ruling#6516); its due date places it only at the figure the card works out.  Not in
+        it: owes 800 - 300 = $500.00 once Paid.
+        """
+        row = _row_of(_scheduled(seed_user, card), _JAN_27)
+        with _held_at(_JAN_27):
+            balance = _typed(card, "800.00", _JAN_27)
+        assert _save(client, row, amount="300.00").status_code == 400
+        _saved(client, row, amount="300.00", **_answer(balance, False))
+        with _held_at(_JAN_27):
+            transfer_service.settle_transfer(row.id, row.user_id, asks=True)
+            db.session.commit()
+            db.session.expire_all()
+            assert _balances(seed_user, card, _JAN_27, _JAN_27)[1] == Decimal("-500.00")
+
+
 class TestItAsksOnlyWhereItCannotTell:
     """Everywhere else the dates say it, and another amount saves as it always did."""
 
@@ -309,16 +339,11 @@ class TestItAsksOnlyWhereItCannotTell:
         _typed(card, "800.00")
         self._saves_without_asking(client, _row_of(payoff, _JAN_30))
 
-    def test_a_payment_on_the_due_date(self, client, seed_user, card):
-        """Due Jan 27 and $800.00 typed that day: its due date places it (ruling#2889)."""
-        row = _row_of(_scheduled(seed_user, card), _JAN_27)
-        with _held_at(_JAN_27):
-            _typed(card, "800.00", _JAN_27)
-        self._saves_without_asking(client, row)
-
-    def test_a_one_time_payment(self, client, seed_user, seed_periods, card):
-        """$200.00 dated Jan 17: the balance typed that day holds it (ruling#2963)."""
-        extra = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_17)
+    def test_a_one_time_payment_dated_after_it(
+        self, client, seed_user, seed_periods, card,
+    ):
+        """$200.00 dated Jan 20: Jan 17's balance came first."""
+        extra = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_20)
         _typed(card, "800.00")
         self._saves_without_asking(client, extra)
 
@@ -364,32 +389,31 @@ class TestItAsksOnlyWhereItCannotTell:
 class TestTheAnswerAfterwards:
     """It is kept, shown, and can be changed."""
 
-    @pytest.mark.parametrize("case", [
-        (True, True), (True, False), (False, True), (False, False),
-    ], ids=["in-paid", "in-unpaid", "out-paid", "out-unpaid"])
-    def test_changed_from_the_popup(self, client, seed_user, card, payoff, case):
+    @pytest.mark.parametrize("first,paid", [(True, True), (False, True), (False, False)])
+    def test_changed_from_the_popup(self, client, seed_user, card, payoff, first, paid):
         """Answered one way, drawn with it chosen, saved the other way: the figures follow.
 
         Not in it: $200.00, $500.00, $500.00.  In it: -$100.00, $800.00, $800.00.  Unpaid
-        and not in it, the card owes $800.00 until the $300.00 leaves.
+        and not in it, the card owes $800.00 until the $300.00 leaves; in it, it is Paid
+        (ruling#6698).
         """
-        first, paid = case
         reads = {
             True: _INSIDE,
             False: _RIGHT if paid else (_RIGHT[0], Decimal("800.00"), _RIGHT[2]),
         }
         balance = _typed(card, "800.00")
         row = _row_of(payoff, _JAN_16)
-        _saved(client, row, amount="300.00", balance_answer=_said(balance, first))
-        if paid:
+        _saved(client, row, amount="300.00", **_answer(balance, first))
+        if paid and not first:
             _press_paid(client, row)
         assert _ends_at(seed_user, card, payoff) == reads[first]
         assert _chosen(client, row) == _said(balance, first)
         assert "data-asks-of-amount" not in _words(_popup(client, row))
 
-        _saved(client, row, balance_answer=_said(balance, not first))
+        _saved(client, row, **_answer(balance, not first))
         assert _ends_at(seed_user, card, payoff) == reads[not first]
         assert _chosen(client, row) == _said(balance, not first)
+        assert not is_projected(row)
 
     def test_paid_at_the_figure_asked_it_shows_not_in_it(self, client, card, payoff):
         """$800.00 paid the day $800.00 was typed: the app took it as after (ruling#4906)."""
@@ -399,18 +423,33 @@ class TestTheAnswerAfterwards:
 
         assert _chosen(client, row) == _said(balance, False)
 
-    @pytest.mark.parametrize("already_in", [True, False])
-    def test_a_revert_keeps_it(self, client, seed_user, card, payoff, already_in):
+    def test_a_revert_keeps_a_no(self, client, seed_user, card, payoff):
         """Paid, set back to Projected, Paid again: as it was answered, not asked again."""
         balance = _typed(card, "800.00")
         row = _row_of(payoff, _JAN_16)
-        _saved(client, row, amount="300.00", balance_answer=_said(balance, already_in))
+        _saved(client, row, amount="300.00", **_answer(balance, False))
         _press_paid(client, row)
         _saved(client, row, status_id=_status(StatusEnum.PROJECTED))
-        assert _chosen(client, row) == _said(balance, already_in)
+        assert _chosen(client, row) == _said(balance, False)
 
         _press_paid(client, row)
-        assert _ends_at(seed_user, card, payoff) == (_INSIDE if already_in else _RIGHT)
+        assert _ends_at(seed_user, card, payoff) == _RIGHT
+
+    def test_a_revert_takes_a_yes_back(self, client, seed_user, card, payoff):
+        """In it, then set back to Projected: not sent, so in no balance, and asked again.
+
+        Unpaid the $300.00 leaves tomorrow: 800 - 300 = $500.00 asked Jan 30, $200.00 left.
+        """
+        balance = _typed(card, "800.00")
+        row = _row_of(payoff, _JAN_16)
+        _saved(client, row, amount="300.00", **_answer(balance, True))
+        _saved(client, row, status_id=_status(StatusEnum.PROJECTED))
+
+        assert is_projected(row)
+        assert _chosen(client, row) is None
+        assert _ends_at(seed_user, card, payoff) == (
+            _RIGHT[0], Decimal("800.00"), _RIGHT[2],
+        )
 
     def test_another_amount_keeps_it(self, client, seed_user, card, payoff):
         """$300.00 not in it, then $250.00: owes 800 - 250 = $550.00 once Paid.
@@ -447,8 +486,7 @@ class TestTheAnswerAfterwards:
         """
         balance = _typed(card, "800.00")
         row = _row_of(payoff, _JAN_16)
-        _saved(client, row, amount="300.00", balance_answer=_said(balance, True))
-        _press_paid(client, row)
+        _saved(client, row, amount="300.00", **_answer(balance, True))
         _saved(
             client, row, settled_on_from=_JAN_15.isoformat(),
             balance_answer=_said(balance, False),
@@ -458,14 +496,24 @@ class TestTheAnswerAfterwards:
         assert _ends_at(seed_user, card, payoff) == _RIGHT
 
     def test_in_a_later_balance_it_still_came_after_the_first(self, client, card, payoff):
-        """Not in Jan 17's $800.00, already in Jan 24's $500.00: it goes on naming the first."""
+        """Not in Jan 17's $800.00, already in Jan 24's $500.00: it goes on naming the first.
+
+        Asked again about Jan 24's, and the day filled in is Jan 17: he had not sent it when
+        that day's balance was read.
+        """
         first = _typed(card, "800.00")
         row = _row_of(payoff, _JAN_16)
         _saved(client, row, amount="300.00", balance_answer=_said(first, False))
         with _held_at(_JAN_24):
             second = _typed(card, "500.00", _JAN_24)
-        assert _chosen(client, row) == _said(second, True)
-        _saved(client, row)
+        page = _popup(client, row).get_data(as_text=True)
+        assert _chosen(client, row) is None
+        assert 'name="balance_sent_on"' in page and 'value="2026-01-17"' in page
+        _saved(
+            client, row, balance_answer=_said(second, True),
+            balance_sent_on=_JAN_17.isoformat(),
+        )
+        assert not is_projected(row)
         assert row.after_balance_id == first
 
         _saved(client, row, balance_answer=_said(second, False))
@@ -580,11 +628,14 @@ class TestThePayersListAsks:
     def test_typed_and_not_ticked(self, client, seed_user, seed_periods, card, payoff):
         """$300.00 in an unticked row's box holds up no other row's save."""
         extra = _one_off(seed_user, card, seed_periods[1], "50.00", _JAN_16)
-        _typed(card, "800.00")
+        balance = _typed(card, "800.00")
         _checking_typed(seed_user, "950.00")
         row = _row_of(payoff, _JAN_16)
         response = _List(client, seed_user["account"]).saved(
-            extra, **{f"transfer_amount__{row.id}": "300.00"},
+            extra, **{
+                f"transfer_amount__{row.id}": "300.00",
+                f"transfer_balance_answer__{extra.id}": _said(balance, True),
+            },
         )
 
         assert response.status_code == 200
@@ -604,19 +655,3 @@ class TestThePayersListAsks:
         db.session.refresh(row)
         assert (row.settled_figure, row.after_balance_id) == (Decimal("300.00"), None)
         assert _ends_at(seed_user, card, payoff) == _INSIDE
-
-
-def test_a_bank_line_asks_nobody(seed_user, card, payoff):
-    """Checking's $300.00 line, no person typing: inside the balance, by its date."""
-    _typed(card, "800.00")
-    row = _row_of(payoff, _JAN_16)
-    shown(
-        row, Decimal("-300.00"), _JAN_17, account=seed_user["account"],
-        difference=Decimal("500.00"),
-    )
-    db.session.commit()
-
-    db.session.refresh(row)
-    assert row.after_balance_id is None
-    assert _sides(row)[card.id][0] == _JAN_16
-    assert _ends_at(seed_user, card, payoff) == _INSIDE

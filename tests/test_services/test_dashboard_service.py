@@ -23,11 +23,10 @@ import pytest
 from app.exceptions import BaselineMissingError
 from app.models.account import Account
 from app.models.scenario import Scenario
-from app.services import balance_at, cash_ledger, dashboard_service, status_seam
+from app.services import balance_at, cash_ledger, dashboard_service
 from app.services.balance_at import BalanceContext
+from tests._events import bought
 from tests._test_helpers import (
-    cover_bare_settled_row,
-    figure_source_columns,
     add_txn as _add_txn,
     dashboard_section,
     generate_row_of,
@@ -94,20 +93,11 @@ class TestBillRowSingleBase:
             txn, today, contributions[txn.id], budgets[txn.id],
         )
 
-    def _add_entries(self, db, seed_user, txn, *amounts):
-        """Attach debit entries to ``txn`` summing the supplied amounts."""
-        # pylint: disable=import-outside-toplevel
-        from app.models.transaction_entry import TransactionEntry
+    @staticmethod
+    def _add_entries(txn, *amounts):
+        """Record a purchase on ``txn`` of each of the supplied amounts."""
         for amt in amounts:
-            db.session.add(TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-                user_id=seed_user["user"].id,
-                amount=Decimal(str(amt)),
-                description="purchase",
-                purchased_on=date(2026, 1, 5),
-            ))
-        db.session.flush()
+            bought(txn, Decimal(amt), date(2026, 1, 5), description="purchase")
 
     def test_an_untracked_bill_shows_what_it_contributes(
         self, app, db, seed_user, seed_periods,
@@ -143,13 +133,13 @@ class TestBillRowSingleBase:
                 db, seed_user, seed_periods[0],
                 estimated="100.00",
             )
-            self._add_entries(db, seed_user, overspent, "70.00", "60.00")
+            self._add_entries(overspent, "70.00", "60.00")
 
             under = self._make_entry_tracked_txn(
                 db, seed_user, seed_periods[1],
                 estimated="100.00",
             )
-            self._add_entries(db, seed_user, under, "40.00")
+            self._add_entries(under, "40.00")
             db.session.commit()
 
             over_bill = self._bill(seed_user, overspent, date(2026, 1, 1))

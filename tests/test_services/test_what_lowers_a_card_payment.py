@@ -23,7 +23,7 @@ from itertools import zip_longest
 
 from app.enums import CardPaymentModeEnum
 from app.extensions import db
-from app.services import grid_view_service
+from app.services import card_payment_notes
 from app.services.balance_at import (
     AutomaticRedemption,
     BalanceContext,
@@ -69,6 +69,15 @@ def _lowered(card):
         each.dated_on: (each.less, each.redemptions)
         for each in payments_lowered_on(card, _pass(card)).values()
     }
+
+
+def _one_sentence(notes):
+    """The sentence of a payment's one note, which lowers it; ``None`` with no note."""
+    if not notes:
+        return None
+    (note,) = notes
+    assert not note.raises
+    return note.sentence
 
 
 class TestEverythingOnTheCard:
@@ -256,7 +265,8 @@ class _Priced:
                     amount=Decimal(amount), transfer_id=number, is_payment=True,
                     recorded=False,
                 ),
-                credits_through=through, restated_on=restated or date.min,
+                credits_through=through, balance_on=through,
+                restated_on=restated or date.min,
             )
             for number, ((amount, through), restated, landing) in enumerate(
                 zip_longest(rows, restated_on, lands_on), start=1,
@@ -389,8 +399,8 @@ class TestTheSentence:
             leg_of(row, account_id)
             for account_id in (row.from_account_id, row.to_account_id)
         ]
-        notes = grid_view_service.redemption_notes_by_key(sides, _pass(card))
-        return [notes[side.cell_key] for side in sides]
+        notes = card_payment_notes.payment_notes_by_key(sides, _pass(card))
+        return [_one_sentence(notes[side.cell_key]) for side in sides]
 
     def test_one_redemption_is_said_in_the_ruled_words_on_both_sides(
         self, seed_user, seed_periods,
@@ -448,9 +458,8 @@ class TestTheSentence:
 
         def said(count, less):
             """The sentence naming the first *count* of them."""
-            # Pylint: ``protected-access`` -- the words alone, over days no
-            # one saved schedule here holds.
-            return grid_view_service._redemption_note(  # pylint: disable=protected-access
+            # The words alone, over days no one saved schedule here holds.
+            return card_payment_notes.lowered_in_words(
                 LoweredPayment(
                     dated_on=date(2027, 1, 8), less=Decimal(less),
                     redemptions=redemptions[:count],
@@ -477,8 +486,7 @@ class TestTheSentence:
 
         def said(*chosen):
             """The sentence naming *chosen* of them."""
-            # Pylint: ``protected-access`` -- the words alone, as above.
-            return grid_view_service._redemption_note(  # pylint: disable=protected-access
+            return card_payment_notes.lowered_in_words(
                 LoweredPayment(
                     dated_on=_FEB_13, less=_25,
                     redemptions=tuple(redemptions[at] for at in chosen),

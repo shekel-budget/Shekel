@@ -150,7 +150,8 @@ def _row(  # pylint: disable=too-many-arguments
     reads), the due date the case names, and the status, flags and scenario
     that decide whether it is evidence.  The engine writes into the baseline;
     a what-if row is moved after the fact, which is the one axis that case is
-    about.
+    about.  A settled status is laid by hand, with no payment under it: the
+    backfill reads neither.
     """
     txn = generate_row_of(template, period)
     txn.amount_ownership = AmountOwnership.own(Decimal(amount))

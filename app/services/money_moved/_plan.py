@@ -2,7 +2,7 @@
 
 The loads next door start from an account or an owner.  These start from a PLAN, a bill, an
 envelope or a transfer, and answer what a screen or a forecast asks of it: what was spent on
-it it (:func:`spent_on`), which purchases it holds (:func:`purchases_of`), its one payment
+it (:func:`spent_on`), which purchases it holds (:func:`purchases_of`), its one payment
 (:func:`payment_of`), the two together (:func:`recorded_for`), and which plans hold any
 (:func:`holds_money`).
 

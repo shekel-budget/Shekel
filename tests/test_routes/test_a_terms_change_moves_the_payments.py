@@ -482,6 +482,9 @@ class TestOnlyThePaymentsFollowingTheseDatesMove:
     ):
         """An archived payment's rows stay as the archive left them; its line is restated.
 
+        The page says nothing of it: the archive hid its payments, and it said "The Jan 27,
+        2026 payment you deleted stays deleted" of each.
+
         It starts Jan 21, so Jan 27's payment is its first and is Jan 20's now.  Brought
         back, its payments are each due on a 20th, that one among them.
         """
@@ -502,6 +505,8 @@ class TestOnlyThePaymentsFollowingTheseDatesMove:
             )
 
             assert response.status_code == 302
+            _the_archive, terms_saved = _flashes(auth_client)
+            assert terms_saved.startswith("Card terms saved. Your next statement closes ")
             assert _due_days(card) == [(_TERMS_FROM, 20)]
             db.session.expire_all()
             assert sorted(

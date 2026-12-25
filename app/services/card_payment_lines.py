@@ -57,6 +57,7 @@ from app.services.recurrence import (
     EndsOnDate,
     OccurrencePlacement,
     RecurrenceSpec,
+    definition_recurs,
     ends_before_its_first,
     place,
     reauthor_rule,
@@ -333,7 +334,7 @@ def _follow(
     if new != old:
         reauthor_rule(rule, new, calendar)
         db.session.flush()
-    if ctx.scenario is None or not template.recurs:
+    if ctx.scenario is None or not definition_recurs(template):
         return None
     older = _older_changing(template, move, new, ctx)
     _move_the_older(template, older, new, ctx)

@@ -10,6 +10,7 @@ from app.models.transaction import Transaction
 from app.services import balance_at, status_seam, transaction_service
 from app.services.statement_match import NewEnvelope
 
+from tests._events import events_of, payment_of
 from tests._ledger_reads import linked_key_of, nets_by_key_and_day
 from tests._paid_on import paid_on
 from tests._test_helpers import an_entered_day
@@ -23,7 +24,7 @@ from tests.test_services.test_statement_match._builders import (
     an_import,
 )
 
-from ._helpers import _batch, _creation
+from ._helpers import _batch, _creation, _what_moved
 
 
 def _balance(seed_user, day):
@@ -104,7 +105,7 @@ class TestOnePressMintsOneEnvelopePerAnswerPerPeriod:
             name="Home Improvement",
         ).all()
         assert len(envelopes) == 1
-        assert sorted(entry.amount for entry in envelopes[0].entries) == [
+        assert sorted(one.amount for one in events_of(envelopes[0])) == [
             Decimal("30.00"), Decimal("45.00"),
         ]
 
@@ -255,7 +256,7 @@ class TestOnePressMintsOneEnvelopePerAnswerPerPeriod:
         envelope = db.session.query(Transaction).filter_by(
             name="Home Improvement",
         ).one()
-        assert [entry.amount for entry in envelope.entries] == [
+        assert [one.amount for one in events_of(envelope)] == [
             Decimal("45.00"),
         ]
 
@@ -349,7 +350,7 @@ class TestAConvergedEnvelopeClosesOnTheLatestDayItHolds:
         envelope = db.session.query(Transaction).filter_by(
             name="Home Improvement",
         ).one()
-        assert envelope.covering_movements == []
+        assert payment_of(envelope) is None
         assert paid_on(envelope, envelope.account_id) == Decimal("0.00")
         assert _balance(seed_user, later + timedelta(days=2)) == (
             before - Decimal("75.00")
@@ -385,7 +386,7 @@ class TestAConvergedEnvelopeClosesOnTheLatestDayItHolds:
         assert status_seam.recorded_settlement(envelope) == status_seam.Settlement(
             None, None,
         )
-        assert envelope.covering_movements == []
+        assert payment_of(envelope) is None
         statement = an_import(seed_user)
         line = a_bank_line(
             seed_user, statement, amount="-20.00",
@@ -423,11 +424,6 @@ class TestConvergingMovesTheSameMoneyAsNotConverging:
         """Return the money facts both paths must agree on."""
         account = seed_user["account"]
         ctx = balance_at.BalanceContext.build(seed_user["user"].id)
-        entries = _db.session.execute(_db.text(
-            "SELECT e.description, e.amount, e.purchased_on, e.settled_on"
-            "  FROM budget.transaction_entries e"
-            " ORDER BY e.amount, e.settled_on"
-        )).all()
         return {
             "balances": {
                 day.isoformat(): str(
@@ -435,7 +431,7 @@ class TestConvergingMovesTheSameMoneyAsNotConverging:
                 )
                 for day in days
             },
-            "entries": [tuple(str(v) for v in row) for row in entries],
+            "events": _what_moved(),
             "ledger": nets_by_key_and_day(_db.session, seed_user["scenario"].id),
         }
 
@@ -483,7 +479,7 @@ class TestConvergingMovesTheSameMoneyAsNotConverging:
         _db.session.expire_all()
 
         assert converged["balances"] == separate["balances"]
-        assert converged["entries"] == separate["entries"]
+        assert converged["events"] == separate["events"]
         assert converged["ledger"] == separate["ledger"]
         # The figures, or that comparison could hold between two empty ledgers:
         # each purchase books its own line on the day its line posted.

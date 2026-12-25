@@ -78,14 +78,14 @@ def _two_charges(seed_user, *, days_apart=0, other="Shell"):
     )
 
 
-def _the_line(seed_user, line, *, taken_by, row):
+def _the_line(seed_user, line, *, taken_by, row_id):
     """Return the pass, and *line* in it, having checked the premise.
 
     Args:
         seed_user: The seeded user bundle.
         line: The charge that is asked about.
         taken_by: The other charge.
-        row: The purchase or bill the other charge must be suggested for.
+        row_id: The purchase or bill the other charge must be suggested for.
 
     Returns:
         ``(review, creatable line)``.
@@ -95,7 +95,7 @@ def _the_line(seed_user, line, *, taken_by, row):
         proposal for proposal in review.proposals
         if proposal.lines[0].line_id == taken_by.id
     ]
-    assert [one.row_id for one in proposal.rows] == [row.id], (
+    assert [one.row_id for one in proposal.rows] == [row_id], (
         "the case is about a row the other charge took"
     )
     [item] = [
@@ -117,11 +117,11 @@ class TestTheRowCountsForTheStoreItNames:
         )
         shell, food_lion = _two_charges(seed_user)
 
-        _, item = _the_line(seed_user, food_lion, taken_by=shell, row=logged)
+        _, item = _the_line(seed_user, food_lion, taken_by=shell, row_id=logged.ref)
         held = item.already_held
 
         assert held is not None
-        assert [row.row_id for row in held.rows] == [logged.id]
+        assert [row.row_id for row in held.rows] == [logged.ref]
         assert held.named_for_merchant == ()
         assert held.inside_destination == ()
         assert held.total == Decimal("-50.00")
@@ -142,7 +142,7 @@ class TestTheRowCountsForTheStoreItNames:
         a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
         shell, food_lion = _two_charges(seed_user)
 
-        _, item = _the_line(seed_user, food_lion, taken_by=shell, row=logged)
+        _, item = _the_line(seed_user, food_lion, taken_by=shell, row_id=logged.ref)
 
         assert item.verdict.withheld == (
             "your records already hold $50.00 leaving that you have matched "
@@ -165,10 +165,10 @@ class TestTheRowCountsForTheStoreItNames:
         )
         shell, food_lion = _two_charges(seed_user)
 
-        _, item = _the_line(seed_user, food_lion, taken_by=shell, row=logged)
+        _, item = _the_line(seed_user, food_lion, taken_by=shell, row_id=logged.ref)
         held = item.already_held
 
-        assert [row.row_id for row in held.rows] == [free.id, logged.id]
+        assert [row.row_id for row in held.rows] == [free.ref, logged.ref]
         assert held.total == Decimal("-101.00")
         assert held.suggested_for(held.rows[0]) is None
         assert held.suggested_for(held.rows[1]).line_id == shell.id
@@ -187,7 +187,7 @@ class TestOnlyTheNameTakesARowBack:
         a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
         shell, food_lion = _two_charges(seed_user)
 
-        _, item = _the_line(seed_user, food_lion, taken_by=shell, row=logged)
+        _, item = _the_line(seed_user, food_lion, taken_by=shell, row_id=logged.ref)
 
         assert item.already_held is None
 
@@ -199,7 +199,7 @@ class TestOnlyTheNameTakesARowBack:
         )
         first, second = _two_charges(seed_user, other=MERCHANT)
 
-        _, item = _the_line(seed_user, second, taken_by=first, row=logged)
+        _, item = _the_line(seed_user, second, taken_by=first, row_id=logged.ref)
 
         assert item.already_held is None
 
@@ -218,7 +218,7 @@ class TestOnlyTheNameTakesARowBack:
         )
         shell, food_lion = _two_charges(seed_user, days_apart=days_apart)
 
-        _, item = _the_line(seed_user, food_lion, taken_by=shell, row=logged)
+        _, item = _the_line(seed_user, food_lion, taken_by=shell, row_id=logged.ref)
 
         assert (item.already_held is not None) is counts
 
@@ -238,7 +238,7 @@ class TestOnlyTheNameTakesARowBack:
         shell, food_lion = _two_charges(seed_user)
 
         review, item = _the_line(
-            seed_user, food_lion, taken_by=shell, row=bill,
+            seed_user, food_lion, taken_by=shell, row_id=bill.id,
         )
 
         assert item.already_held is None
@@ -261,7 +261,7 @@ class TestTheMatchPaneOffersIt:
         )
         shell, food_lion = _two_charges(seed_user)
         review, item = _the_line(
-            seed_user, food_lion, taken_by=shell, row=logged,
+            seed_user, food_lion, taken_by=shell, row_id=logged.ref,
         )
 
         offered = MatchCandidates.of(a_scope(seed_user), review, item.line)
@@ -274,8 +274,8 @@ class TestTheMatchPaneOffersIt:
             held.row.row_id for held in review.held_rows.rows
             if held.row.kind is RowKind.PURCHASE
         ]
-        assert set(purchases) == {logged.id, free.id}
-        assert [row.row_id for row in offered.matching("50.00")] == [logged.id]
+        assert set(purchases) == {logged.ref, free.ref}
+        assert [row.row_id for row in offered.matching("50.00")] == [logged.ref]
 
     def test_the_line_it_was_suggested_FOR_is_not_offered_it_again(
         self, app, db, seed_user,
@@ -287,7 +287,7 @@ class TestTheMatchPaneOffersIt:
         )
         shell, food_lion = _two_charges(seed_user)
         review, _ = _the_line(
-            seed_user, food_lion, taken_by=shell, row=logged,
+            seed_user, food_lion, taken_by=shell, row_id=logged.ref,
         )
 
         offered = MatchCandidates.of(
@@ -295,7 +295,7 @@ class TestTheMatchPaneOffersIt:
             review.card_subject(shell.id).line,
         )
 
-        assert logged.id not in {
+        assert logged.ref not in {
             row.row_id for row in offered.every
             if row.kind is RowKind.PURCHASE
         }
@@ -305,7 +305,7 @@ class TestTheMatchPaneOffersIt:
         it.  Food Lion's card was told there was nothing to match against."""
         bill = a_transaction(seed_user, name=MERCHANT, amount="50.00")
         shell, food_lion = _two_charges(seed_user)
-        review, _ = _the_line(seed_user, food_lion, taken_by=shell, row=bill)
+        review, _ = _the_line(seed_user, food_lion, taken_by=shell, row_id=bill.id)
         assert review.held_rows.unexplained == ()
 
         [card] = [

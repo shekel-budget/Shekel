@@ -33,7 +33,6 @@ from app.models.statement_import import (
     BankStatementLine,
     StatementImport,
 )
-from app.models.statement_match import StatementMatch
 from app.services import entry_service, statement_match
 from app.services.statement_import import (
     StatementLineConflict,
@@ -44,6 +43,7 @@ from app.services.statement_import import (
 )
 from app.services.statement_import._reads import orphan_merchants_by_import
 
+from tests._events import event, matches
 from tests._explained import lines_explained_on, payment_is_explained
 from tests._test_helpers import capture_sql_statements
 from tests.test_services.test_statement_match._builders import (
@@ -232,7 +232,7 @@ class TestTheMatchIsReleasedWhole:
 
         assert removal.match_released is True
         assert removal.freed_lines == 0
-        assert db.session.query(StatementMatch).count() == 0
+        assert not matches()
         assert not payment_is_explained(txn)
 
     def test_a_match_naming_TWO_lines_frees_the_other_and_says_so(
@@ -265,7 +265,7 @@ class TestTheMatchIsReleasedWhole:
         removal = _remove(seed_user, going.id)
 
         assert removal.freed_lines == 1
-        assert db.session.query(StatementMatch).count() == 0
+        assert not matches()
         assert _rows(db, "budget.bank_statement_lines", "id", kept.id) == 1
         assert lines_explained_on(seed_user["account"].id) == frozenset()
 
@@ -290,9 +290,7 @@ class TestTheMatchIsReleasedWhole:
         assert (removal.rows_removed, removal.cash_removed) == (
             2, Decimal("-25.00"),
         )
-        assert _rows(
-            db, "budget.transaction_entries", "id", created.entry_id,
-        ) == 0
+        assert event(created.entry_id) is None
 
     def test_a_refusing_release_BLOCKS_the_whole_act(
         self, app, db, seed_user,
@@ -321,10 +319,8 @@ class TestTheMatchIsReleasedWhole:
 
         assert str(caught.value) == preview.blocked
         assert _rows(db, "budget.bank_statement_lines", "id", line.id) == 1
-        assert db.session.query(StatementMatch).count() == 1
-        assert _rows(
-            db, "budget.transaction_entries", "id", created.entry_id,
-        ) == 1
+        assert len(matches()) == 1
+        assert event(created.entry_id) is not None
 
 
 class TestTheBalancesWorkedOutOverItsDayAreWithdrawn:

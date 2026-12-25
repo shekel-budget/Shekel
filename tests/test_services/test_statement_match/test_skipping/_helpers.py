@@ -4,10 +4,10 @@
 """
 
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import bank_agreement
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import Tab, reconcile_page, skip_line
+from tests._events import all_events
 from tests._ledger_reads import nets_by_key_and_day
 
 from tests.test_services.test_statement_match._builders import a_scope
@@ -86,22 +86,22 @@ def _skip(seed_user, line):
 
 
 def _money_snapshot(db, seed_user):
-    """Return how many rows the two money tables hold, and the ledger, right now.
+    """Return how many budget rows there are, every event, and the ledger, right now.
 
-    **The two the app records a movement in**, a transaction and a purchase against one,
-    COUNTED: the claim is that this door writes NONE of them, an absence a count states
-    exactly and a field comparison only for the rows it looked at.  Beside them the
-    worked-out ledger, net per chart account and day, which any record that books money moves.
+    The claim is that this door writes NONE of them.  The rows are COUNTED, an absence a
+    count states exactly; the events are held whole.  Beside them the worked-out ledger,
+    net per chart account and day, which any record that books money moves.
 
     Args:
         db: The session fixture.
         seed_user: The seeded user bundle, whose scenario's ledger is read.
 
     Returns:
-        A dict of table name to row count, and ``"ledger"`` to the nets.
+        A dict of ``"transactions"`` to their count, ``"events"`` to every event, and
+        ``"ledger"`` to the nets.
     """
     return {
         "transactions": db.session.query(Transaction).count(),
-        "transaction_entries": db.session.query(TransactionEntry).count(),
+        "events": all_events(),
         "ledger": nets_by_key_and_day(db.session, seed_user["scenario"].id),
     }

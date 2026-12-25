@@ -18,7 +18,6 @@ import logging
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.statement_match import StatementMatchCreation
 from app.models.transaction import Transaction
 from app.services import account_service, match_press, match_withdrawal
 from app.services import statement_match, transfer_service
@@ -29,6 +28,7 @@ from app.services.statement_match._resolve import resolve_lines, resolve_rows
 from app.services.statement_match._sentence import for_accepted
 from app.services.statement_match._verbs import Verb
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
+from tests._events import Plan, made_by
 from tests._test_helpers import (
     create_transfer,
     open_books_before_the_first_assertion,
@@ -124,19 +124,14 @@ class TestTheWriterRecordsTheTransfer:
         """Its own column alone; the act's account and owner; the revision as handed."""
         transfer = _a_transfer(seed_user, _savings(seed_user))
 
-        accepted, _, handed = _an_act_that_made(seed_user, transfer)
+        _, line, handed = _an_act_that_made(seed_user, transfer)
 
-        (creation,) = db.session.query(StatementMatchCreation).filter_by(
-            match_id=accepted.match_id,
-        ).all()
-        assert (
-            creation.transfer_id, creation.transaction_id,
-            creation.transaction_entry_id,
-        ) == (transfer.id, None, None)
-        assert (creation.account_id, creation.user_id) == (
+        (made,) = made_by(line.id)
+        assert made.what == Plan(transfer.id, is_transfer=True)
+        assert (made.account_id, made.owner_id) == (
             seed_user["account"].id, seed_user["user"].id,
         )
-        assert creation.created_version_id == handed
+        assert made.version == handed
 
 
 class TestTheRegisterSaysTransferred:

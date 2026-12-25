@@ -13,7 +13,6 @@ from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import (
     entry_service,
     statement_match,
@@ -25,7 +24,7 @@ from app.models.statement_match import StatementMatch, StatementMatchCreation
 from app.services.statement_match._acts import shares_named
 from app.services.statement_match._release import planned_removals
 
-from tests._events import planted, reopened
+from tests._events import event, planted, reopened
 from tests._paid_on import paid_on
 from tests.test_services.test_statement_match._builders import (
     a_purchase,
@@ -91,7 +90,7 @@ class TestTheSettledParentRuleIsTheArithmetic:
         assert paid_on(envelope, envelope.account_id) == Decimal("0.00")
         assert _posted_total(seed_user) == Decimal("822.04")
 
-        entry_service.delete_entry(doomed.id, seed_user["user"].id)
+        entry_service.delete_entry(doomed.ref, seed_user["user"].id)
         db.session.flush()
         db.session.expire(envelope)
 
@@ -121,12 +120,12 @@ class TestTheSettledParentRuleIsTheArithmetic:
         assert [
             (flight.side.id, flight.amount)
             for flight in on_its_way(account_id, scenario_id)
-        ] == [(doomed.id, Decimal("-57.96"))]
+        ] == [(doomed.ref, Decimal("-57.96"))]
 
-        entry_service.delete_entry(doomed.id, seed_user["user"].id)
+        entry_service.delete_entry(doomed.ref, seed_user["user"].id)
         db.session.flush()
 
-        assert db.session.get(TransactionEntry, doomed.id) is None
+        assert event(doomed.ref) is None
         db.session.expire(envelope)
         assert paid_on(envelope, envelope.account_id) == Decimal("0.00")
         assert on_its_way(account_id, scenario_id) == []
@@ -155,20 +154,20 @@ class TestTheSettledParentRuleIsTheArithmetic:
             seed_user, name="Groceries", amount="500.00", is_envelope=True,
             status=StatusEnum.DONE, settled_on=start + timedelta(days=1),
         )
-        doomed = db.session.get(TransactionEntry, planted(
+        doomed = planted(
             envelope, Decimal("57.96"), start, bank_day=start + timedelta(days=1),
             description="Walmart",
             reason="the app adds no purchase to a bill paid at a fixed figure",
-        ).ref)
+        )
         db.session.flush()
         assert status_seam.recorded_settlement(envelope).source is (
             MovementFigureSourceEnum.RESOLVED
         )
 
         with pytest.raises(ValidationError, match="records a fixed figure"):
-            entry_service.delete_entry(doomed.id, seed_user["user"].id)
+            entry_service.delete_entry(doomed.ref, seed_user["user"].id)
 
-        assert db.session.get(TransactionEntry, doomed.id) is not None
+        assert event(doomed.ref) is not None
 
     def test_a_PROJECTED_parent_is_unaffected(self, app, db, seed_user):
         """The rule speaks only about a settled row; an open one is untouched."""
@@ -178,10 +177,10 @@ class TestTheSettledParentRuleIsTheArithmetic:
         doomed = a_purchase(seed_user, envelope, amount="57.96")
         db.session.flush()
 
-        entry_service.delete_entry(doomed.id, seed_user["user"].id)
+        entry_service.delete_entry(doomed.ref, seed_user["user"].id)
         db.session.flush()
 
-        assert db.session.get(TransactionEntry, doomed.id) is None
+        assert event(doomed.ref) is None
 
 
 class TestTheDeleteRemovesTheRowItWasHANDED:

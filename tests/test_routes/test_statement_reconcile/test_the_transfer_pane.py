@@ -23,6 +23,7 @@ from app.services.statement_match._verbs import (
 )
 from app.utils.dates import display_today
 from app.utils.log_events import EVT_STATEMENT_BATCH_APPLIED
+from tests._events import matches
 from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
@@ -38,7 +39,6 @@ from tests.test_services.test_statement_match.test_transfer._helpers import (
     a_line,
     a_savings,
     a_savings_opening_after,
-    matches_of,
     other_books_refusal,
     transfers_of,
 )
@@ -269,7 +269,7 @@ class TestThePressFromThePagesOwnBytes:
         assert transfer.to_account_id == savings.id
         assert transfer_amount(transfer) == MOVED
         assert transfer.status.is_settled
-        assert len(matches_of(seed_user)) == 1
+        assert len(matches()) == 1
 
     def test_the_pass_is_logged_as_one_item_and_one_transfer(
         self, app, auth_client, seed_user, caplog,
@@ -315,7 +315,7 @@ class TestThePressFromThePagesOwnBytes:
 
         assert response.status_code == 200
         assert transfers_of(seed_user) == []
-        assert matches_of(seed_user) == []
+        assert not matches()
 
     def test_unanswered_it_is_refused_and_ticked_separate_it_is_made(
         self, app, auth_client, seed_user,

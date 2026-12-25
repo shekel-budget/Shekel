@@ -47,6 +47,7 @@ from app.services import (
 from app.services.statement_match import accept_match
 from app.services.transaction_service import settle_transaction
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
+from tests._events import event
 from tests._explained import lines_explained_on
 from tests._test_helpers import (
     an_entered_day,
@@ -511,7 +512,7 @@ class TestEveryDoorWithdrawsTheActItself:
             line = _line(seed_user, "-25.00", "KROGER")
             scope = a_scope(seed_user)
             accepted = accept_match(
-                a_submission(scope, lines=[line], entries=[purchase]), scope,
+                a_submission(scope, lines=[line], entries=[event(purchase.id)]), scope,
             )
             db.session.commit()
 

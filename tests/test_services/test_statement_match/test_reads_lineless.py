@@ -58,7 +58,7 @@ def _planted_lineless(db, seed_user):
         seed_user: The seeded user bundle.
 
     Returns:
-        The transaction the act still claims.
+        The id the app names the act by.
     """
     from app.services import statement_match
     from ._builders import a_scope, a_submission
@@ -82,7 +82,7 @@ def _planted_lineless(db, seed_user):
     )
     db.session.flush()
     db.session.expire_all()
-    return txn
+    return accepted.match_id
 
 
 class TestALinelessActDoesNotBreakTheScreen:
@@ -122,7 +122,7 @@ class TestALinelessActDoesNotBreakTheScreen:
         """
         import logging
 
-        _planted_lineless(db, seed_user)
+        match_id = _planted_lineless(db, seed_user)
 
         with caplog.at_level(logging.ERROR):
             accepted_counts(seed_user["user"].id, seed_user["account"].id)
@@ -138,15 +138,7 @@ class TestALinelessActDoesNotBreakTheScreen:
         # no release control exists for it, so the log is the only route to
         # the row -- and a first version of this alarm carried the count
         # alone, which tells an operator how many rows they cannot find.
-        assert raised[0].__dict__.get("match_ids") == [
-            db.session.execute(
-                db.text(
-                    "SELECT id FROM budget.statement_matches"
-                    " WHERE account_id = :account_id"
-                ),
-                {"account_id": seed_user["account"].id},
-            ).scalar_one(),
-        ]
+        assert raised[0].__dict__.get("match_ids") == [match_id]
 
     def test_the_FOLD_no_longer_needs_a_guard_of_its_own(
         self, app, db, seed_user,

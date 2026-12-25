@@ -1,10 +1,14 @@
 """The helpers and constants every part of this package shares: the module-level helpers of
-``tests/test_services/test_statement_match/test_batch.py``, moved verbatim by ``tools/split``.
+``tests/test_services/test_statement_match/test_batch.py``, moved verbatim by ``tools/split``,
+and :func:`_what_moved`, what two runs of the same acts are compared by.
 """
 
+from app.extensions import db
+from app.models.transaction import Transaction
 from app.services import statement_match
 from app.services.statement_match import PurchaseCreation, Consent, ReviewedBatch
 
+from tests._events import all_events
 from tests.test_services.test_statement_match._builders import (
     a_scope,
     a_submission,
@@ -67,4 +71,26 @@ def _creation(seed_user, line, *, transaction_id=None, new_envelope=None):
         line_id=line.id,
         transaction_id=transaction_id,
         new_envelope=new_envelope,
+    )
+
+
+def _what_moved():
+    """Return every event stored, as what two runs of the same acts must agree on.
+
+    No id is in it: what a run creates takes the next one, and rolling the run back
+    does not hand it back, so the second run's differ and nothing about its money does.
+
+    Returns:
+        A sorted list, one tuple of texts an event: the plan it was for, what it is and
+        is called, how much and who said so, and the days and balance the tables hold
+        for it.
+    """
+    names = {txn.id: txn.name for txn in db.session.query(Transaction)}
+    return sorted(
+        (
+            names[share.plan.id], one.kind.value, one.description,
+            str(share.amount), share.said_by.value, str(one.held_happened_on),
+            str(one.side.held_bank_day), str(one.side.in_balance_id),
+        )
+        for one in all_events() for share in one.shares
     )

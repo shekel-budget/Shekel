@@ -17,6 +17,7 @@ from app.services.statement_match import accept_match, candidates_for
 from app.services.statement_match import RowKind, _accepted_view, _valuation
 from app.services.transaction_service import settle_transaction
 
+from tests._events import payment_of
 from tests._cards import add_savings
 from tests._paid_on import paid_on
 
@@ -91,12 +92,12 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
 
             assert self._offered_for(seed_user, checking.id, txn) == []
             (on_savings,) = self._offered_for(seed_user, savings.id, txn)
-            (movement,) = txn.covering_movements
+            paid = payment_of(txn)
             assert on_savings.kind is RowKind.SETTLEMENT
-            assert on_savings.row_id == movement.id
+            assert on_savings.row_id == paid.ref
             assert on_savings.cash_amount == -_HOTEL
             assert on_savings.is_settled is True
-            assert on_savings.bank_day.civil == txn.settled_on
+            assert on_savings.bank_day.civil == paid.happened_on
             assert on_savings.label == f"{txn.name} (budgeted on {checking.name})"
             period = pay_calendar.calendar_for(
                 seed_user["user"].id,
@@ -148,8 +149,8 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             assert _valuation.repriced(on_savings, calendar, basis, savings.id) == on_savings
             assert _valuation.repriced(on_savings, calendar, basis, checking.id) is None
             register = _accepted_view._accepted_row  # pylint: disable=protected-access
-            paid = register(share_of(movement), txn.settled_on)
-            assert (paid.cash_amount, paid.agrees) == (-_HOTEL, True)
+            shown = register(share_of(movement), payment_of(txn).happened_on)
+            assert (shown.cash_amount, shown.agrees) == (-_HOTEL, True)
 
     def test_a_payment_moved_elsewhere_leaves_its_match_and_is_refused_at_re_pricing(
         self, app, seed_user, seed_periods,

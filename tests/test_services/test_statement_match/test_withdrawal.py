@@ -54,12 +54,7 @@ from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.ref import AccountType
-from app.models.statement_match import (
-    StatementMatch,
-    StatementMatchCreation,
-)
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import (
     account_service,
     entry_service,
@@ -70,6 +65,7 @@ from app.services import (
     transfer_service,
 )
 
+from tests._events import all_made, event, events_of, match_on, matches, payment_of
 from tests._explained import lines_explained_on
 from tests._test_helpers import open_books_before_the_first_assertion, typed
 from ._builders import (
@@ -238,12 +234,12 @@ class TestTheReadAndTheWriteAgree:
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement, amount="-178.32")
         txn = a_transaction(seed_user, name="Geico", amount="178.32")
-        accepted = _submit(seed_user, lines=[line], transactions=[txn])
+        _submit(seed_user, lines=[line], transactions=[txn])
 
         match_withdrawal.pending_for_rows([txn])
         db.session.flush()
 
-        assert db.session.get(StatementMatch, accepted.match_id) is not None
+        assert match_on(line.id) is not None
         assert line.id in _matched_line_ids(seed_user)
 
 
@@ -352,10 +348,10 @@ class TestEveryDoorThatRemovesARowWithdrawsItsMatches:
         # The X posts the lines its confirmation named (plan step
         # CC-5-4a-5, ruling R-CC127: "a test that submits exactly what the
         # page shows"), read through the list's own twin.
-        shown = entry_service.purchase_removals([envelope])[purchase.id]
+        shown = entry_service.purchase_removals([envelope])[purchase.ref]
         with match_press.Press(match_press.Shown(shown.line_ids)) as press:
             entry_service.delete_entry(
-                purchase.id, seed_user["user"].id,
+                purchase.ref, seed_user["user"].id,
                 press=press,
             )
         db.session.flush()
@@ -372,31 +368,17 @@ class TestEveryDoorThatRemovesARowWithdrawsItsMatches:
         """A transfer's two legs move together, and so do their matches.
 
         Measured on the developer's own dev database at 16 matched shadows.
-        The press is shown the lines the Checking side's RECORD holds, read
-        by this test's own query over the side links (ruling **R-BAL167**
-        class 4): the record hangs off the transfer since plan step
-        ``balance:X-bi-6-4d-2``, where it hung off the side's shadow row.
+        The press is shown the lines of the match the Checking side is in.
         """
         statement = an_import(seed_user)
         xfer = _a_transfer(seed_user)
         line = a_bank_line(seed_user, statement, amount="-500.00")
         _submit(seed_user, lines=[line], transfers=[xfer])
         assert line.id in _matched_line_ids(seed_user)
-        records = (
-            db.session.query(TransactionEntry)
-            .filter(
-                (TransactionEntry.expense_transfer_id == xfer.id)
-                | (TransactionEntry.income_transfer_id == xfer.id),
-                TransactionEntry.account_id == seed_user["account"].id,
-            )
-            .all()
-        )
+        match = match_on(line.id)
+        assert match.transfer_ids == {xfer.id}
 
-        with match_press.Press(match_press.Shown(
-                match_withdrawal.pending_for_movements(
-                    [record.id for record in records],
-                ).line_ids,
-            )) as press:
+        with match_press.Press(match_press.Shown(match.line_ids)) as press:
             transfer_service.delete_transfer(
                 xfer.id, seed_user["user"].id, soft=False,
                 press=press,
@@ -482,7 +464,9 @@ class TestAnActIsWITHDRAWNONLYWhenItLosesItsLastRow:
         line = a_bank_line(seed_user, statement, amount="-178.32")
         txn = a_transaction(seed_user, name="Geico", amount="178.32")
         _submit(seed_user, lines=[line], transactions=[txn])
-        assert txn.entries, "the accepted act names the row's payment"
+        assert match_on(line.id).event_refs == {payment_of(txn).ref}, (
+            "the accepted act names the row's payment"
+        )
 
         outcome = _delete(seed_user, txn)
 
@@ -493,9 +477,7 @@ class TestAnActIsWITHDRAWNONLYWhenItLosesItsLastRow:
         assert not accepted_acts(seed_user)
         tombstone = db.session.get(Transaction, txn.id)
         assert tombstone.is_deleted is True
-        assert db.session.query(TransactionEntry).filter_by(
-            transaction_id=txn.id,
-        ).count() == 0, "the tombstone holds nothing"
+        assert not events_of(tombstone), "the tombstone holds nothing"
 
 
 class TestKeptRowsCountsWhatSURVIVES:
@@ -513,7 +495,7 @@ class TestKeptRowsCountsWhatSURVIVES:
         """Deleting the envelope takes its purchase too, so nothing stays."""
         _, created = a_purchase_in_a_minted_envelope(seed_user)
         envelope = db.session.get(Transaction, created.transaction_id)
-        assert db.session.query(StatementMatchCreation).count() == 2, (
+        assert len(all_made()) == 2, (
             "the door records the purchase AND the container it minted"
         )
 
@@ -545,12 +527,12 @@ class TestKeptRowsCountsWhatSURVIVES:
         _, created = a_purchase_in_a_minted_envelope(seed_user)
         purchase_id = created.entry_id
         envelope_id = created.transaction_id
-        purchase = db.session.get(TransactionEntry, purchase_id)
+        envelope = db.session.get(Transaction, envelope_id)
 
         preview = match_withdrawal.pending_for_rows([])
         assert preview.kept_rows == 0
 
-        pending = match_withdrawal.pending_for_movements([purchase_id])
+        pending = entry_service.purchase_removals([envelope])[purchase_id]
         assert pending.kept_rows == 1, (
             "the envelope is not in the going set, so it STAYS"
         )
@@ -565,7 +547,7 @@ class TestKeptRowsCountsWhatSURVIVES:
         db.session.flush()
 
         assert db.session.get(Transaction, envelope_id) is not None
-        assert db.session.query(StatementMatchCreation).count() == 0, (
+        assert not all_made(), (
             "the act is gone, so both its creation records went with it"
         )
 
@@ -606,7 +588,7 @@ class TestTheInvariantHoldsThroughADoorThatDoesNotCallTheRule:
         # Committed first, so the rollback below undoes the refused
         # statement and nothing the fixture built.
         db.session.commit()
-        purchase_id = purchase.id
+        purchase_id = purchase.ref
 
         # The template door's own statement, verbatim in shape.
         with pytest.raises(IntegrityError) as refused:
@@ -617,11 +599,11 @@ class TestTheInvariantHoldsThroughADoorThatDoesNotCallTheRule:
         db.session.rollback()
 
         assert "fk_transaction_entries_transaction_id" in str(refused.value)
-        assert db.session.get(TransactionEntry, purchase_id) is not None
+        assert event(purchase_id) is not None
         assert line.id in _matched_line_ids(seed_user), (
             "the act still names its purchase, so the line stays explained"
         )
-        assert db.session.query(StatementMatch).count() == 1
+        assert len(matches()) == 1
 
 
 class TestReleasingAnActDoesNotWithdrawTwice:
@@ -657,7 +639,7 @@ class TestReleasingAnActDoesNotWithdrawTwice:
         assert db.session.get(Transaction, created.transaction_id) is None, (
             "the emptied container it minted goes with it"
         )
-        assert db.session.query(StatementMatch).count() == 0
+        assert not matches()
         assert line.id not in _matched_line_ids(seed_user)
 
     def test_a_purchase_ANOTHER_act_matched_keeps_the_container_and_that_act(
@@ -683,32 +665,32 @@ class TestReleasingAnActDoesNotWithdrawTwice:
         )
         envelope = db.session.get(Transaction, created.transaction_id)
         version_before = envelope.version_id
-        hand = entry_service.create_entry(
+        hand = event(entry_service.create_entry(
             envelope.id, seed_user["user"].id, entry_service.EntryDetails(
                 figure=typed(Decimal("7.00")), description="Hand purchase",
                 purchased_on=day,
             ),
-        )
+        ).id)
         db.session.flush()
         assert envelope.version_id == version_before
         second_line = a_bank_line(
             seed_user, statement, amount="-7.00", posted_on=day,
         )
-        second = _submit(seed_user, lines=[second_line], entries=[hand])
+        _submit(seed_user, lines=[second_line], entries=[hand])
 
         released = statement_match.release_match(
             created.match_id, seed_user["user"].id, seed_user["account"].id,
         )
         db.session.flush()
 
-        assert db.session.get(StatementMatch, second.match_id) is not None, (
+        assert match_on(second_line.id) is not None, (
             "releasing one act took another with it"
         )
         assert released.removed_rows == 1
         assert released.kept_containers == 1
-        assert db.session.get(TransactionEntry, created.entry_id) is None
+        assert event(created.entry_id) is None
         assert db.session.get(Transaction, envelope.id) is not None
-        assert db.session.get(TransactionEntry, hand.id) is not None
+        assert event(hand.ref) is not None
         matched = _matched_line_ids(seed_user)
         assert second_line.id in matched
         assert line.id not in matched

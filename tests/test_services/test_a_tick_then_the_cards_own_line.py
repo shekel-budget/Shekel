@@ -113,7 +113,7 @@ def _match(seed_user, card, movement, kind, *, posted_on):
     scope = a_scope(seed_user, account=card)
     movement = _fresh(movement)
     members = (
-        {"entries": [movement]} if kind == _PURCHASE
+        {"entries": [event(movement.id)]} if kind == _PURCHASE
         else {"transactions": [db.session.get(Transaction, movement.transaction_id)]}
     )
     accept_match(a_submission(scope, lines=[line], **members), scope)

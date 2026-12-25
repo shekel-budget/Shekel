@@ -13,6 +13,8 @@ from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.pay_period import PayPeriod
+from app.models.transaction import Transaction
+from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import derived_amount_basis
 from app.services import statement_match
@@ -601,7 +603,7 @@ def a_submission(
     a side whose money has moved is offered as its dated record, a
     SETTLEMENT (ruling **R-BAL80**), which hangs off the transfer by its side
     link since that leaf, where a case handed the side's shadow row in
-    *transactions* until then (its ``covering_movements`` is empty now).
+    *transactions* until then.
     Ruling **R-BAL167**'s class 4, a shared helper re-expressed.
 
     Args:
@@ -617,7 +619,7 @@ def a_submission(
             stale.
         transactions: Transaction rows, each resolved to the subject the
             screen offers for it.
-        entries: Purchase rows.
+        entries: Purchases, each the :class:`~tests._events.Event` it is.
         transfers: Transfer rows, each ticked as its leg on the scope's
             account (leaf ``balance:X-bi-6-4c-1``), or as that side's record
             once it is paid (leaf ``balance:X-bi-6-4d-2``).
@@ -631,7 +633,7 @@ def a_submission(
             reason the reviewed row state is read off the scope rather than
             invented.
         attributed: Which member carries that difference, as a
-            ``(kind, orm_row)`` pair, or ``None`` for the ordinary case where
+            ``(kind, row)`` pair, or ``None`` for the ordinary case where
             the owner named none (plan step ``bank_import:X-gj-3a``).
 
             **Resolved out of the rows this submission already carries**,
@@ -665,41 +667,19 @@ def a_submission(
         + [(RowKind.LEG, transfer) for transfer in transfers]
     )
     rows = set()
-    for kind, orm_row in wanted:
-        candidate = offered.get((kind, orm_row.id))
-        if candidate is None and kind is RowKind.TRANSACTION:
-            # The row's payment, where the screen offers that instead
-            # (ruling **R-CC43**; the docstring's second paragraph).
-            candidate = next(
-                (
-                    offered[(RowKind.SETTLEMENT, movement.id)]
-                    for movement in orm_row.covering_movements
-                    if (RowKind.SETTLEMENT, movement.id) in offered
-                ),
-                None,
-            )
-        if candidate is None and kind is RowKind.LEG:
-            # The paid side's record, where the screen offers that instead
-            # (the docstring's fourth paragraph): only the side on the
-            # scope's account can be offered here.
-            candidate = next(
-                (
-                    offered[(RowKind.SETTLEMENT, movement.id)]
-                    for movement in (
-                        *orm_row.expense_movements, *orm_row.income_movements,
-                    )
-                    if (RowKind.SETTLEMENT, movement.id) in offered
-                ),
-                None,
-            )
+    for kind, what in wanted:
+        row_id, version_id = _named(what)
+        candidate = offered.get((kind, row_id))
+        if candidate is None:
+            candidate = _its_payment(scope, kind, row_id)
         if candidate is not None:
             rows.add(as_reviewed(candidate))
             continue
         rows.add(ReviewedRow(
             kind=kind,
-            row_id=orm_row.id,
+            row_id=row_id,
             cash_amount=Decimal("0.00"),
-            version_id=orm_row.version_id,
+            version_id=version_id,
         ))
     assert residual is not None or attributed is None, (
         "a member cannot be named without a figure: the consent is one value "
@@ -721,12 +701,58 @@ def a_submission(
     )
 
 
+def _named(what):
+    """Return what the screen names *what* by, and its counter.
+
+    Args:
+        what: A transaction or a transfer, or a purchase as the
+            :class:`~tests._events.Event` it is.
+
+    Returns:
+        ``(id, version_id)``.
+    """
+    if isinstance(what, (Transaction, Transfer)):
+        return what.id, what.version_id
+    return what.ref, what.record.version
+
+
+def _its_payment(scope, kind, row_id):
+    """Return the payment the screen offers in place of a settled row or transfer.
+
+    A settled row is offered as its payment (ruling **R-CC43**), and a paid
+    transfer as its side's record on the scope's account, the only side that
+    can be offered here (:func:`a_submission`'s third and fifth paragraphs).
+
+    Args:
+        scope: The pass being submitted against.
+        kind: What the row was ticked as while it was open.
+        row_id: The row's id, or the transfer's.
+
+    Returns:
+        The :class:`~app.services.statement_match.CandidateRow`, or ``None``
+        where the screen offers none: a purchase is only ever itself.
+    """
+    parent = {
+        RowKind.TRANSACTION: "transaction_id", RowKind.LEG: "transfer_id",
+    }.get(kind)
+    if parent is None:
+        return None
+    return next(
+        (
+            row for row in scope.candidates.rows
+            if row.kind is RowKind.SETTLEMENT and getattr(row, parent) == row_id
+        ),
+        None,
+    )
+
+
 def _attribution(rows, attributed):
     """Return the submitted row an attribution names, or ``None``.
 
     Args:
         rows: The reviewed rows this submission carries.
-        attributed: A ``(kind, orm_row)`` pair, or ``None``.
+        attributed: A ``(kind, row)`` pair, the row as :func:`_named` takes
+            it, or ``None``.
 
     Returns:
         The matching :class:`~app.services.statement_match.ReviewedRow` from
@@ -736,11 +762,12 @@ def _attribution(rows, attributed):
     """
     if attributed is None:
         return None
-    kind, orm_row = attributed
+    kind, what = attributed
+    row_id, version_id = _named(what)
     for row in rows:
-        if row.kind is kind and row.row_id == orm_row.id:
+        if row.kind is kind and row.row_id == row_id:
             return row
     return ReviewedRow(
-        kind=kind, row_id=orm_row.id, cash_amount=Decimal("0.00"),
-        version_id=orm_row.version_id,
+        kind=kind, row_id=row_id, cash_amount=Decimal("0.00"),
+        version_id=version_id,
     )

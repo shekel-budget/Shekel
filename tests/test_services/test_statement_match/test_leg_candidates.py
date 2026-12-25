@@ -58,6 +58,7 @@ from app.services.statement_match import (
 from app.services.statement_match._acts import acts_of, named_rows, shares_named
 from app.services.statement_match._claims import unexplained
 from app.services.statement_match._valuation import repriced
+from tests._events import event_of, events_of, payment_of, side_on
 from tests._test_helpers import (
     an_entered_day,
     create_transfer,
@@ -314,6 +315,7 @@ class TestAPaidSideIsItsLegsRecord:
         (out,) = _of_transfer(_offered(seed_user, checking.id).rows, transfer)
         (into,) = _of_transfer(_offered(seed_user, savings.id).rows, transfer)
 
+        moved = event_of(transfer)
         out_movement = _side_records(transfer, checking.id)[0]
         into_movement = _side_records(transfer, savings.id)[0]
         assert (out.kind, out.row_id) == (RowKind.SETTLEMENT, out_movement.id)
@@ -322,11 +324,13 @@ class TestAPaidSideIsItsLegsRecord:
         )
         assert out.cash_amount == -_AMOUNT
         assert into.cash_amount == _AMOUNT
-        for side, movement in ((out, out_movement), (into, into_movement)):
+        for side, account, movement in (
+            (out, checking, out_movement), (into, savings, into_movement),
+        ):
             assert side.transfer_id == transfer.id
             assert side.parent_id is None
             assert side.transaction_id is None
-            assert side.bank_day.civil == movement.settled_on
+            assert side.bank_day.civil == side_on(moved, account).bank_day.day
             assert side.bank_day.basis is SettledDayBasisEnum.ENTERED
             assert side.is_settled
             assert side.version_id == movement.version_id + transfer.version_id
@@ -355,7 +359,7 @@ class TestAPaidSideIsItsLegsRecord:
 
         assert payments == [
             (early.id, start + timedelta(days=2)),
-            (None, bill.settled_on),
+            (None, payment_of(bill).happened_on),
             (late.id, start + timedelta(days=7)),
         ]
 
@@ -370,7 +374,7 @@ class TestAPaidSideIsItsLegsRecord:
         transfer = _a_transfer(seed_user)
         _settle(seed_user, transfer)
         undo_payment(transfer)
-        assert _side_records(transfer, seed_user["account"].id) == []
+        assert not events_of(transfer)
 
         offered = _offered(seed_user, seed_user["account"].id)
         (only,) = _of_transfer(offered.rows, transfer)
@@ -441,16 +445,12 @@ class TestAcceptingALeg:
 
         assert accepted.settled_count == 1
         assert transfer.status.is_settled
+        moved = event_of(transfer)
+        assert side_on(moved, seed_user["account"]).bank_day.day == bank_day
+        assert side_on(moved, savings).bank_day.day == bank_day
+        assert moved.amount == _AMOUNT
         out = _side_records(transfer, seed_user["account"].id)[0]
         into = _side_records(transfer, savings.id)[0]
-        assert out.settled_on == bank_day
-        assert into.settled_on == bank_day
-        assert (
-            (out.expense_transfer or out.income_transfer).settled_figure
-            == _AMOUNT
-            and (into.expense_transfer or into.income_transfer).settled_figure
-            == _AMOUNT
-        )
         assert explained({out.id, into.id}) == {out.id}
 
     def test_one_of_several_legs_is_accepted_alone(self, app, db, seed_user):
@@ -588,10 +588,9 @@ class TestASettledTransferHoldingNoRecordOffersNothing:
             transfer.id, seed_user["user"].id, submitted=typed(Decimal("0.00")),
         )
         db.session.flush()
-        assert transfer.status.is_settled and [
-            _side_records(transfer, account_id)
-            for account_id in (transfer.from_account_id, transfer.to_account_id)
-        ] == [[], []], "the plant: a Paid transfer holding no record on either side"
+        assert transfer.status.is_settled and not events_of(transfer), (
+            "the plant: a Paid transfer holding no record on either side"
+        )
 
         for account_id in (transfer.from_account_id, transfer.to_account_id):
             rows = _offered(seed_user, account_id).rows

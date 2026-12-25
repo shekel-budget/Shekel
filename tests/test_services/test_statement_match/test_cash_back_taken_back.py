@@ -19,7 +19,6 @@ from app.enums import StatementSourceEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import balance_at, statement_match
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import (
@@ -34,7 +33,7 @@ from app.services.statement_match._receipt_sentences import income_summary
 from app.services.statement_match._rules import LinePipeline
 from app.utils.dates import display_today
 from tests._card_items import held_cash_back_item
-from tests._events import bought
+from tests._events import all_events, bought, events_of
 from tests._test_helpers import create_account_of_type
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -116,11 +115,6 @@ def _balance(seed_user, account):
     )
 
 
-def _entries():
-    """Return every movement and purchase the app holds, by id."""
-    return db.session.query(TransactionEntry).order_by(TransactionEntry.id).all()
-
-
 def _one_card(seed_user, account):
     """Return the inbox's only card, as the Reconcile page builds it."""
     (section,) = to_explain_sections(review_set(a_scope(seed_user, account)))
@@ -149,12 +143,15 @@ class TestTheImportRecordsItWithNoPress:
             filing.outcome.redeemed_count,
         ) == (0, 0, 1)
         assert filing.redeemed_total == Decimal("-25.00")
-        (entry,) = _entries()
-        assert entry.transaction.template_id == held_cash_back_item(card.id).id
-        assert entry.account_id == card.id
+        (taken,) = all_events()
+        (share,) = taken.shares
+        assert db.session.get(
+            Transaction, share.plan.id,
+        ).template_id == held_cash_back_item(card.id).id
+        assert taken.side.account_id == card.id
         # Spending under a spending row: above zero, where a redemption is below.
-        assert entry.amount == Decimal("25.00")
-        assert entry.purchased_on == entry.settled_on == line.posted_on
+        assert taken.amount == Decimal("25.00")
+        assert taken.happened_on == taken.side.bank_day.day == line.posted_on
         # -800.00 - 25.00 = -825.00.
         assert _balance(seed_user, card) == Decimal("-825.00")
         assert review_set(a_scope(seed_user, card)).unmatched == ()
@@ -174,7 +171,7 @@ class TestTheImportRecordsItWithNoPress:
         assert filing.outcome.redeemed_count == 2
         assert filing.redeemed_total == Decimal("0.00")
         (row,) = db.session.query(Transaction).all()
-        assert [entry.amount for entry in row.entries] == [
+        assert [one.amount for one in events_of(row)] == [
             Decimal("-25.00"), Decimal("25.00"),
         ]
         assert _balance(seed_user, card) == _OWED
@@ -200,7 +197,7 @@ class TestTheImportRecordsItWithNoPress:
         db.session.commit()
 
         assert filing.outcome.redeemed_count == 2
-        assert [entry.amount for entry in _entries()] == [Decimal("-25.00")]
+        assert [one.amount for one in all_events()] == [Decimal("-25.00")]
         # -800.00 + 25.00 = -775.00.
         assert _balance(seed_user, card) == Decimal("-775.00")
         assert [one.line_id for one in review_set(
@@ -229,7 +226,7 @@ class TestTheImportRecordsItWithNoPress:
             "This card's statement calls this cash back, and your records "
             "already hold $26.00 leaving",
         )
-        assert [entry.amount for entry in _entries()] == [Decimal("26.00")]
+        assert [one.amount for one in all_events()] == [Decimal("26.00")]
 
     def test_a_day_that_has_not_come_says_the_money_is_leaving(
         self, app, db, seed_user, card,
@@ -244,7 +241,7 @@ class TestTheImportRecordsItWithNoPress:
             f"Your bank dates this as leaving on {ahead}, which has not "
             f"happened yet.",
         )
-        assert _entries() == []
+        assert not all_events()
 
 
 class TestNothingOffersItAsAPurchase:
@@ -301,7 +298,7 @@ class TestNothingOffersItAsAPurchase:
             "refund or a purchase: it is recorded under the card's Cash back "
             "item. Nothing was changed."
         )
-        assert _entries() == []
+        assert not all_events()
 
     def test_the_same_words_on_CHECKING_are_an_ordinary_outflow(
         self, app, db, seed_user, card,  # pylint: disable=unused-argument

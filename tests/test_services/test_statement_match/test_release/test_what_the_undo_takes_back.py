@@ -10,7 +10,6 @@ import pytest
 from app.exceptions import ValidationError
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import (
     entry_service,
@@ -18,11 +17,11 @@ from app.services import (
     statement_match,
     transaction_service,
 )
-from app.models.statement_match import StatementMatchCreation
 from app.services.statement_match import PurchaseCreation, Consent, ReviewedBatch
 from app.services.statement_match import _create
 
 from tests._cards import add_savings
+from tests._events import Plan, all_events, all_made, event, events_of
 from tests._paid_on import paid_on
 from tests.test_services.test_statement_match._builders import (
     answered,
@@ -77,7 +76,7 @@ class TestTheCreateArmHasAnInverse:
         released = _release(seed_user, created.match_id)
         db.session.flush()
 
-        assert db.session.get(TransactionEntry, created.entry_id) is None
+        assert event(created.entry_id) is None
         assert _balance_on(seed_user, read_on) == before
         assert _posted_total(seed_user) == Decimal("1000.00")
         assert released.removed_rows == 2
@@ -177,9 +176,9 @@ class TestTheCreateArmHasAnInverse:
         db.session.flush()
 
         assert _balance_on(seed_user, read_on) == before - Decimal("57.96")
-        assert db.session.query(TransactionEntry).filter(
-            TransactionEntry.description == "POINT OF SALE DEBIT L340 WAL-MART",
-        ).count() == 1
+        assert [one.description for one in all_events()].count(
+            "POINT OF SALE DEBIT L340 WAL-MART",
+        ) == 1
         assert db.session.query(Transaction).filter(
             Transaction.name == "Walmart",
         ).count() == 1
@@ -208,7 +207,7 @@ class TestTheCreateArmHasAnInverse:
             _release(seed_user, created.match_id)
 
         assert "you have edited that row since" in str(caught.value)
-        assert db.session.get(TransactionEntry, created.entry_id) is not None
+        assert event(created.entry_id) is not None
         assert db.session.get(Transaction, created.transaction_id) is not None
         assert accepted_acts(seed_user)
 
@@ -268,14 +267,8 @@ class TestOnePressRecordsONEContainer:
         db.session.flush()
 
         assert not outcome.refused, [item.reason for item in outcome.refused]
-        creations = db.session.query(StatementMatchCreation).all()
-        assert len([
-            row for row in creations
-            if row.transaction_entry_id is not None
-        ]) == 2
-        containers = [
-            row for row in creations if row.transaction_id is not None
-        ]
+        containers = [made for made in all_made() if isinstance(made.what, Plan)]
+        assert len(all_made()) - len(containers) == 2, "the two purchases"
         assert len(containers) == 1
         assert db.session.query(Transaction).filter(
             Transaction.name == "Walmart",
@@ -316,7 +309,7 @@ class TestWhatTheUndoLEAVESStanding:
         db.session.flush()
 
         assert db.session.get(Transaction, first.transaction_id) is not None
-        assert db.session.get(TransactionEntry, second.entry_id) is not None
+        assert event(second.entry_id) is not None
         assert released.removed_rows == 1
         assert released.kept_containers == 1
 
@@ -342,7 +335,7 @@ class TestWhatTheUndoLEAVESStanding:
         released = _release(seed_user, created.match_id)
         db.session.flush()
 
-        assert db.session.get(TransactionEntry, created.entry_id) is None
+        assert event(created.entry_id) is None
         assert db.session.get(Transaction, created.transaction_id) is not None
         assert released.kept_containers == 1
 
@@ -366,7 +359,7 @@ class TestWhatTheUndoLEAVESStanding:
         created = _record(seed_user, line, transaction_id=envelope.id)
         db.session.flush()
         assert sum(
-            (entry.amount for entry in envelope.entries), Decimal("0"),
+            (one.amount for one in events_of(envelope)), Decimal("0"),
         ) == Decimal("177.96")
 
         released = _release(seed_user, created.match_id)
@@ -375,7 +368,7 @@ class TestWhatTheUndoLEAVESStanding:
 
         assert db.session.get(Transaction, envelope.id) is not None
         assert sum(
-            (entry.amount for entry in envelope.entries), Decimal("0"),
+            (one.amount for one in events_of(envelope)), Decimal("0"),
         ) == Decimal("120.00")
         assert released.removed_rows == 1
         assert released.kept_containers == 0

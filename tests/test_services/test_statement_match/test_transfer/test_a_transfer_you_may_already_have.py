@@ -19,11 +19,10 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import statement_match, transfer_service
-from app.services.settle_day import recorded_settle_day
 from app.services.statement_match import (
     Consent,
     ReviewedBatch,
@@ -31,9 +30,9 @@ from app.services.statement_match import (
     apply_reviewed,
     as_reviewed,
 )
+from tests._events import BankDay, HowKnown, WhoSaid, event_of, matches, share_for
 from tests._test_helpers import (
     an_entered_day,
-    an_observed_day,
     create_transfer,
     undo_payment,
     transfer_amount,
@@ -47,9 +46,8 @@ from ._helpers import (
     a_line,
     a_savings,
     balance_of,
+    bank_day_on,
     make,
-    matches_of,
-    side_record,
     transfers_of,
 )
 
@@ -105,11 +103,11 @@ def _match(seed_user, line, transfer, *, account=None, residual=None):
     return accepted
 
 
-def _observed_id():
-    """Return the id of the figure source a bank statement writes."""
-    return ref_cache.movement_figure_source_id(
-        MovementFigureSourceEnum.OBSERVED,
-    )
+def _assert_the_banks_500(transfer):
+    """Assert *transfer* moved the bank's $500.00, on the bank's word."""
+    share = share_for(event_of(transfer), transfer)
+    assert share.amount == MOVED
+    assert share.said_by is WhoSaid.BANK
 
 
 class TestYesIsAMatchAtTheBanksAmount:
@@ -131,11 +129,10 @@ class TestYesIsAMatchAtTheBanksAmount:
 
         assert accepted.repriced_count == 1
         assert transfer.status_id == ref_cache.status_id(StatusEnum.DONE)
-        assert transfer.settled_figure == MOVED
-        assert transfer.settled_figure_source_id == _observed_id()
-        assert recorded_settle_day(
-            side_record(transfer, seed_user["account"]),
-        ) == an_observed_day(line.posted_on)
+        _assert_the_banks_500(transfer)
+        assert bank_day_on(transfer, seed_user["account"]) == BankDay(
+            line.posted_on, HowKnown.BANK,
+        )
         assert balance_of(seed_user, card, line.posted_on) == Decimal("0.00")
         assert len(transfers_of(seed_user)) == 1
 
@@ -151,11 +148,10 @@ class TestYesIsAMatchAtTheBanksAmount:
         accepted = _match(seed_user, line, transfer, residual="-50.00")
 
         assert accepted.repriced_count == 1
-        assert transfer.settled_figure == MOVED
-        assert transfer.settled_figure_source_id == _observed_id()
-        assert recorded_settle_day(
-            side_record(transfer, seed_user["account"]),
-        ) == an_observed_day(line.posted_on)
+        _assert_the_banks_500(transfer)
+        assert bank_day_on(transfer, seed_user["account"]) == BankDay(
+            line.posted_on, HowKnown.BANK,
+        )
         # -500.00 owed + 500.00 paid = 0.00, where $450.00 left it -50.00.
         assert balance_of(seed_user, card, line.posted_on) == Decimal("0.00")
 
@@ -189,8 +185,8 @@ class TestYesIsAMatchAtTheBanksAmount:
             "both, and undo the other account's match first if that one is "
             "wrong.  Nothing was changed."
         )
-        assert transfer.settled_figure == PLANNED
-        assert len(matches_of(seed_user)) == 1
+        assert event_of(transfer).amount == PLANNED
+        assert len(matches()) == 1
 
     def test_UNDONE_after_the_cards_match_it_takes_the_banks_figure_again(
         self, app, db, seed_user,
@@ -216,8 +212,8 @@ class TestYesIsAMatchAtTheBanksAmount:
         accepted = _match(seed_user, line, transfer, residual="-50.00")
 
         assert accepted.repriced_count == 1
-        assert transfer.settled_figure == MOVED
-        assert len(matches_of(seed_user)) == 1
+        assert event_of(transfer).amount == MOVED
+        assert len(matches()) == 1
 
     def test_the_offer_says_whether_the_other_statement_has_shown_it(
         self, app, db, seed_user,
@@ -272,7 +268,7 @@ class TestTransferAsksFirst:
             "all of them, then press Transfer again."
         )
         assert transfers_of(seed_user) == [transfer]
-        assert matches_of(seed_user) == []
+        assert not matches()
 
     def test_separate_from_it_makes_the_second_transfer(
         self, app, db, seed_user,

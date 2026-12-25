@@ -8,10 +8,10 @@ from decimal import Decimal
 
 from werkzeug.datastructures import MultiDict
 
-from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from app.services.row_valuation import settled_figure
 from app.models.statement_line_skip import StatementLineSkip
+from tests._events import matches
 from tests.test_routes._statement_forms import reconcile_form_fields
 from tests._test_helpers import open_owner_calendar
 from tests.test_services.test_statement_match._builders import (
@@ -432,9 +432,7 @@ class TestTheScriptlessPathRECORDSTheMatch:
         assert applied.status_code == 200, (
             f"the pass was refused: {applied.status_code}"
         )
-        recorded = StatementMatch.query.filter_by(
-            user_id=seed_user["user"].id,
-        ).all()
+        recorded = matches()
         assert len(recorded) == 1, (
             f"the scriptless pass recorded {len(recorded)} matches, not one; "
             f"the page says: "
@@ -554,7 +552,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         assert "These do not add up" in body, (
             "the press was not refused, so nothing here grades the re-draw"
         )
-        assert StatementMatch.query.count() == 0
+        assert not matches()
         return line, token_93, token_700, body
 
     def test_the_refused_press_comes_back_with_the_rows_ticked_and_priced(
@@ -613,7 +611,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
 
         assert applied.status_code == 200
         assert "These do not add up" not in applied.get_data(as_text=True)
-        assert StatementMatch.query.count() == 1, (
+        assert len(matches()) == 1, (
             "the second press did not record the match"
         )
         row_id = int(token_93.split(":")[1])
@@ -660,7 +658,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         assert refused.status_code == 400
         page = refused.get_data(as_text=True)
         assert "not a row this page could have shown you" in page
-        assert StatementMatch.query.count() == 0
+        assert not matches()
         assert self._ticked(page, line.id) == [token_93]
         assert (f"consent-{line.id}", "-700.00") in reconcile_form_fields(
             page,
@@ -692,7 +690,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         assert refused.status_code == 200
         page = refused.get_data(as_text=True)
         assert "reviewed against a difference of -700.00" in page
-        assert StatementMatch.query.count() == 0
+        assert not matches()
         assert self._ticked(page, line.id) == [token_700]
         assert _consent_options(page, line.id) == ["-93.23"]
         assert not [

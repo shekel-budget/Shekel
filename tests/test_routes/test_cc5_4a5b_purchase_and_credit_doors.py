@@ -37,6 +37,7 @@ from app.services import (
     entry_service,
     match_withdrawal,
 )
+from tests._events import event
 from tests._test_helpers import generate_row_of, make_expense_template, typed
 from tests.test_routes._statement_forms import ReconcileFormReader
 from tests.test_routes.test_cc5_4a3_captions import (
@@ -72,7 +73,7 @@ def _accept(seed_user, line, *, entries=(), transactions=()):
     scope = a_scope(seed_user)
     accept_match(
         a_submission(
-            scope, lines=[line], entries=list(entries),
+            scope, lines=[line], entries=[event(entry.id) for entry in entries],
             transactions=list(transactions),
         ),
         scope,

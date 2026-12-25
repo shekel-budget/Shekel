@@ -21,8 +21,12 @@ from app.services.statement_match import accepted_register, removals_by_match
 from tests._events import matched
 from tests._test_helpers import capture_sql_statements
 from tests.test_services.test_card_payment_price import _card, _one_off, _settle
-from tests.test_services.test_statement_match._builders import a_bank_line, an_import
-from tests.test_services.test_statement_match.test_transfer._helpers import make, matches_of
+from tests.test_services.test_statement_match._builders import (
+    a_bank_line,
+    accepted_acts,
+    an_import,
+)
+from tests.test_services.test_statement_match.test_transfer._helpers import make
 
 
 def _jan(day):
@@ -119,11 +123,11 @@ def test_what_an_imports_delete_would_undo_asks_once_for_all_of_them(
         return removals_by_match(owner_id, card_id, acts)
 
     made(17)
-    acts = {act.id for act in matches_of(seed_user)}
+    acts = {act.match_id for act in accepted_acts(seed_user, card)}
     with_one, _ = _lines_read(undone)
     made(18)
     made(19)
-    acts = {act.id for act in matches_of(seed_user)}
+    acts = {act.match_id for act in accepted_acts(seed_user, card)}
     with_three, planned = _lines_read(undone)
 
     assert [plan.cash_amount for plan in planned.values()] == [Decimal("200.00")] * 3

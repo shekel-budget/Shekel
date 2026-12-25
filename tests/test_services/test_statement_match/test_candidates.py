@@ -34,7 +34,7 @@ from app.services.statement_match import (
 )
 from app.services.statement_match._pairing import DAY_WINDOW
 
-from tests._events import event, in_balance
+from tests._events import in_balance, payment_of
 
 from ._builders import (
     a_bank_line,
@@ -79,8 +79,7 @@ def _settled_candidate(seed_user, txn):
     same questions of the same rows they asked through ``CC-5-3``, when the
     row itself was the candidate.
     """
-    (movement,) = txn.covering_movements
-    return _candidate(seed_user, movement.id, RowKind.SETTLEMENT)
+    return _candidate(seed_user, payment_of(txn).ref, RowKind.SETTLEMENT)
 
 
 class TestARowWorthItsPurchasesIsNeverOffered:
@@ -119,7 +118,7 @@ class TestARowWorthItsPurchasesIsNeverOffered:
         db.session.flush()
 
         assert _candidate(seed_user, envelope.id, RowKind.TRANSACTION) is None
-        offered = _candidate(seed_user, purchase.id, RowKind.PURCHASE)
+        offered = _candidate(seed_user, purchase.ref, RowKind.PURCHASE)
         assert offered is not None
         assert offered.cash_amount == Decimal("-25.00")
 
@@ -196,7 +195,7 @@ class TestTheWindowEachRowCarries:
             )
             db.session.commit()
 
-            row = _candidate(seed_user, purchase.id, RowKind.PURCHASE)
+            row = _candidate(seed_user, purchase.ref, RowKind.PURCHASE)
 
             assert row is not None
             assert row.expected_window == (made_on, made_on)
@@ -254,7 +253,7 @@ class TestEveryRowCarriesThePaycheckItIsBUDGETEDIn:
             )
             db.session.commit()
 
-            row = _candidate(seed_user, purchase.id, RowKind.PURCHASE)
+            row = _candidate(seed_user, purchase.ref, RowKind.PURCHASE)
 
             assert row is not None
             assert row.purchased_on == made_on
@@ -304,8 +303,8 @@ class TestAPurchaseNamesTheDEFINITIONItsEnvelopeIsARowOf:
         db.session.commit()
 
         rows = [
-            _candidate(seed_user, entry.id, RowKind.PURCHASE)
-            for entry in (first, second, other)
+            _candidate(seed_user, bought.ref, RowKind.PURCHASE)
+            for bought in (first, second, other)
         ]
 
         assert [row.parent_id for row in rows] == [
@@ -332,10 +331,11 @@ class TestAPurchaseNamesTheDEFINITIONItsEnvelopeIsARowOf:
             settled_on=seed_user["bootstrap_period"].start_date,
         )
         db.session.commit()
-        [payment] = paid.entries
 
         row = _candidate(seed_user, planned.id, RowKind.TRANSACTION)
-        settlement = _candidate(seed_user, payment.id, RowKind.SETTLEMENT)
+        settlement = _candidate(
+            seed_user, payment_of(paid).ref, RowKind.SETTLEMENT,
+        )
 
         assert planned.template_id is not None
         assert row.envelope_definition_id is None
@@ -373,7 +373,7 @@ class TestEveryRowCarriesTheCategoryItsMoneyIsFiledUnder:
             candidate.category_id for candidate in (
                 _candidate(seed_user, planned.id, RowKind.TRANSACTION),
                 _settled_candidate(seed_user, paid),
-                _candidate(seed_user, bought.id, RowKind.PURCHASE),
+                _candidate(seed_user, bought.ref, RowKind.PURCHASE),
             )
         ] == [
             categories[name].id for name in ("Rent", "Salary", "Car Payment")
@@ -431,10 +431,10 @@ class TestAReconciledDayIsABoundAndNotAnObservation:
             purchase = a_purchase(
                 seed_user, parent, amount="18.64", purchased_on=made_on,
             )
-            in_balance(assertion, event(purchase.id))
+            in_balance(assertion, purchase)
             db.session.commit()
 
-            row = _candidate(seed_user, purchase.id, RowKind.PURCHASE)
+            row = _candidate(seed_user, purchase.ref, RowKind.PURCHASE)
 
             assert row is not None
             assert row.bank_day.basis is SettledDayBasisEnum.ASSERTED
@@ -763,7 +763,7 @@ class TestTheCalendarIsTheOwnershipSCOPE:
             offered = {(row.kind, row.row_id) for row in rows}
 
             assert (RowKind.TRANSACTION, bill.id) not in offered
-            assert (RowKind.PURCHASE, purchase.id) not in offered
+            assert (RowKind.PURCHASE, purchase.ref) not in offered
             # ...and the same reader DOES offer a row the short calendar holds,
             # so the assertions above cannot pass on an empty offer set.
             inside = a_transaction(seed_user, name="Electricity")

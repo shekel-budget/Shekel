@@ -39,8 +39,8 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
    - **A small one is fixed now**, in a commit of its own made before the card's review, and no card
      is filed for it. Small is one place to change, no figure moved, no migration, no package, and
      nothing rule 8 would ask or record.
-   - **One that someone will meet is filed**, its first sentence the one you traced. So is a money
-     calculation with a second home (rule 14).
+   - **One that someone will meet is filed**, its first sentence the one you traced, for the
+     sub-goal it serves. So is a money calculation with a second home (rule 14).
    - **One their records cannot settle is asked of Josh**: whether either of them would ever do it
      is a fact only he has (rule 8's first kind). All of a card's go in one question.
    - **The rest is let go**: a case their records never reach, a fault that only a later change to
@@ -144,8 +144,11 @@ of rule 8's four kinds with `/design-forks`, and stop with `/handoff` when a sto
   that lands in `main` (a release, a hotfix, a records-only merge) is followed by a resync, a pull
   request from `main` into `dev` through `dev`'s queue.
 - **The plan is sorted by a session of its own**, `/planner`, which one `lane` start is once a step
-  has gone unsorted a week: each open step into the goal it serves or the Backlog, with its reason.
-  A session filing a step names its goal as it sees it, and the planner judges it again.
+  has gone unsorted a week or a sub-goal has no step: each open step to the sub-goal it serves or
+  the Backlog, with its reason. A session filing a step names its sub-goal as it sees it, and the
+  planner judges it again.
+- **Only Josh ticks a sub-goal**, and what he wishes for that none holds goes on his Later list in
+  his own words, the day he says it (`quill wish`), never into a comment alone.
 - **A step only Josh can do for a card's work to count** (a figure he enters, a button he presses on
   production) is recorded by `quill by-hand` before the card lands, never in a memory or a note: the
   board shows it under Needs you, from the release that frees it for one that waits, until his Done
@@ -210,7 +213,8 @@ quill next                 # what the next session does, and why
 quill claim step#N         # claim card N by hand: branch card/N, checked out
 quill show ruling#N        # a card of any kind, its comments and its git history
 quill file step|finding|ruling|question|task ...
-quill goals                # Josh's goals: a top-level step is filed --goal G, or --backlog
+quill goals                # Josh's goals and their sub-goals: a top-level step is filed --goal L,
+                           # a sub-goal's number, or --backlog
 quill unsorted             # the open steps /planner has yet to sort
 quill decide step#N --says S --departs ruling#R --body-file B    # a decision (rule 8), on the
                            # card it was made for; --departs-none for one against no ruling

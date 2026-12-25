@@ -16,6 +16,7 @@ from tests._test_helpers import (
     one_off_row_of,
     settle_day_columns,
     state_template_price,
+    leftover_answer_for,
 )
 
 
@@ -114,7 +115,7 @@ def a_transaction(
             category_id=category_id,
             transaction_type_id=type_id,
             name=name,
-            is_envelope=is_envelope,
+            leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
         )
         db.session.add(definition)
         db.session.flush()
@@ -166,6 +167,7 @@ def an_unpriced_bill(seed_user, account, *, period=None, name="Never Stated"):
         user_id=seed_user["user"].id, account_id=account.id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        leftover_answer_id=leftover_answer_for(),
         name=name,
     )
     db.session.add(template)

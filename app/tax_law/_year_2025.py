@@ -31,13 +31,8 @@ from decimal import Decimal
 
 from app.enums import FilingStatusEnum
 from app.tax_law import _north_carolina
-from app.tax_law._types import (
-    FederalCredits,
-    FederalRules,
-    FicaRules,
-    TaxYearLaw,
-    ladder,
-)
+from app.tax_law._assembly import ChildCredit, PublishedYear
+from app.tax_law._types import FederalRules, ladder
 
 SOURCES = (
     "IRS Rev. Proc. 2024-40, sec. 3.01 (tax rate tables)",
@@ -51,11 +46,7 @@ SOURCES = (
     "child)",
     "2025 Schedule 8812 instructions (refundable child tax credit $1,700 per "
     "child)",
-    "IRC sec. 24(h)(4) (credit for other dependents $500)",
     "SSA 2025 COLA fact sheet (Social Security wage base $176,100)",
-    "IRC sec. 3101(a) and (b)(1) (Social Security 6.2%, Medicare 1.45%); "
-    "sec. 3101(b)(2) (Additional Medicare 0.9%) and sec. 3102(f) (withheld "
-    "on wages over $200,000)",
     "N.C.G.S. 105-153.7(a) (North Carolina flat rate 4.25% for 2025)",
     "N.C.G.S. 105-153.5(a)(1) and (a1) (North Carolina standard and child "
     "deductions)",
@@ -119,26 +110,17 @@ _FEDERAL = {
     ),
 }
 
-_CREDITS = FederalCredits(
-    child_credit_amount=Decimal("2200.00"),
-    other_dependent_credit_amount=Decimal("500.00"),
-    child_credit_refundable_cap=Decimal("1700.00"),
-    withholding_child_credit_amount=Decimal("2000.00"),
+_CHILD_CREDIT = ChildCredit(
+    amount=Decimal("2200.00"),
+    refundable_cap=Decimal("1700.00"),
+    withholding_amount=Decimal("2000.00"),
 )
 
-_FICA = FicaRules(
-    ss_rate=Decimal("0.0620"),
-    ss_wage_base=Decimal("176100.00"),
-    medicare_rate=Decimal("0.0145"),
-    medicare_surtax_rate=Decimal("0.0090"),
-    medicare_surtax_threshold=Decimal("200000.00"),
-)
-
-YEAR_2025 = TaxYearLaw(
+YEAR_2025 = PublishedYear(
     tax_year=2025,
     sources=SOURCES,
     federal=_FEDERAL,
-    federal_credits=_CREDITS,
-    fica=_FICA,
+    child_credit=_CHILD_CREDIT,
+    ss_wage_base=Decimal("176100.00"),
     states={"NC": _north_carolina.state_year("0.0425")},
 )

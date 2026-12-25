@@ -35,6 +35,7 @@ hands a day to the box that dates a payment.
 
 import logging
 
+from app import ref_cache
 from app.exceptions import ValidationError
 from app.services.card_cash_back_item import holds_cash_back
 from app.services.card_today import a_save_may_date
@@ -46,6 +47,7 @@ from app.routes.transactions._helpers import (
     _error_transaction_response,
 )
 from app.utils.balance_predicates import settled_status_ids
+from app.utils.leftover import leftover_answer_refusal
 
 logger = logging.getLogger(__name__)
 
@@ -192,12 +194,11 @@ def _reject_generated_due_date_edit(txn, data):
     return None
 
 
-def _reject_tracking_on_income(txn, data):
-    """Reject enabling purchase tracking on an income row.
+def _reject_leftovers_on_income(txn, data):
+    """Reject an expense's answer for money left over on an income row.
 
-    Purchase tracking is expense-only.  The popover only renders the
-    ``is_envelope`` checkbox for a PLACED expense row, so this is the crafted-
-    request backstop -- the same layering every other route-tier guard here
+    The popover only renders the control for a PLACED expense row, so this is
+    the crafted-request backstop -- the same layering every other route-tier guard here
     uses.  Checked against the STORED type because ``TransactionUpdateSchema``
     carries no ``transaction_type_id``, so a PATCH cannot change it.
 
@@ -214,11 +215,14 @@ def _reject_tracking_on_income(txn, data):
     Returns:
         A designed 400 response tuple, or ``None`` when the edit may proceed.
     """
-    if data.get("is_envelope") and txn.is_income:
-        return _error_transaction_response(
-            txn.id, "Purchase tracking is only available for expenses.",
-        )
-    return None
+    if "leftover_answer_id" not in data:
+        return None
+    refusal = leftover_answer_refusal(
+        txn.transaction_type_id, data["leftover_answer_id"],
+    )
+    if refusal is None:
+        return None
+    return _error_transaction_response(txn.id, refusal)
 
 
 def _reject_remaking_cash_back(txn, data):
@@ -229,8 +233,8 @@ def _reject_remaking_cash_back(txn, data):
     neither on such a row, so this is the crafted-request and stale-form
     backstop every guard here is:
 
-    * **tracking turned off**: the redemptions would stay under an item that
-      no longer says it holds them;
+    * **set to "Unpaid until paid"**: the redemptions would stay under an item
+      that no longer says it holds them;
     * **a typed Actual**: refused by ``_apply_field_updates`` while the row
       holds a redemption, and here for the row whose last one was deleted,
       where it would record a purchase the card never made.
@@ -243,7 +247,10 @@ def _reject_remaking_cash_back(txn, data):
         A designed 400 response tuple, or ``None`` when the edit may proceed.
     """
     remakes = (
-        data.get("is_envelope") is False
+        (
+            "leftover_answer_id" in data
+            and not ref_cache.leftover_answer_is_pooled(data["leftover_answer_id"])
+        )
         or data.get("settled_amount") is not None
     )
     if not remakes or not holds_cash_back(txn):

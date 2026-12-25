@@ -22,12 +22,17 @@ correction, is a release that edits these modules.  The copies' five tables went
 at plan step salary:X-at-2.
 
 **Adding a tax year** is a new ``_year_<YYYY>.py`` beside the others, listed
-in :data:`LAW` below.  Its federal rules must cover every filing status, it
-states its per-child credits once for all of them (ruling#3340), and it
-must cite its sources, or importing it fails (:mod:`app.tax_law._types`); the
-bracket ladders are checked for gaps and for rates that climb, a refundable
-child credit cap for staying within its credit, and the years for none
-skipped (``_types``' module docstring lists every check).
+in :data:`LAW` below.  It hands over what the year's own documents print
+(:class:`PublishedYear`), and :func:`year_law` adds five federal figures a
+statute fixes: the Social Security, Medicare and Additional Medicare rates, the
+wages Additional Medicare is withheld above, and the credit for other
+dependents.  Those are stated once, in ``_federal_statutes.py``, and a year is
+refused until each statute has been read for it (step#3408).  Its federal rules
+must cover every filing status, it states its child credit once for all of them
+(ruling#3340), and it must cite its sources, or the app does not start
+(:mod:`app.tax_law._types`); the bracket ladders are checked for gaps and for
+rates that climb, a refundable child credit cap for staying within its credit,
+and the years for none skipped (``_types``' module docstring lists every check).
 Which year's law prices a given year is the resolver's rule,
 :func:`app.services.tax_config_service.resolve_tax_year`, not this package's.
 
@@ -53,6 +58,9 @@ lands.  The one check behind every alarm is :mod:`app.services.tax_law_alarm`;
 ``python scripts/check_tax_law.py notice`` runs it by hand.
 """
 
+from app.tax_law._assembly import ChildCredit, FederalStatutes, PublishedYear, year_law
+from app.tax_law._federal_statutes import FEDERAL_STATUTES
+from app.tax_law._statute import EnactedValue, StatutoryFigure
 from app.tax_law._types import (
     Bracket,
     ChildDeductionTier,
@@ -71,19 +79,29 @@ from app.tax_law._year_2026 import YEAR_2026
 from app.tax_law._year_2027 import YEAR_2027
 
 #: Every tax year the app carries, oldest first.
-LAW = TaxLaw(years=(YEAR_2025, YEAR_2026, YEAR_2027))
+LAW = TaxLaw(years=tuple(
+    year_law(published, FEDERAL_STATUTES)
+    for published in (YEAR_2025, YEAR_2026, YEAR_2027)
+))
 
 __all__ = [
+    "FEDERAL_STATUTES",
     "LAW",
     "Bracket",
+    "ChildCredit",
     "ChildDeductionTier",
+    "EnactedValue",
     "FederalCredits",
     "FederalRules",
+    "FederalStatutes",
     "FicaRules",
+    "PublishedYear",
     "StateWithholding",
     "StateYearLaw",
+    "StatutoryFigure",
     "TaxLaw",
     "TaxYearLaw",
     "ladder",
     "name_states",
+    "year_law",
 ]

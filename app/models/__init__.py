@@ -17,6 +17,8 @@ from app.models.ref import (
     FilingStatus,
     GoalMode,
     IncomeUnit,
+    LeftoverAnswer,
+    LeftoverAnswerByType,
     LoanAnchorSource,
     PeriodPlacement,
     RaiseType,
@@ -62,6 +64,8 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transfer_template import TransferTemplate
 from app.models.transfer import Transfer
 from app.models.template_amount_version import TemplateAmountVersion
+from app.models.leftover_answer_change import LeftoverAnswerChange
+from app.models.paycheck_leftover_choice import PaycheckLeftoverChoice
 from app.models.loan_payment_settings import LoanPaymentSettings
 from app.models.card_payment_settings import CardPaymentSettings
 from app.models.card_cash_back_item import CardCashBackItem
@@ -126,6 +130,8 @@ __all__ = [
     "FilingStatus",
     "GoalMode",
     "IncomeUnit",
+    "LeftoverAnswer",
+    "LeftoverAnswerByType",
     "LoanAnchorSource",
     "PeriodPlacement",
     "RaiseType",
@@ -164,6 +170,8 @@ __all__ = [
     "TransferTemplate",
     "Transfer",
     "TemplateAmountVersion",
+    "LeftoverAnswerChange",
+    "PaycheckLeftoverChoice",
     "LoanPaymentSettings",
     "CardPaymentSettings",
     "CardCashBackItem",

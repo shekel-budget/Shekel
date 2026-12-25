@@ -52,6 +52,7 @@ from tests._test_helpers import (
     cadence_payload,
     create_account_of_type,
     state_template_price,
+    leftover_answer_for,
 )
 from tests.test_routes.test_card_payment_doors import _flashes, _store_credit_type
 from tests.test_routes.test_salary.test_deduction_cadence import _line_form
@@ -172,6 +173,7 @@ class TestAnExpenseOrIncomeDefinitionIsRefused:
             "amount": "100.00",
             "category_id": str(seed_user["categories"]["Rent"].id),
             "transaction_type_id": str(ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)),
+            "leftover_answer_id": leftover_answer_for(),
             "account_id": str(seed_user["account"].id),
             "recurrence_end_mode": "never",
             **cadence,

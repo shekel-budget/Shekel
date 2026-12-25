@@ -6,7 +6,7 @@ what its purchases came to.  It is reached two ways: every DOOR settles through
 :func:`._settle.settle_transaction`, the verb that decides what a settle books
 and calls this when the row holds purchases, while ``carry_forward_service``
 calls it directly for a batch, naming the row each envelope's unspent budget
-rolls into.
+rolls into, or none for one whose money goes back to checking (step#6530).
 
 It was the last function of :mod:`._settle` until plan step ``balance:X-ax``
 gave it that name to write and took the module past the 1000-line cap.  The cut
@@ -51,19 +51,22 @@ def settle_from_entries(
     verb, which chooses this branch when the row holds purchases (ruling
     **R-BAL78**: whatever its definition's flag says), while
     ``carry_forward_service._execute`` calls this directly
-    because it settles a batch whose unspent budgets roll forward
-    (see ``docs/carry-forward-aftermath-design.md`` Option F, and ruling
-    **R-FJ** below).
+    because it settles a batch whose unspent budgets roll forward, or go back
+    to checking (see ``docs/carry-forward-aftermath-design.md`` Option F, and
+    ruling **R-FJ** below).
 
     **An EMPTY entry list settles at ``Decimal("0")`` here and at the row's own
     estimate through :func:`~._settle.settle_transaction`, and that difference is RULED
     rather than incidental** (ruling **R-FJ**, finding **N-230**).  The two are
-    answering different questions, and **the LINK is what tells them apart**
-    (*rolled_into*, plan step ``balance:X-ax``, **ruling#3973**).  A
+    answering different questions, and **what each writes tells them apart**: a
+    door's close books a payment, and Carry Forward's books none.  A
     carried envelope's unspent budget is the next paycheck's: the close
-    records which row it rolled into, and that row's amount counts whatever
+    records which row it rolled into (*rolled_into*, plan step
+    ``balance:X-ax``, **ruling#3973**), and that row's amount counts whatever
     this one did not spend, derived from this row each time it is read -- so
-    booking the estimate here would count the same dollars twice.  A DOOR
+    booking the estimate here would count the same dollars twice.  One whose
+    money goes back to checking spent nothing and is linked to nothing, so
+    booking the estimate would take money out that never left (step#6530).  A DOOR
     relocates nothing: pressing Paid on an envelope says the budget is
     finished, and booking ``$0.00`` would record that no money left the
     account while marking the row Paid.  So the choice is the CALLER's act
@@ -88,9 +91,9 @@ def settle_from_entries(
         What the close BOOKS is still ``sum(e.amount for e in txn.purchases)``
         -- which is ``Decimal("0")`` when the row holds no purchase -- see the
         ruling above.
-      - ``status_id`` is set to ``DONE`` for expense transactions and
-        ``RECEIVED`` for income transactions, matching the display
-        convention used by ``app/routes/transactions.py:mark_done``.
+      - ``status_id`` is set to the settled status of the row's type
+        (:func:`~._status_rules.settled_status_id`): ``DONE``, or
+        ``RECEIVED`` for income.
       - ``settled_on`` is *settle_day*'s day when the caller supplied one, else the
         status seam's own rule: the user's today on the first entry into a
         settled status, preserved on a re-settle.
@@ -130,15 +133,16 @@ def settle_from_entries(
          restated here -- this
          helper's own wording of the transfer rule was a SECOND spelling of
          it (finding **N-233**).
-      2. The row is an envelope (``txn.tracks_purchases``, its definition's
-         ``is_envelope`` flag) OR holds purchases
+      2. The row is an envelope (``txn.tracks_purchases``: its definition takes
+         purchases in the row's paycheck) OR holds purchases
          (:func:`~._row_rules.settles_from_entries`, ruling **R-BAL78**):
-         un-ticking *Track individual purchases* on a row that holds some
-         leaves them its figure, so it closes at what they come to.  Until
-         step#6230 the flag alone was asked here, and Paid was refused on
-         such a row.  A row that is neither has nothing for this helper to
-         close from: a programming error, which surfaces as a
-         ``ValidationError``.
+         one that holds some closes at what they come to, whatever its
+         definition says.  Until step#6230 the first half alone was asked
+         here, and Paid was refused on such a row; since step#6530 no door
+         makes one, because a change that would hide purchases is refused
+         (``leftover_setting_service.save_answer``).  A row that is neither has
+         nothing for this helper to close from: a programming error, which
+         surfaces as a ``ValidationError``.
       3. ``txn.status`` is mutable (``status.is_immutable`` is False).
          The only mutable status in the current schema is ``Projected``;
          settling a row that is already Paid, Received or Cancelled is
@@ -157,9 +161,10 @@ def settle_from_entries(
             does not own.
         rolled_into: The row *txn*'s unspent budget rolls into, or ``None``
             for a close that carries nothing (the statement matcher's, the
-            reconcile panel's and the Paid button's).  ``carry_forward_service``
+            reconcile panel's, the Paid button's, and Carry Forward's of an
+            envelope whose money goes back to checking).  ``carry_forward_service``
             is the one caller that names one, and it names one for a FULLY
-            SPENT envelope too (**ruling#3976**), so a purchase removed
+            SPENT envelope that carries over too (**ruling#3976**), so a purchase removed
             later still rolls forward.  A row of *txn*'s own definition and
             scenario, as ``fk_transactions_rolled_into`` requires.
 
@@ -179,7 +184,7 @@ def settle_from_entries(
     # The shared pair reads two columns (and, for a deleted row's sentence,
     # one more read), none of which flushes, so it belongs at the front.
     reject_unsettleable(txn)
-    # The definition's flag first, so an envelope's entries are not read here.
+    # The definition's answer first, so an envelope's entries are not read here.
     if not (txn.tracks_purchases or settles_from_entries(txn)):
         raise ValidationError(
             f"Transaction {txn.id} is not envelope-tracked and holds no "

@@ -214,14 +214,14 @@ def test_the_grids_items_load_what_the_page_reads_and_nothing_pricing_reads(
 ):
     """A grid row comes back with its definition and entries; pricing's inputs stay unloaded.
 
-    The grid's own reads off a row are its definition (the row keys) and its
+    The grid's own reads off a row are its definition (the row keys), its
     entries (the settled and retained maps, the purchase sums, the account
-    chips), and it reads nothing off a transfer but the transfer's columns
-    and joined relationships.  What pricing reads beneath them -- a
-    definition's price series and salary link, a transfer's definition and
-    period -- is the amount model's door's to load, and a row's period is
-    read by nothing on the page (finding BAL-477's census).  The session is
-    expired before the load, so nothing loaded by building the items counts.
+    chips) and its period (which answer for money left over its item reads
+    there, a Decision on step#6530), and it reads nothing off a transfer but
+    the transfer's columns and joined relationships.  What pricing reads
+    beneath them -- a definition's price series and salary link, a transfer's
+    definition and period -- is the amount model's door's to load.  The session
+    is expired before the load, so nothing loaded by building the items counts.
     """
     with app.app_context():
         savings = create_savings_account(
@@ -241,7 +241,7 @@ def test_the_grids_items_load_what_the_page_reads_and_nothing_pricing_reads(
         for row in rows:
             unloaded = inspect(row).unloaded
             assert "template" not in unloaded and "entries" not in unloaded
-            assert "pay_period" in unloaded
+            assert "pay_period" not in unloaded
             assert {"amount_versions", "salary_profiles"} <= (
                 inspect(row.template).unloaded
             )

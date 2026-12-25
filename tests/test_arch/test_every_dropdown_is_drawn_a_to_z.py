@@ -50,6 +50,7 @@ _BY_CATEGORY = "a category list, which step#1928 orders"
 
 #: Each loop that draws lines unsorted, as ``(template, loop)``, and why it may.
 UNSORTED = {
+    ("_leftover_macros.html", "start in state.starts"): _BY_DATE,
     ("_recurrence_fields.html", "option in picker.nominal_days"): _BY_DATE,
     ("_recurrence_fields.html", "option in picker.weekday_readings"): _BY_DATE,
     ("_recurrence_fields.html", "p in periods"): _BY_DATE,

@@ -16,11 +16,12 @@ select count(*) n, count(*) filter (where e.purchased_on=e.settled_on) same_day_
        count(*) filter (where t.reconciled_by_id is not distinct from e.reconciled_by_id) link_same
 from budget.transaction_entries e join budget.transactions t on t.id=e.transaction_id where e.covers_settlement and e.settled_on is not null;
 \echo == settled rows by what they hold
-select s.name, t.is_deleted, tt.is_envelope, count(*) n,
+select s.name, t.is_deleted, la.is_pooled takes_purchases, count(*) n,
   count(*) filter (where exists (select 1 from budget.transaction_entries e where e.transaction_id=t.id and e.covers_settlement)) with_record,
   count(*) filter (where exists (select 1 from budget.transaction_entries e where e.transaction_id=t.id and not e.covers_settlement)) with_purchases,
   count(*) filter (where not exists (select 1 from budget.transaction_entries e where e.transaction_id=t.id)) with_nothing
 from budget.transactions t join ref.statuses s on s.id=t.status_id left join budget.transaction_templates tt on tt.id=t.template_id
+  left join ref.leftover_answers la on la.id=tt.leftover_answer_id
 group by 1,2,3 order by 1,2,3;
 \echo == kept figures: unsettled rows holding a payment record
 select s.name, t.is_deleted, f.name figure_source, count(*), count(*) filter (where e.amount is distinct from t.estimated_amount) figure_not_stored_plan, count(*) filter (where t.estimated_amount is null) plan_priced_elsewhere

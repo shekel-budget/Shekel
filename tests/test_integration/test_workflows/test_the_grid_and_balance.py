@@ -36,6 +36,7 @@ from tests._test_helpers import (
     resolved_amount,
     settle_instant_on,
     state_template_price,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 from app.services.row_valuation import settled_figure
@@ -58,6 +59,7 @@ class TestSalaryToGrid:
                 account_id=seed_user["account"].id,
                 category_id=seed_user["categories"]["Salary"].id,
                 transaction_type_id=income_type.id,
+                leftover_answer_id=leftover_answer_for(),
                 name="Paycheck",
             )
             db.session.add(template)
@@ -97,6 +99,7 @@ class TestTemplateRecurrenceToGrid:
                 account_id=seed_user["account"].id,
                 category_id=seed_user["categories"]["Rent"].id,
                 transaction_type_id=expense_type.id,
+                leftover_answer_id=leftover_answer_for(),
                 name="Rent",
             )
             db.session.add(template)

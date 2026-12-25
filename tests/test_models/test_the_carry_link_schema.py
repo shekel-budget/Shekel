@@ -152,6 +152,7 @@ def _bare_copy(row: Transaction, **overrides) -> Transaction:
         "amount_ownership": row.amount_ownership,
         "stated_due_date": row.stated_due_date,
         "occurs_on": None,
+        "series_number": row.series_number,
     }
     fields.update(overrides)
     return Transaction(**fields)

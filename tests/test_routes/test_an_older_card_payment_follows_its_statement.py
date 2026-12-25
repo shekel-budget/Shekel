@@ -1,0 +1,243 @@
+"""
+Shekel Budget App -- an older card payment goes with its statement when the terms are corrected
+
+Step#5216, its task#6621.  A payment that repeats on a card's due dates moves to its
+statement's new one when the terms are corrected (**ruling#2671**).  One left unpaid from
+before the schedule's current dates is dated by its own row (**ruling#5685**), and it stayed
+behind with no word: seven days after its statement was due.  Its own day says which statement
+it is for, while it is a due date of the terms being replaced (a Decision on step#5216).
+
+The card closes on the 5th and its payments are due the 27th, $200.00 each; January's is paid.
+Today is Feb 10, and "Apr 27" typed as the next due date for March's payment leaves Feb 27's
+as the older one: two statements before April's and one place.  The terms are corrected on
+Feb 11, to a due day of the 20th unless a case says another.  Paydays are every second Friday
+from Jan 2, and the last paycheck ends May 21, before May 27's.
+"""
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from app.extensions import db
+from app.models.transfer import Transfer
+from tests._events import transferred
+from tests.test_routes.test_a_date_typed_after_a_new_rhythm import _to_pay
+from tests.test_routes.test_a_line_re_dated import _rows
+from tests.test_routes.test_a_terms_change_moves_the_payments import (
+    _card_with_payment,
+    _corrected,
+)
+from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete, _type_over
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
+from tests.test_routes.test_an_end_before_the_current_dates import _NEVER, _ends
+from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
+from tests.test_routes.test_card_repeating_row_moved import _move, _row_of
+
+_JAN_27 = date(2026, 1, 27)
+_FEB_10 = date(2026, 2, 10)
+_FEB_11 = date(2026, 2, 11)
+_FEB_20 = date(2026, 2, 20)
+_FEB_21 = date(2026, 2, 21)
+_FEB_27 = date(2026, 2, 27)
+_MAR_13 = date(2026, 3, 13)
+_APR_20 = date(2026, 4, 20)
+_APR_27 = date(2026, 4, 27)
+_MAY_20 = date(2026, 5, 20)
+
+_DUE_27 = {"payment_due_on": "2026-01-27"}
+
+
+@pytest.fixture(name="paid_into")
+def _an_older_payment_left(auth_client, seed_user, seed_periods):  # pylint: disable=unused-argument
+    """``(card, payment)`` on Feb 10, Feb 27's $200.00 left before the current dates.
+
+    Pylint: ``unused-argument`` -- *seed_periods* is asked for so the paychecks exist.
+    """
+    with _later(auth_client, _FEB_10):
+        card, payment = _card_with_payment(seed_user)
+        transferred(_row_of(payment, _JAN_27))
+        db.session.commit()
+        _saved(auth_client, payment, starts_on=_APR_27.isoformat(), next_due_taken_by="3")
+        assert _days(payment, _FEB_10) == [_FEB_27, _APR_27]
+    return card, payment
+
+
+def _days(payment, today):
+    """The days *payment* still has money to pay on, in date order."""
+    return [day for day, _figure in _to_pay(payment, today)]
+
+
+def _live(payment):
+    """The dates of *payment*'s rows that are not deleted, paid ones among them."""
+    db.session.expire_all()
+    return sorted(row.occurs_on for row in _rows(payment).values() if not row.is_deleted)
+
+
+class TestItMovesWithItsStatement:
+    """Feb 27's statement is due Feb 20 once the due day is the 20th."""
+
+    def test_it_is_due_on_its_statements_new_day(self, auth_client, paid_into, seed_periods):
+        """In Feb 13's paycheck, still $200.00, and it is named as the next one due.
+
+        March's statement asks for nothing: its payment was given April's date.  Before, Feb
+        27's stayed on Feb 27 and the notice said "The next payment is due Feb 27, 2026".
+        """
+        card, payment = paid_into
+        older = _row_of(payment, _FEB_27).id
+
+        with _later(auth_client, _FEB_11):
+            said = _corrected(auth_client, card)
+
+            assert said == ["Pay the Visa: The next payment is due Feb 20, 2026."]
+            assert _to_pay(payment, _FEB_11)[0] == (_FEB_20, Decimal("200.00"))
+            assert _live(payment) == [_JAN_27, _FEB_20, _APR_20, _MAY_20]
+        moved = db.session.get(Transfer, older)
+        assert (moved.occurs_on, moved.due_date, moved.pay_period_id) == (
+            _FEB_20, _FEB_20, seed_periods[3].id,
+        )
+        assert moved.place_in_line == 2 and moved.is_override is False
+
+    def test_corrected_back_it_is_where_it_was(self, auth_client, paid_into):
+        """The 20th, then the 27th again."""
+        card, payment = paid_into
+
+        with _later(auth_client, _FEB_11):
+            _corrected(auth_client, card)
+            _corrected(auth_client, card, **_DUE_27)
+
+            assert _live(payment) == [_JAN_27, _FEB_27, _APR_27]
+
+    def test_a_typed_amount_goes_with_it(self, auth_client, paid_into):
+        """$300.00 typed over it is due Feb 20, and the page says so."""
+        card, payment = paid_into
+
+        with _later(auth_client, _FEB_11):
+            _type_over(auth_client, _row_of(payment, _FEB_27), "300.00")
+
+            assert _corrected(auth_client, card) == [
+                "Pay the Visa: Your $300.00 payment is now due Feb 20, 2026. "
+                "The next payment is due Feb 20, 2026.",
+            ]
+            assert _to_pay(payment, _FEB_11)[0] == (_FEB_20, Decimal("300.00"))
+
+    def test_a_payment_that_has_ended(self, auth_client, paid_into):
+        """Ended Feb 27, it has the older one alone to pay; with "Never" April's is back."""
+        card, payment = paid_into
+
+        with _later(auth_client, _FEB_11):
+            _saved(auth_client, payment, **_ends(_FEB_27))
+            assert _live(payment) == [_JAN_27, _FEB_27]
+
+            _corrected(auth_client, card)
+            assert _live(payment) == [_JAN_27, _FEB_20]
+
+            _saved(auth_client, payment, **_NEVER)
+            assert _live(payment) == [_JAN_27, _FEB_20, _APR_20, _MAY_20]
+
+    def test_saving_the_payment_afterwards_leaves_it_there(self, auth_client, paid_into):
+        """The date is its own row's from then on: a rename moves nothing."""
+        card, payment = paid_into
+
+        with _later(auth_client, _FEB_11):
+            _corrected(auth_client, card)
+            _saved(auth_client, payment, name="Pay the card")
+
+            assert _live(payment) == [_JAN_27, _FEB_20, _APR_20, _MAY_20]
+
+
+class TestItStays:
+    """What stops any other payment moving stops an older one, and the page says why."""
+
+    def test_its_new_day_has_passed(self, auth_client, paid_into):
+        """Corrected on Feb 21, the day after its statement was due (ruling#5204)."""
+        card, payment = paid_into
+
+        with _later(auth_client, _FEB_21):
+            assert _corrected(auth_client, card) == [
+                "Pay the Visa: The payment due Feb 27, 2026 stays because its new date, "
+                "Feb 20, 2026, has passed. The next payment is due Feb 27, 2026.",
+            ]
+            assert _live(payment) == [_JAN_27, _FEB_27, _APR_20, _MAY_20]
+
+    def test_its_owner_put_it_in_another_paycheck(self, auth_client, paid_into, seed_periods):
+        """Mar 13's, where it stays and is still $200.00."""
+        card, payment = paid_into
+        older = _row_of(payment, _FEB_27)
+
+        with _later(auth_client, _FEB_11):
+            _move(auth_client, older, seed_periods[5])
+
+            said = " ".join(_corrected(auth_client, card))
+
+            assert "stays where you put it." in said
+            db.session.expire_all()
+            assert older.pay_period_id == seed_periods[5].id
+            assert older.occurs_on == _FEB_27
+
+    def test_it_was_deleted(self, auth_client, paid_into):
+        """It stays deleted, and nothing is owed on Feb 20."""
+        card, payment = paid_into
+
+        with _later(auth_client, _FEB_11):
+            _delete(auth_client, _row_of(payment, _FEB_27))
+
+            assert _corrected(auth_client, card) == [
+                "Pay the Visa: The Feb 27, 2026 payment you deleted stays deleted, so none "
+                "is due Feb 20, 2026. The next payment is due Apr 20, 2026.",
+            ]
+            assert _live(payment) == [_JAN_27, _APR_20, _MAY_20]
+
+    def test_deleted_on_a_date_that_did_not_move_it_is_not_named(self, auth_client, paid_into):
+        """New terms from Feb 11: Feb 27's statement closed Feb 5 and is due when it was."""
+        card, payment = paid_into
+
+        with _later(auth_client, _FEB_11):
+            _delete(auth_client, _row_of(payment, _FEB_27))
+
+            assert _corrected(auth_client, card, effective_date=_FEB_11.isoformat()) == [
+                "Pay the Visa: The next payment is due Apr 20, 2026.",
+            ]
+            assert _live(payment) == [_JAN_27, _APR_20, _MAY_20]
+
+    def test_it_was_paid(self, auth_client, paid_into):
+        """Paid early on Feb 11: it is said nothing of and is not owed again."""
+        card, payment = paid_into
+
+        with _later(auth_client, _FEB_11):
+            transferred(_row_of(payment, _FEB_27))
+            db.session.commit()
+
+            assert _corrected(auth_client, card) == [
+                "Pay the Visa: The next payment is due Apr 20, 2026.",
+            ]
+            assert _live(payment) == [_JAN_27, _FEB_27, _APR_20, _MAY_20]
+            assert _days(payment, _FEB_11) == [_APR_20, _MAY_20]
+
+    def test_a_payment_with_nothing_left_to_pay_is_not_named(self, auth_client, paid_into):
+        """Ended Feb 27 and that one paid: on Mar 13 the correction says nothing of it."""
+        card, payment = paid_into
+        with _later(auth_client, _FEB_11):
+            _saved(auth_client, payment, **_ends(_FEB_27))
+            transferred(_row_of(payment, _FEB_27))
+            db.session.commit()
+
+        with _later(auth_client, _MAR_13):
+            assert _corrected(auth_client, card) == []
+            assert _live(payment) == [_JAN_27, _FEB_27]
+
+    def test_it_is_on_no_statements_day_any_more(self, auth_client, paid_into):
+        """Kept on Feb 27 on Feb 21, its Feb 20 passed; the due day is then the 25th.
+
+        Nothing says which statement a payment on Feb 27 is for once they are due the 20th, so
+        it is left where its owner sees it, overdue from Feb 28 (a Decision on step#5216).
+        """
+        card, payment = paid_into
+
+        with _later(auth_client, _FEB_21):
+            _corrected(auth_client, card)
+
+            assert _corrected(auth_client, card, payment_due_on="2026-01-25") == [
+                "Pay the Visa: The next payment is due Feb 27, 2026.",
+            ]
+            assert _live(payment) == [_JAN_27, _FEB_27, date(2026, 4, 25)]

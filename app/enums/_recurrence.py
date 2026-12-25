@@ -64,9 +64,10 @@ class PeriodPlacementEnum(enum.Enum):
                                       each month).  An occurrence a paycheck
                                       before the record funds has none.
 
-    Well-defined for every unit rather than inert for some: under the
-    ``period`` unit an occurrence date IS a period start, so both values
-    resolve to the same period.
+    Under the ``period`` unit an occurrence date is a period start, which both
+    values resolve to the same period, but for the day an owner typed as the
+    first's (**ruling#6630**): ``containing_date``, the one value that unit is
+    offered with, resolves it to the period it falls in.
 
     Values match ``ref.period_placements.name``; resolved via
     ``ref_cache.period_placement_id`` and compared by integer ID.

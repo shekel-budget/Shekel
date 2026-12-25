@@ -5,8 +5,10 @@ ruling#5174 (task#5095): the dashboard's due list and the calendar
 are lists of money that will move, so a card's payment that comes to $0.00 is on
 neither.  A card has one payment each payday whether or not it owes anything by
 then, and the two screens drew "Transfer to Visa $0.00, overdue" and "Transfer to
-Visa $0".  They ask the rule the grid leaves the cell blank by
-(``grid_view_service.draws_blank``), so the payment is back once it has a figure.
+Visa $0".  They ask the question every list of what is due asks
+(``nothing_to_pay.has_nothing_to_pay``), so the payment is back once it has a
+figure.  It was the grid's rule for a blank cell until ruling#7018 left every
+item with nothing to pay off both, a ``$0.00`` bill among them.
 
 **The calendar** is ``seed_periods``': paydays Jan 2, Jan 16, Jan 30 and
 fortnightly on, saved through May 21, with paydays estimated on from May 22.
@@ -101,17 +103,18 @@ class TestTheDashboardsDueList:
         assert due == [("Transfer to Visa", Decimal("50.00"))]
         assert pulse["still_due"]["current_period"] == Decimal("50.00")
 
-    def test_a_bill_of_zero_is_still_listed(self, seed_user, seed_periods, monkeypatch):
-        """The control: a $0.00 bill of the owner's own is no card payment (finding N-344)."""
+    def test_nor_is_a_bill_of_zero_listed(self, seed_user, seed_periods, monkeypatch):
+        """A $0.00 bill of the owner's own is as little due (ruling#7018); a $12.00 one is due."""
         _paid_each_payday(seed_user)
-        add_txn(
-            db.session, seed_user, seed_periods[0], "Snacks", _ZERO, due_date=_JAN_5,
-        )
+        for name, amount in (("Snacks", _ZERO), ("Coffee", Decimal("12.00"))):
+            add_txn(
+                db.session, seed_user, seed_periods[0], name, amount, due_date=_JAN_5,
+            )
         db.session.commit()
 
         due, _pulse = _due(seed_user, monkeypatch, _JAN_5)
 
-        assert due == [("Snacks", _ZERO)]
+        assert due == [("Coffee", Decimal("12.00"))]
 
 
 class TestTheCalendar:
@@ -189,14 +192,15 @@ class TestTheCalendar:
         assert _drawn(june) == {10: [("Phone", fifty)], 19: [("Transfer to Visa", fifty)]}
         assert june.total_expenses == fifty
 
-    def test_a_bill_of_zero_is_still_drawn(self, seed_user, seed_periods, monkeypatch):
-        """The control: a $0.00 bill of the owner's own is no card payment."""
+    def test_nor_is_a_bill_of_zero_drawn(self, seed_user, seed_periods, monkeypatch):
+        """A $0.00 bill of the owner's own moves as little (ruling#7018); a $12.00 one is drawn."""
         _paid_each_payday(seed_user)
-        add_txn(
-            db.session, seed_user, seed_periods[0], "Snacks", _ZERO, due_date=_JAN_5,
-        )
+        for name, amount in (("Snacks", _ZERO), ("Coffee", Decimal("12.00"))):
+            add_txn(
+                db.session, seed_user, seed_periods[0], name, amount, due_date=_JAN_5,
+            )
         db.session.commit()
 
         assert _drawn(_month(seed_user, monkeypatch, 1, _JAN_5)) == {
-            5: [("Snacks", _ZERO)],
+            5: [("Coffee", Decimal("12.00"))],
         }

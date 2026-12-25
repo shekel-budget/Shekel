@@ -107,32 +107,44 @@ def _raised_until_today(template, raised_from):
 
 
 def _left_over(client, seed_periods, template, occurs_on=_FEB_5):
-    """Move *occurs_on*'s unpaid row into Feb 13's paycheck and follow the template there.
+    """Put *occurs_on*'s unpaid row in Feb 13's paycheck, typed over, and follow the template.
 
     Its own paycheck, Jan 30's, is over, and no hold keeps it: the next save's pass alone
-    decides whether it stays.  The price edit that asks the question states $120.00 from
-    today, so the row, due before that, still reads $100.00.
+    decides whether it stays.  The $130.00 typed is what a price edit asks about
+    (step#5216, task#6440); the edit states $120.00 from today, so the row, handed back and
+    due before that, reads $100.00 again.
     """
     row = _move(client, _row_of(template, occurs_on), seed_periods[3])
+    _type_over(client, row, "130.00")
     _answered(client, template, _follow(row), amount="120.00")
     row = _row_of(template, occurs_on)
     assert row.pay_period_id == seed_periods[3].id
     return row.id
 
 
-def _every_paycheck():
-    """The recurrence controls of a repeat on every paycheck, as the form posts them."""
+def _every_paycheck_from_today():
+    """The recurrence controls of a repeat on every paycheck, the first due today.
+
+    The date is stated: left alone, the new schedule starts after February, the month Feb
+    5's bill is for (**ruling#5684**, ``test_a_change_of_rhythm``), and these cases are
+    about a row whose own paycheck the new schedule falls in.
+    """
     return {
+        "starts_on": _FEB_14.isoformat(),
         "recurrence_unit": str(ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD)),
         "interval_n": "1",
         "recurrence_placement": _placement(_CONTAINING),
     }
 
 
-def _on_the_20th(placement):
-    """The recurrence controls that move a monthly repeat to the 20th."""
+def _on_the_20th(placement, next_due=_FEB_20):
+    """The recurrence controls that move a monthly repeat to the 20th from *next_due*.
+
+    Feb 20 is February's unpaid bill, moved (**ruling#5860**).  Mar 20 is March's, and
+    leaves February's where it is.
+    """
     return {
-        "starts_on": _FEB_20.isoformat(), "recurrence_placement": _placement(placement),
+        "starts_on": next_due.isoformat(), "recurrence_placement": _placement(placement),
     }
 
 
@@ -148,18 +160,21 @@ class TestARowOfAnOpenPaycheckIsReplaced:
     """Due the 5th and funded on or after it, February's row is Feb 13's paycheck's own."""
 
     def test_the_repeat_moved_to_every_paycheck(self, auth_client, seed_user, kind):
-        """Case (a): Feb 13's row replaces Feb 5's.  Both were left, and checking read $800.00."""
+        """Case (a): Feb 14's, typed today, replaces Feb 5's in Feb 13's paycheck.
+
+        Both were left, and checking read $800.00.
+        """
         paying = _paying(seed_user, kind)
         _funded_from(paying, _ON_OR_AFTER)
 
-        _saved(auth_client, paying, **_every_paycheck())
+        _saved(auth_client, paying, **_every_paycheck_from_today())
 
-        assert _live_dates(paying)[:3] == [_FEB_13, _FEB_27, date(2026, 3, 13)]
+        assert _live_dates(paying)[:3] == [_FEB_14, _FEB_27, date(2026, 3, 13)]
         assert _checking(seed_user, _FEB_26) == _ONE_PAID
 
         _saved(auth_client, paying, name="Renamed")
 
-        assert _live_dates(paying)[:3] == [_FEB_13, _FEB_27, date(2026, 3, 13)]
+        assert _live_dates(paying)[:3] == [_FEB_14, _FEB_27, date(2026, 3, 13)]
         assert _checking(seed_user, _FEB_26) == _ONE_PAID
 
     def test_the_repeat_moved_within_that_paycheck(self, auth_client, seed_user, kind):
@@ -181,7 +196,7 @@ class TestARowOfAnEndedPaycheckStays:
     """Due Feb 5 and funded by Jan 30's paycheck, unpaid in Feb 13's: still owed."""
 
     def test_through_every_later_save(self, auth_client, seed_user, seed_periods, kind):
-        """Case (c): the repeat goes to the 20th, funded on or after it.
+        """Case (c): the repeat goes to the 20th from March, funded on or after it.
 
         That repeat funds Feb 5 from Feb 13's paycheck, which is open, so the save deleted
         the row and checking read $1,000.00.  Asked of the repeat before the save, the
@@ -189,9 +204,9 @@ class TestARowOfAnEndedPaycheckStays:
         """
         paying = _paying(seed_user, kind)
         row_id = _left_over(auth_client, seed_periods, paying)
-        beside = [_FEB_5, _FEB_20, _MAR_20, _APR_20]
+        beside = [_FEB_5, _MAR_20, _APR_20]
 
-        _saved(auth_client, paying, **_on_the_20th(_ON_OR_AFTER))
+        _saved(auth_client, paying, **_on_the_20th(_ON_OR_AFTER, _MAR_20))
         assert _live_dates(paying) == beside
         assert _checking(seed_user, _FEB_26) == _ONE_PAID
 
@@ -211,25 +226,43 @@ class TestARowOfAnEndedPaycheckStays:
         assert _live_dates(paying) == beside
         assert _checking(seed_user, _FEB_26) == _ONE_PAID
 
+    def test_a_next_due_date_in_its_own_month_moves_it(
+        self, auth_client, seed_user, seed_periods, kind,
+    ):
+        """Left over or not, February's bill is the next one due: Feb 20 typed moves it there.
+
+        It is the same row, in Feb 13's paycheck, which holds Feb 20, at $120.00, the price
+        from Feb 14: checking ends that paycheck at 1,000 - 120 = $880.00.
+        """
+        paying = _paying(seed_user, kind)
+        row_id = _left_over(auth_client, seed_periods, paying)
+
+        _saved(auth_client, paying, **_on_the_20th(_CONTAINING))
+
+        assert _live_dates(paying) == [_FEB_20, _MAR_20, _APR_20, _MAY_20]
+        moved = _row_of(paying, _FEB_20)
+        assert (moved.id, moved.pay_period_id) == (row_id, seed_periods[3].id)
+        assert _checking(seed_user, _FEB_26) == Decimal("880.00")
+
     def test_its_date_and_price_are_its_own(
         self, auth_client, seed_user, seed_periods, kind,
     ):
         """Finding C2: $120.00 on Feb 5, and the repeat goes to every paycheck.
 
         No paycheck repeat falls on Feb 5, so the row took the payday before it, Jan 30, and
-        that day's price.  It is owed for Feb 5 at $120.00, beside Feb 13's at $120.00:
+        that day's price.  It is owed for Feb 5 at $120.00, beside Feb 14's at $120.00:
         1,000 - 120 - 120 = $760.00.
         """
         paying = _paying(seed_user, kind)
         _raised_until_today(paying, _FEB_1)
         row_id = _left_over(auth_client, seed_periods, paying)
 
-        _saved(auth_client, paying, **_every_paycheck())
+        _saved(auth_client, paying, **_every_paycheck_from_today())
 
         kept = _row_of(paying, _FEB_5)
         assert (kept.id, kept.due_date) == (row_id, _FEB_5)
         assert _reads(kept, _FEB_14) == Decimal("120.00")
-        assert _live_dates(paying)[:3] == [_FEB_5, _FEB_13, _FEB_27]
+        assert _live_dates(paying)[:3] == [_FEB_5, _FEB_14, _FEB_27]
         assert _checking(seed_user, _FEB_26) == Decimal("760.00")
 
 
@@ -364,7 +397,7 @@ class TestACardMovesItsDateAndNotTheAnswer:
         assert _row_of(bill, _FEB_5).due_date == _FEB_14
         assert _on_the_card(seed_user, card) == Decimal("-120.00")
 
-        _saved(auth_client, bill, **_on_the_20th(_ON_OR_AFTER))
+        _saved(auth_client, bill, **_on_the_20th(_ON_OR_AFTER, _MAR_20))
         _saved(auth_client, bill, name="Renamed")
         kept = _row_of(bill, _FEB_5)
         assert (kept.id, kept.due_date, kept.on_card_from) == (row_id, _FEB_14, _FEB_14)
@@ -386,7 +419,8 @@ class TestACardMovesItsDateAndNotTheAnswer:
         row_id = _left_over(auth_client, seed_periods, bill)
 
         _saved(
-            auth_client, bill, account_id=str(card.id), **_on_the_20th(_ON_OR_AFTER),
+            auth_client, bill, account_id=str(card.id),
+            **_on_the_20th(_ON_OR_AFTER, _MAR_20),
         )
 
         kept = _row_of(bill, _FEB_5)
@@ -415,27 +449,52 @@ class TestACardMovesItsDateAndNotTheAnswer:
     ):
         """Feb 5's payment, moved to Feb 13's paycheck, is dated Feb 14 there and held.
 
-        Followed while the repeat goes to the 20th, it keeps its place at $115.00, the price
-        from today; followed again at $125.00 it still does.  It was deleted, and the card
-        read as unpaid.
+        Typed over each time, which is what the save asks about (task#6440).  Followed while
+        the repeat goes to the 20th from March, it keeps its place at $115.00, the price from
+        today; followed again at $125.00 it still does.  It was deleted, and the card read as
+        unpaid.
         """
         card = _card(seed_user)
         paying = _standing(seed_user, card, _FEB_5, price="100.00")
         row = _move(auth_client, _row_of(paying, _FEB_5), seed_periods[3])
         assert (row.due_date, row.first_due_on) == (_FEB_14, _FEB_5)
 
+        _type_over(auth_client, row, "130.00")
         _answered(
             auth_client, paying, _follow(row), amount="115.00",
-            **_on_the_20th(_ON_OR_AFTER),
+            **_on_the_20th(_ON_OR_AFTER, _MAR_20),
         )
         kept = _row_of(paying, _FEB_5)
         assert (kept.id, kept.due_date) == (row.id, _FEB_14)
         assert _checking(seed_user, _FEB_26) == Decimal("885.00")
         assert _on_the_card(seed_user, card) == Decimal("115.00")
 
+        _type_over(auth_client, kept, "130.00")
         _answered(auth_client, paying, _follow(kept), amount="125.00")
         assert _row_of(paying, _FEB_5).id == row.id
         assert _checking(seed_user, _FEB_26) == Decimal("875.00")
+
+    def test_a_payment_into_a_card_typed_a_date_of_its_own(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """The same payment, typed over, with Feb 20 typed for it: due then (**ruling#5860**).
+
+        The first payday on or after Feb 20 is Feb 27, so its $115.00 leaves with that
+        paycheck, and checking still holds the $1,000.00 the day before.
+        """
+        paying = _standing(seed_user, _card(seed_user), _FEB_5, price="100.00")
+        row = _move(auth_client, _row_of(paying, _FEB_5), seed_periods[3])
+        _type_over(auth_client, row, "130.00")
+
+        _answered(
+            auth_client, paying, _follow(row), amount="115.00",
+            **_on_the_20th(_ON_OR_AFTER),
+        )
+
+        typed = _row_of(paying, _FEB_20)
+        assert (typed.id, typed.pay_period_id) == (row.id, seed_periods[4].id)
+        assert _checking(seed_user, _FEB_26) == Decimal("1000.00")
+        assert _checking(seed_user, _FEB_27) == Decimal("885.00")
 
 
 class TestAOneTimeItemMadeToRepeat:

@@ -43,10 +43,13 @@ from app.routes.transfers._helpers import (
     CARD_PAYMENT_CANNOT_CHANGE_DESTINATION,
     CARD_PAYMENT_REPEAT_IS_SET_ON_ITS_CARD,
 )
+from app.schemas.validation._next_due import NextDueFieldsMixin
 from app.schemas.validation._recurrence import (
     RecurrenceCadenceFieldsMixin,
     RecurrenceFormFieldsMixin,
 )
+from app.services import transfer_recurrence
+from app.services.balance_at import BalanceContext
 from app.services.card_terms import set_terms
 from app.services.recurrence import recurrence_spec
 from tests._form_controls import enabled_form_controls
@@ -56,7 +59,9 @@ from tests._test_helpers import (
     freeze_today,
     make_transfer_template,
 )
+from tests.test_routes._coming_dates_list import asked_of
 from tests.test_routes.test_card_payment_doors import _flashes
+from tests.test_routes.test_card_repeating_row_moved import _schedule
 from tests.test_services.test_card_payment_price import _works_out
 from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
 
@@ -66,7 +71,7 @@ _TODAY = date(2026, 1, 8)
 #: The extra-payment sentence's opening words, as the form renders them.
 _EXTRA_PAYMENT = "A transfer into a card is an extra payment"
 
-#: Every key a template form's recurrence controls post: the fields the two
+#: Every key an edit form's recurrence controls post: the fields the three
 #: recurrence mixins declare, read off the declarations so a control added to
 #: either is in it the moment it exists.  The schema consumes each into the one
 #: submission the update door reads (``consume_recurrence_submission``, plan
@@ -75,7 +80,9 @@ _EXTRA_PAYMENT = "A transfer into a card is an extra payment"
 #: the merge that brought R7e moved the door onto the submission.
 RECURRENCE_FORM_KEYS: frozenset[str] = frozenset(
     name
-    for mixin in (RecurrenceCadenceFieldsMixin, RecurrenceFormFieldsMixin)
+    for mixin in (
+        RecurrenceCadenceFieldsMixin, RecurrenceFormFieldsMixin, NextDueFieldsMixin,
+    )
     for name, declared in vars(mixin).items()
     if isinstance(declared, fields.Field)
 )
@@ -363,7 +370,7 @@ class TestTheKeysTheDoorReads:
 
             page = _read(auth_client.get(f"/transfers/{extra.id}/edit"))
 
-            assert page.names - {
+            assert (page.names | _dots(auth_client, extra)) - {
                 "csrf_token", "version_id", "name", "amount", "effective_from",
                 "from_account_id", "to_account_id", "category_id",
             } == RECURRENCE_FORM_KEYS
@@ -371,7 +378,25 @@ class TestTheKeysTheDoorReads:
                 "recurrence_unit", "interval_n", "recurrence_placement",
                 "max_per_month", "starts_on", "repeats_on",
                 "recurrence_end_mode", "end_date", "max_occurrences",
+                "next_due_place", "next_due_taken_by",
             }
+
+
+def _dots(client, transfer):
+    """The controls the edit page's list adds for a date typed ahead (task#5690).
+
+    Its payments are made first, as saving the transfer makes them: a date is refused where
+    an earlier payment is not in the plan yet.
+    """
+    transfer_recurrence.generate_for_template(
+        transfer, _schedule(transfer.user_id),
+        BalanceContext.build(transfer.user_id).scenario.id,
+    )
+    db.session.commit()
+    return _read(client.get(
+        f"/transfers/{transfer.id}/coming-dates",
+        query_string=asked_of(client, transfer, starts_on="2026-02-20"),
+    )).names
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -423,7 +448,7 @@ class TestTheExtraPaymentSentence:
             assert "d-none" not in page.tags["to-account-extra-payment"]["class"].split()
             assert "disabled" not in page.tags["to_account_id"]
             assert "card-payment-repeat" not in page.tags
-            assert RECURRENCE_FORM_KEYS <= page.names
+            assert RECURRENCE_FORM_KEYS <= page.names | _dots(auth_client, extra)
 
     def test_a_transfer_into_savings_does_not(self, app, auth_client, seed_user):
         """The control: into savings, the sentence is rendered hidden."""

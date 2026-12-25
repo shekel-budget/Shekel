@@ -129,13 +129,13 @@ def _make_transaction_with_null_account_id(
         "INSERT INTO budget.transactions "
         "(template_id, account_id, user_id, pay_period_id, scenario_id, "
         " status_id, name, transaction_type_id, estimated_amount, due_date, "
-        " occurs_on, version_id, is_deleted, is_override) "
+        " occurs_on, series_number, version_id, is_deleted, is_override) "
         "VALUES (:tid, NULL, "
         "        (SELECT user_id FROM budget.pay_periods WHERE id = :pp), "
         "        :pp, :sc, :st, :name, :tt, :amt, "
         "        (SELECT start_date FROM budget.pay_periods WHERE id = :pp), "
         "        (SELECT start_date FROM budget.pay_periods WHERE id = :pp), "
-        "        1, FALSE, FALSE) "
+        "        1, 1, FALSE, FALSE) "
         "RETURNING id"
     ), {
         "tid": template_id,
@@ -439,9 +439,10 @@ class TestBackfillResolution:
             "INSERT INTO budget.transactions "
             "(template_id, account_id, user_id, pay_period_id, scenario_id, "
             " status_id, name, transaction_type_id, estimated_amount, "
-            " due_date, occurs_on, version_id, is_deleted, is_override) "
+            " due_date, occurs_on, series_number, version_id, is_deleted, "
+            " is_override) "
             "VALUES (:tid, :acc, :uid, :pp, :sc, :st, :name, :tt, :amt, "
-            "        :due, :due, 1, FALSE, FALSE) "
+            "        :due, :due, 1, 1, FALSE, FALSE) "
             "RETURNING id"
         ), {
             "tid": bare_expense_template(db.session, seed_user).id,

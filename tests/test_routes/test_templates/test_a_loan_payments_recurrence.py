@@ -290,14 +290,12 @@ class TestALoanPaymentsOpeningBoundIsDerived:
         normalised onto a payday -- so the bound would move for a reason that
         has nothing to do with what this test measures.
 
-        **MOVED BY RULING at plan step R7d-g-2 (R-R85)**: the fixture's rule
-        starts on the schedule's first 1st, NOT the loan's first contractual
-        installment -- the stale-cache shape plan ledger row **D35**
-        measured -- and this case asserted the rename left that stale date
-        in place.  Every door where the standing payment is written now
-        brings its start onto the contract afterwards, the update door
-        included, so the rename HEALS it: the stored start is the first
-        installment, and the absent key still cleared nothing.
+        **The start stays where it is** (step#5216's Decision for task#5864).
+        The fixture's rule starts on the schedule's first 1st, a later one of
+        the loan's installments than its first, and each of its places names
+        its own month, so there is nothing for the save to put right.  From
+        plan step R7d-g-2 until then the rename rewrote it to the loan's first
+        installment, which gave every place another month.
         """
         with app.app_context():
             template = _loan_payment_template(seed_user)
@@ -305,8 +303,12 @@ class TestALoanPaymentsOpeningBoundIsDerived:
             first_installment = first_installment_date(
                 params.origination_date, params.payment_day,
             )
-            assert template.recurrence_rule.starts_on != first_installment, (
-                "precondition: the fixture's start is not the contract's"
+            before = template.recurrence_rule.starts_on
+            assert before > first_installment, (
+                "precondition: the fixture's start is not the loan's first"
+            )
+            assert before.day == params.payment_day == 1, (
+                "precondition: it is one of the loan's installments"
             )
 
             auth_client.post(
@@ -328,7 +330,8 @@ class TestALoanPaymentsOpeningBoundIsDerived:
             stored = db.session.get(TransferTemplate, template.id)
             assert stored.name == "Renamed Loan Payment"
             assert stored.recurrence_rule is not None, "the absent key cleared the rule"
-            assert stored.recurrence_rule.starts_on == first_installment
+            assert stored.recurrence_rule.starts_on == before
+            assert stored.recurrence_rule.starts_at_place == 1
 
 
 class TestALoanPaymentCannotBeMadeOneTime:

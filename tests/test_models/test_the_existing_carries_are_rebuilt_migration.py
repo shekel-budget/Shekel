@@ -45,6 +45,7 @@ from tests._test_helpers import (
     resolved_amount,
     run_migration_callable,
 )
+from tests._test_helpers import clear_the_schedule
 
 _MIGRATION = load_migration_module(
     "5d7c1e9a3b84_the_existing_carries_are_rebuilt.py",
@@ -126,7 +127,7 @@ def _new_row(source, period, ownership, *, is_override) -> Transaction:
     definition's placed row before its figure was written.
     """
     return Transaction(
-        user_id=source.user_id, template_id=source.template_id,
+        series_number=1, user_id=source.user_id, template_id=source.template_id,
         pay_period_id=period.id, scenario_id=source.scenario_id,
         account_id=source.account_id,
         status_id=ref_cache.status_id(StatusEnum.PROJECTED),
@@ -303,7 +304,7 @@ class TestEachKindOfTarget:
         """
         template = _envelope(db.session, seed_user)
         source = generate_row_of(template, seed_periods[0])
-        template.recurrence_rule = None
+        clear_the_schedule(template)
         _spend(db.session, source, "40.00")
         db.session.commit()
         transaction_service.settle_from_entries(source)

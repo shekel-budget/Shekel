@@ -82,8 +82,8 @@ taken on a month's first two paychecks is stated, and neither axis could say it
 -- ledger row **D59** measured the developer's Health Insurance Allowance held
 as an every-paycheck rule that an ``end_date`` happened to stop before the
 first three-payday month.  Like the interval it is not part of an OFFER: every
-positive ceiling is authorable wherever a unit can put two occurrences in a
-month (:func:`can_repeat_within_month`), and refused where it cannot.
+positive ceiling is authorable beside paychecks, and refused beside any other
+unit (:func:`takes_a_monthly_limit`).
 
 No Flask, no ORM, no clock, and no database read: a unit's month span and
 day-of-month flag come from the reference cache, loaded once per process
@@ -116,11 +116,6 @@ from app.services.recurrence._vocabulary import (
 #: happen in a year"; plan step R8-b is the WEEK unit's first writer and
 #: inherits that rule without a second one being invented for it.
 _WEEKLY = PayCadence(FixedDays(7))
-
-#: The units whose occurrences can fall twice in one calendar month by their
-#: own stride, and so the only ones a per-month ceiling can bind
-#: (:func:`can_repeat_within_month`): paychecks and weeks.
-_STRIDE_UNITS = frozenset({RecurrenceUnitEnum.PERIOD, RecurrenceUnitEnum.WEEK})
 
 
 class RecurrenceFrequencyError(ShekelError):
@@ -158,11 +153,9 @@ class Cadence:
     paycheck, at most 2 a month" fires 24 times a year on a biweekly owner, not
     26, and a monthly equivalent that read the pair alone would price the
     developer's eleven such payroll lines at ``26/12`` of their real cost.
-    The ceiling is meaningful only for a unit that can put more than one
-    occurrence in a calendar month (:func:`can_repeat_within_month`); a
-    calendar-month cadence fires at most once a month by construction, so the
-    field is ``None`` there and :func:`~app.services.recurrence.RecurrenceSpec`
-    refuses anything else.
+    The ceiling goes with paychecks alone (:func:`takes_a_monthly_limit`,
+    ruling#6631), so the field is ``None`` for every other unit and
+    :func:`~app.services.recurrence.RecurrenceSpec` refuses anything else.
 
     Attributes:
         interval_n: How many *unit*\\ s pass between occurrences.  Always the
@@ -171,13 +164,12 @@ class Cadence:
         unit: The cadence unit *interval_n* counts.
         max_per_month: The most occurrences the rule admits in any one calendar
             month, or ``None`` for no ceiling -- which is every rule authored
-            before plan step salary:R15-a and every calendar-month cadence.
-            For the paycheck unit the N are the month's first N paydays on the
-            OWNER'S CALENDAR (ruling R-SAL29 as amended 2026-09-13), so "every
-            paycheck, at most 2 a month" is a month's first two paychecks
-            whatever paycheck the rule started on; for the week unit they are
-            the rule's own first N of the month, a weekly date being no
-            payday.  ``_occurrence._period_walk`` carries the argument.
+            before plan step salary:R15-a and every unit but the paycheck.
+            The N are the month's first N paydays on the OWNER'S CALENDAR
+            (ruling R-SAL29 as amended 2026-09-13), so "every paycheck, at
+            most 2 a month" is a month's first two paychecks whatever paycheck
+            the rule started on.  ``_occurrence._period_walk`` carries the
+            argument.
     """
 
     interval_n: int
@@ -482,46 +474,45 @@ def has_day_of_month_coordinate(unit: RecurrenceUnitEnum) -> bool:
     return ref_cache.recurrence_unit_has_day_of_month(unit)
 
 
-def can_repeat_within_month(unit: RecurrenceUnitEnum) -> bool:
-    """Return whether a cadence measured in *unit* can fire twice in one month.
+def takes_a_monthly_limit(unit: RecurrenceUnitEnum) -> bool:
+    """Return whether a repeat counted in *unit* can be limited to N a month.
 
-    **The one statement of which units a per-month ceiling can bind** (plan
+    **The one statement of which units a per-month ceiling goes with** (plan
     step salary:R15-a, ruling **R-SAL29**), asked by four consumers that must
     agree: :class:`~app.services.recurrence.RecurrenceSpec` refuses a ceiling
     on any other unit, the shared recurrence schema refuses the same
     submission with a message, the picker offers the ceiling control only
-    where this answers ``True`` -- the ``emits_period_starts`` shape, a
-    control the engine would ignore being a control the form does not show --
-    and the read door that takes a STATED cadence
+    where this answers ``True``, and the read door that takes a STATED cadence
     (``_reading.recurrence_spec_with_cadence``) DROPS a stored ceiling where
-    the stated unit cannot hold it, which is the arm the edit form's repair
-    path meets, stating a calendar-month cadence over a stored paycheck one.
-    A stored row on a unit measured in months cannot meet it on its own unit:
-    ``ck_recurrence_rules_max_per_month_unit`` refuses that pair
-    (step#2302).  That CHECK reads the unit's day-of-month flag, so it does not
-    refuse a ceiling on the due-date unit, which names no day of the month
-    and is no stride either; this predicate and the doors above it do.
+    the stated unit cannot hold it, which is how a paycheck repeat changed to
+    months or weeks loses its limit with its box.
 
-    **A list of its own since plan step credit_card:CC-6**, where it was
-    derived from :func:`has_day_of_month_coordinate` until then: a cadence
-    measured in whole months fires at most once a month by construction, and
-    while every unit was either that or a stride, exactly the units WITHOUT a
-    day-of-month coordinate could put a second occurrence in a month.  The
-    due-date unit is neither.  It names no day of the month (the day is the
-    card's), and it falls due twice in a month only where a change of close
-    day cuts a short transitional cycle, where a ceiling would skip a
-    statement's payment.  So the class is the STRIDE units,
-    :data:`_STRIDE_UNITS`, stated once.  A ceiling on any other unit would be
-    a value the walk can never read usefully, which is the closed-set defect
-    this package removes rather than stores.
+    **Paychecks alone since step#5216** (ruling#6631), because the owner's
+    calendar says which paydays are a month's first N and nothing says it for
+    any other unit:
+
+    * **a repeat in months or years** comes at most once in a month, so a
+      ceiling has nothing to limit;
+    * **a repeat in weeks** could take one until then, counted from the rule's
+      own start, and every date given in the middle of a month began that
+      month's count again.  $50.00 a week, at most 2 a month: with Feb 6 paid
+      and Feb 12 typed as the next, Feb 6, 12 and 19 were all taken, $150.00
+      in a month limited to $100.00;
+    * **a card's due dates** fall twice in a month only where a change of close
+      day cuts a short cycle, where a ceiling would skip a statement's payment.
+
+    A stored row in months or years is refused by
+    ``ck_recurrence_rules_max_per_month_unit`` too (step#2302).  That CHECK
+    reads the unit's day-of-month flag, so it admits a ceiling on weeks and on
+    due dates; this predicate and the doors above it do not.
 
     Args:
         unit: The cadence unit.
 
     Returns:
-        ``True`` for the paycheck and week units.
+        ``True`` for the paycheck unit.
     """
-    return unit in _STRIDE_UNITS
+    return unit is RecurrenceUnitEnum.PERIOD
 
 
 def unit_member(unit_id: int) -> RecurrenceUnitEnum:
@@ -674,7 +665,7 @@ def canonical_cadence(
         max_per_month: The authored per-month ceiling, carried through
             unchanged (plan step salary:R15-a).  The one rewrite this function
             makes is months-to-years, and a ceiling cannot sit on either of
-            those units (:func:`can_repeat_within_month`), so there is nothing
+            those units (:func:`takes_a_monthly_limit`), so there is nothing
             for the rewrite to carry: the spec has already refused the pair.
 
     Returns:
@@ -702,9 +693,9 @@ __all__ = [
     "CadenceReading",
     "RecurrenceFrequencyError",
     "RecurrenceResolutionError",
-    "can_repeat_within_month",
     "canonical_cadence",
     "has_day_of_month_coordinate",
+    "takes_a_monthly_limit",
 ]
 # The offer set and the predicates it is derived from live in ``_offer`` since
 # plan step salary:R15-a (a pure move; see that module's docstring).

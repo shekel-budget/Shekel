@@ -67,6 +67,7 @@ from ._migrations import (
     restore_rule_due_day_column,
     restore_pay_period_derived_columns,
     relax_pay_schedule_shift_not_null,
+    number_an_older_writers_rows,
     run_migration_callable,
     bring_the_leftover_setting_up,
     put_the_envelope_flag_back,
@@ -152,6 +153,7 @@ from ._owner_edits import (
     transfer_repriced_by_the_owner,
     moved_by_the_owner,
     a_deleted_occurrence,
+    clear_the_schedule,
     definition_firing_twice_in_a_paycheck,
 )
 from ._anchors import (

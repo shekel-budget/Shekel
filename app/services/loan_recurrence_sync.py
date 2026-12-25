@@ -5,8 +5,11 @@ is bounded at BOTH ends by the loan's own facts, so the recurrence engine
 generates a payment only while the loan actually exists and owes -- and since
 plan step R7d-g the two ends are held two different ways:
 
-* ``starts_on`` = the loan's FIRST CONTRACTUAL INSTALLMENT (plan step C9a),
-  WRITTEN, for the loan's STANDING payment (ruling **R-R29**: it is the
+* ``starts_on`` = an INSTALLMENT OF THE LOAN'S CONTRACT, never before its
+  first (plan step C9a), WRITTEN with the place in the transfer's line that
+  pays it (step#5216): the first for a new payment, the next one for a
+  transfer that has payments already.  It is the app's for the loan's
+  STANDING payment alone (ruling **R-R29**: it is the
   cadence anchor a MONTH-unit rule has no day to fire on without, and a
   contract fact that resolves for an owner with no baseline scenario).  A
   pre-origination payment is not merely early -- the fold ERASES it (it splits
@@ -91,8 +94,11 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.services import balance_at, installment_calendar, loan_loaders
+from app.services.line_places import DefinitionLine
+from app.services.loan_payment_line import contract_start_in_line
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
+    FIRST_PLACE_IN_LINE,
     DerivedStop,
     EmptyAuthoredWindowError,
     RecurrenceSpec,
@@ -100,7 +106,6 @@ from app.services.recurrence import (
     offerable_nominal_days,
     reauthor_rule,
     recurrence_spec,
-    resolve,
     stop_on_closing_date,
 )
 from app.services.recurring_transfer_query import (
@@ -108,6 +113,7 @@ from app.services.recurring_transfer_query import (
     destination_account,
 )
 from app.services.balance_at import BalanceContext
+from app.utils.dates import display_today
 from app.utils.log_events import (
     BUSINESS,
     EVT_LOAN_RECURRENCE_START_DATE_UPDATED,
@@ -116,7 +122,6 @@ from app.utils.log_events import (
 
 if TYPE_CHECKING:  # pragma: no cover -- typing only; these are ORM row types
     from app.models.loan_params import LoanParams
-    from app.models.recurrence_rule import RecurrenceRule
     from app.models.transfer_template import TransferTemplate
     # Type-only, both: ``RecurrenceOwner`` names only ``loan_payment_window``'s
     # parameter here, and ``recurring_definition`` imports THIS module at
@@ -207,21 +212,21 @@ def loan_payment_window(
     **EMPTY is decided against the definition's RESOLVED first occurrence**,
     read off the *resolved* value the caller already holds
     (:attr:`~app.services.recurrence.ResolvedRecurrence.starts_on`).  "The
-    loan closed before this definition ever fires" is exactly
-    ``closes < resolved.starts_on``, and it is the same comparison as "no
-    occurrence of this rule falls inside the window" because every walk
-    ascends from that date.  Two things follow from TAKING that value rather
+    loan closed before this definition ever fires" is
+    ``closes < resolved.starts_on`` **at the line's first place alone**
+    (:func:`~app.services.recurrence.ends_before_its_first`): a schedule whose
+    dates were moved has older payments before the day its current ones begin,
+    so a payoff before that day stops it and does not empty it (step#5216's
+    task#6411).  Two things follow from TAKING that value rather
     than deriving it here.  The rule is resolved ONCE per read pass: the
     composed door resolves it to build the value and hands the value down,
     where the first build of plan step R7d-d resolved the same rule a second
     time inside this function (``CLAUDE.md`` rule 14's ONE WALK).  And the
     stored column cannot reach this decision.  ``budget.recurrence_rules
-    .starts_on`` equals the first occurrence for every unit but ``PERIOD``,
-    which ``_resolution`` re-normalises on every read to the START of the
-    paycheck covering the stored date, so after a pay-schedule edit the
-    walk's first occurrence can land BEFORE the column (plan ledger row
-    **D39**) and a comparison against the column would answer EMPTY --
-    "finished" -- about a definition with a live occurrence.  A bare ``date``
+    .starts_on`` is the first occurrence but for a repeat by paycheck stored
+    before the owner's first recorded payday, whose first is that payday
+    (``_resolution._first_occurrence``), so a comparison against the column
+    would call a loan that closed between the two one its payments reach.  A bare ``date``
     parameter would have let a caller pass that column back in; the resolved
     value the door hands down is not built from it -- it is the rule's authored
     cadence resolved against the owner's calendar.
@@ -329,7 +334,7 @@ def loan_payment_window(
     # The RESOLVED first occurrence, never ``rule.starts_on``: see the EMPTY
     # paragraph above for the ``PERIOD``-unit drift (plan ledger row **D39**)
     # that makes the column the wrong side of this comparison.
-    return stop_on_closing_date(figures.closing_date, resolved.starts_on)
+    return stop_on_closing_date(figures.closing_date, resolved)
 
 
 @dataclass(frozen=True)
@@ -477,92 +482,113 @@ def loan_cadence_spec(
     )
 
 
-def _sync_loan_cadence(rule: "RecurrenceRule", params: "LoanParams") -> bool:
+def loan_first_payment(
+    template: "TransferTemplate", ctx: BalanceContext,
+) -> LoanCadenceStart:
+    """Return the first payment *template*'s loan is owed in the rhythm it repeats on.
+
+    What its edit form shows in the locked "Starts on" row.  The column holds the
+    installment the line's CURRENT dates start on, which is a later one once the app has
+    re-dated the line (:func:`_sync_loan_cadence`).
+
+    Args:
+        template: A recurring transfer whose bounds are its loan's, its cadence one the
+            application can read.
+        ctx: The caller's read pass.
+
+    Returns:
+        The :class:`LoanCadenceStart`, its date the payday that hosts the first
+        installment where the transfer repeats by paycheck.
+    """
+    contract = loan_cadence_spec(
+        recurrence_spec(template.recurrence_rule),
+        loan_loaders.load_loan_params(template.to_account_id),
+    )
+    resolved = ctx.resolved_for(contract, template)
+    return LoanCadenceStart(
+        starts_on=contract.stated_day if resolved is None else resolved.starts_on,
+        nominal_day=contract.nominal_day,
+    )
+
+
+def _sync_loan_cadence(template: "TransferTemplate", params: "LoanParams") -> bool:
     """Bring a loan recurrence's opening bound onto the loan's contract.
 
     Nothing else re-points a loan payment after a ``payment_day`` edit (the
     loan's ``origination_date`` is immutable after setup, so that edit is the
-    one contract fact that can move the first installment).  Before plan step
-    R7c-b this had to keep TWO columns in step -- the opening bound and the
-    scheduling day -- and the two disagreeing was worse than either being
-    stale: measured on a mortgage whose ``payment_day`` went 1 -> 20, the
-    bound advanced to the 20th while the rule still matched the 1st, so the
-    surviving period contained no matching day and the recurrence generated
-    **nothing at all**.  One date carries both facts now (ruling **R-R16**),
-    so that failure mode is unconstructible rather than guarded against.
+    one contract fact that can move the first installment).
 
-    **Scenario-INDEPENDENT, and since plan step R7d-g the only bound this
-    module writes** (ruling **R-R29**): the value is a function of the loan's
-    params alone, so it resolves for a user with NO baseline scenario, where
-    the payoff the closing bound derives from cannot.  The closing bound is
-    never stored -- :func:`loan_payment_window` answers it on every read.
+    **What is written is the loan's NEXT installment with the place in the
+    transfer's line that pays it** (step#5216,
+    :func:`~app.services.loan_payment_line.contract_start_in_line`), so each
+    payment stays the one it was: until then the first installment was written
+    over whatever place the rule held, and a payment made in February answered
+    the installment of January.  A definition whose owner has no pay periods
+    has no line to keep, and is written as a new one is.
 
-    **Idempotent in TWO stages, and the second one is what a day-less rule
-    needs.**  The cheap comparison is on the authored spec, which settles it
-    for every rule that bills on a day of the month -- both of the developer's
-    live loan payments.  A rule that bills by PAYCHECK stores the payday
-    ``resolve`` normalised the installment onto, which never equals the raw
-    installment date, so the spec comparison alone would re-author and log on
-    every call forever.  Comparing the RESOLVED values is what answers that,
-    and it is reached only when the cheap check fails.
+    **Scenario-INDEPENDENT** (ruling **R-R29**): the dates are a function of
+    the loan's params, the transfer's own line and the owner's day, so they
+    resolve for a user with NO baseline scenario, where the payoff the closing
+    bound derives from cannot.  The closing bound is never stored --
+    :func:`loan_payment_window` answers it on every read.
 
-    **A start moved PAST an authored stop is REFUSED, not written** (plan
-    step R7d-g).  The stored closing bound is the owner's word and nothing
-    else since that step -- ``ck_recurrence_rules_valid_window`` holds
-    ``end_date >= starts_on`` on every row -- and a definition can carry one
-    while it is the loan's standing payment (ruling **R-R82**: a stop
-    authored on a second transfer, or on a transfer into an account that was
-    not yet a loan, is honoured when the definition becomes the standing
-    payment with no submission to refuse it at).  A ``payment_day`` edit that
-    moves the loan's first installment past that stop would write the one
-    pair the constraint refuses.  The write door grades that pair off the
-    value it STORES and refuses it (:class:`~app.services.recurrence
-    .EmptyAuthoredWindowError`, the one comparison in the application); this
-    function TRANSLATES that refusal into a sentence naming the transfer, so
-    the door that reached it can refuse its edit whole and say which
-    definition stands in its way.  The remedy is the owner's (archive that
-    transfer, or set it up again), which is what the message names.  A COUNT
-    bound cannot invert against a date and passes.
+    **Idempotent**: a line whose dates are the contract's already is left
+    alone, whichever installment it starts on.  A rule that bills by PAYCHECK
+    stores the payday the installment is normalised onto, so the question is
+    asked of the RESOLVED dates and never of the authored ones.
+
+    **A first installment PAST an authored stop is REFUSED, not written**
+    (plan step R7d-g).  The stored closing bound is the owner's word and
+    nothing else since that step, and a definition can carry one while it is
+    the loan's standing payment (ruling **R-R82**: a stop authored on a second
+    transfer, or on a transfer into an account that was not yet a loan, is
+    honoured when the definition becomes the standing payment with no
+    submission to refuse it at).  This TRANSLATES that refusal into a sentence
+    naming the transfer, so the door that reached it can refuse its edit whole
+    and say which definition stands in its way.  The remedy is the owner's
+    (archive that transfer, or set it up again), which is what the message
+    names.  **A stop between the first installment and the next one is no
+    refusal**: the transfer has made its payments, and its dates are left as
+    they are.  A COUNT bound cannot invert against a date and passes.
 
     Args:
-        rule: The recurring payment's :class:`RecurrenceRule`.
+        template: The loan's standing payment.
         params: The loan's :class:`~app.models.loan_params.LoanParams`.
 
     Returns:
-        ``True`` when the rule was re-authored -- its first occurrence MOVED
-        -- and ``False`` when it was already on the contract.  The caller
-        reads it to bring the rule's generated rows along (plan step
-        R7d-g-2, ruling **R-R85**): a rule whose start moved names different
-        occurrences, and rows left on the old ones would be a second home for
-        the same derived fact.
+        ``True`` when the rule was re-authored and ``False`` when it was left
+        alone.  The caller reads it to bring the rule's generated rows along
+        (plan step R7d-g-2, ruling **R-R85**): a rule whose start moved names
+        different dates, and rows left on the old ones would be a second home
+        for the same derived fact.
 
     Raises:
-        ValidationError: The re-derived first installment falls after the
-            stop the rule's owner authored.  Nothing has been written when it
+        ValidationError: The first installment the transfer can pay falls after
+            the stop its owner authored.  Nothing has been written when it
             raises; the caller owns the rollback.
     """
+    rule = template.recurrence_rule
     current = recurrence_spec(rule)
-    wanted = loan_cadence_spec(current, params)
-    if wanted == current:
-        return False
-    calendar = calendar_for(rule.user_id)
-    if resolve(wanted, calendar) == resolve(current, calendar):
-        return False
-    old_start = current.starts_on
-    # RE-AUTHORED, not assigned: a rule is written whole through one door, so
-    # the cycle phase and the closed set's storage encoding are re-derived from
-    # the date this call is moving rather than left holding what a previous
-    # contract implied.  The door grades the pair it would store and refuses
-    # an inverted one before touching the row; the dates it names are the
-    # STORED ones (a paycheck-space start normalised onto its payday).
+    contract = loan_cadence_spec(current, params)
+    line = DefinitionLine.of(
+        template, BalanceContext.build(template.user_id), display_today(),
+    )
     try:
-        reauthor_rule(rule, wanted, calendar)
+        wanted = (
+            replace(contract, starts_at_place=FIRST_PLACE_IN_LINE)
+            if line is None else contract_start_in_line(line, contract, template)
+        )
+        if wanted is None or wanted == current:
+            return False
+        # RE-AUTHORED, not assigned: a rule is written whole through one door,
+        # so the cycle phase and the closed set's storage encoding are
+        # re-derived from the date this call is moving rather than left holding
+        # what a previous contract implied.
+        reauthor_rule(rule, wanted, calendar_for(template.user_id))
     except EmptyAuthoredWindowError as refused:
         raise ValidationError(
             LOAN_START_WOULD_PASS_AN_AUTHORED_STOP.format(
-                # A loan payment is a transfer's rule: the transaction arm
-                # of the owning arc pays into no account.
-                name=rule.transfer_template.name,
+                name=template.name,
                 starts_on=refused.starts_on.strftime("%b %-d, %Y"),
                 stop=refused.end_date.strftime("%b %-d, %Y"),
             ),
@@ -570,11 +596,13 @@ def _sync_loan_cadence(rule: "RecurrenceRule", params: "LoanParams") -> bool:
     log_event(
         logger, logging.INFO,
         EVT_LOAN_RECURRENCE_START_DATE_UPDATED, BUSINESS,
-        "Updated recurrence rule start date to first contractual installment",
+        "Updated recurrence rule start date to the loan's next installment",
         account_id=params.account_id,
         rule_id=rule.id,
-        old_start_date=str(old_start),
-        new_start_date=str(wanted.starts_on),
+        old_start_date=str(current.stated_day),
+        new_start_date=str(wanted.stated_day),
+        old_place=current.starts_at_place,
+        new_place=wanted.starts_at_place,
         old_nominal_day=current.nominal_day,
         new_nominal_day=wanted.nominal_day,
     )
@@ -599,8 +627,8 @@ def sync_loan_payment_start(account_id: int) -> "TransferTemplate | None":
     and, since plan step R7d-g-2 (ruling **R-R85**), at every door where
     WHICH definition is standing can move: loan setup, archive and
     hard-delete (the next-oldest is promoted), unarchive (the restored one is
-    standing again, or newly), and the transfer update door (the standing
-    payment's cadence unit).  Each calls it AFTER its write is flushed, so the
+    standing again, or newly), and the transfer update door (a transfer moved
+    onto the loan).  Each calls it AFTER its write is flushed, so the
     lookup below answers for the state the door leaves; the route-side
     helper ``_standing_payment.sync_loan_payment_start_or_refuse`` is the one
     spelling of that call and of the refusal's handling.
@@ -608,8 +636,11 @@ def sync_loan_payment_start(account_id: int) -> "TransferTemplate | None":
     A no-op -- returning before any write -- when the account is not a
     configured loan, has no recurring payment, or its standing payment's
     start already matches the contract.  Flushes into the caller's
-    transaction (does NOT commit).  Reads no clock and builds no read pass:
-    the value is a function of the loan's params alone.
+    transaction (does NOT commit).
+
+    **An edit of how often it repeats is settled before its save writes
+    anything** (step#5216, :mod:`app.services.loan_next_due`): the line it ends
+    is gone by the time this runs, and this finds the new one in step.
 
     Args:
         account_id: The loan account whose standing payment's ``starts_on`` to
@@ -624,8 +655,8 @@ def sync_loan_payment_start(account_id: int) -> "TransferTemplate | None":
         the maintain pass is what keeps them one).
 
     Raises:
-        ValidationError: The re-derived first installment falls after a stop
-            the standing payment's owner authored (see
+        ValidationError: The first installment the transfer can pay falls after
+            a stop the standing payment's owner authored (see
             :func:`_sync_loan_cadence`).  Nothing is written; the caller
             refuses its edit whole and shows the message.
     """
@@ -641,6 +672,6 @@ def sync_loan_payment_start(account_id: int) -> "TransferTemplate | None":
     if params is None:
         # Not a configured loan (no LoanParams) -- the bound is not defined.
         return None
-    if _sync_loan_cadence(template.recurrence_rule, params):
+    if _sync_loan_cadence(template, params):
         return template
     return None

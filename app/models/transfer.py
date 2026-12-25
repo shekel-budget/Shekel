@@ -121,36 +121,79 @@ class Transfer(
         # generate pass answered it a second time: 8 rows, $1,482.93, measured
         # on a production clone 2026-08-28.
         #
-        # TWO indexes rather than one, because ``occurs_on`` is NULLABLE and
-        # PostgreSQL treats NULLs as distinct -- a single index over it would
-        # let a template hold unlimited undated rows in one paycheck, which is
-        # the "one row per template per paycheck" rule this table has always
-        # had.  A row that answers NO occurrence therefore keeps the OLD key,
+        # An UNDATED row has an index of its own, because ``occurs_on`` is
+        # NULLABLE and PostgreSQL treats NULLs as distinct -- an index over it
+        # would let a template hold unlimited undated rows in one paycheck,
+        # which is the "one row per template per paycheck" rule this table has
+        # always had.  A row that answers NO occurrence therefore keeps the OLD key,
         # and that split is the same rule
         # ``_occurrence_claims.OccurrenceClaims`` applies in Python: identity is
         # the occurrence where it is known, and the paycheck where it is not.
         # Letting an undated row claim nothing was measured at 41 phantom
         # transfers / $20,500 at the unarchive door.
         #
-        # **The two predicates DIVERGED at plan step X-au-h**, exactly as the
-        # transaction twin did -- see ``models/_transaction_table_args.py`` and
-        # migration ``e7c3a1f9b482`` for the full
-        # argument, the measurement, and why the UNDATED index below keeps the
-        # exemption this one drops.  In one line: the exemption guarded a
-        # PAYCHECK-keyed collision, R17 re-keyed this index onto ``occurs_on``,
-        # a move does not change a row's occurrence, and X-au-h made a
-        # RE-PRICE raise the flag -- so keeping it here would have dropped
-        # re-priced rows out of a guarantee they never used to lose.
-        # Ruling **R-JR**, developer 2026-09-03.
+        # **The place key names no ``is_override``; the undated key below exempts
+        # the rows that carry it.**  The exemption guards a PAYCHECK-keyed
+        # collision: a move does not change a row's occurrence, and plan step
+        # X-au-h made a RE-PRICE raise the flag, so exempting flagged rows from
+        # the occurrence's key would drop re-priced ones out of its guarantee
+        # (ruling **R-JR**, developer 2026-09-03; migration ``e7c3a1f9b482`` and
+        # the transaction twin carry the full argument and the measurement).
+        #
+        # **A transfer with a place is keyed by its place since step#5216**:
+        # the twin of the transaction index in
+        # ``models/_transaction_table_args.py``, which carries the argument
+        # (migration ``6b51949c2c1b``).
+        #
+        # **A dated transfer with NO place is keyed by nothing** (ruling#5996),
+        # where the transaction table keeps its date key.  Those here are a
+        # one-time transfer, the only one of its definition, and the transfers
+        # a cleared schedule leaves (``transfer_service.take_the_places_away``).
+        # Two of the latter can fall on one date, each a real payment: a change
+        # of the schedule's dates moves an unpaid one onto the day of one paid
+        # early.  Nothing generates for a definition with no schedule, so no
+        # second write is left for a date key to refuse; one stood here until
+        # task#5915 and answered "Does not repeat" with a database error.  No
+        # door clears a bill's schedule (ruling **R-BAL23**), and its
+        # definition can hold several one-off rows, so its key stays.
         db.Index(
-            "idx_transfers_template_scenario_occurrence",
-            "transfer_template_id", "scenario_id", "occurs_on",
+            "idx_transfers_template_scenario_place",
+            "transfer_template_id", "scenario_id", "place_in_line",
             unique=True,
             postgresql_where=db.text(
                 "transfer_template_id IS NOT NULL "
-                "AND occurs_on IS NOT NULL "
+                "AND place_in_line IS NOT NULL "
                 "AND is_deleted = FALSE"
             ),
+        ),
+        # The twins of ``ck_transactions_positive_place_in_line``,
+        # ``ck_transactions_place_is_a_dated_occurrence`` and
+        # ``ck_transactions_place_has_a_first_day``, for their reasons.
+        db.CheckConstraint(
+            "place_in_line >= 1",
+            name="ck_transfers_positive_place_in_line",
+        ),
+        db.CheckConstraint(
+            "place_in_line IS NULL "
+            "OR (transfer_template_id IS NOT NULL AND occurs_on IS NOT NULL)",
+            name="ck_transfers_place_is_a_dated_occurrence",
+        ),
+        db.CheckConstraint(
+            "place_in_line IS NULL OR first_due_on IS NOT NULL",
+            name="ck_transfers_place_has_a_first_day",
+        ),
+        # The twin of ``ck_transactions_positive_series_number``, and what that
+        # table's NOT NULL says there: a transfer of a definition names the price
+        # series it reads.  One way, because ``transfer_template_id`` is ON DELETE
+        # SET NULL: a settled transfer whose definition is deleted keeps a number
+        # that then says nothing.
+        db.CheckConstraint(
+            "series_number >= 1",
+            name="ck_transfers_positive_series_number",
+        ),
+        db.CheckConstraint(
+            "transfer_template_id IS NULL OR series_number IS NOT NULL",
+            name="ck_transfers_template_row_names_its_series",
         ),
         db.Index(
             "idx_transfers_template_scenario_undated",
@@ -440,14 +483,27 @@ class Transfer(
     # engine from an occurrence), and no generate pass asked a shadow whether
     # an occurrence had been written.
     occurs_on = db.Column(db.Date, nullable=True)
+    # WHICH PLACE IN ITS SCHEDULE'S LINE this transfer answers (step#5216,
+    # ruling#5682): the parallel of ``Transaction.place_in_line``, which
+    # carries the full statement, and the unique key of a transfer that has one
+    # (``idx_transfers_template_scenario_place``).  NULL where it answers no
+    # place: an undated transfer, every transfer of a definition with no
+    # schedule (the one-time branch's, and a cleared cadence's survivor), an
+    # ad-hoc transfer, and one off its definition's schedule.
+    place_in_line = db.Column(db.Integer, nullable=True)
+    # Which of its definition's price series prices this transfer (step#5216's
+    # task#6205): the parallel of ``Transaction.series_number``, which carries the
+    # argument.  NULL on an ad-hoc transfer, which owns its figure and names no
+    # definition (``ck_transfers_template_row_names_its_series``).
+    series_number = db.Column(db.Integer, nullable=True)
     # The day a repeating transfer came onto the CARD it pays, the parallel of
     # ``Transaction.on_card_from``, which carries the full statement
     # (**ruling#4836**).  NULL into any other account, and on a card's own worked-out
     # payment, whose rows its repeat places (ruling#2669, ruling#2671).
     on_card_from = db.Column(db.Date, nullable=True)
-    # The day the transfer's repeat gave it when it was written, the parallel of
+    # The day the transfer's repeat gave it on the date it answers, the parallel of
     # ``Transaction.first_due_on``, which carries the full statement
-    # (**ruling#5109**).  NULL on a transfer no repeat wrote or kept.
+    # (**ruling#5109**).  NULL on a transfer no repeat wrote, took in or kept.
     first_due_on = db.Column(db.Date, nullable=True)
     # The last balance typed for the card that this payment is NOT in
     # (task#5093): the mirror of a record's ``reconciled_by_id``, which names one
@@ -608,8 +664,8 @@ class Transfer(
         template's own joined load.  A :class:`DerivedFlag` for the reason
         its neighbours are: the answer lives on the rule's table, and a
         query keyed on the class-level name refuses to build rather than
-        restating that rule in SQL -- ``pay_period_gates
-        .count_discardable_items`` loads and asks (finding **BAL-492**).
+        restating that rule in SQL -- ``pay_period_discards
+        .count_lost_items`` loads and asks (finding **BAL-492**).
 
         **Until this leaf the due-date gate read a property of its own,
         ``due_date_is_its_definitions``**, kept on the row because the

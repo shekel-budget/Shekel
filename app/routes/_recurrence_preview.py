@@ -8,6 +8,10 @@ form point their live preview at it (``_recurrence_fields.html``) -- so none of
 this belongs inside the transaction-template CRUD module it used to live in.
 ``templates.preview_recurrence`` is now the route decorator and one call.
 
+**An edit form whose definition has dates asks another question**, what is due
+next once it is saved, and its list is :mod:`app.routes._coming_dates`' (step#5216).
+This one answers a create form, and an edit form with no dates to list yet.
+
 The preview reads request args and never writes: it RESOLVES the submitted
 recurrence through the same producer a save resolves through
 (:func:`app.services.recurrence.resolve`, reached through the composed door
@@ -276,7 +280,7 @@ def render_preview_html(
 NOTHING_TO_PREVIEW = "No preview for this cadence"
 
 
-def _muted(text: str) -> str:
+def muted(text: str) -> str:
     """Return *text* as the fragment's muted one-liner.
 
     The markup was written out at each of six return points, which is the shape
@@ -344,22 +348,22 @@ def _submitted_preview(
     """
     unit_id = request.args.get("recurrence_unit", type=integer_arg)
     if not unit_id:
-        return _muted(NOTHING_TO_PREVIEW)
+        return muted(NOTHING_TO_PREVIEW)
     unit = modelled_unit(unit_id)
     placement = modelled_placement(
         request.args.get("recurrence_placement", type=integer_arg) or 0,
     )
     if unit is None or placement is None:
-        return _muted("Unknown cadence")
+        return muted("Unknown cadence")
     reading = month_reading_from_token(request.args.get("repeats_on", ""))
     if reading is None:
-        return _muted(NOTHING_TO_PREVIEW)
+        return muted(NOTHING_TO_PREVIEW)
     # Since plan step R7c-b there is nothing to preview without a first
     # occurrence: a rule cannot be authored without stating when it first
     # happens, so an absent or unparseable value is a request the save could
     # not honour either.
     if starts_on is None:
-        return _muted(NOTHING_TO_PREVIEW)
+        return muted(NOTHING_TO_PREVIEW)
     return unit, placement, starts_on, reading
 
 
@@ -421,13 +425,21 @@ def _submitted_account_id(field: str) -> int | None:
     Returns:
         The owner's account id, or ``None`` when the request names none.
     """
-    account_id = request.args.get(field, type=integer_arg)
-    if account_id is None:
-        return None
-    account = get_or_404(Account, account_id)
-    if account is None:
+    return owned_account_id(request.args.get(field, type=integer_arg))
+
+
+def owned_account_id(account_id: int | None) -> int | None:
+    """Return *account_id* once it is known for the owner's, or abort 404.
+
+    Args:
+        account_id: An account a request names, or ``None`` where it names none.
+
+    Returns:
+        *account_id*.  A missing account and another owner's are both ``404``.
+    """
+    if account_id is not None and get_or_404(Account, account_id) is None:
         abort(404)
-    return account.id
+    return account_id
 
 
 def recurrence_preview_fragment() -> str:
@@ -540,7 +552,7 @@ def recurrence_preview_fragment() -> str:
             definition, ctx,
         )
         if resolved is None:
-            return _muted("No pay periods generated yet")
+            return muted("No pay periods generated yet")
         # ``effective_from`` is this ROUTE's display choice, made above --
         # "show me the next five from here" -- never the rule's opening bound,
         # which is its anchor.  The retired ``match_periods`` adapter applied
@@ -571,11 +583,11 @@ def recurrence_preview_fragment() -> str:
             "Recurrence preview refused unresolvable arguments for user %s: %s",
             current_user.id, exc,
         )
-        return _muted(NOTHING_TO_PREVIEW)
+        return muted(NOTHING_TO_PREVIEW)
 
     preview_periods = matching[:PREVIEW_OCCURRENCE_LIMIT]
     if not preview_periods:
-        return _muted("No matching periods found")
+        return muted("No matching periods found")
     return render_preview_html(preview_periods)
 
 
@@ -583,6 +595,8 @@ __all__ = [
     "NOTHING_TO_PREVIEW",
     "PREVIEW_OCCURRENCE_LIMIT",
     "build_preview_spec",
+    "muted",
+    "owned_account_id",
     "recurrence_preview_fragment",
     "render_preview_html",
 ]

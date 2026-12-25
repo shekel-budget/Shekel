@@ -39,6 +39,7 @@ from app.services import (
     transfer_service,
 )
 from app.services.card_terms import configured_card_ids
+from app.services.off_schedule import by_hand_off_schedule
 from app.services.pay_calendar import DerivedPeriod, calendar_for
 from app.services.recurrence import (
     RecurrenceSpec,
@@ -57,8 +58,10 @@ from app.routes._edit_form_amount import (
     edit_form_amount,
     refuse_a_typed_worked_out_amount,
     say_which_later_entry_went,
+    state_the_typed_amount,
 )
-from app.services.balance_at import BalanceContext
+from app.services.balance_at import BalanceContext, definition_money_accounts
+from app.routes._coming_dates import coming_dates_fragment
 from app.routes._recurrence_regenerate import PreEditTemplateState
 from app.routes._recurrence_form_helpers import (
     author_recurrence_for_create,
@@ -82,6 +85,7 @@ from app.routes._loan_destination import (
     settle_destination_for_update,
     settle_first_occurrence,
 )
+from app.routes._next_due import settle_loan_dates_for_update
 from app.routes._standing_payment import (
     regenerate_or_refuse,
     sync_loan_payment_start_or_refuse,
@@ -103,11 +107,10 @@ from app.routes.transfers._instances import (
 )
 from app.routes.transfers._helpers import (
     card_payment_lock,
-    card_payment_repeat_refusal,
     due_date_repeat_refusal,
     named_unit,
+    refused_or_next_due_settled,
     _create_schema,
-    _first_template_fk_refusal,
     _update_schema,
     _user_owns,
 )
@@ -478,7 +481,7 @@ def _create_repeating_transfer(
     # the form stated (ruling#4837); a service rejection comes back as the
     # redirect this returns.
     return materialize_initial_transfers(
-        template, comes_on=RowsComeOn(spec.starts_on),
+        template, comes_on=RowsComeOn(spec.stated_day),
     )
 
 
@@ -547,6 +550,16 @@ def edit_transfer_template(template_id):
     )
 
 
+@transfers_bp.route("/transfers/<int:template_id>/coming-dates", methods=["GET"])
+@require_owner
+def coming_dates(template_id):
+    """Fragment: what is due next once this edit form is saved (ruling#5860)."""
+    template = get_or_404(TransferTemplate, template_id)
+    if template is None:
+        abort(404)
+    return coming_dates_fragment(template, _update_schema)
+
+
 @transfers_bp.route("/transfers/<int:template_id>", methods=["POST"])
 @require_owner
 def update_transfer_template(template_id):
@@ -610,7 +623,6 @@ def update_transfer_template(template_id):
             current=template.version_id,
         )
 
-    effective_from = data.pop("effective_from", display_today())
     # Dropped, not read: an EDIT never re-materialises the one-time Transfer
     # this field places, so the only thing a submitted value could do here is
     # reach the field-update loop as a stray kwarg.  It is still on THIS
@@ -656,18 +668,20 @@ def update_transfer_template(template_id):
     # card's page sets it, and its form renders no recurrence control
     # (task#4046), so a submission stating one is refused as its destination's
     # move is.
-    refused = _first_template_fk_refusal(
-        template, data, submission,
-    ) or card_payment_repeat_refusal(template, submission)
-    if refused is not None:
-        flash(refused, "danger")
-        return edit_form.to_response()
-
+    #
+    # Then what the date typed in "Next due" does to the transfers there are,
+    # settled before anything below reads the submission (ruling#5860).
+    #
     # ONE read pass for the pre-write side (plan step R7d-f): the destination
     # settle's standing-payment identity and the refusals' both read its
     # loan-resolution memo.  Regeneration afterwards builds its own, as a
     # writer must.
     pass_ctx = BalanceContext.build(current_user.id)
+    submission = refused_or_next_due_settled(
+        template, data, submission, pass_ctx=pass_ctx, redirect=edit_form,
+    )
+    if isinstance(submission, Response):
+        return submission
     # The template's before-image, captured BEFORE anything overwrites it
     # (plan step R2e-1).  ``had_recurrence_rule`` is what lets the
     # regeneration below tell "the user just cleared the recurrence" -- which
@@ -676,21 +690,23 @@ def update_transfer_template(template_id):
     # template's single Transfer is an ordinary auto-generated row, so a
     # rename would otherwise delete it -- which is exactly what a
     # ``Once``-ruled transfer suffered until plan step R2e-3 made it
-    # rule-less (defect D16).  ``series`` lets the chooser ask only when the
-    # edit changed the price history (plan step X-bp).
+    # rule-less (defect D16).  ``series`` is what the save says it dropped an entry
+    # from, and which one it was says whether the amount below is a new schedule's
+    # (task#6205).
     before = PreEditTemplateState(
         series=template_amount_service.series_image(template),
+        series_number=template_amount_service.current_series(template),
         had_recurrence_rule=template.recurs,
-        # A transfer names two accounts; the chooser asks no account question
-        # of one (task#3237).
-        account_id=None,
+        # The two accounts it moves money between before the save: the chooser asks
+        # whether its rows changed by hand move when the save changes either
+        # (ruling#3230, task#6540).
+        accounts=definition_money_accounts(template),
         category_id=template.category_id,
         # What this save says of the rows it adds to a card, handed to the
         # refusal and the regeneration alike (task#4849).
-        comes_on=rows_an_edit_adds(
-            template, pass_ctx,
-            submission.rows_come_on(template.recurrence_rule, display_today()),
-        ),
+        comes_on=rows_an_edit_adds(template, pass_ctx, submission, display_today()),
+        # The save asks about none of these again (task#6204).
+        by_hand_off_schedule=by_hand_off_schedule(template, pass_ctx),
     )
     # What the stranded-row refusal reads of the definition as it STANDS --
     # the rows its unarchive would restore -- asked before the settle or the
@@ -702,8 +718,9 @@ def update_transfer_template(template_id):
     # FIRST what the destination the edit LEAVES decides about the rule's
     # bounds (plan step R7d-f-4): the submission comes back settled, the
     # derived first occurrence and the closing bound the write states in it
-    # (rulings **R-R76**, **R-R77**).  THEN re-point, rebuild, or clear the
-    # recurrence rule from the settled submission (F-24): the helper
+    # (rulings **R-R76**, **R-R77**), and the loan's date where the save changes
+    # how often a payment the loan dates repeats (step#5216).  THEN re-point,
+    # rebuild, or clear the recurrence rule from the settled submission (F-24): the helper
     # dispatches the existing-rule (mutate in place) vs no-existing-rule
     # (build + link) branches.
     #
@@ -714,11 +731,16 @@ def update_transfer_template(template_id):
         settled = settle_destination_for_update(
             template, data, submission, pass_ctx=pass_ctx, redirect=edit_form,
         )
+        if not isinstance(settled, Response):
+            settled = settle_loan_dates_for_update(
+                template, data, settled, pass_ctx=pass_ctx, redirect=edit_form,
+            )
         refusal = settled if isinstance(settled, Response) else (
             resolve_recurrence_rule_for_update(
                 template,
                 ctx=RecurrenceFormContext(submission=settled, redirect=edit_form),
                 pass_ctx=pass_ctx,
+                pays_into=data.get("to_account_id", template.to_account_id),
             )
         )
     if refusal is not None:
@@ -726,24 +748,12 @@ def update_transfer_template(template_id):
 
     _apply_update_fields(template, data)
 
-    # State the amount as a change to the dated series (plan
-    # step X-au-a).  ``effective_from`` is the
-    # form's "Amount effective from" date, which also bounds the regeneration
-    # below -- ONE value, applied by two different predicates (the series reads
-    # a transfer's DUE date, the sweep its pay PERIOD's end).  Finding
-    # **N-247** filed that seam: an edit could rewrite a row whose due date
-    # preceded the date it states.  Plan step X-au-e dissolved it on the
-    # template twin (``routes/templates/crud.py``), and plan step X-au-f-2
-    # here, where generation copied ``default_amount`` onto every transfer it
-    # made until then: the sweep writes a DECLARATION
-    # (``derived_ownership(TEMPLATE)``) rather than a figure, so which
-    # transfers it reaches decides nothing about money: a transfer it declares
-    # resolves by its own due date.  Absent from a partial update means the
-    # amount was not restated.
-    if "amount" in data:
-        template_amount_service.set_amount(
-            template, data["amount"], effective_on=effective_from,
-        )
+    # State the amount as a change to the dated series (plan step X-au-a), a new
+    # schedule's own where this save changes how often it repeats (task#6205).  Which
+    # transfers the regeneration below reaches decides nothing about money: it writes a
+    # DECLARATION, and every transfer reads the series it names on its own due date
+    # (plan step X-au-f-2, finding N-247).
+    takes_effect = state_the_typed_amount(template, data, before)
 
     # Flush template changes first so name-uniqueness violations are caught
     # before regeneration dirties the session with transfer deletes/creates.
@@ -756,9 +766,7 @@ def update_transfer_template(template_id):
     if namedup_redirect is not None:
         return namedup_redirect
 
-    return _regenerate_and_commit_template(
-        template, before, effective_from, template_id, stranding,
-    )
+    return _regenerate_and_commit_template(template, before, takes_effect, stranding)
 
 
 def _apply_update_fields(template, data):
@@ -780,17 +788,16 @@ def _apply_update_fields(template, data):
             setattr(template, field, value)
 
 
-def _regenerate_and_commit_template(
-    template, before, effective_from, template_id, stranding,
-):
+def _regenerate_and_commit_template(template, before, takes_effect, stranding):
     """Regenerate a transfer template's future transfers, then commit.
 
     FIRST brings the standing payment of the destination the edit LEAVES
     onto the loan's contract (plan step R7d-g-2, ruling **R-R85**; the same
     entry helper every lifecycle door calls, and the one write this function
-    makes before regenerating).  The edit it is for: the standing payment's
-    cadence UNIT moving -- every paycheck to monthly would otherwise store a
-    payday as the monthly day until the next params edit healed it.  For
+    makes before regenerating).  The edit it is for: a transfer moved onto the
+    loan, which kept its own dates until here.  A change of how often it
+    repeats has the loan's date already (step#5216,
+    ``_next_due.settle_loan_dates_for_update``).  For
     every other edit the producer finds the start in step, or no loan at
     all, and writes nothing: a rename costs it one lookup.  Its one refusal
     is the window CHECK's (ruling **R-R82**), worded whole, and it sends the
@@ -803,7 +810,7 @@ def _regenerate_and_commit_template(
     step ``pay_calendar:C18-a``, rulings **R-PC90** / **R-PC91**;
     :func:`app.services.planned_rows_books.definition_edit_refusal`), because
     a maintain pass reaching a dropped transfer retires it -- the one below,
-    for a paycheck ending on or after *effective_from* -- and one inside the
+    for a paycheck it reaches (``an_edits_reach``) -- and one inside the
     books is counted twice.  The regeneration below is part of the state
     the save leaves, so the refusal reads that pass's own preview
     (:data:`~app.routes._transfer_creation_helpers.TRANSFER_TEMPLATE_KIND`'s
@@ -828,11 +835,9 @@ def _regenerate_and_commit_template(
             in the session.
         before: The template's pre-edit state
             (:class:`~app.routes._recurrence_regenerate.PreEditTemplateState`)
-            -- its price history gates the chooser and its
-            ``had_recurrence_rule`` gates the sweep; see
+            -- its ``had_recurrence_rule`` gates the sweep; see
             :func:`~app.routes._recurrence_regenerate.regenerate_or_conflict_chooser`.
-        effective_from: Date from which regeneration applies.
-        template_id: The template's id, used for redirect kwargs and logging.
+        takes_effect: When the edit does; an amount it stated gates the chooser.
         stranding: The route's
             :class:`~app.routes._recurrence_form_refusals.StrandingCheck`,
             built before the edit: the rows the definition's unarchive would
@@ -844,6 +849,8 @@ def _regenerate_and_commit_template(
         name-duplicate conflict, or a redirect to the template list on
         success.
     """
+    # Read before the commit below: a failed one leaves the row unreadable.
+    template_id = template.id
     edit_form = RedirectTarget(
         "transfers.edit_transfer_template", {"template_id": template_id},
     )
@@ -876,10 +883,10 @@ def _regenerate_and_commit_template(
     # service models no transfer out of) into this form's flash rather than a
     # 500 (``_standing_payment.regenerate_or_refuse``).
     diverted = regenerate_or_refuse(
-        template, before, effective_from, redirect=edit_form,
+        template, before, takes_effect, redirect=edit_form,
         refuse=lambda: refuse_stranding_save(
             template, stranding, edit_form,
-            kind=TRANSFER_TEMPLATE_KIND, effective_from=effective_from,
+            kind=TRANSFER_TEMPLATE_KIND, takes_effect=takes_effect,
         ),
     )
     # The chooser short-circuits (its pending edit is already rolled back),
@@ -930,5 +937,5 @@ def _regenerate_and_commit_template(
         )
     else:
         flash(f"Recurring transfer '{template.name}' updated.", "success")
-    say_which_later_entry_went(template, before.series, effective_from)
+    say_which_later_entry_went(template, before, takes_effect)
     return redirect(url_for("transfers.list_transfer_templates"))

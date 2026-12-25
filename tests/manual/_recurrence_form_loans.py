@@ -6,8 +6,8 @@ can never be a loan payment: the create form's "Starts on" and "Ends" locks
 (:func:`_drive_loan_destination_lock`, :func:`_drive_ends_lock`), the
 "repeating on" control's lock on both forms (:func:`_drive_reading_lock`), the
 preview's destination (:func:`_drive_preview_destination`), the edit form's
-locks (:func:`_drive_edit_form_locks`) and a server-locked reading's preview
-(:func:`_drive_locked_reading_preview`).
+locks (:func:`_drive_edit_form_locks`, one helper per form it opens) and what a
+loan payment's list is asked with (:func:`_drive_locked_row_and_the_list`).
 
 Split out of ``verify_recurrence_form.py`` when it passed 1,000 lines
 (task#2680).
@@ -30,7 +30,6 @@ from _recurrence_form_weekday import (
     THIRD_TUESDAY,
     _choose_reading,
     _chosen_reading,
-    _offered,
 )
 
 
@@ -186,41 +185,30 @@ def _drive_reading_lock(page, label: str, loan_id: str, back_to: str) -> None:
            f"{_chosen_reading(page)}; posts {_posted_opening(page)['repeats_on']}")
 
 
-def _drive_locked_reading_preview(page) -> None:
-    """Check a reading on a row the SERVER locked reaches the preview only while it is in play.
+def _drive_locked_row_and_the_list(page) -> None:
+    """Check a loan payment's list is asked for without the row its loan locks.
 
-    A locked row states its values to the preview although its controls are
-    disabled, so ``disabled`` cannot say a reading is waiting out a cadence
-    with no day of a month; its option can (task#2935).  The row a server locks
-    holds a reading only as a month-end loan's nominal day, and the production
-    copy of 2026-11-05 has no such loan, so the drive selects whichever reading
-    the row's date enables: a weekday one may be a state no server renders on
-    this row, which grades the same line, because the guard reads only the
-    option's flag.
+    An edit form's list of what is due next is asked with what the browser would post
+    (step#5216), and a disabled control posts nothing: the loan sets the payment's dates, so
+    neither the start nor the reading on the locked row is the form's to state.  Until then
+    this form fetched the create form's preview, which was sent the locked row's values.
 
     Args:
-        page: The Playwright page, on the edit form of a standing loan payment
-            whose cadence has a day of a month.
+        page: The Playwright page, on the edit form of a standing loan payment.
     """
-    reading = next((token for token, _ in _offered(page)[1] if token), None)
-    if reading is None:
-        print("   SKIPPED (locked reading): the row's date offers no reading")
-        return
     stored_unit = page.evaluate("() => document.getElementById('recurrence_unit').value")
-    page.evaluate("(token) => { document.getElementById('repeats_on').value = token; }",
-                  reading)
-    previews, stop_watching = _watch_previews(page)
-    page.locator("#recurrence_unit").select_option(_unit_ids(page)["paychecks"])
-    _settle(page)
-    _check("edit P: a locked reading is not previewed beside paychecks",
-           bool(previews) and "repeats_on" not in previews[-1],
-           previews[-1] if previews else "no preview request was made")
-    previews.clear()
-    page.locator("#recurrence_unit").select_option(stored_unit)
-    _settle(page)
-    _check("edit P: it is previewed again once the cadence has a day of a month",
-           bool(previews) and f"repeats_on={reading}" in previews[-1],
-           previews[-1] if previews else "no preview request was made")
+    asked, stop_watching = _watch_previews(page)
+    for unit in (_unit_ids(page)["paychecks"], stored_unit):
+        asked.clear()
+        page.locator("#recurrence_unit").select_option(unit)
+        _settle(page)
+        _check(f"edit P: unit {unit} asks for the list without the locked row",
+               bool(asked) and "/coming-dates?" in asked[-1]
+               and "starts_on=" not in asked[-1] and "repeats_on=" not in asked[-1],
+               asked[-1] if asked else "no request was made")
+        _check(f"edit P: unit {unit} lists the payment's dates",
+               page.locator("#recurrence-preview .coming-dates__row").count() > 0,
+               page.inner_text("#recurrence-preview"))
     stop_watching()
 
 
@@ -420,101 +408,138 @@ def _drive_edit_form_locks(page) -> None:
         page: The Playwright page.
     """
     ids = _edit_form_ids()
+    _drive_repeating_form(page, ids["repeating"])
+    _drive_pinned_form(page, ids["pinned"])
+    _drive_one_time_form(page, ids["one_off"])
 
+
+def _drive_repeating_form(page, transfer_id: str | None) -> None:
+    """Check a payment-less loan locks a repeating savings transfer, and savings unlocks it.
+
+    Args:
+        page: The Playwright page.
+        transfer_id: The transfer, or ``None`` where the owner has none.
+    """
     print("\n=== transfer edit-form locks: a repeating savings transfer ===")
-    if ids["repeating"] is None:
+    if transfer_id is None:
         print("   SKIPPED: this owner has no active repeating transfer into a non-loan")
+        return
+    page.goto(f"{DEV_BASE_URL}/transfers/{transfer_id}/edit",
+              wait_until="domcontentloaded")
+    page.wait_for_selector("#recurrence_unit")
+    loan_ids = _lock_set(page)
+    original = page.evaluate("() => document.getElementById('to_account_id').value")
+    # A precondition of the hand-back below, not a test of the producer's
+    # exclusion: a savings destination is never a loan.  The exclusion (a
+    # repeating SECOND transfer into a paid loan) is graded by the suite,
+    # tests/test_routes/test_transfer_edit_form_locks.py.
+    _check("edit R: precondition -- the stored (savings) destination is not a loan",
+           original not in loan_ids, f"{original} in {loan_ids}")
+    _check("edit R: the destination is the owner's",
+           not page.locator("#to_account_id").is_disabled(), "disabled")
+    _check("edit R: Starts on is the owner's on load",
+           not page.locator("#starts_on").is_disabled(), "disabled")
+    _check("edit R: Ends is the owner's on load",
+           not page.locator("#recurrence_end_mode").is_disabled(), "disabled")
+    stored_mode = _posted_bound(page)["recurrence_end_mode"]
+    _check("edit R: the stored Ends shape is posted on load",
+           len(stored_mode) == 1, str(stored_mode))
+    offered = page.evaluate(
+        "() => Array.from(document.getElementById('to_account_id').options)"
+        ".map(o => o.value)")
+    unpaid = next((lid for lid in loan_ids if lid in offered), None)
+    if unpaid is None:
+        print("   SKIPPED (payment-less arm): every offered loan holds a payment")
     else:
-        page.goto(f"{DEV_BASE_URL}/transfers/{ids['repeating']}/edit",
-                  wait_until="domcontentloaded")
-        page.wait_for_selector("#recurrence_unit")
-        loan_ids = _lock_set(page)
-        original = page.evaluate("() => document.getElementById('to_account_id').value")
-        # A precondition of the hand-back below, not a test of the producer's
-        # exclusion: a savings destination is never a loan.  The exclusion (a
-        # repeating SECOND transfer into a paid loan) is graded by the suite,
-        # tests/test_routes/test_transfer_edit_form_locks.py.
-        _check("edit R: precondition -- the stored (savings) destination is not a loan",
-               original not in loan_ids, f"{original} in {loan_ids}")
-        _check("edit R: the destination is the owner's",
-               not page.locator("#to_account_id").is_disabled(), "disabled")
-        _check("edit R: Starts on is the owner's on load",
-               not page.locator("#starts_on").is_disabled(), "disabled")
-        _check("edit R: Ends is the owner's on load",
-               not page.locator("#recurrence_end_mode").is_disabled(), "disabled")
-        stored_mode = _posted_bound(page)["recurrence_end_mode"]
-        _check("edit R: the stored Ends shape is posted on load",
-               len(stored_mode) == 1, str(stored_mode))
-        offered = page.evaluate(
-            "() => Array.from(document.getElementById('to_account_id').options)"
-            ".map(o => o.value)")
-        unpaid = next((lid for lid in loan_ids if lid in offered), None)
-        if unpaid is None:
-            print("   SKIPPED (payment-less arm): every offered loan holds a payment")
-        else:
-            page.select_option("#to_account_id", unpaid)
-            _settle(page)
-            _check("edit R: a payment-less loan locks Starts on",
-                   page.locator("#starts_on").is_disabled(), "enabled")
-            _check("edit R: it posts NOTHING for the start",
-                   _posted_opening(page)["starts_on"] == [],
-                   str(_posted_opening(page)["starts_on"]))
-            _check("edit R: the Starts on help says the loan sets it",
-                   "loan's first payment" in page.inner_text("#starts-on-help"),
-                   page.inner_text("#starts-on-help"))
-            _check("edit R: a payment-less loan locks Ends too",
-                   page.locator("#recurrence_end_mode").is_disabled(), "enabled")
-            _check("edit R: it posts NOTHING for the stop",
-                   all(v == [] for v in _posted_bound(page).values()),
-                   str(_posted_bound(page)))
-            _check("edit R: the Ends box is blank while locked",
-                   page.evaluate("() => document.getElementById('recurrence_end_mode')"
-                                 ".selectedIndex === -1"), "a shape is still selected")
-            _check("edit R: the Ends help says the loan sets it",
-                   "projected payoff" in page.inner_text("#end-bound-help"),
-                   page.inner_text("#end-bound-help"))
-        page.select_option("#to_account_id", original)
-        _settle(page)
-        _check("edit R: the original destination hands Starts on back",
-               not page.locator("#starts_on").is_disabled(), "still disabled")
-        _check("edit R: the original destination hands Ends back",
-               not page.locator("#recurrence_end_mode").is_disabled(), "still disabled")
-        _check("edit R: the stored Ends shape is restored",
-               _posted_bound(page)["recurrence_end_mode"] == stored_mode,
-               str(_posted_bound(page)["recurrence_end_mode"]))
-        _check("edit R: the Ends help is the owner's again",
-               "generated past" in page.inner_text("#end-bound-help"),
-               page.inner_text("#end-bound-help"))
-        if unpaid is not None:
-            _drive_reading_lock(page, "edit R", unpaid, original)
+        _check_locked_by(page, unpaid)
+    page.select_option("#to_account_id", original)
+    _settle(page)
+    _check("edit R: the original destination hands Starts on back",
+           not page.locator("#starts_on").is_disabled(), "still disabled")
+    _check("edit R: the original destination hands Ends back",
+           not page.locator("#recurrence_end_mode").is_disabled(), "still disabled")
+    _check("edit R: the stored Ends shape is restored",
+           _posted_bound(page)["recurrence_end_mode"] == stored_mode,
+           str(_posted_bound(page)["recurrence_end_mode"]))
+    _check("edit R: the Ends help is the owner's again",
+           "generated past" in page.inner_text("#end-bound-help"),
+           page.inner_text("#end-bound-help"))
+    if unpaid is not None:
+        _drive_reading_lock(page, "edit R", unpaid, original)
 
+
+def _check_locked_by(page, unpaid: str) -> None:
+    """Choose the loan *unpaid*, which holds no payment, and check it locks both rows.
+
+    Args:
+        page: The Playwright page, on a repeating savings transfer's edit form.
+        unpaid: The loan's account id.
+    """
+    page.select_option("#to_account_id", unpaid)
+    _settle(page)
+    _check("edit R: a payment-less loan locks Starts on",
+           page.locator("#starts_on").is_disabled(), "enabled")
+    _check("edit R: it posts NOTHING for the start",
+           _posted_opening(page)["starts_on"] == [],
+           str(_posted_opening(page)["starts_on"]))
+    _check("edit R: the Starts on help says the loan sets it",
+           "loan's first payment" in page.inner_text("#starts-on-help"),
+           page.inner_text("#starts-on-help"))
+    _check("edit R: a payment-less loan locks Ends too",
+           page.locator("#recurrence_end_mode").is_disabled(), "enabled")
+    _check("edit R: it posts NOTHING for the stop",
+           all(v == [] for v in _posted_bound(page).values()),
+           str(_posted_bound(page)))
+    _check("edit R: the Ends box is blank while locked",
+           page.evaluate("() => document.getElementById('recurrence_end_mode')"
+                         ".selectedIndex === -1"), "a shape is still selected")
+    _check("edit R: the Ends help says the loan sets it",
+           "projected payoff" in page.inner_text("#end-bound-help"),
+           page.inner_text("#end-bound-help"))
+
+
+def _drive_pinned_form(page, transfer_id: str | None) -> None:
+    """Check a loan's standing payment keeps its loan, its start and its stop locked.
+
+    Args:
+        page: The Playwright page.
+        transfer_id: The payment, or ``None`` where the owner has none.
+    """
     print("\n=== transfer edit-form locks: the loan's standing payment (pinned) ===")
-    if ids["pinned"] is None:
+    if transfer_id is None:
         print("   SKIPPED: this owner has no active recurring transfer into a loan")
-    else:
-        page.goto(f"{DEV_BASE_URL}/transfers/{ids['pinned']}/edit",
-                  wait_until="domcontentloaded")
-        page.wait_for_selector("#recurrence_unit")
-        _check("edit P: the set is EMPTY", _lock_set(page) == [], str(_lock_set(page)))
-        _check("edit P: the destination select is DISABLED",
-               page.locator("#to_account_id").is_disabled(), "enabled")
-        _check("edit P: it posts NOTHING for the destination",
-               _posted_destination(page) == [], str(_posted_destination(page)))
-        _check("edit P: the help carries the R-R76 sentence",
-               "pays the loan it was set up for" in page.inner_text("#to-account-help"),
-               page.inner_text("#to-account-help"))
-        _check("edit P: Starts on is still server-locked",
-               page.locator("#starts_on").is_disabled(), "enabled")
-        _check("edit P: Ends is still server-locked",
-               page.locator("#recurrence_end_mode").is_disabled(), "enabled")
-        _drive_locked_reading_preview(page)
+        return
+    page.goto(f"{DEV_BASE_URL}/transfers/{transfer_id}/edit",
+              wait_until="domcontentloaded")
+    page.wait_for_selector("#recurrence_unit")
+    _check("edit P: the set is EMPTY", _lock_set(page) == [], str(_lock_set(page)))
+    _check("edit P: the destination select is DISABLED",
+           page.locator("#to_account_id").is_disabled(), "enabled")
+    _check("edit P: it posts NOTHING for the destination",
+           _posted_destination(page) == [], str(_posted_destination(page)))
+    _check("edit P: the help carries the R-R76 sentence",
+           "pays the loan it was set up for" in page.inner_text("#to-account-help"),
+           page.inner_text("#to-account-help"))
+    _check("edit P: Starts on is still server-locked",
+           page.locator("#starts_on").is_disabled(), "enabled")
+    _check("edit P: Ends is still server-locked",
+           page.locator("#recurrence_end_mode").is_disabled(), "enabled")
+    _drive_locked_row_and_the_list(page)
 
+
+def _drive_one_time_form(page, transfer_id: str | None) -> None:
+    """Check a one-time transfer into a loan locks as its loan says once it repeats.
+
+    Args:
+        page: The Playwright page.
+        transfer_id: The transfer, or ``None`` where the owner has none.
+    """
     print("\n=== transfer edit-form locks: a one-time transfer into a loan ===")
-    if ids["one_off"] is None:
+    if transfer_id is None:
         print("   SKIPPED: this owner has no active one-time transfer into a loan "
               "(the recipe creates one through /transfers/new)")
         return
-    page.goto(f"{DEV_BASE_URL}/transfers/{ids['one_off']}/edit",
+    page.goto(f"{DEV_BASE_URL}/transfers/{transfer_id}/edit",
               wait_until="domcontentloaded")
     page.wait_for_selector("#recurrence_unit")
     loan_ids = _lock_set(page)

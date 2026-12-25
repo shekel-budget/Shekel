@@ -9,18 +9,21 @@ refusal is a rule the form also expresses as an affordance -- a disabled
 control, an unset ``<select>`` -- and disabling is never the guard, because a
 client may post whatever it likes.
 
-Four rules, and :func:`refuse_recurrence_update` asks them in the one order
+Three rules, and :func:`refuse_recurrence_update` asks them in the one order
 they can be asked in:
 
 1. a LOAN PAYMENT may not be made one-time
    (:data:`LOAN_PAYMENT_CANNOT_BE_ONE_TIME`);
-2. a definition whose validity window the app DERIVES may not have one stated
-   for it (:data:`LOAN_PAYMENT_BOUND_IS_DERIVED`);
-3. a rule the form could not DISPLAY may not be cleared by the empty
+2. a rule the form could not DISPLAY may not be cleared by the empty
    submission that state produces
    (:data:`UNREPAIRED_CADENCE_CANNOT_BE_CLEARED`);
-4. no edit may leave the rule stopping before it starts
+3. no edit may leave the rule stopping before it starts
    (:func:`refuse_inverted_window`).
+
+A FOURTH is asked before them, of what the owner stated and ahead of the loan's
+own dates being settled into it: a definition whose validity window the app
+DERIVES may not have one stated for it (:func:`refuse_a_bound_the_loan_states`,
+:data:`LOAN_PAYMENT_BOUND_IS_DERIVED`).
 
 A FIFTH is asked later, by each door once its edit is applied, because it
 grades the state the save would LEAVE rather than the submission: no edit may
@@ -46,7 +49,6 @@ redirects (the latter via
 leading underscore marks the module as route-internal.
 """
 from dataclasses import dataclass
-from datetime import date
 from typing import Any
 
 from flask import Response, flash
@@ -54,17 +56,19 @@ from flask_login import current_user
 
 from app.extensions import db
 from app.routes._redirect_target import RedirectTarget
-from app.schemas.validation import end_bound_before_start_message
 from app.services import loan_loaders, planned_rows_books
 from app.services.cash_ledger import is_loan_payment_definition
 from app.services.balance_at import (
     BalanceContext,
     is_standing_loan_payment,
 )
+from app.services.generation_schedule import TakesEffect
 from app.services.recurrence import (
     RecurrenceSpec,
     RecurrenceSubmission,
     RowsComeOn,
+    end_bound_before_start_message,
+    ends_before_its_first,
     stored_cadence,
 )
 from app.services.card_row_dates import destination_id
@@ -120,7 +124,7 @@ is an affordance, and a client may post whatever it likes.
 
 ``loan_recurrence_sync`` owns BOTH of the loan's standing payment's validity
 bounds, each in its own way since ruling **R-R29**: the OPENING bound is
-WRITTEN -- the loan's first contractual installment, re-derived when the
+WRITTEN -- one of the loan's contractual installments, re-derived when the
 loan's ``payment_day`` moves -- and the CLOSING bound is DERIVED, the loan's
 payoff resolved through the composed door on every read and stored nowhere
 (plan step R7d-g).  A start accepted here would be silently discarded by the
@@ -147,8 +151,8 @@ the two edits that make a definition a loan's recurring transfer** (plan step
 R7d-f-4, plan ledger row **REC-521**): a cadence added to a one-time transfer
 into a loan, or a repeating transfer moved onto one, through the same reading
 (``_loan_destination.settle_destination_for_update``, rulings
-**R-R76** and **R-R77**) -- ahead of :func:`refuse_recurrence_update`, whose
-presence rule below is the standing payment's alone.
+**R-R76** and **R-R77**) -- ahead of :func:`refuse_a_bound_the_loan_states`, whose
+presence rule is the standing payment's alone.
 
 **Which definitions it fires for is :func:`bounds_are_the_loans` --
 ``balance_at.is_standing_loan_payment``, or its archived reading since plan
@@ -239,6 +243,10 @@ def refuse_inverted_window(
       control, which no reviewer listed and which the schema cannot see at all
       because the bound is not in the payload.
 
+    An edit page's "Next due" box answers both before this is asked (step#5216,
+    :func:`~app.services.next_due.settle_next_due`): a date past the end is refused in
+    that box's words.  This grades what it leaves, a loan's own payment included.
+
     **``ck_recurrence_rules_valid_window`` stands behind both doors since plan
     step R7d-g**, and it is neither door's way of saying no: it refuses an
     inverted STORED pair at the flush as an ``IntegrityError``, which is a 500
@@ -250,8 +258,14 @@ def refuse_inverted_window(
     DERIVED loan-payment windows beside authored ones, and an empty derived
     window was a correct answer a constraint could not tell from a user's
     mistake.  Nothing derived is stored there now.  See
-    :func:`~app.schemas.validation.end_bound_before_start_message`, which both
-    doors word the refusal with.
+    :func:`~app.services.recurrence.end_bound_before_start_message`, which every
+    door words the refusal with.
+
+    **A schedule whose dates have moved may end before the day they begin**
+    (step#5216's task#6411,
+    :func:`~app.services.recurrence.ends_before_its_first`): its older bills
+    stay and nothing more is due.  An end that would leave none of its bills is
+    refused by the "Next due" box, which can see them.
 
     **Grades the AUTHORED pair: the spec the re-point branch hands the write
     door, not the pair that door stores** (plan step R7e).  The spec is
@@ -316,10 +330,13 @@ def refuse_inverted_window(
     if reauthored is None:
         return None
     end_date = reauthored.end_bound.columns().end_date
-    if end_date is None or end_date >= reauthored.starts_on:
+    if not ends_before_its_first(
+        end_date, starts_on=reauthored.stated_day,
+        starts_at_place=reauthored.starts_at_place,
+    ):
         return None
     flash(
-        end_bound_before_start_message(end_date, reauthored.starts_on),
+        end_bound_before_start_message(end_date, reauthored.stated_day),
         "danger",
     )
     return ctx.redirect.to_response()
@@ -426,8 +443,7 @@ def bounds_are_the_loans(template: Any, pass_ctx: BalanceContext) -> bool:
     **The ONE predicate behind every per-bound rule the edit form applies**
     (plan step R7d-g-2, ruling **R-R86**), read by the form's two locks
     (:func:`~app.routes._recurrence_form_render.edit_form_recurrence_state`),
-    the presence refusal (:func:`refuse_recurrence_update`'s
-    ``LOAN_PAYMENT_BOUND_IS_DERIVED`` arm) and, through
+    the presence refusal (:func:`refuse_a_bound_the_loan_states`) and, through
     :func:`is_loan_payment_or_standing`, the pin that keeps a loan payment on
     its loan.  Two readings, one answer:
 
@@ -481,10 +497,45 @@ def bounds_are_the_loans(template: Any, pass_ctx: BalanceContext) -> bool:
     account_id = getattr(template, "to_account_id", None)
     if account_id is None or not template.recurs or template.is_active:
         return False
-    if loan_loaders.load_loan_params(account_id) is None:
-        return False
-    return would_be_standing_payment(
-        account_id, template.user_id, template_id=template.id,
+    return _would_be_its_loans_payment(template, account_id)
+
+
+def a_move_gives_its_dates_to_a_loan(template: Any, to_account_id: int | None) -> bool:
+    """Return whether saving *template* paying into *to_account_id* makes it a loan's payment.
+
+    The edit page's half of what the update door decides
+    (``_loan_destination.settle_destination_for_update``, its rule 2), asked by the list of
+    what is due next: such a save keeps none of the dates its owner chose.
+
+    Args:
+        template: The recurring definition being edited, before any write.
+        to_account_id: The account the form names, owner-checked; ``None`` for a bill.
+
+    Returns:
+        ``True`` for a transfer moved onto a configured loan that holds no older payment.
+    """
+    return (
+        to_account_id is not None
+        and to_account_id != template.to_account_id
+        and _would_be_its_loans_payment(template, to_account_id)
+    )
+
+
+def _would_be_its_loans_payment(template: Any, account_id: int) -> bool:
+    """Return whether *account_id* is a configured loan *template* would be the payment of.
+
+    Args:
+        template: A recurring transfer.
+        account_id: The account it pays into, or would.
+
+    Returns:
+        See :func:`would_be_standing_payment`; ``False`` for any account but a loan.
+    """
+    return (
+        loan_loaders.load_loan_params(account_id) is not None
+        and would_be_standing_payment(
+            account_id, template.user_id, template_id=template.id,
+        )
     )
 
 
@@ -542,6 +593,62 @@ def is_loan_payment_or_standing(template: Any, pass_ctx: BalanceContext) -> bool
     return is_loan_payment(template) or bounds_are_the_loans(template, pass_ctx)
 
 
+def refuse_a_bound_the_loan_states(
+    template: Any, submission: RecurrenceSubmission,
+    *, pass_ctx: BalanceContext, redirect: RedirectTarget,
+) -> Response | None:
+    """Refuse a submission stating when a loan's own payment starts or stops, or ``None``.
+
+    Asked of what the OWNER stated, so before the loan's own dates are settled into the
+    submission (``_next_due.settle_loan_dates_for_update``, step#5216).  Until then it was
+    one of :func:`refuse_recurrence_update`'s rules, which read the submission after.
+
+    The opening bound is WRITTEN from the loan's contractual installments and the closing
+    one DERIVED from its payoff with no authored stop (ruling **R-R59**), so a submission
+    stating EITHER is refused rather than accepted and then discarded.  The form renders
+    both controls disabled, which is why this is reachable only by a crafted POST -- and
+    why it is checked anyway: disabling is the affordance, the refusal is the rule
+    (:data:`LOAN_PAYMENT_BOUND_IS_DERIVED`).  ONE guard over both bounds because ONE
+    identity decides both, its ARCHIVED reading among them (ruling **R-R86**,
+    :func:`bounds_are_the_loans`).
+
+    **ABSENCE is the signal, for BOTH halves** (developer ruling 2026-08-15).  A disabled
+    control posts nothing, so a form that may not state a bound states nothing about it:
+    the meaning the partial-update contract already gives an omitted key.  Plan step R7c-b
+    briefly made the opening control ``readonly`` instead.  A readonly input DOES post,
+    which broke this both ways: renaming a loan payment was refused and saved nothing, and
+    weakening the test to "refuse a DIFFERENT date" would have made "not mine to state" and
+    "I chose exactly the derived value" the same bytes, so a loan re-amortised between
+    render and save would refuse an innocent rename on a stale echo.  The schema's rule
+    that a chosen cadence needs a start is CREATE's instead
+    (``RecurrenceFormFieldsMixin.validate_recurrence_states_a_start``).
+
+    **The opening bound is the date AND how it is read**: a "repeating on" choice states
+    the start as surely as the date does (plan step recurrence:R8-c), and the loan reads
+    its date by its own payment day (ruling **R-R96**), so a crafted reading is refused
+    with a crafted date, whether or not one was posted beside it.
+
+    Args:
+        template: The definition being updated, before any write.
+        submission: What the edit form stated.
+        pass_ctx: The read pass the route built before any write.  The identity is read off
+            its loan resolution, and only where a bound is stated: on this pass nothing
+            else need have resolved the loan, and an amount-only save should not.
+        redirect: Where a refusal sends the user.
+
+    Returns:
+        The refusal redirect, or ``None``.  A submission that CLEARS the repeat is
+        :func:`refuse_recurrence_update`'s to refuse, in the words for that.
+    """
+    if (
+        submission.states_a_bound and not submission.clears_the_recurrence
+        and bounds_are_the_loans(template, pass_ctx)
+    ):
+        flash(LOAN_PAYMENT_BOUND_IS_DERIVED, "danger")
+        return redirect.to_response()
+    return None
+
+
 def refuse_recurrence_update(
     template: Any,
     *,
@@ -554,39 +661,41 @@ def refuse_recurrence_update(
     Every refusal :func:`resolve_recurrence_rule_for_update` makes, asked
     together and BEFORE any of its three branches writes anything -- so the
     dispatcher holds the dispatch and this holds the rules.  Split out at plan
-    step R7c-b, when the inverted-window door made a fourth and pushed the
+    step R7c-b, when the inverted-window door made one more and pushed the
     dispatcher past pylint's ``too-many-return-statements``; decomposing is
     this project's answer to that count, never a disable, and it is the same
     move ``transfers.templates._settle_create_references`` records one module
     over.
 
-    The four, in the one order they can be asked in -- each later one assumes
+    The three, in the one order they can be asked in -- each later one assumes
     the earlier ones passed:
 
     1. a LOAN PAYMENT may not be made one-time;
-    2. a definition whose validity window the app DERIVES may not have one
-       stated for it;
-    3. a rule the form could not DISPLAY may not be cleared by the empty
+    2. a rule the form could not DISPLAY may not be cleared by the empty
        submission that state produces;
-    4. no edit may leave the rule stopping before it starts.
+    3. no edit may leave the rule stopping before it starts.
+
+    A definition whose validity window the app DERIVES may not have one stated
+    for it either, and that is asked earlier, of what its owner stated
+    (:func:`refuse_a_bound_the_loan_states`): by now the submission may carry
+    the app's own.
 
     Args:
         template: The template being updated.  Read only; not mutated.
         ctx: The form context: the submission the rules read -- whether it
-            clears the cadence, whether it states a bound -- and where a
-            refusal sends the user.
+            clears the cadence -- and where a refusal sends the user.
         pass_ctx: The read pass.  Read for ONE fact, whether *template*'s
             bounds are the loan's (:func:`bounds_are_the_loans` -- the
             standing payment of the loan it pays into, or an archived
             transfer that becomes it on unarchive),
-            which two of the four rules turn on -- and read only when one of
-            them can fire, because answering it resolves the loan.  Built by
+            which the first rule turns on -- and read only when it
+            can fire, because answering it resolves the loan.  Built by
             the route BEFORE any write, as
             the 2026-08-16 ruling has it (a producer below the route takes the
             pass and never builds one); regeneration afterwards builds its own,
             as a writer must.
         reauthored: The spec the re-point branch hands the write door, or
-            ``None`` where it re-points nothing -- what the fourth rule
+            ``None`` where it re-points nothing -- what the last rule
             grades (:func:`refuse_inverted_window`).  Computed once by the
             caller, which hands the same value to the write, so the rule
             grades the AUTHORED pair the write is given.  The write door
@@ -600,21 +709,11 @@ def refuse_recurrence_update(
     """
     submission = ctx.submission
     clearing = submission.clears_the_recurrence and template.recurs
-    # The opening bound's row is the date AND how it is read: a "repeating
-    # on" choice states the start as surely as the date does (plan step
-    # recurrence:R8-c), and the loan's standing payment reads its date by the
-    # loan's contract day (ruling R-R96), so a crafted reading is refused here
-    # with a crafted date rather than ridden past on the date's absence --
-    # which is why ``states_a_bound`` counts a reading posted with no date.
-    states_a_bound = submission.states_a_bound
     # The standing identity -- is this the standing payment of the loan it
-    # pays into -- is asked ONLY when a submission clears the recurrence or
-    # states a bound: it is read off the pass's loan resolution, and on this
-    # pre-write pass nothing else has resolved the loan yet, so asking it on
-    # every edit would resolve the loan for one boolean on an amount-only
-    # PATCH (an adversarial review of plan step R7d-f measured the first cut
-    # doing exactly that).  Each rule below asks only when it can fire; where
-    # both can, the pass's memo makes the second read free.  The
+    # pays into -- is asked ONLY when a submission clears the recurrence: it is
+    # read off the pass's loan resolution, so asking it on every edit could
+    # resolve the loan for one boolean on an amount-only PATCH (an adversarial
+    # review of plan step R7d-f measured the first cut doing exactly that).  The
     # inverted-window door asks no identity at all: since plan step R7d-g a
     # stored bound is the owner's word for every definition.
     #
@@ -627,44 +726,6 @@ def refuse_recurrence_update(
     # on without giving up the set it was written for.
     if clearing and is_loan_payment_or_standing(template, pass_ctx):
         flash(LOAN_PAYMENT_CANNOT_BE_ONE_TIME, "danger")
-        return ctx.redirect.to_response()
-    # The loan's standing payment's validity bounds are the app's -- the
-    # opening one WRITTEN from the loan's first contractual installment, the
-    # closing one DERIVED from its payoff with no authored stop (ruling
-    # **R-R59**) -- so a submission stating EITHER is refused rather
-    # than accepted and then discarded by the next payoff-affecting edit.  The
-    # form renders both controls disabled, which is why this is reachable only
-    # by a crafted POST -- and why it is checked anyway: disabling is the
-    # affordance, the refusal is the rule.  See LOAN_PAYMENT_BOUND_IS_DERIVED.
-    #
-    # ONE guard over both bounds because ONE identity decides both (plan step
-    # R7d-f split what each bound's rule MEANS without splitting the set it
-    # applies to), and reading it off the pass is what keeps this refusal, the
-    # form's two locks and the composed door on one producer.  Since plan
-    # step R7d-g-2 that identity has an ARCHIVED reading (ruling **R-R86**,
-    # ``bounds_are_the_loans``): a transfer that becomes the standing payment
-    # on unarchive renders the same two locked rows, so a stated bound here
-    # is the same crafted POST.
-    #
-    # **ABSENCE is the signal, for BOTH halves** (developer ruling
-    # 2026-08-15).  Each locked control renders ``disabled`` and a disabled
-    # control posts nothing, so a form that may not state a bound states
-    # nothing about it -- one meaning per wire state, and the same one the
-    # partial-update contract already gives an omitted key.
-    #
-    # Plan step R7c-b briefly made the opening control ``readonly`` instead,
-    # because the schema requires a first occurrence beside any chosen cadence
-    # and disabling it would have made a locked form unsubmittable.  A readonly
-    # input DOES post, which broke this refusal both ways: renaming a loan
-    # payment answered LOAN_PAYMENT_BOUND_IS_DERIVED and saved nothing, and
-    # weakening the test to "refuse a DIFFERENT date" would have made
-    # "not mine to state" and "I chose exactly the derived value" the same
-    # bytes -- so a loan re-amortised between render and save would refuse an
-    # innocent rename on a stale echo.  The schema rule moved to CREATE instead
-    # (``RecurrenceFormFieldsMixin.validate_recurrence_states_a_start``), which
-    # is where the money it guards actually is.
-    if states_a_bound and bounds_are_the_loans(template, pass_ctx):
-        flash(LOAN_PAYMENT_BOUND_IS_DERIVED, "danger")
         return ctx.redirect.to_response()
     # **The SAME question ``edit_form_cadence`` renders unset on** (plan step
     # R7c-b).  ``UNREPAIRED_CADENCE_CANNOT_BE_CLEARED`` is the server half of a
@@ -745,7 +806,7 @@ class StrandingCheck:
 
 def refuse_stranding_save(
     template: Any, check: StrandingCheck, redirect: RedirectTarget, *,
-    kind: Any, effective_from: date,
+    kind: Any, takes_effect: TakesEffect,
 ) -> Response | None:
     """Refuse an edit whose SAVED state strands a still-projected row below the books.
 
@@ -754,10 +815,10 @@ def refuse_stranding_save(
     the state it would save leaves a still-projected row of that definition
     answering an occurrence its books drop, or sitting inside the books of
     the account it sits on (ruling **R-PC99**), WHATEVER field changed -- an
-    account moved onto books that open later, the envelope box unticked, a
-    funding switch -- because a maintain pass reaching a dropped row
-    retires it (the save's own regeneration, for a paycheck ending on or
-    after the edit's effective date; a later pass for an older one), and a
+    account moved onto books that open later, money left over made to
+    stay unpaid, a funding switch -- because a maintain pass reaching a dropped row
+    retires it (the save's own regeneration, for a paycheck it reaches,
+    ``generation_schedule.an_edits_reach``; a later pass for an older one), and a
     row inside the books is counted twice.  The state the save leaves is
     read with that regeneration applied: a row it rewrites is asked where
     the rewrite moves it (*kind*'s ``preview_fn``, the round-7 review's M1).
@@ -791,8 +852,8 @@ def refuse_stranding_save(
         kind: The door's
             :class:`~app.routes._recurrence_conflict_chooser.RecurrenceConflictKind`,
             whose engine regenerates the save next.
-        effective_from: The edit's effective date, from which that
-            regeneration maintains.
+        takes_effect: When the edit does, which that regeneration's
+            reach is worked out from.
 
     Returns:
         The edit form with the refusal flashed and the edit rolled back, or
@@ -801,7 +862,7 @@ def refuse_stranding_save(
     stranded = planned_rows_books.definition_edit_refusal(
         template, BalanceContext.build(current_user.id), check.restorable,
         planned_rows_books.SaveRegeneration(
-            kind.preview_fn, effective_from, comes_on=check.comes_on,
+            kind.preview_fn, takes_effect, comes_on=check.comes_on,
             moves=destination_id(template) != check.destination_id,
             clears_repeat=check.recurred and not template.recurs,
         ),
@@ -819,11 +880,13 @@ __all__ = [
     "UNREPAIRED_CADENCE_CANNOT_BE_CLEARED",
     "RecurrenceFormContext",
     "StrandingCheck",
+    "a_move_gives_its_dates_to_a_loan",
     "bounds_are_the_loans",
     "is_loan_payment",
     "is_loan_payment_or_standing",
     "would_be_standing_payment",
     "refuse_inverted_window",
+    "refuse_a_bound_the_loan_states",
     "refuse_recurrence_update",
     "refuse_stranding_save",
 ]

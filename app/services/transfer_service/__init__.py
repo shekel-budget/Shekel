@@ -111,9 +111,14 @@ from app.services.transfer_service._matched_line import (
     settle_as_said,
 )
 from app.services.transfer_service._placed import (
-    another_transfer_answers,
+    answers_none_once_moved,
     file_every_transfer,
+    follow_its_paycheck,
     meets_an_undated_sibling,
+    re_date,
+    take_into_the_line,
+    take_out_of_the_line,
+    take_the_places_away,
     transfer_dates_after_move,
 )
 from app.services.transfer_service._paying_balance import (
@@ -125,7 +130,10 @@ from app.services.transfer_service._repeat import (
     date_transfers_of_a_new_repeat,
     undate_transfers_of_a_stopped_repeat,
 )
-from app.services.transfer_service._restore import restore_transfer
+from app.services.transfer_service._restore import (
+    put_a_deleted_one_on,
+    restore_transfer,
+)
 from app.services.transfer_service._side_days import SideDay
 from app.services.transfer_service._settle import (
     record_leg_clearing,
@@ -165,7 +173,7 @@ __all__ = [
     "TransferSpec",
     "YesAsks",
     "accounts_a_transfer_may_leave",
-    "another_transfer_answers",
+    "answers_none_once_moved",
     "balance_question",
     "counted_in",
     "create_transfer",
@@ -175,11 +183,14 @@ __all__ = [
     "days_a_statement_shows",
     "delete_transfer",
     "file_every_transfer",
+    "follow_its_paycheck",
     "line_asks",
     "meets_an_undated_sibling",
     "paying_question",
     "payments_asked",
     "payoff_moves",
+    "put_a_deleted_one_on",
+    "re_date",
     "record_balance_answer",
     "record_payment_answers",
     "record_yes",
@@ -188,6 +199,9 @@ __all__ = [
     "reject_unmodeled_source",
     "settle_as_said",
     "settle_transfer",
+    "take_into_the_line",
+    "take_out_of_the_line",
+    "take_the_places_away",
     "transfer_dates_after_move",
     "undate_transfers_of_a_stopped_repeat",
     "undo_transfer",

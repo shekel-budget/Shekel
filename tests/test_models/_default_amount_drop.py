@@ -20,7 +20,11 @@ from argparse import Namespace
 from alembic.config import Config
 from alembic.runtime.environment import EnvironmentContext
 
-from tests._test_helpers import load_migration_module, run_migration_callable
+from tests._test_helpers import (
+    load_migration_module,
+    number_an_older_writers_rows,
+    run_migration_callable,
+)
 
 _XBP_REVISION_FILE = "4d4eb9cd3850_a_definitions_price_is_its_series_alone.py"
 
@@ -66,6 +70,7 @@ def step_down_through_the_default_amount_drop(db_session, figures=()):
             :func:`tests._test_helpers.run_migration_callable`).
         figures: The ``-x`` values, each ``"<table>.<id>=<figure>"``.
     """
+    number_an_older_writers_rows(db_session)
     run_migration_callable(
         load_migration_module(_FIRST_PRICE_REVISION_FILE).downgrade, db_session,
     )
@@ -108,6 +113,7 @@ def readd_the_default_amount_columns(db_session):
         db_session: The test ``db.session``, in the scope that holds the
             template tables' locks.
     """
+    number_an_older_writers_rows(db_session)
     run_migration_callable(
         load_migration_module(_XBP_REVISION_FILE).readd_columns, db_session,
     )

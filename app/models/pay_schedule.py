@@ -60,7 +60,7 @@ class PaySchedule(UserScopedMixin, CreatedAtMixin, db.Model):
     records a payday for its owner, and never rewritten by a batch after
     that: the rhythm a batch states is an era's fact
     (:class:`~app.models.pay_era.PayEra`), and the two facts here are set by
-    their own doors (``set_rolling``, ``set_history_opening``).
+    their own doors (``set_rolling``, ``pay_history_write``).
 
     **Since plan step C4-b-2 it is also a foreign-key TARGET**, and that is
     what ``uq_pay_schedule_user`` makes legal:

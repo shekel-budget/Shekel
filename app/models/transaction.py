@@ -386,12 +386,15 @@ class Transaction(
     # WHICH OCCURRENCE this row is: a GENERATED row's is the date the
     # template's cadence named when the recurrence engine wrote it (plan step
     # **R17**, the first leaf of **R5**); a one-off's is the due date somebody gave
-    # it (ruling **R-BAL25**).  It is the row's IDENTITY under its definition, which is why it
+    # it (ruling **R-BAL25**).  Since step#5216 it is a row's identity only while it
+    # holds no place in a schedule's line (``place_in_line``, ruling#5682): a placed
+    # row's is its DATE, which a change of its schedule's dates moves.  Either way it
     # sits here beside ``template_id`` / ``pay_period_id`` / ``scenario_id``
     # (what the row IS) and deliberately NOT in
     # ``recurrence_engine._amounts.DerivedRowFields`` (what the definition
-    # DERIVES for a period).  A maintain pass therefore never rewrites it: a
-    # row's occurrence does not change because its definition did.
+    # DERIVES for a period).  A maintain pass rewrites it for one reason alone:
+    # the row's place in its line has a new date, today or later (ruling#5204,
+    # ``app/services/_line_dates.py``).
     #
     # **It is what makes a MOVED row durable**, which is finding **D57**.  The
     # generate pass used to ask "does this PAY PERIOD hold a row", so a row the
@@ -399,9 +402,9 @@ class Transaction(
     # named and the next whole-schedule pass wrote a second one -- measured on
     # a production clone 2026-08-27 at **8 rows / $1,482.93 from ONE pass**,
     # seven of them already Paid.  ``pay_period_id`` is the FUNDING and the
-    # owner may move it; this column is the cadence, and only a new date on a
-    # one-off rewrites it (``one_off.state_dates``, and carry-forward's
-    # ``re_placed`` pass, which states the same rule in SQL).
+    # owner may move it; this column is the cadence, and besides that pass only a
+    # new date on a one-off rewrites it (``one_off.state_dates``, and
+    # carry-forward's ``re_placed`` pass, which states the same rule in SQL).
     #
     # **NULL means the row answers no occurrence**, and that is a real state
     # rather than a gap -- so this is nullable where plan step R5's
@@ -427,6 +430,37 @@ class Transaction(
     # $26,000 where the correct answer is 11 / $5,500, at the unarchive
     # door on the developer's own data.
     occurs_on = db.Column(db.Date, nullable=True)
+    # WHICH PLACE IN ITS SCHEDULE'S LINE this row answers (step#5216,
+    # ruling#5682): the 1st, 2nd, 3rd... occurrence of its definition's
+    # schedule, numbered as the walk numbers it
+    # (``recurrence._occurrence._numbered``, from the rule's
+    # ``starts_at_place``).  A change of when the bills fall due re-dates the
+    # line, so the date an occurrence falls due on can move while its place
+    # does not, and what the owner did to it (paid it, deleted it, gave it its
+    # own price) stays with it.  It is the unique key of a row that has one
+    # (``idx_transactions_template_scenario_place``).
+    #
+    # **NULL where the row answers no place**, which ``occurs_on`` alone
+    # decided when the migration gave each existing row its place
+    # (``6b51949c2c1b``, whose docstring lists every kind): an undated row,
+    # every row of a definition with no schedule (a one-off, whose identity is
+    # its date, ruling **R-BAL25**), and a dated row OFF its definition's
+    # schedule.  **That last NULL is the stored fact**, and no later save works it
+    # out again from the row's date: which row answers each date is settled once,
+    # when a line begins (:mod:`app.services.line_start`, task#6406).
+    place_in_line = db.Column(db.Integer, nullable=True)
+    # WHICH OF ITS DEFINITION'S PRICE SERIES prices this row
+    # (``TemplateAmountVersion.series_number``, whose module says why there can be
+    # several; step#5216's task#6205).  A row keeps the number it was written with, so a
+    # bill left due by an old schedule goes on reading that schedule's price; one a new
+    # schedule's line takes in is the one exception
+    # (``line_start.begin_the_line``).  It is part of what the row IS,
+    # so ``recurrence_engine._amounts.DerivedRowFields`` leaves it out: a maintain pass
+    # writes those onto every row it keeps, an old schedule's included.
+    #
+    # NOT NULL because every row names a definition (:attr:`template_id`), and with no
+    # default, so a writer that forgets it is refused at the flush.
+    series_number = db.Column(db.Integer, nullable=False)
     # The day the row came onto the card it is on (**ruling#4836**).  A card counts a
     # row from its date, so a repeating row is due the later of this day and the one its
     # rule gives it (``due_days.day_on_a_card``), and each regeneration works that date
@@ -439,18 +473,21 @@ class Transaction(
     # or an envelope on one, holds none.  A one-off nobody gave a day keeps its own as it
     # leaves the card or becomes an envelope, since that may be the day it is due.
     on_card_from = db.Column(db.Date, nullable=True)
-    # The day the row's repeat gave it when it was WRITTEN (**ruling#5109**), which
-    # nothing changes afterwards: not a move, not an edit of the repeat, not a card moving
-    # ``due_date`` later.  It says which paycheck funded the row when it was written, the
-    # one holding this day (``recurrence._row_day.date_row`` answers the occurrence inside
-    # its paycheck, or that paycheck's payday).  An edit overwrites the repeat that placed
-    # the row, so no later read of the repeat can answer that, and an edit must not delete
-    # a bill left over from an ended paycheck (**ruling#4960**): its pass asks this
+    # The day the row's repeat gave it on the date it ANSWERS (**ruling#5109**): written
+    # with the row, and written again only where its schedule moves it to another date
+    # (``put_on``, ruling#5682, task#6412).  Nothing else changes it: not a move by hand, not
+    # an edit that leaves it on its date, not a card moving ``due_date`` later.  It says
+    # which paycheck its repeat funded the row from, the one holding this day
+    # (``recurrence._row_day.date_row`` answers the occurrence inside its paycheck, or that
+    # paycheck's payday).  An edit overwrites the repeat that placed the row, so no later
+    # read of the repeat can answer that, and an edit must not delete a bill left over from
+    # an ended paycheck (**ruling#4960**): its pass asks this
     # (``GenerationSchedule.is_left_over``).
     #
     # A DATE, not a ``pay_periods.id``: a schedule change deletes and re-creates paychecks.
     # NULL on a row no repeat wrote (a one-off, an envelope's rolled-on remainder), whose
-    # own ``due_date`` stands for it until a repeat's pass keeps the row and saves it here.
+    # own ``due_date`` stands for it until a schedule's line takes the row in or a repeat's
+    # pass keeps it, and saves it here (``ck_transactions_place_has_a_first_day``).
     first_due_on = db.Column(db.Date, nullable=True)
     # settled_on, settled_day_basis_id and reconciled_by_id are provided by
     # SettleDatedMixin -- the three columns that ARE this row's ASSERTION, and
@@ -778,7 +815,7 @@ class Transaction(
         :class:`DerivedFlag` for the reason its neighbours are: the answer
         lives on the rule's table, and a query keyed on the class-level name
         refuses to build rather than restating that rule in SQL --
-        ``pay_period_gates.count_discardable_items`` loads and asks, as
+        ``pay_period_discards.count_lost_items`` loads and asks, as
         **BAL-482**'s remedy did.
         """
         return self.template.recurs

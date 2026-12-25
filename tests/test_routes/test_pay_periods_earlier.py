@@ -22,7 +22,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.exceptions import ValidationError
 from app.routes import pay_periods as pay_periods_routes
-from app.services import pay_period_write, pay_schedule_service
+from app.services import pay_history_write, pay_period_write, pay_schedule_service
 from tests._test_helpers import (
     all_periods,
     freeze_today,
@@ -124,7 +124,7 @@ class TestTheAddEarlierRoute:
         with app.app_context():
             user_id = bare_user["user"].id
             _record_schedule(db.session, user_id)
-            pay_schedule_service.set_history_opening(user_id, date(2025, 12, 10))
+            pay_history_write.set_history_opening(user_id, date(2025, 12, 10))
             db.session.commit()
             before = _paydays(user_id)
 
@@ -334,7 +334,7 @@ class TestOwnerOnly:
 
             assert resp.status_code == 404
 
-    def test_the_route_EXISTS_for_a_signed_in_owner(self, app, auth_client):
+    def test_the_route_exists_for_a_signed_in_owner(self, app, auth_client):
         """Pairs with the 404 above, which a moved route would leave passing.
 
         A 404 from the URL map and a 404 from ``require_owner`` look the

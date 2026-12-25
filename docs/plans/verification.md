@@ -29,8 +29,8 @@ RIGHT.
    until the figures kit, the table's first row, read every figure (step#6228). It replaced that
    harness, the statements' and the page sweep (`verify_statement_baseline.py`,
    `verify_render_surfaces.py`) at step#6262, once every figure they wrote that a screen can show
-   was matched to its own on one production copy. Start from it: each row below it was written
-   before it, for one step.
+   was matched to its own on one production copy or, where the kit had none, added to it
+   (step#6485). Start from it: each row below it was written before it, for one step.
 
    | harness | what it can see |
    |---|---|

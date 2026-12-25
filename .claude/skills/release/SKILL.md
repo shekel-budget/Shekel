@@ -333,13 +333,14 @@ The trace, each table and column with the change that explains it, goes in the r
 has ended (both build each version's packages in one cache). Rows are what is stored; figures are
 what Josh is shown from them, on the dump's day and 45 days on (its module docstring,
 `tools/rehearsal/figures.py`, says what it reads and how). First list each step the release carries
-that says what it means to move, one file a step, under the merge that brought it:
+that says what it means to move, one file a step, under the merge that brought it (without
+`--sparse`, git can leave out the first merge after the last release's cut):
 
 ```bash
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
 : "${R:?}" "${BASE:?}" "${CUT:?}"
-git log --first-parent --reverse --diff-filter=A --format='%H %s' --name-only "$BASE..$CUT" \
-    -- 'tests/figures/moves/*.py' > "$R/figures_moves.txt"; echo "exit=$?"
+git log --first-parent --sparse --no-renames --reverse --diff-filter=A --format='%H %s' \
+    --name-only "$BASE..$CUT" -- 'tests/figures/moves/*.py' > "$R/figures_moves.txt"; echo "exit=$?"
 cat "$R/figures_moves.txt"
 ```
 
@@ -377,10 +378,11 @@ run's text file, which holds counts and paths and no figure:
   code it reads could hide a move that no line then shows. One that could is a STOP: tell Josh.
 - **Exit 1: a figure differs.** The file counts them by family (`changed`, `gone`, `new`), and
   `differences_pinned.txt` and `differences_later.txt` in the run's folder hold a line each, its
-  name and its value before and after. Each is explained by two things together: the change in the
-  cut that moves it, and the words of a card the release carries that mean it to move (its body, a
-  ruling, a Decision). A slip that moves a balance has the first and not the second. One with either
-  missing is a STOP: tell Josh what differs.
+  name, what it must be and what the cut says. What it must be is production's figure, or, where a
+  step says what moves, that figure as the step says it becomes. Each is explained by two things
+  together: the change in the cut that moves it, and the words of a card the release carries that
+  mean it to move (its body, a ruling, a Decision). A slip that moves a balance has the first and
+  not the second. One with either missing is a STOP: tell Josh what differs.
 - Its `not measured:` line says what no run reads. The first thing it names matters most here:
   anything Josh does after the deploy. What a save does is graded by a kit alone.
 

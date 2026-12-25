@@ -1,6 +1,6 @@
 """A measurement on a production copy that measured nothing exits 2, never Python's own 1.
 
-Every measurement of a production copy ends with one exit status, each arming this module: the
+Five measurements of a production copy end with one exit status, each arming this module: the
 probe ``measure_worked_out_read.py`` in ``tests/manual/``, the figure reader's scripts
 (``read.py``, ``expect.py`` and ``plant.py`` in ``tests/figures/``) and the runner that compares
 two versions by them (``tools/rehearsal/figures.py``), which replaced

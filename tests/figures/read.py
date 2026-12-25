@@ -50,7 +50,7 @@ def main(written: Path, words: "list[str]") -> None:
     login_manager.session_protection = None
     # Production's limits are for one browser's clicks, and this environment has no store to
     # count them in, where production's settings refuse every page with a 500 before it is
-    # drawn: two versions so refused read alike (task#2773's first run, 259 of 259 pages).
+    # drawn (task#2773's first run, 259 of 259 pages): every run would measure nothing.
     limiter.enabled = False
     figures = read_figures(app, {word: FAMILIES[word] for word in words})
     written.write_text(reading_text(figures), encoding="utf-8")

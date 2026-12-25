@@ -87,7 +87,9 @@ no test suite.
    session would be better off with it built. Trace the sentence CLAUDE.md rule 4 asks for, who
    meets it, doing what, and what they then see, lose or pay, in the code and in the records of what
    they do; the card's own claim is not evidence. It is never wrong money, nor a security hole, that
-   the app lets somebody reach. A safeguard goes by ruling#6809: it stays where it gives a money
+   the app lets somebody reach: that they have never done it is no ground to drop one, and it stays,
+   for the sub-goal that keeps production right, its text opening with who would reach it (CLAUDE.md
+   rule 4, ruling#7103). A safeguard goes by ruling#6809: it stays where it gives a money
    calculation its one home or closes a gap in the one that is there.
 4. **Sub-goal L**: some of L's words are false until it is built. Where that is so of several, L is
    the first of them in Josh's order, his goals' rank and then his order in each, since he cannot
@@ -102,8 +104,8 @@ no test suite.
      or current, so it serves that sub-goal, and the reason says what it waits for.
    - That a step of L needs this one does not make it L's: `quill next` hands out what a step needs
      ahead of it, whatever it serves.
-   - A sub-goal's words mean what the rulings and documents on it say: the checkers of Fences made
-     unnecessary are every fence of `docs/audits/fence_census_2026-10-11.md`.
+   - A sub-goal's words mean what the rulings on it say: building and releasing "even when GitHub is
+     down or blocks me" is the whole move off GitHub, step#4358 with its pieces (ruling#6882).
 5. **The Backlog**: every open sub-goal of a goal, active or proposed, can be ticked without it, and
    it is worth building all the same. The reason says what the step is for, so that a later sub-goal
    can find it.

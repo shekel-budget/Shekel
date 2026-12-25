@@ -83,8 +83,9 @@ class Hero:  # pylint: disable=too-many-instance-attributes
             drawn until finding* **BAL-651** *was fixed (ruling#2346), so
             statements stopping three weeks before the records read zero here
             and the page read Done.*
-        records_through: The books' last record -- a settled row or a true-up
-            (ruling#2400), on or before NOW -- where it falls AFTER
+        records_through: The books' last record -- a settled row, a true-up
+            (ruling#2400), or on a card a bill counted from its date (step#4601),
+            on or before NOW -- where it falls AFTER
             :attr:`day`, else ``None``.  What the page names beside *priced
             through <day>* (ruling#2346): the records a statement has
             yet to price run that far.  ``None`` with :attr:`day`, and where

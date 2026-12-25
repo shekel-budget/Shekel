@@ -33,6 +33,7 @@ from app.services.transfer_service import SideDay
 from tests._events import HowKnown, event_of, shown
 from tests._test_helpers import an_entered_day, create_account_via_service, freeze_today
 from tests.test_services.test_card_payment_follows_what_is_owed import (
+    _balances,
     _payoff,
     _scheduled,
     _true_up,
@@ -77,6 +78,8 @@ _WORKED_OUT = HowKnown.WORKED_OUT
 
 _JAN_6 = date(2026, 1, 6)
 _JAN_8 = date(2026, 1, 8)
+_JAN_22 = date(2026, 1, 22)
+_JAN_23 = date(2026, 1, 23)
 _JAN_17 = date(2026, 1, 17)
 _FEB_8 = date(2026, 2, 8)
 _FEB_9 = date(2026, 2, 9)
@@ -262,17 +265,24 @@ class TestWhatStillMovesIt:
     ):
         """Dated Jan 1, the day the card's books open: Jan 20, as on the card's own panel.
 
-        Its own date would be refused as inside the opening.  Left as it was by the
-        ruling, with the rare dated cases (step#4601).
+        Its own date would be refused as inside the opening.  Marking it moves that day
+        and no figure (finding#4907): unpaid, it is inside no balance, the opening among
+        them (step#6528), so it is still to come off the $800 of Jan 3 and lands the day
+        after the read; read Jan 22, the card owes 800 - 200 = $600.00 on Jan 23 before
+        the mark and after it.
         """
         card = _card(seed_user)
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         transfer = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_1)
         _checking_true_up(seed_user, "800.00", _JAN_20)
+        unpaid = _balances(seed_user, card, _JAN_22, _JAN_23)[1]
 
         assert _tick(
             _statement(seed_user, seed_user["account"]), transfers={transfer.id},
         ) == 1
         assert _days_of(transfer)[card.id] == (_JAN_20, _WORKED_OUT)
+        marked = _balances(seed_user, card, _JAN_22, _JAN_23)[1]
+        assert (unpaid, marked) == (Decimal("-600.00"), Decimal("-600.00"))
 
 
 class TestAPayoffRow:

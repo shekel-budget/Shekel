@@ -100,8 +100,11 @@ def _card_date(
     """Return the date *account* keeps *leg*'s money on, or ``None`` off a card.
 
     Its own date is ``None`` for a payment with no date, and for one dated by the
-    card's books' opening, which already holds it: the side then takes the other
-    side's day, as on every other account.  The day itself is the one the card's
+    card's books' opening, on which no money can be recorded
+    (``cash_ledger._books``): the side then takes the other side's day, as on every
+    other account.  That moves the day and no figure: until it is marked paid a
+    payment is inside no balance of the card's, its opening among them (step#6528), so
+    it comes off the card once either way.  The day itself is the one the card's
     own reconcile panel records (``balance_at.tick_day_on_a_card``).
     """
     opened_on = card_books_open_on(account)

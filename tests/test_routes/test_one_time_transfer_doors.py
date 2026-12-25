@@ -79,6 +79,7 @@ from app.services.amount_ownership import state_own_amount
 from app.services.balance_at import BalanceContext
 from app.services.template_amount_service import amount_versions
 from app.utils.dates import display_today
+from tests._events import event_of
 from tests._test_helpers import (
     create_loan_account,
     create_savings_account,
@@ -88,7 +89,6 @@ from tests._test_helpers import (
     make_transfer_template,
     state_template_price,
     transfer_amount,
-    transfer_side_figure,
 )
 from tests.oracles.recurrence_baseline import MONTHLY_FIRST
 from tests.test_routes._statement_forms import form_fields
@@ -596,10 +596,7 @@ class TestTheRestate:
             assert transfer_amount(xfer) == Decimal("525.00")
             assert newest_price(xfer.template) == Decimal("525.00")
             assert xfer.is_override is False
-            assert [
-                transfer_side_figure(db.session, xfer.id, account_id)
-                for account_id in (xfer.from_account_id, xfer.to_account_id)
-            ] == [Decimal("525.00")] * 2
+            assert event_of(xfer).amount == Decimal("525.00")
 
     def test_the_service_refuses_the_act_on_a_recurring_transfer(
         self, app, seed_user, seed_periods_today,

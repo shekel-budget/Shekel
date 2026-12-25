@@ -47,6 +47,7 @@ from tests.test_routes._statement_forms import reconcile_offerable
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _checking_typed,
     _List,
+    _not_yet_in,
     _said,
     _saved,
     _typed,
@@ -756,7 +757,7 @@ class TestAYesTakenBack:
 
         _saved(client, extra, balance_answer=_said(balance, False))
 
-        assert extra.after_balance_id == balance
+        assert _not_yet_in(extra, card) == balance
         checking, now = extra.from_account_id, _sides(extra)
         assert now[card.id] == (before[card.id][0], HowKnown.OWNER, None)
         assert now[checking][:2] == before[checking][:2]
@@ -777,7 +778,7 @@ class TestAYesTakenBack:
 
         _saved(client, extra, balance_answer=_said(after, False))
 
-        assert (extra.after_balance_id, _sides(extra)[card.id][2]) == (after, None)
+        assert (_not_yet_in(extra, card), _sides(extra)[card.id][2]) == (after, None)
         assert _ends_at(seed_user, card, _JAN_17) == self._NOT_IN_IT
 
     def test_a_yes_after_a_no_stands(self, client, card, extra):
@@ -786,9 +787,9 @@ class TestAYesTakenBack:
         first = cash_ledger.governing_anchor(card.id).anchor_id
         _answered(client, _window(client, card, "600.00"), **_yes(extra, "2026-01-12"))
         last = cash_ledger.governing_anchor(card.id).anchor_id
-        assert (extra.after_balance_id, _sides(extra)[card.id][2]) == (first, last)
+        assert (_not_yet_in(extra, card), _sides(extra)[card.id][2]) == (first, last)
 
         _saved(client, extra, notes="Sent from the phone")
 
         assert extra.notes == "Sent from the phone"
-        assert (extra.after_balance_id, _sides(extra)[card.id][2]) == (first, last)
+        assert (_not_yet_in(extra, card), _sides(extra)[card.id][2]) == (first, last)

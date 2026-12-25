@@ -8,15 +8,13 @@ from app.extensions import db
 from app.models.account import Account
 from app.utils import archive_helpers
 from app.utils.dates import display_today
+from tests._events import bought, event
 from tests._test_helpers import (
     create_account_of_type,
     generate_row_of,
     make_expense_template,
-    typed,
 )
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
-from app.services import entry_service
 
 
 class TestHardDeleteAndTheAccountsDefinitions:
@@ -320,22 +318,16 @@ class TestHardDeleteAndTheMovementsOnAnAccount:
         return generate_row_of(template, period)
 
     @staticmethod
-    def _swipe(row, seed_user, card):
+    def _swipe(row, card):
         """Record a `$60.00` purchase against *row* ON *card*, through the door.
 
         Under a row on *card* it is filed on the row's own account; under any
         other row the CC tick puts it on *card*, as the forms post.
         """
-        on_another_account = row.account_id != card.id
-        return entry_service.create_entry(
-            row.id, seed_user["user"].id,
-            entry_service.EntryDetails(
-                figure=typed(Decimal("60.00")),
-                description="Kroger",
-                purchased_on=display_today() - timedelta(days=1),
-                on_card=on_another_account,
-                card_account_id=card.id if on_another_account else None,
-            ),
+        return bought(
+            row, Decimal("60.00"), display_today() - timedelta(days=1),
+            account=None if row.account_id == card.id else card,
+            description="Kroger",
         )
 
     def test_a_card_holding_a_checking_envelopes_swipe_archives_instead(
@@ -345,7 +337,7 @@ class TestHardDeleteAndTheMovementsOnAnAccount:
         with app.app_context():
             card = self._card(seed_user)
             row = self._checking_envelope(seed_user, seed_periods_today[0])
-            swipe = self._swipe(row, seed_user, card)
+            swipe = self._swipe(row, card)
             db.session.commit()
             assert row.account_id == seed_user["account"].id
 
@@ -358,7 +350,7 @@ class TestHardDeleteAndTheMovementsOnAnAccount:
             archived = db.session.get(Account, card.id)
             assert archived is not None and archived.is_active is False
             db.session.expire_all()
-            assert db.session.get(TransactionEntry, swipe.id).account_id == card.id
+            assert event(swipe.ref).side.account_id == card.id
 
     def test_a_row_ON_the_card_holding_its_own_swipe_is_not_another_rows(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -380,9 +372,9 @@ class TestHardDeleteAndTheMovementsOnAnAccount:
             row = self._checking_envelope(seed_user, seed_periods_today[0])
             row.account_id = card.id
             db.session.commit()
-            swipe = self._swipe(row, seed_user, card)
+            swipe = self._swipe(row, card)
             db.session.commit()
-            card_id, swipe_id = card.id, swipe.id
+            card_id, swipe_id = card.id, swipe.ref
             assert archive_helpers.account_holds_other_rows_movements(card_id) is False
 
             response = auth_client.post(
@@ -395,7 +387,7 @@ class TestHardDeleteAndTheMovementsOnAnAccount:
             db.session.expire_all()
             archived = db.session.get(Account, card_id)
             assert archived is not None and archived.is_active is False
-            assert db.session.get(TransactionEntry, swipe_id) is not None
+            assert event(swipe_id) is not None
 
     def test_a_row_of_the_cards_rule_less_definition_is_not_another_rows(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -416,7 +408,7 @@ class TestHardDeleteAndTheMovementsOnAnAccount:
             card = self._card(seed_user)
             row = self._checking_envelope(seed_user, seed_periods_today[0])
             db.session.commit()
-            swipe = self._swipe(row, seed_user, card)
+            swipe = self._swipe(row, card)
             db.session.commit()
             template = row.template
             template.recurrence_rule = None
@@ -427,7 +419,7 @@ class TestHardDeleteAndTheMovementsOnAnAccount:
             assert live.is_deleted is False
             assert live.account_id == seed_user["account"].id
             assert live.template.account_id == card.id
-            card_id, swipe_id, row_id = card.id, swipe.id, row.id
+            card_id, swipe_id, row_id = card.id, swipe.ref, row.id
             assert archive_helpers.account_holds_other_rows_movements(card_id) is False
 
             response = auth_client.post(
@@ -440,5 +432,5 @@ class TestHardDeleteAndTheMovementsOnAnAccount:
             db.session.expire_all()
             archived = db.session.get(Account, card_id)
             assert archived is not None and archived.is_active is False
-            assert db.session.get(TransactionEntry, swipe_id) is not None
+            assert event(swipe_id) is not None
             assert db.session.get(Transaction, row_id) is not None

@@ -17,11 +17,11 @@ from app.services import transfer_legs
 from app.services.pay_calendar import calendar_for
 from app.services import transfer_service
 from app.utils.dates import display_today
+from tests._events import event_of, events_of, side_on
 from tests._ledger_reads import net_booked_by_day
 from tests._test_helpers import (
     an_entered_day,
     on_both_sides,
-    transfer_side_record,
     unheld_status_id,
 )
 from app.services.row_valuation import settled_contribution
@@ -79,10 +79,8 @@ class TestTransferInstance:
 
         The payload here is the exact one the locked form submits.
 
-        Each side's settle day is read off that side's payment RECORD, which
-        hangs off the transfer since plan step ``balance:X-bi-6-4d-2``; the
-        twins keep no day (ruling R-BAL167 class 1, plan step
-        balance:X-bi-6-4d-2).
+        Each side's settle day is asked on that side; the twins keep no day
+        (ruling R-BAL167 class 1, plan step balance:X-bi-6-4d-2).
         """
         with app.app_context():
             savings = _create_savings_account(seed_user)
@@ -104,10 +102,9 @@ class TestTransferInstance:
             def _state():
                 """Return the sides' recorded settle days and the posted days."""
                 db.session.expire_all()
+                moved = event_of(xfer)
                 paid = sorted(
-                    transfer_side_record(db.session, xfer.id, account_id)
-                    .settled_on
-                    for account_id in sides
+                    side_on(moved, account_id).bank_day.day for account_id in sides
                 )
                 dated = sorted(net_booked_by_day(db.session, xfer.scenario_id))
                 return paid, dated
@@ -553,10 +550,7 @@ class TestTransferInstance:
             # balance:X-bi-6-4d-2, which births none.)
             db.session.refresh(xfer)
             assert xfer.status.name == "Projected"
-            assert all(
-                transfer_side_record(db.session, xfer.id, account_id) is None
-                for account_id in (xfer.from_account_id, xfer.to_account_id)
-            )
+            assert not events_of(xfer)
 
     def test_update_transfer_to_received_rejected(
         self, app, auth_client, seed_user, seed_periods_today
@@ -625,10 +619,7 @@ class TestTransferInstance:
             # Parent and both sides untouched -- still Projected, no record.
             db.session.refresh(xfer)
             assert xfer.status.name == "Projected"
-            assert all(
-                transfer_side_record(db.session, xfer.id, account_id) is None
-                for account_id in (xfer.from_account_id, xfer.to_account_id)
-            )
+            assert not events_of(xfer)
 
     def test_delete_ad_hoc_transfer(self, app, auth_client, seed_user, seed_periods_today):
         """DELETE /transfers/instance/<id> hard-deletes an ad-hoc transfer."""

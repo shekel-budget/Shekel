@@ -56,6 +56,7 @@ from app.models.account import Account
 from app.models.account_opening import AccountOpening
 from app.models.transaction_template import TransactionTemplate
 from app.utils.dates import display_today
+from tests._events import payment_of
 from tests._test_helpers import (
     account_never_asserted,
     match_two_lines,
@@ -559,8 +560,9 @@ class TestWhatTheCardSAYS:
 
             html = auth_client.get(f"/accounts/{account.id}/edit").data.decode()
 
-            assert f'max="{(txn.settled_on - _ONE_DAY).isoformat()}"' in html
-            assert txn.settled_on.strftime("%b %-d, %Y") in html
+            moved_on = payment_of(txn).happened_on
+            assert f'max="{(moved_on - _ONE_DAY).isoformat()}"' in html
+            assert moved_on.strftime("%b %-d, %Y") in html
 
     def test_the_ceiling_is_TODAY_when_the_account_records_nothing(
         self, app, auth_client, seed_user, seed_periods,

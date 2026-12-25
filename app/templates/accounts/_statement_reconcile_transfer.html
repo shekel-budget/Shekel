@@ -35,7 +35,7 @@
   </legend>
   {% for answer in question.loan_month.answers %}
   <div class="form-check">
-    <input class="form-check-input" type="radio" autocomplete="off"
+    <input class="form-check-input" type="radio"
            id="loan_month-{{ line.line_id }}-{{ loop.index }}"
            name="loan_month-{{ line.line_id }}"
            value="{{ answer.token }}"{% if answer == question.month_chosen %} checked{% endif %}>

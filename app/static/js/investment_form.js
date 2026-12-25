@@ -22,5 +22,6 @@
   }
 
   typeSelect.addEventListener('change', toggle);
-  toggle();
+  // Not as the script runs: the browser's Back puts the type picked back later.
+  window.addEventListener('pageshow', toggle);
 })();

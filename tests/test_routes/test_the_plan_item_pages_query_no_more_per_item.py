@@ -34,8 +34,8 @@ from app.routes.grid._items import load_grid_items
 from app.services import cash_flow_set, transfer_service
 from app.services.cash_flow_set import CashFlowSet, load_plan_items
 from app.utils.dates import display_today
+from tests._events import bought, paid
 from tests._test_helpers import (
-    add_entry,
     capture_sql_statements,
     create_savings_account,
     generate_row_of,
@@ -43,7 +43,6 @@ from tests._test_helpers import (
     make_every_period_rule,
     make_expense_template,
     read_pass,
-    settle_cash_row,
     state_template_price,
 )
 
@@ -93,14 +92,13 @@ def _add_kinds(seed_user, periods, savings, first, count):
         state_template_price(transfer_template, Decimal("50.00"))
         make_every_period_rule(db.session, transfer_template)
         for index, period in enumerate(periods):
-            add_entry(
-                db.session, seed_user, generate_row_of(envelope, period),
-                Decimal("10.00"), min(period.start_date, today),
+            bought(
+                generate_row_of(envelope, period), Decimal("10.00"), min(period.start_date, today),
             )
             row = generate_row_of(bill, period)
             transfer = generate_transfer_of(transfer_template, period)
             if index in _SETTLED_PERIODS:
-                settle_cash_row(row, settled_on=period.start_date)
+                paid(row, on=period.start_date)
                 transfer_service.update_transfer(
                     transfer.id, user_id,
                     status_id=ref_cache.status_id(StatusEnum.DONE),

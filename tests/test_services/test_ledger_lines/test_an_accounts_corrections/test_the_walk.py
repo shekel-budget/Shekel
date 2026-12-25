@@ -11,24 +11,21 @@ from __future__ import annotations
 from datetime import timedelta
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.extensions import db as _db
-from app.models.transaction_entry import TransactionEntry
-from app.services import status_seam
 # The account walk's framing is package-private in the worked-out ledger, the
 # read's own composition over each account's walk (task#3155 deleted
 # its account door); these cases reach it by name, as ``test_the_target_rules.py``
 # reaches the account half's rules, rather than asking for a re-export that would
 # exist only for a test.
 from app.utils.dates import display_today, to_display_date
+from app.services import entry_service
+from tests._events import reopened
 from tests._ledger_reads import records_corrections
 from tests._test_helpers import (
     create_envelope_txn,
     create_settled_transfer,
-    figure_source_columns,
     freeze_today,
-    settle_day_columns,
+    purchase_row,
     settle_instant_on,
     transfer_side_record,
 )
@@ -249,26 +246,17 @@ class TestTheAccountWalk:
                 seed_user, _db.session, seed_user["bootstrap_period"],
                 "Repairs", Decimal("300.00"),
             )
-            purchase = TransactionEntry(
-                **figure_source_columns(), **settle_day_columns(posted_on),
-                transaction_id=envelope.id, account_id=account.id,
-                owner_id=envelope.user_id, user_id=envelope.user_id,
-                amount=Decimal("200.00"), description="Hardware store",
-                purchased_on=posted_on,
+            purchase = purchase_row(
+                envelope, Decimal("200.00"), posted_on,
+                account=account, bank_day=posted_on, description="Hardware store",
             )
-            _db.session.add(purchase)
             _db.session.commit()
             dated = records_corrections(account.id, scenario_id)
             assert dated[1].ledger_before == Decimal("300.00"), (
                 "CONTROL: dated, the movement is inside the assertion"
             )
 
-            _db.session.query(TransactionEntry).filter(
-                TransactionEntry.id == purchase.id,
-            ).update(
-                {"settled_on": None, "settled_day_basis_id": None},
-                synchronize_session=False,
-            )
+            entry_service.update_entry(purchase.id, purchase.user_id, settle_day=None)
             _db.session.commit()
 
             dayless = records_corrections(account.id, scenario_id)
@@ -340,6 +328,7 @@ class TestTheAccountWalk:
             later_savings = _add_assertion(
                 savings, "900.00", _PINNED_OPENING_AT + timedelta(days=50),
             )
+            # Written here: off a card, the list a balance opens offers no side already dated.
             income_record.reconciled_by_id = later_savings.id
             _db.session.commit()
 
@@ -386,17 +375,10 @@ class TestTheAccountWalk:
             txn = create_envelope_txn(
                 seed_user, _db.session, period, "Groceries", Decimal("500.00"),
             )
-            entry = TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-                user_id=seed_user["user"].id,
-                amount=Decimal("40.00"),
-                description="ticked on the second reading",
-                purchased_on=posted_on,
-                **settle_day_columns(posted_on),
+            entry = purchase_row(
+                txn, Decimal("40.00"), posted_on,
+                bank_day=posted_on, description="ticked on the second reading",
             )
-            _db.session.add(entry)
-            _db.session.flush()
             day_at = _PINNED_OPENING_AT + timedelta(days=40)
             _add_assertion(checking, "1000.00", day_at)
             governing = _add_assertion(
@@ -412,6 +394,7 @@ class TestTheAccountWalk:
                 "FIRST assertion of that day."
             )
 
+            # Written here: off a card, the list a balance opens offers no purchase already dated.
             entry.reconciled_by_id = governing.id
             _db.session.commit()
 
@@ -607,12 +590,9 @@ class TestTheAccountWalk:
             txn = _settle_expense(
                 seed_user, account, "200.00", origin + timedelta(days=1),
             )
-            # The revert goes through the ONE status door (plan step X-bi-3a):
-            # the settle wrote a covering movement that carries the money, and
-            # only the seam's revert releases it.
-            status_seam.apply_status_change(
-                txn, ref_cache.status_id(StatusEnum.PROJECTED),
-            )
+            # The settle wrote a movement that carries the money, and only an
+            # undo releases it.
+            reopened(txn)
             _add_assertion(account, "480.00", settle_instant_on(origin + timedelta(days=2)))
             _db.session.commit()
 

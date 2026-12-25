@@ -23,6 +23,7 @@ from app.services import (
 )
 from app.services.ledger_lines import linked_key
 from app.models.amount_ownership import AmountOwnership
+from tests._events import bought, paid
 from tests._ledger_reads import (
     filed_period_id,
     opening_lines,
@@ -30,13 +31,11 @@ from tests._ledger_reads import (
     worked_out_totals,
 )
 from tests._test_helpers import (
-    add_entry,
     add_txn,
     create_loan_account,
     create_savings_account,
     make_salary_profile,
     restate_account_opening,
-    settle_cash_row,
 )
 
 from ._helpers import (
@@ -131,7 +130,7 @@ class TestWhatAPaycheckMayHold:
                 pay_period_id=head[1].id,
             ).one()
             if status == StatusEnum.DONE:
-                settle_cash_row(row, settled_on=head[1].start_date)
+                paid(row, on=head[1].start_date)
             else:
                 row.status_id = ref_cache.status_id(status)
             db.session.commit()
@@ -166,7 +165,7 @@ class TestWhatAPaycheckMayHold:
             row = db.session.query(Transaction).filter_by(
                 pay_period_id=head[1].id,
             ).one()
-            add_entry(db.session, seed_user, row, Decimal("20.00"), head[1].start_date)
+            bought(row, Decimal("20.00"), head[1].start_date)
             db.session.commit()
 
             assert "(Rent)" in _held(user_id, seed_periods[0])
@@ -235,7 +234,7 @@ class TestWhatAPaycheckMayHold:
                 pay_period_id=head[1].id,
             ).one()
             row_id = row.id
-            settle_cash_row(row, settled_on=head[1].start_date)
+            paid(row, on=head[1].start_date)
             db.session.commit()
             transaction_service.apply_requested_status(
                 row, ref_cache.status_id(StatusEnum.PROJECTED),

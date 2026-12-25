@@ -88,7 +88,7 @@
    still listed is one the owner had answered for, unchanged (R-BI3). #}
 {{ held_alert(held) }}
 <div class="form-check mb-2">
-  <input class="form-check-input" type="checkbox" autocomplete="off"
+  <input class="form-check-input" type="checkbox"
          id="{{ prefix }}{{ line.line_id }}" name="{{ prefix }}{{ line.line_id }}"
          value="{{ held.rows | reviewed_rows_token }}"
          {% if held.is_answered_by(separate_from) %}checked{% endif %}>

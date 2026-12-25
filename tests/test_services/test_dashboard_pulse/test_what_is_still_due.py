@@ -13,19 +13,21 @@ from app.services import account_service, dashboard_service
 from app.services.dashboard_service import _bills
 from app.services import transfer_service
 from app.services.transfer_legs import cell_key
+from tests._events import bought
 from tests._test_helpers import (
+    add_txn,
     create_account_of_type,
+    create_savings_account,
     create_transfer,
+    dashboard_section,
+    last_covered_day,
     one_off_row_of,
     record_paydays_across_a_hole,
     rhythm_of,
-    last_covered_day,
-    create_savings_account,
-    dashboard_section,
 )
 from app.models.amount_ownership import AmountOwnership
 
-from ._helpers import _CURRENT_IDX, _TODAY, _add_expense, _add_tracked_expense, _add_entry
+from ._helpers import _CURRENT_IDX, _TODAY, _add_tracked_expense
 
 
 # ── Still due: locked B4 bases, current vs next separation ──────────
@@ -43,9 +45,9 @@ class TestPulseStillDue:
         the current period is $300.00, next period $0.00.
         """
         with app.app_context():
-            _add_expense(
-                db.session, seed_user, seed_periods[_CURRENT_IDX],
-                "Rent", "300.00", due_date=date(2026, 3, 22),
+            add_txn(
+                db.session, seed_user, seed_periods[_CURRENT_IDX], "Rent", "300.00",
+                due_date=date(2026, 3, 22),
             )
             db.session.commit()
 
@@ -70,8 +72,8 @@ class TestPulseStillDue:
                 db.session, seed_user, seed_periods[_CURRENT_IDX],
                 "Groceries", "200.00",
             )
-            _add_entry(db.session, seed_user, txn, "50.00", date(2026, 3, 18))
-            _add_entry(db.session, seed_user, txn, "30.00", date(2026, 3, 19))
+            bought(txn, Decimal("50.00"), date(2026, 3, 18))
+            bought(txn, Decimal("30.00"), date(2026, 3, 19))
             db.session.commit()
 
             result = dashboard_service.compute_pulse_section(
@@ -93,8 +95,8 @@ class TestPulseStillDue:
                 db.session, seed_user, seed_periods[_CURRENT_IDX],
                 "Groceries", "100.00",
             )
-            _add_entry(db.session, seed_user, txn, "70.00", date(2026, 3, 18))
-            _add_entry(db.session, seed_user, txn, "60.00", date(2026, 3, 19))
+            bought(txn, Decimal("70.00"), date(2026, 3, 18))
+            bought(txn, Decimal("60.00"), date(2026, 3, 19))
             db.session.commit()
 
             result = dashboard_service.compute_pulse_section(
@@ -127,9 +129,7 @@ class TestPulseStillDue:
                 db.session, seed_user, seed_periods[_CURRENT_IDX],
                 "Groceries", "100.00",
             )
-            _add_entry(
-                db.session, seed_user, txn, "-50.00", date(2026, 3, 18),
-            )
+            bought(txn, Decimal("-50.00"), date(2026, 3, 18))
             db.session.commit()
 
             result = dashboard_service.compute_pulse_section(
@@ -213,13 +213,14 @@ class TestPulseStillDue:
         (6).  current_period total = 300.00, next_period total = 175.00.
         """
         with app.app_context():
-            _add_expense(
-                db.session, seed_user, seed_periods[_CURRENT_IDX],
-                "This period bill", "300.00", due_date=date(2026, 3, 22),
+            add_txn(
+                db.session, seed_user, seed_periods[_CURRENT_IDX], "This period bill", "300.00",
+                due_date=date(2026, 3, 22),
             )
-            _add_expense(
+            add_txn(
                 db.session, seed_user, seed_periods[_CURRENT_IDX + 1],
-                "Next period bill", "175.00", due_date=date(2026, 3, 30),
+                "Next period bill", "175.00",
+                due_date=date(2026, 3, 30),
             )
             db.session.commit()
 
@@ -273,9 +274,8 @@ class TestPulseStillDue:
         (the still-due query is Projected-only).
         """
         with app.app_context():
-            _add_expense(
-                db.session, seed_user, seed_periods[_CURRENT_IDX],
-                "Already paid", "500.00",
+            add_txn(
+                db.session, seed_user, seed_periods[_CURRENT_IDX], "Already paid", "500.00",
                 status_enum=StatusEnum.DONE, due_date=date(2026, 3, 15),
             )
             db.session.commit()

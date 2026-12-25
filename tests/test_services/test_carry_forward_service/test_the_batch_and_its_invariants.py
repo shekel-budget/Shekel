@@ -63,7 +63,7 @@ class TestCarryForwardEnvelopeMixedBatch:
             )
             envelope_source = generate_row_of(envelope_template, seed_periods[0])
             envelope_target = generate_row_of(envelope_template, seed_periods[1])
-            _add_entry(envelope_source, seed_user, "40.00")
+            _add_entry(envelope_source, "40.00")
 
             # Discrete template: is_envelope defaults to False.
             discrete_template = _create_template(
@@ -158,7 +158,7 @@ class TestCarryForwardEnvelopeMixedBatch:
                 generate_row_of(envelope_template, seed_periods[2]),
                 into=seed_periods[1],
             )
-            _add_entry(envelope_source, seed_user, "40.00")
+            _add_entry(envelope_source, "40.00")
 
             discrete_template = _create_template(
                 seed_user, name="Recurring Bill",
@@ -234,7 +234,7 @@ class TestCarryForwardEnvelopeBalanceInvariant:
             template = _create_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods[0])
             generate_row_of(template, seed_periods[1])
-            _add_entry(source, seed_user, "65.00")
+            _add_entry(source, "65.00")
             db.session.commit()
 
             carry_forward_service.carry_forward_unpaid(
@@ -389,7 +389,7 @@ class TestCarryForwardEnvelopeRecurrenceSkip:
             template = _create_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods[0])
             generate_row_of(template, seed_periods[1])
-            _add_entry(source, seed_user, "20.00")
+            _add_entry(source, "20.00")
             db.session.commit()
 
             carry_forward_service.carry_forward_unpaid(

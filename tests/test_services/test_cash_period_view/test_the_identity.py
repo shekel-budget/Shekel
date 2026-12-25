@@ -11,9 +11,9 @@ from app.services.balance_at import BalanceContext
 from app.services.balance_at._cash_fold import assembled_fold
 from app.services.balance_at._cash_periods import CashPeriodFigures, period_view_of
 from app.services.pay_calendar import PayCalendarError, PeriodWindow
+from tests._events import bought
 from tests._test_helpers import NO_TAX_LAW
 from tests._test_helpers import (
-    add_entry,
     add_txn,
     append_balance_assertion,
     create_envelope_txn,
@@ -82,9 +82,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
                 Decimal("200.00"),
             )
             envelope.due_date = date(2026, 4, 5)
-            add_entry(
-                db.session, seed_user, envelope, Decimal("60.00"), date(2026, 4, 1),
-            )
+            bought(envelope, Decimal("60.00"), date(2026, 4, 1))
             add_txn(
                 db.session, seed_user, seed_periods[5], "overdue bill", "50.00",
                 due_date=date(2026, 3, 20),

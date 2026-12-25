@@ -541,7 +541,7 @@ under <strong>{{ add.income_category }}</strong>.
          green.  `btn-check` hides the input itself, so a card with no
          suggestion carries the consent without showing a second call to
          action beside its caret. #}
-      <input class="btn-check" type="checkbox" autocomplete="off"
+      <input class="btn-check" type="checkbox"
              id="ok-{{ card.line.line_id }}" name="ok" value="{{ card.line.line_id }}"
              data-rec-ok>
       {% if card.offers_ok %}
@@ -576,7 +576,7 @@ under <strong>{{ add.income_category }}</strong>.
        has moved off MATCH since they followed it. #}
     {% set on_match = opened and not card.came_back %}
     {% for offer in card.panel.offers %}
-    <input class="rec-verb" type="radio" autocomplete="off"
+    <input class="rec-verb" type="radio"
            id="verb-{{ card.line.line_id }}-{{ offer.verb.value }}"
            name="verb-{{ card.line.line_id }}" value="{{ offer.verb.value }}"
            {% if (offer.is_match if on_match else offer.verb == card.opens_on) %}checked{% endif %}>

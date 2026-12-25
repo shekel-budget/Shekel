@@ -12,6 +12,7 @@ through what the page posts:
   paycheck: payday rows retire and each due date gets a row, priced by the new
   amount; and back again, the paycheck's passed payday placed now;
 * a change of amount alone moves no row;
+* a first date that has its payment already is not planned again: the next one is;
 * a payment the owner typed over on a date the switch takes away is asked about
   first, and asking saves nothing; "keep" leaves it and the next due date pays
   what is left, "move" drops it; one on a date both repeats name is not asked;
@@ -47,6 +48,7 @@ from app.services.card_terms import set_terms
 from app.services.recurrence import recurrence_spec
 from tests._test_helpers import create_account_of_type, freeze_today
 from tests.test_routes._notices import LEFT_IN_PLACE
+from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_a_terms_change_moves_the_payments import (
     _DUE_ON_20_FORM,
     _deleted,
@@ -121,6 +123,13 @@ def _switch(auth_client, card, token):
     return auth_client.post(
         f"/accounts/{card.id}/card/payment", data={"payment": token},
     )
+
+
+def _paid_on(auth_client, template, day):
+    """Press Paid on *template*'s payment on *day*; its id."""
+    row = _row_on(template, day)
+    _pay(auth_client, row)
+    return row.id
 
 
 class _ChooserForm(HTMLParser):
@@ -336,6 +345,87 @@ class TestItStartsInTodaysPaycheck:
             assert _price_on(template, date(2026, 1, 27), seed_user) == Decimal("800.00")
 
 
+class TestADayAlreadyPaidIsNotPaidTwice:
+    """A new repeat whose first date has its payment already goes on from the next (task#6957).
+
+    The application chose that date, so nobody asked for a second payment on it, and the
+    card's page says of a part payment that "the next payday covers the rest".
+    """
+
+    @pytest.fixture(name="today")
+    def _in_a_paid_paycheck(self, request):
+        """The day each case names, inside the paycheck of the payday it pays."""
+        return request.param
+
+    @pytest.mark.parametrize("today", [date(2026, 1, 28)], indirect=True)
+    def test_there_and_back_leaves_the_rest_to_the_next_payday(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """$500 of the $800 is paid on Jan 16, then statement and back on Jan 28.
+
+        Jan 30 pays the other $300.  It was planned for Jan 16 again, so checking showed the
+        $300 leaving on a day gone by, two payments on one payday.  Jan 16's is the second of
+        its schedule's line throughout.
+        """
+        with app.app_context():
+            card = _card(seed_user)
+            template = _with_its_payoff(seed_user, seed_periods, card)
+            _typed_over(seed_user, template, date(2026, 1, 16), "500.00")
+            paid = _paid_on(auth_client, template, date(2026, 1, 16))
+            _switch(auth_client, card, "statement")
+            assert _row_on(template, date(2026, 1, 16)).place_in_line == 2
+
+            _switch(auth_client, card, "payoff")
+
+            assert _live_dates(template) == _PAYDAYS
+            row = _row_on(template, date(2026, 1, 16))
+            assert (row.id, row.place_in_line) == (paid, 2)
+            assert _payment_of(template)[2] == date(2026, 1, 16)
+            assert _price_on(template, date(2026, 1, 30), seed_user) == Decimal("300.00")
+
+    @pytest.mark.parametrize("today", [date(2026, 3, 2)], indirect=True)
+    @pytest.mark.parametrize("then, still_to_come", [
+        ("statement", _DUE_ON_27[2:]), ("payoff", _PAYDAYS[5:]),
+    ])
+    def test_a_payday_that_is_a_due_date_too(
+        self, auth_client, seed_user, seed_periods, then, still_to_come,
+    ):
+        """Feb 27 is both, and paid: switched on Mar 2, the next is due Mar 27, or Mar 13."""
+        card = _card(seed_user)
+        template = _with_its_payoff(seed_user, seed_periods, card)
+        if then == "payoff":
+            _switch(auth_client, card, "statement")
+        paid = _paid_on(auth_client, template, date(2026, 2, 27))
+
+        _switch(auth_client, card, then)
+
+        assert _row_on(template, date(2026, 2, 27)).id == paid
+        assert [day for day in _live_dates(template) if day > date(2026, 2, 27)] == (
+            still_to_come
+        )
+
+    @pytest.mark.parametrize("today", [date(2026, 1, 28)], indirect=True)
+    def test_one_paid_on_another_day_of_the_paycheck_changes_nothing(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """Jan 27's statement is paid, then payoff rows: Jan 16 has none yet (ruling#2669).
+
+        Jan 27's was the second of the line, so Jan 16's is the third.
+        """
+        with app.app_context():
+            card = _card(seed_user)
+            template = _with_its_payoff(seed_user, seed_periods, card)
+            _switch(auth_client, card, "statement")
+            _paid_on(auth_client, template, date(2026, 1, 27))
+
+            _switch(auth_client, card, "payoff")
+
+            assert [day for day in _live_dates(template) if day >= date(2026, 1, 16)] == [
+                date(2026, 1, 16), date(2026, 1, 27), *_PAYDAYS[2:],
+            ]
+            assert _row_on(template, date(2026, 1, 16)).place_in_line == 3
+
+
 class TestATypedOverPaymentIsAskedAbout:
     """A payment the owner typed over on a date the switch takes away is asked about first."""
 
@@ -546,39 +636,36 @@ class TestAPaymentOnlyMoved:
         db.session.expire_all()
         return card, template, row.id
 
-    @pytest.mark.parametrize("answer, on_feb_12, price", [
-        ("keep", "100.00", "100.00"), ("use", "200.00", None),
-    ])
+    @pytest.mark.parametrize("answer, on_feb_12", [("keep", "100.00"), ("use", "200.00")])
     def test_the_answer_says_which_day_the_money_leaves(
-        self, app, auth_client, seed_user, seed_periods, answer, on_feb_12, price,
+        self, auth_client, seed_user, seed_periods, answer, on_feb_12,
     ):
         """Kept, it pays Feb 3's $100.00 on Feb 5; moved, Feb 13's payday pays it.
 
         Checking holds $1,000.00 and Jan 16's payday pays the $800.00 on the card, so $200.00
         is left until the $100.00 goes, and $100.00 from Feb 13 either way.
         """
-        with app.app_context():
-            card, _, row_id = self._dated_feb_5(auth_client, seed_user, seed_periods)
+        card, _, row_id = self._dated_feb_5(auth_client, seed_user, seed_periods)
 
-            resp = _switch(auth_client, card, "payoff")
-            text = " ".join(resp.get_data(as_text=True).split())
-            _apply(auth_client, _read_chooser(resp), {f"conflict_decision_{row_id}": answer})
+        resp = _switch(auth_client, card, "payoff")
+        text = " ".join(resp.get_data(as_text=True).split())
+        _apply(auth_client, _read_chooser(resp), {f"conflict_decision_{row_id}": answer})
 
-            assert "> Keep it </label>" in text and "Keep <span" not in text
-            assert '<span class="font-mono">$100.00</span> once saved' in text
-            assert "stays on its date for the amount shown, and" in text
-            assert "Move: the payment on the payday takes this one's place." in text
-            assert "amount you typed" not in text
-            db.session.expire_all()
-            left = db.session.query(Transfer).filter_by(id=row_id).one_or_none()
-            assert (None if left is None else _figure(left.id, seed_user)) == (
-                None if price is None else Decimal(price)
-            )
-            ctx = BalanceContext.build(seed_user["user"].id, as_of=_TODAY)
-            assert [
-                balance_at(seed_user["account"], ctx, day)
-                for day in (date(2026, 2, 4), date(2026, 2, 12), date(2026, 2, 13))
-            ] == [Decimal("200.00"), Decimal(on_feb_12), Decimal("100.00")]
+        assert "> Keep it </label>" in text and "Keep <span" not in text
+        assert '<span class="font-mono">$100.00</span> once saved' in text
+        assert "stays on its date for the amount shown, and" in text
+        assert "Move: the payment on the payday takes this one's place." in text
+        assert "amount you typed" not in text
+        db.session.expire_all()
+        left = db.session.query(Transfer).filter_by(id=row_id).one_or_none()
+        assert (None if left is None else _figure(left.id, seed_user)) == (
+            Decimal("100.00") if answer == "keep" else None
+        )
+        ctx = BalanceContext.build(seed_user["user"].id, as_of=_TODAY)
+        assert [
+            balance_at(seed_user["account"], ctx, day)
+            for day in (date(2026, 2, 4), date(2026, 2, 12), date(2026, 2, 13))
+        ] == [Decimal("200.00"), Decimal(on_feb_12), Decimal("100.00")]
 
     def test_beside_one_typed_over(self, app, auth_client, seed_user, seed_periods):
         """Apr 27's typed as $300.00 keeps its figure, and neither line speaks for the other."""

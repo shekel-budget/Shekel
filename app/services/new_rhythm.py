@@ -462,12 +462,10 @@ class NewRhythm:
     def first_open_from(self, day: date) -> LinePlace:
         """Return the first of the line's open places (:meth:`_still_open`) due from *day*.
 
-        Where no day from *day* on is paid for already:
-
-        * a card's own payment switched between paydays and due dates pays what is owed
-          whenever it falls, so it starts in the current paycheck (**ruling#2669**);
-        * a loan's own payment that has made none of the loan's payments yet, and one that
-          has, from the day :meth:`opens_on` answers (:mod:`app.services.loan_next_due`).
+        Where no day from *day* on is paid for already: a card's own payment whose first
+        date has none yet (:meth:`place_of_a_cards_payment`); and a loan's own payment that
+        has made none of the loan's payments yet, and one that has, from the day
+        :meth:`opens_on` answers (:mod:`app.services.loan_next_due`).
 
         Args:
             day: The first day the new rhythm covers.
@@ -476,6 +474,28 @@ class NewRhythm:
             The place.
         """
         return next(old.place for old in self._still_open(day) if old.place.day >= day)
+
+    def place_of_a_cards_payment(self) -> int:
+        """Return the place a card's own payment starts at, switched to or from due dates.
+
+        It pays what is owed whenever it falls, so nothing it paid covers days ahead: it
+        starts in the current paycheck, on a payday or due date gone by too
+        (**ruling#2669**), at the first open place from there.
+
+        **Unless that very date has its payment already** (task#6957).  The application chose
+        the date, so nobody asked for a second one on it.  With $500.00 of $800.00 paid on
+        Jan 16, made due on the statement's dates and then on paydays again, the $300.00
+        waits for Jan 30 as if nothing had been changed; so the new rhythm takes the paid
+        one's own place, and it answers its day as it did.
+
+        Returns:
+            The number of the place.
+        """
+        first = next(self._days(self.resolved))
+        for row in self._paid():
+            if row.day == first:
+                return row.number
+        return self.first_open_from(self.resolved.starts_on).number
 
     def may_start_on(self) -> tuple[LinePlace, ...]:
         """Return the places the new rhythm may start at where the owner names no date.

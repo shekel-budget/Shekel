@@ -443,17 +443,17 @@ def switch_payment(
     first.  A change of amount alone moves no row, because no row stores a
     worked-out figure (ruling#2667), so it needs no pass.
 
-    The repeat is re-authored in place (``recurrence.reauthor_rule``), so the
-    rule keeps its id and every row its lineage.  **It is a change of how often the
-    payment repeats** (step#5216, ruling#5684): the new dates go on from the first place
-    not paid yet in the current paycheck, and the rows from there on leave the old
-    line (:func:`~app.services.new_rhythm.end_the_old_line`).  The new line takes in the
-    one that answers each of its dates (:func:`~app.services.line_start.begin_the_line`),
-    and the pass retires the rest or the door asks about them.  *ctx* may be the pass the
-    door goes on to regenerate with: it memoizes a rule's resolution by what
-    the rule says, never by its id
-    (``balance_at._recurrence_memos.resolved_recurrence_of``), so a pass built
-    before this write reads the rewritten repeat.
+    The repeat is re-authored in place (``recurrence.reauthor_rule``), so the rule keeps
+    its id and every row its lineage.  **It is a change of how often the payment repeats**
+    (step#5216, ruling#5684): the new dates start in the current paycheck, at the place
+    :meth:`~app.services.new_rhythm.NewRhythm.place_of_a_cards_payment` answers, and the
+    rows from there on leave the old line
+    (:func:`~app.services.new_rhythm.end_the_old_line`).  The new line takes in the one
+    that answers each of its dates (:func:`~app.services.line_start.begin_the_line`), and
+    the pass retires the rest or the door asks about them.  *ctx* may be the pass the door
+    goes on to regenerate with: it memoizes a rule's resolution by what the rule says,
+    never by its id (``balance_at._recurrence_memos.resolved_recurrence_of``), so a pass
+    built before this write reads the rewritten repeat.
 
     Args:
         settings: The card's payment settings, its definition loaded.
@@ -482,8 +482,7 @@ def switch_payment(
         rhythm = NewRhythm(
             line=line, spec=spec, definition=template, phase_is_stated=False,
         )
-        place = rhythm.first_open_from(rhythm.resolved.starts_on)
-        spec = replace(spec, starts_at_place=place.number)
+        spec = replace(spec, starts_at_place=rhythm.place_of_a_cards_payment())
     reauthor_rule(rule, spec, ctx.calendar())
     if line is None:
         return RepeatChange(after=recurrence_spec(rule), left=frozenset())

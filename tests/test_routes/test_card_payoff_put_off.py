@@ -568,7 +568,10 @@ class TestThePopup:
         typed = {"pay_period_id": str(seed_periods[2].id)} if moves else {}
 
         assert _date_box(auth_client, row) is False
-        response = _save(auth_client, row, due_date=_JAN_20.isoformat(), **typed)
+        response = _save(
+            auth_client, row, due_date=_JAN_20.isoformat(),
+            due_date_as_rendered=_JAN_16.isoformat(), **typed,
+        )
 
         assert response.status_code == 400
         db.session.expire_all()

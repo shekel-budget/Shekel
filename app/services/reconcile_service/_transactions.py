@@ -53,6 +53,7 @@ from sqlalchemy.orm import selectinload
 from app.models.transaction import Transaction
 from app.services import cash_ledger, status_seam, transaction_service
 from app.services.cash_ledger import AmountBasis
+from app.services.nothing_to_pay import has_nothing_to_pay
 from app.services.reconcile_service import _rows
 from app.services.reconcile_service._offers import (
     OfferKind,
@@ -276,6 +277,15 @@ def outstanding_transactions(
     id, so an envelope with outstanding purchases AND an offerable close is ONE
     block carrying both, which is ruling **R-EW**'s shape.
 
+    **A row with nothing to pay is not offered** (ruling#7018,
+    :func:`~app.services.nothing_to_pay.has_nothing_to_pay`): the empty
+    envelope a carry leaves when it was spent whole.  No statement shows it,
+    and its tick posted a ``$0.00`` box, which refuses the whole save (ruling
+    **R-CC125**).  An envelope whose purchases come to ``$0.00`` is offered,
+    since closing it lets its plan go.  The save's scope is not narrowed by
+    this: it is given ids and settles what is in scope
+    (:func:`~._rows.record_settled`).
+
     Reads only (no writes, no commit).
 
     Args:
@@ -314,6 +324,7 @@ def outstanding_transactions(
     return {
         txn_id: _offer(statement, txn, booked[txn_id])
         for txn_id, txn in rows.items()
+        if not has_nothing_to_pay(txn, booked[txn_id])
     }
 
 

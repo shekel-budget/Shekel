@@ -25,7 +25,7 @@ from app.models.account import Account, AccountAnchorHistory
 from app.models.loan_params import LoanParams
 from app.models.statement_import import StatementImport
 from app.models.transfer import Transfer
-from app.services import anchor_service, ledger_report_service, transfer_service
+from app.services import cash_anchor_service, ledger_report_service, transfer_service
 from app.services.ledger_report_service import StatementWindow
 from app.utils.dates import display_today
 from tests._ledger_reads import route_pass
@@ -75,7 +75,7 @@ class TestItDeletesAnAccountHoldingOnlyBalanceRecords:
                 anchor_balance=Decimal("350.00"),
                 observed_on=display_today() - timedelta(days=3),
             )
-            anchor_service.apply_anchor_true_up(
+            cash_anchor_service.apply_anchor_true_up(
                 account=account, new_balance=Decimal("400.00"),
                 observed_on=display_today() - timedelta(days=1),
             )
@@ -114,7 +114,7 @@ class TestItDeletesAnAccountHoldingOnlyBalanceRecords:
                 anchor_balance=Decimal("1000.00"),
                 observed_on=display_today() - timedelta(days=3),
             )
-            anchor_service.apply_anchor_true_up(
+            cash_anchor_service.apply_anchor_true_up(
                 account=account, new_balance=Decimal("1200.00"),
                 observed_on=display_today(),
             )

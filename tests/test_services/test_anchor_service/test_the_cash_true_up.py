@@ -13,8 +13,9 @@ from sqlalchemy.exc import IntegrityError
 from app.models.account import Account, AccountAnchorHistory
 from app.models.ref import AccountType
 from app.models.transaction_entry import TransactionEntry
-from app.services import account_service, anchor_service
-from app.services.anchor_service import AnchorTrueUpOutcome, apply_anchor_true_up
+from app.services import account_service, cash_anchor_service
+from app.services.anchor_service import AnchorTrueUpOutcome
+from app.services.cash_anchor_service import apply_anchor_true_up
 from tests._test_helpers import current_pay_period
 from app.services import cash_ledger
 
@@ -602,7 +603,7 @@ class TestApplyAnchorTrueUpKindGate:
             )
 
             with pytest.raises(
-                anchor_service.AmortizingAccountAnchorError,
+                cash_anchor_service.AmortizingAccountAnchorError,
             ) as excinfo:
                 apply_anchor_true_up(
                     account=loan,

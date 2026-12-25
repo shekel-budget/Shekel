@@ -109,12 +109,18 @@ def _paid_off(seed_user, seed_periods):
 def _scheduled(auth_client, seed_user, seed_periods):
     """:func:`_paid_off`, its payment switched to the statement balance on the card's page.
 
+    The page names Jan 2's, today's paycheck's own and unpaid, as removed (step#4601).
+
     Returns:
         ``(card, the payment's definition)``.
     """
     card, template = _paid_off(seed_user, seed_periods)
     assert _switch(auth_client, card, "statement").status_code == 302
-    assert _flashes(auth_client) == ["Visa's payment is saved."]
+    assert _flashes(auth_client) == [
+        "The unpaid Jan 2 payment was removed. The card is now paid on each statement's "
+        "due date.",
+        "Visa's payment is saved.",
+    ]
     assert _payment_of(template) == (
         CardPaymentModeEnum.STATEMENT_BALANCE,
         RecurrenceUnitEnum.DUE_DATE,

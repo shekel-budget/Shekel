@@ -62,6 +62,7 @@ def _card(seed_user, *, threshold, opening):
         apply_opening_restatement(account=card, opening=BooksOpening(
             standing.opened_on, standing.opening_equity, rewards=Decimal(opening),
         ))
+        db.session.commit()
     return card
 
 

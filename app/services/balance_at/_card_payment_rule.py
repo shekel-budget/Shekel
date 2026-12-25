@@ -248,10 +248,10 @@ def _payment_of(
         shrink it is *dated_on* for a payment on deadlines, and for one
         repeating on paydays the later of *dated_on* and *paycheck*'s last day
         (:mod:`._card_payment`'s docstring).  A payoff row is never moved
-        (ruling#4910), but one can be dated after its paycheck ends: a
-        scheduled payment moved there, which the chooser's Keep leaves as it is
-        when the card's payment is switched to paydays.  Money dated by its own
-        day is still its to count.  Its paycheck's last day alone falls before
+        (ruling#4910), but one can be dated after its paycheck ends: one
+        cancelled keeps its date when a rebuilt pay calendar files it in
+        another paycheck (finding#7074).  Money dated by its own day is still
+        its to count.  Its paycheck's last day alone falls before
         the rule's day there, and the money it counts after that day
         (:func:`~._card_credits._counted_after`) would come out negative.
     """

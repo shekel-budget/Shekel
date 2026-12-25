@@ -207,6 +207,10 @@ _STALE_MESSAGE = (
     f"was recorded.  {_TICK_AGAIN}"
 )
 
+#: What follows a refusal's own sentence, which names one item: a statement is saved
+#: whole or not at all, so every tick beside that item is lost with it.
+_NOTHING_SAVED = "Nothing was saved."
+
 #: What a PARTLY-landed submission reads as.  Both arms drop an out-of-scope id
 #: silently by design -- the set-operation form of "404 for not-found and
 #: not-yours" -- and for the purchase arm that hides a column stamp, but here it
@@ -696,8 +700,10 @@ def record_reconciliation(account_id):
         db.session.rollback()
         return _refusal(account, statement, f"{exc.facts} {_TICK_AGAIN}")
     except ValidationError as exc:
+        # One item refused refuses every tick beside it, which the item's own
+        # sentence cannot know to say (finding#3050).
         db.session.rollback()
-        return _refusal(account, statement, str(exc))
+        return _refusal(account, statement, f"{exc}  {_NOTHING_SAVED}")
     except StaleDataError:
         db.session.rollback()
         return _refusal(account, statement, _STALE_MESSAGE)

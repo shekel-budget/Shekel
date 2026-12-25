@@ -19,6 +19,7 @@ from flask_login import current_user
 from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
+from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.models.category import Category
@@ -27,9 +28,11 @@ from app.services.account_projection import (
     AccountProjectionKind,
     classify_account,
 )
+from app.services import transaction_service
 from app.services.card_today import today_on_a_card
 from app.services.one_off import OneOffToPlace, place_one_off
 from app.utils.auth_helpers import require_owner
+from app.utils.error_fragments import INVALID_REFERENCE_MSG, refused_with_a_message
 from app.routes._render_helpers import render_transaction_cell
 from app.routes.transactions._bp import transactions_bp
 from app.routes.transactions._helpers import (
@@ -147,6 +150,39 @@ def _place_submitted_one_off(data, period, account):
     return txn
 
 
+def _save_submitted_one_off(data, period, account):
+    """Place the one-off *data* describes and commit it, or say why it was refused.
+
+    The one unit of work both create doors press.  **The producer is INSIDE the net
+    because it FLUSHES**: a foreign-key refusal surfaces at the definition's or the
+    row's flush, not at the commit, and both must answer the same 400.
+
+    **A bill added to a card the day the card is opened is refused** (finding#5971,
+    ruling#4879): it would be dated that day, which the balance typed for the opening
+    already includes, so the card would count it nowhere.
+
+    Args:
+        data: The schema-loaded POST payload (:func:`_place_submitted_one_off`).
+        period: The submitted paycheck, as the owner's calendar derived it.
+        account: The submitted account, ownership-checked by the caller.
+
+    Returns:
+        ``(txn, None)`` once committed, else ``(None, response)`` with everything the
+        save wrote rolled back.
+    """
+    try:
+        txn = _place_submitted_one_off(data, period, account)
+        transaction_service.reject_a_new_row_the_opening_holds(txn)
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return None, (INVALID_REFERENCE_MSG, 400)
+    except ValidationError as exc:
+        db.session.rollback()
+        return None, refused_with_a_message(str(exc))
+    return txn, None
+
+
 @transactions_bp.route("/transactions/inline", methods=["POST"])
 @require_owner
 def create_inline():
@@ -216,15 +252,9 @@ def create_inline():
     # drops empty submits) falls back to the category display name.
     data.setdefault("name", category.display_name)
 
-    # **INSIDE the net, because the producer FLUSHES**: a foreign-key refusal
-    # surfaces at the definition's or the row's flush, not at the commit, and
-    # both must render the same designed 400.
-    try:
-        txn = _place_submitted_one_off(data, period, objs[Account])
-        db.session.commit()
-    except IntegrityError:
-        db.session.rollback()
-        return "Invalid reference. Check that all referenced records exist.", 400
+    txn, err = _save_submitted_one_off(data, period, objs[Account])
+    if err is not None:
+        return err
     logger.info(
         "user_id=%d created inline transaction: %s (id=%d)",
         current_user.id, txn.name, txn.id,
@@ -283,13 +313,9 @@ def create_transaction():
     if loan_refusal is not None:
         return loan_refusal
 
-    # Inside the net for the reason create_inline gives: the producer flushes.
-    try:
-        txn = _place_submitted_one_off(data, period, objs[Account])
-        db.session.commit()
-    except IntegrityError:
-        db.session.rollback()
-        return "Invalid reference. Check that all referenced records exist.", 400
+    txn, err = _save_submitted_one_off(data, period, objs[Account])
+    if err is not None:
+        return err
     logger.info(
         "user_id=%d created ad-hoc transaction: %s (id=%d)",
         current_user.id, txn.name, txn.id,

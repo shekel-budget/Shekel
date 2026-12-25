@@ -6,7 +6,8 @@ transactions AND transfers -- in one pass.  This is the orchestrator the ROUTE
 runs after the extend, regenerate, reset or rolling-top-up door has created
 new periods; until ruling **R-R38** those doors ran it themselves.  A regenerate
 then brings every row into line as well (:func:`bring_active_templates_into_line`),
-since the bills it kept are in paychecks both new and old.
+since the bills it kept are in paychecks both new and old.  An account's opening moved
+earlier adds the rows it had left out (:func:`add_rows_of_an_account`).
 
 It lives in its own module rather than inside either recurrence engine
 because it must call BOTH: the transaction engine
@@ -56,7 +57,7 @@ from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import recurrence_engine, transfer_recurrence
-from app.services.balance_at import BalanceContext
+from app.services.balance_at import BalanceContext, definition_money_accounts
 from app.services.generation_schedule import GenerationSchedule
 
 
@@ -169,6 +170,42 @@ def populate_periods_from_active_templates(
             template, schedule, ctx.scenario_id,
         ))
     return created
+
+
+def add_rows_of_an_account(
+    ctx: BalanceContext, account_id: int, as_of: date,
+) -> int:
+    """Add the recurring rows missing from an account's planned paychecks.
+
+    What an opening moved to an earlier day needs (finding#4882).  A definition's dates
+    start above the opening of every account it moves money in (ruling **R-PC85**), so
+    the later opening left some out, and nothing made them until each was next edited:
+    checking opened Jan 20 has no Jan 18 bill, and opened Jan 10 it owes one.
+
+    **It only adds.**  An earlier opening admits dates and drops none, so no row that
+    exists has anything to change: one paid, cancelled, deleted or moved by hand answers
+    its date as it stands.  A paycheck that has ended gets nothing.  A transfer whose
+    other account opens later still is bounded by that one.
+
+    Args:
+        ctx: The read pass, opened after the opening was written.
+        account_id: The account, its owner's.
+        as_of: The owner's civil day, which the pass adds rows from.
+
+    Returns:
+        How many rows were added, a transfer being one; none for an owner with no
+        baseline scenario.
+    """
+    if ctx.scenario is None:
+        return 0
+    schedule = GenerationSchedule.for_pass(ctx, is_an_edit=False)
+    return sum(
+        len(engine.generate_for_template(
+            template, schedule, ctx.scenario_id, effective_from=as_of,
+        ))
+        for template, engine in _active_templates(ctx.user_id)
+        if account_id in definition_money_accounts(template)
+    )
 
 
 def bring_active_templates_into_line(ctx: BalanceContext, as_of: date) -> list[int]:

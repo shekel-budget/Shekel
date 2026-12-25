@@ -148,7 +148,7 @@ class TestTheReadPassResolvesARuleByWhatItSays:
             ctx = BalanceContext.build(seed_user["user"].id)
             rule = template.recurrence_rule
             before = ctx.resolved_recurrence_of(rule)
-            assert before.starts_on == seed_periods[0].start_date, (
+            assert before.newest.starts_on == seed_periods[0].start_date, (
                 "precondition: the every-period rule opens on the first payday"
             )
             reauthor_rule(
@@ -163,7 +163,7 @@ class TestTheReadPassResolvesARuleByWhatItSays:
 
             after = ctx.resolved_recurrence_of(rule)
             assert after is not before
-            assert after.starts_on == seed_periods[1].start_date
+            assert after.newest.starts_on == seed_periods[1].start_date
 
             # Re-authored BACK to the first spec, the first entry is served:
             # the key is the value, not "anything but the id" -- a memo

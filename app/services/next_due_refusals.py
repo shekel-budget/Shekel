@@ -2,10 +2,9 @@
 Shekel Budget App -- Why nothing can be due on the date an owner typed
 
 The reasons a settled "Next due" date is refused, in the words its owner reads: an opening
-balance counts the day already (:func:`counted_already`), and another bill is due that day,
-an end comes before it, or a bill not planned yet would be lost ahead of it
-(:func:`why_refused`).  :mod:`app.services.next_due` settles which bill takes the date and
-asks both, so the edit page's list and the save give one answer.
+balance counts the day already (:func:`counted_already`), and another bill is due that day
+or an end comes before it (:func:`why_refused`).  :mod:`app.services.next_due` settles which
+bill takes the date and asks both, so the edit page's list and the save give one answer.
 
 Split out of ``next_due`` at step#5216's task#6738, which left it over 1,000 lines.
 
@@ -17,7 +16,12 @@ from datetime import date
 
 from app.services.definition_unarchive import books_named
 from app.services.line_places import DefinitionLine, LinePlace
-from app.services.recurrence import EndBound, ResolvedRecurrence, books_admit
+from app.services.recurrence import (
+    EndBound,
+    Occurrence,
+    ResolvedRecurrence,
+    books_admit,
+)
 from app.services.recurring_definition import UnsavedDefinition
 
 _A_DATE_ALREADY_TAKEN = (
@@ -35,10 +39,6 @@ _DUE_AFTER_THE_END = (
 _DUE_AFTER_THE_LAST = (
     "This repeats {count} times, and none are left to be due on {day}. "
     "Raise the number of times, or leave the date as it was."
-)
-_SKIPS_UNPLANNED_ONES = (
-    "{day} is too far ahead: {earlier} comes before it and isn't in your plan yet, so it "
-    "would be lost. Choose an earlier date."
 )
 
 
@@ -62,7 +62,9 @@ def counted_already(
     Returns:
         The sentence its owner reads.
     """
-    if books_admit(repeat, line.ctx.calendar(), day):
+    if books_admit(
+        repeat, line.ctx.calendar(), Occurrence(repeat.newest.from_place, day),
+    ):
         return None
     return _COUNTED_ALREADY.format(
         day=worded(day), books=books_named(definition, repeat.books_opened_on),
@@ -72,7 +74,6 @@ def counted_already(
 
 def why_refused(
     day: date, taking: LinePlace, places: tuple[LinePlace, ...], end: EndBound,
-    unplanned: tuple[LinePlace, ...],
 ) -> str | None:
     """Return why *day*, today or later, cannot be when *taking* is due, or ``None``.
 
@@ -81,13 +82,11 @@ def why_refused(
         taking: The place that takes it.
         places: The line's places, an older rhythm's among them.
         end: The end the save leaves.
-        unplanned: The unpaid places before *day* that only the stored dates hold.
 
     Returns:
         The sentence its owner reads.  Two live rows of one definition due one day would
-        count the money twice for what is likelier a slip than a second bill, a date past
-        the end is one the schedule never reaches, and an *unplanned* bill ahead of
-        *taking* would be planned by nothing once the dates start at *taking*.
+        count the money twice for what is likelier a slip than a second bill, and a date past
+        the end is one the schedule never reaches.
     """
     if any(
         place.due == day and place.is_held and _keeps_its_day(place, taking)
@@ -95,12 +94,7 @@ def why_refused(
     ):
         return _A_DATE_ALREADY_TAKEN.format(day=worded(day))
     if end.admits(place_in_line=taking.number, occurrence=day):
-        lost = next(
-            (place for place in unplanned if place.number < taking.number), None,
-        )
-        return None if lost is None else _SKIPS_UNPLANNED_ONES.format(
-            day=worded(day), earlier=worded(lost.day),
-        )
+        return None
     columns = end.columns()
     if columns.end_date is not None:
         return _DUE_AFTER_THE_END.format(

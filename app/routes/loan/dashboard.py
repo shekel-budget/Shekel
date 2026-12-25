@@ -24,7 +24,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
 from app.services.cash_ledger import DefinitionRow, definition_cash_by_row
-from app.services.own_day_bills import due_on_their_own_day
+from app.services.own_day_bills import due_on_their_own_day, without_the_ones_done
 from app.services.recurring_definition import read_definition
 from app.services.recurring_transfer_query import (
     active_recurring_transfer_templates,
@@ -476,7 +476,7 @@ def _next_payments(readings, balance_ctx):
     """
     next_rows = {}
     own_days = due_on_their_own_day(readings, balance_ctx)
-    for template, reading in readings.items():
+    for template, reading in without_the_ones_done(readings, balance_ctx).items():
         placed = next_placement(
             template.recurrence_rule, reading, own_days.get(template),
             balance_ctx.as_of,

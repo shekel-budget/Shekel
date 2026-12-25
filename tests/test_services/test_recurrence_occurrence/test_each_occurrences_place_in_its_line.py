@@ -342,7 +342,7 @@ class TestTheStartingPlace:
             build_calendar(user_id=_USER_ID),
         )
 
-        assert resolved.starts_at_place == FIRST_PLACE_IN_LINE == 1
+        assert resolved.newest.from_place == FIRST_PLACE_IN_LINE == 1
 
     def test_a_place_below_the_first_is_refused(self):
         """A line counted from 0 would number an occurrence no line holds."""

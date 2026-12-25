@@ -354,20 +354,24 @@ class TestWhatThePageSaysAfter:
             assert _pairs(listed_by(auth_client, paying), 1) == [(_JAN_31, _JAN_31)]
 
 
-    def test_one_an_end_removes_for_good(self, auth_client, made, on_the_card):
-        """March's, left when Mar 28 was typed for April's: the page names the day it is due."""
+    def test_one_an_end_stops_comes_back_on_its_day(self, auth_client, made, on_the_card):
+        """March's, left when Mar 28 was typed for April's: "ends Mar 5", then "Never".
+
+        It is due Mar 15 again, the day it came onto the card, and not Mar 10.
+        """
         paying = made(MONTHLY, _FEB_10, "100.00")
         _pay(auth_client, _row_of(paying, _FEB_10))
         _saved(
             auth_client, paying, starts_on="2026-03-28", next_due_taken_by="3", **on_the_card,
         )
-        assert [day for day, _payday in _to_pay(paying)][:2] == [_MAR_15, _MAR_28]
+        before = _to_pay(paying)
+        assert [day for day, _payday in before][:2] == [_MAR_15, _MAR_28]
 
-        listed = listed_by(
-            auth_client, paying, recurrence_end_mode="on_date", end_date="2026-03-05",
-        )
+        _saved(auth_client, paying, recurrence_end_mode="on_date", end_date="2026-03-05")
+        assert _to_pay(paying) == []
+        _saved(auth_client, paying, recurrence_end_mode="never")
 
-        assert "Mar 15, 2026 ($100.00) will no longer be due." in listed.text
+        assert _to_pay(paying) == before
 
     def test_one_whose_paycheck_ended_keeps_its_day(
         self, auth_client, made, on_the_card,

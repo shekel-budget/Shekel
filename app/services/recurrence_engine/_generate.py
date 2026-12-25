@@ -26,10 +26,10 @@ from app.models.transaction import Transaction
 from app.services._occurrence_claims import occurrences_to_write
 from app.services._template_rows import row_selector_for
 from app.services.card_row_dates import RowDating
+from app.services.recurrence import price_series_at
 from app.services.recurrence_engine._pass import fill_the_line
 from app.services.recurrence_engine._amounts import _derive_row_fields
 from app.services.recurrence_engine._plan import resolve_generation_plan
-from app.services.template_amount_service import current_series
 from app.utils.log_events import (
     BUSINESS,
     EVT_RECURRENCE_GENERATED,
@@ -78,7 +78,6 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
     # is this engine's, and that split is the whole of it since plan step
     # balance:X-au-d.
     dating = RowDating.of(template, comes_on=schedule.comes_on)
-    series_number = current_series(template)
 
     def _new_row(placement):
         """Build and stage one generated transaction for *placement*.
@@ -101,7 +100,7 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
         txn = Transaction(
             **_derive_row_fields(
                 template,
-                dating.of_an_added_row(placement.occurrence, placement.period),
+                dating.of_an_added_row(placement),
             ).columns(),
             # The OWNER sits here beside the other four rather than inside
             # ``DerivedRowFields`` (plan step ``pay_calendar:C13-a``), for the
@@ -114,7 +113,9 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
             pay_period_id=placement.period.period_id,
             occurs_on=placement.occurrence,
             place_in_line=placement.place_in_line,
-            series_number=series_number,
+            series_number=price_series_at(
+                template.recurrence_rule, placement.place_in_line,
+            ),
             scenario_id=scenario_id,
             status_id=plan.projected_id,
             is_override=False,
@@ -243,7 +244,7 @@ def rows_to_generate_in_period(template, period_id, scenario_id, *, schedule):
     return tuple(
         _derive_row_fields(
             template,
-            dating.of_an_added_row(placement.occurrence, placement.period),
+            dating.of_an_added_row(placement),
         )
         for placement in occurrences_to_write(
             row_selector_for(template, scenario_id), plan.placements,
@@ -278,13 +279,13 @@ def occurrences_in_period(template, period_id, scenario_id, *, schedule):
             :class:`~app.services.generation_schedule.GenerationSchedule`.
 
     Returns:
-        The occurrence dates, ascending, or ``()`` when the rule names none
-        there or the definition does not recur.
+        The :class:`~._plan.PlannedOccurrence` values, ascending by date, or ``()``
+        when the rule names none there or the definition does not recur.
     """
     plan = _plan_in_period(template, period_id, scenario_id, schedule)
     if plan is None:
         return ()
-    return tuple(placement.occurrence for placement in plan.placements)
+    return tuple(plan.placements)
 
 
 def _plan_in_period(template, period_id, scenario_id, schedule):

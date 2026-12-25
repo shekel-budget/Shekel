@@ -162,17 +162,22 @@ from app.services.obligations_aggregator import (
     template_rule,
     todays_price,
 )
-from app.services.own_day_bills import OwnDayBill, due_on_their_own_day
+from app.services.own_day_bills import (
+    OwnDayBill,
+    due_on_their_own_day,
+    without_the_ones_done,
+)
 from app.services.pay_calendar import DerivedPeriod, PayCadence
 from app.services.recurrence import (
     RecurrenceDescription,
     RecurrenceResolutionError,
     ResolvedRecurrence,
     RuleReading,
+    compute_due_date,
     describe,
     placed_occurrences,
+    where_its_repeat_began,
 )
-from app.services.recurrence import compute_due_date
 from app.services.recurring_definition import (
     read_definition,
     resolved_definition,
@@ -438,8 +443,8 @@ def next_placement(
     that instance is reported, matching the grid cell it points at.
 
     **An unpaid bill still due on a day of its own comes first where it is the
-    earlier** (step#5216's task#6584): with Feb 25's $100.00 unpaid and the
-    schedule's own dates from Apr 20 on, Feb 25.  The walk cannot name it.
+    earlier** (step#5216's task#6584): Feb 25's, kept by its owner past an end of
+    Feb 20.  The walk cannot name it.
 
     **``as_of`` is this surface's own display boundary, not the rule's** -- the
     rule's opening bound is its anchor, and putting a caller's window inside the
@@ -474,11 +479,17 @@ def next_placement(
 def _next_scheduled(
     rule: RecurrenceRule, reading: RuleReading, as_of: date,
 ) -> tuple[DerivedPeriod, date] | None:
-    """Return the first ``(period, due)`` *reading* itself places on or after *as_of*."""
-    for placement in placed_occurrences(
-        reading.placements, ending_on_or_after=as_of,
-    ):
-        due = compute_due_date(rule, placement.occurrence, placement.period)
+    """Return the first ``(period, due)`` *reading* itself places on or after *as_of*.
+
+    **Of the way it repeats now**: the amount beside this date is the current one's, and a
+    bill of an older way of repeating is owed at the older (step#5218).
+    """
+    now = reading.from_place(where_its_repeat_began(rule))
+    for placement in placed_occurrences(now.placements, ending_on_or_after=as_of):
+        due = compute_due_date(
+            rule, placement.occurrence, placement.period,
+            place_in_line=placement.place_in_line,
+        )
         if due >= as_of:
             return placement.period, due
     return None
@@ -737,10 +748,10 @@ def _build_section(
     # insists the two are set together); the monthly figure is then derived
     # from THAT reading, never from a second resolution of the rule (plan step
     # R7d-e).
-    readings = {
+    readings = without_the_ones_done({
         template: read_definition(template, ctx) for template in templates
         if template_rule(template) is not None
-    }
+    }, ctx)
     own_days = due_on_their_own_day(readings, ctx)
     for template in templates:
         reading = readings.get(template)

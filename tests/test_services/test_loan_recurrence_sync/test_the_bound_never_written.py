@@ -24,6 +24,7 @@ from tests._test_helpers import (
     make_expense_template,
     make_loan_payment_template,
     make_transfer_template,
+    state_end,
     state_template_price,
 )
 from tests._test_helpers import clear_the_schedule
@@ -121,8 +122,7 @@ class TestTheClosingBoundIsNeverWritten:
             loan = self._current_loan(seed_user, db.session)
             tpl = make_loan_payment_template(db.session, seed_user, loan)
             rule = tpl.recurrence_rule
-            rule.end_date = end_date
-            rule.max_occurrences = max_occurrences
+            state_end(rule, end_date=end_date, max_occurrences=max_occurrences)
             db.session.commit()
 
             loan_recurrence_sync.sync_loan_payment_start(loan.id)
@@ -154,7 +154,7 @@ class TestTheClosingBoundIsNeverWritten:
             rule = tpl.recurrence_rule
             first_installment = rule.newest.starts_on
             assert first_installment == date(2026, 8, 1)
-            rule.end_date = date(2026, 8, 3)
+            state_end(rule, end_date=date(2026, 8, 3))
             db.session.commit()
 
             params = load_loan_params(loan.id)
@@ -173,7 +173,7 @@ class TestTheClosingBoundIsNeverWritten:
 
             # The control: a stop the moved start does NOT pass is left alone
             # and the start moves.
-            rule.end_date = date(2026, 8, 15)
+            state_end(rule, end_date=date(2026, 8, 15))
             db.session.commit()
             params = load_loan_params(loan.id)
             params.payment_day = 15
@@ -211,7 +211,7 @@ class TestTheClosingBoundIsNeverWritten:
                 f"opening 07-31, got {rule.newest.starts_on}"
             )
 
-            rule.end_date = date(2026, 8, 14)
+            state_end(rule, end_date=date(2026, 8, 14))
             db.session.commit()
             params = load_loan_params(loan.id)
             params.payment_day = 15
@@ -233,7 +233,7 @@ class TestTheClosingBoundIsNeverWritten:
             db.session.commit()
             db.session.refresh(rule)
             assert rule.newest.starts_on == date(2026, 7, 31)
-            rule.end_date = date(2026, 8, 13)
+            state_end(rule, end_date=date(2026, 8, 13))
             db.session.commit()
             params = load_loan_params(loan.id)
             params.payment_day = 15

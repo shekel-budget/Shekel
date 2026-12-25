@@ -64,7 +64,7 @@ owner's schedule arrives as a
 :class:`~app.services.pay_calendar.PayCalendar` the caller already holds.
 """
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from app.models.recurrence_rule import RecurrenceRule
@@ -77,10 +77,10 @@ from app.services.recurrence._placement import (
 )
 from app.services.recurrence._resolution import (
     ResolvedRecurrence,
-    resolve,
+    resolve_line,
 )
-from app.services.recurrence._spec import FIRST_PLACE_IN_LINE, RecurrenceSpec
-from app.services.recurrence._stored import recurrence_spec
+from app.services.recurrence._spec import FIRST_PLACE_IN_LINE, AuthoredLine
+from app.services.recurrence._stored import authored_line, where_its_repeat_began
 
 
 @dataclass(frozen=True)
@@ -163,6 +163,30 @@ class RuleReading:
                 f"other schedule than the one this value claims."
             )
 
+    def from_place(self, first: int) -> "RuleReading":
+        """Return this reading with the places from *first* on alone.
+
+        What asks about the way a definition repeats NOW hands in where that began
+        (:func:`~app.services.recurrence.where_its_repeat_began`): the walk names the bills
+        of an older way of repeating too (step#5218), and the amount and the monthly figure
+        shown beside such an answer are the current one's.
+
+        Args:
+            first: The first place kept.
+
+        Returns:
+            The reading.
+        """
+        return replace(
+            self,
+            placements=tuple(
+                one for one in self.placements if one.place_in_line >= first
+            ),
+            below_the_books=tuple(
+                one for one in self.below_the_books if one.place_in_line >= first
+            ),
+        )
+
     def bound_reading(self) -> BoundReading:
         """Return what a closing bound needs to know about this reading.
 
@@ -177,37 +201,38 @@ class RuleReading:
         (ruling **R-PC94**): the books decide which occurrences become rows,
         never when the rule ends, so an "after N times" rule whose first
         occurrence falls inside the opening still finishes on its Nth.  With
-        the place the walk's first holds (step#5216), so that Nth is a place
+        the last place it reached (step#5216), so that Nth is a place
         in the line rather than the Nth date this walk names.
 
         Returns:
             The :class:`~app.services.recurrence.BoundReading` -- empty
-            occurrences, a ``None`` horizon and the line's first place for a
+            occurrences, a ``None`` horizon and no place reached for a
             reading of an owner with no pay periods, which every bounded shape
             reads as "still owes" (see
             :class:`~app.services.recurrence.BoundReading`).
         """
+        named = (*self.placements, *self.below_the_books)
+        newest_begin = (
+            FIRST_PLACE_IN_LINE if self.resolved is None
+            else self.resolved.newest.from_place
+        )
         return BoundReading(
-            occurrences=tuple(sorted(
-                placement.occurrence
-                for placement in (*self.placements, *self.below_the_books)
-            )),
+            occurrences=tuple(sorted(placement.occurrence for placement in named)),
             horizon=self.horizon,
-            starts_at_place=(
-                FIRST_PLACE_IN_LINE if self.resolved is None
-                else self.resolved.starts_at_place
-            ),
+            last_place=max((
+                newest_begin - 1, *(placement.place_in_line for placement in named),
+            )),
         )
 
 
-def resolved_spec(
-    spec: RecurrenceSpec, calendar: PayCalendar,
+def resolved_line(
+    line: AuthoredLine, calendar: PayCalendar,
 ) -> ResolvedRecurrence | None:
-    """Return what *spec* MEANS against its owner's schedule, or ``None`` for none.
+    """Return what *line* MEANS against its owner's schedule, or ``None`` for none.
 
     **This is where the empty-schedule refusal is answered rather than
     raised**, and only this one.
-    :func:`~app.services.recurrence.resolve` refuses an owner with no pay
+    :func:`~app.services.recurrence.resolve_line` refuses an owner with no pay
     periods -- rightly, since registration bootstraps one and an owner with
     none is a broken invariant -- but the Recurring surface renders every
     definition a user has, and taking a whole page to a 500 for a state no
@@ -221,15 +246,16 @@ def resolved_spec(
     **Split out of :func:`resolved_recurrence` at plan step R16-b-2** so the
     read pass's resolution memo
     (:meth:`~app.services.balance_at.BalanceContext.resolved_recurrence_of`)
-    can key an entry by the spec it reads ONCE and then resolve that same
+    can key an entry by the line it reads ONCE and then resolve that same
     value, instead of reading the rule's columns a second time inside the
     resolver: a memo of a pure function is keyed by the function's inputs, and
     this function IS that pure function, with the one answered refusal above
     it.
 
     Args:
-        spec: What the rule AUTHORS, as :func:`recurrence_spec` reads it.
-        calendar: The OWNER's WHOLE pay-period schedule, which the spec's first
+        line: What the rule AUTHORS, as :func:`~._stored.authored_line` reads it, or one
+            repeat alone.
+        calendar: The OWNER's WHOLE pay-period schedule, which each set of terms' first
             occurrence is measured against.
 
     Returns:
@@ -237,14 +263,14 @@ def resolved_spec(
         when the owner's schedule holds no pay periods.
 
     Raises:
-        RecurrenceResolutionError: When the spec cannot be resolved against
+        RecurrenceResolutionError: When the line cannot be resolved against
             *calendar* -- an unmodelled pattern, a non-positive interval, a
-            day / month outside its column's domain, or a spec paired with
+            day / month outside its column's domain, or one paired with
             another user's schedule.
     """
     if not calendar.periods:
         return None
-    return resolve(spec, calendar)
+    return resolve_line(line, calendar)
 
 
 def resolved_recurrence(
@@ -257,9 +283,8 @@ def resolved_recurrence(
     archived drawer describes every archived definition and places none.
 
     Composes the two readers in the module docstring's order: the rule's
-    authored state (:func:`recurrence_spec`, the same reader the write door's
-    partial-change idiom uses), resolved against the owner's schedule by
-    :func:`resolved_spec`, which is where the empty-schedule refusal is
+    authored line (:func:`~._stored.authored_line`), resolved against the owner's schedule
+    by :func:`resolved_line`, which is where the empty-schedule refusal is
     answered rather than raised.
 
     Args:
@@ -277,7 +302,7 @@ def resolved_recurrence(
             day / month outside its column's domain, or a rule paired with
             another user's schedule -- or when its stored cadence names a unit
             or placement this application does not model
-            (:func:`recurrence_spec`).  **The unreadable cadence is refused
+            (:func:`~._stored.authored_line`).  **The unreadable cadence is refused
             BEFORE the empty schedule is answered**, since R16-b-2 split the
             spec read out: it used to be answered ``None`` for an owner with
             no pay periods and refused only once they had some.  A refusal
@@ -285,7 +310,7 @@ def resolved_recurrence(
             the one ``TestItSwallowsNothingElse`` argues for, and it is now
             the same order the read pass's memo takes.
     """
-    return resolved_spec(recurrence_spec(rule), calendar)
+    return resolved_line(authored_line(rule), calendar)
 
 
 def read_rule(
@@ -498,10 +523,14 @@ def has_ended(
     answer rather than a refusal because its callers sum over every
     definition and one refusal would blank both figures.
 
+    **It is asked of the way the definition repeats now** (step#5218): a bill of an
+    older one still to come is owed at the older amount, and the monthly equivalent
+    this decides about is the current one's.
+
     Args:
-        rule: The stored recurrence rule, read ONLY when *reading* resolved
-            nothing, for the authored bound its two columns hold.  The same
-            producer the composed value's authored half came from
+        rule: The stored recurrence rule, read for where its current repeat began,
+            and, when *reading* resolved nothing, for the authored bound its two
+            columns hold.  The same producer the composed value's authored half came from
             (:func:`~app.services.recurrence.end_bound_from_columns`), reached
             directly because there is no resolved value to carry it.
         reading: The definition read through the composed door.  Its
@@ -523,7 +552,9 @@ def has_ended(
         return end_bound_from_columns(
             rule.end_date, rule.max_occurrences,
         ).has_closed(on=on, reading=reading.bound_reading)
-    return resolved.closing.has_closed(on=on, reading=reading.bound_reading)
+    return resolved.closing.has_closed(
+        on=on, reading=reading.from_place(where_its_repeat_began(rule)).bound_reading,
+    )
 
 
 def placed_occurrences(
@@ -612,6 +643,6 @@ __all__ = [
     "placed_periods",
     "read_rule",
     "resolved_recurrence",
-    "resolved_spec",
+    "resolved_line",
     "rule_occurrences",
 ]

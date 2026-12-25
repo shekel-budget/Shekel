@@ -163,21 +163,18 @@ def test_a_bill_not_planned_yet_is_not_lost_to_the_opening_day(
     """Opened May 18, due May 25 and not planned yet: "Apr 18" would make it May 18's.
 
     The last paycheck ends May 21, so no row holds May 25's.  Nothing is planned on a day
-    the opening balance counts, so May's $100.00 would be gone: refused, that day and the
-    next.
+    the opening balance counts, so May's $100.00 keeps May 25, that day and the next, and
+    June's is Jun 18.
     """
     with _later(auth_client, today):
         definition = _paid_from_books_opened_on(seed_user, kind, _MAY_18, _MAY_25)
 
         listed = listed_by(auth_client, definition, starts_on="2026-04-18")
-        page = _edit(auth_client, definition, starts_on="2026-04-18").data.decode()
+        _edit(auth_client, definition, starts_on="2026-04-18")
 
-        assert listed.refusal == (
-            "Apr 18, 2026 has already passed, and the one due May 25, 2026 isn't in your "
-            "plan yet, so it would be lost. Choose a date of today or later."
-        )
-        assert listed.refusal in html.unescape(page)
-        assert _starts(definition) == (_MAY_25, 1)
+        assert listed.refusal is None
+        assert [one.due_after for one in listed.dates[:2]] == [_MAY_25, date(2026, 6, 18)]
+        assert _starts(definition) == (date(2026, 6, 18), 2)
 
 
 @pytest.mark.parametrize("today", [_FEB_16, _FEB_17], ids=str)

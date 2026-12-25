@@ -98,6 +98,7 @@ from app.services.loan_payment_line import contract_start_in_line
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
+    AuthoredLine,
     DerivedStop,
     EmptyAuthoredWindowError,
     RecurrenceSpec,
@@ -210,9 +211,9 @@ def loan_payment_window(
 
     **EMPTY is decided against the definition's RESOLVED first occurrence**,
     read off the *resolved* value the caller already holds
-    (:attr:`~app.services.recurrence.ResolvedRecurrence.starts_on`).  "The
-    loan closed before this definition ever fires" is
-    ``closes < resolved.starts_on`` **at the line's first place alone**
+    (:attr:`~app.services.recurrence.ResolvedStretch.starts_on` of its newest
+    terms).  "The loan closed before this definition ever fires" is
+    ``closes < resolved.newest.starts_on`` **at the line's first place alone**
     (:func:`~app.services.recurrence.ends_before_its_first`): a schedule whose
     dates were moved has older payments before the day its current ones begin,
     so a payoff before that day stops it and does not empty it (step#5216's
@@ -330,7 +331,7 @@ def loan_payment_window(
     figures = balance_at.loan_figures(account, ctx)
     if figures is None:
         return None
-    # The RESOLVED first occurrence, never ``rule.starts_on``: see the EMPTY
+    # The RESOLVED first occurrence, never the stored ``starts_on``: see the EMPTY
     # paragraph above for the ``PERIOD``-unit drift (plan ledger row **D39**)
     # that makes the column the wrong side of this comparison.
     return stop_on_closing_date(figures.closing_date, resolved)
@@ -503,9 +504,11 @@ def loan_first_payment(
         recurrence_spec(template.recurrence_rule),
         loan_loaders.load_loan_params(template.to_account_id),
     )
-    resolved = ctx.resolved_for(contract, template)
+    resolved = ctx.resolved_for(AuthoredLine(contract), template)
     return LoanCadenceStart(
-        starts_on=contract.stated_day if resolved is None else resolved.starts_on,
+        starts_on=(
+            contract.stated_day if resolved is None else resolved.newest.starts_on
+        ),
         nominal_day=contract.nominal_day,
     )
 

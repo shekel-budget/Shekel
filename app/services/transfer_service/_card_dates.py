@@ -57,7 +57,7 @@ from app.services.cash_ledger import (
 )
 from app.services.money_moved import share_of
 from app.services.pay_calendar import calendar_for
-from app.services.recurrence import cadence_of, follows_card_due_dates
+from app.services.recurrence import cadence_at, follows_card_due_dates
 from app.services.status_seam import Settlement
 from app.services.transfer_legs import TransferLeg, transfer_sides
 from app.services.transfer_service._side_days import (
@@ -359,9 +359,10 @@ def taken_on_its_due_date(transfer: Transfer) -> bool:
     either day.  Read as taken, it was recorded inside the $800.00 typed for the card that
     day, and the next due date asked for it again.
 
-    Asked of the stored rule's unit through the one statement of which unit a card's terms
-    date (``recurrence.follows_card_due_dates``), and of the row through the one of which
-    was moved (:func:`~app.services.card_today.date_left_by_a_move`).
+    Asked of the unit it was planned under, by its place (step#5218: one left from before
+    its repeat changed is what it was), through the one statement of which unit a card's
+    terms date (``recurrence.follows_card_due_dates``), and of the row through the one of
+    which was moved (:func:`~app.services.card_today.date_left_by_a_move`).
 
     Args:
         transfer: The transfer being written, holding the paycheck and the dates the act
@@ -373,10 +374,10 @@ def taken_on_its_due_date(transfer: Transfer) -> bool:
 
     Raises:
         RecurrenceResolutionError: When the stored rule names a unit this
-            application does not model (``recurrence.cadence_of``).
+            application does not model (``recurrence.cadence_at``).
     """
     if not transfer.recurs:
         return False
     return follows_card_due_dates(
-        cadence_of(transfer.template.recurrence_rule).unit,
+        cadence_at(transfer.template.recurrence_rule, transfer.place_in_line).unit,
     ) and not date_left_by_a_move(transfer, calendar_for(transfer.user_id))

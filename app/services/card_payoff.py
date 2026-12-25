@@ -76,7 +76,7 @@ from app.services.card_terms import is_configured_card
 from app.services.generation_schedule import GenerationSchedule
 from app.services.line_places import DefinitionLine
 from app.services.line_start import begin_the_line
-from app.services.new_rhythm import NewRhythm, end_the_old_line
+from app.services.new_rhythm import NewRhythm, TakesOver, end_the_old_line
 from app.services.recurrence import (
     RecurrenceSpec,
     author_rule,
@@ -483,7 +483,13 @@ def switch_payment(
         rhythm = NewRhythm(
             line=line, spec=spec, definition=template, phase_is_stated=False,
         )
-        spec = replace(spec, starts_at_place=rhythm.place_of_a_cards_payment())
+        begins = rhythm.place_of_a_cards_payment()
+        spec = replace(
+            spec, starts_at_place=begins, kept_through=line.kept_through(
+                begins,
+                leaves=TakesOver(begins, rhythm.resolved.newest.starts_on).replaces_place,
+            ),
+        )
     reauthor_rule(rule, spec, ctx.calendar())
     if line is None:
         return RepeatChange(after=recurrence_spec(rule), left=frozenset())

@@ -1,10 +1,10 @@
 """
 Shekel Budget App -- only its owner changing when a bill ends drops an older unpaid one
 
-Step#5216, its task#6607.  An unpaid bill from before a schedule's current dates is dated by its
-own row alone (**ruling#5685**), so nothing plans it again once it is deleted.  A pass asked every
-one of them whether the schedule's end reached it, and an end the app had worked out, moved by new
-paydays or set by a loan's payoff, dropped one that was still owed and never gave it back.
+Step#5216, its task#6607.  A pass asked every unpaid bill from before a schedule's current dates
+whether the schedule's end reached it, and an end the app had worked out, moved by new paydays or
+set by a loan's payoff, dropped one that was still owed.  An end its owner types may stop one, and
+"Never" plans it again (step#5218).
 
 Paydays are every second Friday from Jan 2, 2026.
 """
@@ -19,7 +19,6 @@ from app.enums import RecurrenceUnitEnum, StatusEnum
 from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.services.balance_at import BalanceContext, balance_at
-from app.services.line_places import rows_by_place
 from tests._test_helpers import create_transfer
 from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes.test_a_bill_left_off_its_schedule import _note
@@ -138,12 +137,11 @@ class TestPaydaysThatMoveTheEnd:
             assert _ended(auth_client, gym, _FEB_3, name="Climbing") == _WEEKS
 
     def test_an_end_typed_afterwards_still_stops_them(self, auth_client, gym):
-        """"Ends Feb 20": Feb 21's and 28's go, and the list names them first."""
+        """"Ends Feb 20": Feb 21's and 28's go, and the list leaves them out first."""
         with _later(auth_client, _FEB_3):
-            typed = _ends(date(2026, 2, 20))
-            assert "will no longer be due" in listed_by(auth_client, gym, **typed).text
-
-            assert _ended(auth_client, gym, _FEB_3, **typed) == _WEEKS[:2]
+            assert _ended(
+                auth_client, gym, _FEB_3, **_ends(date(2026, 2, 20)),
+            ) == _WEEKS[:2]
 
     def test_archived_and_brought_back(self, auth_client, gym):
         """All four again: the unarchive types no end, and the stored one is before Feb 28."""
@@ -187,10 +185,10 @@ class TestPaydaysThatMoveTheEnd:
 @pytest.mark.usefixtures("seed_periods")
 @pytest.mark.parametrize("kind", ["bill", "transfer"])
 def test_one_marked_unpaid_after_the_end(auth_client, seed_user, kind):
-    """Feb 28's $50.00, paid, stays past "ends Feb 20"; marked unpaid later, it stays due.
+    """Feb 28's $50.00, paid, stays past "ends Feb 20"; marked unpaid later, it is due.
 
-    The end was typed while it was paid, so its owner owing it again is the later word, and a
-    rename does not take it back.
+    The next save of the gym takes it out, as it does a bill of a schedule whose dates never
+    moved (a Decision on step#5218).  Step#7076 keeps both.
     """
     gym = _put_on_paychecks(auth_client, seed_user, kind)
     with _later(auth_client, _FEB_3):
@@ -203,10 +201,9 @@ def test_one_marked_unpaid_after_the_end(auth_client, seed_user, kind):
             "status_id": ref_cache.status_id(StatusEnum.PROJECTED),
         })
         assert reverted.status_code == 200, reverted.data[:400]
-        due = [*_WEEKS[:2], _WEEKS[3]]
-        assert _to_pay(gym, _FEB_3) == due
+        assert _to_pay(gym, _FEB_3) == [*_WEEKS[:2], _WEEKS[3]]
 
-        assert _ended(auth_client, gym, _FEB_3, name="Climbing") == due
+        assert _ended(auth_client, gym, _FEB_3, name="Climbing") == _WEEKS[:2]
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -225,31 +222,31 @@ class TestAnEndTypedWhileItIsArchived:
             _pressed(auth_client, gym, "archive")
         return gym
 
-    def test_it_stops_what_it_would_have(self, auth_client, gym):
-        """"Ends Feb 18": the list names Feb 28's, and unarchived, only that one is gone.
+    @pytest.mark.parametrize("taken_away", ["before", "after"])
+    def test_it_stops_what_it_would_have(self, auth_client, gym, taken_away):
+        """"Ends Feb 18" stops Feb 28's and Mar 13's on; "Never" gives them back.
 
         Feb 21's $45.00 is one its owner typed over, so it stays, and nothing asks about it.
-        Taking the end away before the unarchive does not bring Feb 28's back, as on a bill
-        that is not archived.  Mar 13's, which the schedule dates, waits for the unarchive:
-        it is the same row.
+        The end is taken away before the unarchive or after it, and what is due is the same.
         """
         with _later(auth_client, _FEB_3):
-            held = rows_by_place(gym, BalanceContext.build(gym.user_id))[5].id
             typed = _ends(date(2026, 2, 18))
             listed = listed_by(auth_client, gym, **typed)
-            assert "Feb 28, 2026 ($50.00)" in listed.text
             assert "You changed" not in listed.text
             assert [one.due_after for one in listed.dates] == [_FEB_7, _FEB_14, _FEB_21]
+            left = [*_WEEKS[:2], (_FEB_21, Decimal("45.00"))]
 
             _saved(auth_client, gym, **typed)
+            if taken_away == "after":
+                _pressed(auth_client, gym, "unarchive")
+                assert _to_pay(gym, _FEB_3) == left
             _saved(auth_client, gym, **_NEVER)
-            _pressed(auth_client, gym, "unarchive")
+            if taken_away == "before":
+                _pressed(auth_client, gym, "unarchive")
 
-            assert _to_pay(gym, _FEB_3)[:4] == [
-                *_WEEKS[:2], (_FEB_21, Decimal("45.00")),
-                (_MAR_13, Decimal("200.00")),
+            assert _to_pay(gym, _FEB_3)[:5] == [
+                *left, _WEEKS[3], (_MAR_13, Decimal("200.00")),
             ]
-            assert _row_of(gym, _MAR_13).id == held
 
     def test_a_save_that_leaves_the_end_alone(self, auth_client, gym):
         """A rename drops none of them."""

@@ -81,7 +81,10 @@ from app.services.recurrence._frequency import (
     RecurrenceResolutionError,
     has_day_of_month_coordinate,
 )
-from app.services.recurrence._resolution import ResolvedRecurrence, resolve
+from app.services.recurrence._bounds import NEVER_ENDS
+from app.services.recurrence._resolution import resolve
+from app.services.recurrence._stored import kept_terms
+from app.services.recurrence._stretch import ResolvedStretch
 from app.services.recurrence._spec import RecurrenceSpec
 from app.services.recurrence._window import ends_before_its_first
 from app.services.template_amount_service import FIRST_SERIES
@@ -140,7 +143,7 @@ class EmptyAuthoredWindowError(RecurrenceResolutionError):
 RecurrenceOwner = TransactionTemplate | TransferTemplate | PaycheckLine
 
 
-def _terms_from(rule: RecurrenceRule, resolved: ResolvedRecurrence) -> RecurrenceStretch:
+def _terms_from(rule: RecurrenceRule, resolved: ResolvedStretch) -> RecurrenceStretch:
     """Return the stretch of *rule* that will hold *resolved*'s terms, written.
 
     The one *rule* has at that place already, or a new one.  Changed in place where there is
@@ -149,7 +152,7 @@ def _terms_from(rule: RecurrenceRule, resolved: ResolvedRecurrence) -> Recurrenc
 
     Args:
         rule: The rule as it stands, before the write.
-        resolved: What its occurrences from ``resolved.starts_at_place`` on will mean.
+        resolved: What its occurrences from ``resolved.from_place`` on will mean.
 
     Returns:
         The :class:`~app.models.recurrence_stretch.RecurrenceStretch`, every column of it set
@@ -161,13 +164,15 @@ def _terms_from(rule: RecurrenceRule, resolved: ResolvedRecurrence) -> Recurrenc
     terms = next(
         (
             stretch for stretch in rule.stretches
-            if stretch.from_place == resolved.starts_at_place
+            if stretch.from_place == resolved.from_place
         ),
         None,
     )
     if terms is None:
-        terms = RecurrenceStretch(from_place=resolved.starts_at_place)
+        terms = RecurrenceStretch(from_place=resolved.from_place)
     terms.series_number = prices
+    # The newest run on: only the line's end stops them.
+    terms.until_place = None
     terms.interval_n = resolved.interval_n
     terms.unit_id = ref_cache.recurrence_unit_id(resolved.unit)
     # The unit's flag, carried so the row's CHECKs can read it
@@ -201,7 +206,9 @@ def _author(
     **The terms before that place stay as they are, and every one from it on is replaced**
     (step#5218, ruling#5374).  Rent on the 25th from Jan 25 whose third is re-dated to
     Mar 10 keeps the 25th for its first two.  An edit that starts at the newest terms' own
-    place writes over those alone.
+    place writes over those alone.  Which are kept, and how far, is
+    :func:`~._stored.kept_terms`' answer, the one every preview of this write shows; the
+    last place of one is stored only where the next set's first does not say it.
 
     **Resolved BEFORE the write, and ONE call does every job.**  A recurrence
     that cannot be resolved must not reach the table, and ``resolve`` is where
@@ -244,24 +251,23 @@ def _author(
             above, so a caller catching the base catches it too).  Nothing is
             written.
     """
-    resolved = resolve(spec, calendar)
+    resolved = resolve(spec, calendar).newest
     # The pair this call would STORE, graded before the first assignment
     # below so a refusal leaves the row exactly as it was: see
     # :class:`EmptyAuthoredWindowError` for why this is the one comparison and
     # why it is here and not in ``resolve``.
     stop = spec.end_bound.columns().end_date
     if ends_before_its_first(
-        stop, starts_on=resolved.starts_on, starts_at_place=resolved.starts_at_place,
+        stop, starts_on=resolved.starts_on, starts_at_place=resolved.from_place,
     ):
         raise EmptyAuthoredWindowError(starts_on=resolved.starts_on, end_date=stop)
 
-    rule.stretches = [
-        *(
-            stretch for stretch in rule.stretches
-            if stretch.from_place < resolved.starts_at_place
-        ),
-        _terms_from(rule, resolved),
-    ]
+    kept = kept_terms(rule, spec)
+    rule.stretches = [*(terms for terms, _ in kept), _terms_from(rule, resolved)]
+    for (terms, through_place), following in zip(kept, rule.stretches[1:], strict=True):
+        terms.until_place = (
+            None if through_place == following.from_place - 1 else through_place
+        )
     # The closing bound is ONE authored value and TWO columns under an
     # exclusive arc (``ck_recurrence_rules_single_end_bound``), so it is split
     # here and rejoined at the read door -- the only two places the pair is
@@ -271,6 +277,9 @@ def _author(
     end_columns = spec.end_bound.columns()
     rule.end_date = end_columns.end_date
     rule.max_occurrences = end_columns.max_occurrences
+    # The first place that end may stop, stored with an end and with nothing else
+    # (``ck_recurrence_rules_end_from_place_with_an_end``).
+    rule.end_from_place = None if spec.end_bound == NEVER_ENDS else spec.end_from_place
 
 
 def read_prices_from(rule: RecurrenceRule, series_number: int) -> None:

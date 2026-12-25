@@ -65,7 +65,7 @@ class TestThePerMonthCeilingRoundTrips:
 
         assert rule.newest.max_per_month == 2
         assert recurrence_spec(rule).max_per_month == 2
-        assert resolve(recurrence_spec(rule), calendar).max_per_month == 2
+        assert resolve(recurrence_spec(rule), calendar).newest.max_per_month == 2
         assert_reauthoring_changes_nothing(rule)
 
     def test_the_stated_cadence_reader_drops_a_ceiling_a_month_unit_cannot_hold(
@@ -158,7 +158,7 @@ class TestTheStartingPlaceRoundTrips:
 
         assert rule.newest.from_place == 6
         assert recurrence_spec(rule).starts_at_place == 6
-        assert resolve(recurrence_spec(rule), calendar).starts_at_place == 6
+        assert resolve(recurrence_spec(rule), calendar).newest.from_place == 6
         assert_reauthoring_changes_nothing(rule)
 
     def test_a_restated_cadence_carries_the_stored_starting_place(
@@ -465,7 +465,7 @@ class TestTheWeekdayReadingRoundTrips:
 
         assert rule.newest.weekday_reading == stored
         assert recurrence_spec(rule).weekday_reading is reading
-        assert resolve(recurrence_spec(rule), calendar).weekday_reading is reading
+        assert resolve(recurrence_spec(rule), calendar).newest.weekday_reading is reading
         assert_reauthoring_changes_nothing(rule)
 
     def test_the_stated_cadence_reader_drops_a_reading_a_paycheck_unit_cannot_hold(
@@ -660,8 +660,8 @@ class TestTheClampIsResolvedAndStoredOnTheRule:
         db.session.flush()
 
         resolved = resolved_for(rule)
-        assert resolved.starts_on == date(2026, 4, 30)
-        assert resolved.nominal_day == 31
+        assert resolved.newest.starts_on == date(2026, 4, 30)
+        assert resolved.newest.nominal_day == 31
         assert scheduling_day_of_month(rule) == 31
         # The COLUMNS carry what the resolved value carries (plan step
         # R7c-a): the date the month could hold, and the day the rule meant.
@@ -691,7 +691,7 @@ class TestTheClampIsResolvedAndStoredOnTheRule:
             bare_expense_template(db.session, seed_user),
         )
         db.session.flush()
-        assert resolved_for(rule).nominal_day == 31
+        assert resolved_for(rule).newest.nominal_day == 31
 
         reauthor_rule(
             rule,
@@ -704,8 +704,8 @@ class TestTheClampIsResolvedAndStoredOnTheRule:
         db.session.flush()
 
         resolved = resolved_for(rule)
-        assert resolved.starts_on == date(2026, 4, 15)
-        assert resolved.nominal_day is None
+        assert resolved.newest.starts_on == date(2026, 4, 15)
+        assert resolved.newest.nominal_day is None
         # **The CLEARING, which is what this case exists for.**  A door that
         # set the column and never unset it would leave 31 here and restore
         # the month-end on the next read.
@@ -777,7 +777,7 @@ class TestTheIntervalColumnSaysWhatTheCadenceSays:
             "interval that disagrees with the rule's own rhythm generates a "
             "bill at the wrong frequency for the life of the projection"
         )
-        assert resolved_for(rule).interval_n == two_axis_interval
+        assert resolved_for(rule).newest.interval_n == two_axis_interval
 
 
 class TestWhatTheWriteDoorNORMALISES:
@@ -856,7 +856,7 @@ class TestWhatTheWriteDoorNORMALISES:
         assert rule.newest.unit_id == ref_cache.recurrence_unit_id(
             RecurrenceUnitEnum.YEAR,
         )
-        assert resolved_for(rule).unit is RecurrenceUnitEnum.YEAR
+        assert resolved_for(rule).newest.unit is RecurrenceUnitEnum.YEAR
         assert_reauthoring_changes_nothing(rule)
 
 
@@ -916,7 +916,7 @@ class TestTheIntervalRoundTripsThroughTheColumn:
 
         assert rule.newest.interval_n == interval_n
         assert recurrence_spec(rule).interval_n == interval_n
-        assert resolved_for(rule).interval_n == interval_n
+        assert resolved_for(rule).newest.interval_n == interval_n
 
     def test_switching_from_paychecks_to_quarterly_restates_the_cadence(
         self, seed_user, db, seed_periods,
@@ -954,8 +954,8 @@ class TestTheIntervalRoundTripsThroughTheColumn:
         db.session.flush()
 
         resolved = resolved_for(rule)
-        assert resolved.interval_n == 3
-        assert resolved.unit is RecurrenceUnitEnum.MONTH
-        assert resolved.placement is PeriodPlacementEnum.CONTAINING_DATE
+        assert resolved.newest.interval_n == 3
+        assert resolved.newest.unit is RecurrenceUnitEnum.MONTH
+        assert resolved.newest.placement is PeriodPlacementEnum.CONTAINING_DATE
         assert rule.newest.interval_n == 3
         assert_reauthoring_changes_nothing(rule)

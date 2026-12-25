@@ -165,7 +165,7 @@ def _first_installment_as_stored_by_an_every_paycheck_rule(seed_user):
             starts_on=_FIRST_INSTALLMENT,
         ),
         calendar_for(seed_user["user"].id),
-    ).starts_on
+    ).newest.starts_on
 
 
 def _cadence(unit=RecurrenceUnitEnum.MONTH, *, starts_on=_TYPED_START):

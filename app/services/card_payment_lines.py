@@ -57,6 +57,7 @@ from app.services.recurrence import (
     EndsOnDate,
     OccurrencePlacement,
     RecurrenceSpec,
+    authored_line,
     definition_recurs,
     ends_before_its_first,
     place,
@@ -466,7 +467,10 @@ def _move_the_older(
     """
     calendar, dating = ctx.calendar(), RowDating.of(template)
     line = LineDates(
-        resolved=ctx.resolved_for(new, template), calendar=calendar, today=ctx.as_of,
+        resolved=ctx.resolved_for(
+            authored_line(template.recurrence_rule), template,
+        ),
+        calendar=calendar, today=ctx.as_of,
         dates={
             one.row.place_in_line: OccurrencePlacement(
                 occurrence=one.new_day, place_in_line=one.row.place_in_line,
@@ -478,7 +482,7 @@ def _move_the_older(
     for row, to in rows_re_dated([one.row for one in older], line):
         transfer_service.re_date(
             row, to.occurrence, to.period.period_id,
-            dating.of_a_kept_row(row, to.period, to.occurrence),
+            dating.of_a_re_dated_row(row, to),
         )
 
 

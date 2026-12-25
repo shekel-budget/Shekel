@@ -583,7 +583,7 @@ class TestLoanPaymentWindowResolver:
         assert balance_at.loan_figures(loan, ctx).closing_date == date(2025, 12, 31)
         assert resolved_recurrence(
             payment.recurrence_rule, ctx.calendar(),
-        ).starts_on == date(2026, 1, 2)
+        ).newest.starts_on == date(2026, 1, 2)
 
         assert _window(payment, ctx) == EMPTY
 

@@ -7,10 +7,8 @@ afterwards was asked of the schedule's: $100.00 due Feb 25 with "the 10th" typed
 due after "ends Feb 20", and $100.00 due Feb 14 with Feb 17 typed on Feb 18 was dropped by "ends
 Feb 15" with nothing said, then came back on Feb 17 once the end was taken away.
 
-The save that changes the end moves the start of the schedule's current dates past such a bill
-(:meth:`~app.services.line_places.DefinitionLine.dates_begin`), so it is judged by its own day
-like any other from before them.  Nothing else moves the start: a card's terms corrected twice
-still count each payment's statement from it.
+The new dates begin with the first bill they really give a day, so such a bill keeps the dates
+it had and is judged by them like any other (step#5218), and "Never" plans it again.
 
 Paychecks are ``seed_periods``'s ten, every second Friday from Jan 2, 2026 (... Jan 30, Feb 13,
 Feb 27 ...), the last ending May 21.  Every figure is worked by hand.
@@ -38,7 +36,6 @@ from tests.test_routes.test_a_terms_change_moves_the_payments import (
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 from tests.test_routes.test_an_end_before_the_current_dates import (
-    _GONE,
     _NEVER,
     _ended,
     _ends,
@@ -101,9 +98,9 @@ def _kept_after(auth_client, seed_user, kind):
             _pay(auth_client, _row_of(bill, first))
         _saved(auth_client, bill, starts_on=typed.isoformat())
         assert _to_pay(bill, today) == _each([kept, *_on(typed.day, 3, 4, 5)], _HUNDRED)
-        # A past date moves the day alone, so the dates begin at the first bill still, on its
-        # new day: Jan 10 for the one from Jan 25 (task#6413's Decision).
-        assert _starts(bill) == (date(2026, first.month, typed.day), 1)
+        # The bill kept has the dates it had, so the new ones begin with March's: the 3rd
+        # counted from January, the 2nd from February.
+        assert _starts(bill) == (date(2026, 3, typed.day), 3 if first < kept else 2)
         return bill
     return made
 
@@ -125,42 +122,36 @@ class TestOneDueAfterTheEnd:
     @pytest.mark.parametrize("end", [
         _ends(_FEB_20), _ends(date(2026, 2, 5)), _after(1),
     ])
-    def test_it_goes_and_stays_gone(self, auth_client, bill, today, end):
-        """Named before the save; a rename plans nothing on Feb 10, nor does "Never".
+    def test_it_goes_and_never_brings_it_back(self, auth_client, bill, today, end):
+        """A rename plans nothing on Feb 10; "Never" plans Feb 25 again, and still no Feb 10.
 
         "Ends Feb 5" and "after 1 time" stop both of its days.
         """
         with _later(auth_client, today):
-            assert (
-                "Feb 25, 2026 ($100.00) will no longer be due. "
-                "Removing this end later won't bring it back."
-            ) in listed_by(auth_client, bill, **end).text
-
             assert _ended(auth_client, bill, today, **end) == []
             assert _ended(auth_client, bill, today, name="Renamed") == []
 
             _saved(auth_client, bill, **_NEVER)
-            assert _to_pay(bill, today) == _TENTHS
+            assert _to_pay(bill, today) == [(_FEB_25, _HUNDRED), *_TENTHS]
 
     @pytest.mark.parametrize("end", [_ends(_FEB_28), _after(2)])
     def test_an_end_that_leaves_it_moves_no_start(self, auth_client, bill, today, end):
-        """Both its days are within the end, so the pair the rule stores is left alone."""
+        """The end is after its day, so it stays, and the dates begin where they did."""
         with _later(auth_client, today):
             assert _ended(auth_client, bill, today, **end) == [(_FEB_25, _HUNDRED)]
-            assert _starts(bill) == (date(2026, 1, 10), 1)
+            assert _starts(bill) == (date(2026, 3, 10), 3)
 
             _saved(auth_client, bill, **_NEVER)
             assert _to_pay(bill, today) == [(_FEB_25, _HUNDRED), *_TENTHS]
 
     def test_one_changed_by_hand_is_asked_about(self, auth_client, bill, today):
-        """Typed as $80.00: the save asks whether to keep it, so it is not gone."""
+        """Typed as $80.00: the save asks whether to keep it."""
         with _later(auth_client, today):
             _repriced(_row_of(bill, _FEB_25), Decimal("80.00"))
 
             listed = listed_by(auth_client, bill, **_ends(_FEB_20))
 
             assert "You changed Feb 25, 2026 by hand" in listed.text
-            assert _GONE not in listed.text
 
     def test_one_deleted_is_not_planned_again(self, auth_client, bill, today):
         """Feb 25's deleted, then ended Feb 20: "Never" plans nothing in February."""
@@ -316,7 +307,10 @@ class TestACardPaymentWhoseTermsWereCorrected:
     def test_the_end_asks_the_day_it_is_due(
         self, auth_client, seed_user, *, corrected, end, days,
     ):
-        """Corrected to the 20th, "ends Feb 25" drops it; to the 28th, "ends Feb 27" leaves it."""
+        """Corrected to the 20th, "ends Feb 25" stops it; to the 28th, "ends Feb 27" leaves it.
+
+        "Never" has Feb 27's due either way.
+        """
         today, due = corrected
         left = _each(days, _TWO_HUNDRED)
         with _later(auth_client, today):
@@ -326,9 +320,9 @@ class TestACardPaymentWhoseTermsWereCorrected:
             assert _ended(auth_client, payment, today, name="Visa") == left
 
             _saved(auth_client, payment, **_NEVER)
-            assert _to_pay(payment, today)[:len(left) + 1] == [
-                *left, (due.replace(month=3), _TWO_HUNDRED),
-            ]
+            assert _to_pay(payment, today)[:2] == _each(
+                [_FEB_27, due.replace(month=3)], _TWO_HUNDRED,
+            )
 
     def _corrected_twice(self, client, seed_user, *between):
         """Due the 20th from Feb 22, each of *between* saved, then due the 25th on Feb 23."""
@@ -341,11 +335,11 @@ class TestACardPaymentWhoseTermsWereCorrected:
             _corrected(client, card, payment_due_on="2026-01-25")
             return _to_pay(payment, second)
 
-    def test_one_dropped_does_not_come_back_with_new_terms(self, auth_client, seed_user):
-        """Dropped by "ends Feb 25", then "Never": Mar 25's is next, and none is due Feb 25."""
+    def test_one_brought_back_moves_with_new_terms(self, auth_client, seed_user):
+        """Stopped by "ends Feb 25", then "Never": Feb 27's is due again, and then Feb 25."""
         assert self._corrected_twice(
             auth_client, seed_user, _ends(_FEB_25), _NEVER,
-        ) == _each(_on(25, 3, 4), _TWO_HUNDRED)
+        ) == _each(_on(25, 2, 3, 4), _TWO_HUNDRED)
 
     @pytest.mark.parametrize("between", [(), (_ends(date(2026, 4, 30)),)])
     def test_a_second_correction_still_moves_it(self, auth_client, seed_user, between):

@@ -45,7 +45,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from functools import cached_property
-from itertools import pairwise
+from itertools import pairwise, takewhile
 
 from app.enums import RecurrenceUnitEnum
 from app.models.transaction import Transaction
@@ -66,11 +66,14 @@ from app.services.paycheck_day import day_first_due
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
     NEVER_ENDS,
+    AuthoredLine,
     Cadence,
     DueOn,
     MonthReading,
+    Occurrence,
     RecurrenceSpec,
     ResolvedRecurrence,
+    ResolvedStretch,
     canonical_cadence,
     has_day_of_month_coordinate,
     occurrences,
@@ -80,11 +83,11 @@ from app.utils.dates import CALENDAR_DATE_MAX, add_months, month_ordinal
 _DAYS_IN_A_WEEK = 7
 
 
-def rhythm_of(repeat: RecurrenceSpec | ResolvedRecurrence) -> Cadence:
+def rhythm_of(repeat: RecurrenceSpec | ResolvedStretch) -> Cadence:
     """Return how often *repeat* repeats, as the one value a change of rhythm changes.
 
     Args:
-        repeat: A repeat, as authored or as resolved.
+        repeat: One set of terms, as authored or as resolved.
 
     Returns:
         Its cadence in the one spelling the rule stores, so "every 12 months" is no change
@@ -105,7 +108,7 @@ def is_a_new_rhythm(line: DefinitionLine, spec: RecurrenceSpec) -> bool:
     Returns:
         ``True`` where the save ends the line and starts another (**ruling#5684**).
     """
-    return rhythm_of(spec) != rhythm_of(line.resolved)
+    return rhythm_of(spec) != rhythm_of(line.resolved.newest)
 
 
 @dataclass(frozen=True)
@@ -138,6 +141,12 @@ class TakesOver:
         if place_in_line >= self.from_place:
             return True
         return day > self.starts_on or (day == self.starts_on and not is_paid)
+
+    def replaces_place(self, place: LinePlace) -> bool:
+        """:meth:`replaces`, of a *place* of the line, held or not."""
+        return self.replaces(
+            place.number, place.day, is_paid=place.is_held and not place.is_unpaid,
+        )
 
 
 @dataclass(frozen=True)
@@ -178,7 +187,9 @@ class NewRhythm:
     def _resolved(self, spec: RecurrenceSpec) -> ResolvedRecurrence:
         """Return what *spec* means for the definition, with no end."""
         return self.line.ctx.resolved_for(
-            replace(spec, starts_at_place=FIRST_PLACE_IN_LINE, end_bound=NEVER_ENDS),
+            AuthoredLine(replace(
+                spec, starts_at_place=FIRST_PLACE_IN_LINE, end_bound=NEVER_ENDS,
+            )),
             self.definition,
         )
 
@@ -205,8 +216,10 @@ class NewRhythm:
             stretch the two then share.
         """
         last_older = max((
-            number for number, row in self.line.rows.items()
-            if number < self.line.rhythm_starts_at and row.day < day
+            older.number for older in takewhile(
+                lambda one: one.number < self.line.rhythm_starts_at, self.line.places(),
+            )
+            if older.day < day
         ), default=0)
         last_paid = max((row.number for row in self._paid() if row.day <= day), default=0)
         for place, following in pairwise(self.line.places()):
@@ -230,7 +243,7 @@ class NewRhythm:
         """Whether either rhythm is counted in months or years."""
         return any(
             has_day_of_month_coordinate(unit)
-            for unit in (self.line.resolved.unit, self.spec.unit)
+            for unit in (self.line.resolved.newest.unit, self.spec.unit)
         )
 
     def _begins(self, place: LinePlace) -> date:
@@ -250,7 +263,7 @@ class NewRhythm:
             See :meth:`_still_open`.
         """
         if self._counts_in_months and not has_day_of_month_coordinate(
-            self.line.resolved.unit,
+            self.line.resolved.newest.unit,
         ):
             return add_months(place.day.replace(day=1), 1)
         next_one = (
@@ -295,7 +308,8 @@ class NewRhythm:
         return next(
             day for day in self._dates_from(self.opens_on())
             if day not in self._days_deleted and not has_passed(
-                self.resolved, self.line.ctx.calendar(), day, self.line.today,
+                self.resolved, self.line.ctx.calendar(),
+                Occurrence(FIRST_PLACE_IN_LINE, day), self.line.today,
             )
         )
 
@@ -303,29 +317,6 @@ class NewRhythm:
     def _days_deleted(self) -> frozenset[date]:
         """The days of the ones its owner deleted (:func:`.line_places.days_deleted`)."""
         return days_deleted(self.line.template, self.line.ctx)
-
-    def _would_be_lost(self, place: LinePlace) -> bool:
-        """Whether a rhythm starting after *place* would lose it.
-
-        Returns:
-            ``True`` for one not planned yet that the old schedule still has
-            (:meth:`~app.services.line_places.DefinitionLine.still_has`).  One past its
-            stored end was stopped by its owner, and holds no date back.
-        """
-        return self.line.is_not_planned_yet(place) and self.line.still_has(place)
-
-    def not_planned_yet(self, day: date) -> tuple[LinePlace, ...]:
-        """Return the open places through *day* that a rhythm starting after them loses.
-
-        Args:
-            day: A date the new rhythm may start on.
-
-        Returns:
-            Those of :meth:`_would_be_lost`, in order.
-        """
-        return tuple(
-            place for place in self.open_through(day) if self._would_be_lost(place)
-        )
 
     def _first_from(self, day: date) -> date:
         """Return the first date the new rhythm can have on or after *day*."""
@@ -363,10 +354,10 @@ class NewRhythm:
             its weekday in every week; or in every paycheck (a card's every due date).
         """
         spec = replace(self.spec, interval_n=1)
-        coordinate = self.resolved.month_coordinate
+        coordinate = self.resolved.newest.month_coordinate
         if coordinate is not None:
             first = coordinate.date_in(month_ordinal(opens))
-            reading = reading_on(self.resolved, first)
+            reading = reading_on(self.resolved.newest, first)
             return self._resolved(replace(
                 spec, unit=RecurrenceUnitEnum.MONTH, starts_on=first,
                 nominal_day=reading.nominal_day,
@@ -390,9 +381,10 @@ class NewRhythm:
             before *day* stays, unless *day* is the first date the new rhythm can have
             among the days it covers: *day* is then what pays for them.  One left over
             from an ended paycheck stays whatever *day* is (**ruling#4960**).  A paid one
-            is not open, and one deleted or with no row holds nothing back; but one not
-            planned yet does where the new rhythm could have started before *day*, since
-            it would be lost (:meth:`not_planned_yet`).
+            is not open, and one deleted or with no row holds nothing back; but one still to
+            be planned stays as a planned one does, since its own terms go on planning it
+            (step#5218): $1,200.00 a month, saved through June and made $600.00 every
+            paycheck from Sep 4, is still due in July and August.
         """
         places = self._open_until(day)
         last_kept = max(
@@ -411,21 +403,18 @@ class NewRhythm:
         Returns:
             See :meth:`taking`.
         """
-        if not old.place.is_unpaid or old.place.day >= day:
+        if old.place.day >= day or not self.line.is_due_now(old.place):
             return False
-        # A new rhythm on paydays starts in *day*'s paycheck, so a paycheck before that one is
-        # what would have been an earlier start, never the payday of the same one.
+        # A new rhythm on paydays starts in *day*'s paycheck, whichever day of it is typed, so
+        # it pays for what that paycheck's payday does; and a paycheck before that one is what
+        # would have been an earlier start, never the payday of the same one.
         starts = (
             next(paydays_from(self.line.ctx.calendar(), day))
             if self.spec.unit is RecurrenceUnitEnum.PERIOD else day
         )
-        if self._would_be_lost(old.place):
-            return self._first_from(max(old.begins, self.line.today)) < starts
-        if old.place.number not in self.line.rows:
-            return False
         return (
             old.place.number in self.line.left_over
-            or not old.begins <= day < old.until
+            or old.until <= starts
             or self._first_from(old.begins) < starts
         )
 
@@ -495,7 +484,7 @@ class NewRhythm:
         for row in self._paid():
             if row.day == first:
                 return row.number
-        return self.first_open_from(self.resolved.starts_on).number
+        return self.first_open_from(self.resolved.newest.starts_on).number
 
     def may_start_on(self) -> tuple[LinePlace, ...]:
         """Return the places the new rhythm may start at where the owner names no date.
@@ -528,13 +517,13 @@ class NewRhythm:
         """
         day = self.proposed()
         if place.number == self.taking(day).number:
-            return day, reading_on(self.resolved, day)
+            return day, reading_on(self.resolved.newest, day)
         spec = self.spec if place.day == self.spec.stated_day else replace(
             self.spec, nominal_day=None, weekday_reading=None,
         )
         repeat = self._resolved(replace(spec, starts_on=DueOn(place.day)))
         day = next(self._days(repeat))
-        return day, reading_on(repeat, day)
+        return day, reading_on(repeat.newest, day)
 
     def starting_on_the_date_stated(self) -> tuple[date, MonthReading]:
         """Return the new rhythm's first date from the one its form states, and its reading.
@@ -546,7 +535,7 @@ class NewRhythm:
         if self.spec.unit is RecurrenceUnitEnum.PERIOD:
             return day_first_due(self.line, self.spec, self.definition), MonthReading()
         day = next(self._days(self.resolved))
-        return day, reading_on(self.resolved, day)
+        return day, reading_on(self.resolved.newest, day)
 
 
 def rows_replaced(

@@ -331,7 +331,7 @@ class TestTheDestinationsStopReachesTheRow:
         the first build of plan step R7d-d had it resolve the rule AGAIN to
         get one -- so a loan payment cost two resolutions where every other
         row cost one.  The door now hands the resolver the value it already
-        built.  Patched at the DEFINITION site (``_reading.resolve``) like
+        built.  Patched at the DEFINITION site (``_reading.resolve_line``) like
         ``test_how_a_row_repeats.py``'s
         :meth:`TestTheRecurrenceDescription.test_each_rule_is_RESOLVED_exactly_once_per_build`,
         and the control is shown to fire before the count is read.
@@ -353,13 +353,13 @@ class TestTheDestinationsStopReachesTheRow:
         db.session.commit()
 
         calls = []
-        real_resolve = _reading.resolve
+        real_resolve = _reading.resolve_line
 
-        def counting_resolve(spec, calendar):
-            calls.append(spec.unit)
-            return real_resolve(spec, calendar)
+        def counting_resolve(line, calendar):
+            calls.append(line.newest.unit)
+            return real_resolve(line, calendar)
 
-        monkeypatch.setattr(_reading, "resolve", counting_resolve)
+        monkeypatch.setattr(_reading, "resolve_line", counting_resolve)
 
         view = recurring_view.build_view(
             [], [], [tpl], _ctx(seed_user, _LOAN_TODAY),
@@ -373,7 +373,7 @@ class TestTheDestinationsStopReachesTheRow:
 
         # The synced column: the shape the monthly producer used to resolve a
         # second time.  Written through the real door, then counted afresh.
-        monkeypatch.setattr(_reading, "resolve", real_resolve)
+        monkeypatch.setattr(_reading, "resolve_line", real_resolve)
         reauthor_rule(
             tpl.recurrence_rule,
             replace(
@@ -387,7 +387,7 @@ class TestTheDestinationsStopReachesTheRow:
             "precondition: the column holds a synced FUTURE bound"
         )
         calls.clear()
-        monkeypatch.setattr(_reading, "resolve", counting_resolve)
+        monkeypatch.setattr(_reading, "resolve_line", counting_resolve)
 
         view = recurring_view.build_view(
             [], [], [tpl], _ctx(seed_user, _LOAN_TODAY),

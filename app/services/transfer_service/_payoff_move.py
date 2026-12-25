@@ -224,7 +224,7 @@ def _put_off_to(
     cancelled = tuple(
         row for row in rows
         if row.pay_period.start_date < target.start_date
-        and (row is transfer or is_projected(row))
+        and (row is transfer or (is_projected(row) and is_payoff_row(row)))
     )
     in_target = [row for row in rows if row.pay_period_id == target.period_id]
     own = next(

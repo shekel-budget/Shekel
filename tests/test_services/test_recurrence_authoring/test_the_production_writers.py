@@ -81,9 +81,9 @@ class TestSalaryProfileWriter:
         assert_resolves_completely(rule)
         assert_reauthoring_changes_nothing(rule)
         resolved = resolved_for(rule)
-        assert resolved.starts_on == todays_payday
-        assert resolved.unit is RecurrenceUnitEnum.PERIOD
-        assert resolved.interval_n == 1
+        assert resolved.newest.starts_on == todays_payday
+        assert resolved.newest.unit is RecurrenceUnitEnum.PERIOD
+        assert resolved.newest.interval_n == 1
 
 
 class TestLoanPaymentTransferWriter:
@@ -132,8 +132,8 @@ class TestLoanPaymentTransferWriter:
         assert scheduling_day_of_month(rule) == 1
         assert rule.newest.starts_on == date(2023, 7, 1)
         resolved = resolved_for(rule)
-        assert resolved.starts_on == date(2023, 7, 1)
-        assert resolved.unit is RecurrenceUnitEnum.MONTH
+        assert resolved.newest.starts_on == date(2023, 7, 1)
+        assert resolved.newest.unit is RecurrenceUnitEnum.MONTH
         # The first occurrence the SCHEDULE can host is still 2026-02-01, so
         # what generates is unchanged; only where the fact is recorded moved.
         placed = [
@@ -180,7 +180,7 @@ class TestLoanPaymentTransferWriter:
         )
         bind_rule_to_loan(rule, loan.id)
         db.session.flush()
-        assert resolved_for(rule).starts_on == date(2023, 7, 1)
+        assert resolved_for(rule).newest.starts_on == date(2023, 7, 1)
 
         params = loan.loan_params
         params.payment_day = 20
@@ -188,5 +188,5 @@ class TestLoanPaymentTransferWriter:
         db.session.flush()
 
         assert scheduling_day_of_month(rule) == 20
-        assert resolved_for(rule).starts_on == date(2023, 7, 20)
+        assert resolved_for(rule).newest.starts_on == date(2023, 7, 20)
         assert_reauthoring_changes_nothing(rule)

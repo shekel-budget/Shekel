@@ -565,7 +565,7 @@ class TestTheDoorResolvesTheRuleOnce:
         first build of this step had ``loan_payment_window`` resolve the rule
         again on its own to get one -- the same rule, twice, on one pass.  The
         door now hands down the value it already built.  Counted at the
-        definition site (``_reading.resolve``), and the control is shown to
+        definition site (``_reading.resolve_line``), and the control is shown to
         fire: the composed value carries the loan's stop, so the door did run.
         """
         with app.app_context():
@@ -575,13 +575,13 @@ class TestTheDoorResolvesTheRuleOnce:
             ctx = _ctx(seed_user)
 
             calls = []
-            real_resolve = _reading.resolve
+            real_resolve = _reading.resolve_line
 
-            def counting_resolve(spec, calendar):
-                calls.append(spec.unit)
-                return real_resolve(spec, calendar)
+            def counting_resolve(line, calendar):
+                calls.append(line.newest.unit)
+                return real_resolve(line, calendar)
 
-            monkeypatch.setattr(_reading, "resolve", counting_resolve)
+            monkeypatch.setattr(_reading, "resolve_line", counting_resolve)
 
             resolved = resolved_definition(tpl, ctx)
 

@@ -250,7 +250,9 @@ def cadence_phrase(deduction, calendar: PayCalendar | None) -> str:
         )
     described = describe(resolved)
     words = [described.cadence]
-    default_start = first_occurrence(resolved.unit, resolved.interval_n, calendar)
+    default_start = first_occurrence(
+        resolved.newest.unit, resolved.newest.interval_n, calendar,
+    )
     starts_on = rule.newest.starts_on
     if starts_on != default_start:
         # Worded as the recurrence package words its stop date (``_until``),

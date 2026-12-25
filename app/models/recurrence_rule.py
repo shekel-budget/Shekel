@@ -10,7 +10,10 @@ this one held the terms, one set a rule, and every edit wrote over the last, so 
 unpaid bill's day was on its own saved row or nowhere.
 
 **The END is one fact of the line and not of any one stretch**, so taking it away brings
-back whatever it stopped, a bill of the older dates included.  ``end_date`` and
+back whatever it stopped, a bill of the older dates included.  ``end_from_place`` is the
+first occurrence it may stop, which its date cannot say (the card's Decision): one already
+overdue when its owner typed the end stays owed, and so does one an end moved with new
+paydays only passes over.  ``end_date`` and
 ``max_occurrences`` are ONE authored value above this table
 (``app.services.recurrence.EndBound``, plan step R7b-3): the occurrence walk
 has read both since plan step R3, and the write door splits the single bound
@@ -144,6 +147,15 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
             "max_occurrences IS NULL OR max_occurrences > 0",
             name="ck_recurrence_rules_positive_max_occurrences",
         ),
+        # An end says where it may stop, and only an end does.
+        db.CheckConstraint(
+            "(end_from_place IS NULL) = (end_date IS NULL AND max_occurrences IS NULL)",
+            name="ck_recurrence_rules_end_from_place_with_an_end",
+        ),
+        db.CheckConstraint(
+            "end_from_place IS NULL OR end_from_place >= 1",
+            name="ck_recurrence_rules_positive_end_from_place",
+        ),
         {"schema": "budget"},
     )
 
@@ -218,6 +230,11 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
     # R7b-3's "Ends" form control, which took the count-bounded end over from
     # plan step R8's four add-ons.
     max_occurrences = db.Column(db.Integer, nullable=True)
+    # The first place in the line that end may stop: none before it is, whatever its day or
+    # its number.  NULL is a line with no end.  $50.00 a week, Feb 28's unpaid, then $200.00
+    # every paycheck from Mar 1, ended Feb 28: new paydays move Mar 1 to Feb 27 and the end to
+    # Feb 26, and Feb 28's $50.00 is still owed; its owner typing Feb 26 drops it.
+    end_from_place = db.Column(db.Integer, nullable=True)
 
     # Relationships
     #

@@ -12,9 +12,11 @@ reaches and leaves the ones before it alone.  Rent of $1,200.00 on the 25th from
 its next due typed as Mar 10, is two stretches: from the 1st on the 25th, and from the 3rd
 on the 10th.  So Feb 25 can be worked out with no row to say it.
 
-**There is no "until"** (the card's Decision).  The next stretch's :attr:`from_place` says
-where one stops, so no two can overlap and no gap can be written between them.  A place
-before the first stretch is one no terms name: the paychecks it belonged to were removed.
+**The next stretch's** :attr:`from_place` **says where one stops**, so no two can overlap.  A
+place before the first stretch is one no terms name: the paychecks it belonged to were
+removed.  One stretch can stop sooner, and then alone it says so (:attr:`until_place`, the
+card's Decision): its later occurrences were given up, and nothing else could say it.  Rent
+ended Feb 28 and started again May 25, with April's paid ahead, does not owe March.
 
 **The terms are eight columns, and no second statement of any of them.**  ``interval_n`` /
 ``unit_id`` / ``placement_id`` / ``shift_id`` / ``starts_on`` / ``nominal_day`` /
@@ -46,6 +48,7 @@ class RecurrenceStretch(CreatedAtMixin, db.Model):
 
       ``rule_id``       -- the line; the row dies with it.
       ``from_place``    -- the first occurrence it governs, at most one stretch a place.
+      ``until_place``   -- the last one it kept, where its owner gave up the rest.
       ``series_number`` -- which of the definition's price series its occurrences read.
     """
 
@@ -61,6 +64,11 @@ class RecurrenceStretch(CreatedAtMixin, db.Model):
         # value first; this backs a writer that never builds one.
         db.CheckConstraint(
             "from_place >= 1", name="ck_recurrence_stretches_positive_from_place",
+        ),
+        # A stretch names one occurrence at least: one given up whole is no stretch.
+        db.CheckConstraint(
+            "until_place IS NULL OR until_place >= from_place",
+            name="ck_recurrence_stretches_until_place_range",
         ),
         # A definition's price series are numbered from 1
         # (``template_amount_service.FIRST_SERIES``).
@@ -230,6 +238,12 @@ class RecurrenceStretch(CreatedAtMixin, db.Model):
     # from here (``recurrence._occurrence._numbered``): a count bound stops at a place
     # rather than at the Nth date these terms name.
     from_place = db.Column(db.Integer, nullable=False)
+    # NULL is every stretch that runs up to the next one, and the newest, which the line's
+    # end alone stops.  Stated only where a save gives occurrences up part of the way: a bill
+    # already ended and started again from a later one, and a change of how often that takes
+    # out one paid ahead (``recurrence.RecurrenceSpec.kept_through``).  So it never says what
+    # the next stretch's ``from_place`` does.
+    until_place = db.Column(db.Integer, nullable=True)
     # A price belongs to one way of repeating: $1,200.00 a month is not $1,200.00 a
     # paycheck (``template_amount_service.open_next_series``).  A bill planned under these
     # terms reads this series, and with no saved row nothing else could say which.

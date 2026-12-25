@@ -107,42 +107,21 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import TYPE_CHECKING
 
-from app.enums import (
-    BusinessDayShiftEnum,
-    PeriodPlacementEnum,
-    RecurrenceUnitEnum,
-)
+from app.enums import BusinessDayShiftEnum, RecurrenceUnitEnum
 from app.services.card_statement import DueDateSchedule
-from app.services.pay_calendar import (
-    DerivedPeriod,
-    PayCalendar,
-    payday_covering,
-    paydays_from,
-)
+from app.services.pay_calendar import PayCalendar, paydays_from
 from app.services.recurrence._closing import Closing
 from app.services.recurrence._frequency import (
     RecurrenceResolutionError,
     canonical_cadence,
 )
-from app.services.recurrence._month_coordinate import (
-    MonthCoordinate,
-    WeekdayReading,
-    _require_weekday_reading_pair,
-    month_coordinate,
-)
-from app.services.recurrence._nominal_day import _require_nominal_day_pair
 from app.services.recurrence._offer import (
     follows_card_due_dates,
     require_authorable_cadence,
 )
 from app.services.recurrence._card_days import CardDays
-from app.services.recurrence._row_day import date_row
-from app.services.recurrence._spec import (
-    FIRST_PLACE_IN_LINE,
-    DueOn,
-    RecurrenceSpec,
-    _require_month_ceiling_pair,
-)
+from app.services.recurrence._spec import AuthoredLine, DueOn, RecurrenceSpec
+from app.services.recurrence._stretch import ResolvedStretch, terms_in_force
 from app.utils.books_boundary import BooksDay, row_books_day
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
 from app.utils.due_days import day_on_a_card
@@ -167,83 +146,25 @@ _STARTS_ON_MAX = CALENDAR_DATE_MAX
 
 
 @dataclass(frozen=True)
-class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
-    """What a recurrence MEANS, on the two axes, against one schedule.
+class ResolvedRecurrence:
+    """What a recurrence MEANS, on the two axes, against one schedule: the whole line.
 
-    A computed value, never a row: it is what plan step R3's forward occurrence
+    A computed value, never a row: it is what the forward occurrence
     engine consumes and what the display describer words.  Since plan step
     R7c-b the columns behind it are AUTHORED rather than derived, so this value
     is mostly a typed reading of them -- the one thing it still computes is
     the pay-period normalisation, stated in the module docstring.
 
-    Pylint: ``too-many-instance-attributes`` (14/7) -- the first nine are what
-    one recurrence means, read as a flat unit by a single consumer, and the
-    plan's END-state table (section 3) carries them; the
-    eighth, ``max_per_month``, joined at plan step salary:R15-a as the
-    cadence's third value and is read flat for the reason ``interval_n`` and
-    ``unit`` are, and the ninth, ``weekday_reading``, at plan step
-    recurrence:R8-c as the third field the month coordinate is read from,
-    flat beside ``nominal_day`` for the reason the next sentences give that
-    pair.  The tenth and eleventh,
-    ``books_opened_on`` and ``envelopes`` (rulings **R-PC85**, **R-PC89**),
-    are facts about the DEFINITION the read pass attaches as one
-    ``balance_at._definition_books.DefinitionBooks`` value and lays here
-    flat, each read on its own by the walk -- the floor by the comparison,
-    the flag by :meth:`books_day`.  The twelfth, ``due_dates``, is a fact
-    about the definition's DESTINATION the read pass attaches the same way
-    (plan step credit_card:CC-6), read by the walk alone; the thirteenth,
-    ``card_days``, is a fact about its ROWS attached beside it
-    (task#4849), read by :meth:`row_date` alone.  The fourteenth,
-    ``starts_at_place`` (step#5216), is the place in the line ``starts_on``'s
-    occurrence holds, flat beside it because the walk is its one reader and
-    reads it as a number, while every other reader of ``starts_on`` reads the
-    date alone.  Pairing
-    ``starts_on`` with ``nominal_day`` was weighed and rejected: it would make
-    every consumer unwrap a two-field object to ask for a date, and since this
-    step the pair cannot disagree, so there is nothing for a wrapper to police.
-    Mirrors the :class:`RecurrenceSpec` and ``transfer_service.TransferSpec``
-    precedents.
-
-    Carries ENUM members rather than ``ref`` table ids because nothing
-    persists it.  The ids exist to put a value in a column; a consumer asking
-    "is this monthly" should compare
-    ``resolved.unit is RecurrenceUnitEnum.MONTH``, not two integers whose
-    meaning depends on a seed.
+    **Its terms are held by the places they govern** (step#5218, ruling#5374): one
+    :class:`~._stretch.ResolvedStretch` for each set the line has had, so an occurrence
+    planned before a change of day is still named, on its own day.  No attribute here says
+    "the unit" or "the day": a reader says whose it means, the newest terms'
+    (:attr:`newest`, what the form shows and the describer words) or one place's
+    (:meth:`terms_at`, what a bill is dated and placed by).
 
     Attributes:
-        interval_n: How many *unit*\\ s pass between occurrences.  Always the
-            two-axis reading: 3 for Quarterly, 6 for Semi-Annual, the authored
-            count for ``Every N Periods``, 1 elsewhere.
-        unit: The cadence unit *interval_n* counts.
-        starts_on: The rule's FIRST OCCURRENCE (ruling **R-R16**): the
-            first date a calendar cadence fires on, and the payday of the
-            first paycheck a pay-period cadence bills in.  Occurrences are
-            this date plus multiples of *interval_n* units, so its position in
-            the cycle IS the rule's phase and nothing is generated before it.
-            **For the card's due dates it is the first day the repeat covers**
-            (plan step credit_card:CC-6; the module docstring): the first
-            occurrence is the first due date on or after it, which the card's
-            terms decide and can move, so it is worked out on every walk
-            rather than stored.  Nothing is generated before it there either.
-            **For an envelope it is the payday** whatever day the rule stores
-            (:meth:`as_envelopes_in`).
-        starts_at_place: The place in the schedule's line that the walk's
-            first occurrence holds (step#5216, ruling#5682): the line is the
-            schedule's occurrences in order, 1st, 2nd, 3rd..., and the walk
-            numbers each date it names from this place on, so that what the
-            owner did to an occurrence can belong to its place rather than
-            its date.
-            A re-dating keeps every earlier place where it was and starts the
-            new dates at a later place (ruling#5685), and a count bound stops
-            at a place on the same numbering, so "after 12 times" re-dated
-            from the 6th place walks 7 more.  At least
-            :data:`FIRST_PLACE_IN_LINE`.
-            The rule stores it (``budget.recurrence_stretches.from_place``)
-            and :func:`resolve` carries the spec's across verbatim.
-        placement: How an occurrence DATE maps onto the pay period a row lives
-            in.  The axis today's Monthly and Monthly First patterns differ on.
-        shift: Weekend / holiday adjustment for the occurrence date.  Always
-            ``NONE`` until plan step R8.
+        stretches: Each set of terms, in the order of the places they govern, none
+            overlapping.  At least one; the last is the newest and alone runs on.
         closing: EVERYTHING that stops this definition -- the bound the owner
             authored, and any stop DERIVED from outside the rule, held as one
             value that answers for both (:class:`~app.services.recurrence.
@@ -269,33 +190,6 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             A consumer never has to know which of the two it holds: the walk
             asks :meth:`~app.services.recurrence.Closing.admits` and the
             describer words the whole value.
-        nominal_day: The day the rule MEANS when *starts_on*'s own month was
-            too short to hold it -- April has no 31st, so a day-31 rule first
-            occurring there carries ``starts_on = 2026-04-30`` and
-            ``nominal_day = 31``.  ``None`` when the date holds the day itself,
-            which is every rule whose day is 1-28 and every rule that does not
-            fire on a day of the month at all.  Presence is the discriminator
-            (ruling R-R3), and it is what stops a month-end rule from decaying
-            to the 30th forever.  **Read it through :attr:`month_coordinate`**,
-            never directly: the day a rule MEANS is the fields taken
-            together, and open-coding that join is how a second answer starts.
-        max_per_month: The most occurrences any one calendar month admits,
-            or ``None`` for no ceiling (plan step salary:R15-a, ruling
-            **R-SAL29**, amended 2026-09-13): a month's first N paydays on
-            the owner's calendar.  The paycheck walk drops the rest; it is
-            refused at construction beside any other unit (ruling#6631), so a
-            value here is one the walk can act on.
-        weekday_reading: How *starts_on* is read by its WEEKDAY -- "the
-            third Tuesday" from the month's start, "the last Friday" from its
-            end -- or ``None`` to read it by its day of the month (plan step
-            recurrence:R8-c, ruling#2668, ruling#2670).  The week number
-            and the weekday come from *starts_on*, so this is the whole of
-            what a rule states about them.  Exclusive with *nominal_day* and
-            refused at construction where the date does not fit it
-            (:func:`~._month_coordinate._require_weekday_reading_pair`).
-            **Read it through :attr:`month_coordinate`**, as *nominal_day*.
-            :func:`resolve` carries :class:`RecurrenceSpec`'s verbatim, and
-            ``budget.recurrence_stretches.weekday_reading`` stores it.
         books_opened_on: The latest day the books start across every
             account the definition moves money in, or ``None`` for no
             floor (ruling **R-PC85**, plan step ``pay_calendar:C18-a``).  **The
@@ -360,129 +254,111 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             composition.
     """
 
-    interval_n: int
-    unit: RecurrenceUnitEnum
-    starts_on: date
-    starts_at_place: int
-    placement: PeriodPlacementEnum
-    shift: BusinessDayShiftEnum
+    stretches: tuple[ResolvedStretch, ...]
     closing: Closing
-    nominal_day: int | None
-    max_per_month: int | None
-    weekday_reading: WeekdayReading | None = None
     books_opened_on: date | None = None
     envelopes: EnvelopePaychecks = EnvelopePaychecks()
     due_dates: DueDateSchedule | None = None
     card_days: CardDays | None = None
 
     def __post_init__(self) -> None:
-        """Refuse a value whose first occurrence and nominal day disagree.
+        """Refuse a line its walk could not follow.
 
-        The same invariant :class:`RecurrenceSpec` holds, restated on the
-        RESOLVED side because this value has writers the spec does not: a test
-        building one directly, and any later step that composes one from
-        columns.  Holding it here is what let plan step R7c-b delete
-        ``_occurrence._require_generable``'s clamp branch -- a guard whose only
-        reachability condition was that somebody built this pair by hand.
-
-        **And the ``(unit, max_per_month)`` pair, for the same reason** (plan
-        step salary:R15-a): a ceiling on any unit but the paycheck is a value
-        no walk reads, so it is unconstructible here rather than filtered
-        there.  **And the weekday reading** (plan step
-        recurrence:R8-c), whose shape the walk would otherwise land in the
-        wrong month or on a day its owner did not choose.
+        Each set of terms holds its own invariants
+        (:meth:`~._stretch.ResolvedStretch.__post_init__`).  This holds the ones between
+        them: a line with no terms names nothing, and terms that overlap would name a place
+        twice.
 
         **And the ``(unit, due_dates)`` pair** (plan step credit_card:CC-6): a
-        card's due dates beside a unit that does not walk them are dates no
+        card's due dates beside terms none of which walk them are dates no
         reader asks, so they are unconstructible here.  Their ABSENCE beside
         the due-date unit is constructible, because :func:`resolve` is pure
         and the read pass attaches them; the walk refuses it.
 
-        **And a starting place below the line's first** (step#5216): the
-        walk would number occurrences 0 or below, places no line holds, and
-        a count bound would admit occurrences past its count.
-
         Raises:
-            RecurrenceResolutionError: See :func:`_require_nominal_day_pair`,
-                :func:`~._month_coordinate._require_weekday_reading_pair` and
-                :func:`_require_month_ceiling_pair`; or *due_dates* beside a
-                unit other than the card's due dates; or *starts_at_place*
-                below :data:`FIRST_PLACE_IN_LINE`.
+            RecurrenceResolutionError: No terms; an earlier set with no last place, or one
+                at or past the next set's first; the newest with a last place; or
+                *due_dates* where no terms follow a card's due dates.
         """
-        if self.starts_at_place < FIRST_PLACE_IN_LINE:
+        if not self.stretches:
             raise RecurrenceResolutionError(
-                f"a resolved recurrence starting {self.starts_on} cannot start "
-                f"at place {self.starts_at_place} in its line: a line is "
-                f"counted from place {FIRST_PLACE_IN_LINE}, so the walk would "
-                f"number occurrences no line holds."
+                "a resolved recurrence holds no terms, so it names no occurrence at all: "
+                "a stored rule always holds one set, written with it."
             )
-        _require_nominal_day_pair(
-            self.unit, self.starts_on, self.nominal_day,
-            where="a resolved recurrence",
-        )
-        _require_weekday_reading_pair(
-            self.unit, self.starts_on, self.nominal_day, self.weekday_reading,
-            where="a resolved recurrence",
-        )
-        _require_month_ceiling_pair(
-            self.unit, self.max_per_month, where="a resolved recurrence",
-        )
-        if self.due_dates is not None and not follows_card_due_dates(self.unit):
+        *earlier, newest = self.stretches
+        overlapping = [
+            (stretch.from_place, stretch.through_place, following.from_place)
+            for stretch, following in zip(earlier, self.stretches[1:], strict=True)
+            if stretch.through_place is None
+            or stretch.through_place >= following.from_place
+        ]
+        if overlapping or newest.through_place is not None:
             raise RecurrenceResolutionError(
-                f"a {self.unit!r} recurrence cannot carry a card's due dates: "
+                f"a resolved recurrence's terms must each stop before the next begin and "
+                f"the newest run on.  These do not, as (from, through, next from): "
+                f"{overlapping}; the newest, from place {newest.from_place}, stops at "
+                f"{newest.through_place}."
+            )
+        if self.due_dates is not None and not any(
+            follows_card_due_dates(stretch.unit) for stretch in self.stretches
+        ):
+            raise RecurrenceResolutionError(
+                f"a {newest.unit!r} recurrence cannot carry a card's due dates: "
                 f"only a repeat on each statement's due date walks them, so "
                 f"on any other unit they would be dates no reader asks."
             )
 
     @property
-    def month_coordinate(self) -> MonthCoordinate | None:
-        """Return the day of each month this recurrence lands on.
+    def newest(self) -> ResolvedStretch:
+        """Return the terms the line's next occurrences are planned under."""
+        return self.stretches[-1]
 
-        :func:`~._month_coordinate.month_coordinate` over this value's own
-        fields -- see it for why the join has one implementation.  The
-        occurrence walk walks it and the describer words it, each dispatching
-        on its SHAPE (plan step recurrence:R8-c, plan ledger row **D29**).
+    def terms_at(self, place_in_line: int) -> ResolvedStretch:
+        """Return the terms the occurrence at *place_in_line* was planned under.
+
+        **Answered for every place, one no terms name any more included**: a bill paid ahead
+        stays planned under the terms it was given though the rest of them were given up.
+        Whether the line still names a place is :meth:`~._stretch.ResolvedStretch.names`'s
+        question.
+
+        Args:
+            place_in_line: The occurrence's place.
 
         Returns:
-            A day of the month, the nth weekday or the last weekday, or
-            ``None`` for a unit with no month coordinate.
+            The last set that begins at or before it; the first for a place before them
+            all, whose paychecks were removed.
         """
-        return month_coordinate(
-            self.unit, self.starts_on, self.nominal_day, self.weekday_reading,
+        return terms_in_force(self.stretches, place_in_line)
+
+    def names(self, place_in_line: int) -> bool:
+        """Return whether some terms of the line name *place_in_line*, its end not asked.
+
+        Args:
+            place_in_line: The place.
+
+        Returns:
+            ``False`` for one no terms govern: before the line's first, or given up between
+            two sets of them (:attr:`~._spec.RecurrenceSpec.kept_through`).  Its row alone
+            says when it is due.
+        """
+        return self.terms_at(place_in_line).names(place_in_line)
+
+    def day_off_a_card(self, placement: OccurrencePlacement) -> date:
+        """Return the day its terms give the row for *placement*, before any card dates it later.
+
+        :func:`~app.services.recurrence.compute_due_date`'s answer, for a line no rule
+        stores yet.
+
+        Args:
+            placement: The occurrence and the pay period it is seated in, saved or
+                projected, never one with no period.
+
+        Returns:
+            The day.
+        """
+        return self.terms_at(placement.place_in_line).day_off_a_card(
+            placement.occurrence, placement.period,
         )
-
-    @property
-    def day_of_month(self) -> int | None:
-        """Return the one day of the month this recurrence fires on, if it has one.
-
-        :attr:`month_coordinate`'s
-        :attr:`~._month_coordinate.MonthCoordinate.day_of_month`: the meant
-        day for a rule read by its day of the month, and ``None`` both for a
-        weekday rule, whose day moves from month to month, and for a unit with
-        no month coordinate.  **A reader that must tell those two apart asks
-        :attr:`month_coordinate`**; this answers the narrower question "is
-        there one fixed day", which the describer's "first paycheck" collapse
-        asks.
-
-        Returns:
-            The day 1-31 the rule means, month-end clamped per month by the
-            walk itself, or ``None``.
-
-            **The UNIT decides, not the (unit, placement) pair**, and the
-            difference is not an oversight.  ``fires_on_day_of_month`` answers
-            whether a generated ROW is dated from that day, which is a
-            different question: a MONTH rule funded from a month's FIRST
-            paycheck still fires on a day of the month, and the describer names
-            it -- "Monthly (day 15, first paycheck)" -- suppressing only day 1,
-            which "first paycheck" already implies.  Asked through
-            :func:`has_day_of_month_coordinate`, so a producer that has to make
-            the same distinction has a name to reach for; see that function for
-            the two wrong-money defects that came of reaching for the other one.
-        """
-        coordinate = self.month_coordinate
-        if coordinate is None:
-            return None
-        return coordinate.day_of_month
 
     def row_date(self, placement: OccurrencePlacement) -> date:
         """Return the day the row for *placement* is due, as the books compare it.
@@ -490,7 +366,7 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         **Two steps, each the one the writers take.**  The repeat's own day is
         :func:`~app.services.recurrence._row_day.date_row`'s, the body
         :func:`~app.services.recurrence.compute_due_date` also hands the
-        placed occurrence and the cadence's unit and placement (plan step
+        placed occurrence and its own terms' unit and placement (plan step
         ``pay_calendar:C18-a``, ruling **R-PC86**): the occurrence for a
         calendar cadence funded by the paycheck containing it, the funding
         payday for every other (plan steps recurrence:R5-a and R8-b, rulings
@@ -514,25 +390,8 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             The due day.
         """
         return day_on_a_card(
-            self.day_off_a_card(placement.occurrence, placement.period),
+            self.day_off_a_card(placement),
             None if self.card_days is None else self.card_days.since(placement),
-        )
-
-    def day_off_a_card(self, occurrence: date, period: DerivedPeriod) -> date:
-        """Return the day this repeat gives a row, before any card dates it later.
-
-        :func:`~app.services.recurrence.compute_due_date`'s answer for a repeat no rule
-        stores yet.
-
-        Args:
-            occurrence: The date the row answers.
-            period: The paycheck it is dated in.
-
-        Returns:
-            The day.
-        """
-        return date_row(
-            occurrence, period, unit=self.unit, placement=self.placement,
         )
 
     def books_day(self, placement: OccurrencePlacement) -> BooksDay:
@@ -579,12 +438,9 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         Returns:
             The recurrence, :attr:`envelopes` set.
         """
-        starts_on = self.starts_on
-        if self.unit is RecurrenceUnitEnum.PERIOD:
-            payday = payday_covering(calendar, starts_on)
-            if envelopes.on(payday):
-                starts_on = payday
-        return replace(self, envelopes=envelopes, starts_on=starts_on)
+        return replace(self, envelopes=envelopes, stretches=tuple(
+            stretch.as_envelopes_in(envelopes, calendar) for stretch in self.stretches
+        ))
 
 
 def _require_owner(spec: RecurrenceSpec, calendar: PayCalendar) -> None:
@@ -799,15 +655,35 @@ def _first_occurrence(spec: RecurrenceSpec, calendar: PayCalendar) -> date:
 
 
 def resolve(spec: RecurrenceSpec, calendar: PayCalendar) -> ResolvedRecurrence:
-    """Resolve an authored recurrence into its two-axis meaning.
+    """Resolve one repeat alone, as a line of its own terms and no others.
 
-    The single producer of that value.  Nothing persists what it returns --
-    the columns behind it are authored, and this reads them back as one typed
-    value -- so calling it twice for the same ``(spec, calendar)`` is the only
-    way two readers could disagree, and it is a pure function, so they cannot.
+    For a caller asking how something would repeat, or what the write door stores: the bills
+    of an item a rule stores are its whole line's (:func:`resolve_line`).
 
     Args:
         spec: What the caller authored.
+        calendar: The owner's pay-period schedule.
+
+    Returns:
+        :func:`resolve_line`'s answer for *spec* with nothing before it.
+
+    Raises:
+        RecurrenceResolutionError: See :func:`resolve_line`.
+    """
+    return resolve_line(AuthoredLine(spec), calendar)
+
+
+def resolve_line(line: AuthoredLine, calendar: PayCalendar) -> ResolvedRecurrence:
+    """Resolve an authored line into its two-axis meaning.
+
+    The single producer of that value.  Nothing persists what it returns --
+    the columns behind it are authored, and this reads them back as one typed
+    value -- so calling it twice for the same ``(line, calendar)`` is the only
+    way two readers could disagree, and it is a pure function, so they cannot.
+
+    Args:
+        line: What its owner authored: the newest terms with the line's end, and the sets
+            kept from before them.
         calendar: The owner's pay-period schedule, which a pay-period cadence's
             first occurrence is normalised against.
 
@@ -815,7 +691,7 @@ def resolve(spec: RecurrenceSpec, calendar: PayCalendar) -> ResolvedRecurrence:
         The complete, internally-consistent :class:`ResolvedRecurrence`.
 
     Raises:
-        RecurrenceResolutionError: When *spec* and *calendar* name different
+        RecurrenceResolutionError: When *line* and *calendar* name different
             users, when the cadence is not one this application can AUTHOR
             (``interval_n`` not positive, or a ``(unit, placement)`` pair the
             form does not offer -- see
@@ -839,6 +715,47 @@ def resolve(spec: RecurrenceSpec, calendar: PayCalendar) -> ResolvedRecurrence:
             front of every consumer of a resolved value rather than only the
             ones that write.
     """
+    return ResolvedRecurrence(
+        stretches=(
+            *(
+                _stretch(terms.spec, calendar, terms.through_place)
+                for terms in line.earlier
+            ),
+            _stretch(line.newest, calendar),
+        ),
+        # The AUTHORED half only: this function is pure, and deciding whether
+        # anything outside the rule stops it means folding a destination's
+        # balance.  The composed door
+        # (:func:`app.services.recurring_definition.resolved_definition`)
+        # replaces this field with the same authored bound beside the derived
+        # stop it resolved, so every consumer reads ONE field either way.
+        closing=Closing(
+            authored=line.newest.end_bound, stops_from=line.newest.end_from_place,
+        ),
+        # ``books_opened_on`` and ``card_days`` stay ``None`` and
+        # ``envelopes`` unset:
+        # facts about the DEFINITION, its ACCOUNTS and its ROWS, read by the
+        # read pass that attaches them (``BalanceContext.resolved_for``), for the
+        # reason the closing's derived half is left empty above.
+    )
+
+
+def _stretch(
+    spec: RecurrenceSpec, calendar: PayCalendar, through_place: int | None = None,
+) -> ResolvedStretch:
+    """Resolve one set of terms.
+
+    Args:
+        spec: The terms, their first place its ``starts_at_place``.
+        calendar: The owner's pay-period schedule.
+        through_place: The last place they name, ``None`` for the newest.
+
+    Returns:
+        The :class:`~._stretch.ResolvedStretch`.
+
+    Raises:
+        RecurrenceResolutionError: See :func:`resolve_line`.
+    """
     _require_owner(spec, calendar)
     require_authorable_cadence(
         spec.interval_n, spec.unit, spec.placement,
@@ -861,24 +778,17 @@ def resolve(spec: RecurrenceSpec, calendar: PayCalendar) -> ResolvedRecurrence:
         spec.interval_n, spec.unit, spec.max_per_month,
     )
 
-    return ResolvedRecurrence(
+    return ResolvedStretch(
+        # VERBATIM: where a set of terms begins is the line's own stored fact
+        # (ruling#5685), read back by ``recurrence_spec`` and written by the one write
+        # door from this value, so resolving derives nothing from it.
+        from_place=spec.starts_at_place,
+        through_place=through_place,
         interval_n=cadence.interval_n,
         unit=cadence.unit,
         starts_on=_first_occurrence(spec, calendar),
-        # VERBATIM: where the line's current dates start is the rule's own
-        # stored fact (ruling#5685), read back by ``recurrence_spec`` and
-        # written by the one write door from this value, so resolving derives
-        # nothing from it and a rule never re-dated starts at its first place.
-        starts_at_place=spec.starts_at_place,
         placement=spec.placement,
         shift=BusinessDayShiftEnum.NONE,
-        # The AUTHORED half only: this function is pure, and deciding whether
-        # anything outside the rule stops it means folding a destination's
-        # balance.  The composed door
-        # (:func:`app.services.recurring_definition.resolved_definition`)
-        # replaces this field with the same authored bound beside the derived
-        # stop it resolved, so every consumer reads ONE field either way.
-        closing=Closing(authored=spec.end_bound),
         nominal_day=spec.nominal_day,
         # Off the canonical cadence rather than the spec, for the reason the
         # interval and unit are: one pair of values feeds the walk and the
@@ -889,9 +799,4 @@ def resolve(spec: RecurrenceSpec, calendar: PayCalendar) -> ResolvedRecurrence:
         # fourth-Thursday rule every 12 months walks 2026-11-26, 2027-11-25,
         # 2028-11-23 under either spelling (plan step recurrence:R8-c).
         weekday_reading=spec.weekday_reading,
-        # ``books_opened_on`` and ``card_days`` stay ``None`` and
-        # ``envelopes`` unset:
-        # facts about the DEFINITION, its ACCOUNTS and its ROWS, read by the
-        # read pass that attaches them (``BalanceContext.resolved_for``), for the
-        # reason the closing's derived half is left empty above.
     )

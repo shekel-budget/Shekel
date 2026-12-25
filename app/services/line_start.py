@@ -67,9 +67,9 @@ from app.services.line_places import DefinitionLine, dated_rows
 from app.services.new_rhythm import TakesOver, rows_replaced
 from app.services.recurrence import (
     ResolvedRecurrence,
+    authored_line,
     occurrences,
     read_prices_from,
-    recurrence_spec,
     where_its_repeat_began,
 )
 from app.services.recurring_definition import UnsavedDefinition
@@ -203,7 +203,10 @@ def _places_by_date(
     resolved: ResolvedRecurrence, ctx: BalanceContext,
     rows: Collection[Transaction | Transfer],
 ) -> dict[date, int]:
-    """Return ``{date: place}`` of *resolved*'s line, no end asked, as far as *rows* reach."""
+    """Return ``{date: place}`` of *resolved*'s newest terms, no end asked, as far as *rows* reach.
+
+    The line that begins is theirs alone: an older repeat's bills keep the rows they have.
+    """
     if not rows:
         return {}
     return {
@@ -212,6 +215,7 @@ def _places_by_date(
             endless(resolved), ctx.calendar(),
             through=max(row.occurs_on for row in rows),
         )
+        if occurrence.place_in_line >= resolved.newest.from_place
     }
 
 
@@ -232,7 +236,7 @@ def once_it_begins(
         with no baseline scenario.
     """
     template, ctx = line.template, line.ctx
-    takes_over = TakesOver(saved.starts_at_place, saved.starts_on)
+    takes_over = TakesOver(saved.newest.from_place, saved.newest.starts_on)
     if ctx.scenario is None:
         return BeginningLine(takes_over, {})
     leaving = rows_replaced(template, takes_over)
@@ -279,7 +283,7 @@ def begin_the_line(
     rule = template.recurrence_rule
     read_prices_from(rule, series_number)
     resolved = ctx.resolved_for(
-        recurrence_spec(rule), UnsavedDefinition(to_account_id=pays_into),
+        authored_line(rule), UnsavedDefinition(to_account_id=pays_into),
     )
     if resolved is None:
         return frozenset()

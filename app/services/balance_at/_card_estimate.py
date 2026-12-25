@@ -89,7 +89,7 @@ from ._card_charges import estimated_charges
 from ._card_credits import _Credit
 from ._card_interest import InterestAnswer
 from ._card_owed import InterestCharge
-from ._card_payment_rule import _payment_of
+from ._card_payment_rule import _FiledAt, _payment_of
 from ._card_rewards import RewardsWalk
 from ._card_walk import WalkedCard, walk_on
 from ._cash_estimate import (
@@ -506,7 +506,7 @@ class CardEstimate:
         )
         payments = [
             _payment_of(
-                template, unwritten.period,
+                template, _FiledAt(unwritten.period, unwritten.place_in_line),
                 dated_on=_dated_on(unwritten),
                 lands_on=landing_day(_dated_on(unwritten), ctx.as_of),
                 transfer_id=None,

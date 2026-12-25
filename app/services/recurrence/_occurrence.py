@@ -48,13 +48,13 @@ What an occurrence IS, per unit
 * ``MONTH`` / ``YEAR`` -- the day ``starts_on`` names, in every
   *interval_n*-th month (or every *interval_n*-th YEAR, which is the same walk
   with a step of twelve), month-end clamped per month.  The day clamped from is
-  :attr:`ResolvedRecurrence.nominal_day` when ``starts_on``'s own month was too
+  :attr:`ResolvedStretch.nominal_day` when ``starts_on``'s own month was too
   short to hold it, and ``starts_on.day`` otherwise (ruling R-R3) -- which is
   what keeps a day-31 rule on the last day of every month instead of decaying
   to the 30th forever.  **Or the weekday ``starts_on`` names** -- "the third
   Tuesday", "the last Friday" -- when the rule reads its first date by its
   weekday (plan step R8-c).  All three are read through
-  :attr:`ResolvedRecurrence.month_coordinate`, the one place that join is
+  :attr:`ResolvedStretch.month_coordinate`, the one place that join is
   written, and walked by its shape's own day.
 * ``WEEK`` -- ``starts_on`` plus multiples of ``7 * interval_n`` days, through
   :data:`~app.utils.dates.CALENDAR_DATE_MAX`.  It was correct and unreachable
@@ -111,7 +111,7 @@ The per-month CEILING (plan step salary:R15-a, ruling R-SAL29)
 --------------------------------------------------------------
 
 A repeat by paycheck may admit at most N occurrences in any calendar month
-(:attr:`~app.services.recurrence.ResolvedRecurrence.max_per_month`): the month's
+(:attr:`~app.services.recurrence.ResolvedStretch.max_per_month`): the month's
 first N paydays on the owner's calendar, which :func:`_period_walk` numbers as it
 goes, dropping the rest before the closing bound.  No other unit takes one
 (ruling#6631).  It is how "every paycheck, at most 2 a month" says a payroll
@@ -280,8 +280,8 @@ Each occurrence's PLACE in its line (step#5216, ruling#5682)
 
 A schedule's line is its occurrences in order, 1st, 2nd, 3rd..., and the walk
 names each date's place in it (:class:`Occurrence`), counted from the place
-the schedule's current dates start at
-(:attr:`~._resolution.ResolvedRecurrence.starts_at_place`, ruling#5685).
+each set of the schedule's terms begins at
+(:attr:`~._stretch.ResolvedStretch.from_place`, ruling#5685).
 ruling#5682 is what the numbering is for: what the owner did to an
 occurrence -- paid it, deleted it, gave it its own price or date -- belongs
 to its place, so that a change of when bills fall due re-dates the same bills
@@ -317,7 +317,7 @@ states comes from the reference cache, loaded once per process
 """
 from collections.abc import Iterator
 from datetime import date
-from itertools import islice
+from itertools import chain, islice
 from typing import NamedTuple
 
 from app.enums import (
@@ -325,17 +325,20 @@ from app.enums import (
     RecurrenceUnitEnum,
 )
 from app.exceptions import ShekelError
+from app.services.card_statement import DueDateSchedule
 from app.services.pay_calendar import (
     PayCalendar,
     paydays_from,
     paydays_in_month_through,
 )
+from app.services.recurrence._closing import Closing
 from app.services.recurrence._months import (
     month_ordinal,
     months_per_step,
     walk_months,
 )
 from app.services.recurrence._resolution import ResolvedRecurrence
+from app.services.recurrence._stretch import ResolvedStretch
 from app.utils.dates import CALENDAR_DATE_MAX, DAYS_PER_WEEK
 
 
@@ -368,7 +371,7 @@ class Occurrence(NamedTuple):
 
     Attributes:
         place_in_line: Its place in the line, counted from
-            :attr:`~._resolution.ResolvedRecurrence.starts_at_place` over
+            :attr:`~._stretch.ResolvedStretch.from_place` over
             every date the walk names.
         day: The date the cadence names.  For the ``PERIOD`` unit the
             paycheck's own payday, or the day typed for the first; see the
@@ -385,7 +388,7 @@ def _week_walk(anchor: date, interval_n: int) -> Iterator[date]:
     **Bounded at** :data:`~app.utils.dates.CALENDAR_DATE_MAX` **on day
     ORDINALS, exactly as** :func:`~._months.walk_months` **bounds the month
     walk on month ordinals** (plan step R8-b), so the three walks stop at one
-    day and :func:`_bounded` stays the only place a RULE's bound is applied.
+    day and :func:`_of_terms` stays the only place a RULE's bound is applied.
     It was bounded by ``date`` itself until the unit became authorable, and
     that was two 500s waiting on the preview and on save: the stride was a
     ``timedelta``, which raises ``OverflowError`` for an interval the form's
@@ -412,7 +415,7 @@ def _week_walk(anchor: date, interval_n: int) -> Iterator[date]:
 
 
 def _period_walk(
-    resolved: ResolvedRecurrence, calendar: PayCalendar,
+    terms: ResolvedStretch, calendar: PayCalendar,
 ) -> Iterator[date]:
     """Yield the payday of every paycheck this rule fires in.
 
@@ -461,7 +464,7 @@ def _period_walk(
     in-phase paycheck only when it is also its month's first, so a month whose
     first payday is out of phase gets none.  No consumer composes the two.
 
-    **Before :func:`_numbered` and :func:`_bounded`, and the order is the
+    **Before :func:`_numbered` and :func:`_of_terms`, and the order is the
     semantics.**  A count bound counts occurrences the cadence NAMES (ruling
     R-R6), and an occurrence the ceiling drops is one the rule does not name
     -- so it takes no place in the line (step#5216), and "at most 2 a month,
@@ -476,16 +479,16 @@ def _period_walk(
     set-valued placement would make one occurrence two rows.
 
     Args:
-        resolved: The recurrence's two-axis meaning.
+        terms: The terms, repeating by paycheck.
         calendar: The owner's pay-period schedule.
 
     Yields:
         Qualifying paydays, ascending, through
         :data:`~app.utils.dates.CALENDAR_DATE_MAX`, where the other walks stop.
     """
-    ceiling = resolved.max_per_month
-    numbered = _numbered_in_month(calendar, resolved.starts_on)
-    for payday, position in islice(numbered, 0, None, resolved.interval_n):
+    ceiling = terms.max_per_month
+    numbered = _numbered_in_month(calendar, terms.starts_on)
+    for payday, position in islice(numbered, 0, None, terms.interval_n):
         if ceiling is None or position <= ceiling:
             yield payday
 
@@ -522,7 +525,9 @@ def _numbered_in_month(
         yield payday, position
 
 
-def _due_date_walk(resolved: ResolvedRecurrence) -> Iterator[date]:
+def _due_date_walk(
+    terms: ResolvedStretch, due_dates: DueDateSchedule | None,
+) -> Iterator[date]:
     """Yield every statement due date on or after ``starts_on``, ascending.
 
     The ``DUE_DATE`` unit's occurrences (plan step credit_card:CC-6): the
@@ -531,11 +536,11 @@ def _due_date_walk(resolved: ResolvedRecurrence) -> Iterator[date]:
     :data:`~app.utils.dates.CALENDAR_DATE_MAX`, as the three siblings do.
 
     Args:
-        resolved: A due-date repeat's two-axis meaning, its card's schedule
-            attached.
+        terms: A due-date repeat's terms.
+        due_dates: Its card's schedule.
 
     Returns:
-        The due dates on or after ``resolved.starts_on``.
+        The due dates on or after ``terms.starts_on``.
 
     Raises:
         RecurrenceGenerationError: When the schedule is not attached.  The
@@ -543,21 +548,21 @@ def _due_date_walk(resolved: ResolvedRecurrence) -> Iterator[date]:
             without it came round that door, and walking it as empty would
             read as a card payment that never falls due.
     """
-    if resolved.due_dates is None:
+    if due_dates is None:
         raise RecurrenceGenerationError(
             f"a repeat on each statement's due date starting "
-            f"{resolved.starts_on} was walked without its card's due dates.  "
+            f"{terms.starts_on} was walked without its card's due dates.  "
             f"The read pass attaches them (BalanceContext.resolved_for); a "
             f"value resolved round it has no dates to walk, and walking none "
             f"would read as a card payment that never falls due."
         )
-    return resolved.due_dates.on_or_after(resolved.starts_on)
+    return due_dates.on_or_after(terms.starts_on)
 
 
 def _unbounded(
-    resolved: ResolvedRecurrence, calendar: PayCalendar,
+    terms: ResolvedStretch, calendar: PayCalendar, due_dates: DueDateSchedule | None,
 ) -> Iterator[date]:
-    """Return every occurrence the rule names, before any closing bound.
+    """Return every date one set of terms names, before any closing bound.
 
     Total over :class:`~app.enums.RecurrenceUnitEnum`: every member has a
     walk, and an unrecognised value raises rather than returning an empty
@@ -565,8 +570,9 @@ def _unbounded(
     is part of what a rule names, and the paycheck walk applies it itself.
 
     Args:
-        resolved: The recurrence's two-axis meaning.
+        terms: The terms.
         calendar: The owner's pay-period schedule.
+        due_dates: The card's due dates, for a repeat on them.
 
     Returns:
         An ascending iterator of occurrence dates, unbounded for every unit in
@@ -578,20 +584,22 @@ def _unbounded(
         plan step R8-b).
 
     Raises:
-        RecurrenceGenerationError: When *resolved* names a unit this engine
+        RecurrenceGenerationError: When *terms* name a unit this engine
             does not walk.
     """
-    if resolved.unit is RecurrenceUnitEnum.PERIOD:
-        return _period_walk(resolved, calendar)
-    return _dated_walk(resolved)
+    if terms.unit is RecurrenceUnitEnum.PERIOD:
+        return _period_walk(terms, calendar)
+    return _dated_walk(terms, due_dates)
 
 
-def _dated_walk(resolved: ResolvedRecurrence) -> Iterator[date]:
+def _dated_walk(
+    terms: ResolvedStretch, due_dates: DueDateSchedule | None,
+) -> Iterator[date]:
     """Return the raw dates of a unit whose occurrences are not paydays.
 
     Args:
-        resolved: The recurrence's two-axis meaning, its unit any but
-            ``PERIOD``.
+        terms: The terms, their unit any but ``PERIOD``.
+        due_dates: The card's due dates, for a repeat on them.
 
     Returns:
         The dates its cadence names, ascending, before any bound.
@@ -599,11 +607,11 @@ def _dated_walk(resolved: ResolvedRecurrence) -> Iterator[date]:
     Raises:
         RecurrenceGenerationError: See :func:`_unbounded`.
     """
-    unit = resolved.unit
+    unit = terms.unit
     if unit is RecurrenceUnitEnum.WEEK:
-        return _week_walk(resolved.starts_on, resolved.interval_n)
+        return _week_walk(terms.starts_on, terms.interval_n)
     if unit is RecurrenceUnitEnum.DUE_DATE:
-        return _due_date_walk(resolved)
+        return _due_date_walk(terms, due_dates)
     # The day of each month the rule MEANS, read through the ONE accessor that
     # joins ``starts_on`` to ``nominal_day`` and the weekday reading (plan
     # steps R7a and R8-c).  It was open-coded here until the display describer
@@ -614,7 +622,7 @@ def _dated_walk(resolved: ResolvedRecurrence) -> Iterator[date]:
     # after the two returns above means a unit this engine has no walk for
     # -- so ONE refusal covers both, and ``walk_months`` is never handed a
     # ``None`` to fail on three frames down with a bare ``TypeError``.
-    coordinate = resolved.month_coordinate
+    coordinate = terms.month_coordinate
     if coordinate is None:
         raise RecurrenceGenerationError(
             f"recurrence unit {unit!r} has no occurrence walk: it is not "
@@ -649,14 +657,14 @@ def _dated_walk(resolved: ResolvedRecurrence) -> Iterator[date]:
     # this project removes rather than tests, and an adversarial review of plan
     # step R7b-1 named it: the fact has one home, so the state is
     # unconstructible rather than merely unreached.
-    start = month_ordinal(resolved.starts_on)
+    start = month_ordinal(terms.starts_on)
     return walk_months(
-        start, coordinate.date_in, months_per_step(unit, resolved.interval_n),
+        start, coordinate.date_in, months_per_step(unit, terms.interval_n),
     )
 
 
 def _opened(
-    admitted: Iterator[date], resolved: ResolvedRecurrence,
+    admitted: Iterator[date], terms: ResolvedStretch,
 ) -> Iterator[date]:
     """Yield each of *admitted*, none before the day the first is due.
 
@@ -669,88 +677,81 @@ def _opened(
     past that paycheck, so the dates stay in order.
 
     Args:
-        admitted: The rule's dates after its ceiling, ascending.
-        resolved: The recurrence, read for the day it starts.
+        admitted: The dates of *terms* after their ceiling, ascending.
+        terms: The terms, read for the day they start.
 
     Yields:
         The days its occurrences are due, ascending.
     """
     for day in admitted:
-        yield max(day, resolved.starts_on)
+        yield max(day, terms.starts_on)
 
 
 def _numbered(
-    admitted: Iterator[date], resolved: ResolvedRecurrence,
+    admitted: Iterator[date], terms: ResolvedStretch,
 ) -> Iterator[Occurrence]:
     """Yield each of *admitted* with its place in the schedule's line.
 
     **The one place a place is given** (step#5216), for every unit alike:
-    the first date the walk names holds
-    :attr:`~._resolution.ResolvedRecurrence.starts_at_place` and each after
+    the first date *terms* name holds
+    :attr:`~._stretch.ResolvedStretch.from_place` and each after
     it the next place.  After the walk's ceiling, so an occurrence the
     per-month ceiling drops takes no place, as it takes none of a count;
-    before :func:`_bounded`, so a count bound stops at a place.
+    before :func:`_of_terms` asks the closing, so a count bound stops at a place.
 
     Args:
-        admitted: The days the rule's occurrences are due (:func:`_opened`), ascending.
-        resolved: The recurrence, carrying its starting place.
+        admitted: The days the terms' occurrences are due (:func:`_opened`), ascending.
+        terms: The terms, carrying their first place.
 
     Yields:
         One :class:`Occurrence` per date, places consecutive and ascending.
     """
-    for place_in_line, day in enumerate(
-        admitted, start=resolved.starts_at_place,
-    ):
+    for place_in_line, day in enumerate(admitted, start=terms.from_place):
         yield Occurrence(place_in_line=place_in_line, day=day)
 
 
-def _bounded(
-    numbered: Iterator[Occurrence], resolved: ResolvedRecurrence, through: date,
+def _of_terms(
+    terms: ResolvedStretch, walk: Iterator[date], closing: Closing, through: date,
 ) -> Iterator[Occurrence]:
-    """Yield from *numbered* until the first occurrence past any stopping bound.
+    """Yield the occurrences of one set of *resolved*'s terms, stopped by any bound.
 
     The ONE place a bound is applied, so the four walks cannot come to
-    disagree about what a closing bound means.  Every walk is ascending, so the
-    first occurrence the bound refuses is also the last one to check.
+    disagree about what a closing bound means.
 
-    **Two branches until plan step R7b-3, and now none.**  It tested
-    ``end_date`` and ``max_occurrences`` separately and tested BOTH even though
-    ``ck_recurrence_rules_single_end_bound`` refuses the pair, "because a value
-    built in memory is not the table".  The bound is one value with three
-    shapes now (:class:`~app.services.recurrence.EndBound`), so there is no
-    pair to be defensive about and no shape this loop can fail to handle: a
-    bound plan step R8 adds arrives with its own
-    :meth:`~app.services.recurrence.EndBound.admits`, and this function does
-    not change for it.
+    **What stops one set of terms stops the rest of THAT set, and never the line's**
+    (step#5218).  Within a set, dates and places rise together, so the first occurrence
+    past *through*, past the set's last place or refused by the closing is the last one
+    worth asking about.  Across sets the dates can fall as the places rise: rent of
+    $1,200.00 due Feb 25, still unpaid, then the 10th from Mar 10, then a next due typed as
+    Feb 20 for the 3rd, puts the 3rd before the 2nd.
 
     **It asks the whole CLOSING since plan step R7d-d, and gained no
     parameter doing it.**  A definition can be stopped by something it did not
     author -- a recurring transfer into a loan stops when the debt does -- and
-    that stop is now carried by the value this function already reads
+    that stop is carried by the value this function already reads
     (:class:`~app.services.recurrence.Closing`) rather than threaded past it.
     The alternative considered and refused was an optional ``narrowed_by=``
     argument here: it would have left every walking caller one forgotten
     keyword away from a plausible answer that admits occurrences the loan does
     not, with nothing to raise on.  A value cannot be forgotten.
 
-    **A count bound stops at a place since step#5216**, and it counted the
-    occurrences this loop had yielded until then.  The two agree while the
-    walk starts at the line's first place; a line whose current dates start
+    **A count bound stops at a place** (step#5216): a line whose current dates start
     later has spent the places before it, so "after 12 times" re-dated from
     the 6th place walks seven more, not twelve.
 
     Args:
-        numbered: The rule's occurrences, placed in their line, ascending.
-        resolved: The recurrence's two-axis meaning, carrying the closing.
+        terms: The set of terms.
+        walk: Every date they name, ascending (:func:`_unbounded`).
+        closing: What stops the line.
         through: The last day the caller asked about.
 
     Yields:
-        The bounded occurrences, ascending.
+        The occurrences, ascending by place and by date.
     """
-    for occurrence in numbered:
-        if occurrence.day > through:
+    for occurrence in _numbered(_opened(walk, terms), terms):
+        if occurrence.day > through or not terms.names(occurrence.place_in_line):
             return
-        if not resolved.closing.admits(
+        if not closing.admits(
             place_in_line=occurrence.place_in_line, occurrence=occurrence.day,
         ):
             return
@@ -772,7 +773,7 @@ def _require_generable(resolved: ResolvedRecurrence) -> None:
     one thing twice, which the schema could not fully express and so a guard
     stood in for.  That step completes ``ck_recurrence_stretches_nominal_day`` with
     the clamp equality and moves the in-memory half into
-    :meth:`~._resolution.ResolvedRecurrence.__post_init__`, so the value cannot
+    :meth:`~._stretch.ResolvedStretch.__post_init__`, so the value cannot
     exist and there is no state for a walk-time fence to catch.  A guard whose
     only reachability condition is "somebody built the pair by hand" is the
     fence this project removes rather than tests.
@@ -781,22 +782,35 @@ def _require_generable(resolved: ResolvedRecurrence) -> None:
         resolved: The recurrence's two-axis meaning.
 
     Raises:
-        RecurrenceGenerationError: When *resolved* asks for a business-day
-            shift (plan step R8 is its first author), or when its interval is
+        RecurrenceGenerationError: When any of its terms ask for a business-day
+            shift (plan step R8 is its first author), or hold an interval that is
             not positive.
     """
-    if resolved.shift is not BusinessDayShiftEnum.NONE:
+    for terms in resolved.stretches:
+        _require_walkable(terms)
+
+
+def _require_walkable(terms: ResolvedStretch) -> None:
+    """Refuse one set of terms this engine cannot honour (:func:`_require_generable`).
+
+    Args:
+        terms: The terms.
+
+    Raises:
+        RecurrenceGenerationError: See :func:`_require_generable`.
+    """
+    if terms.shift is not BusinessDayShiftEnum.NONE:
         raise RecurrenceGenerationError(
-            f"business-day shift {resolved.shift!r} is not implemented: plan "
+            f"business-day shift {terms.shift!r} is not implemented: plan "
             f"step R8 adds the weekend/holiday adjustment, and it needs a "
             f"holiday source this step does not have.  Generating the "
             f"unshifted dates instead would silently date every occurrence "
             f"on a day the rule says it does not fall on."
         )
-    if resolved.interval_n < 1:
+    if terms.interval_n < 1:
         raise RecurrenceGenerationError(
             f"recurrence interval_n must be positive, got "
-            f"{resolved.interval_n}.  A non-positive interval emits the same "
+            f"{terms.interval_n}.  A non-positive interval emits the same "
             f"date forever, so this is refused rather than allowed to spin; "
             f"ck_recurrence_stretches_positive_interval and "
             f"app.services.recurrence.resolve both refuse it upstream, so "
@@ -810,17 +824,23 @@ def occurrences(
     *,
     through: date,
 ) -> Iterator[Occurrence]:
-    """Return the occurrences this recurrence names, ascending, through *through*.
+    """Return the occurrences this line names through *through*, in the order of their places.
 
-    The forward half of the redesign's generation model.  Walks the rule's own
-    cadence from :attr:`ResolvedRecurrence.starts_on` under the value's
-    per-month ceiling (:func:`_unbounded`, plan step salary:R15-a), gives its
-    first the day it is due (:func:`_opened`) and each date its place in the
-    schedule's line (:func:`_numbered`, step#5216), then applies its whole
+    The forward half of the redesign's generation model.  Walks each set of the line's
+    terms in turn (step#5218, ruling#5374): its own
+    cadence from its :attr:`~._stretch.ResolvedStretch.starts_on` under its
+    per-month ceiling (:func:`_unbounded`, plan step salary:R15-a), its
+    first given the day it is due (:func:`_opened`) and each date its place in the
+    schedule's line (:func:`_numbered`, step#5216), through the last place it governs; then
+    the line's whole
     :attr:`~ResolvedRecurrence.closing` -- the bound its owner authored AND any
-    stop derived from its destination -- and the caller's window.  See the
-    module docstring for what an occurrence IS under each unit, and for what
+    stop derived from its destination -- and the caller's window (:func:`_of_terms`).  See
+    the module docstring for what an occurrence IS under each unit, and for what
     its place keeps.
+
+    **Ascending by PLACE, and by date only within one set of terms**: a bill still unpaid
+    from before a change of day can be due after the next one.  A reader that wants the
+    next by date asks for the least date.
 
     **"Nothing before ``starts_on``" holds for EVERY unit, since plan step
     R7c-b.**  It held for the calendar units only while the ``PERIOD`` unit
@@ -860,10 +880,10 @@ def occurrences(
             does not terminate.
 
     Returns:
-        An ascending iterator of :class:`Occurrence` values, each date with
-        its place in the line, the places consecutive from
-        :attr:`ResolvedRecurrence.starts_at_place`.  Empty when *through*
-        precedes the anchor, when the value's closing admits none of
+        An iterator of :class:`Occurrence` values, each date with
+        its place in the line, ascending by place, consecutive within a set of terms from
+        its :attr:`~._stretch.ResolvedStretch.from_place`.  Empty when *through*
+        precedes every set's first date, when the value's closing admits none of
         them, or -- for the ``PERIOD`` unit -- when the owner has no payday at
         all.  **It is COMPLETE through *through* since plan step R16-b-1**, up to
         :data:`~app.utils.dates.CALENDAR_DATE_MAX`, past which this application
@@ -879,9 +899,13 @@ def occurrences(
             with no walk (:func:`_unbounded`).
     """
     _require_generable(resolved)
-    return _bounded(
-        _numbered(_opened(_unbounded(resolved, calendar), resolved), resolved),
-        resolved, through,
+    # A list, so that a set with no walk is refused here and not at its first date.
+    walks = [
+        (terms, _unbounded(terms, calendar, resolved.due_dates))
+        for terms in resolved.stretches
+    ]
+    return chain.from_iterable(
+        _of_terms(terms, walk, resolved.closing, through) for terms, walk in walks
     )
 
 

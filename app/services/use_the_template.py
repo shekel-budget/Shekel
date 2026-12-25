@@ -41,7 +41,6 @@ from app.services.definition_unarchive import (
     unarchive_scope_on,
 )
 from app.services.generation_schedule import GenerationSchedule
-from app.services.recurrence import RowsComeOn
 from app.services.recurring_definition import read_definition
 from app.utils.balance_predicates import is_projected_clause
 
@@ -211,6 +210,8 @@ def _keeps_its_place(
       :func:`~app.services._occurrence_claims.answer_key`): its place in its schedule's
       line, so a row whose line's dates moved is still its line's, and one with no place is
       not (:mod:`app.services.line_start`).
+    * **One on a day of its own is asked by that day**
+      (:meth:`~app.services._line_dates.LineDates.is_on_its_own_day`), as the pass asks it.
     * **An occurrence the definition's books drop is still named.**  Such a row stays where it
       is because that is why the page offers it no move (ruling **R-PC99**).
     * **A row left over from an ended paycheck stays whatever the rule names**
@@ -230,16 +231,11 @@ def _keeps_its_place(
     if row.occurs_on is None:
         return True
     reading = read_definition(row.template, ctx)
-    # Asked as of a save that changes when the bill ends, which may be this one: a bill from
-    # before the current dates that the end does not reach is handed back without its hold,
-    # and the pass that follows, which knows what the save changed, drops it or leaves it due.
-    dates = LineDates.of(
-        reading, ctx.calendar(), ctx.as_of,
-        comes_on=RowsComeOn(ctx.as_of, changes_the_end=True),
-    )
-    if dates is not None and dates.leaves_on_its_own_day(row):
-        return True
-    if any(
+    dates = LineDates.of(reading, ctx.calendar(), ctx.as_of)
+    if dates is not None and dates.is_on_its_own_day(row):
+        if dates.names(row):
+            return True
+    elif any(
         answer_key(row) in occurrence_keys(placement)
         for placement in (*reading.placements, *reading.below_the_books)
     ):

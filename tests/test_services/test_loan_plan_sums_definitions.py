@@ -535,7 +535,7 @@ class TestTheEstimateIsWhatGenerationWouldWrite:
             # first paycheck starting on or after it).
             assert payment.due_date == compute_due_date(
                 template.recurrence_rule, period.start_date.replace(day=1),
-                period,
+                period, place_in_line=None,
             )
         assert any(p.due_date.day != 1 for p in estimates), (
             "a payday-dated estimate must differ from the occurrence on the 1st"

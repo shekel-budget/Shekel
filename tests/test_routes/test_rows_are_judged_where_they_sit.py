@@ -174,7 +174,7 @@ class TestTheOldAccountsRestatement:
             moved_id = rows[0].template_id
             _moved_to_a_new_account(seed_user, rows[0].template)
             _db.session.commit()
-            real = planned_rows_books.recurrence_spec
+            real = planned_rows_books.authored_line
 
             def unreadable_for_the_moved(rule):
                 if rule.transaction_template_id == moved_id:
@@ -182,7 +182,7 @@ class TestTheOldAccountsRestatement:
                 return real(rule)
 
             monkeypatch.setattr(
-                planned_rows_books, "recurrence_spec", unreadable_for_the_moved,
+                planned_rows_books, "authored_line", unreadable_for_the_moved,
             )
 
             outcome = apply_opening_restatement(

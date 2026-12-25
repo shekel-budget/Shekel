@@ -20,6 +20,7 @@ from tests._test_helpers import (
     bind_rule_to_loan,
     create_settled_transfer,
     make_cadence_rule,
+    state_end,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 
@@ -188,7 +189,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         params = load_loan_params(acct.id)
         first_installment = rule.newest.starts_on
         assert first_installment.day == params.payment_day
-        rule.end_date = first_installment + timedelta(days=2)
+        state_end(rule, end_date=first_installment + timedelta(days=2))
         db.session.commit()
         payment_day_before = params.payment_day
         term_before = params.term_months

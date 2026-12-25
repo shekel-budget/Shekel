@@ -19,6 +19,7 @@ the pure package.  Pinned here:
 * its words and its yearly count.
 """
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
@@ -37,7 +38,6 @@ from app.services.recurrence import (
     RecurrenceGenerationError,
     RecurrenceResolutionError,
     RecurrenceSpec,
-    ResolvedRecurrence,
     describe,
     has_day_of_month_coordinate,
     occurrence_placements,
@@ -81,7 +81,7 @@ def _spec(**overrides):
 def _resolved_with_dates(**overrides):
     """The spec resolved and its card's schedule attached, as the read pass will."""
     resolved = resolve(_spec(**overrides), _CALENDAR)
-    return ResolvedRecurrence(**{**resolved.__dict__, "due_dates": _SCHEDULE})
+    return replace(resolved, due_dates=_SCHEDULE)
 
 
 class TestTheRepeatResolves:
@@ -95,10 +95,10 @@ class TestTheRepeatResolves:
         """
         resolved = resolve(_spec(), _CALENDAR)
 
-        assert resolved.unit is RecurrenceUnitEnum.DUE_DATE
-        assert resolved.starts_on == _PAYCHECK_START
-        assert resolved.interval_n == 1
-        assert resolved.placement is PeriodPlacementEnum.CONTAINING_DATE
+        assert resolved.newest.unit is RecurrenceUnitEnum.DUE_DATE
+        assert resolved.newest.starts_on == _PAYCHECK_START
+        assert resolved.newest.interval_n == 1
+        assert resolved.newest.placement is PeriodPlacementEnum.CONTAINING_DATE
         assert resolved.due_dates is None
 
     @pytest.mark.parametrize("interval_n", [2, 3])
@@ -136,7 +136,7 @@ class TestTheRepeatResolves:
         )
 
         with pytest.raises(RecurrenceResolutionError, match="due dates"):
-            ResolvedRecurrence(**{**monthly.__dict__, "due_dates": _SCHEDULE})
+            replace(monthly, due_dates=_SCHEDULE)
 
 
 class TestTheWalk:
@@ -168,10 +168,9 @@ class TestTheWalk:
     def test_a_count_counts_due_dates(self):
         """Three occurrences: Dec 15, Jan 15, Feb 15."""
         resolved = _resolved_with_dates()
-        resolved = ResolvedRecurrence(**{
-            **resolved.__dict__,
-            "closing": Closing(authored=EndsAfterOccurrences(3)),
-        })
+        resolved = replace(
+            resolved, closing=Closing(authored=EndsAfterOccurrences(3)),
+        )
 
         assert [occurrence.day for occurrence in occurrences(
             resolved, _CALENDAR, through=date(2027, 6, 30),

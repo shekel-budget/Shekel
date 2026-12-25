@@ -19,6 +19,7 @@ from tests._ledger_reads import posted_loan_balance_at
 from tests._test_helpers import (
     create_settled_transfer,
     make_transfer_template,
+    state_end,
 )
 
 from ._helpers import _create_auto_loan
@@ -161,7 +162,7 @@ class TestLoanSetup:
             seed_user, db,
         )
         rule = template.recurrence_rule
-        rule.end_date = date(2026, 1, 16)
+        state_end(rule, end_date=date(2026, 1, 16))
         db.session.commit()
 
         resp = auth_client.post(

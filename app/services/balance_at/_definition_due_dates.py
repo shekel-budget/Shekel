@@ -47,26 +47,26 @@ from app.services.account_projection import is_revolving
 from app.services.card_statement import DueDateSchedule
 from app.services.card_terms import load_card_term_versions
 from app.services.recurrence import (
+    AuthoredLine,
     RecurrenceResolutionError,
-    RecurrenceSpec,
     follows_card_due_dates,
 )
 from app.services.recurring_transfer_query import destination_account
 
 
 def definition_due_dates(
-    spec: RecurrenceSpec, definition: object | None,
+    line: AuthoredLine, definition: object | None,
     memo: "dict[int, DueDateSchedule]",
 ) -> DueDateSchedule | None:
-    """Return the card's due dates *spec* walks, or ``None`` for any other repeat.
+    """Return the card's due dates *line* walks, or ``None`` for one that walks none.
 
     Each card's terms are read once per *memo* -- the caller's, one per read
     pass -- so a render resolving several repeats into one card pays one
     read, and the value handed back for two of them is the same schedule.
 
     Args:
-        spec: The authored recurrence.  Only its unit is read: every unit but
-            the due date answers ``None`` without a query.
+        line: The authored line.  Only its units are read: a line none of whose terms
+            repeat on the due date answers ``None`` without a query.
         definition: What moves the money: a transfer template, the form
             preview's unsaved definition, or anything else
             :func:`~app.services.recurring_transfer_query.destination_account`
@@ -78,14 +78,14 @@ def definition_due_dates(
 
     Returns:
         The destination card's :class:`~app.services.card_statement.DueDateSchedule`
-        for a repeat on each statement's due date; ``None`` for every other
-        unit.
+        where any of its terms repeat on each statement's due date; ``None`` for every
+        other line.
 
     Raises:
         RecurrenceResolutionError: A due-date repeat whose destination is not
             a configured card: none named, not revolving, or no terms.
     """
-    if not follows_card_due_dates(spec.unit):
+    if not any(follows_card_due_dates(unit) for unit in line.units):
         return None
     card = destination_account(definition)
     if card is None:

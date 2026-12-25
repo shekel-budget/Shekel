@@ -44,6 +44,7 @@ from ._card_payment_rule import (
     _asked_of,
     _CardTerms,
     _end_of_the_statement,
+    _FiledAt,
     _Payment,
     _payment_of,
     _PricedPayment,
@@ -76,7 +77,7 @@ def row_payment(
     """
     return _payment_of(
         xfer.template,
-        calendar.require_period(FiledRow.for_row(xfer)),
+        _FiledAt(calendar.require_period(FiledRow.for_row(xfer)), xfer.place_in_line),
         dated_on=dated_on, lands_on=lands_on, transfer_id=xfer.id,
     )
 

@@ -100,6 +100,7 @@ from app.services.recurrence import (
     EndBound,
     MonthReading,
     RecurrenceSubmission,
+    SettledPlaces,
     SubmittedCadence,
     Unset,
     stored_cadence,
@@ -652,7 +653,7 @@ def left_to_its_loan(submission: RecurrenceSubmission) -> RecurrenceSubmission:
         is not the loan's payment's to keep.
     """
     return replace(
-        submission, starts_on=UNSET, reading=UNSET, starts_at_place=UNSET,
+        submission, starts_on=UNSET, reading=UNSET, places=SettledPlaces(),
         end_bound=NEVER_ENDS,
     )
 

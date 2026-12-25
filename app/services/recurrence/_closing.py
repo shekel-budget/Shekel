@@ -101,6 +101,7 @@ from app.services.recurrence._bounds import (
     EndBound,
     date_bound_has_closed,
 )
+from app.services.recurrence._spec import FIRST_PLACE_IN_LINE
 from app.services.recurrence._window import ends_before_its_first
 
 if TYPE_CHECKING:  # pragma: no cover -- typing only: _resolution imports this module
@@ -152,8 +153,8 @@ class DerivedStop(ABC):
     def admits(self, occurrence: date) -> bool:
         """Return whether the derived source still covers *occurrence*.
 
-        **Every occurrence walk in this project is ASCENDING, so the first
-        ``False`` is also the last one worth asking about**: a caller STOPS
+        **One set of terms names its dates in ASCENDING order, so the first
+        ``False`` is also the last one worth asking it about**: a walk of them STOPS
         rather than skipping, and a shape answering ``False`` for one
         occurrence and ``True`` for a later one would be a stop that reopens.
         Stated here because it is a contract over all three shapes rather than a
@@ -408,7 +409,9 @@ def stop_on_closing_date(
     if closes is None:
         return INDEFINITE
     if ends_before_its_first(
-        closes, starts_on=resolved.starts_on, starts_at_place=resolved.starts_at_place,
+        closes,
+        starts_on=resolved.newest.starts_on,
+        starts_at_place=resolved.newest.from_place,
     ):
         return EMPTY
     return ClosesOn(on=closes)
@@ -466,34 +469,59 @@ class Closing:
             into a savings account has no derived stop.  It is NOT a fifth
             :class:`DerivedStop` shape: the three shapes are the answers a
             source gives, and having no source is not one of them.
+        stops_from: The first place in the line *authored* may stop (step#5218,
+            ``recurrence_rules.end_from_place``).  $50.00 a week, Feb 28's unpaid, then
+            $200.00 every paycheck from Mar 1, ended Feb 28: new paydays move Mar 1 to
+            Feb 27 and the end to Feb 26, and Feb 28's $50.00 is still owed; its owner
+            typing Feb 26 drops it.  Its date is the same either way.
+        derived_from: The first place *derived* may stop, the newest terms' own: a payment
+            still owed under the loan's older dates is not one its payoff takes away.
     """
 
     authored: EndBound
     derived: DerivedStop | None = None
+    stops_from: int = FIRST_PLACE_IN_LINE
+    derived_from: int = FIRST_PLACE_IN_LINE
+
+    def end_admits(self, *, place_in_line: int, occurrence: date) -> bool:
+        """Return whether the end the OWNER stated leaves *occurrence*.
+
+        Args:
+            place_in_line: Its place in the schedule's line.
+            occurrence: Its date.
+
+        Returns:
+            ``True`` for every place before :attr:`stops_from`, and for one :attr:`authored`
+            admits.
+        """
+        return place_in_line < self.stops_from or self.authored.admits(
+            place_in_line=place_in_line, occurrence=occurrence,
+        )
 
     def admits(self, *, place_in_line: int, occurrence: date) -> bool:
         """Return whether an occurrence walk may still emit *occurrence*.
 
-        BOTH must allow it.  The signature is
+        BOTH must allow it, each from the first place it may stop.  The signature is
         :meth:`~app.services.recurrence.EndBound.admits`'s unchanged, so the
         walk that already asked the authored bound asks this instead and no
         call site learns a new shape.
 
         Args:
             place_in_line: The occurrence's place in its schedule's line
-                (step#5216) -- what a count bound stops at.  A derived stop
-                never reads it: nothing outside the rule counts the rule's
-                own firings.
+                (step#5216): what a count bound stops at, and what each stop is held to
+                the first place of.
             occurrence: The date being considered.
 
         Returns:
-            ``True`` while every stop this holds is still open.
+            ``True`` while no stop this holds stops it.
         """
-        if not self.authored.admits(
-            place_in_line=place_in_line, occurrence=occurrence,
-        ):
+        if not self.end_admits(place_in_line=place_in_line, occurrence=occurrence):
             return False
-        return self.derived is None or self.derived.admits(occurrence)
+        return (
+            self.derived is None
+            or place_in_line < self.derived_from
+            or self.derived.admits(occurrence)
+        )
 
     def has_closed(
         self, *, on: date, reading: Callable[[], BoundReading],

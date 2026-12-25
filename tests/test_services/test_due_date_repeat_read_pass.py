@@ -46,6 +46,7 @@ from app.services.card_terms import load_card_term_versions, set_terms
 from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
+    AuthoredLine,
     RecurrenceResolutionError,
     RecurrenceSpec,
     author_rule,
@@ -196,7 +197,7 @@ class TestThePassAttachesTheCardsDates:
                 starts_on=date(2026, 1, 27),
             )
 
-            resolved = ctx.resolved_for(monthly, UnsavedDefinition(
+            resolved = ctx.resolved_for(AuthoredLine(monthly), UnsavedDefinition(
                 to_account_id=card.id, from_account_id=seed_user["account"].id,
             ))
 
@@ -272,7 +273,7 @@ class TestARepeatPayingNoCardIsRefused:
                 RecurrenceResolutionError,
                 match=f"pays account {savings.id}, which is not a credit card",
             ):
-                ctx.resolved_for(_due_date_spec(seed_user), UnsavedDefinition(
+                ctx.resolved_for(AuthoredLine(_due_date_spec(seed_user)), UnsavedDefinition(
                     to_account_id=savings.id,
                     from_account_id=seed_user["account"].id,
                 ))
@@ -287,7 +288,7 @@ class TestARepeatPayingNoCardIsRefused:
                 RecurrenceResolutionError,
                 match=f"pays card {card.id}, which has no terms yet",
             ):
-                ctx.resolved_for(_due_date_spec(seed_user), UnsavedDefinition(
+                ctx.resolved_for(AuthoredLine(_due_date_spec(seed_user)), UnsavedDefinition(
                     to_account_id=card.id,
                     from_account_id=seed_user["account"].id,
                 ))
@@ -313,7 +314,7 @@ class TestARepeatPayingNoCardIsRefused:
             )
 
             with pytest.raises(RecurrenceResolutionError, match="pays no account"):
-                ctx.resolved_for(_due_date_spec(seed_user), definition)
+                ctx.resolved_for(AuthoredLine(_due_date_spec(seed_user)), definition)
 
     def test_the_refusal_is_not_memoised(self, app, seed_user):
         """Terms stated after a refusal on the same pass are read on the next ask."""
@@ -324,12 +325,12 @@ class TestARepeatPayingNoCardIsRefused:
                 to_account_id=card.id, from_account_id=seed_user["account"].id,
             )
             with pytest.raises(RecurrenceResolutionError):
-                ctx.resolved_for(_due_date_spec(seed_user), definition)
+                ctx.resolved_for(AuthoredLine(_due_date_spec(seed_user)), definition)
 
             set_terms(card.id, card.user_id, _TERMS_FROM, _terms(27, 22))
             db.session.flush()
 
-            resolved = ctx.resolved_for(_due_date_spec(seed_user), definition)
+            resolved = ctx.resolved_for(AuthoredLine(_due_date_spec(seed_user)), definition)
             assert resolved.due_dates == DueDateSchedule.of(
                 load_card_term_versions(card.id),
             )

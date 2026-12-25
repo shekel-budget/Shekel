@@ -27,7 +27,12 @@ from app.services.line_places import DefinitionLine
 from app.services.line_start import owner_records_among
 from app.services.off_schedule import unpaid_rows
 from app.services.pay_calendar import DerivedPeriod
-from app.services.recurrence import RecurrenceSubmission, ResolvedRecurrence
+from app.services.recurrence import (
+    OccurrencePlacement,
+    RecurrenceSubmission,
+    ResolvedRecurrence,
+    authored_line,
+)
 from app.services.recurring_definition import (
     UnsavedDefinition,
     resolved_submission,
@@ -55,12 +60,9 @@ class EditOnceSaved:
     rows: Mapping[int, Transaction | Transfer]
     not_written: Collection[int]
 
-    @property
-    def changes_the_end(self) -> bool:
-        """Whether the save changes when the definition ends, as its pass is told."""
-        return self.schedule.comes_on.changes_the_end
-
-    def day_of(self, row_id: int, paycheck: DerivedPeriod | None) -> date:
+    def day_of(
+        self, row_id: int, paycheck: DerivedPeriod | None, place_in_line: int | None,
+    ) -> date:
         """Return the day an unpaid row that answers the date it does now is due.
 
         Args:
@@ -68,6 +70,8 @@ class EditOnceSaved:
             paycheck: The one :attr:`repeat` funds its date in, or ``None`` where it keeps the
                 day it has.  A row in a paycheck that has ended keeps it too, whichever its
                 date is in (``recurrence_engine._pass._named_by``).
+            place_in_line: The place the save leaves it at, whose terms date it in
+                *paycheck*.
 
         Returns:
             The day, on the account the save leaves it on.
@@ -77,23 +81,24 @@ class EditOnceSaved:
             return day_due(row)
         if self.schedule.sits_out_of_reach(row, self.schedule.ctx.as_of):
             paycheck = None
-        return self.dating.of_a_kept_row(row, paycheck).day_named(
+        return self.dating.of_a_kept_row(row, paycheck, place_in_line).day_named(
             row.occurs_on, is_held=False,
         )
 
-    def day_of_one_added(self, day: date, paycheck: DerivedPeriod | None) -> date:
-        """Return the day the row the save, or a later pass, writes for *day* is due.
+    def day_of_one_added(self, placement: OccurrencePlacement) -> date:
+        """Return the day the row the save, or a later pass, writes for *placement* is due.
 
         Args:
-            day: One of :attr:`repeat`'s dates.
-            paycheck: The one that funds it, or ``None`` past the saved ones.
+            placement: One of :attr:`repeat`'s dates with the paycheck that funds it, or with
+                none past the saved ones.
 
         Returns:
             The day.
         """
-        if paycheck is None:
+        day = placement.occurrence
+        if placement.period is None:
             return day
-        return self.dating.of_an_added_row(day, paycheck).day_named(day, is_held=False)
+        return self.dating.of_an_added_row(placement).day_named(day, is_held=False)
 
 
 def once_saved(
@@ -118,8 +123,9 @@ def once_saved(
     """
     template, ctx = line.template, line.ctx
     comes_on = rows_an_edit_adds(template, ctx, submission, line.today)
+    rule = template.recurrence_rule
     repeat = resolved_submission(
-        submission.applied_to(template.recurrence_rule), left, ctx, comes_on,
+        authored_line(rule, submission.applied_to(rule)), left, ctx, comes_on,
     )
     schedule = GenerationSchedule.for_pass(
         ctx, comes_on=comes_on, takes_effect=TakesEffect(on=takes_effect_on),

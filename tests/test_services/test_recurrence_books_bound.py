@@ -53,6 +53,8 @@ from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
+    AuthoredLine,
+    Closing,
     EndsAfterOccurrences,
     RecurrenceSpec,
     RuleReading,
@@ -438,8 +440,8 @@ class TestTheRowDateIsOneDerivation:
                         for p in placed
                     ), "precondition: some row day differs from its occurrence"
                 for p in placed:
-                    assert resolved.row_date(p) == (
-                        compute_due_date(rule, p.occurrence, p.period)
+                    assert resolved.row_date(p) == compute_due_date(
+                        rule, p.occurrence, p.period, place_in_line=p.place_in_line,
                     ), name
 
 
@@ -488,12 +490,12 @@ class TestTheFloorIsTheAccounts:
                 from_account_id = seed_user["account"].id
                 to_account_id = destination.id
 
-            assert ctx.resolved_for(spec, _Transfer()).books_opened_on == later
+            assert ctx.resolved_for(AuthoredLine(newest=spec), _Transfer()).books_opened_on == later
             swapped = _Transfer()
             swapped.from_account_id, swapped.to_account_id = (
                 destination.id, seed_user["account"].id,
             )
-            assert ctx.resolved_for(spec, swapped).books_opened_on == later
+            assert ctx.resolved_for(AuthoredLine(newest=spec), swapped).books_opened_on == later
 
     def test_a_definition_moving_no_money_has_no_floor(
         self, app, db, seed_user, seed_periods,
@@ -507,7 +509,7 @@ class TestTheFloorIsTheAccounts:
                 starts_on=seed_periods[0].start_date,
             )
 
-            assert ctx.resolved_for(spec, None).books_opened_on is None
+            assert ctx.resolved_for(AuthoredLine(newest=spec), None).books_opened_on is None
 
 
 class TestGenerationStopsAtTheBooks:
@@ -712,7 +714,7 @@ class TestTheEnvelopeFlagIsTheDefinitions:
                 from_account_id = seed_user["account"].id
                 to_account_id = seed_user["account"].id
 
-            assert ctx.resolved_for(spec, _Transfer()).envelopes == (
+            assert ctx.resolved_for(AuthoredLine(newest=spec), _Transfer()).envelopes == (
                 EnvelopePaychecks()
             )
 
@@ -790,9 +792,10 @@ class TestTheBooksNeverEndTheRule:
     def test_a_count_spent_below_the_books_still_ends_the_rule(self):
         """Twice from 03-22 over books opening 03-26: 03-22 happened, 04-22 is the second.
 
-        The firing control is the same reading with the books' half left
-        off -- the shape the closing read before this ruling -- which never
-        ends.
+        Each occurrence holds its place in the line (step#5216), so the second says it is
+        the second whether or not the first is beside it.  The books' half is what a rule
+        spent WHOLLY below them ends by: once from 03-22, the same reading with that half
+        left off has named nothing, and never ends.
         """
         calendar = build_calendar(
             first_payday=_PREPENDED, cadence_days=14, count=12,
@@ -817,8 +820,19 @@ class TestTheBooksNeverEndTheRule:
         assert bounded.closing.has_closed(
             on=after_the_second, reading=reading.bound_reading,
         )
-        rows_only = replace(reading, below_the_books=())
-        assert not bounded.closing.has_closed(
+
+        once = replace(bounded, closing=Closing(authored=EndsAfterOccurrences(1)))
+        walk = occurrence_walk(once, calendar)
+        spent = replace(
+            reading, resolved=once, placements=walk.kept,
+            below_the_books=walk.below_the_books,
+        )
+        assert _dates(spent.placements) == []
+        assert once.closing.has_closed(
+            on=after_the_second, reading=spent.bound_reading,
+        )
+        rows_only = replace(spent, below_the_books=())
+        assert not once.closing.has_closed(
             on=after_the_second, reading=rows_only.bound_reading,
         )
 

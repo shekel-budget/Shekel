@@ -217,9 +217,22 @@ class _PricedPayment(NamedTuple):
     restated_on: date
 
 
+class _FiledAt(NamedTuple):
+    """Where one of a card payment's rows or occurrences sits.
+
+    Attributes:
+        paycheck: The paycheck the row is filed in, or the occurrence's row would be.
+        place_in_line: Its place in the payment's line, which says how it repeated there
+            (step#5218); ``None`` for a row no line has taken in.
+    """
+
+    paycheck: DerivedPeriod
+    place_in_line: "int | None"
+
+
 def _payment_of(
     definition: TransferTemplate,
-    paycheck: DerivedPeriod,
+    filed_at: _FiledAt,
     *,
     dated_on: date,
     lands_on: date,
@@ -236,8 +249,7 @@ def _payment_of(
     Args:
         definition: The payment's definition: its settings name the mode and
             its rule the repeat.
-        paycheck: The paycheck the row is filed in, or the occurrence's row
-            would be.
+        filed_at: Its paycheck, and its place in the payment's line.
         dated_on: Its dated day.
         lands_on: The day it joins the card's running total.
         transfer_id: Its row's id; ``None`` for an occurrence, which has no
@@ -246,16 +258,17 @@ def _payment_of(
     Returns:
         The :class:`_Payment`.  The latest date money can carry and still
         shrink it is *dated_on* for a payment on deadlines, and for one
-        repeating on paydays the later of *dated_on* and *paycheck*'s last day
+        repeating on paydays the later of *dated_on* and its paycheck's last day
         (:mod:`._card_payment`'s docstring).  A payoff row is never moved
         (ruling#4910), but one can be dated after its paycheck ends: a
-        scheduled payment moved there, which the chooser's Keep leaves as it is
-        when the card's payment is switched to paydays.  Money dated by its own
-        day is still its to count.  Its paycheck's last day alone falls before
-        the rule's day there, and the money it counts after that day
+        scheduled payment moved there, then kept by the chooser off the new
+        line when the card's payment is switched to paydays, holds no place to
+        say what it was.  Money dated by its own day is still its to count.
+        Its paycheck's last day alone falls before the rule's day there, and
+        the money it counts after that day
         (:func:`~._card_credits._counted_after`) would come out negative.
     """
-    on_paydays = repeats_on_paydays(definition)
+    on_paydays = repeats_on_paydays(definition, filed_at.place_in_line)
     return _Payment(
         mode=ref_cache.card_payment_mode_member(
             definition.card_payment_settings.mode_id,
@@ -263,7 +276,9 @@ def _payment_of(
         dated_on=dated_on,
         lands_on=lands_on,
         on_paydays=on_paydays,
-        counts_to=max(paycheck.end_date, dated_on) if on_paydays else dated_on,
+        counts_to=(
+            max(filed_at.paycheck.end_date, dated_on) if on_paydays else dated_on
+        ),
         transfer_id=transfer_id,
         by_arrival=False,
     )

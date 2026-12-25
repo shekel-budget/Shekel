@@ -30,8 +30,8 @@ from app.services.definition_unarchive import own_books_day
 from app.services.pay_calendar import calendar_for
 from app.services.period_population import populate_periods_from_active_templates
 from app.services.recurrence import (
+    NEVER_ENDS,
     EndsAfterOccurrences,
-    RowsComeOn,
     reauthor_rule,
     recurrence_spec,
 )
@@ -313,10 +313,9 @@ def test_the_months_before_the_new_dates_start_keep_theirs(
 ):
     """On the 1st from Feb 1; from April, on the 20th: Feb 1 and Mar 1 stay as they are.
 
-    Then the schedule is cut to one time: Mar 1, the second, goes with the later ones
-    though its dates are not the current ones, and Feb 1 stays.  Its owner's save says so
-    (task#6607): a pass that is no such save takes the later ones alone, which the schedule
-    can plan again.
+    Then the schedule is cut to one time.  An end that may stop the 3rd on, as one the app
+    moved, leaves Mar 1, the second; its owner's own may stop any, and Mar 1 goes with the
+    later ones (step#5218).  Taken away, each is planned again on the day it had.
     """
     definition = _monthly(seed_user, kind, _FEB_1)
 
@@ -326,15 +325,19 @@ def test_the_months_before_the_new_dates_start_keep_theirs(
         (1, _FEB_1), (2, _MAR_1), (3, _APR_20), (4, _MAY_20),
     ]
 
-    _re_date(definition, _APR_20, 3, end_bound=EndsAfterOccurrences(1))
+    for stops_from, left in ((3, [(1, _FEB_1), (2, _MAR_1)]), (1, [(1, _FEB_1)])):
+        _re_date(
+            definition, _APR_20, 3, end_bound=EndsAfterOccurrences(1),
+            end_from_place=stops_from,
+        )
+        assert _regenerate(definition, seed_user["scenario"].id) is None
+        assert [entry[:2] for entry in _line(definition, seed_periods)] == left
+
+    _re_date(definition, _APR_20, 3, end_bound=NEVER_ENDS)
     assert _regenerate(definition, seed_user["scenario"].id) is None
     assert [entry[:2] for entry in _line(definition, seed_periods)] == [
-        (1, _FEB_1), (2, _MAR_1),
+        (1, _FEB_1), (2, _MAR_1), (3, _APR_20), (4, _MAY_20),
     ]
-
-    save = RowsComeOn(_FEB_16, changes_the_end=True)
-    assert _regenerate(definition, seed_user["scenario"].id, save) is None
-    assert [entry[:2] for entry in _line(definition, seed_periods)] == [(1, _FEB_1)]
 
 
 def test_a_preview_says_where_each_row_goes(
@@ -419,9 +422,8 @@ def test_a_new_day_the_books_hold_leaves_a_month_whose_new_day_has_passed(
     """Books opened Feb 13, due the 18th, moved to the 13th on Feb 16: Feb 18 is still owed.
 
     The 13th is inside the opening and has passed, so February keeps its day, outside the
-    books, and March is due Mar 13.  Ruling R-PC92 let this save drop February; ruling#5204,
-    which owes each month once, replaces it.  Feb 18's row shares its paycheck with the date
-    the books drop and is not mistaken for it.
+    books, and March is due Mar 13, where the new dates begin.  Ruling R-PC92 let this save
+    drop February; ruling#5204, which owes each month once, replaces it.
     """
     definition = _paid_from_books_opened_on(seed_user, kind, _FEB_13, _FEB_18)
     february = _row_of(definition, _FEB_18)
@@ -429,7 +431,7 @@ def test_a_new_day_the_books_hold_leaves_a_month_whose_new_day_has_passed(
     _edit(auth_client, definition, starts_on="2026-02-13")
 
     db.session.expire_all()
-    assert definition.recurrence_rule.newest.starts_on == _FEB_13
+    assert definition.recurrence_rule.newest.starts_on == date(2026, 3, 13)
     assert _line(definition, seed_periods) == [
         (1, _FEB_18, _FEB_18, _FEB_13),
         (2, date(2026, 3, 13), date(2026, 3, 13), date(2026, 3, 13)),

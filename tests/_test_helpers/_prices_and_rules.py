@@ -571,6 +571,30 @@ def transient_cadence_rule(user_id, cadence, **kwargs):
     )
 
 
+def state_end(rule, *, end_date=None, max_occurrences=None):
+    """Write *rule*'s end around the write door, as one that may stop any bill of its line.
+
+    For a test of an end no form would take: beside a loan's own stop, or before a start the
+    test is about to move.  It writes what the door writes beside an end, the first place it
+    may stop (step#5218), which the table holds the two to.  Not flushed.
+
+    Args:
+        rule: The :class:`~app.models.recurrence_rule.RecurrenceRule`.
+        end_date: The last day it may name, or ``None``.
+        max_occurrences: The last place it may name, or ``None``.
+    """
+    # Pylint: ``import-outside-toplevel`` -- this module imports no app
+    # symbols at top level (its collection-time-safety convention).
+    # pylint: disable=import-outside-toplevel
+    from app.services.recurrence import FIRST_PLACE_IN_LINE
+
+    rule.end_date = end_date
+    rule.max_occurrences = max_occurrences
+    rule.end_from_place = (
+        None if end_date is None and max_occurrences is None else FIRST_PLACE_IN_LINE
+    )
+
+
 def _cadence_spec(
     user_id,
     cadence,
@@ -810,8 +834,9 @@ def walked_phase(resolved, calendar):
         )
     ]
     first = fired[0]
-    assert fired == [first, first + resolved.interval_n, first + 2 * resolved.interval_n]
-    return first % resolved.interval_n
+    every = resolved.newest.interval_n
+    assert fired == [first, first + every, first + 2 * every]
+    return first % resolved.newest.interval_n
 
 
 def rows_by_paycheck(rows, periods):

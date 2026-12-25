@@ -64,6 +64,7 @@ from app.services._template_rows import row_selector_for
 from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence import (
     compute_due_date,
+    price_series_at,
     projected_occurrence_placements,
 )
 
@@ -132,12 +133,19 @@ class UnwrittenOccurrence(NamedTuple):
         due_date: The date its row would be due on
             (:func:`~app.services.recurrence.compute_due_date`), derived once
             here so its pricing reads it rather than deriving it again.
+        place_in_line: Its place in the definition's line, which says the terms it is
+            planned under.
+        series_number: The price series its row would read
+            (:func:`~app.services.recurrence.price_series_at`): an older one for a bill
+            of an older way of repeating.
     """
 
     template_id: int
     occurrence: date
     period: DerivedPeriod
     due_date: date
+    place_in_line: int
+    series_number: int
 
 
 def unwritten_occurrences_each(
@@ -243,6 +251,11 @@ def unwritten_occurrences_each(
                 due_date=compute_due_date(
                     template.recurrence_rule,
                     placement.occurrence, placement.period,
+                    place_in_line=placement.place_in_line,
+                ),
+                place_in_line=placement.place_in_line,
+                series_number=price_series_at(
+                    template.recurrence_rule, placement.place_in_line,
                 ),
             )
             for placement in placements

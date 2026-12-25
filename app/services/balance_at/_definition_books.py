@@ -54,10 +54,10 @@ from app.services.card_statement import DueDateSchedule
 from app.services.cash_ledger import books_starts
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import (
+    AuthoredLine,
     CardDays,
-    RecurrenceSpec,
     ResolvedRecurrence,
-    resolved_spec,
+    resolved_line,
 )
 from app.utils.leftover import EnvelopePaychecks, leftover_setting_of
 
@@ -99,14 +99,14 @@ class DefinitionBooks:
 
 
 def resolved_with_books(
-    spec: RecurrenceSpec, calendar: PayCalendar, books: DefinitionBooks,
+    line: AuthoredLine, calendar: PayCalendar, books: DefinitionBooks,
     due_dates: DueDateSchedule | None, card_days: CardDays | None,
 ) -> ResolvedRecurrence | None:
-    """Return what *spec* MEANS on *calendar*, with what its definition decides attached.
+    """Return what *line* MEANS on *calendar*, with what its definition decides attached.
 
     **The ONE composition of a recurrence with what its DEFINITION decides**
     (plan step ``pay_calendar:C18-a``): the pure resolution
-    (:func:`~app.services.recurrence.resolved_spec`) with the books floor and
+    (:func:`~app.services.recurrence.resolved_line`) with the books floor and
     the envelope paychecks laid on it, and since plan step ``credit_card:CC-6``
     (task#2787) the card's due dates a repeat on each statement's due date
     walks (:func:`~._definition_due_dates.definition_due_dates`), and since
@@ -127,7 +127,7 @@ def resolved_with_books(
     card days the same way, read over the books it hands.
 
     Args:
-        spec: The authored recurrence.
+        line: The authored line.
         calendar: The owner's pay calendar.
         books: The definition's :class:`DefinitionBooks`.
         due_dates: The destination card's due dates for a repeat on each
@@ -145,9 +145,9 @@ def resolved_with_books(
 
     Raises:
         RecurrenceResolutionError: See
-            :func:`~app.services.recurrence.resolved_spec`.
+            :func:`~app.services.recurrence.resolved_line`.
     """
-    resolved = resolved_spec(spec, calendar)
+    resolved = resolved_line(line, calendar)
     if resolved is None:
         return None
     return replace(

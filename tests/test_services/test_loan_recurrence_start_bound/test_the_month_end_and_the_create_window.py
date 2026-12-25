@@ -114,7 +114,7 @@ class TestAMonthEndLoanKeepsItsMonthEnd:
                 calendar_for(seed_user["user"].id),
             )
 
-            assert resolved.day_of_month == 31, label
+            assert resolved.newest.day_of_month == 31, label
 
     def test_a_paycheck_cadence_records_NO_nominal_day(
         self, app, seed_user, db,  # pylint: disable=unused-argument

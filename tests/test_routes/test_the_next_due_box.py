@@ -110,7 +110,7 @@ class TestTheDateTypedIsTheNextOnes:
         _saved(auth_client, paying, starts_on="2026-02-10")
 
         assert _live_dates(paying) == [_FEB_25, _MAR_10, _APR_10, _MAY_10]
-        assert _starts(paying) == (_FEB_10, 1)
+        assert _starts(paying) == (_MAR_10, 2)
 
     def test_a_paid_month_is_not_owed_again(self, auth_client, seed_user, kind):
         """finding#5196: Feb 10 paid and Mar 25 typed: February owes nothing more."""

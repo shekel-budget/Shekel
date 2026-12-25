@@ -46,9 +46,10 @@ from app.services.recurrence import (
 #: request's and no schedule rebuild moves it.  ``series_number`` is the one
 #: name here no caller states: the door goes on from the prices the rule's terms read
 #: already.  It is listed for what the assertions built on this list ask, that
-#: re-authoring a rule as it stands moves nothing.
-_LINE_COLUMNS = ("end_date", "max_occurrences")
-_AUTHORED_COLUMNS = ("from_place", "series_number")
+#: re-authoring a rule as it stands moves nothing; so is ``until_place``, which the door
+#: writes on the older terms alone (:func:`~app.services.recurrence.kept_terms`).
+_LINE_COLUMNS = ("end_date", "max_occurrences", "end_from_place")
+_AUTHORED_COLUMNS = ("from_place", "until_place", "series_number")
 
 
 #: The OWNING ARC: which definition this rule belongs to (plan step R-F6).
@@ -266,8 +267,8 @@ def assert_resolves_completely(rule: RecurrenceRule) -> None:
     """
     resolved = resolved_for(rule)
 
-    assert resolved.starts_on is not None
-    assert isinstance(resolved.unit, RecurrenceUnitEnum)
-    assert isinstance(resolved.placement, PeriodPlacementEnum)
-    assert isinstance(resolved.shift, BusinessDayShiftEnum)
-    assert resolved.interval_n >= 1
+    assert resolved.newest.starts_on is not None
+    assert isinstance(resolved.newest.unit, RecurrenceUnitEnum)
+    assert isinstance(resolved.newest.placement, PeriodPlacementEnum)
+    assert isinstance(resolved.newest.shift, BusinessDayShiftEnum)
+    assert resolved.newest.interval_n >= 1

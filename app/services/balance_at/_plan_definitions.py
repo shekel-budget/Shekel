@@ -143,7 +143,7 @@ def estimated_from_definitions(
                 due_date=unwritten.due_date,
                 period_start=unwritten.period.start_date,
                 to_account_id=account.id,
-                series_number=None,
+                series_number=unwritten.series_number,
             ),
             (
                 f"Template {template.id}'s occurrence "

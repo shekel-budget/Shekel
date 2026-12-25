@@ -137,7 +137,8 @@ def _answer(client, bill, *, is_envelope):
 def _starts(definition):
     """``(date, place)`` where *definition*'s line starts, read back."""
     db.session.expire_all()
-    return definition.recurrence_rule.newest.starts_on, definition.recurrence_rule.newest.from_place
+    newest = definition.recurrence_rule.newest
+    return newest.starts_on, newest.from_place
 
 
 class TestAPaydayMoves:
@@ -585,19 +586,40 @@ class TestWhatIsLost:
 
         assert _drop_april(auth_client, seed_periods, change).status_code == 302
 
-    def test_removing_later_paychecks_counts_a_bill_only_its_row_holds(
+    def test_removing_later_paychecks_counts_no_bill_from_the_older_dates(
         self, auth_client, seed_user, seed_periods, kind,
     ):
-        """Feb 25's and Mar 25's, on rows alone once the line starts Apr 20 at place 3.
+        """On the 25th from Feb 25, then the 20th from April: Feb 25's and Mar 25's come back.
 
-        A rebuild keeps both where their dates fall and asks nothing.
+        Nothing is asked over either, since adding the paychecks again plans both on the days
+        they had.  Both were counted as lost, and were (step#5218).
         """
         bill = _monthly(seed_user, kind, date(2026, 2, 25))
-        _re_date(bill, date(2026, 4, 20), 3)
+        _saved(auth_client, bill, starts_on="2026-04-20")
+        before = _line(bill)
+        assert before == [
+            (1, date(2026, 2, 25), _FEB_13), (2, date(2026, 3, 25), _MAR_13),
+            (3, date(2026, 4, 20), _APR_10), (4, date(2026, 5, 20), date(2026, 5, 8)),
+        ]
+        first_removed = seed_periods[3].start_date
 
-        assert _asked_about(auth_client.post("/pay-periods/truncate", data={
-            "keep_through_period_id": str(seed_periods[1].id),
-        })) == 3
+        assert auth_client.post("/pay-periods/truncate", data={
+            "keep_through_period_id": str(seed_periods[2].id),
+        }).status_code == 302
+        assert not _line(bill)
+        assert auth_client.post("/pay-periods/generate", data={
+            "start_date": first_removed.isoformat(), "num_periods": "7",
+            "cadence_days": "14",
+        }).status_code == 302
+
+        assert _line(bill) == before
+
+    def test_a_rebuild_keeps_a_bill_from_the_older_dates(
+        self, auth_client, seed_user, kind,
+    ):
+        """Feb 25's and Mar 25's stay where their dates fall, and nothing is asked."""
+        bill = _monthly(seed_user, kind, date(2026, 2, 25))
+        _re_date(bill, date(2026, 4, 20), 3)
 
         _rebuild(auth_client, _FEB_2)
         assert _line(bill)[:2] == [

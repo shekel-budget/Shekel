@@ -50,7 +50,7 @@ class TestScheduleRebuildRepoint:
             bare_expense_template(db.session, seed_user),
         )
         db.session.flush()
-        assert resolved_for(rule).starts_on == date(2026, 1, 2)
+        assert resolved_for(rule).newest.starts_on == date(2026, 1, 2)
         before = authored_columns(rule)
 
         new_periods = pay_period_admin.reset_pay_periods(
@@ -60,7 +60,7 @@ class TestScheduleRebuildRepoint:
 
         assert new_periods[0].start_date == date(2027, 3, 5)
         assert authored_columns(rule) == before
-        assert resolved_for(rule).starts_on == date(2027, 3, 5)
+        assert resolved_for(rule).newest.starts_on == date(2027, 3, 5)
 
         # **The stored date is stale and the READ answer is not, which is what
         # plan step R7c-b narrowed this to.**  The door writes ``starts_on`` on
@@ -81,7 +81,7 @@ class TestScheduleRebuildRepoint:
         assert rule.newest.starts_on == date(2026, 1, 2)
         assert resolve(
             recurrence_spec(rule), new_calendar,
-        ).starts_on == date(2027, 3, 5)
+        ).newest.starts_on == date(2027, 3, 5)
 
         reauthor_rule(rule, recurrence_spec(rule), new_calendar)
         db.session.flush()
@@ -126,7 +126,7 @@ class TestScheduleRebuildRepoint:
         db.session.flush()
 
         assert rule.newest.starts_on == stated_start
-        assert resolved_for(rule).starts_on == stated_start
+        assert resolved_for(rule).newest.starts_on == stated_start
 
     def test_a_reset_re_phases_an_every_n_rule_through_the_new_schedule(
         self, seed_user, db, seed_periods,
@@ -162,7 +162,7 @@ class TestScheduleRebuildRepoint:
 
         resolved = resolved_for(rule)
         assert walked_phase(resolved, calendar_for(user_id)) == 0  # new index 0 % interval 3
-        assert resolved.interval_n == 3
+        assert resolved.newest.interval_n == 3
 
         # Re-authoring is exercised too, because idempotence after a reset is a
         # different claim from the resolved answer being right.
@@ -200,7 +200,7 @@ class TestScheduleRebuildRepoint:
         )
         db.session.flush()
         assert rule.newest.starts_on == seed_periods[0].start_date
-        assert resolved_for(rule).starts_on == seed_periods[0].start_date
+        assert resolved_for(rule).newest.starts_on == seed_periods[0].start_date
         before = authored_columns(rule)
 
         pay_period_admin.reset_pay_periods(
@@ -215,7 +215,7 @@ class TestScheduleRebuildRepoint:
         # stored anchor had.
         assert authored_columns(rule) == before
         # And it still answers for the schedule that exists now.
-        assert resolved_for(rule).starts_on == date(2027, 3, 5)
+        assert resolved_for(rule).newest.starts_on == date(2027, 3, 5)
 
 
 class TestPhasePreservedAcrossAnEdit:

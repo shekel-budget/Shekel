@@ -134,6 +134,8 @@ class FakeRule:
         # ``recurrence_spec`` carries off the newest set (step#5218).  This stands for
         # both rows, so its newest terms are its own.
         self.from_place = FIRST_PLACE_IN_LINE
+        # The line's own: the first place its end may stop, stored only with an end.
+        self.end_from_place = None
         self.newest = self
 
 

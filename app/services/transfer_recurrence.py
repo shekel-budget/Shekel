@@ -70,7 +70,7 @@ from app.services.recurrence_engine import (
     resolve_generation_plan,
 )
 from app.services import transfer_service
-from app.services.template_amount_service import current_series
+from app.services.recurrence import price_series_at
 from app.utils.log_events import (
     BUSINESS,
     EVT_TRANSFER_RECURRENCE_CONFLICTS_RESOLVED,
@@ -415,7 +415,7 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
         return _create_from_definition(
             _derive_row_fields(
                 template,
-                dating.of_an_added_row(placement.occurrence, placement.period),
+                dating.of_an_added_row(placement),
             ),
             template,
             PlacedRow(
@@ -641,7 +641,9 @@ def _create_from_definition(
             pay_period_id=placed.period_id,
             occurs_on=placed.occurs_on,
             place_in_line=placed.place_in_line,
-            series_number=current_series(template),
+            series_number=price_series_at(
+                template.recurrence_rule, placed.place_in_line,
+            ),
             scenario_id=scenario_id,
             status_id=projected_id,
             transfer_template_id=template.id,

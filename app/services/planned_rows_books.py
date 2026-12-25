@@ -165,7 +165,7 @@ from app.services.recurrence import (
     RecurrenceResolutionError,
     ResolvedRecurrence,
     RowsComeOn,
-    recurrence_spec,
+    authored_line,
 )
 from app.services.recurring_definition import resolved_rule_of
 from app.services.stranded_row import BooksHolding, StrandedRow
@@ -639,7 +639,7 @@ def _resolved_over(
     """Return *definition*'s stored rule resolved over the books *books_memo* holds.
 
     The ONE composition (:func:`~app.services.balance_at.resolved_with_books`)
-    of the rule's spec, read once, with the definition's books
+    of the rule's line, read once, with the definition's books
     (:func:`~app.services.balance_at.definition_books`), for a repeat on
     each statement's due date its card's due dates
     (:func:`~app.services.balance_at.definition_due_dates`), and on a card the
@@ -666,11 +666,11 @@ def _resolved_over(
         RecurrenceResolutionError: The stored rule cannot be resolved, or it
             repeats on a card's due dates and pays no configured card.
     """
-    spec = recurrence_spec(definition.recurrence_rule)
+    line = authored_line(definition.recurrence_rule)
     books = definition_books(definition, books_memo)
     return resolved_with_books(
-        spec, calendar, books,
-        definition_due_dates(spec, definition, due_dates),
+        line, calendar, books,
+        definition_due_dates(line, definition, due_dates),
         definition_card_days(definition, books.opened_on, card_rows),
     )
 

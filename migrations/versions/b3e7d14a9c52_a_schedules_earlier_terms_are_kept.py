@@ -8,7 +8,8 @@ Step#5218, task#7043 (**ruling#5374**, and the card's Decision that every set of
 schedule's terms lives in one table)::
 
     budget.recurrence_stretches   NEW, audited: a set of terms, from one place on
-    budget.recurrence_rules       - the nine columns of the terms
+    budget.recurrence_rules       + end_from_place
+                                  - the nine columns of the terms
                                   - starts_at_place, rhythm_starts_at_place
 
 **Why.**  A schedule held one set of terms, so a change of its day, or of how often it
@@ -18,8 +19,8 @@ or on the new day.  Each set is a row here, keyed by the first occurrence it gov
 ``budget.recurrence_rules`` is left as the line those occurrences are in: whose it is, and
 when it ends.
 
-**No bill, date, paycheck or amount moves.**  The code of this step reads the newest row
-alone, which is the terms the rule held.
+**No bill, date, paycheck or amount moves** where a schedule has had one set of terms, which
+is every one in production.
 
 What it does
 ------------
@@ -33,12 +34,16 @@ What it does
    sets are folded as the write door does it: one that starts at a place replaces every set
    from that place on).  Without them a bill still unpaid from before a change of day would
    read as another repeat's, and the next date typed would owe it twice.  Its
-   ``series_number`` steps back one for each change of how often.  **Where the log no longer
-   reaches, only the newest is written**: what the earlier terms were is then in the bills'
-   own rows alone, as it is before this revision.
+   ``series_number`` steps back one for each change of how often, and its ``until_place`` is
+   the last place a bill of the item holds under it: one past that was given up or removed
+   while the terms were forgotten, and must not be planned again.  A set no bill is under is
+   not written.  **Where the log no longer reaches, only the newest is written**: what the
+   earlier terms were is then in the bills' own rows alone, as it is before this revision.
 4. Drops the columns.  ``ck_recurrence_rules_valid_window`` goes for good: it compared an
    end with a start, which are two tables now.  ``recurrence._authoring._author``, the one
    writer of both, refuses the pair before it writes.
+5. Gives each stored end the first place it may stop (``end_from_place``): where the newest
+   terms start, since no pass asked the end of a bill from before them.
 
 The 2026-12-25 production dump holds 59 rules, every one at place 1, so each is one row.
 
@@ -99,6 +104,14 @@ _CHECKS = {
     "starts_on_range": "starts_on BETWEEN DATE '2000-01-01' AND DATE '2100-12-31'",
 }
 
+#: What the place an end may stop from is held to.
+_END_CHECKS = {
+    "end_from_place_with_an_end": (
+        "(end_from_place IS NULL) = (end_date IS NULL AND max_occurrences IS NULL)"
+    ),
+    "positive_end_from_place": "end_from_place IS NULL OR end_from_place >= 1",
+}
+
 #: Each rule with its terms, its owner's highest price series (1 where it states no price),
 #: and the line's two places.
 _STORED = f"""
@@ -110,6 +123,19 @@ _STORED = f"""
            ), 1) AS series_number
     FROM budget.recurrence_rules r
     ORDER BY r.id
+"""
+
+#: Every place a bill of one rule's owner holds, in any state and any scenario.
+_HELD_PLACES = """
+    SELECT x.place_in_line
+    FROM budget.recurrence_rules r JOIN budget.transactions x
+      ON x.template_id = r.transaction_template_id
+    WHERE r.id = :rule_id AND x.place_in_line IS NOT NULL
+    UNION
+    SELECT x.place_in_line
+    FROM budget.recurrence_rules r JOIN budget.transfers x
+      ON x.transfer_template_id = r.transfer_template_id
+    WHERE r.id = :rule_id AND x.place_in_line IS NOT NULL
 """
 
 #: Every state one rule has held since it could hold a place, oldest first.  The first
@@ -137,7 +163,9 @@ def _stretches_table() -> sa.Table:
     """Return the new table's columns, for the inserts below."""
     return sa.table(
         _STRETCHES,
-        *(sa.column(name) for name in ("rule_id", "from_place", "series_number", *_TERMS)),
+        *(sa.column(name) for name in (
+            "rule_id", "from_place", "until_place", "series_number", *_TERMS,
+        )),
         schema="budget",
     )
 
@@ -149,6 +177,8 @@ def _create_stretches() -> None:
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("rule_id", sa.Integer(), nullable=False),
         sa.Column("from_place", sa.Integer(), nullable=False),
+        # NULL is a set that runs up to the next one, or the newest.
+        sa.Column("until_place", sa.Integer(), nullable=True),
         sa.Column("series_number", sa.Integer(), nullable=False),
         sa.Column("unit_id", sa.Integer(), nullable=False),
         sa.Column("unit_has_day_of_month", sa.Boolean(), nullable=False),
@@ -172,6 +202,10 @@ def _create_stretches() -> None:
         ),
         sa.CheckConstraint(
             "from_place >= 1", name="ck_recurrence_stretches_positive_from_place",
+        ),
+        sa.CheckConstraint(
+            "until_place IS NULL OR until_place >= from_place",
+            name="ck_recurrence_stretches_until_place_range",
         ),
         sa.CheckConstraint(
             "series_number >= 1", name="ck_recurrence_stretches_positive_series_number",
@@ -273,6 +307,44 @@ def _earlier_sets(held: list[dict], newest: dict) -> list[dict]:
     ]
 
 
+def _as_far_as_held(earlier: list[dict], newest_from: int, held: set[int]) -> list[dict]:
+    """Return *earlier*'s sets, each to the last place a bill holds under it.
+
+    Args:
+        earlier: The sets before the newest, oldest first (:func:`_earlier_sets`).
+        newest_from: The first place the newest governs.
+        held: The places the owner's bills hold (:data:`_HELD_PLACES`).
+
+    Returns:
+        Those a bill is under, each with its ``until_place``: ``None`` where a bill holds the
+        very last place before the next set.
+    """
+    starts = [*(terms["from_place"] for terms in earlier), newest_from]
+    kept = []
+    for terms, following in zip(earlier, starts[1:], strict=True):
+        under = [place for place in held if terms["from_place"] <= place < following]
+        if under:
+            last = max(under)
+            kept.append({
+                **terms, "until_place": None if last == following - 1 else last,
+            })
+    return kept
+
+
+def _give_each_end_its_first_place() -> None:
+    """Add ``end_from_place``: the place the newest terms start at, on every line with an end."""
+    op.add_column(
+        # NULL is a line with no end.
+        _RULES, sa.Column("end_from_place", sa.Integer(), nullable=True), schema="budget",
+    )
+    op.execute(
+        "UPDATE budget.recurrence_rules SET end_from_place = starts_at_place "
+        "WHERE end_date IS NOT NULL OR max_occurrences IS NOT NULL"
+    )
+    for name, says in _END_CHECKS.items():
+        op.create_check_constraint(f"ck_{_RULES}_{name}", _RULES, says, schema="budget")
+
+
 def upgrade():
     """Write each rule's terms, and those its dates have moved from, then drop the columns.
 
@@ -290,8 +362,15 @@ def upgrade():
                 sa.text(_HELD), {"rule_id": newest["rule_id"]},
             )
         ]
+        earlier = _earlier_sets(held, newest)
+        if earlier:
+            earlier = _as_far_as_held(earlier, newest["starts_at_place"], set(
+                bind.execute(
+                    sa.text(_HELD_PLACES), {"rule_id": newest["rule_id"]},
+                ).scalars(),
+            ))
         for terms in (
-            *_earlier_sets(held, newest),
+            *earlier,
             {
                 "from_place": newest["starts_at_place"],
                 "series_number": newest["series_number"],
@@ -309,6 +388,7 @@ def upgrade():
             f"b3e7d14a9c52: rules {left} were given no terms, so their columns cannot be "
             f"dropped.  List them with: {missing}"
         )
+    _give_each_end_its_first_place()
     for name in (
         "valid_window", "rhythm_starts_at_place_range", "positive_starts_at_place", *_CHECKS,
     ):
@@ -399,3 +479,6 @@ def downgrade():
             source_schema="budget", referent_schema="ref", ondelete="RESTRICT",
         )
     op.drop_table(_STRETCHES, schema="budget")
+    for name in _END_CHECKS:
+        op.drop_constraint(f"ck_{_RULES}_{name}", _RULES, schema="budget", type_="check")
+    op.drop_column(_RULES, "end_from_place", schema="budget")

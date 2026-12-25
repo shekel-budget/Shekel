@@ -68,9 +68,9 @@ from app.services.income_service import PaycheckPricing, paycheck_pricing
 from app.services.loan_ledger import LoanCalendars, LoanLedgerWalk, LoanRecordAsOf
 from app.services.pay_calendar import PayCalendar, PeriodWindow, calendar_for
 from app.services.recurrence import (
-    CardDays,
+    AuthoredLine,
     BooksWalk,
-    RecurrenceSpec,
+    CardDays,
     ResolvedRecurrence,
 )
 from app.services.scenario_resolver import get_baseline_scenario
@@ -389,7 +389,7 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
             exactly as :meth:`calendar` and :meth:`amounts` are for the two
             memos above.
         _recurrences: The pass's rule-resolution memo, keyed by the rule's
-            SPEC, its definition's BOOKS, the DUE DATES of the card it pays
+            authored LINE, its definition's BOOKS, the DUE DATES of the card it pays
             and the CARD DAYS of its rows (what it authors, where its
             accounts' books open, whether it is an envelope, for a repeat on
             each statement's due date the dates its card's terms decide, and
@@ -473,7 +473,7 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
         default_factory=LoanCalendars, repr=False, compare=False,
     )
     _recurrences: (
-        "dict[tuple[RecurrenceSpec, DefinitionBooks, DueDateSchedule | None, "
+        "dict[tuple[AuthoredLine, DefinitionBooks, DueDateSchedule | None, "
         "CardDays | None], ResolvedRecurrence | None]"
     ) = field(default_factory=dict, repr=False, compare=False)
     _placements: "dict[ResolvedRecurrence, BooksWalk]" = field(

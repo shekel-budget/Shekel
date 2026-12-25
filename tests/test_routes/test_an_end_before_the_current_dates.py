@@ -4,7 +4,8 @@ Shekel Budget App -- a bill stopped before the day its current dates begin
 Step#5216, its task#6411.  "Ends on" is how an owner stops a bill.  Once its dates were moved
 or how often it repeats was changed, the schedule's current dates begin later than its first
 bill, and an end before that day stops all of them: what was due by then stays, nothing new is
-planned, and setting it back to "Never" gives the same schedule again.
+planned, and setting it back to "Never" gives the same schedule again, the bills from before
+those dates among it (step#5218).
 
 **The failing controls**, measured through the real pages before this.  Rent of $1,200.00 made
 $600.00 every paycheck from Mar 6 and then ended Feb 25 planned $600.00 on Feb 6 and Feb 20,
@@ -24,8 +25,13 @@ from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.line_places import DefinitionLine
-from app.services.off_schedule import taken_off_schedule
-from app.services.recurrence import NEVER_ENDS, Closing, ClosesOn, EndsOnDate
+from app.services.recurrence import (
+    NEVER_ENDS,
+    Closing,
+    ClosesOn,
+    EndsOnDate,
+    occurrences,
+)
 from tests._test_helpers import rebuild_calendar
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._coming_dates_list import listed_by
@@ -69,9 +75,6 @@ _PAYDAYS = [
 _SIX_HUNDRED = Decimal("600.00")
 _HUNDRED = Decimal("100.00")
 _FIFTY = Decimal("50.00")
-
-#: What the list says of a bill an end drops for good.
-_GONE = "will no longer be due"
 
 _NEVER = {"recurrence_end_mode": "never"}
 
@@ -257,86 +260,75 @@ class TestAnEndBeforeEveryBill:
         _refused_with(client, definition, sentence, **_ends(day))
 
 
-class TestWhatAnEndDropsForGood:
-    """An older bill is dated by its own row alone, so the page names it before the save."""
+class TestAnOlderBillAnEndStops:
+    """The dates it came from are kept, so "Never" plans it again as it does a current one.
+
+    It was gone for good, and the page said so before the save (step#5218).
+    """
 
     @pytest.mark.parametrize("end", [
         {"recurrence_end_mode": "on_date", "end_date": "2026-02-28"},
         {"recurrence_end_mode": "after_occurrences", "max_occurrences": "1"},
     ])
     def test_one_bill(self, auth_client, put_off, end):
-        """Feb 25 kept, Mar 25's $100.00 named; Apr 20 is not, since "Never" gives it back."""
+        """Feb 25 kept, Mar 25's $100.00 stopped with Apr 20 on; "Never" gives back them all."""
         with _later(auth_client, _FEB_16):
-            listed = listed_by(auth_client, put_off, **end)
-            assert [one.due_after for one in listed.dates] == [_FEB_25]
-            assert (
-                "Mar 25, 2026 ($100.00) will no longer be due. "
-                "Removing this end later won't bring it back."
-            ) in listed.text
-            assert "Apr" not in listed.text
+            assert _ended(auth_client, put_off, _FEB_16, **end) == [(_FEB_25, _HUNDRED)]
 
-            _saved(auth_client, put_off, **end)
-            assert _to_pay(put_off, _FEB_16) == [(_FEB_25, _HUNDRED)]
             assert _typed(auth_client, put_off, _FEB_16, **_NEVER) == _each(
-                [_FEB_25, *_on(20, 4, 5, 6, 7)], _HUNDRED,
+                [_FEB_25, _MAR_25, *_on(20, 4, 5, 6, 7)], _HUNDRED,
             )
 
     def test_two_of_an_older_schedule(self, auth_client, seed_user, kind):
-        """$50.00 a week made $200.00 a month on Mar 10: "ends Mar 15" drops Mar 20 and 27."""
+        """$50.00 a week made $200.00 a month on Mar 10: "ends Mar 15" stops Mar 20 and 27.
+
+        "Never" gives both back at $50.00, the price they had.
+        """
         bill = _made(seed_user, kind, _EVERY_WEEK, date(2026, 2, 6), "50.00")
         today = date(2026, 3, 10)
         with _later(auth_client, today):
             for day in _PAID:
                 _pay(auth_client, _row_of(bill, day))
-            _typed(
+            before = _typed(
                 auth_client, bill, today, amount="200.00", starts_on="2026-02-25",
                 **_repeats(RecurrenceUnitEnum.MONTH),
             )
+            weeks = _each(
+                [date(2026, 3, 13), date(2026, 3, 20), date(2026, 3, 27)], _FIFTY,
+            )
+            assert before[:3] == weeks
 
-            listed = listed_by(auth_client, bill, **_ends(date(2026, 3, 15)))
-
-            assert (
-                "Mar 20, 2026 ($50.00) and Mar 27, 2026 ($50.00) will no longer be due. "
-                "Removing this end later won't bring them back."
-            ) in listed.text
+            assert _ended(auth_client, bill, today, **_ends(date(2026, 3, 15))) == weeks[:1]
+            assert _typed(auth_client, bill, today, **_NEVER) == before
 
     def test_one_changed_by_hand_is_asked_about_instead(self, auth_client, put_off):
-        """Mar 25's typed as $80.00: the save asks whether to keep it, so it is not gone."""
+        """Mar 25's typed as $80.00: the save asks whether to keep it."""
         with _later(auth_client, _FEB_16):
             _repriced(_row_of(put_off, _MAR_25), Decimal("80.00"))
 
             listed = listed_by(auth_client, put_off, **_ends(_FEB_28))
 
             assert "You changed Mar 25, 2026 by hand" in listed.text
-            assert _GONE not in listed.text
 
-    def test_a_loans_payoff_is_no_end_to_remove(self, app, put_off):
-        """The same two bills stopped on Feb 28 by a payoff: nobody can take that away."""
+    def test_a_loans_payoff_stops_no_older_bill(self, app, put_off):
+        """An end on Feb 28 stops Mar 25's and all after it; a payoff then, Apr 20's on alone."""
         with app.app_context():
             definition = db.session.get(type(put_off), put_off.id)
             line = DefinitionLine.of(
                 definition, BalanceContext.build(definition.user_id, as_of=_FEB_16), _FEB_16,
             )
 
-            def gone(closing):
-                off = taken_off_schedule(
-                    line, replace(line.resolved, closing=closing), None,
-                    changes_the_end=True,
-                )
-                return [(one.day, one.amount) for one in off.gone_for_good]
+            def named(closing):
+                return [one.day for one in occurrences(
+                    replace(line.resolved, closing=closing), line.ctx.calendar(),
+                    through=date(2026, 7, 31),
+                )]
 
-            assert gone(Closing(authored=EndsOnDate(on=_FEB_28))) == [(_MAR_25, _HUNDRED)]
-            assert gone(Closing(
+            assert named(Closing(authored=EndsOnDate(on=_FEB_28))) == [_FEB_25]
+            assert named(Closing(
                 authored=NEVER_ENDS, derived=ClosesOn(on=_FEB_28),
-            )) == []
-
-    @pytest.mark.parametrize("typed", [
-        {}, {"recurrence_end_mode": "on_date", "end_date": "2026-04-30"},
-    ])
-    def test_nothing_is_said_where_none_is_dropped(self, auth_client, put_off, typed):
-        """With no end, and with one after both older bills."""
-        with _later(auth_client, _FEB_16):
-            assert _GONE not in listed_by(auth_client, put_off, **typed).text
+                derived_from=line.resolved.newest.from_place,
+            )) == [_FEB_25, _MAR_25]
 
 
 class TestTheScheduleIsStillThere:
@@ -419,16 +411,17 @@ class TestAnEndAndADateTogether:
                 auth_client, bill, _FEB_16, starts_on="2026-05-25", **_NEVER,
             ) == _each([_FEB_25, *_on(25, 5, 6, 7)], _HUNDRED)
 
-    @pytest.mark.parametrize("end, refused", [
-        (_FEB_28, False), (date(2026, 9, 30), True),
+    @pytest.mark.parametrize("end, months, unplanned, place", [
+        (_FEB_28, (2,), [], 2),
+        (date(2026, 9, 30), range(2, 8), _on(25, 8, 9), 9),
     ])
     def test_a_change_of_how_often_past_the_saved_paychecks(
-        self, auth_client, seed_user, kind, end, refused,
+        self, auth_client, seed_user, kind, *, end, months, unplanned, place,
     ):
-        """Made every paycheck from Oct 2: Aug 25's, past the last payday, is lost if it is due.
+        """Made every paycheck from Oct 2: Aug 25's and Sep 25's, past the last payday.
 
-        Ended Feb 28 it was stopped, and the paychecks may start; ended Sep 30 it is still to
-        come, and the date is refused as it is with no end.
+        Ended Feb 28 they were stopped, and the paychecks take March's place, the 2nd; ended
+        Sep 30 they are still to come, as each through July is, and Oct 2 is the 9th.
         """
         bill = _made(seed_user, kind, MONTHLY, _FEB_25, "100.00")
         with _later(auth_client, _FEB_16):
@@ -438,16 +431,15 @@ class TestAnEndAndADateTogether:
                 **_repeats(RecurrenceUnitEnum.PERIOD),
             }
 
-            if refused:
-                _refused_with(
-                    auth_client, bill,
-                    "Oct 2, 2026 is too far ahead: Aug 25, 2026 comes before it", **typed,
-                )
-            else:
-                assert _typed(auth_client, bill, _FEB_16, **typed) == [
-                    (_FEB_25, _HUNDRED),
-                ]
-                assert _starts(bill)[0] == date(2026, 10, 2)
+            listed = listed_by(auth_client, bill, **typed)
+            assert [
+                one.due_after for one in listed.dates
+                if date(2026, 7, 25) < one.due_after < date(2026, 10, 2)
+            ] == unplanned
+            assert _typed(auth_client, bill, _FEB_16, **typed) == _each(
+                _on(25, *months), _HUNDRED,
+            )
+            assert _starts(bill) == (date(2026, 10, 2), place)
 
     def test_a_change_of_how_often_once_it_has_ended(self, auth_client, rent):
         """Ended Feb 25, then made monthly with the end left: refused, since none would be due."""

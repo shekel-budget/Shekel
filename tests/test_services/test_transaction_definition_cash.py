@@ -39,6 +39,7 @@ from app.services.cash_ledger import (
     amounts_by_key,
     transaction_definition_cash_by_row,
 )
+from app.services.recurrence import price_series_at
 from tests._test_helpers import (
     NO_TAX_LAW,
     generate_row_of,
@@ -76,6 +77,7 @@ def _priced_projected_occurrences(template):
             template=template,
             due_date=unwritten.due_date,
             period=unwritten.period,
+            series_number=unwritten.series_number,
         ): f"occurrence {unwritten.occurrence.isoformat()}"
         for unwritten in unwritten_occurrences_each(
             [template], ctx, through=_THROUGH, paychecks=WalkedPaychecks.PROJECTED,
@@ -101,6 +103,7 @@ def _estimate_and_row(template, saved_period):
         template=template,
         due_date=row.due_date,
         period=ctx.calendar().period_by_id(saved_period.id),
+        series_number=price_series_at(template.recurrence_rule, row.place_in_line),
     )
     estimate = transaction_definition_cash_by_row(
         {occurrence: "the saved occurrence"}, ctx.amounts,

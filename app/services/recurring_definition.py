@@ -107,12 +107,12 @@ from app.services._template_rows import row_selector_for
 from app.services.loan_recurrence_sync import loan_payment_window
 from app.services.balance_at import BalanceContext
 from app.services.recurrence import (
+    AuthoredLine,
     Closing,
     EndBound,
     RecurrenceGenerationError,
     RecurrenceOwner,
     RecurrenceResolutionError,
-    RecurrenceSpec,
     RecurrenceSubmission,
     ResolvedRecurrence,
     RowsComeOn,
@@ -323,7 +323,7 @@ def resolved_definition(
 
 
 def resolved_submission(
-    spec: RecurrenceSpec, definition: UnsavedDefinition, ctx: BalanceContext,
+    line: AuthoredLine, definition: UnsavedDefinition, ctx: BalanceContext,
     comes_on: RowsComeOn | None = None,
 ) -> ResolvedRecurrence | None:
     """Return what an UNSAVED definition would mean, narrowed by its destination.
@@ -353,12 +353,12 @@ def resolved_submission(
     :meth:`~app.services.balance_at.BalanceContext.resolved_for` **since plan
     step ``pay_calendar:C18-a``**, the one composition that attaches where
     the definition's books open (ruling **R-PC85**), so the preview and the
-    save it previews bound by one floor.  It called ``resolved_spec`` directly
+    save it previews bound by one floor.  It called ``resolved_line`` directly
     until then -- one producer either way, the memo adding nothing but a key;
     the floor is what the memo's method adds now.
 
     **It is asked as the save it previews** (task#4849): onto a card, the
-    rows a CREATE adds come on from the start *spec* states (ruling#4837), so a
+    rows a CREATE adds come on from the start *line* states (ruling#4837), so a
     bill started on Jan 22 on a card whose books open Jan 20 lists Jan 16's
     paycheck, which saving it fills.  An EDIT hands in what it says of its own
     rows, because one that leaves the start alone adds them from today: its
@@ -366,11 +366,12 @@ def resolved_submission(
     gets for the paycheck in progress (finding#4884).
 
     Args:
-        spec: What the form states, unresolved.
+        line: What the form states, unresolved: for an edit, with the older terms its save
+            keeps (:func:`~app.services.recurrence.authored_line`); for a create, alone.
         definition: The destination the form names, as an
             :class:`UnsavedDefinition`.  See its ownership contract.
         ctx: The read pass the ROUTE built (the 2026-08-16 ruling: a producer
-            below the route never builds one).  Its calendar is what *spec*
+            below the route never builds one).  Its calendar is what *line*
             resolves against; its scenario and ``as_of`` scope the loan fold
             behind the derived stop.
         comes_on: What an edit says of the rows it adds
@@ -380,11 +381,11 @@ def resolved_submission(
         The :class:`~app.services.recurrence.ResolvedRecurrence` with both
         halves of its closing, or ``None`` when the owner's schedule holds no
         pay periods -- the one refusal
-        :func:`~app.services.recurrence.resolved_spec` answers rather than
+        :func:`~app.services.recurrence.resolved_line` answers rather than
         raises, passed through so the preview can say so in its own words.
 
     Raises:
-        RecurrenceResolutionError: *spec* cannot be resolved against the
+        RecurrenceResolutionError: *line* cannot be resolved against the
             owner's schedule -- a non-positive interval, a day the date leaves
             no room for, a first occurrence outside the authored window, or a
             spec stating another owner's ``user_id``.
@@ -393,8 +394,8 @@ def resolved_submission(
             :func:`resolved_definition`.
     """
     resolved = ctx.resolved_for(
-        spec, definition,
-        RowsComeOn(spec.stated_day) if comes_on is None else comes_on,
+        line, definition,
+        RowsComeOn(line.newest.stated_day) if comes_on is None else comes_on,
     )
     if resolved is None:
         return None
@@ -437,6 +438,8 @@ def _narrowed(
         closing=Closing(
             authored=authored,
             derived=loan_payment_window(definition, resolved, ctx),
+            stops_from=resolved.closing.stops_from,
+            derived_from=resolved.newest.from_place,
         ),
     )
 
@@ -520,8 +523,8 @@ def rows_an_edit_adds(
     The day those it adds come onto a card, and every occurrence the definition names as it
     stands, the ones its books drop included
     (:class:`~app.services.recurrence.RowsComeOn` says why those are not the edit's to
-    date); the place its typed date is for; whether it changes when the bill ends; and which
-    of its unpaid rows their owner put where they are.
+    date); the place its typed date is for; and which of its unpaid rows their owner put where
+    they are.
     Each edit door asks this where it captures its other before-images, since the edit
     overwrites the rule and the accounts it is read off, and hands the one answer to both
     the save's refusal and its regeneration.
@@ -560,7 +563,6 @@ def rows_an_edit_adds(
             placement.occurrence for placement in (*walk.below_the_books, *walk.kept)
         ),
         typed_place=submission.typed_place,
-        changes_the_end=submission.changes_the_end(template.recurrence_rule),
         put_by_hand=None if walk is None else _rows_put_by_hand(template, ctx),
     )
 

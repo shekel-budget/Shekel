@@ -53,7 +53,6 @@ from tests.test_routes.test_card_repeating_row_moved import (
     _row_of,
     _save,
 )
-from tests.test_routes.test_the_next_due_box import _refused_with
 from tests.test_services.test_card_payment_price import _card
 
 _EVERY_WEEK = replace(EVERY_PERIOD, unit=RecurrenceUnitEnum.WEEK)
@@ -76,6 +75,7 @@ _FEB_16 = date(2026, 2, 16)
 _FEB_20 = date(2026, 2, 20)
 _FEB_21 = date(2026, 2, 21)
 _FEB_25 = date(2026, 2, 25)
+_FEB_28 = date(2026, 2, 28)
 _MAR_10 = date(2026, 3, 10)
 _MAR_15 = date(2026, 3, 15)
 _MAR_25 = date(2026, 3, 25)
@@ -160,7 +160,7 @@ class TestEachBillKeepsItsMonth:
                 date(2027, 2, 1), date(2028, 2, 1),
             ]
             assert _to_pay(dues, _FEB_3) == []
-            assert _starts(dues) == (_FEB_1, 1)
+            assert _starts(dues) == (date(2027, 2, 1), 2)
 
     def test_a_yearly_one_over_new_year(self, auth_client, seed_user, kind):
         """Due Jan 5, 2026 and "Dec 20" typed on Dec 28: it stays, and the next is Dec 20.
@@ -315,8 +315,18 @@ class TestNoBillIsAdded:
             ) == _each([date(2026, 2, 5), *_on(10, 4, 5, 6, 7)], _HUNDRED)
 
 
+def _add_paychecks(client, first):
+    """Add four paychecks from *first*, a payday."""
+    assert client.post("/pay-periods/generate", data={
+        "start_date": first.isoformat(), "num_periods": "4", "cadence_days": "14",
+    }).status_code == 302
+
+
 class TestNoBillIsDropped:
-    """One no saved paycheck holds has no row to keep its old day on."""
+    """One no saved paycheck holds keeps its old day too, and is planned on it later.
+
+    It was refused, or planned on the day gone by (step#5218).
+    """
 
     @pytest.fixture(name="short_plan")
     def _short_plan(self, seed_user, kind):
@@ -326,34 +336,45 @@ class TestNoBillIsDropped:
             return _made(seed_user, kind, cadence, date(2026, 1, 28), "100.00")
         return made
 
-    def test_its_new_day_in_a_paycheck_that_has_ended(self, auth_client, short_plan):
-        """Feb 28's isn't planned yet and Feb 3's paycheck ended Feb 5: refused, on Feb 10."""
-        with _later(auth_client, _FEB_10):
-            _refused_with(
-                auth_client, short_plan(MONTHLY),
-                "Feb 3, 2026 has already passed, and the one due Feb 28, 2026 isn't in your "
-                "plan yet, so it would be lost. Choose a date of today or later.",
-                starts_on="2026-02-03",
-            )
+    @pytest.mark.parametrize("cadence, typed", [
+        # Feb 3's paycheck ended Feb 5.
+        (MONTHLY, _FEB_3),
+        # Feb 8 is in the paycheck still open.
+        (MONTHLY, date(2026, 2, 8)),
+        # Funded by the first payday on or after it: Feb 3's is Feb 6's, still open.
+        (_FROM_THE_NEXT_PAYDAY, _FEB_3),
+    ])
+    def test_it_keeps_its_day_until_its_paycheck_is_added(
+        self, auth_client, short_plan, cadence, typed,
+    ):
+        """Feb 28's $100.00, whose new day has passed: listed and later planned on Feb 28.
 
-    def test_its_new_day_before_the_first_payday(self, auth_client, seed_user):
-        """Yearly, due Jul 10, with paychecks from Jan 23 to Mar 19 and "Jan 20" on Jan 28.
-
-        Jan 20, 2026 is 171 days from it and Jan 20, 2027 is 194, so it would be 2026's.
+        The day typed is March's and April's.  The paychecks added are Feb 20 to Apr 16.
         """
-        rebuild_calendar(seed_user["user"].id, _JAN_23, 4, 14)
-        dues = _made(seed_user, "bill", ANNUAL, date(2026, 7, 10), "100.00")
-        with _later(auth_client, date(2026, 1, 28)):
-            _refused_with(
-                auth_client, dues,
-                "Jan 20, 2026 has already passed, and the one due Jul 10, 2026 isn't in your "
-                "plan yet", starts_on="2026-01-20",
+        with _later(auth_client, _FEB_10):
+            bill = short_plan(cadence)
+            stays = [date(2026, 1, 28), _FEB_28]
+
+            listed = listed_by(auth_client, bill, starts_on=typed.isoformat())
+            _saved(auth_client, bill, starts_on=typed.isoformat())
+
+            assert [one.due_after for one in listed.dates[:3]] == [
+                *stays, typed.replace(month=3),
+            ]
+            assert _to_pay(bill, _FEB_10) == _each(stays[:1], _HUNDRED)
+
+            _add_paychecks(auth_client, _FEB_20)
+
+            assert _to_pay(bill, _FEB_10) == _each(
+                [*stays, *_on(typed.day, 3, 4)], _HUNDRED,
             )
 
-    def test_one_whose_paycheck_is_still_to_be_added(self, auth_client, short_plan):
+    def test_one_already_due_whose_paycheck_is_still_to_be_added(
+        self, auth_client, short_plan,
+    ):
         """The last paycheck ended Feb 19 and it is Mar 1: Feb 28's is planned once one is added.
 
-        "The 20th" typed then is Feb 20's, and Feb 20's paycheck, added after, holds it.
+        "The 20th" typed then is Mar 20's on.  Feb 20's paycheck, added after, holds Feb 28.
         """
         today = date(2026, 3, 1)
         with _later(auth_client, today):
@@ -361,32 +382,28 @@ class TestNoBillIsDropped:
             _saved(auth_client, bill, starts_on="2026-02-20")
             assert _to_pay(bill, today) == [(date(2026, 1, 28), _HUNDRED)]
 
-            assert auth_client.post("/pay-periods/generate", data={
-                "start_date": "2026-02-20", "num_periods": "4", "cadence_days": "14",
-            }).status_code == 302
+            _add_paychecks(auth_client, _FEB_20)
 
             assert _to_pay(bill, today) == _each(
-                [date(2026, 1, 28), *_on(20, 2, 3)], _HUNDRED,
+                [date(2026, 1, 28), _FEB_28, date(2026, 3, 20)], _HUNDRED,
             )
 
-    @pytest.mark.parametrize("cadence, typed", [
-        # Feb 8 is in the paycheck still open.
-        (MONTHLY, date(2026, 2, 8)),
-        # Funded by the first payday on or after it: Feb 3's is Feb 6's, still open.
-        (_FROM_THE_NEXT_PAYDAY, _FEB_3),
-    ])
-    def test_its_new_day_in_one_still_open(self, auth_client, short_plan, cadence, typed):
-        """February is planned there, once, on the day gone by that the list names."""
-        with _later(auth_client, _FEB_10):
-            bill = short_plan(cadence)
+    def test_its_new_day_before_the_first_payday(self, auth_client, seed_user):
+        """Yearly, due Jul 10, with paychecks from Jan 23 to Mar 19 and "Jan 20" on Jan 28.
 
-            listed = listed_by(auth_client, bill, starts_on=typed.isoformat())
-            _saved(auth_client, bill, starts_on=typed.isoformat())
+        Jan 20, 2026 is 171 days from it and Jan 20, 2027 is 194, so its new day would be
+        2026's, which has passed: it is due Jul 10, and then Jan 20, 2027.
+        """
+        rebuild_calendar(seed_user["user"].id, _JAN_23, 4, 14)
+        dues = _made(seed_user, "bill", ANNUAL, date(2026, 7, 10), "100.00")
+        with _later(auth_client, date(2026, 1, 28)):
+            listed = listed_by(auth_client, dues, starts_on="2026-01-20")
+            _saved(auth_client, dues, starts_on="2026-01-20")
 
-            assert [one.due_after for one in listed.dates[:3]] == [
-                date(2026, 1, 28), typed, typed.replace(month=3),
+            assert [one.due_after for one in listed.dates[:2]] == [
+                date(2026, 7, 10), date(2027, 1, 20),
             ]
-            assert _to_pay(bill, _FEB_10) == _each([date(2026, 1, 28), typed], _HUNDRED)
+            assert _starts(dues) == (date(2027, 1, 20), 2)
 
 
 class TestBillsFromBeforeTheCurrentDates:
@@ -477,21 +494,29 @@ class TestTheEndIsAsked:
             return bill
         return made
 
-    def test_an_ended_one_started_again(self, auth_client, ended):
-        """"Never" and "Mar 10" on Mar 15: March is owed once, in the paycheck still open."""
-        with _later(auth_client, _MAR_15):
-            assert _typed(
-                auth_client, ended(), _MAR_15, starts_on="2026-03-10", **_NEVER,
-            ) == _each(_on(10, 3, 4, 5, 6, 7), _HUNDRED)
+    @pytest.mark.parametrize("typed, later", [
+        # In the paycheck still open.
+        (_MAR_10, _on(10, 4, 5, 6, 7)),
+        # In one that ended Mar 5.
+        (date(2026, 3, 3), _on(3, 4, 5, 6, 7, 8)),
+    ])
+    @pytest.mark.parametrize("saves", [1, 2])
+    def test_an_ended_one_started_again(
+        self, auth_client, ended, *, typed, later, saves,
+    ):
+        """"Never" and a day gone by on Mar 15: March is owed once, on Mar 25 as it was.
 
-    def test_one_started_again_on_a_day_whose_paycheck_ended(self, auth_client, ended):
-        """"Never" and "Mar 3": March's would be in a paycheck that ended Mar 5."""
+        In one save, or "Never" and then the day in another.
+        """
         with _later(auth_client, _MAR_15):
-            _refused_with(
-                auth_client, ended(),
-                "Mar 3, 2026 has already passed, and the one due Mar 25, 2026 isn't in your "
-                "plan yet", starts_on="2026-03-03", **_NEVER,
-            )
+            bill, never = ended(), _NEVER
+            if saves == 2:
+                _saved(auth_client, bill, **_NEVER)
+                never = {}
+
+            assert _typed(
+                auth_client, bill, _MAR_15, starts_on=typed.isoformat(), **never,
+            ) == _each([_MAR_25, *later], _HUNDRED)
 
 
 class TestARepeatWithNoDayOfItsOwn:

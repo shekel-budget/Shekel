@@ -60,6 +60,7 @@ from tests._test_helpers import (
     bare_rule,
     make_cadence_rule,
     read_pass_over_paydays,
+    state_end,
     state_template_price,
     leftover_answer_for,
 )
@@ -663,7 +664,7 @@ class TestASpentCountLeavesTheObligationsTotal:
         # Reached through the OWNING template (plan step R-F6): the rule
         # cannot be built before it, so a count bound is set on the row the
         # template now holds.
-        tmpl.recurrence_rule.max_occurrences = count
+        state_end(tmpl.recurrence_rule, max_occurrences=count)
         db.session.flush()
         return tmpl
 

@@ -147,7 +147,11 @@ from app.services.cash_ledger import (
     stated_prices,
     transfer_definition_rule,
 )
-from app.services.own_day_bills import OwnDayBill, due_on_their_own_day
+from app.services.own_day_bills import (
+    OwnDayBill,
+    due_on_their_own_day,
+    without_the_ones_done,
+)
 from app.services.recurrence import RuleReading, cadence_of, has_ended
 from app.services.recurring_definition import read_definition
 from app.utils.money import round_money
@@ -828,7 +832,9 @@ def template_monthly_or_none(
         template: price for template, price in todays_price(repeating, ctx).items()
         if not price.commits_nothing
     }
-    readings = {template: read_definition(template, ctx) for template in prices}
+    readings = without_the_ones_done(
+        {template: read_definition(template, ctx) for template in prices}, ctx,
+    )
     own_days = due_on_their_own_day(readings, ctx)
     for template, price in prices.items():
         monthly[template] = monthly_or_none(

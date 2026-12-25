@@ -96,11 +96,11 @@ class TestTheColumnSaysWhatTheCadenceSays:
         resolved = resolve(
             recurrence_spec(rule), calendar_for(seed_user["user"].id),
         )
-        assert resolved.interval_n == 3, (
+        assert resolved.newest.interval_n == 3, (
             "the authored interval did not survive the round trip; that bill "
             "would generate every month -- 3x the spend"
         )
-        assert resolved.unit is RecurrenceUnitEnum.MONTH
+        assert resolved.newest.unit is RecurrenceUnitEnum.MONTH
 
     def test_an_authored_six_months_stores_six(
         self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
@@ -117,8 +117,8 @@ class TestTheColumnSaysWhatTheCadenceSays:
         resolved = resolve(
             recurrence_spec(rule), calendar_for(seed_user["user"].id),
         )
-        assert resolved.interval_n == 6, "6x the spend if this regresses"
-        assert resolved.unit is RecurrenceUnitEnum.MONTH
+        assert resolved.newest.interval_n == 6, "6x the spend if this regresses"
+        assert resolved.newest.unit is RecurrenceUnitEnum.MONTH
 
     def test_an_interval_the_closed_set_could_never_name_round_trips(
         self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
@@ -142,8 +142,8 @@ class TestTheColumnSaysWhatTheCadenceSays:
         resolved = resolve(
             recurrence_spec(rule), calendar_for(seed_user["user"].id),
         )
-        assert resolved.interval_n == 2
-        assert resolved.unit is RecurrenceUnitEnum.MONTH
+        assert resolved.newest.interval_n == 2
+        assert resolved.newest.unit is RecurrenceUnitEnum.MONTH
 
     def test_a_first_paycheck_placement_at_three_months_round_trips(
         self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
@@ -167,8 +167,8 @@ class TestTheColumnSaysWhatTheCadenceSays:
         resolved = resolve(
             recurrence_spec(rule), calendar_for(seed_user["user"].id),
         )
-        assert resolved.interval_n == 3
-        assert resolved.placement is (
+        assert resolved.newest.interval_n == 3
+        assert resolved.newest.placement is (
             PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER
         )
 

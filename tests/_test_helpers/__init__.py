@@ -189,6 +189,7 @@ from ._prices_and_rules import (
     _cadence_spec,
     bare_rule,
     make_cadence_rule,
+    state_end,
     walked_phase,
     rows_by_paycheck,
     WEEKLY_FIRST_ON_SEED_PERIODS,

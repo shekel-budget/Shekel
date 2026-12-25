@@ -15,7 +15,7 @@ from app.models.recurrence_stretch import RecurrenceStretch
 from app.services.pay_calendar import calendar_for
 from tests.oracles.recurrence_baseline import BASELINE_CADENCES, EVERY_PERIOD
 from app.services.recurrence import RecurrenceSpec, author_rule, recurrence_spec, resolve
-from app.services.recurrence import _authoring
+from app.services.recurrence import _authoring, _stored
 from tests._test_helpers import (
     bare_expense_template,
     create_savings_account,
@@ -263,24 +263,24 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
             db.session.flush()
             resolved = resolve(recurrence_spec(rule), calendar)
             assert derived_columns(rule) == {
-                "interval_n": resolved.interval_n,
-                "unit_id": ref_cache.recurrence_unit_id(resolved.unit),
+                "interval_n": resolved.newest.interval_n,
+                "unit_id": ref_cache.recurrence_unit_id(resolved.newest.unit),
                 "unit_has_day_of_month": (
-                    ref_cache.recurrence_unit_has_day_of_month(resolved.unit)
+                    ref_cache.recurrence_unit_has_day_of_month(resolved.newest.unit)
                 ),
                 "placement_id": ref_cache.period_placement_id(
-                    resolved.placement,
+                    resolved.newest.placement,
                 ),
-                "shift_id": ref_cache.business_day_shift_id(resolved.shift),
-                "starts_on": resolved.starts_on,
-                "nominal_day": resolved.nominal_day,
+                "shift_id": ref_cache.business_day_shift_id(resolved.newest.shift),
+                "starts_on": resolved.newest.starts_on,
+                "nominal_day": resolved.newest.nominal_day,
                 # The member's value is what the column names (plan step
                 # recurrence:R8-c); every baseline cadence reads its day.
                 "weekday_reading": (
-                    None if resolved.weekday_reading is None
-                    else resolved.weekday_reading.value
+                    None if resolved.newest.weekday_reading is None
+                    else resolved.newest.weekday_reading.value
                 ),
-                "max_per_month": resolved.max_per_month,
+                "max_per_month": resolved.newest.max_per_month,
             }, (
                 f"the {cadence} rule's stored cadence columns disagree "
                 f"with what the resolver answers for it, so the table states "
@@ -335,8 +335,13 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
         still a field nothing carries, and whether ``resolve`` carries what it
         is handed is graded separately, by
         ``test_recurrence_resolution.TestTotality``.
+
+        **And one function beside the door, since step#5218**: what a spec says of the
+        OLDER terms (``starts_at_place``, ``kept_through``) reaches the table through
+        ``_stored.kept_terms``, the one answer to which of them a line keeps, which the door
+        stores as it is.
         """
-        source = inspect.getsource(_authoring)
+        source = inspect.getsource(_authoring) + inspect.getsource(_stored.kept_terms)
         carriers = {"spec", "resolved"}
         read_from_spec = {
             node.attr

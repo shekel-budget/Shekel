@@ -35,10 +35,13 @@ from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
     NEVER_ENDS,
+    AuthoredLine,
     DueOn,
     EmptyAuthoredWindowError,
+    Occurrence,
     RecurrenceSpec,
     ResolvedRecurrence,
+    ResolvedStretch,
     books_admit,
     occurrences,
 )
@@ -75,8 +78,8 @@ class LoanInstallments:
     def by_month(self) -> bool:
         """Whether whole months count before days do (a monthly payment)."""
         return (
-            self.contract.unit is RecurrenceUnitEnum.MONTH
-            and self.contract.interval_n == 1
+            self.contract.newest.unit is RecurrenceUnitEnum.MONTH
+            and self.contract.newest.interval_n == 1
         )
 
     def first_payable(self, on_or_after: date) -> int:
@@ -91,7 +94,9 @@ class LoanInstallments:
         index = 0
         while True:
             day = self[index]
-            if day >= on_or_after and books_admit(self.contract, self.calendar, day):
+            if day >= on_or_after and books_admit(
+                self.contract, self.calendar, Occurrence(FIRST_PLACE_IN_LINE, day),
+            ):
                 return index
             index += 1
 
@@ -151,15 +156,15 @@ def contract_start_in_line(
     """
     installments = LoanInstallments(
         contract=line.ctx.resolved_for(
-            replace(
+            AuthoredLine(replace(
                 contract, starts_at_place=FIRST_PLACE_IN_LINE, end_bound=NEVER_ENDS,
-            ),
+            )),
             definition,
         ),
         calendar=line.ctx.calendar(),
     )
     due = installments.first_payable(line.today)
-    if _is_in_step(line.resolved, installments, installments[due]):
+    if _is_in_step(line.resolved.newest, installments, installments[due]):
         return None
     first_day = installments[installments.first_payable(installments[0])]
     stop = contract.end_bound.columns().end_date
@@ -172,17 +177,17 @@ def contract_start_in_line(
     return replace(
         contract, starts_on=DueOn(day), starts_at_place=place,
         # Never *day*'s own: the 31st in February is still the 31st in March.
-        nominal_day=reading_on(installments.contract, day).nominal_day,
+        nominal_day=reading_on(installments.contract.newest, day).nominal_day,
     )
 
 
 def _is_in_step(
-    stored: ResolvedRecurrence, installments: LoanInstallments, next_day: date,
+    stored: ResolvedStretch, installments: LoanInstallments, next_day: date,
 ) -> bool:
     """Whether a line's current dates are the contract's already.
 
     Args:
-        stored: The line's recurrence as it stands.
+        stored: The line's current terms as they stand.
         installments: The loan's installments in its rhythm.
         next_day: The next one the payment can pay.
 
@@ -193,11 +198,11 @@ def _is_in_step(
         One past *next_day* is in step only at a later place than the line's first
         (:func:`_place_paying`).
     """
-    contract = installments.contract
+    contract = installments.contract.newest
     start = stored.starts_on
     return (
         contract.starts_on <= start
-        and (start <= next_day or stored.starts_at_place > FIRST_PLACE_IN_LINE)
+        and (start <= next_day or stored.from_place > FIRST_PLACE_IN_LINE)
         and installments[installments.nearest(start)] == start
         and reading_on(stored, start) == reading_on(contract, start)
     )
@@ -244,7 +249,7 @@ def _place_paying(
         The place's number, and the index of the installment it pays: *due* or later.
     """
     first = installments.first_payable(installments[0])
-    start = line.resolved.starts_at_place
+    start = line.resolved.newest.from_place
     paid = first - 1
     for place in line.of_this_rhythm(line.places_through(installments[due])):
         if place.number < start - 1:
@@ -254,14 +259,14 @@ def _place_paying(
             continue
         paid = max(paid + 1, installments.nearest(day))
         leaves_a_gap = place.number < start and (
-            installments.nearest(line.resolved.starts_on) > paid + 1
+            installments.nearest(line.resolved.newest.starts_on) > paid + 1
         )
         if paid >= due and not leaves_a_gap:
             if place.number == FIRST_PLACE_IN_LINE:
                 return place.number, due
             return place.number, max(due, installments.nearest(day, or_earlier=True))
     raise ValueError(
-        f"no place of the line starting {line.resolved.starts_on} pays the installment "
+        f"no place of the line starting {line.resolved.newest.starts_on} pays the installment "
         f"due {installments[due]}: its places were read through that day, and the last of "
         f"them is dated on or after it."
     )

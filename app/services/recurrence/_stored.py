@@ -10,7 +10,8 @@ this module was part of until step#5218.
 
 **Read of the newest terms, unless a function says otherwise.**  A rule holds one
 :class:`~app.models.recurrence_stretch.RecurrenceStretch` for each set of terms its line
-has had, and an edit form shows, and a write goes on from, the last.
+has had, and an edit form shows, and a write goes on from, the last.  The earlier ones are
+:func:`authored_line`'s, and which set one place was planned under is :func:`terms_at`'s.
 
 The write door's partial-change idiom is built on :func:`recurrence_spec`: read the spec,
 replace one fact with ``dataclasses.replace``, re-author the whole value.  It lives here
@@ -19,10 +20,13 @@ carries the session.
 
 Flask-isolated and read-only: no query is issued here.
 """
+from dataclasses import replace
+from itertools import zip_longest
+
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.models.recurrence_rule import RecurrenceRule
 from app.models.recurrence_stretch import RecurrenceStretch
-from app.services.recurrence._bounds import end_bound_from_columns
+from app.services.recurrence._bounds import NEVER_ENDS, end_bound_from_columns
 from app.services.recurrence._frequency import (
     Cadence,
     CadenceReading,
@@ -36,7 +40,14 @@ from app.services.recurrence._month_coordinate import (
 )
 from app.services.recurrence._nominal_day import is_offerable_nominal_day
 from app.services.recurrence._row_day import cadence_scheduled_day
-from app.services.recurrence._spec import DueOn, RecurrenceSpec
+from app.services.recurrence._spec import (
+    FIRST_PLACE_IN_LINE,
+    AuthoredLine,
+    DueOn,
+    EarlierTerms,
+    RecurrenceSpec,
+)
+from app.services.recurrence._stretch import terms_in_force
 from app.services.recurrence._vocabulary import (
     modelled_placement,
     modelled_unit,
@@ -144,7 +155,32 @@ def cadence_of(rule: RecurrenceRule) -> Cadence:
             frequency.  A caller that must DISPOSE of an unreadable rule asks
             :func:`stored_cadence`.
     """
-    terms = rule.newest
+    return _cadence_from(rule.newest)
+
+
+def cadence_at(rule: RecurrenceRule, place_in_line: int | None) -> Cadence:
+    """Return how often *rule* repeated where its occurrence at *place_in_line* was planned.
+
+    :func:`cadence_of` for one bill or payment rather than for its definition (step#5218): a
+    card payment made each payday since March has February's still on its statement's due
+    date, which is a deadline and no payday.
+
+    Args:
+        rule: The rule.
+        place_in_line: The occurrence's place, or ``None`` for a row no line has taken in,
+            which is read by the newest terms (:func:`terms_at`).
+
+    Returns:
+        The :class:`~app.services.recurrence.Cadence`.
+
+    Raises:
+        RecurrenceResolutionError: As :func:`cadence_of`.
+    """
+    return _cadence_from(terms_at(rule, place_in_line))
+
+
+def _cadence_from(terms: RecurrenceStretch) -> Cadence:
+    """Return how often one of a rule's sets of *terms* repeats, refusing an unknown unit."""
     return Cadence(
         interval_n=terms.interval_n, unit=unit_member(terms.unit_id),
         # The third value of "how often" (plan step salary:R15-a): a reader
@@ -343,7 +379,36 @@ def recurrence_spec_with_cadence(
             what keeps the edit form's own cadence change off the 500 path.
             The weekday reading is dropped the same way.
     """
-    terms = rule.newest
+    return _spec_of(
+        rule, rule.newest,
+        Cadence(interval_n=interval_n, unit=unit, max_per_month=max_per_month),
+        placement,
+    )
+
+
+def _spec_of(
+    rule: RecurrenceRule, terms: RecurrenceStretch, cadence: Cadence,
+    placement: PeriodPlacementEnum,
+) -> RecurrenceSpec:
+    """Read one set of *rule*'s terms as a spec, at a stated cadence.
+
+    The body of :func:`recurrence_spec_with_cadence`, which says why each value is kept or
+    dropped, asked of any of the line's terms (:func:`authored_line` asks it of the ones
+    before the newest).
+
+    Args:
+        rule: The rule, for its owner and its end.
+        terms: The set of terms to read.
+        cadence: How often it repeats, stated rather than read.
+        placement: The placement to state.
+
+    Returns:
+        The :class:`~app.services.recurrence.RecurrenceSpec`.
+
+    Raises:
+        RecurrenceResolutionError: The rule carries both closing-bound columns.
+    """
+    unit = cadence.unit
     reading = weekday_reading_of(terms.weekday_reading)
     return RecurrenceSpec(
         user_id=rule.user_id,
@@ -356,7 +421,7 @@ def recurrence_spec_with_cadence(
             if modelled_unit(terms.unit_id) is RecurrenceUnitEnum.PERIOD
             else terms.starts_on
         ),
-        interval_n=interval_n,
+        interval_n=cadence.interval_n,
         placement=placement,
         # DROPPED when the STATED cadence cannot hold it, which is a different
         # question from whether the STORED one could (plan step R7c-b).  The
@@ -393,7 +458,7 @@ def recurrence_spec_with_cadence(
         # would build the pair ``RecurrenceSpec`` refuses (plan step
         # salary:R15-a).
         max_per_month=(
-            max_per_month if takes_a_monthly_limit(unit) else None
+            cadence.max_per_month if takes_a_monthly_limit(unit) else None
         ),
         # DROPPED where the STATED cadence cannot read the first occurrence
         # that way, as the nominal day above, for the same repair path (plan
@@ -408,7 +473,119 @@ def recurrence_spec_with_cadence(
         # ruling#5685), not a reading of its cadence, so re-authoring a rule
         # keeps it unless the caller states a new one.
         starts_at_place=terms.from_place,
+        # CARRIED for the same reason: the first place its end may stop is the line's.  A
+        # line with no end stores none, and the spec holds the line's first for it.
+        end_from_place=(
+            FIRST_PLACE_IN_LINE if rule.end_from_place is None else rule.end_from_place
+        ),
     )
+
+
+def terms_at(rule: RecurrenceRule, place_in_line: int | None) -> RecurrenceStretch:
+    """Return the terms *rule*'s occurrence at *place_in_line* was planned under.
+
+    Args:
+        rule: The rule.
+        place_in_line: The occurrence's place, or ``None`` for a row no line has taken in.
+
+    Returns:
+        :func:`~._stretch.terms_in_force` over its stored terms; the newest for no place.
+    """
+    if place_in_line is None:
+        return rule.newest
+    return terms_in_force(
+        sorted(rule.stretches, key=lambda stretch: stretch.from_place), place_in_line,
+    )
+
+
+def price_series_at(rule: RecurrenceRule, place_in_line: int) -> int:
+    """Return which of its definition's price series *rule*'s bill at *place_in_line* reads.
+
+    **An older repeat's bill costs what that repeat did** (**ruling#4960**, step#5218): rent
+    of $1,000.00 a month made $500.00 every paycheck from Mar 6 has Feb 25's still at
+    $1,000.00, planned before the change or after it.
+
+    Args:
+        rule: The rule.
+        place_in_line: The bill's place.
+
+    Returns:
+        The number its terms there hold (:func:`terms_at`), what a row written for that place
+        takes.
+    """
+    return terms_at(rule, place_in_line).series_number
+
+
+def kept_terms(
+    rule: RecurrenceRule, spec: RecurrenceSpec,
+) -> tuple[tuple[RecurrenceStretch, int], ...]:
+    """Return the terms *rule* keeps beside *spec*'s, each with the last place it governs.
+
+    **The one answer to which older terms a line has** (step#5218), for the write door and
+    for every reader and preview (:func:`authored_line`), so a preview shows what its save
+    will keep.  Each set that begins before *spec*'s first place stays, up to the next one's
+    first, to where its owner gave the rest up, and to
+    :attr:`~._spec.RecurrenceSpec.kept_through`, whichever comes first.
+
+    Args:
+        rule: The rule as it is stored.
+        spec: The newest terms: *rule*'s own (:func:`recurrence_spec`), or the ones a save
+            would write.
+
+    Returns:
+        ``(terms, last place)``, in the order of the places they govern; none for a line
+        that starts at its first place, and none for a rule not written yet.
+    """
+    stored = sorted(rule.stretches, key=lambda stretch: stretch.from_place)
+    kept = []
+    for terms, following in zip_longest(stored, stored[1:]):
+        stops = [spec.starts_at_place - 1]
+        if following is not None:
+            stops.append(following.from_place - 1)
+        stops.extend(
+            place for place in (terms.until_place, spec.kept_through) if place is not None
+        )
+        if min(stops) >= terms.from_place:
+            kept.append((terms, min(stops)))
+    return tuple(kept)
+
+
+def authored_line(
+    rule: RecurrenceRule, spec: RecurrenceSpec | None = None,
+) -> AuthoredLine:
+    """Return what *rule*'s whole line says, as it is stored or as a save would leave it.
+
+    Args:
+        rule: The rule as it is stored.
+        spec: The newest terms a save would write, for a preview of it; ``None`` for the
+            rule's own.
+
+    Returns:
+        *spec*, or the rule's own (:func:`recurrence_spec`), with :func:`kept_terms`, each
+        read as a spec with no end: the end is the line's.
+
+    Raises:
+        RecurrenceResolutionError: Some of its terms name a unit or a placement this
+            application does not model, or see :func:`recurrence_spec`.
+    """
+    newest = recurrence_spec(rule) if spec is None else spec
+    return AuthoredLine(newest=newest, earlier=tuple(
+        EarlierTerms(
+            spec=replace(
+                _spec_of(
+                    rule, terms,
+                    Cadence(
+                        interval_n=terms.interval_n, unit=unit_member(terms.unit_id),
+                        max_per_month=terms.max_per_month,
+                    ),
+                    placement_member(terms.placement_id),
+                ),
+                end_bound=NEVER_ENDS,
+            ),
+            through_place=through_place,
+        )
+        for terms, through_place in kept_terms(rule, newest)
+    ))
 
 
 def where_its_repeat_began(rule: RecurrenceRule) -> int:
@@ -461,10 +638,14 @@ def _is_one_repeat(earlier: RecurrenceStretch, newest: RecurrenceStretch) -> boo
 
 
 __all__ = [
+    "authored_line",
     "cadence_of",
+    "kept_terms",
+    "price_series_at",
     "recurrence_spec",
     "recurrence_spec_with_cadence",
     "scheduling_day_of_month",
     "stored_cadence",
+    "terms_at",
     "where_its_repeat_began",
 ]

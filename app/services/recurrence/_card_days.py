@@ -47,11 +47,6 @@ class RowsComeOn:
             typed for (:attr:`~app.services.recurrence.RecurrenceSubmission.taken_by`), or
             ``None`` where none was.  Not a row it adds but one it moves, and carried here
             because this is the one value a save hands its refusal and its pass alike.
-        changes_the_end: Whether the save states another end than the rule stored
-            (:meth:`~app.services.recurrence.RecurrenceSubmission.changes_the_end`), which
-            alone stops a bill from before the schedule's current dates
-            (:func:`~app.services._line_dates.stays_from_before`).  Carried here as
-            :attr:`typed_place` is.
         put_by_hand: ``(id, the day it is due)`` of each unpaid row whose owner put it on
             another day or in another paycheck, asked before the save writes the schedule
             that says where each belongs (step#5216, its task#6408); carried here as
@@ -62,7 +57,6 @@ class RowsComeOn:
     day: date
     named_before: frozenset[date] = frozenset()
     typed_place: int | None = None
-    changes_the_end: bool = False
     put_by_hand: frozenset[tuple[int, date]] | None = None
 
     def of(self, occurrence: date, period: DerivedPeriod) -> date | None:

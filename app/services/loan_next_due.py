@@ -36,13 +36,14 @@ from app.services.line_places import DefinitionLine, reading_on
 from app.services.loan_payment_line import LoanInstallments, contract_start_in_line
 from app.services.loan_recurrence_sync import loan_cadence_spec
 from app.services.new_rhythm import NewRhythm, is_a_new_rhythm
-from app.services.next_due import SettledNextDue
+from app.services.next_due import SettledNextDue, with_its_places
 from app.services.recurrence import (
     UNSET,
     EndBound,
     MonthReading,
     RecurrenceSpec,
     RecurrenceSubmission,
+    SettledPlaces,
 )
 from app.services.recurring_definition import UnsavedDefinition
 
@@ -83,20 +84,21 @@ def settle_on_its_loan(
     )
     if not is_a_new_rhythm(line, contract):
         re_dated = contract_start_in_line(line, contract, definition)
-        return SettledNextDue(submission if re_dated is None else replace(
+        return with_its_places(line, SettledNextDue(submission if re_dated is None else replace(
             submission,
-            starts_on=re_dated.stated_day, starts_at_place=re_dated.starts_at_place,
+            starts_on=re_dated.stated_day,
+            places=SettledPlaces(starts_at=re_dated.starts_at_place),
             reading=MonthReading(nominal_day=re_dated.nominal_day),
-        ))
+        )))
     day, reading, place = _takes_over(line, contract, definition)
-    return SettledNextDue(
+    return with_its_places(line, SettledNextDue(
         replace(
-            submission, starts_on=day, reading=reading, starts_at_place=place,
-            taken_by=UNSET,
+            submission, starts_on=day, reading=reading,
+            places=SettledPlaces(starts_at=place), taken_by=UNSET,
         ),
         refusal=_refusal_of(day, place, contract.end_bound),
         starts_a_new_rhythm=True,
-    )
+    ))
 
 
 def _takes_over(
@@ -132,7 +134,7 @@ def _takes_over(
         opens = rhythm.opens_on()
         day = installments[installments.first_payable(opens)]
         place = max(rhythm.taking(day).number, rhythm.first_open_from(opens).number)
-    return day, reading_on(rhythm.resolved, day), place
+    return day, reading_on(rhythm.resolved.newest, day), place
 
 
 def _refusal_of(day: date, place: int, end: EndBound) -> str | None:

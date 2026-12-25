@@ -22,13 +22,14 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import CardPaymentModeEnum, StatusEnum
+from app.enums import CardPaymentModeEnum, RecurrenceUnitEnum, StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.balance_at import BalanceContext, statements_to_fall_due
 from app.services.cash_ledger import amounts_by_key
-from app.services.payoff_row import repeats_on_paydays
+from app.services.payoff_row import is_payoff_row
+from app.services.recurrence import cadence_of
 from tests._test_helpers import priced_alone
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_services.test_card_payment_follows_what_is_owed import (
@@ -365,16 +366,18 @@ def _kept_past_its_paycheck(client, seed_user, seed_periods, card, due_on):
         own.id, own.user_id, status_id=ref_cache.status_id(StatusEnum.CANCELLED),
     )
     db.session.commit()
-    assert repeats_on_paydays(payment)
+    assert cadence_of(payment.recurrence_rule).unit is RecurrenceUnitEnum.PERIOD
+    assert not is_payoff_row(kept)
     assert (kept.due_date, kept.pay_period_id) == (_FEB_2, seed_periods[0].id)
     return payment, kept
 
 
-class TestAPayoffRowDatedAfterItsPaycheck:
-    """A payoff row dated after its paycheck's last day counts money dated by its own day.
+class TestAPaymentDatedAfterItsPaycheck:
+    """A card's payment dated after its paycheck's last day counts money dated by its own day.
 
-    (``_card_payment_rule._payment_of``.)  No payoff row is moved there (ruling#4910);
-    a scheduled payment moved there and kept through a switch to paydays is one.
+    (``_card_payment_rule._payment_of``.)  No payoff row is moved there (ruling#4910); a
+    scheduled payment is, and kept through a switch to paydays it is still one (a Decision
+    on step#5218).
     """
 
     @pytest.mark.usefixtures("on_feb_2")

@@ -74,7 +74,8 @@ def _insert_rule_sql(extra_columns="", extra_values=""):
     """Return an INSERT that lands one storable rule, plus *extra_columns*.
 
     A rule is its owner and its end: how often it repeats and when is each set of its
-    terms' (``budget.recurrence_stretches``, step#5218), which no case here needs.  It
+    terms' (``budget.recurrence_stretches``, step#5218), which no case here needs.  An end
+    is stored with the first place it may stop, so each case states that too.  It
     belongs to exactly one definition (``ck_recurrence_rules_one_owner``).
 
     Args:
@@ -144,8 +145,8 @@ class TestRuleCheckConstraintsReject:
         with app.app_context():
             with pytest.raises(IntegrityError, match="single_end_bound"):
                 db.session.execute(text(_insert_rule_sql(
-                    extra_columns=", end_date, max_occurrences",
-                    extra_values=", DATE '2026-12-31', 12",
+                    extra_columns=", end_date, max_occurrences, end_from_place",
+                    extra_values=", DATE '2026-12-31', 12, 1",
                 )), {"u": bare_expense_template(db.session, seed_user).id})
             db.session.rollback()
 
@@ -154,7 +155,8 @@ class TestRuleCheckConstraintsReject:
         with app.app_context():
             with pytest.raises(IntegrityError, match="positive_max_occurrences"):
                 db.session.execute(text(_insert_rule_sql(
-                    extra_columns=", max_occurrences", extra_values=", 0",
+                    extra_columns=", max_occurrences, end_from_place",
+                    extra_values=", 0, 1",
                 )), {"u": bare_expense_template(db.session, seed_user).id})
             db.session.rollback()
 

@@ -65,6 +65,7 @@ from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence import (
     NEVER_ENDS,
+    AuthoredLine,
     EndBoundInputError,
     MonthReading,
     RecurrenceResolutionError,
@@ -548,7 +549,7 @@ def recurrence_preview_fragment() -> str:
 
     try:
         resolved = resolved_submission(
-            build_preview_spec(unit, placement, starts_on, reading),
+            AuthoredLine(build_preview_spec(unit, placement, starts_on, reading)),
             definition, ctx,
         )
         if resolved is None:

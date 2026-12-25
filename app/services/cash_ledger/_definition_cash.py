@@ -116,12 +116,13 @@ class DefinitionRow:
             the fallback is never reached.
         to_account_id: The account the definition pays into.
         series_number: The price series the row names (``Transfer.series_number``,
-            step#5216's task#6205), which is an older one than its definition's current
-            one where a change of how often it repeats left the row due.  ``None`` for an
-            occurrence no row answers yet, whose row would take the current one:
-            a reader states ``None`` rather than working that number out, because
-            reading each definition's prices before the set door loads them together is
-            a query a definition.
+            step#5216's task#6205), or would (:func:`~app.services.recurrence
+            .price_series_at`): an older one than its definition's current one where a
+            change of how often it repeats left the bill due.  ``None`` for the
+            definition's price on a day, asked of no one bill: a reader states ``None``
+            rather than working the current number out, because reading each
+            definition's prices before the set door loads them together is a query a
+            definition.
     """
 
     template: object
@@ -184,8 +185,8 @@ def _stated_amount(
             would carry.
         subject: What is being priced, for the refusal message -- a row
             (``"Transfer 123"``) or an occurrence.
-        series_number: The price series a written row names, or ``None`` with no row,
-            which reads the definition's current one.
+        series_number: The price series the bill reads, or ``None`` for the
+            definition's current one.
 
     Returns:
         The stated amount on ``on_date``.
@@ -587,11 +588,14 @@ class TransactionDefinitionRow:
             reads the definition's price series on.
         period: The saved or projected paycheck the row would live in, the
             one rule 2 prices.
+        series_number: The price series the row would read, as
+            :attr:`DefinitionRow.series_number`.
     """
 
     template: TransactionTemplate
     due_date: date
     period: DerivedPeriod
+    series_number: int
 
 
 def transaction_definition_cash_by_row(
@@ -709,7 +713,7 @@ def _transaction_occurrence_cash(
     """
     if not is_paycheck_definition(row.template):
         return _stated_amount(
-            row.template, row.due_date, subject, series_number=None,
+            row.template, row.due_date, subject, series_number=row.series_number,
         )
     # Pylint: ``import-outside-toplevel`` -- the paycheck / tax stack stays off
     # this module's load path (finding N-267), as at

@@ -138,7 +138,7 @@ class TestOneComposition:
             reading = read_rule(rule, calendar)
 
             assert reading.resolved is not None
-            assert reading.resolved.day_of_month == 22
+            assert reading.resolved.newest.day_of_month == 22
             assert reading.placements
             assert reading.placements[0].occurrence == date(2026, 4, 22)
 
@@ -214,7 +214,7 @@ class TestTheMeaningAlone:
             resolved = resolved_recurrence(rule, calendar)
 
             assert resolved is not None
-            assert resolved.starts_on == date(2026, 4, 22)
+            assert resolved.newest.starts_on == date(2026, 4, 22)
 
     def test_it_agrees_with_read_rules_own_half(self, app):
         """The two entry points cannot state different meanings."""
@@ -345,8 +345,7 @@ class TestTheReadingKnowsHowFarItReached:
 
             assert reading.horizon == calendar.horizon()
             assert reading.bound_reading() == BoundReading(
-                occurrences=(), horizon=calendar.horizon(),
-                starts_at_place=FIRST_PLACE_IN_LINE,
+                occurrences=(), horizon=calendar.horizon(), last_place=0,
             )
 
     def test_bound_reading_projects_the_occurrences_and_the_horizon(self, app):
@@ -360,21 +359,22 @@ class TestTheReadingKnowsHowFarItReached:
                     placement.occurrence for placement in reading.placements
                 ),
                 horizon=calendar.horizon(),
-                starts_at_place=FIRST_PLACE_IN_LINE,
+                last_place=len(reading.placements),
             )
 
     def test_bound_reading_carries_the_lines_starting_place(self, app):
-        """A line whose dates start at its 6th place reads that place.
+        """A line whose dates start at its 6th place counts from there.
 
         The count a count bound stops at is a place in the line
-        (step#5216), so the reading hands the closing the place the walk's
-        first occurrence holds, off the resolved value the walk numbered
-        from: its last place is ``6 - 1`` plus one per date named.
+        (step#5216), so the reading hands the closing the last place the walk
+        reached: ``6 - 1`` plus one per date named.
         """
         with app.app_context():
             calendar = build_calendar()
             from_one = read_rule(_rule(MONTHLY), calendar)
-            from_six = dataclasses.replace(from_one.resolved, starts_at_place=6)
+            from_six = dataclasses.replace(from_one.resolved, stretches=(
+                dataclasses.replace(from_one.resolved.newest, from_place=6),
+            ))
             reading = RuleReading(
                 resolved=from_six,
                 placements=occurrence_placements(from_six, calendar),
@@ -383,7 +383,6 @@ class TestTheReadingKnowsHowFarItReached:
 
             bound = reading.bound_reading()
 
-            assert bound.starts_at_place == 6
             assert bound.last_place == 5 + len(reading.placements)
             assert [p.place_in_line for p in reading.placements] == list(
                 range(6, 6 + len(reading.placements)),

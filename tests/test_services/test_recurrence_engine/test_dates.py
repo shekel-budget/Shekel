@@ -667,14 +667,14 @@ class TestDueDateGeneration:
                 end_is_projected=False,
             )
             result = compute_due_date(
-                rule_monthly, date(2026, 3, 20), period,
+                rule_monthly, date(2026, 3, 20), period, place_in_line=None,
             )
             assert result == date(2026, 3, 20)
 
             # Test with a cadence that names no day (every-period style).
             rule_every = build_rule(cadence=EVERY_PERIOD)
             result = compute_due_date(
-                rule_every, date(2026, 3, 13), period,
+                rule_every, date(2026, 3, 13), period, place_in_line=None,
             )
             assert result == date(2026, 3, 13)
 
@@ -717,12 +717,12 @@ class TestDueDateGeneration:
 
             # Funded by the paycheck containing it: due ON the occurrence.
             assert compute_due_date(
-                containing, date(2026, 3, 17), period,
+                containing, date(2026, 3, 17), period, place_in_line=None,
             ) == date(2026, 3, 17)
             # Funded from a later paycheck: due on THAT paycheck's payday,
             # 03-27, the first paycheck on or after the 03-17 occurrence.
             assert compute_due_date(
-                deferring, date(2026, 3, 17), later,
+                deferring, date(2026, 3, 17), later, place_in_line=None,
             ) == date(2026, 3, 27)
 
     def test_every_other_week_rows_carry_their_occurrences(
@@ -811,10 +811,14 @@ class TestDueDateGeneration:
         own, following = saved[0], saved[1]
         typed = own.start_date + timedelta(days=3)
 
-        assert compute_due_date(rule, typed, own) == typed
-        assert compute_due_date(rule, own.end_date, own) == own.end_date
-        assert compute_due_date(rule, typed, following) == following.start_date
-        assert compute_due_date(rule, following.start_date, own) == own.start_date
+        def due(day, paycheck):
+            """The day a row of the rule for *day* is due in *paycheck*."""
+            return compute_due_date(rule, day, paycheck, place_in_line=None)
+
+        assert due(typed, own) == typed
+        assert due(own.end_date, own) == own.end_date
+        assert due(typed, following) == following.start_date
+        assert due(following.start_date, own) == own.start_date
 
     def test_two_weekly_rows_in_one_paycheck_each_carry_their_own_date(
         self, app, db, seed_user, seed_periods,

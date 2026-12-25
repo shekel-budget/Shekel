@@ -23,7 +23,7 @@ from app.models.transfer import Transfer
 from app.services._recurrence_common import holds_a_note
 from app.services.balance_at import definition_due_dates
 from app.services.pay_calendar import PayCalendar
-from app.services.recurrence import occurrences, recurrence_spec, resolve
+from app.services.recurrence import authored_line, occurrences, resolve_line
 from app.utils.balance_predicates import is_projected
 from app.utils.leftover import leftover_setting_of
 
@@ -167,9 +167,10 @@ def as_its_rule_wrote_it(row: Transaction | Transfer) -> bool:
 class _GivenDates:
     """The date each definition's schedule gives each place in its line.
 
-    What "its schedule will write it back" rests on: a bill at a place before the
-    schedule's current dates start, or on the day it kept because its new one had passed,
-    is known by its row alone, and once that is deleted nothing writes it.
+    What "its schedule will write it back" rests on: every place its terms name, the ones
+    from before its dates were changed included (step#5218).  A bill at a place no terms
+    name any more, or on another day than its own terms', is known by its row alone, and
+    once that is deleted nothing writes it so.
 
     Attributes:
         calendar: The owner's calendar, before the change.
@@ -194,13 +195,13 @@ class _GivenDates:
             return True
         rule = row.template.recurrence_rule
         if rule.id not in self._by_rule:
-            spec = recurrence_spec(rule)
+            line = authored_line(rule)
             resolved = replace(
-                resolve(spec, self.calendar).as_envelopes_in(
+                resolve_line(line, self.calendar).as_envelopes_in(
                     leftover_setting_of(row.template).envelope_paychecks(),
                     self.calendar,
                 ),
-                due_dates=definition_due_dates(spec, row.template, {}),
+                due_dates=definition_due_dates(line, row.template, {}),
             )
             self._by_rule[rule.id] = {
                 occurrence.place_in_line: occurrence.day for occurrence in occurrences(

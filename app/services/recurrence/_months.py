@@ -151,7 +151,7 @@ def walk_months(
     about when one ends.  The bound here is a different kind of fact: past
     :data:`~app.utils.dates.CALENDAR_DATE_MAX` there is no date this application
     can express, so there is no occurrence to name -- which is the same
-    disposition ``_occurrence._bounded`` already takes for its caller's window.
+    disposition ``_occurrence._of_terms`` already takes for its caller's window.
 
     **It was unbounded until plan step R7c-c, on a claim that step falsified.**
     The docstring read "walked past year 9999 it raises ``ValueError`` from

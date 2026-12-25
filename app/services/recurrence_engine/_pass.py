@@ -48,7 +48,6 @@ from typing import NamedTuple
 
 from app.exceptions import RecurrenceConflict
 from app.extensions import db
-from app.services._line_dates import stays_from_before
 from app.services._occurrence_claims import (
     AnswersBy,
     answer_key,
@@ -58,11 +57,9 @@ from app.services._occurrence_claims import (
 )
 from app.services._recurrence_common import check_scenario_ownership
 from app.services._recurrence_maintain import (
-    BLOCK_DELETED,
     MaintainOutcome,
     NamedOccurrences,
     classify_maintain_work,
-    owner_hold_on,
     rows_re_dated,
     rows_this_pass_may_maintain,
 )
@@ -70,7 +67,6 @@ from app.services._template_rows import row_selector_for
 from app.services.amount_ownership import owns_its_amount
 from app.services.card_row_dates import RowDating
 from app.services.recurrence_engine._plan import resolve_generation_plan
-from app.services.recurring_definition import resolved_definition
 from app.utils.log_events import BUSINESS, log_event
 
 
@@ -229,48 +225,7 @@ class RowAsLeft(NamedTuple):
         )
 
 
-def _ended_while_archived(
-    template, existing, schedule, effective_from,
-) -> frozenset[int]:
-    """Return which hidden rows of an archived *template* the end this save states stops for good.
-
-    **Asked by the save, because the unarchive cannot** (step#5216's task#6607).  A bill from
-    before the schedule's current dates is stopped by its owner changing when it ends and by
-    nothing else (:func:`~app.services._line_dates.stays_from_before`), and by the unarchive
-    nothing says whether the end stored was typed or moved with the paydays.  Every other row
-    waits for it: the schedule dates those, so the pass it runs settles them.
-
-    Args:
-        template: The definition, its edit applied.
-        existing: The rows the pass may touch, hidden ones among them.
-        schedule: The pass's
-            :class:`~app.services.generation_schedule.GenerationSchedule`.
-        effective_from: The pass's bound.
-
-    Returns:
-        Their ids; none for an active definition or a save that leaves the end alone.  One
-        its owner changed by hand is not among them, and nor is one left over from an ended
-        paycheck (**ruling#4960**): both stay on an active definition too.
-    """
-    comes_on = schedule.comes_on
-    if template.is_active or comes_on is None or not comes_on.changes_the_end:
-        return frozenset()
-    resolved = resolved_definition(template, schedule.ctx, comes_on)
-    if resolved is None:
-        return frozenset()
-    return frozenset(
-        row.id for row in existing
-        if owner_hold_on(row) == BLOCK_DELETED
-        and row.place_in_line is not None
-        and row.place_in_line < resolved.starts_at_place
-        and not stays_from_before(
-            resolved, row.place_in_line, row.occurs_on, changes_the_end=True,
-        )
-        and not schedule.is_left_over(row, effective_from)
-    )
-
-
-def _named_by(template, plan, existing, schedule, effective_from) -> NamedOccurrences:
+def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
     """Return what this pass creates rows for and which existing rows it keeps.
 
     **A row is asked by its place in its schedule's line** (step#5216,
@@ -280,9 +235,11 @@ def _named_by(template, plan, existing, schedule, effective_from) -> NamedOccurr
     (:mod:`app.services.line_start`), and only the last of these reasons keeps
     one.  A dated row is kept for one of six reasons, asked in this order:
 
-    * **its line leaves it on its own day**
-      (:meth:`~app.services._line_dates.LineDates.leaves_on_its_own_day`): the line's
-      dates changed and this occurrence keeps the one it had (**ruling#5204**);
+    * **it is on a day of its own that the schedule's end leaves**
+      (:meth:`~app.services._line_dates.LineDates.is_on_its_own_day`): the line's
+      dates changed and this occurrence keeps the one it had (**ruling#5204**), so that
+      day is what the end is asked of, and one it does not leave is kept only where it is
+      left over;
     * **its line moves it** (:meth:`~app.services._line_dates.LineDates.moves`), to a
       date the definition's books may hold, which the rule then names in no paycheck;
     * **it sits in a paycheck the pass cannot fill**
@@ -300,7 +257,6 @@ def _named_by(template, plan, existing, schedule, effective_from) -> NamedOccurr
       whatever the rule names now (**ruling#4960**).
 
     Args:
-        template: The updated definition.
         plan: The pass's :class:`~._plan.GenerationPlan`, or ``None`` for a definition
             that repeats no more, its recurrence CLEARED or itself archived.  Such a
             one names nothing, and a row left over from its repeat stays all the same.
@@ -328,8 +284,9 @@ def _named_by(template, plan, existing, schedule, effective_from) -> NamedOccurr
             continue
         key = answer_key(row)
         moving = None if dates is None else dates.moves(row)
-        if dates is not None and dates.leaves_on_its_own_day(row):
-            kept[row.id] = None
+        if dates is not None and dates.is_on_its_own_day(row):
+            if dates.names(row) or schedule.is_left_over(row, effective_from):
+                kept[row.id] = None
         elif moving is not None:
             kept[row.id] = moving.period
         elif schedule.sits_out_of_reach(row, effective_from):
@@ -347,9 +304,6 @@ def _named_by(template, plan, existing, schedule, effective_from) -> NamedOccurr
         dates=dates,
         before_the_edit=frozenset(
             row.id for row in existing if schedule.is_before_the_edit(row)
-        ),
-        ended_while_archived=_ended_while_archived(
-            template, existing, schedule, effective_from,
         ),
     )
 
@@ -373,23 +327,19 @@ def _derived_rows(
     Returns:
         The :class:`DerivedRows`.
     """
-    funded_in = {
-        placement.place_in_line: placement.period for placement in named.placements
-    }
+    placed_at = {placement.place_in_line: placement for placement in named.placements}
     dating = RowDating.of(template, comes_on=schedule.comes_on)
     # A row its line moves is dated where it goes, whether or not the pass writes
     # its other fields too.
     re_dated = {
-        move.row.id: dating.of_a_kept_row(
-            move.row, move.placement.period, move.placement.occurrence,
-        )
+        move.row.id: dating.of_a_re_dated_row(move.row, move.placement)
         for move in work.re_dated
     }
     kept = {
         row.id: _priced_for(row, schedule, acts.derive_for(
             template,
             re_dated[row.id] if row.id in re_dated
-            else dating.of_a_kept_row(row, named.kept[row.id]),
+            else dating.of_a_kept_row(row, named.kept[row.id], row.place_in_line),
         ))
         for row in work.update
     }
@@ -398,10 +348,7 @@ def _derived_rows(
         kept=kept,
         added={
             create.place_in_line: acts.derive_for(
-                template,
-                dating.of_an_added_row(
-                    create.occurs_on, funded_in[create.place_in_line],
-                ),
+                template, dating.of_an_added_row(placed_at[create.place_in_line]),
             )
             for create in work.create_in
         },
@@ -465,7 +412,7 @@ def fill_the_line(selector, plan, dating: RowDating, build, re_date) -> list:
     for row, new in rows_re_dated(claimants, plan.dates):
         re_date(
             row, new.occurrence, new.period.period_id,
-            dating.of_a_kept_row(row, new.period, new.occurrence),
+            dating.of_a_re_dated_row(row, new),
         )
     return [build(placement) for placement in unanswered(plan.placements, claimants)]
 
@@ -567,7 +514,7 @@ def _decide(acts: MaintainActs, template, schedule, scenario_id, effective_from)
         row_selector_for(template, scenario_id), schedule,
         schedule.rows_read_from(effective_from),
     )
-    named = _named_by(template, plan, existing, schedule, effective_from)
+    named = _named_by(plan, existing, schedule, effective_from)
     work = classify_maintain_work(
         row_selector_for(template, scenario_id), existing, named,
         with_records=acts.owner_records(existing),

@@ -77,6 +77,7 @@ from app.services.recurrence import (
     DueOn,
     EndsOnDate,
     Occurrence,
+    OccurrencePlacement,
     RecurrenceSpec,
     ends_before_its_first,
     occurrences,
@@ -307,7 +308,9 @@ class LinesPlan:
             else:
                 if row.template not in dating:
                     dating[row.template] = RowDating.of(row.template)
-                dates = dating[row.template].of_a_kept_row(row, period, bill.due)
+                dates = dating[row.template].of_a_re_dated_row(
+                    row, OccurrencePlacement(bill.due, row.place_in_line, period),
+                )
                 if isinstance(row, Transfer):
                     transfer_service.re_date(row, bill.due, period.period_id, dates)
                 else:
@@ -488,7 +491,7 @@ def _first_left(
     """
     if move.last_kept is None:
         return _first_with_none_kept(spec, move, envelopes)
-    start = resolve(spec, move.before).starts_on
+    start = resolve(spec, move.before).newest.starts_on
     starts_in = payday_covering(move.before, start)
     if starts_in in move.standing and not has_bills:
         return Occurrence(place_in_line=spec.starts_at_place, day=start)
@@ -526,7 +529,7 @@ def _first_with_none_kept(
     """
     first = Occurrence(place_in_line=spec.starts_at_place, day=spec.stated_day)
     if move.before is not None:
-        first = first._replace(day=resolve(spec, move.before).starts_on)
+        first = first._replace(day=resolve(spec, move.before).newest.starts_on)
         payday, opened = payday_covering(move.before, first.day), move.before.opening_bound()
         if payday < opened and payday not in move.standing:
             first = next(
@@ -887,7 +890,9 @@ def _kept_bill(
     if due is None:
         return None
     return _in_a_saved_paycheck(
-        row, period_of_occurrence(rule, due, move.after), due if _is_owed(row) else None,
+        row,
+        period_of_occurrence(rule, due, move.after, place_in_line=row.place_in_line),
+        due if _is_owed(row) else None,
     )
 
 

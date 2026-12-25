@@ -23,6 +23,7 @@ from tests._test_helpers import (
     insert_trueup_event,
     loan_params_for,
     make_loan_payment_template,
+    state_end,
 )
 
 _PAST_TERM = "This loan is past its last scheduled payment and still owes {owed}."
@@ -176,7 +177,7 @@ class TestTheOtherEmptyPlans:
         """
         account = _loan(seed_user, db, date(2026, 1, 1))
         template = make_loan_payment_template(db.session, seed_user, account)
-        template.recurrence_rule.end_date = date(2026, 2, 1)
+        state_end(template.recurrence_rule, end_date=date(2026, 2, 1))
         _state_balance(db, account, "19000.00", date(2026, 2, 15))
         says = _UNPLANNED.format(owed="$19,000.00")
 

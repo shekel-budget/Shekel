@@ -18,6 +18,7 @@ from app.services.statement_match import (
     make_transfer_from_line,
     review_set,
 )
+from tests._events import event_of, matches, side_on
 from tests._test_helpers import create_account_of_type, restate_account_opening
 
 from .._builders import a_bank_line, a_scope, an_import
@@ -164,21 +165,16 @@ def definitions_of(seed_user):
     )
 
 
-def matches_of(seed_user):
-    """Return every match act of the owner's, oldest first."""
-    return (
-        db.session.query(StatementMatch)
-        .filter(StatementMatch.user_id == seed_user["user"].id)
-        .order_by(StatementMatch.id)
-        .all()
-    )
+def the_stored_match():
+    """Return the one stored match, which the app's plan of an undo takes."""
+    return db.session.query(StatementMatch).one()
 
 
 def nothing_written(seed_user):
     """Whether no transfer, no definition and no match act of the owner's exists."""
     return (
         transfers_of(seed_user) == [] and definitions_of(seed_user) == []
-        and matches_of(seed_user) == []
+        and not matches()
     )
 
 
@@ -194,11 +190,6 @@ def balance_of(seed_user, account, day):
     )
 
 
-def side_record(transfer, account):
-    """Return *transfer*'s payment record on *account*."""
-    (record,) = [
-        record
-        for record in (*transfer.expense_movements, *transfer.income_movements)
-        if record.account_id == account.id
-    ]
-    return record
+def bank_day_on(transfer, account):
+    """Return the bank's day for *transfer*'s side on *account*, and how it is known."""
+    return side_on(event_of(transfer), account).bank_day

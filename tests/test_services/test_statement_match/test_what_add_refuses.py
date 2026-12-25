@@ -17,9 +17,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ValidationError
-from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, statement_match
 from app.services.statement_match import (
     AddPass,
@@ -35,6 +33,7 @@ from app.services.statement_match import (
     file_new_swipes,
     review_set,
 )
+from tests._events import all_events, matches, share_for
 from tests._test_helpers import state_template_price, typed
 
 from ._builders import (
@@ -94,15 +93,12 @@ def _on_the_books(db):
     db.session.flush()
     db.session.expire_all()
     return (
-        sorted(
-            (entry.id, entry.transaction_id, entry.amount, entry.version_id)
-            for entry in db.session.query(TransactionEntry)
-        ),
+        all_events(),
         sorted(
             (row.id, row.name, row.version_id)
             for row in db.session.query(Transaction)
         ),
-        db.session.query(StatementMatch).count(),
+        matches(),
     )
 
 
@@ -167,7 +163,7 @@ class TestARowNobodyAnsweredFor:
 
         assert outcome.recorded_count == 1, outcome.refused
         assert sorted(
-            entry.amount for entry in db.session.query(TransactionEntry)
+            one.amount for one in all_events()
         ) == [Decimal("50.00"), Decimal("54.12")]
 
     def test_a_NEW_envelope_is_not_made_for_a_refused_charge(
@@ -314,7 +310,7 @@ class TestWhatChangedSinceThePageWasDrawn:
         assert "the app now suggests this line is" in refusal.reason
         assert "($54.12)" in refusal.reason
         assert "Match it to that instead." in refusal.reason
-        db.session.delete(exact)
+        entry_service.delete_entry(exact.ref, seed_user["user"].id)
         db.session.flush()
         assert _press(seed_user, sent).recorded_count == 1, (
             "the answer covers every row but the one written since"
@@ -331,7 +327,7 @@ class TestWhatChangedSinceThePageWasDrawn:
         line = _a_charge(seed_user, statement)
         db.session.commit()
         [sent] = answered(a_scope(seed_user), _into(groceries, line))
-        entry_service.update_entry(logged.id, seed_user["user"].id, **edit)
+        entry_service.update_entry(logged.ref, seed_user["user"].id, **edit)
         db.session.commit()
         before = _on_the_books(db)
 
@@ -381,7 +377,7 @@ class TestWhatChangedSinceThePageWasDrawn:
         """Answering for a row that is no longer there refuses nothing."""
         line = _a_charge(seed_user, statement)
         [sent] = answered(a_scope(seed_user), _into(groceries, line))
-        db.session.delete(logged)
+        entry_service.delete_entry(logged.ref, seed_user["user"].id)
         db.session.flush()
 
         assert _press(seed_user, sent).recorded_count == 1
@@ -744,15 +740,11 @@ class TestARulesOwnFiling:
 
         file_new_swipes(a_scope(seed_user), statement.id)
 
-        entry = db.session.query(TransactionEntry).one()
-        assert (entry.transaction_id, entry.amount) == (
-            groceries.id, Decimal("54.12"),
-        )
-        match = db.session.query(StatementMatch).one()
+        (bought,) = all_events()
+        assert share_for(bought, groceries).amount == Decimal("54.12")
+        (match,) = matches()
         assert match.filed_at_import is True
-        assert line.id in {
-            member.bank_statement_line_id for member in match.members
-        }
+        assert line.id in match.line_ids
 
     def test_it_works_the_review_out_ONCE(
         self, app, db, seed_user, groceries, statement, monkeypatch,
@@ -810,4 +802,4 @@ class TestAReviewThatNeverSawTheLine:
                 _into(groceries, line), stale, MintedEnvelopes.none_yet(),
             )
 
-        assert db.session.query(TransactionEntry).count() == 0
+        assert not all_events()

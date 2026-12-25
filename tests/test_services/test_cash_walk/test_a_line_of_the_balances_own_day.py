@@ -40,8 +40,11 @@ from tests.test_services.test_cash_walk.test_a_payment_by_the_day_it_was_sent im
     _matched,
     _owes,
 )
-from tests.test_services.test_statement_match._builders import a_sighting, an_import
-from tests.test_services.test_statement_match.test_transfer._helpers import matches_of
+from tests.test_services.test_statement_match._builders import (
+    a_sighting,
+    accepted_acts,
+    an_import,
+)
 
 _OUT = ["800.00", "600.00"]
 _IN = ["800.00", "800.00"]
@@ -83,8 +86,8 @@ class _Owner:
 
     def undoes(self):
         """Undo the one match there is."""
-        (act,) = matches_of(self.seed)
-        release_match(act.id, self.card.user_id, self.card.id)
+        (act,) = accepted_acts(self.seed, self.card)
+        release_match(act.match_id, self.card.user_id, self.card.id)
         db.session.commit()
         db.session.expire_all()
 

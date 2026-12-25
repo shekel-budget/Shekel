@@ -9,6 +9,7 @@ from app.services import balance_at, entry_service, statement_match
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import MatchSubmission
 
+from tests._events import event, payment_of
 from tests._test_helpers import an_entered_day
 
 from tests.test_services.test_statement_match._builders import (
@@ -76,8 +77,8 @@ class TestItCorrectsThePurchaseDayTheBankContradicts:
 
         _submit(seed_user, lines=[line], entries=[purchase])
 
-        assert purchase.purchased_on == bank_day
-        assert purchase.settled_on == bank_day
+        assert event(purchase.ref).happened_on == bank_day
+        assert event(purchase.ref).side.bank_day.day == bank_day
 
     def test_it_takes_the_day_the_bank_STATED_over_the_day_it_cleared(
         self, app, db, seed_user,
@@ -102,8 +103,8 @@ class TestItCorrectsThePurchaseDayTheBankContradicts:
 
         _submit(seed_user, lines=[line], entries=[purchase])
 
-        assert purchase.purchased_on == swipe_day
-        assert purchase.settled_on == bank_day
+        assert event(purchase.ref).happened_on == swipe_day
+        assert event(purchase.ref).side.bank_day.day == bank_day
 
     def test_a_purchase_the_bank_does_NOT_contradict_keeps_its_day(
         self, app, db, seed_user,
@@ -128,8 +129,8 @@ class TestItCorrectsThePurchaseDayTheBankContradicts:
 
         _submit(seed_user, lines=[line], entries=[purchase])
 
-        assert purchase.purchased_on == made_on
-        assert purchase.settled_on == bank_day
+        assert event(purchase.ref).happened_on == made_on
+        assert event(purchase.ref).side.bank_day.day == bank_day
 
     def test_a_TRANSACTION_has_no_purchase_day_to_correct(
         self, app, db, seed_user,
@@ -151,7 +152,7 @@ class TestItCorrectsThePurchaseDayTheBankContradicts:
 
         accepted = _submit(seed_user, lines=[line], transactions=[row])
 
-        assert row.settled_on == bank_day
+        assert payment_of(row).side.bank_day.day == bank_day
         assert accepted.settled_count == 1
 
     def test_a_GROUP_re_dates_to_its_EARLIEST_stated_day(
@@ -182,8 +183,8 @@ class TestItCorrectsThePurchaseDayTheBankContradicts:
 
         accepted = _submit(seed_user, lines=[early, late], entries=[purchase])
 
-        assert purchase.purchased_on == first_day - timedelta(days=1)
-        assert purchase.settled_on == last_day
+        assert event(purchase.ref).happened_on == first_day - timedelta(days=1)
+        assert event(purchase.ref).side.bank_day.day == last_day
         assert accepted.posts_on == last_day
 
     def test_a_re_dated_purchase_already_settled_counts_as_CORRECTED(
@@ -211,8 +212,8 @@ class TestItCorrectsThePurchaseDayTheBankContradicts:
 
         accepted = _submit(seed_user, lines=[line], entries=[purchase])
 
-        assert purchase.purchased_on == bank_day
-        assert purchase.settled_on == bank_day
+        assert event(purchase.ref).happened_on == bank_day
+        assert event(purchase.ref).side.bank_day.day == bank_day
         assert accepted.corrected_count == 1
         assert accepted.settled_count == 0
 
@@ -288,7 +289,7 @@ class TestCorrectingAPurchaseDayMovesNoMoney:
         db.session.flush()
         with_correction = self._series(seed_user, lo, hi)
 
-        assert refuted.purchased_on == bank_day, "the budget clock did not move"
+        assert event(refuted.ref).happened_on == bank_day, "the budget clock did not move"
         assert accepted_a.redated_count == 1
 
         db.session.rollback()
@@ -299,7 +300,7 @@ class TestCorrectingAPurchaseDayMovesNoMoney:
         db.session.flush()
         without_correction = self._series(seed_user, lo, hi)
 
-        assert unrefuted.purchased_on == bank_day - timedelta(days=4)
+        assert event(unrefuted.ref).happened_on == bank_day - timedelta(days=4)
         assert accepted_b.redated_count == 0
         assert with_correction == without_correction, (
             "the purchase day moved a balance: "
@@ -329,7 +330,7 @@ class TestCorrectingAPurchaseDayMovesNoMoney:
         before = self._series(seed_user, lo, hi)
 
         entry_service.update_entry(
-            purchase.id, seed_user["user"].id,
+            purchase.ref, seed_user["user"].id,
             settle_day=an_entered_day(bank_day + timedelta(days=4)),
         )
         db.session.flush()
@@ -377,8 +378,8 @@ class TestWhatRefutesAPurchaseDayIsTheEARLIESTLine:
 
         accepted = _submit(seed_user, lines=[early, late], entries=[purchase])
 
-        assert purchase.purchased_on == first_day
-        assert purchase.settled_on == last_day
+        assert event(purchase.ref).happened_on == first_day
+        assert event(purchase.ref).side.bank_day.day == last_day
         assert accepted.redated_count == 1
 
 
@@ -565,7 +566,7 @@ class TestTheNarrownessBoundary:
 
         accepted = _submit(seed_user, lines=[line], entries=[purchase])
 
-        assert purchase.purchased_on == bank_day
+        assert event(purchase.ref).happened_on == bank_day
         assert accepted.redated_count == 0
 
     def test_a_purchase_made_ONE_DAY_after_it_is_corrected(
@@ -588,7 +589,7 @@ class TestTheNarrownessBoundary:
 
         accepted = _submit(seed_user, lines=[line], entries=[purchase])
 
-        assert purchase.purchased_on == bank_day - timedelta(days=2)
+        assert event(purchase.ref).happened_on == bank_day - timedelta(days=2)
         assert accepted.redated_count == 1
 
     def test_a_GROUP_whose_lines_MIX_stated_and_unstated_days(
@@ -625,7 +626,7 @@ class TestTheNarrownessBoundary:
 
         # The earlier line states nothing, so it falls back to its posting day
         # -- and that is earlier than the later line's stated day.
-        assert purchase.purchased_on == first_day
+        assert event(purchase.ref).happened_on == first_day
 
 
 class TestARowCarryingTheBanksDayIsStillWrittenIfItsPurchaseDayMoves:
@@ -670,8 +671,8 @@ class TestARowCarryingTheBanksDayIsStillWrittenIfItsPurchaseDayMoves:
 
         accepted = _submit(seed_user, lines=[early, late], entries=[purchase])
 
-        assert purchase.settled_on == last_day, "the cash clock must not move"
-        assert purchase.purchased_on == first_day, "the budget clock did not move"
+        assert event(purchase.ref).side.bank_day.day == last_day, "the cash clock must not move"
+        assert event(purchase.ref).happened_on == first_day, "the budget clock did not move"
         assert accepted.corrected_count == 1
         assert accepted.settled_count == 0
         assert accepted.redated_count == 1

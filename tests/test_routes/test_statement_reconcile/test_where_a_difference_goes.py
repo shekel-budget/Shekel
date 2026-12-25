@@ -7,10 +7,10 @@ from decimal import Decimal
 
 from werkzeug.datastructures import MultiDict
 
-from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from app.services import status_seam
 from app.services.row_valuation import settled_figure
+from tests._events import matches
 from tests.test_routes._statement_forms import reconcile_form_fields, reconcile_offerable
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -288,7 +288,7 @@ class TestThePaneOffersWHEREADifferenceGoes(
 
         assert response.status_code == 200
         db.session.expire_all()
-        assert db.session.query(StatementMatch).count() == 1
+        assert len(matches()) == 1
         assert settled_figure(salary) == Decimal("2473.43"), (
             "the member the owner named must carry the difference"
         )
@@ -328,7 +328,7 @@ class TestThePaneOffersWHEREADifferenceGoes(
 
         assert response.status_code == 200
         db.session.expire_all()
-        assert db.session.query(StatementMatch).count() == 1
+        assert len(matches()) == 1
         assert settled_figure(salary) == Decimal("2473.38"), (
             "a member moved under the ordinary-row option"
         )
@@ -493,7 +493,7 @@ class TestThePaneOffersWHEREADifferenceGoes(
 
         assert response.status_code == 200
         db.session.expire_all()
-        assert db.session.query(StatementMatch).count() == 0
+        assert not matches()
         assert status_seam.recorded_settlement(salary) is None
         assert status_seam.recorded_settlement(allowance) is None
         assert status_seam.recorded_settlement(foreign) is None

@@ -11,12 +11,11 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from app.models.account import Account
-from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.user import User, UserSettings
 from app.services import auth_service
 from app.services.statement_match import Tab
+from tests._events import all_events, matches, share_for
 from tests.test_routes._statement_forms import reconcile_form_fields
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -381,7 +380,7 @@ class TestAnUntouchedPageWritesNothing:
         response = _post(auth_client, seed_user, fields, page)
 
         assert response.status_code == 200
-        assert db.session.query(StatementMatch).count() == 0
+        assert not matches()
         assert db.session.query(Transaction).count() == before
 
 
@@ -409,12 +408,11 @@ class TestOKThenApplyIsWhatMovesMoney:
         )
 
         assert response.status_code == 200
-        assert db.session.query(StatementMatch).count() == 1
-        # The act is a PURCHASE against that envelope, which is an entry row
-        # rather than anything on the envelope itself.
-        entry = db.session.query(TransactionEntry).one()
-        assert entry.transaction_id == envelope.id
-        assert entry.amount == Decimal("35.72")
+        assert len(matches()) == 1
+        # The act is a PURCHASE against that envelope, rather than anything
+        # on the envelope itself.
+        (bought,) = all_events()
+        assert share_for(bought, envelope).amount == Decimal("35.72")
 
     def test_the_envelopes_a_line_may_be_filed_in_read_A_to_Z(
         self, auth_client, db, seed_user,
@@ -472,7 +470,7 @@ class TestOKThenApplyIsWhatMovesMoney:
 
         assert response.status_code == 200
         assert db.session.query(Transaction).count() == before + 1
-        assert db.session.query(StatementMatch).count() == 1
+        assert len(matches()) == 1
 
     def test_a_card_OK_D_with_nothing_chosen_is_REPORTED(
         self, auth_client, db, seed_user,
@@ -497,7 +495,7 @@ class TestOKThenApplyIsWhatMovesMoney:
         body = response.get_data(as_text=True)
 
         assert response.status_code == 200
-        assert db.session.query(StatementMatch).count() == 0
+        assert not matches()
         assert "without choosing what to do with them" in body
         assert str(line.id) in body
 
@@ -765,7 +763,7 @@ class TestAMalformedOpenNeverOutLIVESTheDoor:
         fields, _line = self._a_pass_that_really_writes(
             auth_client, seed_user, db,
         )
-        before = db.session.query(TransactionEntry).count()
+        before = all_events()
 
         refused = auth_client.post(
             _url(seed_user["account"].id) + "?open=nonsense",
@@ -773,7 +771,7 @@ class TestAMalformedOpenNeverOutLIVESTheDoor:
         )
 
         assert refused.status_code == 404
-        assert db.session.query(TransactionEntry).count() == before, (
+        assert all_events() == before, (
             "a request answered 404 committed a money pass anyway -- the "
             "owner is told nothing and their records moved"
         )
@@ -796,7 +794,7 @@ class TestAMalformedOpenNeverOutLIVESTheDoor:
         fields, _line = self._a_pass_that_really_writes(
             auth_client, seed_user, db,
         )
-        before = db.session.query(TransactionEntry).count()
+        before = all_events()
 
         refused = auth_client.post(
             _url(seed_user["account"].id) + f"?open={spelling}",
@@ -804,7 +802,7 @@ class TestAMalformedOpenNeverOutLIVESTheDoor:
         )
 
         assert refused.status_code == 404
-        assert db.session.query(TransactionEntry).count() == before
+        assert all_events() == before
 
     def test_the_same_body_WITHOUT_the_bad_open_really_writes(
         self, auth_client, db, seed_user,
@@ -817,14 +815,14 @@ class TestAMalformedOpenNeverOutLIVESTheDoor:
         fields, _line = self._a_pass_that_really_writes(
             auth_client, seed_user, db,
         )
-        before = db.session.query(TransactionEntry).count()
+        before = all_events()
 
         applied = auth_client.post(
             _url(seed_user["account"].id), data=MultiDict(fields),
         )
 
         assert applied.status_code == 200
-        assert db.session.query(TransactionEntry).count() == before + 1, (
+        assert len(all_events()) == len(before) + 1, (
             "this payload records nothing even on the happy path, so the "
             "ordering case beside it is quantified over a dead body"
         )

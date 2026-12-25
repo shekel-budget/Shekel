@@ -70,8 +70,11 @@ from tests.test_routes.test_the_cards_list_shows_payments_marked_paid import (
 )
 from tests.test_services.test_card_payment_follows_what_is_owed import _balances
 from tests.test_services.test_card_payment_price import _card, _one_off, _spend
-from tests.test_services.test_statement_match._builders import a_bank_line, an_import
-from tests.test_services.test_statement_match.test_transfer._helpers import matches_of
+from tests.test_services.test_statement_match._builders import (
+    a_bank_line,
+    accepted_acts,
+    an_import,
+)
 
 _JAN = {day: date(2026, 1, day) for day in range(1, 32)}
 
@@ -245,8 +248,8 @@ class TestTheCardsBalance:
         """His answer is not the line's, so undoing the match leaves it: $800.00."""
         _in_the_popup(owner, True)
         owner.matches(owner.card, owner.line(owner.card))
-        (act,) = matches_of(owner.seed)
-        release_match(act.id, owner.seed["user"].id, owner.card.id)
+        (act,) = accepted_acts(owner.seed, owner.card)
+        release_match(act.match_id, owner.seed["user"].id, owner.card.id)
         db.session.commit()
 
         assert owner.owes(17, 18, 22) == ["800.00", "800.00", "800.00"]
@@ -414,8 +417,8 @@ class TestTheCardsFileAgainstANo:
             owner.presses(
                 "Save", notes="Ask the bank", balance_answer=_chosen(owner.client, owner.payment),
             )
-        (act,) = matches_of(owner.seed)
-        release_match(act.id, owner.seed["user"].id, owner.card.id)
+        (act,) = accepted_acts(owner.seed, owner.card)
+        release_match(act.match_id, owner.seed["user"].id, owner.card.id)
         db.session.commit()
 
         matched(owner.line(owner.card, posted=19, sent=17), owner.payment)

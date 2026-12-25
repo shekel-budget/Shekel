@@ -11,7 +11,6 @@ from tests._test_helpers import (
     generate_row_of,
     make_every_period_rule,
     one_off_row_of,
-    purchase_row,
     state_template_price,
     leftover_answer_for,
 )
@@ -162,9 +161,16 @@ def a_purchase(
         account: The account it was paid from; its envelope's by default.
 
     Returns:
-        The staged :class:`~app.models.transaction_entry.TransactionEntry`.
+        The purchase, as the :class:`~tests._events.Event` it is when this
+        returns: a case reads it again after an act, with
+        ``event(purchase.ref)``.
     """
-    return purchase_row(
+    # Pylint: ``import-outside-toplevel`` -- the package's acts import this package's
+    # statement builders.
+    # pylint: disable=import-outside-toplevel
+    from tests._events import bought
+
+    return bought(
         parent, Decimal(amount), purchased_on or seed_user["bootstrap_period"].start_date,
         bank_day=settled_on, description=description, account=account,
     )
@@ -178,8 +184,7 @@ def an_assertion(
     **What the reconcile panel's tick points a row at**, and the thing that
     makes a settle day a BOUND rather than an observation
     (:attr:`~app.services.statement_match.CandidateRow.expected_window`).  A
-    fixture cannot fake the link with a bare integer: ``fk_transaction_entries
-    _reconciled_by`` and its transaction twin reference
+    fixture cannot fake the link with a bare integer: the database holds it to
     ``account_anchor_history (account_id, id)``, so the assertion has to exist.
 
     Args:

@@ -39,6 +39,7 @@ from app.services.cash_ledger import account_opening_fact
 from app.services.row_valuation import settled_figure
 from app.services.statement_match import accept_match, matched_subjects
 from tests._cards import add_card
+from tests._events import event
 from tests._test_helpers import an_entered_day, create_account_of_type, purchase_row, typed
 from tests.test_routes.test_cc5_4a3_captions import _claimed, _day
 from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import (
@@ -544,7 +545,9 @@ class TestAMatchedPurchaseNamesItsLineFirst:
             )
             db.session.commit()
             accept_match(
-                a_submission(a_scope(seed_user, visa), lines=[line], entries=[swipe]),
+                a_submission(
+                    a_scope(seed_user, visa), lines=[line], entries=[event(swipe.id)],
+                ),
                 a_scope(seed_user, visa),
             )
             db.session.commit()

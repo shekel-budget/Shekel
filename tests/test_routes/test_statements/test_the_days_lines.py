@@ -13,10 +13,10 @@ import logging
 
 from app.models.merchant import Merchant
 from app.models.statement_import import BankStatementLine, StatementImport
-from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, statement_match
 from app.utils.log_events import EVT_STATEMENT_LINE_REMOVED
 
+from tests._events import all_events
 from ._helpers import (
     _a_loan_account,
     _form_for,
@@ -302,7 +302,7 @@ class TestTheRemoveDoor:
             seed_user["categories"]["Groceries"].id,
         )
         db.session.expire_all()
-        assert db.session.query(TransactionEntry).count() == 1
+        assert len(all_events()) == 1
 
         body = _page(auth_client, account_id, inside).get_data(as_text=True)
         form = _form_for(body, line_id)
@@ -321,7 +321,7 @@ class TestTheRemoveDoor:
             "it, worth -25.00." in message
         )
         db.session.expire_all()
-        assert db.session.query(TransactionEntry).count() == 0
+        assert not all_events()
         assert db.session.query(BankStatementLine).count() == 0
 
     def test_a_BLOCKED_removal_shows_the_refusal_in_the_buttons_place(
@@ -345,8 +345,9 @@ class TestTheRemoveDoor:
             seed_user["categories"]["Groceries"].id,
         )
         db.session.expire_all()
+        (filed,) = all_events()
         entry_service.update_entry(
-            db.session.query(TransactionEntry).one().id,
+            filed.ref,
             seed_user["user"].id, description="Coffee -- the good beans",
         )
         db.session.commit()
@@ -365,7 +366,7 @@ class TestTheRemoveDoor:
         assert "you have edited that row since" in toasts[0][1]
         db.session.expire_all()
         assert db.session.get(BankStatementLine, line_id) is not None
-        assert db.session.query(TransactionEntry).count() == 1
+        assert len(all_events()) == 1
 
     def test_a_line_on_ANOTHER_of_the_owners_accounts_is_refused(
         self, auth_client, db, seed_user,

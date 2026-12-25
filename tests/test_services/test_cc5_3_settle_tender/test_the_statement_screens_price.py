@@ -16,6 +16,7 @@ from app.services.statement_match import candidates_for
 from app.services.statement_match import RowKind, _accepted_view, _valuation
 from app.services.transaction_service import settle_transaction
 
+from tests._events import payment_of
 from tests._cards import add_savings
 
 from ._helpers import _HOTEL, _hotel_bill, _correct_tender
@@ -81,12 +82,12 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
 
             assert self._offered_for(seed_user, checking.id, txn) == []
             (on_savings,) = self._offered_for(seed_user, savings.id, txn)
-            (movement,) = txn.covering_movements
+            paid = payment_of(txn)
             assert on_savings.kind is RowKind.SETTLEMENT
-            assert on_savings.row_id == movement.id
+            assert on_savings.row_id == paid.ref
             assert on_savings.cash_amount == -_HOTEL
             assert on_savings.is_settled is True
-            assert on_savings.settled_on == txn.settled_on
+            assert on_savings.settled_on == paid.happened_on
             assert on_savings.label == f"{txn.name} (budgeted on {checking.name})"
             period = pay_calendar.calendar_for(
                 seed_user["user"].id,
@@ -141,8 +142,8 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             assert _valuation.repriced(on_savings, calendar, basis, savings.id) == on_savings
             assert _valuation.repriced(on_savings, calendar, basis, checking.id) is None
             register = _accepted_view._accepted_row  # pylint: disable=protected-access
-            assert register(movement, txn.settled_on, savings.id).cash_amount == -_HOTEL
-            assert register(movement, txn.settled_on, checking.id).cash_amount == Decimal("0")
+            assert register(movement, payment_of(txn).happened_on, savings.id).cash_amount == -_HOTEL
+            assert register(movement, payment_of(txn).happened_on, checking.id).cash_amount == Decimal("0")
 
     def test_a_member_whose_tender_moved_reads_zero_on_the_register_and_at_re_pricing(
         self, app, seed_user, seed_periods,
@@ -173,10 +174,10 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             )
             assert candidate is not None
             register = _accepted_view._accepted_row  # pylint: disable=protected-access
-            assert register(movement, txn.settled_on, checking.id).cash_amount == -_HOTEL
+            assert register(movement, payment_of(txn).happened_on, checking.id).cash_amount == -_HOTEL
             assert _valuation.repriced(candidate, calendar, basis, checking.id) is not None
 
             _correct_tender(txn, savings.id)
 
-            assert register(movement, txn.settled_on, checking.id).cash_amount == Decimal("0")
+            assert register(movement, payment_of(txn).happened_on, checking.id).cash_amount == Decimal("0")
             assert _valuation.repriced(candidate, calendar, basis, checking.id) is None

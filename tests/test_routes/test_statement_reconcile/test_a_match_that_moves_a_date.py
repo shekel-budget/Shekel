@@ -11,6 +11,7 @@ from datetime import timedelta
 
 import pytest
 
+from tests._events import event
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_purchase,
@@ -112,7 +113,7 @@ class TestEachRowSaysIt:
     def _row(pane, line, purchase):
         """Return the words one row's label prints."""
         found = re.search(
-            rf'id="row-{line.id}-purchase-{purchase.id}"(.*?)</label>',
+            rf'id="row-{line.id}-purchase-{purchase.ref}"(.*?)</label>',
             pane, re.S,
         )
         assert found is not None, f"the pane lists no row for {purchase!r}"
@@ -134,8 +135,9 @@ class TestEachRowSaysIt:
                 _open(auth_client, seed_user, line.id), line.id,
             )
 
+        typed = event(late.ref).happened_on
         assert (
             "a match moves its purchase date from "
-            f"{late.purchased_on:%m/%d} to {bank_day:%m/%d}"
+            f"{typed:%m/%d} to {bank_day:%m/%d}"
         ) in self._row(pane, line, late)
         assert "purchase date" not in self._row(pane, line, early)

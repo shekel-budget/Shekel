@@ -20,6 +20,7 @@ from app.services.statement_match import (
     review_set,
 )
 
+from tests._events import events_of, payment_of
 from tests.test_services.test_statement_match._builders import (
     add_purchase,
     add_income,
@@ -210,7 +211,7 @@ class TestTheThreeDoorsRefuseIt:
             )
 
         db.session.flush()
-        assert envelope.entries == []
+        assert not events_of(envelope)
 
     def test_that_SAME_envelope_takes_a_line_the_books_DO_hold(
         self, app, db, seed_user,
@@ -245,7 +246,7 @@ class TestTheThreeDoorsRefuseIt:
 
         db.session.flush()
         assert recorded.transaction_id == envelope.id
-        assert len(envelope.entries) == 1
+        assert len(events_of(envelope)) == 1
     def test_a_STANDING_RULE_cannot_auto_file_a_deposit_before_the_books(
         self, app, db, seed_user,
     ):
@@ -376,7 +377,7 @@ class TestTheThreeDoorsRefuseIt:
                 scope,
             )
 
-        assert db.session.get(Transaction, row.id).settled_on is None
+        assert not row.status.is_settled
 
     def test_a_group_entirely_AFTER_the_books_is_still_accepted(
         self, app, db, seed_user,
@@ -418,9 +419,7 @@ class TestTheThreeDoorsRefuseIt:
         db.session.flush()
 
         assert accepted.posts_on == day + timedelta(days=30)
-        assert db.session.get(
-            Transaction, row.id,
-        ).settled_on == day + timedelta(days=30)
+        assert payment_of(row).side.bank_day.day == day + timedelta(days=30)
 
 
 class TestTheBoundAgainstAMatchADOORMade:

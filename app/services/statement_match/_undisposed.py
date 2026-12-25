@@ -47,6 +47,7 @@ from app.extensions import db
 from app.models.statement_import import BankStatementLine
 from app.models.statement_line_skip import StatementLineSkip
 from app.models.statement_match import StatementMatchMember
+from app.services.bank_file_coverage import lines_matched
 from app.services.cash_ledger import (
     baseline_amount_basis,
     required_books_start,
@@ -72,40 +73,6 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._subjects import CandidateRow
 
 
-def _spoken_for(account_id: int):
-    """Return the query naming *account_id*'s lines a match already claims.
-
-    One definition of "spoken for", because three questions rest on it: the
-    review screen's own list and the grid's count, through :func:`undisposed`,
-    and the SKIP door's refusal, through :func:`answered_by_a_match` -- which
-    may not record a second answer for a line a match has already answered.  A
-    count that answered a different question from the list it links to would be
-    a figure disagreeing with its caption.
-
-    **Module-private**: every one of those three reaches it through a public
-    function in this file, so widening the name would be a surface nobody
-    imports.  Named by adversarial design review 2026-09-02.
-
-    Args:
-        account_id: The account.
-
-    Returns:
-        The query of claimed ``bank_statement_line_id`` values.
-    """
-    # **Every line membership is a claim** (plan step
-    # ``credit_card:CC-5-4a-4``, ruling **R-CC54**): an act naming a line and
-    # no movement is unrepresentable now rather than filtered here, so this
-    # and ``_claims.matched_subjects`` read the members as they stand and
-    # cannot disagree about what "explained" means.
-    return (
-        db.session.query(StatementMatchMember.bank_statement_line_id)
-        .filter(
-            StatementMatchMember.account_id == account_id,
-            StatementMatchMember.bank_statement_line_id.isnot(None),
-        )
-    )
-
-
 def answered_by_a_match(line_id: int, account_id: int) -> bool:
     """Return whether an accepted match already answers one line.
 
@@ -126,7 +93,7 @@ def answered_by_a_match(line_id: int, account_id: int) -> bool:
     """
     return bool(
         db.session.query(
-            _spoken_for(account_id)
+            lines_matched(account_id)
             .filter(StatementMatchMember.bank_statement_line_id == line_id)
             .exists()
         ).scalar()
@@ -142,8 +109,9 @@ def skipped(account_id: int):
     of what the store is for: a skip nothing reads is a line that comes back on
     the next visit.
 
-    **No "still names a row" clause here, and none in** :func:`_spoken_for`
-    **either since plan step ``credit_card:CC-5-4a-4``.**  A match could
+    **No "still names a row" clause here, and none in**
+    :func:`~app.services.bank_file_coverage.lines_matched` **either since plan
+    step ``credit_card:CC-5-4a-4``.**  A match could
     outlive its subject until then -- destroying the last movement it named
     left it claiming a line and asserting nothing -- so that reader asked
     whether the claim survived; the movement's key refuses that now (ruling
@@ -234,7 +202,7 @@ def undisposed(account_id: int):
         .BankStatementLine`, ready to hand to ``filter``.
     """
     return db.and_(
-        BankStatementLine.id.notin_(_spoken_for(account_id)),
+        BankStatementLine.id.notin_(lines_matched(account_id)),
         BankStatementLine.id.notin_(skipped(account_id)),
     )
 

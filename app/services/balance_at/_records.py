@@ -78,7 +78,9 @@ def _typed_for(
     precedes it).  The card's lines are the fold's own: no plan item counts from
     another day because a balance is typed, and typing one earns and redeems no cash
     back, so the figure measured against holds each redemption made by *day*
-    (task#6167).
+    (task#6167).  So is the interest worked out for its closes, as the records say it
+    until the figure is typed: that figure can itself say whether a statement was paid
+    (:mod:`._card_rows_known`), and nobody knows it here.
 
     Args:
         account: The account.
@@ -94,7 +96,7 @@ def _typed_for(
         [*folded.walk.anchor_facts, unsaved],
         key=lambda anchor: anchor.observed_on,
     ))
-    return walk, card_lines(folded.plan, folded.redemptions)
+    return walk, card_lines(folded.plan, folded.redemptions, folded.card_payments.charges)
 
 
 def records_balance_at(

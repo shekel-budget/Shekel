@@ -35,11 +35,12 @@ register already post to
 (:func:`~app.routes.accounts._statement_rules.record_submitted_rules`).  One
 grader, one writer, three surfaces.
 
-**What it offers is a :class:`~._stating.RuleSubmission` and not a destination
-id**, so the rule an offer describes and the rule the door would record are one
-derivation.  :func:`~._stating.rule_naming` is what turns the budget line the
-owner chose into the period-independent answer a rule can hold -- a template,
-or an envelope named by name and category -- and asking it here is what keeps
+**What it offers is a** :class:`~._rule_submission.RuleSubmission` **and not a
+destination id**, so the rule an offer describes and the rule the door would
+record are one derivation.  :func:`~._rule_submission.rule_naming` and its
+siblings are what turn the place the owner chose into the period-independent
+answer a rule can hold -- a template, an envelope named by name and category,
+or one of the card's items -- and asking them here is what keeps
 ruling **R-GI**'s substance after its surface moved: the answer is still read
 back off the destination and never typed.
 
@@ -53,8 +54,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from app.enums import CardItemKindEnum
+
 from ._creations import NEW_ENVELOPE, NewEnvelope
-from ._stating import RuleSubmission, rule_creating, rule_naming
+from ._item_lines import ITEM_LABELS, item_token
+from ._rule_submission import (
+    RuleSubmission,
+    rule_creating,
+    rule_naming,
+    rule_recording,
+)
+from ._rules import RuleAnswer
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._outcome import AppliedItem, FiledMerchant
@@ -66,10 +76,10 @@ class OfferedAnswer:
     """One place a merchant's purchases landed, as a rule the owner may state.
 
     Attributes:
-        statement: The :class:`~._stating.RuleSubmission` pressing this would
+        statement: The :class:`~._rule_submission.RuleSubmission` pressing this would
             record.  **The service's own value and not a wire string**: the
             rule an offer describes and the rule the door records are one
-            derivation through :func:`~._stating.rule_naming`, so a receipt
+            derivation through :func:`~._rule_submission.rule_naming`, so a receipt
             cannot promise a budget line the door would not file into.
         label: What to CALL the destination in the offer's sentence -- a
             ``template_id`` is a surrogate and means nothing to a reader.
@@ -92,7 +102,7 @@ class OfferedAnswer:
             A destination is offered by
             :func:`~._destinations.destinations_for`, which never asks whether a
             template is still active; :func:`~._stating.state_rules` validates
-            against :func:`~._rules.offerable_templates` and an ACTIVE
+            against :func:`~._offerable.offerable_templates` and an ACTIVE
             category.  So a settled envelope from an archived template, and an
             ad-hoc envelope under an archived category, are both real
             destinations this pass can file into and neither can be made
@@ -105,6 +115,17 @@ class OfferedAnswer:
     label: str
     count: int
     blocked: "str | None" = None
+
+    @property
+    def item_value(self) -> "str | None":
+        """Return what the rule control submits for one of the card's items.
+
+        Returns:
+            Its token (:func:`~._item_lines.item_token`), or ``None`` for an
+            answer that is not one (step#1247).
+        """
+        kind = self.statement.card_item
+        return None if kind is None else item_token(kind)
 
 
 @dataclass(frozen=True)
@@ -154,8 +175,8 @@ class RuleOffer:
         a second statement of the form's own pairing rule.
 
         Returns:
-            Every TEMPLATE answer the rule door would accept, plus at most the
-            FIRST such new-envelope one, in application order.  On the
+            Every answer the rule door would accept but a new envelope, plus at
+            most the FIRST such new-envelope one, in application order.  On the
             developer's own data this is the whole of :attr:`answers` for
             every merchant -- ten repeated merchants, every one resolving to a
             single answer -- so both narrowings are properties of the wire and
@@ -165,7 +186,7 @@ class RuleOffer:
         for answer in self.answers:
             if answer.blocked is not None:
                 continue
-            if answer.statement.template_id is not None:
+            if answer.statement.answer is not RuleAnswer.NEW_ENVELOPE:
                 kept.append(answer)
             elif not minted:
                 kept.append(answer)
@@ -199,6 +220,15 @@ class RuleOffer:
         """
         return len(self.answers) > 1
 
+    @property
+    def includes_a_charge(self) -> bool:
+        """Return whether any of these was one of the card's own charges.
+
+        The receipt's own question (step#1247): *purchase(s)* is false of a
+        merchant's lines once one of them is the card's interest or a fee.
+        """
+        return any(answer.item_value is not None for answer in self.answers)
+
 
 @dataclass(frozen=True)
 class RuleDoorAccepts:
@@ -211,7 +241,7 @@ class RuleDoorAccepts:
     question that already has one.
 
     Attributes:
-        template_ids: :func:`~._rules.offerable_templates`' keys -- the
+        template_ids: :func:`~._offerable.offerable_templates`' keys -- the
             recurring definitions a rule on this account may name.
         category_ids: The owner's ACTIVE categories, which
             :func:`~._stating.state_rules` requires of a new-envelope answer.
@@ -228,9 +258,13 @@ class RuleDoorAccepts:
 
         Returns:
             A short reason naming what is wrong, for the sentence beside the
-            answer, or ``None`` where the door would take it.
+            answer, or ``None`` where the door would take it.  One of the
+            card's items is always taken: the line this pass recorded under it
+            is on a card.
         """
-        if statement.template_id is not None:
+        if statement.answer is RuleAnswer.CARD_ITEM:
+            return None
+        if statement.answer is RuleAnswer.TEMPLATE:
             if statement.template_id not in self.template_ids:
                 return (
                     "that recurring envelope is no longer offered on this "
@@ -364,6 +398,16 @@ def _stated(creations, filed, offered, accepts):
             yield (
                 merchant.merchant_id, minted, item["envelope_name"],
                 accepts.refusal_for(minted),
+            )
+            continue
+        if isinstance(item["destination"], CardItemKindEnum):
+            recorded = rule_recording(
+                merchant.merchant_id, item["destination"],
+            )
+            yield (
+                merchant.merchant_id, recorded,
+                ITEM_LABELS[item["destination"]],
+                accepts.refusal_for(recorded),
             )
             continue
         destination = offered.get(item["destination"])

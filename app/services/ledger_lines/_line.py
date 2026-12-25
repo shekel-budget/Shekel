@@ -46,21 +46,23 @@ class LedgerLine:
     its day as it read, and asked the owner's pay calendar to do it, though
     the balance sheet and the re-type refusal read no paycheck at all.  An
     opening or true-up names none now, nor does a redemption of cash back a card
-    makes by itself, which is no row (task#6167), and a reader that windows by
-    paycheck files it by its day when it asks (:meth:`filed_period_id`).
+    makes by itself (task#6167) or the interest worked out for its close
+    (step#1247), neither of them a row, and a reader that windows by paycheck
+    files it by its day when it asks (:meth:`filed_period_id`).
 
     Attributes:
         key: The chart account the line is booked on (ruling#2518).
         budgeted_period_id: The paycheck the owner budgeted the line's record
             in, the owner's budgeting choice (ruling pay_calendar:R-PC53): a
             movement's parent's, a loan payment split's payment's.  ``None``
-            for an opening, a true-up or a card's own redemption, which no
-            paycheck budgets.  A reader
+            for an opening, a true-up, a card's own redemption or its worked-out
+            interest, which no paycheck budgets.  A reader
             asking which paycheck a line files in asks
             :meth:`filed_period_id`, never this.
         entry_date: The civil day: a movement's ``settled_on``, an
             assertion's ``observed_on``, an opening's ``opened_on``, a loan
-            anchor's date, a loan payment's visible day, the day a card redeems.
+            anchor's date, a loan payment's visible day, the day a card redeems, the
+            day its cycle closes.
         amount: The signed amount, debit-positive.
     """
 
@@ -73,8 +75,8 @@ class LedgerLine:
         """Return the paycheck a reader windowing by paycheck files this line in.
 
         The paycheck the line's record names where it names one
-        (:attr:`budgeted_period_id`); else, for an opening, a true-up or a card's
-        own redemption, the one its day files under on *calendar* (ruling#2519,
+        (:attr:`budgeted_period_id`); else, for an opening, a true-up, a card's own
+        redemption or its interest, the one its day files under on *calendar* (ruling#2519,
         :meth:`~app.services.pay_calendar.PayCalendar.filing_period`), so it
         follows the paychecks the owner holds when it is asked.  The one
         statement of that rule, which the read applied to every opening and

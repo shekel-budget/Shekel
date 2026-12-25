@@ -32,8 +32,9 @@ from app.services.settle_day import recorded_settle_day
 from app.services.settle_day_writer import record_settle_day
 from app.services.entry_service._details import (
     EntryDetails,
+    charged_on,
+    posting_day_update,
     purchase_account_id,
-    settle_day_after_move,
     tick_edit,
 )
 from app.services.entry_service._refusals import (
@@ -127,7 +128,8 @@ def create_entry(
         details: :class:`EntryDetails` -- the purchase content (the figure
             with who wrote it, description, purchased_on, the account or the
             CC tick, and the posting day -- with the basis that says how it is
-            known -- where the caller already has one).
+            known -- where the caller already has one; a card's own interest or
+            fee has the day it is dated, :func:`~._details.charged_on`).
         form_key: The one-time key of the form recording it, or ``None`` where
             the form carries none (step#1038, task#6169).  Beside the details
             because it is of the act and nothing the purchase says.  A caller
@@ -225,9 +227,8 @@ def create_entry(
     # take a ``date`` rather than the pair because none of them reads the basis:
     # a day in the future is not a fact whatever named it, and money cannot
     # leave before it was spent whoever says when it left.
-    posting_day = (
-        details.settle_day.day if details.settle_day is not None else None
-    )
+    settle_day = charged_on(txn, details)
+    posting_day = settle_day.day if settle_day is not None else None
 
     # A settled row that records one fixed figure takes no purchase; a paid
     # envelope whose purchases are its figure does (**ruling#4901**).
@@ -255,7 +256,7 @@ def create_entry(
     # accepts a field and leaves its rules to the OTHER door is a boundary that
     # holds on one and not the other, which is exactly what
     # :func:`_reject_future_purchase_date`'s own docstring warns against.  Both
-    # are no-ops for the ``None`` every hand-typed purchase is born with.
+    # are no-ops for the ``None`` a hand-typed purchase is born with.
     _reject_future_posting_day(posting_day)
     _reject_settled_before_purchase(details.purchased_on, posting_day)
 
@@ -293,7 +294,7 @@ def create_entry(
     # rather than as two constructor kwargs so this door and
     # :func:`update_entry` cannot come to disagree about which columns the
     # pair is -- and so the constructor cannot state half of it.
-    record_settle_day(entry, details.settle_day)
+    record_settle_day(entry, settle_day)
     db.session.add(entry)
     db.session.flush()
 
@@ -322,8 +323,7 @@ def create_entry(
         # a receipt naming only the day cannot tell a bank observation from
         # a bound, and the two mean different things about this purchase.
         settled_day_basis=(
-            details.settle_day.basis.value
-            if details.settle_day is not None else None
+            settle_day.basis.value if settle_day is not None else None
         ),
     )
 
@@ -490,10 +490,11 @@ def update_entry(
     moves_to = tick_edit(
         entry, valid_updates.get("on_card"), valid_updates.get("card_account_id"),
     )
-    if moves_to is not None:
-        # The posting day the move leaves, BEFORE the two day rules below, so
-        # they are checked on the result (``_details.settle_day_after_move``).
-        valid_updates["settle_day"] = settle_day_after_move(entry, valid_updates)
+    # The posting day the save's other changes leave, BEFORE the two day rules
+    # below, so they are checked on the result.
+    valid_updates |= posting_day_update(
+        entry, valid_updates, moves=moves_to is not None,
+    )
 
     # The same boundary the create door applies, and only when the caller is
     # actually moving the date -- a partial update that leaves ``purchased_on``

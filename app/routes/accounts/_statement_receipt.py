@@ -481,6 +481,10 @@ def _rules_sentence(filing) -> str:
         classes.append(f"{outcome.refunded_count} as refunds")
     if outcome.deposited_count:
         classes.append(f"{outcome.deposited_count} as income")
+    if outcome.charged_count:
+        # The card's own charges (step#1247): a merchant's rule files them,
+        # under the item the card owns and in no envelope.
+        classes.append(f"{outcome.charged_count} as interest or fees")
     if not classes:
         return ""
     # Only a rule mints an envelope (a NEW-ENVELOPE answer), so the clause

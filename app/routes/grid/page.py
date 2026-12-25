@@ -33,6 +33,7 @@ from app.services.account_resolver import (
     resolve_cash_flow_set,
 )
 from app.services.balance_at import BalanceContext
+from app.services.card_payment_notes import payment_notes_by_key
 from app.services.cash_flow_set import CashFlowSet
 from app.services.movement_account import OwnerAccounts, owner_accounts
 from app.services.entry_service import build_entry_lists_dict, build_entry_sums_dict
@@ -920,13 +921,12 @@ def index():
         entry_lists=entry_maps.entry_lists,
         matched_by_row_period=row_data.matched_by_row_period,
         due_captions=row_data.due_captions,
-        # Why a card's payment asks for less, where the card redeems cash back
-        # by itself (ruling#5805): over every item, because the desktop cells,
-        # the phone cards and the Plan rows, whose window reaches further, all
-        # index it.  Only a card's worked-out payment asks the pass anything.
-        redemption_notes=grid_view_service.redemption_notes_by_key(
-            items, ctx.balance_ctx,
-        ),
+        # Why a card's payment asks for more, where the card charged interest, or
+        # for less, where it redeems cash back by itself: over every item, because
+        # the desktop cells, the phone cards and the Plan rows, whose window reaches
+        # further, all index it.  Only a card's worked-out payment asks the pass
+        # anything.
+        payment_notes=payment_notes_by_key(items, ctx.balance_ctx),
         # What the C key and the palette's Credit do on each cell drawn (
         # task#3114, ruling#3112): press at once, or open the
         # popover.  The producer the cell fragment asks too

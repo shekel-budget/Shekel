@@ -57,6 +57,8 @@ import pytest
 from marshmallow import ValidationError
 from werkzeug.datastructures import MultiDict
 
+from app import ref_cache
+from app.enums import CardItemKindEnum
 from app.schemas.validation.merchant_rules import (  # pylint: disable=protected-access
     _MAX_RULE_ITEMS,
     _NAMES_NOTHING,
@@ -75,6 +77,7 @@ from app.services.statement_match import (
     RuleAnswer,
 )
 from app.schemas.validation.statements import (
+    PurchaseDestination,
     StatementMatchSchema,
     NEW_ENVELOPE,
     StatementBatchSchema,
@@ -83,6 +86,15 @@ from app.schemas.validation.statement_reconcile import (
     reconcile_match_payload,
     reconcile_payload,
 )
+
+
+def _item(kind):
+    """Return what a control submits for one of a card's items (step#1247).
+
+    Spelled here and not taken from ``item_token``, so the wire value is
+    graded rather than agreed with.
+    """
+    return f"item:{ref_cache.card_item_kind_id(kind)}"
 
 
 def _form(pairs):
@@ -753,11 +765,12 @@ class TestTheRuleSectionOnTheWire:
             kind=RuleAnswer.TEMPLATE, row_id=38,
         )
 
-    def test_the_SIX_wire_values_all_load(self):
+    def test_the_SEVEN_wire_values_all_load(self, app):  # pylint: disable=unused-argument
         """The closed set, so none of them is refused by the grader.
 
-        **Four, then five at ruling R-GS, then SIX at R-HT(a)** (plan step
-        ``bank_import:X-gj-2a``, which added *income under a category*).  This
+        **Four, then five at ruling R-GS, then six at R-HT(a)** (plan step
+        ``bank_import:X-gj-2a``, which added *income under a category*), then
+        SEVEN at ruling#6720 (step#1247: a card's own interest or fees).  This
         class is where a value the grader refuses is caught, so a member
         missing from it is a member with no grading at THIS tier -- delete
         ``ALWAYS_ASK`` from ``RuleAnswerField``'s accepted set and the class
@@ -775,7 +788,8 @@ class TestTheRuleSectionOnTheWire:
             + self._row(2, 13, NEVER)
             + self._row(3, 14, NEW_ENVELOPE, name="Lowe's", category="4")
             + self._row(4, 15, ALWAYS_ASK)
-            + self._row(5, 16, "i:7"),
+            + self._row(5, 16, "i:7")
+            + self._row(6, 17, _item(CardItemKindEnum.INTEREST)),
         )))
 
         assert [item["answer"] for item in loaded["rules"]] == [
@@ -785,6 +799,9 @@ class TestTheRuleSectionOnTheWire:
             SubmittedAnswer(kind=RuleAnswer.NEW_ENVELOPE),
             SubmittedAnswer(kind=RuleAnswer.ALWAYS_ASK),
             SubmittedAnswer(kind=RuleAnswer.INCOME_CATEGORY, row_id=7),
+            SubmittedAnswer(
+                kind=RuleAnswer.CARD_ITEM, card_item=CardItemKindEnum.INTEREST,
+            ),
         ]
         assert loaded["rules"][3]["envelope_name"] == "Lowe's"
         assert loaded["rules"][3]["category_id"] == 4
@@ -799,13 +816,40 @@ class TestTheRuleSectionOnTheWire:
         project's own recurring defect, so here is the round trip.
 
         **Exactly one**, not at least one: a member in both tables would be an
-        answer the field could deserialize two ways.
+        answer the field could deserialize two ways.  A card's own item is in
+        neither: its value is the service's own token
+        (``parse_item_token``), whose cases are below.
         """
         named = set(_NAMES_NOTHING.values())
         prefixed = {kind for _, kind in _PREFIXED_ANSWERS}
 
-        assert named | prefixed == set(RuleAnswer)
+        assert named | prefixed == set(RuleAnswer) - {RuleAnswer.CARD_ITEM}
         assert named & prefixed == set()
+
+    @pytest.mark.parametrize("value", (
+        # A card's cash back is no answer: its own statement says which lines
+        # are cash back (ruling#5568).
+        lambda: _item(CardItemKindEnum.CASH_BACK),
+        # No such kind, a respelled id, and no id at all.
+        lambda: "item:999", lambda: "item:01", lambda: "item:",
+    ))
+    def test_an_ITEM_value_no_control_renders_is_refused(
+        self, app, value,  # pylint: disable=unused-argument
+    ):
+        """The rule door and the ADD door read the one token, so neither takes these."""
+        with pytest.raises(ValidationError):
+            MerchantRuleBatchSchema().load(
+                rule_payload(_form(self._row(0, 11, value()))),
+            )
+        with pytest.raises(ValidationError):
+            PurchaseDestination().deserialize(value())
+
+    def test_an_ITEM_destination_is_read_as_the_KIND(
+        self, app,  # pylint: disable=unused-argument
+    ):
+        """ADD's "Where does it go?" hands on which of the card's items it is."""
+        for kind in (CardItemKindEnum.INTEREST, CardItemKindEnum.FEE):
+            assert PurchaseDestination().deserialize(_item(kind)) is kind
 
     def test_an_answer_with_no_merchant_beside_it_names_nothing(self):
         """Unreachable from this screen -- the two fields render together.

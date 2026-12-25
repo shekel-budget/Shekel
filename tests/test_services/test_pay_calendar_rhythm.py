@@ -17,6 +17,7 @@ over a payday set, which is what lets these cases state a schedule in one line.
 
 import random
 from datetime import date, timedelta
+from itertools import takewhile
 
 import pytest
 
@@ -436,10 +437,8 @@ class TestTheBackwardRhythmAndItsFloor:
         fortnights lands on 2000-01-07, so January 2000 holds two rhythm days
         and December 1999 holds none.
 
-        Nobody needs to state it -- the only two readers of this rhythm ask
-        over one calendar month or one calendar year, so it never reaches
-        twelve months down.  The case exists because the column admits the
-        value and the walk must terminate on it.
+        The case exists because the column admits the value and the walk must
+        terminate on it.
         """
         calendar = _calendar(26, history_opens_on=date(2000, 1, 1))
 
@@ -896,8 +895,8 @@ class TestTheBackwardRhythmDISPLACES:
 
         The reference walks every grid day from far below the span to far above
         it and filters on the PAYDAY, with no cleverness about where to start
-        or stop; the producer jumps to two divisions and takes one extra step
-        above the span and none below.  Both displacing conventions, cadences
+        or stop; the producer jumps to one division and takes no step below the
+        span, and its caller stops at the first payday past it.  Both displacing conventions, cadences
         from the collision floor to 40, spans up to 800 days below the record.
 
         Seeded, so a failure names the same case twice.  Randomised rather than
@@ -952,7 +951,10 @@ class TestTheBackwardRhythmDISPLACES:
                 )
                 if first_day <= day <= last_day
             )
-            produced = _backdated_paydays(calendar, first_day, last_day)
+            produced = tuple(takewhile(
+                lambda day, last=last_day: day <= last,
+                _backdated_paydays(calendar, first_day),
+            ))
             # The two halves may never both claim a day.  The reference above
             # excludes grid INDEX 0 -- the recorded opening, which the saved
             # half owns -- so a producer that emitted its displacement would

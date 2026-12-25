@@ -123,10 +123,9 @@ What lives where
   value types hold.
 * ``_resolution`` -- :class:`RecurrenceSpec`, :class:`ResolvedRecurrence` and
   :func:`resolve`, the pure derivation of what a recurrence means AGAINST a
-  schedule.  Since plan step R7c-b that derivation is TWO things -- the
-  pay-period normalisation and the cycle phase -- because the first occurrence
-  is authored rather than reconstructed; the three anchor derivations that
-  used to live here are deleted with the columns they read.
+  schedule.  That derivation is ONE thing, the pay-period normalisation:
+  the first occurrence is authored rather than reconstructed (plan step
+  R7c-b), and it is the cycle phase too (step#1084).
 * ``_authoring`` -- the WRITE door: refuse the unresolvable, write the
   authored spec.  The only module here that holds a session.  The SCHEDULE it
   resolves against is :class:`~app.services.pay_calendar.PayCalendar`, loaded
@@ -283,6 +282,7 @@ from app.services.recurrence._placement import (
     OccurrencePlacement,
     occurrence_placements,
     occurrence_walk,
+    paydays_taken,
     place,
     placements_below_the_books,
     projected_occurrence_placements,
@@ -417,6 +417,7 @@ __all__ = [
     "month_reading_from_token",
     "occurrence_placements",
     "occurrence_walk",
+    "paydays_taken",
     "offerable_nominal_days",
     "offerable_weekday_readings",
     "occurrences",

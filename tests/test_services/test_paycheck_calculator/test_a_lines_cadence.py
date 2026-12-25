@@ -1,5 +1,6 @@
 """A line's cadence: which paycheck of a month is its third or its first, and the frequency read
-once per basis from the line's recurrence rule.
+once per basis from the line's recurrence rule, over the paydays before the record too for an owner
+who stated when their paychecks began.
 """
 
 from datetime import date, timedelta
@@ -16,6 +17,7 @@ from ._helpers import (
     _period,
     FakeRule,
     twenty_four_rule,
+    twelve_rule,
     FakeDeduction,
     FakeProfile,
 )
@@ -246,7 +248,7 @@ class TestTheBasisReadsEachLinesCadence:
         """Twenty asks, one resolution, one walk: the memo is per basis, not per ask."""
         # Each name is patched in the leaf that looks it up (task#3576).
         # pylint: disable=import-outside-toplevel
-        from app.services.payroll_basis import _basis, _line_cadence
+        from app.services.payroll_basis import _basis
 
         line = FakeDeduction(
             name="Health", amount="100", recurrence_rule=twenty_four_rule(date(2026, 1, 2)),
@@ -257,7 +259,7 @@ class TestTheBasisReadsEachLinesCadence:
         ), self._january())
         resolves, walks = [], []
         real_resolve = _basis.resolve
-        real_walk = _line_cadence.projected_occurrence_placements
+        real_walk = _basis.paydays_taken
 
         def counted_resolve(*args, **kwargs):
             resolves.append(args)
@@ -268,7 +270,7 @@ class TestTheBasisReadsEachLinesCadence:
             return real_walk(*args, **kwargs)
 
         monkeypatch.setattr(_basis, "resolve", counted_resolve)
-        monkeypatch.setattr(_line_cadence, "projected_occurrence_placements", counted_walk)
+        monkeypatch.setattr(_basis, "paydays_taken", counted_walk)
         answers = [
             basis.line_applies_on(line, p.start_date)
             for p in self._january() * 5
@@ -308,7 +310,7 @@ class TestTheBasisReadsEachLinesCadence:
         pricing from 800 ms to 9 ms beside the base tree's 5 ms).
         """
         # pylint: disable=import-outside-toplevel
-        from app.services.payroll_basis import _line_cadence as module
+        from app.services.payroll_basis import _basis as module
 
         lines = [
             FakeDeduction(
@@ -322,9 +324,9 @@ class TestTheBasisReadsEachLinesCadence:
             lines=lines,
         ), self._january())
         walks = []
-        real_walk = module.projected_occurrence_placements
+        real_walk = module.paydays_taken
         monkeypatch.setattr(
-            module, "projected_occurrence_placements",
+            module, "paydays_taken",
             lambda *a, **k: walks.append(a) or real_walk(*a, **k),
         )
         for line in lines:
@@ -333,18 +335,17 @@ class TestTheBasisReadsEachLinesCadence:
         assert len(walks) == 1
         assert len({id(c) for c in basis._line_cadences.values()}) == 1  # pylint: disable=protected-access
 
-    def test_the_walk_extends_when_asked_past_its_reach(self, monkeypatch):
-        """Every walk reaches a year past the ask, and a re-walk at least doubles the span.
+    def test_the_walk_is_read_no_further_than_asked_and_never_twice(self, monkeypatch):
+        """Each payday the line is taken on is read once, up to the first one settling the ask.
 
-        Asked 2026-01-02 the walk reaches 2027-01-03; asked 2028-06-16 it
-        must extend, to max(2028-06-16 + 366 days = 2029-06-17, the doubled
-        span 2028-01-04) = 2029-06-17; asked 2028-06-02 and 2028-06-30 (June
-        2028's first and third paydays), both within reach, no walk.  The
-        year past the ask is what an adversarial review of this step showed
-        to be load-bearing (the containing-date case below).
+        Asked 2026-01-02 it reads that payday alone.  Asked 02-13 it reads
+        01-16 and 02-13 (01-30 is January's third, so the line skips it);
+        asked 01-30 and 01-02 again, nothing.  Asked 2028-06-30, June's third,
+        it reads to 07-14, the first payday taken on or after it, and no
+        further; asked 06-16, nothing.
         """
         # pylint: disable=import-outside-toplevel
-        from app.services.payroll_basis import _line_cadence as module
+        from app.services.payroll_basis import _basis as module
 
         line = FakeDeduction(
             name="Health", amount="100", recurrence_rule=twenty_four_rule(date(2026, 1, 2)),
@@ -353,26 +354,32 @@ class TestTheBasisReadsEachLinesCadence:
             pay=Decimal("2307.69"),  # $60,000.00 a year / 26
             lines=[line],
         ), self._january())
-        reaches = []
-        real_walk = module.projected_occurrence_placements
-        monkeypatch.setattr(
-            module, "projected_occurrence_placements",
-            lambda *a, **k: reaches.append(k["through"]) or real_walk(*a, **k),
-        )
-        basis.line_applies_on(line, date(2026, 1, 2))
-        basis.line_applies_on(line, date(2026, 12, 18))
-        assert reaches == [date(2027, 1, 3)]
-        basis.line_applies_on(line, date(2028, 6, 16))
-        assert reaches == [date(2027, 1, 3), date(2029, 6, 17)]
-        assert basis.line_applies_on(line, date(2028, 6, 2)) is True
-        assert basis.line_applies_on(line, date(2028, 6, 30)) is False  # June's third
-        assert reaches == [date(2027, 1, 3), date(2029, 6, 17)]
+        read = []
+        real_walk = module.paydays_taken
 
-    def test_a_containing_date_occurrence_after_the_payday_is_admitted_at_the_reach(self):
-        """An occurrence up to a period AFTER a payday places on it; the reach must cover it.
+        def recorded(*args):
+            for payday in real_walk(*args):
+                read.append(payday)
+                yield payday
 
-        Reproduced by the review of this step on the first memo shape, which
-        set the reach exactly at the payday asked: a monthly-on-the-15th line
+        monkeypatch.setattr(module, "paydays_taken", recorded)
+        assert basis.line_applies_on(line, date(2026, 1, 2)) is True
+        assert read == [date(2026, 1, 2)]
+        assert basis.line_applies_on(line, date(2026, 2, 13)) is True
+        assert basis.line_applies_on(line, date(2026, 1, 30)) is False
+        assert basis.line_applies_on(line, date(2026, 1, 2)) is True
+        assert read == [date(2026, 1, 2), date(2026, 1, 16), date(2026, 2, 13)]
+        assert basis.line_applies_on(line, date(2028, 6, 30)) is False
+        assert read[-1] == date(2028, 7, 14)
+        so_far = len(read)
+        assert basis.line_applies_on(line, date(2028, 6, 16)) is True
+        assert len(read) == so_far == len(set(read))
+
+    def test_a_containing_date_occurrence_after_the_payday_is_admitted(self):
+        """An occurrence up to a period AFTER a payday places on it, so the walk must reach it.
+
+        Reproduced by the review of plan step salary:R15-b on the first memo
+        shape, which walked exactly to the payday asked: a monthly-on-the-15th line
         under CONTAINING_DATE places 2028-01-15 on the paycheck of 2028-01-14,
         and an ask for 2028-01-14 that jumped past the reach walked through
         2028-01-14, missed the 15th, and CACHED the wrong ``False``.  Neither
@@ -381,8 +388,9 @@ class TestTheBasisReadsEachLinesCadence:
         form-authored line: R15-c derives a monthly line's first occurrence
         as the 1st (ruling R-SAL36), so the 15th here is the engine's own
         contract, graded on a shape a hand-authored rule can still state --
-        a CONTAINING_DATE monthly line from the 1st meets the same reach
-        concern whenever the 1st falls the day after a payday.
+        a CONTAINING_DATE monthly line from the 1st meets the same
+        concern whenever the 1st falls the day after a payday.  The memo reads
+        paydays since step#1084, so there is no reach to set short.
         """
         # pylint: disable=import-outside-toplevel
         from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
@@ -402,6 +410,30 @@ class TestTheBasisReadsEachLinesCadence:
         assert basis.line_applies_on(line, date(2028, 1, 14)) is True  # Jan 14-27 holds the 15th
         assert basis.line_applies_on(line, date(2028, 1, 14)) is True
         assert basis.line_applies_on(line, date(2028, 1, 28)) is False
+
+    def test_a_payday_a_year_after_the_first_asked_is_admitted(self):
+        """What a line is taken on does not depend on which payday was asked first.
+
+        A line on the 10th, asked 2026-01-02 and then 2027-01-01, whose paycheck
+        runs to 01-14 and so holds the 10th.  The memo walked to 366 days past
+        its first ask, 2027-01-03, until step#1084: the second payday was inside
+        that reach, the 10th was outside it, and the line was not taken.  Asked
+        on its own, the same payday answered ``True``.
+        """
+        # pylint: disable=import-outside-toplevel
+        from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
+
+        line = FakeDeduction(name="Union dues", amount="25", recurrence_rule=FakeRule(
+            unit=RecurrenceUnitEnum.MONTH,
+            placement=PeriodPlacementEnum.CONTAINING_DATE,
+            starts_on=date(2026, 1, 10),
+        ))
+        profile = FakeProfile(pay=Decimal("2307.69"), lines=[line])  # $60,000.00 a year / 26
+        in_order = payroll_basis(profile, self._january())
+        assert in_order.line_applies_on(line, date(2026, 1, 2)) is True
+        assert in_order.line_applies_on(line, date(2027, 1, 1)) is True
+        alone = payroll_basis(profile, self._january())
+        assert alone.line_applies_on(line, date(2027, 1, 1)) is True
 
     def test_the_cumulative_asks_no_month_ordinal(self):
         """The capped line's year-to-date replays membership, not the month (SAL-556).
@@ -441,3 +473,147 @@ class TestTheBasisReadsEachLinesCadence:
         # Jan 2 and Jan 16 taken (600, 600 -> 1200 of the 1500 cap); Jan 30 is
         # the third paycheck, skipped; Feb 13 takes the remaining 300.
         assert amounts == [[Decimal("600.00")], [Decimal("600.00")], [], [Decimal("300.00")]]
+
+
+class TestALineOnThePaydaysBeforeTheRecord:
+    """A stated history: a line's rule reaches the paydays before the record (finding#1491).
+
+    The record opens 2026-03-26, every 14 days, and holds four paydays.
+    Counted back by hand the paydays of 2026 before it are 01-01, 01-15,
+    01-29, 02-12, 02-26 and 03-12.  The engine prices them, and until step#1084
+    a line's rule was taken on none of them.
+    """
+
+    PAYDAYS = (
+        date(2026, 1, 1), date(2026, 1, 15), date(2026, 1, 29), date(2026, 2, 12),
+        date(2026, 2, 26), date(2026, 3, 12), date(2026, 3, 26), date(2026, 4, 9),
+    )
+
+    @staticmethod
+    def _basis(line, history_opens_on, *, opening=date(2026, 3, 26), cadence_days=14):
+        """The basis of a profile holding *line* alone, over four recorded paydays."""
+        return payroll_basis(
+            FakeProfile(
+                pay=Decimal("2307.69"),  # $60,000.00 a year / 26
+                pay_from=date(2025, 1, 1), lines=[line],
+            ),
+            [
+                _period(start_date=opening + timedelta(days=cadence_days * k), period_id=k + 1)
+                for k in range(4)
+            ],
+            cadence_days=cadence_days, history_opens_on=history_opens_on,
+        )
+
+    def test_a_twenty_four_line_is_taken_on_each_months_first_two(self):
+        """January holds three, so 01-29 is skipped; February and March hold two each."""
+        line = FakeDeduction(recurrence_rule=twenty_four_rule(date(2025, 1, 1)))
+        basis = self._basis(line, date(2025, 1, 1))
+        assert [basis.line_applies_on(line, day) for day in self.PAYDAYS] == [
+            True, True, False, True, True, True, True, True,
+        ]
+
+    def test_a_twelve_line_is_taken_on_each_months_first(self):
+        """01-01, 02-12, 03-12 and 04-09; the record's first paycheck is March's second.
+
+        That one was the line's March paycheck until step#1084.
+        """
+        line = FakeDeduction(recurrence_rule=twelve_rule(date(2025, 1, 1)))
+        basis = self._basis(line, date(2025, 1, 1))
+        assert [basis.line_applies_on(line, day) for day in self.PAYDAYS] == [
+            True, False, False, True, False, True, False, True,
+        ]
+
+    def test_an_owner_who_stated_no_history_is_taken_from_the_record(self):
+        """The same two lines: every payday before 03-26 is unknown, so 03-26 is March's first."""
+        for rule in (twenty_four_rule(date(2025, 1, 1)), twelve_rule(date(2025, 1, 1))):
+            line = FakeDeduction(recurrence_rule=rule)
+            basis = self._basis(line, None)
+            assert [basis.line_applies_on(line, day) for day in self.PAYDAYS] == [
+                False, False, False, False, False, False, True, True,
+            ]
+
+    def test_both_cadences_are_the_retired_ordinal_rule_on_every_payday(self):
+        """First two of the month and first of the month, against the month's own count.
+
+        The engine compared the payday's position in its month with 2 and 1
+        until plan step salary:R15-b made each line a rule.  A hundred
+        paydays from a history stated 2025-01-01, across the record and past
+        it, on a biweekly and a weekly rhythm.
+        """
+        for cadence_days in (7, 14):
+            for rule, most in (
+                (twenty_four_rule(date(2025, 1, 1)), 2), (twelve_rule(date(2025, 1, 1)), 1),
+            ):
+                line = FakeDeduction(recurrence_rule=rule)
+                basis = self._basis(line, date(2025, 1, 1), cadence_days=cadence_days)
+                first = date(2026, 3, 26) - timedelta(
+                    days=cadence_days * ((date(2026, 3, 26) - date(2025, 1, 1)).days // cadence_days)
+                )
+                for number in range(100):
+                    day = first + timedelta(days=cadence_days * number)
+                    assert basis.line_applies_on(line, day) is (
+                        _month_ordinal(basis.calendar, day) <= most
+                    ), (cadence_days, most, day)
+
+    def test_a_capped_line_counts_what_was_taken_before_the_record(self):
+        """$100.00 capped at $600.00 a year: five taken in 2026 before 03-26, so 03-26 is its last.
+
+        01-01, 01-15, 02-12, 02-26 and 03-12 are $500.00.  With no history
+        stated the year begins at the record and the line runs on.
+        """
+        gross = Decimal("2307.69")  # $60,000.00 / 26
+        taken = {}
+        for history in (date(2025, 1, 1), None):
+            line = FakeDeduction(
+                name="HSA", amount="100", annual_cap="600",
+                recurrence_rule=twenty_four_rule(date(2025, 1, 1)),
+            )
+            basis = self._basis(line, history)
+            taken[history] = [
+                sum(priced.amount for priced in _priced_lines(
+                    _LineContext(basis, day, gross), _timing_id("pre_tax_deduction"),
+                ))
+                for day in (date(2026, 3, 26), date(2026, 4, 9), date(2026, 4, 23))
+            ]
+        assert taken[date(2025, 1, 1)] == [Decimal("100.00"), Decimal("0"), Decimal("0")]
+        assert taken[None] == [Decimal("100.00")] * 3
+
+    def test_the_worked_year_of_a_start_typed_when_the_history_opens(self):
+        """ruling#591's year: history stated 2026-01-20, so 2026-01-29 is the first payday known.
+
+        A $100.00 every-paycheck line capped at $2,000.00 from that day is
+        taken twenty times, 01-29 through 10-22 (01-29 plus 19 fortnights), and
+        a monthly line from January's 1st twelve times, once a month.
+        """
+        first = date(2026, 1, 29)
+        year = [first + timedelta(days=14 * number) for number in range(25)]
+        assert year[-1] == date(2026, 12, 31)
+        # pylint: disable=import-outside-toplevel
+        from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
+
+        capped = FakeDeduction(
+            name="Pension", amount="100", annual_cap="2000",
+            recurrence_rule=FakeRule(
+                unit=RecurrenceUnitEnum.PERIOD,
+                placement=PeriodPlacementEnum.CONTAINING_DATE,
+                starts_on=date(2026, 1, 20),
+            ),
+        )
+        basis = self._basis(capped, date(2026, 1, 20))
+        kept = [
+            day for day in year
+            if any(line.amount for line in _priced_lines(
+                _LineContext(basis, day, Decimal("7500.00")), _timing_id("pre_tax_deduction"),
+            ))
+        ]
+        assert kept == year[:20] and kept[-1] == date(2026, 10, 22)
+
+        monthly = FakeDeduction(
+            name="Allowance", amount="45", recurrence_rule=twelve_rule(date(2026, 1, 1)),
+        )
+        basis = self._basis(monthly, date(2026, 1, 20))
+        assert [day for day in year if basis.line_applies_on(monthly, day)] == [
+            date(2026, 1, 29), date(2026, 2, 12), date(2026, 3, 12), date(2026, 4, 9),
+            date(2026, 5, 7), date(2026, 6, 4), date(2026, 7, 2), date(2026, 8, 13),
+            date(2026, 9, 10), date(2026, 10, 8), date(2026, 11, 5), date(2026, 12, 3),
+        ]

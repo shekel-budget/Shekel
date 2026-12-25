@@ -298,10 +298,8 @@ def balance_question(
     Returns:
         The :class:`BalanceQuestion`, or ``None``.
     """
-    if not is_revolving(transfer.to_account):
-        return None
-    last = cash_anchor_facts(transfer.to_account_id)[-1]
-    if not records_reach(transfer.to_account, last.observed_on.civil):
+    last = _balance_asked_about(transfer)
+    if last is None:
         return None
     if transfer.status_id in settled_status_ids():
         if not _could_be_in(transfer, last):
@@ -318,6 +316,24 @@ def balance_question(
         decides=has_an_amount_of_its_own(transfer),
         sent_on=filled_in_day(transfer, last, calendar),
     )
+
+
+def _balance_asked_about(transfer: Transfer) -> CashAnchorFact | None:
+    """Return the last balance typed for *transfer*'s card, where one can be asked about.
+
+    Args:
+        transfer: The transfer.
+
+    Returns:
+        The balance; ``None`` where the transfer pays no card, or where the card's
+        records start after that balance's day (:func:`records_reach`).
+    """
+    if not is_revolving(transfer.to_account):
+        return None
+    last = cash_anchor_facts(transfer.to_account_id)[-1]
+    if not records_reach(transfer.to_account, last.observed_on.civil):
+        return None
+    return last
 
 
 def may_be_in(transfer: Transfer, read_on: date) -> bool:
@@ -521,7 +537,7 @@ class SaidOfTheCard(NamedTuple):
 
 
 def said_of_the_card(
-    transfer: Transfer, updates: "dict[str, object]", stated: PairDays,
+    transfer: Transfer, updates: "dict[str, object]", stated: PairDays, *, dated: date,
 ) -> SaidOfTheCard:
     """Return what *transfer* says of its card's balances as this save's facts go down.
 
@@ -537,6 +553,10 @@ def said_of_the_card(
         updates: The save's fields.  ``balance_answer`` is present where the door hears
             a person (:func:`~._update.update_transfer`).
         stated: The days the save states, by side.
+        dated: The day the save leaves the transfer planned for
+            (:func:`~._card_dates.planned_day`), which it may be changing.  An answer is
+            heard about the question the page drew, on the day it was drawn with; a Paid
+            nobody answered is judged on this one.
 
     Returns:
         The :class:`SaidOfTheCard`.
@@ -551,7 +571,7 @@ def said_of_the_card(
         question = balance_question(transfer, calendar_for(transfer.user_id))
         answer = updates["balance_answer"]
         if answer is None:
-            _refuse_unanswered(transfer, question, updates)
+            _refuse_unanswered(transfer, question, updates, dated)
         else:
             after_balance_id = _heard(transfer, question, answer)
             if answer.already_in is not question.already_in:
@@ -680,28 +700,74 @@ def days_a_statement_shows(
 
 def _refuse_unanswered(
     transfer: Transfer, question: BalanceQuestion | None,
-    updates: "dict[str, object]",
+    updates: "dict[str, object]", dated: date,
 ) -> None:
     """Refuse a save that needs an answer nobody gave: Paid, or another amount typed.
 
+    **Paid is judged on the day the save leaves the payment planned for** (step#6885).
+    $200.00 planned for Jan 20 and $800.00 typed for Jan 17: given Jan 16 and marked Paid
+    in one save it was recorded with nobody asked, where the same date saved first asks.
+    The page such a save came from drew no question, so there is nowhere on it to answer,
+    and it is told to save the date by itself.
+
     Args:
         transfer: The transfer, before any write.
-        question: What :func:`balance_question` answered.
+        question: What :func:`balance_question` answered of it as stored, which is what
+            the page drew.
         updates: The save's fields.
+        dated: The day the save leaves it planned for.
 
     Raises:
         AskedBeforePaid: The save marks Paid a payment whose amount the card does not
             work out.
-        AnswerRefused: The save types another amount.
+        AnswerRefused: It marks Paid one that only its new date or paycheck asks about,
+            or types another amount.
     """
+    if enters_settled_band(transfer, updates.get("status_id", transfer.status_id)):
+        balance = _paid_must_ask_about(transfer, dated)
+        if balance is not None and question is None:
+            raise AnswerRefused(_save_the_date_first(balance))
+        if balance is not None:
+            raise AskedBeforePaid
     if question is None or question.already_in is not None:
         return
-    if question.decides and enters_settled_band(
-        transfer, updates.get("status_id", transfer.status_id),
-    ):
-        raise AskedBeforePaid
     if _TYPES_AN_AMOUNT & updates.keys():
         raise AnswerRefused(question.unanswered)
+
+
+def _paid_must_ask_about(transfer: Transfer, dated: date) -> CashAnchorFact | None:
+    """Return the balance a Paid of *transfer* must ask about, or ``None``.
+
+    Args:
+        transfer: The unpaid transfer, before any write.
+        dated: The day it is planned for once the save is written.
+
+    Returns:
+        The card's last typed balance where it could hold a payment planned for *dated*,
+        nobody has said it does not, and the card does not work the amount out.
+    """
+    balance = _balance_asked_about(transfer)
+    if (
+        balance is None
+        or dated > balance.observed_on.civil
+        or transfer.after_balance_id == balance.anchor_id
+        or not has_an_amount_of_its_own(transfer)
+    ):
+        return None
+    return balance
+
+
+def _save_the_date_first(balance: CashAnchorFact) -> str:
+    """Return what a Paid is told whose new date or paycheck is what *balance* could hold.
+
+    Args:
+        balance: The card's last typed balance.
+    """
+    return (
+        "Nothing was saved. Dated as you changed it, this payment may already be in the "
+        f"balance you typed for this card for {said_as(balance.observed_on.civil)}. Save "
+        "the change by itself, then press Paid."
+    )
 
 
 def _heard(

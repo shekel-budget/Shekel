@@ -146,9 +146,23 @@ def dated_from(transfer: Transfer) -> date:
     Returns:
         The day.
     """
-    if transfer.due_date is None:
-        return transfer.pay_period.start_date
-    return transfer.due_date
+    return planned_day(transfer.due_date, transfer.pay_period.start_date)
+
+
+def planned_day(due: date | None, payday: date) -> date:
+    """Return the day a transfer due on *due* is planned for in a paycheck opening *payday*.
+
+    Asked of a transfer as it is stored (:func:`dated_from`), and of one as a save will
+    leave it (``._update``), whose dates are not written yet.
+
+    Args:
+        due: The day it is due, or ``None`` for one naming no definition and no day.
+        payday: The first day of its paycheck.
+
+    Returns:
+        The day.
+    """
+    return payday if due is None else due
 
 
 def named_balance(transfer: Transfer) -> CashAnchorFact | None:

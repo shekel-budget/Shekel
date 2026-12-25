@@ -30,7 +30,7 @@ reused as they are:
 * **The transfer records the day given as the occurrence it answers**
   (ruling **R-BAL94**, the twin of **R-BAL25**), written at birth
   (``one_time_transfer.place_one_time_transfer``) and by
-  :func:`~._update._apply_remaining_fields`' one due-date arm whenever this
+  :func:`~._update._apply_the_plan`'s one due-date arm whenever this
   module says the occurrence follows (:attr:`DayLeft.re_keys`).  One nobody
   gave a day answers none.  A placed transfer can hold the two apart until
   an edit next moves its date: a cleared cadence's survivor answers the

@@ -22,7 +22,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
     Ruling **R-FL** records which statement showed a line.  While an assertion
     RESETS the ledger, that record is not free to disagree with the day, and the
     constraint is a theorem about the fold rather than a policy -- see
-    ``StatementCoverage._recorded_anchor_id``, which carries the derivation.
+    ``StatementCoverage._index_holding``, which carries the derivation.
 
     **A first implementation of this step let the link outrank the date and an
     adversarial review refuted it with money.**  Measured on a production clone:

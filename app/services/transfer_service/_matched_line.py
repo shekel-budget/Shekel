@@ -15,8 +15,9 @@ ends at $0.00.  *Before this was asked, both read as sent before.*
 
 **The line's day answers some of it.**  A card's website drops as soon as he pays
 (ruling#6700), so money a bank had moved before the balance's day was off the card by then:
-nothing is asked.  A line of the card's own for a later day places the payment after the
-balance by itself (step#6768 is what that gets wrong, for every paid payment alike).
+nothing is asked.  A line of the card's own also says the day he sent it, and that day is
+the one asked of (step#6768): sent before the balance's day it is in the balance, after it
+is not, and on it the hour is not known, however late the line posted.
 
 **Under a Yes, checking's balance** (ruling#6763).  Checking's own line of another day than
 that balance's has settled it: before, the bank had taken the money by then, and after, it
@@ -41,6 +42,7 @@ from app.services.transfer_service._balance_question import (
     balance_question,
     days_a_statement_shows,
     record_balance_answer,
+    record_yes,
     said_as,
 )
 from app.services.transfer_service._paying_balance import (
@@ -134,7 +136,7 @@ def line_asks(
     Args:
         transfer: The payment, as stored.
         calendar: Its owner's pay calendar.
-        line: The account whose statement shows the money, and the line's day.
+        line: The account whose statement shows the money, and the line's days.
 
     Returns:
         The :class:`LineAsks`.  ``None`` where the payment raises no question, somebody has
@@ -145,6 +147,8 @@ def line_asks(
         return None
     read_on, day = about.balance.observed_on.civil, line.day.day
     on_the_card = line.account_id == transfer.to_account_id
+    if on_the_card and line.day.made_on is not None:
+        day = line.day.made_on
     if day < read_on or (on_the_card and day > read_on):
         return None
     paying = paying_question(transfer)
@@ -162,8 +166,8 @@ def settle_as_said(
 ) -> None:
     """Mark a payment Paid by the bank line matched to it, as he answered.
 
-    The answer about the card is stored first, since the settle dates the card's side by
-    it, and the one about the paying account last, on the record the settle writes.
+    A No about the card is stored first, since the settle dates the card's side by it; a
+    Yes, and the answer about the paying account, last, on the records the settle writes.
 
     Args:
         asks: What the line left him to say.
@@ -180,4 +184,5 @@ def settle_as_said(
         transfer.id, transfer.user_id, submitted=submitted,
         side_days=days_a_statement_shows(transfer, line, asks.about, said),
     )
+    record_yes(transfer, said)
     record_paying_answer(transfer, said.paying)

@@ -17,7 +17,10 @@ $2,000.00.*
 day he sent it, the next day is in the future, which Paid refuses.  So No names the balance on
 the payment's own record of that account
 (:attr:`~app.models.transaction_entry.TransactionEntry.after_balance_id`), and only a balance
-typed later holds the money.  Yes names none, and the payment's day places it.
+typed later holds the money.  **Yes links the record to the balance** (step#6768), which then
+holds it whatever day the account's own line posts: $2,000.00 typed for checking for Jan 17,
+the $200.00 already out of it, and checking's line of Jan 18 matched reads $2,000.00.  With
+the Yes unstored it read $1,800.00.
 
 **The balance asked about is the last typed for the account**, and only where the payment was
 sent on or before its day: one sent after it was plainly not out of it.
@@ -35,11 +38,13 @@ from app.models.account import Account
 from app.models.transfer import Transfer
 from app.services import liability_sign, status_seam
 from app.services.cash_ledger import CashAnchorFact, cash_anchor_facts
+from app.services.money_moved import share_of
 from app.services.settle_day import recorded_settle_day
 from app.services.transfer_legs import transfer_sides
 from app.services.transfer_service._balance_question import (
     AnswerRefused,
     BalanceAnswer,
+    a_balance_has,
     records_reach,
     said_as,
 )
@@ -114,15 +119,17 @@ def paying_question(transfer: Transfer) -> PayingQuestion | None:
 
     Returns:
         The :class:`PayingQuestion`.  ``None`` where no balance typed for the paying account
-        could hold the payment, and for one marked Paid whose own day settles it: sent after
-        that balance, closed at ``$0.00``, or dated before it by the bank's own line, whose
-        day says the bank had taken it.
+        could hold the payment, and for one marked Paid whose own day settles it: closed at
+        ``$0.00``, dated before that balance by the bank's own line, whose day says the bank
+        had taken it, or dated after it, unless he said it was already out of it.
     """
     question = last_balance_of(transfer.from_account)
     if question is None or transfer.status_id not in settled_status_ids():
         return question
     record = transfer_sides(transfer)[0].record
-    if record is None or not question.asks_of(record.settled_on):
+    if record is None or not (
+        question.asks_of(record.settled_on) or a_balance_has(share_of(record).side)
+    ):
         return None
     read_on = question.balance.observed_on.civil
     if (
@@ -208,11 +215,14 @@ def record_paying_answer(transfer: Transfer, said: BalanceAnswer | None) -> None
         transfer: The payment, marked Paid.
         said: The answer, or ``None`` for nothing new.
     """
-    if said is not None:
-        status_seam.record_side_left_out(
-            transfer_sides(transfer)[0],
-            None if said.already_in else said.balance_id,
-        )
+    if said is None:
+        return
+    paying = transfer_sides(transfer)[0]
+    if said.already_in:
+        status_seam.record_side_left_out(paying, None)
+        status_seam.record_side_clearing(paying, said.balance_id)
+    else:
+        status_seam.record_side_left_out(paying, said.balance_id)
 
 
 def said_the_same(transfer: Transfer, said: BalanceAnswer | None) -> bool:
@@ -223,5 +233,9 @@ def said_the_same(transfer: Transfer, said: BalanceAnswer | None) -> bool:
         said: The answer, or ``None`` where none was needed.
     """
     record = transfer_sides(transfer)[0].record
-    after = None if said is None or said.already_in else said.balance_id
-    return record is not None and record.after_balance_id == after
+    if record is None:
+        return False
+    if said is None:
+        return record.after_balance_id is None
+    stored = record.reconciled_by_id if said.already_in else record.after_balance_id
+    return stored == said.balance_id

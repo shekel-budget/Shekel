@@ -1,13 +1,13 @@
 """Dump every figure the RETIRED pay-period readers decided, for a HEAD-vs-post diff.
 
 The regression harness for pay-calendar plan step **C2-f1**, and it exists
-because none of the five in ``docs/plans/verification.md`` can see this change.
-``verify_balance_baseline`` walks the ``balance_at`` seam and none of these
-surfaces is in it; ``verify_savings_producers`` reads the savings package;
+because none of the five then in ``docs/plans/verification.md`` could see this
+change.  ``verify_balance_baseline`` (deleted at task#6487) walked the
+``balance_at`` seam and none of these surfaces is in it; ``verify_savings_producers`` reads the savings package;
 ``verify_anchor_surfaces`` reads the anchor figures; ``verify_projection_axis``
 reads the FORWARD projections, and every figure here is retrospective;
-``verify_render_surfaces`` reads status codes and body sizes, so it can tell
-that a page still renders and nothing about what it says.  Running any of them
+``verify_render_surfaces`` (deleted with it) read status codes and body sizes,
+so it could tell that a page still rendered and nothing about what it said.  Running any of them
 over this leaf would report "nothing moved" while saying nothing about the four
 producers it changes, which is the free-pass shape standard 3 asks about.
 

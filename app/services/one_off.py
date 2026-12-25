@@ -96,7 +96,7 @@ owns the unit of work.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -194,17 +194,21 @@ class PlacedDates:
 
 @dataclass(frozen=True)
 class RowToMove:
-    """A row leaving its paycheck, as :func:`day_kept_by_a_move` reads it.
+    """A row to be dated again, as :func:`day_kept_by_a_move` reads it.
+
+    One leaving its paycheck, or one that stays in it and whose day is taken back
+    (:func:`takes_the_day_back`).
 
     **A parameter object because the producer is PUBLIC and reached from four
     modules**, as :class:`OneOffToPlace` is: a signature that cannot be read at a call
     site is read wrong at each of them.
 
     Attributes:
-        typed: The day typed in the save that moves it, or ``None``.  A form posts back
+        typed: The day typed in the same save, or ``None``.  A form posts back
             the date it was drawn with on every save, which is not one typed: the door
             drops it.
-        given: The day somebody gave the row before this save, or ``None``.
+        given: The day somebody gave the row, or ``None``: what it held before this
+            save, unless the save takes it back (:func:`takes_the_day_back`).
         shown: The day it is due before this save, given or not.
         on_card_from: The day it came onto its card, or ``None``.
         card_today: The owner's day for a row a card counts from its date
@@ -214,9 +218,9 @@ class RowToMove:
             (``balance_at._cash_plan.own_day_on_a_card``).
         is_extra_payment: Whether the row is a transfer rather than a bill, one-time or
             standing (ruling#2991).  Read only beside *card_today*.
-        was_envelope: Whether the row is an envelope in the paycheck it leaves
-            (step#6530).  No card counted it from *shown*, so that day having passed
-            does not say it was bought.  Read only beside *card_today*.
+        was_envelope: Whether the row is an envelope before this save (step#6530).  No
+            card counted it from *shown*, so that day having passed does not say it was
+            bought.  Read only beside *card_today*.
     """
 
     typed: "date | None"
@@ -226,6 +230,32 @@ class RowToMove:
     card_today: "date | None" = None
     is_extra_payment: bool = False
     was_envelope: bool = False
+
+
+def takes_the_day_back(
+    row: Transaction | Transfer, posted: Mapping[str, object],
+) -> bool:
+    """Whether a save takes back the day somebody gave *row*: the Due Date box emptied.
+
+    **The row then follows its paycheck again**, by the rule a move takes
+    (:func:`dates_after_move`), whether or not the save moves it (a Decision on
+    step#6885).  Put back as it was before the day was given, a card's bill would lose
+    money: $100 that came onto the card Jan 5, given Jan 30, $500 trued up Jan 20, taken
+    back Jan 22.  Due Jan 16 again, the true-up would hold it and nobody would pay it;
+    it comes onto the card Jan 22, and the card owes $600.
+
+    Args:
+        row: The row, before any write.
+        posted: What the save states, by field.  One that does not name ``due_date``
+            takes nothing back.
+
+    Returns:
+        ``True`` where the row holds a day given and the save states none.
+    """
+    return (
+        row.stated_due_date is not None
+        and posted.get("due_date", row.stated_due_date) is None
+    )
 
 
 def day_kept_by_a_move(row: RowToMove) -> "date | None":
@@ -282,6 +312,10 @@ def day_kept_by_a_move(row: RowToMove) -> "date | None":
 
 def dates_after_move(row: RowToMove, payday: date) -> PlacedDates:
     """Return the dates of one-time *row* once moved to the paycheck beginning *payday*.
+
+    Also those of one left where it is whose day is taken back
+    (:func:`takes_the_day_back`), *payday* then its own.  A bill bought by its day keeps
+    it even so, and its door refuses the save rather than keep it without a word.
 
     **A passed bill's day is written as one given**, though nobody gave it: it says when
     the bill was bought, and left empty it would become its new paycheck's first day and
@@ -377,7 +411,7 @@ def another_row_answers(
 
 def holds_a_row_in(
     definition_id: int, scenario_id: int, period_id: int, *,
-    except_row_id: "int | None" = None,
+    except_row_id: "int | None" = None, undated: bool = False,
 ) -> bool:
     """Whether a live row of *definition_id* other than *except_row_id* sits in *period_id*.
 
@@ -391,14 +425,21 @@ def holds_a_row_in(
     placed.  Found by 7b-3's adversarial reviews: the PLACE arm was offered
     on "no offerable row" and met the index on a cancelled one.
 
+    **A row left where it is asks only for an *undated* one** (step#6885).  A stopped
+    repeat leaves an item several rows in one paycheck, each with its day, and that
+    stands.  Two answering no day do not
+    (``idx_transactions_template_scenario_undated``): on a card each is due the day it
+    came onto it, so :func:`another_row_answers` does not see the pair.
+
     Args:
         definition_id: The rule-less definition.
         scenario_id: The scenario the rows are in.
         period_id: The paycheck.
-        except_row_id: The row being moved.
+        except_row_id: The row being moved or dated.
+        undated: Whether to count only a row that index counts.
 
     Returns:
-        ``True`` when the paycheck already holds a row of the definition.
+        ``True`` when the paycheck already holds such a row of the definition.
     """
     query = db.session.query(Transaction.id).filter(
         Transaction.template_id == definition_id,
@@ -406,6 +447,14 @@ def holds_a_row_in(
         Transaction.pay_period_id == period_id,
         Transaction.is_deleted.is_(False),
     )
+    if undated:
+        query = query.filter(
+            Transaction.occurs_on.is_(None),
+            or_(
+                Transaction.is_override.is_(False),
+                Transaction.stated_due_date.is_(None),
+            ),
+        )
     if except_row_id is not None:
         query = query.filter(Transaction.id != except_row_id)
     return query.first() is not None

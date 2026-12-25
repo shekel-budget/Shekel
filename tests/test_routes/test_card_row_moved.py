@@ -38,6 +38,7 @@ from tests._test_helpers import (
     generate_transfer_of,
     make_transfer_template,
     leftover_answer_for,
+    rendered_due_date,
 )
 from tests._test_helpers import clear_the_schedule
 from tests.test_routes._statement_forms import form_fields
@@ -113,7 +114,8 @@ def _save_row(client, row, **typed):
     rendered = form_fields(
         page.data.decode(), f"/transactions/{row.id}", attribute="hx-patch",
     )
-    assert ("due_date", row.due_date.isoformat()) in rendered
+    given = rendered_due_date(row)
+    assert {("due_date", given), ("due_date_as_rendered", given)} <= set(rendered)
     payload = [pair for pair in rendered if pair[0] not in typed]
     payload.extend(typed.items())
     return client.patch(f"/transactions/{row.id}", data=MultiDict(payload))
@@ -126,7 +128,8 @@ def _save_transfer(client, xfer, **typed):
     rendered = form_fields(
         page.data.decode(), f"/transfers/instance/{xfer.id}", attribute="hx-patch",
     )
-    assert ("due_date", xfer.due_date.isoformat()) in rendered
+    given = rendered_due_date(xfer)
+    assert {("due_date", given), ("due_date_as_rendered", given)} <= set(rendered)
     payload = [pair for pair in rendered if pair[0] not in typed]
     payload.extend(typed.items())
     return client.patch(f"/transfers/instance/{xfer.id}", data=MultiDict(payload))

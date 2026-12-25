@@ -1,5 +1,5 @@
-"""The due date on a rule-less row: the popover offers the input, a move lands, and a clear is
-refused with a sentence that names the rule.
+"""The due date on a rule-less row: the popover offers the input, a move lands, and a clear
+takes the day back.
 """
 
 import re
@@ -8,7 +8,11 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.utils.dates import display_today
-from tests._test_helpers import resolved_amount, state_template_price
+from tests._test_helpers import (
+    rendered_due_date,
+    resolved_amount,
+    state_template_price,
+)
 
 from ._helpers import _one_off, _placed, _card, _submit, _recurring
 
@@ -64,6 +68,7 @@ class TestDueDate:
 
             resp = auth_client.patch(f"/transactions/{one_off.id}", data={
                 "due_date": moved_to.isoformat(),
+                "due_date_as_rendered": rendered_due_date(one_off),
                 "version_id": one_off.version_id,
             })
             assert resp.status_code == 200, resp.data
@@ -94,41 +99,45 @@ class TestDueDate:
             assert row.due_date == moved_to
             assert row.occurs_on == moved_to
 
-    def test_the_input_is_required_on_a_placed_row(
+    def test_the_box_is_empty_where_nobody_gave_a_day(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The card refuses the clear first; the gate stays the backstop.
+        """Empty, and free to stay so: the row shows its payday, which nobody gave.
 
-        A CC payback's box was the clearable half, its date its owner's
-        optional note, until step#1034 deleted the last row naming no
-        definition.
+        The box held that payday and was ``required`` until step#6885 (ruling#6884).
         """
         with app.app_context():
             row = _placed(seed_user, seed_periods_today[0])
+            assert row.stated_due_date is None
+            assert row.due_date == seed_periods_today[0].start_date
             html = _card(auth_client, row)
             box = re.search(r'<input type="date" name="due_date"[^>]*>', html)
-            assert box is not None and "required" in box.group(0)
+            assert box is not None and "required" not in box.group(0)
+            assert 'value=""' in box.group(0)
 
-    def test_clearing_the_date_is_refused_with_the_reason(
+    def test_clearing_the_date_takes_it_back(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A CLEAR meets the rule's own sentence, not a constraint's.
+        """A CLEAR lands: no day given, no occurrence, due on its payday, and priced there.
 
-        The column's NOT NULL would refuse the
-        write anyway, rendered as *Invalid reference*; the gate says why.
+        It was refused until step#6885, whose spec is ruling#6884: an emptied box goes
+        back to no date.  The grid is read afterwards because it prices every row it
+        loads, and one it could not price took it down whole.
         """
         with app.app_context():
             one_off = _one_off(seed_user, seed_periods_today)
-            was = one_off.due_date
+            assert one_off.stated_due_date is not None
             resp = auth_client.patch(f"/transactions/{one_off.id}", data={
                 "due_date": "",
+                "due_date_as_rendered": rendered_due_date(one_off),
                 "version_id": one_off.version_id,
             })
-            assert resp.status_code == 400
-            assert b"can be moved but not cleared" in resp.data
-            assert b"Invalid reference" not in resp.data
+            assert resp.status_code == 200, resp.data
             db.session.refresh(one_off)
-            assert one_off.due_date == was
+            assert (one_off.stated_due_date, one_off.occurs_on) == (None, None)
+            assert one_off.due_date == one_off.pay_period.start_date
+            assert resolved_amount(one_off) == Decimal("162.25")
+            assert auth_client.get("/grid").status_code == 200
 
     def test_a_recurring_definitions_row_still_refuses_the_field(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -140,6 +149,7 @@ class TestDueDate:
             for submitted in ("2026-02-20", ""):
                 resp = auth_client.patch(f"/transactions/{recurring.id}", data={
                     "due_date": submitted,
+                    "due_date_as_rendered": rendered_due_date(recurring),
                     "version_id": recurring.version_id,
                 })
                 assert resp.status_code == 400

@@ -41,10 +41,19 @@
  * optional here, the container included.  And that form lives INSIDE the
  * #lines-section fragment that htmx swaps wholesale after every add, edit
  * and delete: the elements this closure bound at load are replaced, and a
- * script that ran once would leave the new form's interval box hidden and
- * disabled -- the next add would post no interval and be refused.  So the
- * body is a function, run once at load and again after any swap that carries
- * a fresh unit select; the old closure's listeners die with the old nodes.
+ * script that ran once would leave the new form's rows hidden and nothing
+ * listening to them.  So the body is a function, run once at load and again
+ * after any swap that carries a fresh unit select; the old closure's
+ * listeners die with the old nodes.
+ *
+ * **The page is set from its controls at ``pageshow``, never as this script
+ * runs** (step#4991).  After the browser's Back, Chromium puts back what the
+ * owner had typed between the two, with no event, and skips any control that
+ * is disabled or read-only when it looks: a first run on the server's values
+ * turned the interval off, and a bill typed as every 3 months came back as
+ * every 1.  So ``initRecurrenceForm`` reads the server's locks and binds, and
+ * RETURNS the function that sets the page, for its caller to run once the
+ * controls hold what they will hold.
  *
  * **Plan step credit_card:CC-6 added a unit only a transfer into a card takes**:
  * a repeat on each statement's due date.  The server states both facts this
@@ -85,6 +94,8 @@ function initRecurrenceForm() {
 
   // Whether the SERVER rendered it locked -- a loan payment, whose first
   // occurrence the app derives from the loan's first contractual installment.
+  // ``disabled`` from the server means exactly that on every control here
+  // (_recurrence_fields.html).
   // Read ONCE at load, for the reason endBoundLocked is: the toggling below
   // turns the same control off and on and must never hand back one the server
   // locked.
@@ -864,9 +875,6 @@ function initRecurrenceForm() {
     dates.list(comingDatesUrl, params);
   }
 
-  // Initialize on page load.
-  toggleFields();
-
   // Listen for changes.  The unit re-links everything below it; the interval
   // re-links the placements, because which are authorable depends on the unit.
   // The PLACEMENT re-links too, because the preview it fetches depends on
@@ -939,18 +947,22 @@ function initRecurrenceForm() {
   // The pay-period <select> no longer drives the preview: it is shown only
   // when the definition does NOT repeat, and a non-repeating definition has
   // no occurrences to list.
+  return toggleFields;
 }
 
-initRecurrenceForm();
+// The page's own controls: set once the browser has put back what it will.
+var setRecurrenceForm = initRecurrenceForm();
+if (setRecurrenceForm) window.addEventListener('pageshow', setRecurrenceForm);
 
 // Re-link after an htmx swap that brought a fresh set of controls (plan step
 // salary:R15-c: the payroll-lines section is re-rendered whole after every
 // add / edit / delete, form included).  event.target is the settled NEW node
 // -- app.js records why detail.target is the wrong one to read after an
 // outerHTML swap -- and a swap carrying no unit select (a grid cell, a
-// raises section) re-links nothing.
+// raises section) re-links nothing.  Set at once: nothing puts a value back
+// into controls a swap brought, and no pageshow follows one.
 document.body.addEventListener('htmx:afterSwap', function(event) {
   var settled = event.target;
   if (!settled || typeof settled.querySelector !== 'function') return;
-  if (settled.querySelector('#recurrence_unit')) initRecurrenceForm();
+  if (settled.querySelector('#recurrence_unit')) initRecurrenceForm()();
 });

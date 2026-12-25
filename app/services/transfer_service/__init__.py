@@ -89,16 +89,26 @@ Architecture:
 """
 
 from app.services.transfer_service._balance_question import (
+    AnswerRefused,
+    AskedBeforePaid,
     BalanceAnswer,
     BalanceQuestion,
     balance_question,
+    day_after_its_balance,
+    days_a_statement_shows,
     record_balance_answer,
 )
+from app.services.transfer_service._card_dates import dated_from
 from app.services.transfer_service._create import (
     TransferSpec,
     create_transfer,
 )
 from app.services.transfer_service._delete import delete_transfer
+from app.services.transfer_service._matched_line import (
+    LineAsks,
+    line_asks,
+    settle_as_said,
+)
 from app.services.transfer_service._placed import (
     date_after_move,
     file_every_transfer,
@@ -108,11 +118,24 @@ from app.services.transfer_service._placed import (
     take_out_of_the_line,
     take_the_places_away,
 )
+from app.services.transfer_service._paying_balance import (
+    PayingQuestion,
+    paying_question,
+)
 from app.services.transfer_service._payoff_move import PayoffMove, payoff_moves
 from app.services.transfer_service._restore import restore_transfer
 from app.services.transfer_service._side_days import SideDay
 from app.services.transfer_service._settle import (
     record_leg_clearing,
+)
+from app.services.transfer_service._typed_balance import (
+    PaymentAnswer,
+    PaymentAsked,
+    PaymentsUnanswered,
+    YesAsks,
+    counted_in,
+    payments_asked,
+    record_payment_answers,
 )
 from app.services.transfer_service._undo import undo_transfer
 from app.services.transfer_service._update import (
@@ -126,24 +149,41 @@ from app.services.transfer_service._validation import (
 )
 
 __all__ = [
+    "AnswerRefused",
+    "AskedBeforePaid",
     "BalanceAnswer",
     "BalanceQuestion",
+    "LineAsks",
+    "PaymentAnswer",
+    "PaymentAsked",
+    "PaymentsUnanswered",
+    "PayingQuestion",
     "PayoffMove",
     "SideDay",
     "TransferSpec",
+    "YesAsks",
     "accounts_a_transfer_may_leave",
     "balance_question",
+    "counted_in",
     "create_transfer",
     "date_after_move",
+    "dated_from",
+    "day_after_its_balance",
+    "days_a_statement_shows",
     "delete_transfer",
     "file_every_transfer",
     "follow_its_paycheck",
+    "line_asks",
+    "paying_question",
+    "payments_asked",
     "payoff_moves",
     "re_date",
     "record_balance_answer",
+    "record_payment_answers",
     "restore_transfer",
     "record_leg_clearing",
     "reject_unmodeled_source",
+    "settle_as_said",
     "settle_transfer",
     "take_into_the_line",
     "take_out_of_the_line",

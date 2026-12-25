@@ -14,7 +14,6 @@ stay here.
 """
 
 import logging
-from functools import partial
 
 from flask import jsonify, request
 from flask_login import current_user
@@ -39,6 +38,7 @@ from app.services import (
 from app.services.match_press import Press
 from app.exceptions import NotFoundError, ValidationError as ShekelValidationError
 from app.utils.auth_helpers import require_owner
+from app.utils.balance_predicates import is_identity_move
 from app.utils.db_errors import is_unique_violation
 from app.utils.error_fragments import (
     INVALID_REFERENCE_MSG,
@@ -66,7 +66,7 @@ from app.routes.transfers._helpers import (
     _xfer_create_schema,
     _xfer_update_schema,
 )
-from app.routes.transfers.forms import redraw_full_edit
+from app.routes.transfers.forms import open_the_question, redraw_full_edit
 
 logger = logging.getLogger(__name__)
 
@@ -176,11 +176,7 @@ def update_transfer(xfer_id):
     re_filed = (
         "category_id" in data and data["category_id"] != xfer.category_id
     )
-    # A status change redraws both sides' cells, and the answer swaps only the
-    # one the popup was opened from.  Read before the service call, as above.
-    status_changed = undoes or (
-        "status_id" in data and data["status_id"] != xfer.status_id
-    )
+    status_before = xfer.status_id
     # The transfer's SHAPE, read here before anything is graded so the
     # definition's lazy load happens with nothing staged; the flip below reads
     # this local, and the gates re-read the accessors off the loaded row.
@@ -232,10 +228,10 @@ def update_transfer(xfer_id):
     # :mod:`app.routes._authored_figure` for why the payload carries it and why
     # a figure with no companion is refused.
     amount_authored = figure_was_authored(data, "amount")
-    # A typed amount asks whether the card's typed balance already includes the
-    # payment (ruling#5127): this says the page could answer, and did not.
-    if amount_authored:
-        data.setdefault("balance_answer", None)
+    # Another amount typed, or Paid, asks whether the card's typed balance already
+    # includes the payment (ruling#5127, ruling#6698): this says the page could
+    # answer, and did not.
+    data.setdefault("balance_answer", None)
     # The companion is popped HERE because it is not a field: ``update_transfer``
     # silently ignores unknown kwargs, so leaving it in the bag would let a key
     # this door is responsible for vanish without anyone noticing.
@@ -295,12 +291,15 @@ def update_transfer(xfer_id):
     # transfer to another grid row (``grid_view_service.RowKey``) and files
     # every other transfer of a one-time item with it, and a status change, so
     # the other side's cell is redrawn (step#5160: Save with Status set to Paid
-    # left it saying Projected).  Any other edit only needs balances recomputed
+    # left it saying Projected).  The status is compared with what the save left: a
+    # Yes marks the payment Paid whatever its Status box says (ruling#6698), and an
+    # undo posts no status.  Any other edit only needs balances recomputed
     # (gridRefresh reloads the page via app.js).  Both cell paths carry the
     # same trigger here -- it is the edit, not the cell kind, that decides
     # between a refresh and a balance recompute.
     trigger = (
-        "gridRefresh" if period_changed or re_filed or status_changed
+        "gridRefresh"
+        if period_changed or re_filed or not is_identity_move(xfer, status_before)
         else "balanceChanged"
     )
     return _render_post_mutation_cell(
@@ -472,7 +471,9 @@ def mark_done(xfer_id):
 
     **The one-click's door**: the grid leg's tick, its phone card's Mark Paid.
     The popup's Paid is its form's, saved with its boxes by
-    :func:`update_transfer` (step#5160).
+    :func:`update_transfer` (step#5160).  A payment into a card that nobody has said
+    is in its typed balance, or not, is not settled: the press opens the popup on that
+    question (**ruling#6698**).
 
     Optimistic locking (commit C-18 / F-010): no form-side
     ``version_id`` is shipped with the button click; the SQLAlchemy
@@ -509,13 +510,16 @@ def mark_done(xfer_id):
         # is finding N-146 through a second door; the verb closes it twice over
         # now -- it passes no day, and an already-settled transfer is an
         # idempotent no-op that writes nothing at all.
-        transfer_service.settle_transfer(xfer.id, current_user.id)
+        transfer_service.settle_transfer(xfer.id, current_user.id, asks=True)
         db.session.commit()
     except StaleDataError:
         logger.info(
             "Stale-data conflict on transfer mark_done id=%d", xfer_id,
         )
         return _stale_transfer_response(xfer_id), 409
+    except transfer_service.AskedBeforePaid:
+        db.session.rollback()
+        return open_the_question(xfer_id)
     except ShekelValidationError as exc:
         # The state machine rejecting an illegal transition (e.g. a
         # stale surface marking a settled/cancelled transfer done).
@@ -594,7 +598,7 @@ def _refused(xfer_id, exc, posted: Posted):
     """
     return answer_refused_press(
         exc, posted,
-        redraw=partial(redraw_full_edit, xfer_id),
+        redraw=lambda _facts: redraw_full_edit(xfer_id, exc),
         refuse=lambda: _error_transfer_response(xfer_id, str(exc)),
     )
 

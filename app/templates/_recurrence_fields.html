@@ -81,10 +81,20 @@
    template had" (plan step R2e-1).  On the TRANSACTION kind the same empty
    value is the placeholder's, and the schemas refuse it (balance:X-bi-7b).
 
-   The interval box is DISABLED while the definition does not repeat, because a
-   disabled control does not submit and an interval beside no unit states half
-   a cadence.  The script owns that toggle, and the server renders the state
-   matching ``selected`` so a form is correct before any script runs. #}
+   **A control drawn ``disabled`` is LOCKED, and no other control on this form
+   is drawn so** (step#4991); a "repeating on" LINE is, where the date does not
+   allow it.  A control that is off because of another
+   control's choice -- the interval beside no unit, the ceiling beside months,
+   the date beside "Never" -- is turned off by recurrence_form.js, at
+   ``pageshow``.  Drawn disabled as well, it had two homes, and it lost what the
+   owner typed: after the browser's Back, Chromium puts back no control that is
+   disabled when it looks, so a bill typed as every 3 months came back as every
+   1.  A form sent as it was drawn, the script never run, posts the boxes its
+   choices do not read, and saves what it shows: ``compose_end_bound`` takes the
+   box the "Ends" shape names, ``consume_recurrence_submission`` drops an
+   interval, a placement and a ceiling beside no unit, and a blank box states
+   nothing.  A page reached by Back is right only from ``pageshow``: until then
+   a ceiling put back beside months is posted, and refused. #}
 {% macro recurrence_cadence_controls(picker, selected, offers_no_cadence=true) %}
 {% set sel_unit = selected.unit_id if selected else none %}
 {% set sel_interval = selected.interval_n if selected else none %}
@@ -92,7 +102,6 @@
    unit offers, and the one the script keeps as the unit changes. #}
 {% set sel_placement = selected.placement_id if selected else PLACEMENT_CONTAINING_DATE %}
 {% set sel_ceiling = selected.max_per_month if selected else none %}
-{% set sel_ceiling_applies = selected.ceiling_applies if selected else false %}
 {# Both projections of the offer set are served ready-made off the PickerModel
    -- picker.units and picker.placements.  They were de-duplicating loops and a
    selectattr chain here until one shipped a visible defect: MONTHLY and
@@ -133,20 +142,18 @@
         <span class="input-group-text">every</span>
         <input type="number" id="interval_n" name="interval_n"
                class="form-control interval-box" min="1"
-               value="{{ sel_interval if sel_interval is not none else 1 }}"
-               {{ 'disabled' if sel_unit is none else '' }}>
+               value="{{ sel_interval if sel_interval is not none else 1 }}">
       </div>
     </div>
     {# The per-month CEILING, the cadence's third value (plan step
        salary:R15-a, ruling R-SAL29): "every paycheck, at most 2 a month" is
-       a payroll benefit taken on a month's first two paychecks.  Shown and
-       ENABLED only beside a unit whose occurrences can repeat within a month
-       -- the wire's can_repeat_within_month, the same predicate the write
-       door refuses the pair against -- and disabled otherwise so it posts
-       nothing, the discipline every toggled row here keeps: a hidden input
-       still submits.  Empty means no ceiling.  The server renders the state
-       matching ``selected`` (ceiling_applies) so the form is correct before
-       any script runs. #}
+       a payroll benefit taken on a month's first two paychecks.  The script
+       shows and enables it only beside a unit whose occurrences can repeat
+       within a month -- the wire's can_repeat_within_month, the same
+       predicate the write door refuses the pair against -- and disables it
+       otherwise so it posts nothing, the discipline every toggled row here
+       keeps: a hidden input still submits.  Empty means no ceiling, which is
+       what a monthly rule's box holds before the script has run. #}
     <div class="col-auto d-none" id="field-max-per-month">
       <div class="input-group">
         <span class="input-group-text">at most</span>
@@ -154,8 +161,7 @@
                class="form-control interval-box" min="1"
                placeholder="any"
                aria-label="Most occurrences in any one month"
-               value="{{ sel_ceiling if sel_ceiling is not none else '' }}"
-               {{ '' if sel_ceiling_applies else 'disabled' }}>
+               value="{{ sel_ceiling if sel_ceiling is not none else '' }}">
         <span class="input-group-text">a month</span>
       </div>
     </div>
@@ -241,11 +247,11 @@
    owner with no pay periods, or a stored cadence the application no longer
    models); the help text below still says where the value comes from.
 
-   Both value inputs are disabled unless their own shape is chosen, which is
-   the same idiom the two interval controls use above: a disabled control does
-   not submit, so the payload carries the one input the chosen shape needs and
-   no other.  On a locked row both stay hidden and disabled: the phrase carries
-   the value. #}
+   The script disables each value input unless its own shape is chosen, the
+   same idiom the interval box uses above: a disabled control does not submit,
+   so the payload carries the one input the chosen shape needs and no other.
+   On a locked row the server draws both hidden and disabled: the phrase
+   carries the value. #}
 {# ``swappable`` carries both help sentences on the row as data attributes,
    for the forms where the row can lock without a reload -- the transfer
    form, whose destination is chosen in the form on a create and can be
@@ -290,18 +296,16 @@
       <input type="date" id="end_date" name="end_date" class="form-control"
              aria-label="Date this stops repeating"
              value="{{ shown.end_date.isoformat() if shown is not none and shown.end_date is not none else '' }}"
-             {{ 'disabled' if shown is none or shown.end_date is none else '' }}>
+             {{ 'disabled' if end.locked else '' }}>
     </div>
     <div class="col-auto d-none" id="field-max-occurrences">
       <div class="input-group">
-        {# ``is not none`` on both, never truthiness: the two attributes have
-           to agree, and a falsy-count bug would render an empty box that is
-           also ENABLED. #}
+        {# ``is not none``, never truthiness: a falsy count is a count. #}
         <input type="number" id="max_occurrences" name="max_occurrences"
                class="form-control interval-box" min="1"
                aria-label="How many times this repeats"
                value="{{ shown.max_occurrences if shown is not none and shown.max_occurrences is not none else '' }}"
-               {{ 'disabled' if shown is none or shown.max_occurrences is none else '' }}>
+               {{ 'disabled' if end.locked else '' }}>
         <span class="input-group-text">times</span>
       </div>
     </div>
@@ -464,19 +468,20 @@
        finds and shows the phrase; it words nothing and holds no rule, and the
        write door refuses any pair it gets wrong.  What the server decides at
        render is which options the stored date allows (``day_choices``,
-       ``weekday_choices``), so the form is correct before any script runs.
+       ``weekday_choices``), so no choice that date refuses can be posted
+       before the script has run.
 
-       Hidden AND disabled together when there is nothing to ask -- a cadence
-       with no day of a month, or a blank date: a hidden control still
-       submits, and a stale choice beside a date it does not fit is exactly
-       what the CHECKs refuse. #}
+       The script hides AND disables it together when there is nothing to ask
+       -- a cadence with no day of a month, or a blank date: a hidden control
+       still submits, and a stale choice beside a date it does not fit is
+       exactly what the CHECKs refuse. #}
     {% set has_choices = selected.day_choices or selected.weekday_choices %}
     <div class="col-auto {{ '' if has_choices else 'd-none' }}"
          id="field-repeats-on">
       <div class="input-group">
         <label class="input-group-text" for="repeats_on">repeating on</label>
         <select id="repeats_on" name="repeats_on" class="form-select"
-                {{ '' if has_choices and not selected.locked else 'disabled' }}>
+                {{ 'disabled' if selected.locked else '' }}>
           <option value="" {{ 'selected' if selected.reading.token == '' else '' }}>
             {{ picker.same_day_label }}
           </option>

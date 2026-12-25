@@ -36,9 +36,10 @@ Four properties, each of which fails differently:
    cadence admits one funding rule (the rest of D32, developer ruling
    2026-08-16): hiding it is how a bill's funding changed with nothing on
    screen saying so;
-3. the one ``interval_n`` input is enabled exactly when a cadence is chosen,
-   because a disabled control does not submit and an interval beside no unit
-   states half a cadence;
+3. the one ``interval_n`` input is drawn enabled whether or not a cadence is
+   chosen: turning it off beside no unit is the script's alone, since a box
+   drawn disabled loses what was typed in it after the browser's Back
+   (step#4991);
 4. an EDIT form starts on the cadence its rule actually means, and a rule whose
    stored cadence the application cannot read renders the controls unset above
    a flashed explanation -- and cannot be destroyed by saving it unchanged.

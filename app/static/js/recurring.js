@@ -245,7 +245,10 @@
     }
   });
 
-  // Initial pass on first render.
-  syncFilterAvailability();
-  applyView();
+  // The first pass.  Not as the script runs: the browser's Back puts the search
+  // and the sort back later.
+  window.addEventListener("pageshow", function () {
+    syncFilterAvailability();
+    applyView();
+  });
 })();

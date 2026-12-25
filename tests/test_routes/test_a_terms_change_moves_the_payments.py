@@ -49,6 +49,7 @@ from app.services.cash_ledger import amounts_by_key
 from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import RecurrenceSpec, author_rule
+from tests._events import transferred
 from tests._test_helpers import (
     freeze_today,
     priced_alone,
@@ -341,9 +342,8 @@ class TestTheUnpaidPaymentsMove:
             card, template = _card_with_payment(seed_user)
             paid = _row_on(template, date(2026, 1, 27))
             paid_id = paid.id
-            assert auth_client.post(
-                f"/transfers/instance/{paid_id}/mark-done",
-            ).status_code == 200
+            transferred(paid)
+            db.session.commit()
 
             auth_client.post(
                 f"/accounts/{card.id}/card/terms", data=_DUE_ON_20_FORM,

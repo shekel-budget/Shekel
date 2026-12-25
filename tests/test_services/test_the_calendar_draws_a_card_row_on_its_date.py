@@ -172,12 +172,11 @@ def test_a_payment_into_the_card_is_drawn_on_its_date_before_and_after_a_true_up
     """$300 sent to the Visa dated Jan 14 in the Jan 16 paycheck: drawn Jan 14 throughout.
 
     A payment into the card is dated by its own date, read everywhere
-    (ruling#4823), so the card's calendar draws its side on Jan 14 whether or not a
-    true-up holds it.  What the Jan 15 true-up changes is the day its money is
-    held (ruling#2963): before it, read on Jan 15, ruling R-G lands it
-    tomorrow, Jan 16, the gap finding N-58 names for every account; after it, Jan
-    14, inside that true-up.  Until task#4588 the card dated it by its
-    paycheck's day until a true-up held it, and the calendar drew it on Jan 16.
+    (ruling#4823), so the card's calendar draws its side on Jan 14 whatever balance is
+    typed after it.  Its money lands tomorrow, Jan 16, before the Jan 15 true-up and after
+    it (ruling R-G and ruling#6503), the gap finding N-58 names for every account.  Until
+    task#4588 the card dated it by its paycheck's day until a true-up held it, and the
+    calendar drew it on Jan 16.
     """
     card = _card(seed_user)
     _one_off(seed_user, card, seed_periods[1], "300.00", date(2026, 1, 14))

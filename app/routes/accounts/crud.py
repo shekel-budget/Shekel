@@ -535,7 +535,7 @@ def update_account(account_id):
         deleted, a type change was the only thing here that could move a
         posted correction, so the whole body was one condition.  A balance
         assertion goes through its own door
-        (``anchor_service.apply_anchor_true_up``), which is where the assertion
+        (``cash_anchor_service.apply_anchor_true_up``), which is where the assertion
         is now written.
 
         **It stopped touching entries at plan step S1-c** (ruling R-DH (d)).  An

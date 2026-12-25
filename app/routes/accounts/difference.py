@@ -46,6 +46,7 @@ Every URL, decorator, ownership check and template contract is preserved; the
 blueprint and endpoint names are unchanged, so no ``url_for`` call site moved.
 """
 
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
@@ -57,7 +58,13 @@ from app.models.account import Account
 from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts._door_meaning import door_meaning_preview_refusal
 from app.routes.accounts._door_meaning import LOAN_ANCHOR_REFUSAL
-from app.services import anchor_service, balance_at, liability_sign
+from app.routes.accounts._payment_questions import submitted_answers
+from app.services import (
+    anchor_service,
+    balance_at,
+    liability_sign,
+    transfer_service,
+)
 from app.services.account_projection import (
     AccountProjectionKind,
     classify_account,
@@ -72,7 +79,27 @@ from app.utils.auth_helpers import get_or_404, require_owner
 _UNREADABLE_DAY = "Enter a date to compare this balance against."
 
 
-def _preview_submission() -> tuple[Decimal | None, date | None, str | None, bool]:
+@dataclass(frozen=True)
+class _Previewed:
+    """What the form, or the window over it, holds as the preview is asked for.
+
+    Attributes:
+        recorded: The figure in the balance box, or ``None`` where it does not parse yet.
+        observed_on: The day in the date box, or ``None`` where it is blank.
+        asked_owed: What the form says its box asked (plan step
+            credit_card:CC-5-5b, ruling R-CC61) -- read by the same schema the
+            save reads it by.
+        answers: What the window has been told of each payment so far, by transfer id;
+            ``None`` where the form asks (ruling#6697).
+    """
+
+    recorded: Decimal | None
+    observed_on: date | None
+    asked_owed: bool
+    answers: dict[int, transfer_service.PaymentAnswer] | None
+
+
+def _preview_submission() -> _Previewed | None:
     """Parse the editor's two boxes LENIENTLY, through the write door's schema.
 
     The preview fires while the user is still typing, so it must answer a
@@ -107,12 +134,8 @@ def _preview_submission() -> tuple[Decimal | None, date | None, str | None, bool
     figure with the wrong day -- this arc's own root defect, rendered.
 
     Returns:
-        ``(recorded, submitted_day, refusal, asked_owed)``.  ``refusal`` is
-        ``None`` unless the DATE box holds something unparseable, in which case
-        both figures are ``None`` and the message is ready to render.
-        ``asked_owed`` is what the form says its box asked (plan step
-        credit_card:CC-5-5b, ruling R-CC61) -- read here by the same schema the
-        save reads it by.
+        The :class:`_Previewed`, or ``None`` where the DATE box holds something
+        unparseable.
     """
     raw = dict(request.args)
     errors = _anchor_schema.validate(raw)
@@ -122,22 +145,21 @@ def _preview_submission() -> tuple[Decimal | None, date | None, str | None, bool
         # "Balance as of".  The editor's own rejection surface can afford the
         # field name because it re-renders the labelled input beside it; a
         # caption floating under the form cannot.
-        return None, None, _UNREADABLE_DAY, False
+        return None
 
-    if "anchor_balance" in errors:
-        raw.pop("anchor_balance", None)
-    # A mark that is not a boolean is a forged form, and dropped: absent reads
-    # as "the box asked for the balance", so on a liability the caller refuses
-    # it (ruling R-CC61) rather than ``load`` raising a 500 from a GET.
-    if "asks_owed" in errors:
-        raw.pop("asks_owed", None)
+    # A balance that does not parse yet is no figure.  A mark that is not a
+    # boolean is a forged form, and dropped: absent, ``asks_owed`` reads as "the
+    # box asked for the balance", so on a liability the caller refuses it (ruling
+    # R-CC61) rather than ``load`` raising a 500 from a GET.
+    for field in errors:
+        raw.pop(field, None)
     data = _anchor_schema.load(raw, partial=("anchor_balance",))
     balance = data.get("anchor_balance")
-    return (
-        None if balance is None else Decimal(str(balance)),
-        data.get("observed_on"),
-        None,
-        data["asks_owed"],
+    return _Previewed(
+        recorded=None if balance is None else Decimal(str(balance)),
+        observed_on=data.get("observed_on"),
+        asked_owed=data["asks_owed"],
+        answers=submitted_answers(raw) if data["payments_shown"] else None,
     )
 
 
@@ -210,6 +232,36 @@ def difference_verdict(difference: Decimal) -> str:
     )
 
 
+def _previewed_day(
+    account: Account, form: _Previewed | None,
+) -> tuple[date | None, str | None]:
+    """Return the day the preview is for, or why the save it previews would be refused.
+
+    Args:
+        account: The owned, attached :class:`Account` being previewed.
+        form: What the form holds, or ``None`` where its date box is unreadable.
+
+    Returns:
+        ``(day, None)``, or ``(None, refusal)``.
+    """
+    if classify_account(account) is AccountProjectionKind.AMORTIZING:
+        return None, LOAN_ANCHOR_REFUSAL
+    if form is None:
+        return None, _UNREADABLE_DAY
+    # Ruling R-CC61: the box was rendered under the other meaning, so the save
+    # this previews would be refused -- say so, in the preview's own words,
+    # rather than price the figure under a meaning the box never showed.
+    refusal = door_meaning_preview_refusal(account, form.asked_owed)
+    if refusal is not None:
+        return None, refusal
+    try:
+        return anchor_service.resolve_observation_day(
+            current_user.id, form.observed_on,
+        ).civil_day, None
+    except ValidationError as exc:
+        return None, str(exc)
+
+
 def _anchor_difference_context(account: Account) -> dict:
     """Assemble the difference preview's context for one account.
 
@@ -225,7 +277,7 @@ def _anchor_difference_context(account: Account) -> dict:
     real one (measured on production Checking 2026-04-15: ``-$45.86`` against
     the previous entry, ``-$92.29`` against the records).
 
-    Four states, each a real one:
+    Five states, each a real one:
 
     * **a refusal** -- an amortizing loan (a raced kind change; see
       :func:`_anchor_kind_refusal`), or a day that cannot be asserted.
@@ -236,6 +288,11 @@ def _anchor_difference_context(account: Account) -> dict:
       reconciled against a bank statement (see that function for the scope
       argument and finding **N-213**).  The region renders empty rather than
       captioning a model-vs-market gap as untracked spend.
+    * **a card with a payment still to be asked about** (**ruling#6697**).  The
+      records come to one figure if the balance holds it and another if not, so
+      the comparison waits, and says so.  In the window that asks, it is drawn
+      once each payment is answered, each Yes counted in
+      (:func:`app.services.transfer_service.counted_in`).
     * **a reconciliation** -- the ordinary state.
     * **nothing typed yet** -- the balance box holds nothing parseable, so there
       is no comparison to draw.
@@ -258,34 +315,22 @@ def _anchor_difference_context(account: Account) -> dict:
         comparison to draw, ``observed_on`` / ``records`` / ``recorded`` /
         ``difference`` / ``verdict`` / ``on_top``.  ``difference`` is ``None``
         whenever there is nothing to compare, and ``on_top`` whenever nothing
-        counts on top of the balance typed (ruling#5060).  The figures are
+        counts on top of the balance typed (ruling#5060).  ``waits_for`` is how
+        many payments the comparison waits to be told of, present only where it
+        does, with ``asked_here``, whether the window asking them holds this.  The
+        figures are
         in the DOOR's language (the amount owed, for a liability; plan step
         credit_card:CC-5-5b) and ``verdict`` is decided on the HELD difference,
         so it means the same thing on every account.
     """
-    empty = {"refusal": None, "difference": None}
-    if classify_account(account) is AccountProjectionKind.AMORTIZING:
-        return {"refusal": LOAN_ANCHOR_REFUSAL, "difference": None}
-
-    recorded, submitted_day, refusal, asked_owed = _preview_submission()
-    # Ruling R-CC61: the box was rendered under the other meaning, so the save
-    # this previews would be refused -- say so, in the preview's own words,
-    # rather than price the figure under a meaning the box never showed.
-    refusal = refusal or door_meaning_preview_refusal(account, asked_owed)
-    if refusal is not None:
-        return {"refusal": refusal, "difference": None}
-    try:
-        day = anchor_service.resolve_observation_day(
-            current_user.id, submitted_day,
-        ).civil_day
-    except ValidationError as exc:
-        return {"refusal": str(exc), "difference": None}
-    if recorded is None:
+    form = _preview_submission()
+    day, refusal = _previewed_day(account, form)
+    empty = {"refusal": refusal, "difference": None}
+    if day is None or form.recorded is None:
         return empty
 
-    records = balance_at.records_balance_at(
-        account, balance_at.BalanceContext.build(current_user.id), day,
-    )
+    ctx = balance_at.BalanceContext.build(current_user.id)
+    records = balance_at.records_balance_at(account, ctx, day)
     if records is None:
         return empty
 
@@ -299,12 +344,21 @@ def _anchor_difference_context(account: Account) -> dict:
     # $1,200.00 / $200.00 in the words they typed in.  An asset crosses
     # nothing both ways.
     acct_type = account.account_type
-    difference = liability_sign.held_balance(acct_type, recorded) - records.balance
+    typed = liability_sign.held_balance(acct_type, form.recorded)
+    asked = transfer_service.payments_asked(account, day, typed, ctx)
+    counted = transfer_service.counted_in(asked, form.answers or {})
+    if counted is None:
+        return {
+            **empty,
+            "waits_for": len(asked), "asked_here": form.answers is not None,
+        }
+    records_come_to = records.balance + counted
+    difference = typed - records_come_to
     return {
         "refusal": None,
         "observed_on": day,
-        "records": liability_sign.shown_figure(acct_type, records.balance),
-        "recorded": recorded,
+        "records": liability_sign.shown_figure(acct_type, records_come_to),
+        "recorded": form.recorded,
         "difference": liability_sign.shown_figure(acct_type, difference),
         "verdict": difference_verdict(difference),
         # Said, because the records above leave these out: $305.00 typed with a

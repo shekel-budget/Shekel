@@ -54,7 +54,7 @@
            title="What your bank actually moved. Correct it if your statement shows a different amount. Clearing the box changes nothing.">
   </div>
   {% if balance_question %}
-  {{ balance_question_fields(balance_question, "balance_answer", "settled-amount-" ~ xfer.id) }}
+  {{ balance_question_fields(balance_question, "balance_answer", "settled-amount-" ~ xfer.id, paying=paying_question) }}
   {% endif %}
 
   {# Money moved on -- ONE BOX PER SIDE (ruling R-BAL108).  Each side keeps its

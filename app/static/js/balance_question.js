@@ -1,33 +1,82 @@
 /**
- * Ask whether a typed balance already includes a payment, once another amount is typed.
+ * Ask whether a typed balance already includes a payment, where the page must.
  *
- * ruling#5127: an amount typed over a card's payoff could have been sent before or
- * after the balance typed for the card, so the page asks.  The server draws the question
- * (templates/_balance_question.html) hidden and disabled, naming the amount box it is
- * about in ``data-asks-of-amount`` and, on the reconcile list, the row's tick in
- * ``data-asks-of-tick``.  This script only opens it while the box holds another amount
- * than it was drawn with and the row is ticked; an open one is ``required``, so the
- * browser holds the save until it is answered.  The save refuses an unanswered one too.
+ * ruling#5127, ruling#6698: a payment into a card could have been sent before or after
+ * the balance typed for the card, so the page asks.  The server draws the question
+ * (templates/_balance_question.html), and draws it hidden and disabled where it waits on
+ * another control: the amount box it names in ``data-asks-of-amount``, until that holds
+ * another amount than it was drawn with, and on the reconcile list the row's tick in
+ * ``data-asks-of-tick``, until that is on.  An open one is ``required``, so the browser
+ * holds the save until it is answered.  The save refuses an unanswered one too.
  *
- * Both pages swap these in after load, so the listeners are the document's.
+ * What an answer does is drawn under it and shown while it is the one chosen
+ * (``data-shown-by`` names its radio): the day a payment was sent is a box of the Yes,
+ * so a No posts none.  So is whether the payment was already out of the balance typed for
+ * the paying account (ruling#6763), drawn while the day in the box ``data-shown-while-day``
+ * names is on or before ``data-is-by``, that balance's day.
+ *
+ * Most pages swap these in after load, so the listeners are the document's.  An account's
+ * own page draws the reconcile list with it, so the questions are set at `pageshow` too:
+ * the browser's Back puts a tick or an amount back with no event (step#4991).
+ *
+ * The window a card's balance opens before it is saved holds the same answers
+ * (templates/accounts/_payment_questions_modal.html, ruling#6697).  It closes as its
+ * save's answer lands on the page behind it, before that answer is swapped in, since the
+ * list that may follow opens a window of its own in the same place.  A save it refuses is
+ * drawn again inside it, so it stays.  Closed with nothing saved, the cursor goes back to
+ * the box the balance was typed in.
  */
 (function() {
   function asks(question) {
-    var amount = document.getElementById(question.dataset.asksOfAmount);
+    var amountId = question.dataset.asksOfAmount;
     var tickId = question.dataset.asksOfTick;
     if (tickId && !document.getElementById(tickId).checked) return false;
+    if (!amountId) return true;
+    var amount = document.getElementById(amountId);
     return amount.value !== '' && Number(amount.value) !== Number(amount.defaultValue);
   }
 
-  function open(e) {
-    if (!e.target.matches('input')) return;
-    document.querySelectorAll('[data-asks-of-amount]').forEach(function(question) {
-      var closed = !asks(question);
-      question.hidden = closed;
-      question.disabled = closed;
+  // Two ISO days, which sort as they are spelled.  A blank box is no day.
+  function isBy(part) {
+    var day = document.getElementById(part.dataset.shownWhileDay).value;
+    return day !== '' && day <= part.dataset.isBy;
+  }
+
+  function show(part, shown) {
+    part.hidden = !shown;
+    part.disabled = !shown;
+  }
+
+  function sync() {
+    document.querySelectorAll('[data-asks-of-amount], [data-asks-of-tick]')
+      .forEach(function(question) { show(question, asks(question)); });
+    document.querySelectorAll('[data-shown-by]').forEach(function(part) {
+      show(part, document.getElementById(part.dataset.shownBy).checked);
     });
+    document.querySelectorAll('[data-shown-while-day]').forEach(function(part) {
+      show(part, isBy(part));
+    });
+  }
+
+  function open(e) {
+    if (e.target.matches('input')) sync();
+  }
+
+  function closeOnceAnswered(e) {
+    var asking = e.detail.requestConfig.elt.closest('[data-asks-over]');
+    if (asking && e.detail.shouldSwap && !asking.contains(e.detail.target)) {
+      bootstrap.Modal.getInstance(asking).hide();
+    }
+  }
+
+  function returnToTheBox(e) {
+    var box = document.getElementById(e.target.dataset.asksOver);
+    if (box) box.focus();
   }
 
   document.addEventListener('input', open);
   document.addEventListener('change', open);
+  window.addEventListener('pageshow', sync);
+  document.addEventListener('htmx:beforeSwap', closeOnceAnswered);
+  document.addEventListener('hidden.bs.modal', returnToTheBox);
 })();

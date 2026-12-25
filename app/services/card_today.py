@@ -55,7 +55,7 @@ def today_on_a_card(account: Account, *, is_envelope: bool = False) -> date | No
         account: The account the row is on, or a transfer's destination, with its
             ``account_type`` loaded (:func:`~app.services.account_projection.is_revolving`).
         is_envelope: Whether the row is an envelope.  No card counts from an envelope's
-            date (``balance_at._cash_plan._day_it_counts_from``), so it takes the rule
+            date (``balance_at._cash_plan.own_day_on_a_card``), so it takes the rule
             a row off a card takes.
 
     Returns:

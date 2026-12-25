@@ -130,10 +130,14 @@ class TestTheFormsStartingWith:
                 (period.id, words) for period, words in zip(later, expected)
             ]
 
-    def test_it_is_hidden_and_off_until_another_answer_is_picked(
+    def test_it_is_hidden_until_another_answer_is_picked(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The form as it opens posts no paycheck, so the server's own default holds."""
+        """The form as drawn posts this paycheck, which is what naming none means.
+
+        ``leftover_setting.js`` turns the list off.  The server draws it on (step#4991): after the
+        browser's Back, Chromium puts no picked paycheck back into a list that is off.
+        """
         with app.app_context():
             template, _rows = _groceries(seed_user, seed_periods_today)
 
@@ -143,11 +147,10 @@ class TestTheFormsStartingWith:
             assert "d-none" in block
             assert "data-always" not in block
             assert f'data-in-force="{_id(_OVER)}"' in block
-            assert " disabled" in select
+            assert " disabled" not in select
             assert 'Paychecks before it keep "Carries over".' in html
-            assert "leftover_start_period_id" not in dict(
-                form_fields(html, f"/templates/{template.id}"),
-            )
+            sent = dict(form_fields(html, f"/templates/{template.id}"))
+            assert sent["leftover_start_period_id"] == str(seed_periods_today[_NOW].id)
 
     def test_a_new_item_has_none(self, app, auth_client, seed_user, seed_periods_today):  # pylint: disable=unused-argument
         """No paycheck to keep, so nothing asks for one, and no history."""

@@ -446,7 +446,9 @@ under <strong>{{ add.income_category }}</strong>.
 {% endmacro %}
 
 {% macro line_card(account, card, categories, tab, opened) %}
-{#- ONE bank line, as one card. -#}
+{#- ONE bank line, as one card.  `opened` is its own MATCH pane where the page draws it in
+    the document, else none: the card `?open=` named, or a match the last press refused for
+    want of an answer (ruling#6760), which opens on MATCH the same way. -#}
 {# THE CARD `?open=` NAMED RENDERS OPEN, ON MATCH, AND CARRIES AN ANCHOR
    (plan step bank_import:X-gi-1, ruling R-KA).  The scriptless link says it
    "opens this card on the page"; a details element with no `open`, no id and
@@ -455,10 +457,9 @@ under <strong>{{ add.income_category }}</strong>.
    clicks (adversarial review 2026-09-05).  The id is rendered on every card so the
    anchor the link builds cannot name an element that is only sometimes
    there. #}
-{% set mine = opened if opened and opened.line.line_id == card.line.line_id else none %}
 <details class="rec-card"
          id="rec-card-{{ card.line.line_id }}"
-         {% if mine or card.came_back %}open{% endif %}
+         {% if opened or card.came_back %}open{% endif %}
          {% if card.sweep_class %}data-sweep-class="{{ card.sweep_class }}"{% endif %}
          data-rec-card>
   <summary class="rec-summary">
@@ -540,7 +541,7 @@ under <strong>{{ add.income_category }}</strong>.
          green.  `btn-check` hides the input itself, so a card with no
          suggestion carries the consent without showing a second call to
          action beside its caret. #}
-      <input class="btn-check" type="checkbox" autocomplete="off"
+      <input class="btn-check" type="checkbox"
              id="ok-{{ card.line.line_id }}" name="ok" value="{{ card.line.line_id }}"
              data-rec-ok>
       {% if card.offers_ok %}
@@ -573,9 +574,9 @@ under <strong>{{ add.income_category }}</strong>.
        A CARD THAT CAME BACK FROM A REFUSED ADD OPENS ON ADD, and one from a
        refused TRANSFER on TRANSFER, even where the link opened it: its owner
        has moved off MATCH since they followed it. #}
-    {% set on_match = mine and not card.came_back %}
+    {% set on_match = opened and not card.came_back %}
     {% for offer in card.panel.offers %}
-    <input class="rec-verb" type="radio" autocomplete="off"
+    <input class="rec-verb" type="radio"
            id="verb-{{ card.line.line_id }}-{{ offer.verb.value }}"
            name="verb-{{ card.line.line_id }}" value="{{ offer.verb.value }}"
            {% if (offer.is_match if on_match else offer.verb == card.opens_on) %}checked{% endif %}>
@@ -590,12 +591,8 @@ under <strong>{{ add.income_category }}</strong>.
       {% endfor %}
     </div>
     <div class="rec-panes">
-      {# `mine` is this card's pane or nothing, set once at the top of the
-         macro because the card element, the verb group and this loop all ask
-         the same question -- and it keeps the include inside `verb_pane` free
-         of a condition. #}
       {% for offer in card.panel.offers %}
-      {{ verb_pane(account, card, categories, offer, tab, mine) }}
+      {{ verb_pane(account, card, categories, offer, tab, opened) }}
       {% endfor %}
     </div>
 

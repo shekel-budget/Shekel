@@ -291,9 +291,9 @@ def validate_authorable_cadence(data):
     disabled on a form whose value the app DERIVES (a loan payment's), so
     "not mine to state" is a real third state and the update door honours it.
     The interval box is disabled only while the definition does not repeat
-    (``_recurrence_fields.html``; ``recurrence_form.js`` re-enables it for
-    every chosen cadence), so beside a named unit there is no producer of an
-    absent interval except a cleared box or a hand-assembled POST.  Two states,
+    (``recurrence_form.js``; ``_recurrence_fields.html`` never draws it so),
+    so beside a named unit there is no producer of an absent interval except
+    a cleared box or a hand-assembled POST.  Two states,
     not three -- so this field is not one of plan ledger row **D36**'s, and
     refusing states its real arity instead of adding a fourth hand-written
     presence read at a route site, which is what D36 warns against.

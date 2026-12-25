@@ -367,6 +367,7 @@ from ._cash_plan import (
     OwnDay,
     card_books_open_on,
     own_day_on_a_card,
+    purchase_day_on_a_card,
     tick_day_on_a_card,
 )
 from ._card_books import CardBooks, card_books, movements_on_top
@@ -619,6 +620,7 @@ __all__ = [
     "payments_raised_on",
     "plan_item_day",
     "positions",
+    "purchase_day_on_a_card",
     "records_balance_at",
     "resolved_with_books",
     "row_books_opened_on",

@@ -35,7 +35,7 @@ def _submit(
         seed_user: The seeded user bundle.
         lines: Bank line rows.
         transactions: Transaction rows.
-        entries: Purchase rows.
+        entries: Purchases, each the :class:`~tests._events.Event` it is.
         residual: The difference the screen showed and the owner agreed to
             record, or ``None`` (plan step ``bank_import:X-f6d-4``).
         transfers: Transfer rows, each ticked as its leg on this account

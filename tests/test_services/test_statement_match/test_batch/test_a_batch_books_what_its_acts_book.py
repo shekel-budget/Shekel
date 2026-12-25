@@ -24,7 +24,7 @@ from tests.test_services.test_statement_match._builders import (
     answered,
 )
 
-from ._helpers import _match, _creation
+from ._helpers import _creation, _match, _what_moved
 
 
 class TestABatchBooksWhatTheSameActsBookOneAtATime:
@@ -76,15 +76,8 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
         # differ on ``id`` and on nothing else that matters.  An id is not
         # money; what the two runs must agree on is what each row RECORDS.
         rows = app_db.session.execute(_db.text(
-            "SELECT name, settled_on, status_id, estimated_amount"
+            "SELECT name, status_id, estimated_amount"
             "  FROM budget.transactions ORDER BY name, id"
-        )).all()
-        entries = app_db.session.execute(_db.text(
-            "SELECT t.name, e.description, e.amount, e.purchased_on,"
-            "       e.settled_on"
-            "  FROM budget.transaction_entries e"
-            "  JOIN budget.transactions t ON t.id = e.transaction_id"
-            " ORDER BY t.name, e.description, e.amount"
         )).all()
         # The LEDGER, not just the projection.  A balance can agree while the
         # lines underneath it differ, so the ledger is where a re-dated settle
@@ -97,7 +90,7 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
                 for day in days
             },
             "transactions": [tuple(str(v) for v in row) for row in rows],
-            "entries": [tuple(str(v) for v in row) for row in entries],
+            "events": _what_moved(),
             "ledger": nets_by_key_and_day(app_db.session, seed_user["scenario"].id),
         }
 
@@ -249,7 +242,7 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
 
             assert as_a_batch["balances"] == singly["balances"]
             assert as_a_batch["transactions"] == singly["transactions"]
-            assert as_a_batch["entries"] == singly["entries"]
+            assert as_a_batch["events"] == singly["events"]
             assert as_a_batch["ledger"] == singly["ledger"]
             # The figures, or that comparison could hold between two empty
             # ledgers.  The bank's day is the seed's assertion day, so Checking's

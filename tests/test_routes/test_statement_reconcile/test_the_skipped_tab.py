@@ -4,10 +4,10 @@ verb pressed from the rendered page.
 
 import re
 
-from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from app.models.statement_line_skip import StatementLineSkip
 from app.services.statement_match import REGISTER_LIMIT, skip_line
+from tests._events import matches
 from tests.test_routes._statement_forms import reconcile_form_fields
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -534,7 +534,7 @@ class TestTheSKIPVerbIsPressableFromTheRenderedPage:
         assert skip.bank_statement_line_id == line.id
         # **It moved no money**, which is the whole of what makes this act
         # safe: no purchase, no match, no row of any kind.
-        assert db.session.query(StatementMatch).count() == 0
+        assert not matches()
         assert db.session.query(Transaction).count() == transactions_before
 
     def test_the_line_LEAVES_the_inbox_and_arrives_on_the_Skipped_tab(

@@ -7,13 +7,11 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import SettledDayBasisEnum
-from app.models.statement_match import StatementMatch
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.services import transaction_service
 
+from tests._events import BankDay, HowKnown, matches
 from tests.test_services.test_statement_match._builders import (
     a_later_period,
     a_purchase,
@@ -57,10 +55,7 @@ class TestARuleFilesANewSwipeByItself:
             assert filing.filed_total == Decimal("-10.89")
             purchases = _purchases_in(envelope)
             assert [p.amount for p in purchases] == [Decimal("10.89")]
-            assert purchases[0].settled_on == day
-            assert purchases[0].settled_day_basis_id == (
-                ref_cache.settled_day_basis_id(SettledDayBasisEnum.OBSERVED)
-            )
+            assert purchases[0].side.bank_day == BankDay(day, HowKnown.BANK)
             assert _balance_on(seed_user, day + timedelta(days=2)) == (
                 before - Decimal("10.89")
             )
@@ -84,9 +79,8 @@ class TestARuleFilesANewSwipeByItself:
             _file(seed_user, statement)
             db.session.flush()
 
-            assert db.session.query(StatementMatch).one().filed_at_import is (
-                True
-            )
+            (match,) = matches()
+            assert match.filed_at_import is True
 
     def test_a_new_envelope_answer_MINTS_the_container_and_files_into_it(
         self, app, db, seed_user,

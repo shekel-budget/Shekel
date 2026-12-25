@@ -10,10 +10,9 @@ import pytest
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.models.transaction import Transaction
-from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.services import statement_match
 
-from tests._events import in_balance
+from tests._events import event, in_balance, match_on, matches, payment_of
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_purchase,
@@ -45,7 +44,7 @@ class TestABalancedMatchIsRecorded:
 
         accepted = _submit(seed_user, lines=[line], transactions=[txn])
 
-        assert txn.settled_on == bank_day
+        assert payment_of(txn).side.bank_day.day == bank_day
         assert accepted.corrected_count == 1
         assert accepted.settled_count == 0
         assert accepted.posts_on == bank_day
@@ -63,7 +62,7 @@ class TestABalancedMatchIsRecorded:
 
         accepted = _submit(seed_user, lines=[line], transactions=[txn])
 
-        assert txn.settled_on == bank_day
+        assert payment_of(txn).side.bank_day.day == bank_day
         assert txn.status.is_settled
         assert accepted.settled_count == 1
         assert accepted.corrected_count == 0
@@ -109,18 +108,13 @@ class TestABalancedMatchIsRecorded:
         line = a_bank_line(seed_user, statement)
         txn = a_transaction(seed_user, amount="180.00")
 
-        accepted = _submit(seed_user, lines=[line], transactions=[txn])
+        _submit(seed_user, lines=[line], transactions=[txn])
 
-        members = (
-            db.session.query(StatementMatchMember)
-            .filter(StatementMatchMember.match_id == accepted.match_id)
-            .all()
-        )
-        assert len(members) == 2
-        assert {m.bank_statement_line_id for m in members} == {line.id, None}
-        (movement,) = txn.covering_movements
-        assert {m.transaction_entry_id for m in members} == {movement.id, None}
-        assert movement.settled_on == line.posted_on
+        match, payment = match_on(line.id), payment_of(txn)
+        assert match.line_ids == {line.id}
+        assert match.event_refs == {payment.ref}
+        assert not match.transfer_ids
+        assert payment.side.bank_day.day == line.posted_on
 
     def test_a_reviewed_act_is_recorded_as_a_TICK_and_not_as_a_rule(
         self, app, db, seed_user,
@@ -139,11 +133,9 @@ class TestABalancedMatchIsRecorded:
         line = a_bank_line(seed_user, statement)
         txn = a_transaction(seed_user, amount="180.00")
 
-        accepted = _submit(seed_user, lines=[line], transactions=[txn])
+        _submit(seed_user, lines=[line], transactions=[txn])
 
-        assert db.session.get(
-            StatementMatch, accepted.match_id,
-        ).filed_at_import is False
+        assert match_on(line.id).filed_at_import is False
 
 
 class TestTheGroupMustSum:
@@ -189,8 +181,8 @@ class TestTheGroupMustSum:
         # sentence names the choice and both acts.
         assert "choose what to do with the difference" in str(caught.value)
         assert "row with no category" in str(caught.value)
-        assert salary.settled_on is None
-        assert allowance.settled_on is None
+        assert not salary.status.is_settled
+        assert not allowance.status.is_settled
 
     def test_a_group_that_sums_is_accepted(self, app, db, seed_user):
         """The control: the same shape, correct to the cent."""
@@ -211,8 +203,8 @@ class TestTheGroupMustSum:
         )
 
         assert accepted.settled_count == 2
-        assert salary.settled_on == bank_day
-        assert allowance.settled_on == bank_day
+        assert payment_of(salary).side.bank_day.day == bank_day
+        assert payment_of(allowance).side.bank_day.day == bank_day
 
     def test_every_member_takes_the_LATEST_bank_day(self, app, db, seed_user):
         """N lines, one row: the row is not wholly moved until the last posts.
@@ -236,7 +228,7 @@ class TestTheGroupMustSum:
         )
 
         assert accepted.posts_on == last
-        assert txn.settled_on == last
+        assert payment_of(txn).side.bank_day.day == last
 
 
 class TestTheClearingLinkIsNotWritten:
@@ -250,7 +242,8 @@ class TestTheClearingLinkIsNotWritten:
 
         _submit(seed_user, lines=[line], transactions=[txn])
 
-        assert txn.reconciled_by_id is None
+        assert payment_of(txn).side.in_balance_id is None
+        assert txn.reconciled_by_id is None, "the bill's own copy of the link"
 
     def test_moving_a_day_RELEASES_an_existing_link(self, app, db, seed_user):
         """The bank has just contradicted the day that link was recorded on.
@@ -264,12 +257,14 @@ class TestTheClearingLinkIsNotWritten:
         balance = an_assertion(seed_user, observed_on=bank_day + timedelta(days=2))
         txn = a_transaction(seed_user, amount="180.00")
         in_balance(balance, txn)
-        assert txn.reconciled_by_id == balance.id
+        assert payment_of(txn).side.in_balance_id == balance.id
+        assert txn.reconciled_by_id == balance.id, "the bill's own copy of the link"
         line = a_bank_line(seed_user, statement, posted_on=bank_day)
 
         _submit(seed_user, lines=[line], transactions=[txn])
 
-        assert txn.settled_on == bank_day
+        assert payment_of(txn).side.bank_day.day == bank_day
+        assert payment_of(txn).side.in_balance_id is None
         assert txn.reconciled_by_id is None
 
 
@@ -299,8 +294,7 @@ class TestReleasingAMatch:
         assert released.removed_rows == 0
         assert released.removed_cash == Decimal("0.00")
         assert released.kept_containers == 0
-        assert db.session.query(StatementMatch).count() == 0
-        assert db.session.query(StatementMatchMember).count() == 0
+        assert not matches()
         # A match between rows that already existed leaves the row standing:
         # the release removes what the act CREATED, never what it named.
         assert db.session.get(Transaction, txn.id) is not None
@@ -324,7 +318,8 @@ class TestReleasingAMatch:
             accepted.match_id, seed_user["user"].id, seed_user["account"].id,
         )
 
-        assert txn.settled_on == bank_day
+        assert payment_of(txn).side.bank_day.day == bank_day
+        assert txn.settled_on == bank_day, "the bill's own copy of the day"
 
     def test_the_row_is_matchable_again(self, app, db, seed_user):
         """What a release restores is the QUESTION."""
@@ -367,5 +362,5 @@ class TestAPurchaseIsMatchableToo:
 
         accepted = _submit(seed_user, lines=[line], entries=[purchase])
 
-        assert purchase.settled_on == bank_day
+        assert event(purchase.ref).side.bank_day.day == bank_day
         assert accepted.settled_count == 1

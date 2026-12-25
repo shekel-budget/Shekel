@@ -7,14 +7,13 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import entry_service, status_seam, transaction_service
 from app.services.row_valuation import settled_figure
 
-from tests._events import event, shown
+from tests._events import WhoSaid, event, payment_of, shown
 from tests._test_helpers import an_entered_day, an_observed_day, observed, typed
 
 from tests.test_services.test_statement_match._builders import (
@@ -87,7 +86,7 @@ class TestAOneToOneMatchTakesTheBanksFigure:
         assert settled_figure(txn) == Decimal("178.29"), (
             "the row must book what the BANK took, not what the app guessed"
         )
-        assert txn.settled_on == bank_day
+        assert payment_of(txn).side.bank_day.day == bank_day
 
     def test_the_correction_says_it_is_one(self, app, db, seed_user):
         """A corrected figure is stored as STATED, not as resolved.
@@ -116,11 +115,9 @@ class TestAOneToOneMatchTakesTheBanksFigure:
         # R-BAL61), graded end to end on the row's covering movement --
         # ``typed`` would also read as stated, so the reading alone cannot
         # tell the two writers apart.
-        (movement,) = txn.covering_movements
-        assert movement.amount == Decimal("178.29")
-        assert movement.figure_source_id == ref_cache.movement_figure_source_id(
-            MovementFigureSourceEnum.OBSERVED,
-        )
+        (share,) = payment_of(txn).shares
+        assert share.amount == Decimal("178.29")
+        assert share.said_by is WhoSaid.BANK
 
     def test_a_settled_PAYCHECK_five_cents_off_is_corrected_the_same_way(
         self, app, db, seed_user,
@@ -147,8 +144,7 @@ class TestAOneToOneMatchTakesTheBanksFigure:
             seed_user, name="Payroll", amount="2473.38", income=True,
             status=StatusEnum.RECEIVED, settled_on=bank_day,
         )
-        [movement] = paycheck.covering_movements
-        assert movement.amount == Decimal("2473.38")
+        assert payment_of(paycheck).amount == Decimal("2473.38")
         line = a_bank_line(
             seed_user, statement, amount="2473.43", posted_on=bank_day,
         )
@@ -161,9 +157,7 @@ class TestAOneToOneMatchTakesTheBanksFigure:
         assert status_seam.recorded_settlement(paycheck) == status_seam.Settlement(
             Decimal("2473.43"), MovementFigureSourceEnum.OBSERVED,
         )
-        assert [m.amount for m in paycheck.covering_movements] == [
-            Decimal("2473.43"),
-        ]
+        assert payment_of(paycheck).amount == Decimal("2473.43")
         assert status_seam.covered_cash_leg(paycheck, paycheck.account_id) == Decimal("2473.43")
 
     def test_an_AGREEING_match_writes_no_correction(self, app, db, seed_user):
@@ -248,7 +242,7 @@ class TestWhatAOneToOneMatchSTILLRefuses:
         with pytest.raises(ValidationError, match="not the same movement"):
             _submit(seed_user, lines=[line], transactions=[txn])
 
-        assert txn.settled_on is None
+        assert not txn.status.is_settled
 
     def test_an_ENVELOPE_is_refused(self, app, db, seed_user):
         """Its figure IS its purchases, so it is not offered at all.
@@ -276,7 +270,7 @@ class TestWhatAOneToOneMatchSTILLRefuses:
         with pytest.raises(ValidationError, match="no longer available"):
             _submit(seed_user, lines=[line], transactions=[envelope])
 
-        assert envelope.settled_on is None
+        assert not envelope.status.is_settled
 
 class TestASettledPurchaseTakesTheBanksFigure:
     """Ruling **R-GE** (2026-08-22): a match re-prices a purchase on a paid envelope.
@@ -312,7 +306,7 @@ class TestASettledPurchaseTakesTheBanksFigure:
             envelope, settle_day=an_entered_day(day),
         )
         db.session.flush()
-        assert envelope.covering_movements == []
+        assert payment_of(envelope) is None
         return envelope, purchase
 
     def test_the_purchase_is_RECOSTED_from_a_match(self, app, db, seed_user):
@@ -332,10 +326,10 @@ class TestASettledPurchaseTakesTheBanksFigure:
             seed_user, lines=[line], entries=[purchase], residual="-0.04",
         )
 
-        assert purchase.amount == Decimal("121.16"), (
+        assert event(purchase.ref).amount == Decimal("121.16"), (
             "the purchase must take the figure the BANK showed"
         )
-        assert purchase.settled_on == day
+        assert event(purchase.ref).side.bank_day.day == day
 
     @pytest.mark.parametrize("stated_as", [
         None, an_entered_day, an_observed_day,
@@ -356,18 +350,17 @@ class TestASettledPurchaseTakesTheBanksFigure:
         )
         stated_day = {} if stated_as is None else {"settle_day": stated_as(day)}
         if stated_as is an_observed_day:
-            shown(event(purchase.id), Decimal("-121.12"), day)
+            shown(event(purchase.ref), Decimal("-121.12"), day)
 
         entry_service.update_entry(
-            purchase.id, seed_user["user"].id,
+            purchase.ref, seed_user["user"].id,
             figure=typed(Decimal("121.16")), **stated_day,
         )
         db.session.flush()
 
-        assert purchase.amount == Decimal("121.16")
-        assert purchase.figure_source_id == ref_cache.movement_figure_source_id(
-            MovementFigureSourceEnum.TYPED,
-        )
+        (share,) = event(purchase.ref).shares
+        assert share.amount == Decimal("121.16")
+        assert share.said_by is WhoSaid.OWNER
         assert settled_figure(envelope) == Decimal("121.16")
 
     def test_the_banks_figure_lands_as_observed(self, app, db, seed_user):
@@ -376,11 +369,10 @@ class TestASettledPurchaseTakesTheBanksFigure:
         _, purchase = self._settled_envelope_with_a_purchase(seed_user, day)
 
         entry_service.update_entry(
-            purchase.id, seed_user["user"].id,
+            purchase.ref, seed_user["user"].id,
             figure=observed(Decimal("121.16")),
         )
 
-        assert purchase.amount == Decimal("121.16")
-        assert purchase.figure_source_id == ref_cache.movement_figure_source_id(
-            MovementFigureSourceEnum.OBSERVED,
-        )
+        (share,) = event(purchase.ref).shares
+        assert share.amount == Decimal("121.16")
+        assert share.said_by is WhoSaid.BANK

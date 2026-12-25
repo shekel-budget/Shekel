@@ -220,3 +220,31 @@ class Match:
     event_refs: frozenset[int]
     transfer_ids: frozenset[int]
     filed_at_import: bool
+
+
+@dataclass(frozen=True)
+class Made:
+    """The app's record of one thing a match brought into being, which undoing it takes back.
+
+    A match can create the purchase it names, the envelope that holds it, a deposit's own
+    row, a row for a difference, or a transfer.
+
+    Attributes:
+        line_ids: The bank lines of the match that has the record.
+        account_id: The account whose lines they are.
+        owner_id: Whose it is.
+        what: What it made: the plan, a row or a transfer, or a purchase by its
+            :attr:`Event.ref`.
+        version: The counter of what it made, as the match left it: a later one means the
+            owner has edited it since.
+        definition_version: The same of a transfer's definition, or ``None`` for the rest.
+        handed_on: Whether another match made it, and passed the record on when it was undone.
+    """
+
+    line_ids: frozenset[int]
+    account_id: int
+    owner_id: int
+    what: Plan | int
+    version: int
+    definition_version: int | None
+    handed_on: bool

@@ -5,13 +5,12 @@ confirmation of a day the panel only bounded writes the basis, not the day.
 from datetime import timedelta
 from decimal import Decimal
 
-from app.enums import SettledDayBasisEnum
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import release_match
 
-from tests._events import event, in_balance
-from tests._test_helpers import an_observed_day, create_settled_cash_transaction
+from tests._events import BankDay, HowKnown, event, in_balance, payment_of
+from tests._test_helpers import create_settled_cash_transaction
 
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -20,7 +19,6 @@ from tests.test_services.test_statement_match._builders import (
     an_assertion,
     an_import,
 )
-from app.services.settle_day import recorded_settle_day
 
 from ._helpers import _posted_cash_by_day, _submit
 
@@ -109,7 +107,7 @@ class TestARedatedSettleLeavesNoMovementBehind:
         db.session.flush()
 
         db.session.refresh(txn)
-        assert txn.settled_on == bank_day
+        assert payment_of(txn).side.bank_day.day == bank_day
         # The old day RELEASES it...
         assert _balance_on(seed_user, guessed) == (
             before_at_guessed + Decimal("180.00")
@@ -179,8 +177,9 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
         purchase = a_purchase(
             seed_user, envelope, amount="18.64", purchased_on=made_on,
         )
-        in_balance(assertion, event(purchase.id))
-        return purchase
+        ticked = in_balance(assertion, purchase)
+        assert ticked.side.in_balance_id == assertion.id, "the plant: ticked on that balance"
+        return ticked
 
     def test_a_line_on_the_bound_itself_raises_the_basis_to_observed(
         self, app, db, seed_user,
@@ -201,7 +200,9 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
             accepted = _submit(seed_user, lines=[line], entries=[purchase])
             db.session.flush()
 
-            assert recorded_settle_day(purchase) == an_observed_day(asserted_for)
+            assert event(purchase.ref).side.bank_day == BankDay(
+                asserted_for, HowKnown.BANK,
+            )
             # The DAY did not move, so neither tally counts it.
             assert accepted.settled_count == 0
             assert accepted.corrected_count == 0
@@ -222,7 +223,7 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
             purchase = self._reconciled_purchase(
                 seed_user, made_on, asserted_for,
             )
-            linked_to = purchase.reconciled_by_id
+            linked_to = purchase.side.in_balance_id
             statement = an_import(seed_user)
             line = a_bank_line(
                 seed_user, statement, amount="-18.64", posted_on=asserted_for,
@@ -232,7 +233,7 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
             _submit(seed_user, lines=[line], entries=[purchase])
             db.session.flush()
 
-            assert purchase.reconciled_by_id == linked_to
+            assert event(purchase.ref).side.in_balance_id == linked_to
 
     def test_a_row_already_OBSERVED_is_left_entirely_alone(
         self, app, db, seed_user,
@@ -266,15 +267,15 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
                 first.match_id, seed_user["user"].id, seed_user["account"].id,
             )
             db.session.flush()
-            assert recorded_settle_day(purchase) == an_observed_day(bank_day)
-            before = purchase.version_id
+            assert event(purchase.ref).side.bank_day == BankDay(
+                bank_day, HowKnown.BANK,
+            )
+            before = event(purchase.ref).record.version
 
             _submit(seed_user, lines=[line], entries=[purchase])
             db.session.flush()
 
-            assert purchase.version_id == before, (
+            assert event(purchase.ref).record.version == before, (
                 "an already-observed row was written for nothing"
             )
-            assert recorded_settle_day(purchase).basis is (
-                SettledDayBasisEnum.OBSERVED
-            )
+            assert event(purchase.ref).side.bank_day.known is HowKnown.BANK

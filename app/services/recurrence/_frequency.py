@@ -177,7 +177,7 @@ class Cadence:
             paycheck, at most 2 a month" is a month's first two paychecks
             whatever paycheck the rule started on; for the week unit they are
             the rule's own first N of the month, a weekly date being no
-            payday.  ``_occurrence._ceilinged`` carries the argument.
+            payday.  ``_occurrence._period_walk`` carries the argument.
     """
 
     interval_n: int
@@ -619,7 +619,7 @@ def require_positive_interval(interval_n: int, where: str) -> None:
         RecurrenceResolutionError: When *interval_n* is not positive.  Mirrors
             ``ck_recurrence_rules_positive_interval``, refused here so the
             caller sees the offending value rather than an ``IntegrityError``
-            at flush, and so the phase modulo cannot divide by zero.
+            at flush, and so no walk is asked to step by nothing.
     """
     if interval_n < 1:
         raise RecurrenceResolutionError(

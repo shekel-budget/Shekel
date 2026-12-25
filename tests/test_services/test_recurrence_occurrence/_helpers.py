@@ -30,7 +30,6 @@ def resolved_value(
     unit: RecurrenceUnitEnum,
     starts_on: date,
     interval_n: int = 1,
-    offset_periods: int = 0,
     placement: PeriodPlacementEnum = PeriodPlacementEnum.CONTAINING_DATE,
     shift: BusinessDayShiftEnum = BusinessDayShiftEnum.NONE,
     end_bound: EndBound = NEVER_ENDS,
@@ -59,7 +58,6 @@ def resolved_value(
             already be a payday, which ``resolve`` would have normalised it
             onto.
         interval_n: Units between occurrences.
-        offset_periods: Phase within the ``PERIOD`` cycle.
         placement: How an occurrence maps onto a pay period.
         shift: Weekend/holiday adjustment.
         end_bound: The bound the OWNER authored -- when the rule itself says
@@ -79,7 +77,6 @@ def resolved_value(
         The :class:`~app.services.recurrence.ResolvedRecurrence`.
     """
     return ResolvedRecurrence(
-        offset_periods=offset_periods,
         interval_n=interval_n,
         unit=unit,
         starts_on=starts_on,

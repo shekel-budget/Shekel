@@ -462,9 +462,8 @@ def recurrence_spec_with_cadence(
 
     **``offset_periods`` and ``start_period_id`` stopped being read at plan
     step R7b-4**, because the spec stopped carrying them.  A recurrence has
-    ONE opening bound; the cycle phase is derived from it rather than read back
-    off the column the write door writes it to.  Reading a derived value back in
-    is what let a rule state its cadence twice.
+    ONE opening bound, and it is the cycle phase too.  Reading a derived value
+    back in is what let a rule state its cadence twice.
 
     **``day_of_month``, ``month_of_year`` and ``start_date`` stopped being read
     at plan step R7c-b, and they went the same way**: ``starts_on`` is the

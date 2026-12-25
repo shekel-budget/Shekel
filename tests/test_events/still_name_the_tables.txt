@@ -198,7 +198,7 @@ tests/test_scripts/test_integrity_check/test_the_consistency_checks.py: breaks s
 tests/test_scripts/test_schema_parity.py
 tests/test_services/test_a_card_purchase_waits_for_its_tick.py: links a dated purchase to a balance, which checking's list never does
 tests/test_services/test_a_tick_then_the_cards_own_line.py: reads the stored payment first in the session that then waits, which is the race it tests
-tests/test_services/test_a_transfer_side_s_record_is_written_by_the_transfer_arm.py
+tests/test_services/test_a_transfer_side_s_record_is_written_by_the_transfer_arm.py: tests which side link, label and row each side's record is stored with
 tests/test_services/test_amount_source/test_the_door_loads_what_it_prices.py
 tests/test_services/test_amount_source/test_the_doors_load_what_was_carried_in.py
 tests/test_services/test_anchor_service/_helpers.py
@@ -270,7 +270,7 @@ tests/test_services/test_ledger_lines/test_an_accounts_corrections/test_the_walk
 tests/test_services/test_ledger_lines/test_the_target_rules.py
 tests/test_services/test_ledger_lines/test_the_worked_out_read/test_its_lines.py
 tests/test_services/test_ledger_lines/test_the_worked_out_read/test_what_its_findings_require.py
-tests/test_services/test_loan_settled_legs/test_the_two_halves.py: stages a side's payment the database refuses; its checks are still to convert
+tests/test_services/test_loan_settled_legs/test_the_two_halves.py: plants one side's payment under an open transfer, which the database refuses
 tests/test_services/test_loan_settled_legs/test_the_typed_days_date_each_side.py: reads one side of a transfer as the app works it out, which carries a settled_on
 tests/test_services/test_opening_restatement/_helpers.py
 tests/test_services/test_opening_restatement/test_the_two_tiers.py
@@ -285,7 +285,7 @@ tests/test_services/test_reconcile_service/test_the_outstanding_set.py
 tests/test_services/test_reconcile_service/test_the_panel.py
 tests/test_services/test_reconcile_service/test_the_transaction_arm.py
 tests/test_services/test_reconcile_service/test_the_transfer_arm.py
-tests/test_services/test_reconcile_transfer_legs.py: stages a side's payment the database refuses; its checks are still to convert
+tests/test_services/test_reconcile_transfer_legs.py: plants one side's payment under an open transfer, which the database refuses, and one closed at zero by SQL
 tests/test_services/test_recurrence_engine/test_occurrence.py
 tests/test_services/test_recurrence_engine/test_regenerate_retention.py
 tests/test_services/test_retirement_dashboard_service/_helpers.py
@@ -366,9 +366,8 @@ tests/test_services/test_statement_match/test_what_add_refuses.py
 tests/test_services/test_statement_match/test_withdrawal.py
 tests/test_services/test_status_seam.py: tests the status code itself
 tests/test_services/test_the_entry_doors_ask_the_movement.py: changes a payment's stored owner, which no door does; its checks are still to convert
-tests/test_services/test_the_hard_delete_takes_every_entry_the_transfer_holds.py
-tests/test_services/test_the_pair_record_is_read_by_side.py
-tests/test_services/test_the_transfer_arm_refuses_before_it_writes.py
+tests/test_services/test_the_pair_record_is_read_by_side.py: settles with the transfer's two record lists already loaded, which is the state it tests
+tests/test_services/test_the_transfer_arm_refuses_before_it_writes.py: hands the settle writer a worked-out day, and deletes and re-links stored records to see it refused
 tests/test_services/test_transaction_posting_lifecycle/_helpers.py
 tests/test_services/test_transaction_posting_lifecycle/test_envelopes_deletes_and_carry_forward.py
 tests/test_services/test_transaction_service/_helpers.py
@@ -376,17 +375,13 @@ tests/test_services/test_transaction_service/test_settle_from_entries.py
 tests/test_services/test_transaction_service/test_the_settle_verb.py
 tests/test_services/test_transaction_service/test_the_status_door.py
 tests/test_services/test_transaction_service/test_what_an_undo_takes_away.py: tests the status code itself, and a settle pressed twice
-tests/test_services/test_transfer_legs/test_a_sides_record_is_read_off_its_transfer.py: hangs a second payment on a side, which no door does; its checks are still to convert
-tests/test_services/test_transfer_legs/test_no_path_reads_a_sides_record_alone.py
-tests/test_services/test_transfer_legs/test_the_grids_legs.py
-tests/test_services/test_transfer_legs/test_the_plan_half.py
-tests/test_services/test_transfer_legs/test_the_settled_half.py
-tests/test_services/test_transfer_posting_lifecycle.py
-tests/test_services/test_transfer_service/test_the_delete_door.py
-tests/test_services/test_transfer_service/test_the_due_date_and_settle_day.py
-tests/test_services/test_transfer_service/test_the_edit_door.py
-tests/test_services/test_transfer_service/test_the_figure_correction.py
-tests/test_services/test_transfer_service/test_the_settled_figure.py
+tests/test_services/test_transfer_legs/test_a_sides_record_is_read_off_its_transfer.py: tests that a side's record is read off its transfer's loaded list
+tests/test_services/test_transfer_legs/test_no_path_reads_a_sides_record_alone.py: reads one side's record by itself, to see its own check notice
+tests/test_services/test_transfer_legs/test_the_grids_legs.py: reads each side's record and day off the app's own view of a side, which is what it tests
+tests/test_services/test_transfer_legs/test_the_plan_half.py: closes a transfer at zero by writing its row
+tests/test_services/test_transfer_legs/test_the_settled_half.py: reads each side's record off the app's own view of a side, which is what it tests
+tests/test_services/test_transfer_service/test_the_edit_door.py: checks that an undo leaves no figure stored on the open transfer
+tests/test_services/test_transfer_service/test_the_settled_figure.py: tests the two columns a transfer stores its figure in
 tests/test_services/test_transfer_side_days.py: gives the rule for a transfer's two days a day of each kind, and stores no row
 tests/test_services/test_user_write_lock.py
 tests/test_utils/test_archive_helpers.py

@@ -35,7 +35,7 @@ from decimal import Decimal
 from sqlalchemy import text
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
@@ -47,9 +47,9 @@ from app.services import (
     transfer_legs,
 )
 from app.services.balance_at import BalanceContext
-from app.services.settle_day import SettleDay, recorded_settle_day
 from app.utils.dates import display_today
-from tests._test_helpers import an_asserted_day, outstanding_set_of
+from tests._events import BankDay, HowKnown, Plan, event_of, events_of
+from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
     create_transfer,
     generate_row_of,
@@ -57,7 +57,6 @@ from tests._test_helpers import (
     open_books_before_the_first_assertion,
     refused_by_database_rule,
     settle_day_columns,
-    transfer_side_record,
 )
 from tests.test_services.test_reconcile_service._helpers import _OBSERVED_ON, _reconciled
 
@@ -356,9 +355,7 @@ class TestTheOfferableLegLoader:
             db.session.rollback()
 
             assert f"transfer {transfer_id} " in str(caught.value)
-            assert transfer_side_record(
-                db.session, transfer_id, seed_user["account"].id,
-            ) is None
+            assert not events_of(Plan(transfer_id, is_transfer=True))
 
 
 class TestATickStatesItsOwnSide:
@@ -377,9 +374,8 @@ class TestATickStatesItsOwnSide:
         """Checking asserted on the statement day with its link; Savings borrowed, unlinked.
 
         Each side is its RECORD on the transfer since plan step
-        ``balance:X-bi-6-4d-2`` (ruling **R-BAL88**), read by its own SQL,
-        where each shadow carried the day and the link until then (ruling
-        **R-BAL167** class 1).
+        ``balance:X-bi-6-4d-2`` (ruling **R-BAL88**), where each shadow
+        carried the day and the link until then (ruling **R-BAL167** class 1).
         """
         with app.app_context():
             savings = _savings(seed_user)
@@ -393,16 +389,11 @@ class TestATickStatesItsOwnSide:
             db.session.commit()
             db.session.expire_all()
 
-            ticked, far = (
-                transfer_side_record(db.session, transfer.id, account_id)
-                for account_id in (seed_user["account"].id, savings.id)
-            )
-            assert recorded_settle_day(ticked) == an_asserted_day(_OBSERVED_ON)
-            assert ticked.reconciled_by_id is not None
-            assert recorded_settle_day(far) == SettleDay(
-                day=_OBSERVED_ON, basis=SettledDayBasisEnum.BORROWED,
-            )
-            assert far.reconciled_by_id is None
+            ticked, far = event_of(transfer).sides
+            assert ticked.bank_day == BankDay(_OBSERVED_ON, HowKnown.BALANCE)
+            assert ticked.in_balance_id is not None
+            assert far.bank_day == BankDay(_OBSERVED_ON, HowKnown.WORKED_OUT)
+            assert far.in_balance_id is None
 
 
 class TestTheBlockReadsTheLeg:

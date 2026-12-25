@@ -9,12 +9,12 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
-from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.transfer_legs import planned_transfer_legs
 from app.exceptions import NotFoundError
-from tests._test_helpers import transfer_side_record, typed
+from tests._events import event_of, events_of
+from tests._test_helpers import typed
 
 from ._helpers import _create_basic_transfer, _reread
 
@@ -81,29 +81,9 @@ class TestDeleteTransfer:
     Editing a hidden transfer answers not found too, which is an EDIT
     refusal: :class:`TestUpdateTransfer`'s
     ``test_update_soft_deleted_transfer_raises_not_found``.  The paid cases
-    read each side's record by its own SQL
-    (:func:`tests._test_helpers.transfer_side_record`), never the producer.
+    ask what moved of the test package (:func:`tests._events.events_of`),
+    never of the producer.
     """
-
-    @staticmethod
-    def _sides(td, xfer_id):
-        """Each side's ``(figure, settled_on)``, or ``None``, from Checking then Savings.
-
-        ``None`` for a side holding no record.  A side holding one pairs the
-        figure the TRANSFER stores, the figure's one home since plan step
-        ``balance:X-bi-6-4d-2``'s 4d-4 half (rulings **R-BAL365**,
-        **R-BAL366**), where each record carried a copy until then, with the
-        day its record holds.
-        """
-        db.session.expire_all()
-        figure = db.session.get(Transfer, xfer_id).settled_figure
-        sides = []
-        for account in (td["account"], td["savings_account"]):
-            record = transfer_side_record(db.session, xfer_id, account.id)
-            sides.append(
-                None if record is None else (figure, record.settled_on),
-            )
-        return tuple(sides)
 
     def test_soft_hides_the_transfer(self, app, transfer_data):
         """A planned transfer hidden is flagged deleted, stays Projected, and is returned.
@@ -180,10 +160,9 @@ class TestDeleteTransfer:
                 status_id=ref_cache.status_id(StatusEnum.DONE),
             )
             db.session.commit()
-            paid_sides = self._sides(td, xfer_id)
-            assert [side[0] for side in paid_sides] == [
-                Decimal("250.00"), Decimal("250.00"),
-            ], "precondition: the Paid transfer holds both $250.00 records"
+            assert event_of(db.session.get(Transfer, xfer_id)).amount == Decimal(
+                "250.00"
+            ), "precondition: the Paid transfer moved $250.00"
 
             transfer_service.delete_transfer(xfer_id, td["user"].id, soft=True)
             db.session.commit()
@@ -191,7 +170,7 @@ class TestDeleteTransfer:
             xfer = db.session.get(Transfer, xfer_id)
             assert xfer.is_deleted is True
             assert xfer.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert self._sides(td, xfer_id) == (None, None)
+            assert not events_of(xfer)
 
             transfer_service.restore_transfer(xfer_id, td["user"].id)
             db.session.commit()
@@ -199,7 +178,7 @@ class TestDeleteTransfer:
             xfer = db.session.get(Transfer, xfer_id)
             assert xfer.is_deleted is False
             assert xfer.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert self._sides(td, xfer_id) == (None, None)
+            assert not events_of(xfer)
 
     def test_a_zero_close_held_nothing_and_keeps_paid(
         self, app, db, transfer_data,
@@ -216,7 +195,7 @@ class TestDeleteTransfer:
                 xfer_id, td["user"].id, figure=typed(Decimal("0")),
             )
             db.session.commit()
-            assert self._sides(td, xfer_id) == (None, None), (
+            assert not events_of(db.session.get(Transfer, xfer_id)), (
                 "precondition: a $0.00 close keeps no record"
             )
 
@@ -230,8 +209,9 @@ class TestDeleteTransfer:
             transfer_service.restore_transfer(xfer_id, td["user"].id)
             db.session.commit()
 
-            assert db.session.get(Transfer, xfer_id).status_id == paid_id
-            assert self._sides(td, xfer_id) == (None, None)
+            xfer = db.session.get(Transfer, xfer_id)
+            assert xfer.status_id == paid_id
+            assert not events_of(xfer)
 
     def test_a_cancelled_transfer_stays_cancelled(
         self, app, db, transfer_data,
@@ -249,7 +229,7 @@ class TestDeleteTransfer:
                     xfer_id, td["user"].id, status_id=ref_cache.status_id(status),
                 )
             db.session.commit()
-            assert self._sides(td, xfer_id) == (None, None)
+            assert not events_of(db.session.get(Transfer, xfer_id))
 
             transfer_service.delete_transfer(xfer_id, td["user"].id, soft=True)
             db.session.commit()
@@ -257,7 +237,7 @@ class TestDeleteTransfer:
             xfer = db.session.get(Transfer, xfer_id)
             assert xfer.is_deleted is True
             assert xfer.status_id == ref_cache.status_id(StatusEnum.CANCELLED)
-            assert self._sides(td, xfer_id) == (None, None)
+            assert not events_of(xfer)
 
     def test_delete_soft_deleted_transfer_is_idempotent(self, app, transfer_data):
         """Hiding a hidden transfer again does not raise; it stays hidden and out of both plans.

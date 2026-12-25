@@ -4,6 +4,7 @@ an allowed one re-reads.
 
 from datetime import timedelta
 from decimal import Decimal
+from html import unescape
 
 import pytest
 
@@ -11,6 +12,8 @@ from app import ref_cache
 from app.enums import AcctCategoryEnum
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
+from app.models.ref import AccountType
+from app.services import account_service, cash_anchor_service
 from app.services.ledger_report_service import (
     StatementWindow,
     compute_balance_sheet,
@@ -23,8 +26,6 @@ from tests._test_helpers import (
     create_loan_account,
     create_settled_cash_transaction,
 )
-from app.models.ref import AccountType
-from app.services import account_service, cash_anchor_service
 
 
 def _sheet_line(section, label):
@@ -276,8 +277,7 @@ class TestTypeChangeBoundaryGuard:
         """
         from_type, amounts, to_type, reads_before, reads_after, moves = case
         with app.app_context():
-            account = _trued_up_account(seed_user, from_type, "Rainy", amounts)
-            account_id = account.id
+            account_id = _trued_up_account(seed_user, from_type, "Rainy", amounts).id
             to_type_id = (
                 db.session.query(AccountType)
                 .filter_by(name=to_type, user_id=None)
@@ -337,10 +337,83 @@ class TestTypeChangeBoundaryGuard:
 
             assert response.status_code == 200
             assert b"updated" in response.data
+            # Said of the account, and of it alone: checking is on a type of its own.
+            page = " ".join(unescape(response.get_data(as_text=True)).split())
+            assert page.count("The balance of '") == 1
+            assert (
+                "The balance of 'Rainy' is now $1,000.00, and was $1,040.00: a balance you "
+                "type for this kind of account only checks what you have recorded."
+            ) in page
             db.session.expire_all()
             assert _assert_the_true_up_reads(
                 seed_user, "1000.00", None,
             ) == equity_before - Decimal("40.00")
+
+    @pytest.mark.parametrize(("from_type", "amounts", "to_type", "says"), [
+        # Savings goes by what is recorded, nothing past the opening.
+        pytest.param(
+            "Money Market", ("1000.00", "3000.00"), "Savings",
+            "is now $1,000.00, and was $3,000.00: a balance you type for this kind of "
+            "account only checks what you have recorded.", id="to one it checks",
+        ),
+        # And back: the $3,000.00 typed yesterday sets it again.
+        pytest.param(
+            "Savings", ("1000.00", "3000.00"), "Money Market",
+            "is now $3,000.00, and was $1,000.00: this kind of account goes by the last "
+            "balance you typed.", id="to one it sets",
+        ),
+        pytest.param(
+            "Checking", ("-500.00", "-600.00"), "Credit Card",
+            "is now $600.00 owed, and was -$500.00: this kind of account goes by the last "
+            "balance you typed.", id="to a card, which says what is owed",
+        ),
+        # Nothing moved: what was typed is what is recorded.
+        pytest.param(
+            "Checking", ("-600.00", "-600.00"), "Credit Card", None, id="the two agreed",
+        ),
+        # Both go by the $1,040.00 typed.  A brokerage adds a day of estimated growth,
+        # which is no typed balance's doing.
+        pytest.param(
+            "HYSA", ("1000.00", "1040.00"), "Brokerage", None, id="both go by it",
+        ),
+    ])
+    def test_a_retype_says_what_it_did_to_the_balance(  # pylint: disable=too-many-arguments
+        self, auth_client, seed_user, *, from_type, amounts, to_type, says,
+    ):
+        """What the balance is now, what it was, and why (step#1226's Decision).
+
+        Pylint: ``too-many-arguments`` (7/5) -- the row of the table beside two fixtures.
+        """
+        account = _trued_up_account(seed_user, from_type, "Rainy", amounts)
+        type_id = db.session.query(AccountType).filter_by(name=to_type, user_id=None).one().id
+
+        response = auth_client.post(
+            f"/accounts/{account.id}", data={"account_type_id": str(type_id)},
+            follow_redirects=True,
+        )
+
+        page = " ".join(unescape(response.get_data(as_text=True)).split())
+        assert "Account 'Rainy' updated." in page
+        if says is None:
+            assert "The balance of 'Rainy'" not in page
+        else:
+            assert (
+                f"The balance of 'Rainy' {says} "
+                "Changing the type back brings the old balance back."
+            ) in page
+
+    def test_a_rename_says_nothing_of_the_balance(self, auth_client, seed_user):
+        """The type stands, so nothing moved: $1,000.00 recorded under $3,000.00 typed."""
+        account = _trued_up_account(seed_user, "Savings", "Rainy", ("1000.00", "3000.00"))
+
+        page = unescape(auth_client.post(
+            f"/accounts/{account.id}", data={
+                "name": "Rainy Day", "account_type_id": str(account.account_type_id),
+            }, follow_redirects=True,
+        ).get_data(as_text=True))
+
+        assert "Account 'Rainy Day' updated." in page
+        assert "The balance of" not in page
 
     def test_retype_holding_a_line_to_a_loan_type_refused(
         self, app, auth_client, seed_user,
@@ -597,8 +670,9 @@ class TestTypeChangeBoundaryGuard:
             db.session.refresh(custom_type)
             assert custom_type.has_amortization is True
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_update_account_anchor_edit_books_nothing(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The account EDIT door asserts no balance (plan step X-f1e, N-195).
 
@@ -651,4 +725,6 @@ class TestTypeChangeBoundaryGuard:
                 .filter_by(account_id=checking_id).count()
             ) == assertions_before
             # ...and the edit this door DOES own still landed.
-            assert db.session.get(Account, checking_id).name == "Renamed Checking"
+            assert (
+                db.session.query(Account.name).filter_by(id=checking_id).scalar()
+            ) == "Renamed Checking"

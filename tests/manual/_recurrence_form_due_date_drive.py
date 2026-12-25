@@ -29,6 +29,7 @@ from urllib.parse import urlsplit
 
 from _recurrence_form_kit import (
     CARD_PAYMENTS,
+    NEWEST_TERMS,
     DEV_BASE_URL,
     MARK,
     POST_SPACING_SECONDS,
@@ -84,7 +85,8 @@ def _owner_ids() -> dict[str, str | None]:
     repeat = _sql(
         "SELECT t.id FROM budget.transfer_templates t "
         "JOIN budget.recurrence_rules r ON r.transfer_template_id = t.id "
-        "JOIN ref.recurrence_units u ON u.id = r.unit_id "
+        f"JOIN {NEWEST_TERMS} s ON s.rule_id = r.id "
+        "JOIN ref.recurrence_units u ON u.id = s.unit_id "
         f"WHERE t.user_id = {owner[0]} AND t.is_active AND u.name = 'due_date' "
         f"AND t.id NOT IN {CARD_PAYMENTS} ORDER BY t.id LIMIT 1"
     )
@@ -252,13 +254,14 @@ def _payment_image(payment_id: str) -> list[str]:
         payment_id: The card payment's definition.
 
     Returns:
-        The destination and the whole stored rule, then each live row's
+        The destination and the whole stored rule with each set of its terms, then each live row's
         paycheck and date.
     """
     return _sql(
-        "SELECT t.to_account_id, to_jsonb(r) FROM budget.transfer_templates t "
+        "SELECT t.to_account_id, to_jsonb(r), to_jsonb(s) FROM budget.transfer_templates t "
         "JOIN budget.recurrence_rules r ON r.transfer_template_id = t.id "
-        f"WHERE t.id = {int(payment_id)}"
+        "JOIN budget.recurrence_stretches s ON s.rule_id = r.id "
+        f"WHERE t.id = {int(payment_id)} ORDER BY s.from_place"
     ) + _sql(
         "SELECT pay_period_id, due_date FROM budget.transfers "
         f"WHERE transfer_template_id = {int(payment_id)} AND NOT is_deleted "

@@ -130,7 +130,7 @@ class TestLoanPaymentTransferWriter:
         assert_resolves_completely(rule)
         assert_reauthoring_changes_nothing(rule)
         assert scheduling_day_of_month(rule) == 1
-        assert rule.starts_on == date(2023, 7, 1)
+        assert rule.newest.starts_on == date(2023, 7, 1)
         resolved = resolved_for(rule)
         assert resolved.starts_on == date(2023, 7, 1)
         assert resolved.unit is RecurrenceUnitEnum.MONTH

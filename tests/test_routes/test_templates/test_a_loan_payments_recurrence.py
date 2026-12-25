@@ -251,7 +251,7 @@ class TestALoanPaymentsOpeningBoundIsDerived:
         """
         with app.app_context():
             template = _loan_payment_template(seed_user)
-            before = template.recurrence_rule.starts_on
+            before = template.recurrence_rule.newest.starts_on
 
             resp = auth_client.post(
                 f"/transfers/{template.id}",
@@ -273,7 +273,7 @@ class TestALoanPaymentsOpeningBoundIsDerived:
             rule = db.session.get(
                 TransferTemplate, template.id,
             ).recurrence_rule
-            assert rule.starts_on == before
+            assert rule.newest.starts_on == before
 
     def test_an_ordinary_edit_that_states_no_start_still_saves(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -303,7 +303,7 @@ class TestALoanPaymentsOpeningBoundIsDerived:
             first_installment = first_installment_date(
                 params.origination_date, params.payment_day,
             )
-            before = template.recurrence_rule.starts_on
+            before = template.recurrence_rule.newest.starts_on
             assert before > first_installment, (
                 "precondition: the fixture's start is not the loan's first"
             )
@@ -330,8 +330,8 @@ class TestALoanPaymentsOpeningBoundIsDerived:
             stored = db.session.get(TransferTemplate, template.id)
             assert stored.name == "Renamed Loan Payment"
             assert stored.recurrence_rule is not None, "the absent key cleared the rule"
-            assert stored.recurrence_rule.starts_on == before
-            assert stored.recurrence_rule.starts_at_place == 1
+            assert stored.recurrence_rule.newest.starts_on == before
+            assert stored.recurrence_rule.newest.from_place == 1
 
 
 class TestALoanPaymentCannotBeMadeOneTime:

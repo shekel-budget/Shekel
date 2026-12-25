@@ -556,7 +556,7 @@ class TestTheNominalDayPair:
     occurring there carries ``2026-04-30`` and ``31`` (ruling R-R3).  Presence
     is the discriminator, and plan step R7c-b is what made presence IMPLY that
     the clamp happened: the invariant is refused at CONSTRUCTION and mirrored
-    by ``ck_recurrence_rules_nominal_day``, so
+    by ``ck_recurrence_stretches_nominal_day``, so
     ``_occurrence._require_generable``'s clamp branch was deleted rather than
     kept passing.
     """
@@ -658,7 +658,7 @@ class TestTheNominalDayPair:
     ):
         """The spec refuses it, so no caller can pass one on.
 
-        ``(2026-04-15, 30)`` is the case ``ck_recurrence_rules_nominal_day``
+        ``(2026-04-15, 30)`` is the case ``ck_recurrence_stretches_nominal_day``
         ADMITTED before plan step R7c-b completed it: 30 is in the domain and
         exceeds 15, and only a walk-time guard caught that April has a 30th.
         ``(2026-01-31, 31)`` is a redundant statement of a day the date holds.
@@ -748,7 +748,7 @@ class TestTheMonthCeilingPair:
     def test_a_ceiling_below_one_is_refused_as_a_domain(self, ceiling):
         """The column's floor, mirrored at the door like the due day's domain.
 
-        ``ck_recurrence_rules_positive_max_per_month`` bounds it; a zero would
+        ``ck_recurrence_stretches_positive_max_per_month`` bounds it; a zero would
         be a rule that never fires spelled as a cadence.
         """
         with pytest.raises(RecurrenceResolutionError, match="max_per_month"):
@@ -918,7 +918,7 @@ class TestRefusals:
     def test_a_non_positive_interval_is_refused_for_every_cadence(
         self, cadence, interval_n,
     ):
-        """Mirrors ``ck_recurrence_rules_positive_interval``, at the door.
+        """Mirrors ``ck_recurrence_stretches_positive_interval``, at the door.
 
         **Swept over the whole enum, and the calendar cadences are the ones
         that matter** -- so the sweep is the test rather than a decoration.

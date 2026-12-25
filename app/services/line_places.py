@@ -13,10 +13,10 @@ and how near two dates are (:func:`apart`); which place takes the date is each o
 
 **A line can hold bills of more than one rhythm.**  A change of how often a definition repeats
 leaves the old rhythm's unpaid bills due, each on its own day (**ruling#5684**), and the new
-one goes on from the next place, which the rule stores
-(``RecurrenceRule.rhythm_starts_at_place``).  A re-dating is of the rhythm there is now, so it
-reads that one's places alone (:meth:`DefinitionLine.of_this_rhythm`): $50.00 due Mar 13, 20
-and 27 from every week stays, whatever day $200.00 a month moves to.
+one goes on from the next place
+(:func:`~app.services.recurrence.where_its_repeat_began`).  A re-dating is of the rhythm
+there is now, so it reads that one's places alone (:meth:`DefinitionLine.of_this_rhythm`):
+$50.00 due Mar 13, 20 and 27 from every week stays, whatever day $200.00 a month moves to.
 
 **A leaf below both.**  ``next_due`` reads the composed door
 (:mod:`app.services.recurring_definition`), which reads the loan's half
@@ -50,6 +50,7 @@ from app.services.recurrence import (
     occurrences,
     place as paycheck_funding,
     stored_cadence,
+    where_its_repeat_began,
 )
 from app.utils.dates import (
     CALENDAR_DATE_MAX,
@@ -193,7 +194,7 @@ class DefinitionLine:
             },
             ctx=ctx,
             today=today,
-            rhythm_starts_at=rule.rhythm_starts_at_place,
+            rhythm_starts_at=where_its_repeat_began(rule),
             left_over=frozenset(
                 number for number, row in rows.items()
                 if schedule.is_left_over(row, today)

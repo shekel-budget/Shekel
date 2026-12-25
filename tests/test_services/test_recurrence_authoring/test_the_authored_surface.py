@@ -11,6 +11,7 @@ import pytest
 from app import ref_cache
 from app.extensions import db as _db
 from app.models.recurrence_rule import RecurrenceRule
+from app.models.recurrence_stretch import RecurrenceStretch
 from app.services.pay_calendar import calendar_for
 from tests.oracles.recurrence_baseline import BASELINE_CADENCES, EVERY_PERIOD
 from app.services.recurrence import RecurrenceSpec, author_rule, recurrence_spec, resolve
@@ -26,6 +27,7 @@ from tests._test_helpers import (
 
 from ._helpers import (
     _AUTHORED_COLUMNS,
+    _LINE_COLUMNS,
     _OWNING_ARC_COLUMNS,
     _DERIVED_COLUMNS,
     _DB_ASSIGNED_COLUMNS,
@@ -37,13 +39,18 @@ from ._helpers import (
 )
 
 
-def _columns_assigned_by_the_write_door() -> set[str]:
-    """Return every ``rule.<column> = ...`` target inside ``_author``.
+def _columns_assigned_by(function: str, name: str) -> set[str]:
+    """Return every ``<name>.<column> = ...`` target inside *function* of the write door.
 
     Read from the SOURCE rather than inferred from behaviour, because the
     property is about what the function can write at all, and a column it never
     assigns is invisible to every behavioural check -- a value nobody writes
     also never changes.
+
+    Args:
+        function: ``_author``, which writes the line, or ``_terms_from``, which writes a set
+            of terms.
+        name: What it calls the row it writes.
 
     Returns:
         The assigned attribute names.
@@ -52,7 +59,7 @@ def _columns_assigned_by_the_write_door() -> set[str]:
     tree = ast.parse(source)
     door = next(
         node for node in ast.walk(tree)
-        if isinstance(node, ast.FunctionDef) and node.name == "_author"
+        if isinstance(node, ast.FunctionDef) and node.name == function
     )
     return {
         target.attr
@@ -61,16 +68,16 @@ def _columns_assigned_by_the_write_door() -> set[str]:
         for target in node.targets
         if isinstance(target, ast.Attribute)
         and isinstance(target.value, ast.Name)
-        and target.value.id == "rule"
+        and target.value.id == name
     }
 
 
 class TestTheAuthoredSurfaceIsWholeAndClosed:
-    """Every column of the table is either authored or assigned by the database.
+    """Every column of both tables is either authored or assigned by the database.
 
     The door writes a whole ``RecurrenceSpec`` rather than a field at a time,
     which is only meaningful if the door actually COVERS the table.  Add a
-    column to ``budget.recurrence_rules`` and forget the door, and it silently
+    column to ``budget.recurrence_stretches`` and forget the door, and it silently
     stops being able to author it: the column takes its server default forever,
     no writer can set it, and no other test notices -- the round-trip and
     idempotence checks both pass, because a value nobody writes also never
@@ -98,17 +105,23 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
     """
 
     def test_the_write_door_assigns_every_column_the_database_does_not(self):
-        """``_author`` writes every column but the DB-assigned and RETIRED ones."""
-        table_columns = {
-            column.key for column in RecurrenceRule.__table__.columns
-        }
+        """``_author`` writes a line and ``_terms_from`` a set of its terms, whole.
 
-        assert _columns_assigned_by_the_write_door() == (
-            table_columns - _DB_ASSIGNED_COLUMNS - _RETIRED_COLUMNS
-            - _OWNING_ARC_COLUMNS
+        Every column but the DB-assigned and RETIRED ones.  ``stretches`` is the line's
+        relationship to its terms, and ``from_place`` is stated as a new set is made, since
+        it is what says which set to write.
+        """
+        line = {column.key for column in RecurrenceRule.__table__.columns}
+        terms = {column.key for column in RecurrenceStretch.__table__.columns}
+
+        assert _columns_assigned_by("_author", "rule") - {"stretches"} == (
+            line - _DB_ASSIGNED_COLUMNS - _RETIRED_COLUMNS - _OWNING_ARC_COLUMNS
+        )
+        assert _columns_assigned_by("_terms_from", "terms") | {"from_place"} == (
+            terms - _DB_ASSIGNED_COLUMNS - _RETIRED_COLUMNS
         ), (
-            "budget.recurrence_rules and the write door have diverged.  A "
-            "column ``_author`` does not assign cannot be authored at all -- "
+            "budget.recurrence_stretches and the write door have diverged.  A "
+            "column ``_terms_from`` does not assign cannot be authored at all -- "
             "it would keep its server default forever, and neither the "
             "round-trip nor the idempotence check would notice, because a "
             "value nobody writes also never changes."
@@ -131,13 +144,14 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
             "round-trip assertions expect it to hold still, and the resolver "
             "assertion expects it to follow the schedule."
         )
-        table_columns = {
-            column.key for column in RecurrenceRule.__table__.columns
-        }
+        line = {column.key for column in RecurrenceRule.__table__.columns}
+        terms = {column.key for column in RecurrenceStretch.__table__.columns}
 
+        assert set(_LINE_COLUMNS) == (
+            line - _DB_ASSIGNED_COLUMNS - _RETIRED_COLUMNS - _OWNING_ARC_COLUMNS
+        )
         assert set(_AUTHORED_COLUMNS) | set(_DERIVED_COLUMNS) == (
-            table_columns - _DB_ASSIGNED_COLUMNS - _RETIRED_COLUMNS
-            - _OWNING_ARC_COLUMNS
+            terms - _DB_ASSIGNED_COLUMNS - _RETIRED_COLUMNS
         )
 
     @pytest.mark.usefixtures("seed_periods")
@@ -283,7 +297,9 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
         them.
         """
         table_columns = {
-            column.key for column in RecurrenceRule.__table__.columns
+            column.key
+            for model in (RecurrenceRule, RecurrenceStretch)
+            for column in model.__table__.columns
         }
 
         assert _RETIRED_COLUMNS <= table_columns, (

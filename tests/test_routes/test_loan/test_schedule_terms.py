@@ -77,7 +77,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
             .first()
         )
         rule = tpl.recurrence_rule
-        assert isinstance(rule.starts_on, date)
+        assert isinstance(rule.newest.starts_on, date)
         stop = _assert_column_untouched_and_stop_derived(rule, tpl, seed_user)
         # Mortgage payoff is years in the future.
         assert stop.on > date.today()
@@ -186,7 +186,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         # rule, so the start the edit would move is the loan's own.
         bind_rule_to_loan(rule, acct.id)
         params = load_loan_params(acct.id)
-        first_installment = rule.starts_on
+        first_installment = rule.newest.starts_on
         assert first_installment.day == params.payment_day
         rule.end_date = first_installment + timedelta(days=2)
         db.session.commit()
@@ -216,7 +216,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         assert params.payment_day == payment_day_before
         assert params.term_months == term_before
         db.session.refresh(rule)
-        assert rule.starts_on == first_installment
+        assert rule.newest.starts_on == first_installment
         assert rule.end_date == first_installment + timedelta(days=2)
 
     def test_a_rate_change_leaves_the_column_alone(
@@ -372,7 +372,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         # a transaction of its OWN, so the rule this test asserts is UNTOUCHED
         # has to exist as far as that request is concerned.
         db.session.commit()
-        start_before = rule.starts_on
+        start_before = rule.newest.starts_on
 
         # Access other user's loan as the primary user.
         resp = auth_client.get(f"/accounts/{other_loan.id}/loan")
@@ -381,7 +381,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         # Other user's recurrence rule should be untouched.
         db.session.refresh(rule)
         assert rule.end_date is None
-        assert rule.starts_on == start_before
+        assert rule.newest.starts_on == start_before
 
 
 class TestScheduleRowsResolveTheirOwnTerms:

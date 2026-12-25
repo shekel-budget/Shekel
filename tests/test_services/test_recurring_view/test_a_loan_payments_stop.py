@@ -275,7 +275,7 @@ class TestTheDestinationsStopReachesTheRow:
         tpl = make_loan_payment_template(db.session, seed_user, loan)
         db.session.commit()
         authored = date(2026, 8, 15)
-        assert tpl.recurrence_rule.starts_on == date(2026, 8, 1), (
+        assert tpl.recurrence_rule.newest.starts_on == date(2026, 8, 1), (
             "precondition: the stop must follow the first installment"
         )
         reauthor_rule(

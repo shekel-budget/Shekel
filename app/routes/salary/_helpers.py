@@ -565,11 +565,12 @@ def _line_span(line, picker) -> LineSpan:
         The :class:`LineSpan`.
     """
     rule = line.recurrence_rule
+    terms = None if rule is None else rule.newest
     return LineSpan(
-        starts_on=None if rule is None else rule.starts_on,
+        starts_on=None if terms is None else terms.starts_on,
         repeats_on=(
-            "" if rule is None
-            else stored_month_reading(rule.nominal_day, rule.weekday_reading).token
+            "" if terms is None
+            else stored_month_reading(terms.nominal_day, terms.weekday_reading).token
         ),
         end=edit_form_end(line, None, picker, locked=False).selected,
     )

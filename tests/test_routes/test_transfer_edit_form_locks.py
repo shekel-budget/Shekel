@@ -524,7 +524,7 @@ class TestWhatThePinnedFormPosts:
             # before origination (ruling R-C) and only the door is under test.
             standing = make_loan_payment_template(db.session, seed_user, loan)
             db.session.commit()
-            stored_start = standing.recurrence_rule.starts_on
+            stored_start = standing.recurrence_rule.newest.starts_on
 
             resp = _post_what_a_pinned_form_emits(
                 auth_client, standing, name="Standing, renamed",
@@ -535,7 +535,7 @@ class TestWhatThePinnedFormPosts:
             saved = _reload(standing)
             assert saved.name == "Standing, renamed"
             assert saved.to_account_id == loan.id
-            assert saved.recurrence_rule.starts_on == stored_start
+            assert saved.recurrence_rule.newest.starts_on == stored_start
 
     @pytest.mark.parametrize("repeats", [
         pytest.param(True, id="the pinned standing payment (no destination key at all)"),
@@ -621,7 +621,7 @@ class TestWhatTheArchivedFormPosts:
             )
             archived.is_active = False
             db.session.commit()
-            stored_start = archived.recurrence_rule.starts_on
+            stored_start = archived.recurrence_rule.newest.starts_on
 
             resp = auth_client.post(f"/transfers/{archived.id}", data={
                 "name": "Archived, renamed",
@@ -636,7 +636,7 @@ class TestWhatTheArchivedFormPosts:
             saved = _reload(archived)
             assert saved.name == "Archived, renamed"
             assert saved.is_active is False
-            assert saved.recurrence_rule.starts_on == stored_start
+            assert saved.recurrence_rule.newest.starts_on == stored_start
             assert saved.recurrence_rule.end_date is None
 
     @pytest.mark.parametrize("crafted", [
@@ -666,7 +666,7 @@ class TestWhatTheArchivedFormPosts:
             )
             archived.is_active = False
             db.session.commit()
-            stored_start = archived.recurrence_rule.starts_on
+            stored_start = archived.recurrence_rule.newest.starts_on
 
             resp = auth_client.post(f"/transfers/{archived.id}", data={
                 "name": archived.name,
@@ -681,7 +681,7 @@ class TestWhatTheArchivedFormPosts:
             assert resp.headers["Location"].endswith(f"/transfers/{archived.id}/edit")
             assert LOAN_PAYMENT_BOUND_IS_DERIVED in _flashes(auth_client)
             saved = _reload(archived)
-            assert saved.recurrence_rule.starts_on == stored_start
+            assert saved.recurrence_rule.newest.starts_on == stored_start
             assert saved.recurrence_rule.end_date is None
 
 

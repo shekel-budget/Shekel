@@ -177,7 +177,7 @@ def _corrected(auth_client, card, **typed):
 def _starts(template):
     """``(date, place)`` where *template*'s line starts, read back."""
     db.session.expire_all()
-    return template.recurrence_rule.starts_on, template.recurrence_rule.starts_at_place
+    return template.recurrence_rule.newest.starts_on, template.recurrence_rule.newest.from_place
 
 
 def _figure(row_id, seed_user):

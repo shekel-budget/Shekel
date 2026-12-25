@@ -23,7 +23,7 @@ def recurrence_unit_id(member):
     """Return the integer primary key for a RecurrenceUnitEnum member.
 
     The first axis of the two-axis recurrence model (redesign step R2): a
-    rule recurs every ``budget.recurrence_rules.interval_n`` units of this
+    rule recurs every ``budget.recurrence_stretches.interval_n`` units of this
     kind.  Read by the occurrence engine to branch on the cadence unit via
     the integer ID, never the string ``name`` -- the project-wide
     IDs-for-logic invariant.

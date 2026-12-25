@@ -248,7 +248,7 @@ def authorable_cadences() -> tuple[AuthorableCadence, ...]:
     The INTERVAL is not part of an offer.  Every positive interval is authorable
     for every unit here but the due dates, which take 1 alone
     (:func:`is_authorable`); that is what the form's free number box renders and
-    what ``ck_recurrence_rules_positive_interval`` is the whole of the domain
+    what ``ck_recurrence_stretches_positive_interval`` is the whole of the domain
     for.
 
     Returns:

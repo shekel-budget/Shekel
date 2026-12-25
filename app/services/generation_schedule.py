@@ -192,7 +192,7 @@ class GenerationSchedule:
             **ruling#4836** and **ruling#4837**) and by the walk that decides which
             rows the books admit (``resolve_generation_plan``).  The door states it
             because the rule cannot: a paycheck's repeat stores the payday hosting the
-            typed day (``recurrence_rules.starts_on``).
+            typed day (``recurrence_stretches.starts_on``).
         is_an_edit: Whether an owner's own save runs the pass.  ``False`` from a door that
             edits nothing: an unarchive, a loan's sync, a rebuilt pay calendar, a card's
             corrected terms.  **Such a pass states no price**, so a row holding an amount

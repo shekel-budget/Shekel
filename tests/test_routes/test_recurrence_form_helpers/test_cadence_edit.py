@@ -89,7 +89,7 @@ class TestTheColumnSaysWhatTheCadenceSays:
             stored_interval=4,
         )
 
-        assert rule.interval_n == 3, (
+        assert rule.newest.interval_n == 3, (
             "the stored 4 survived an edit that stated 3 -- that bill would "
             "generate on a rhythm the user never chose"
         )
@@ -113,7 +113,7 @@ class TestTheColumnSaysWhatTheCadenceSays:
             stored_interval=4,
         )
 
-        assert rule.interval_n == 6
+        assert rule.newest.interval_n == 6
         resolved = resolve(
             recurrence_spec(rule), calendar_for(seed_user["user"].id),
         )
@@ -138,7 +138,7 @@ class TestTheColumnSaysWhatTheCadenceSays:
             stored_interval=4,
         )
 
-        assert rule.interval_n == 2
+        assert rule.newest.interval_n == 2
         resolved = resolve(
             recurrence_spec(rule), calendar_for(seed_user["user"].id),
         )
@@ -193,7 +193,7 @@ class TestTheColumnSaysWhatTheCadenceSays:
             rule = transient_cadence_rule(
                 seed_user["user"].id, QUARTERLY, fires_on_day=21,
             )
-            before = rule.unit_id
+            before = rule.newest.unit_id
             data = {
                 **validated_cadence(
                     unit=RecurrenceUnitEnum.PERIOD,
@@ -207,7 +207,7 @@ class TestTheColumnSaysWhatTheCadenceSays:
                     calendar_for(seed_user["user"].id),
                 )
             assert "not one this application can author" in str(excinfo.value)
-            assert rule.unit_id == before, (
+            assert rule.newest.unit_id == before, (
                 "the row was re-pointed before the refusal"
             )
 
@@ -226,7 +226,7 @@ class TestTheColumnSaysWhatTheCadenceSays:
             stored_cadence=EVERY_N_PERIODS,
             stored_interval=2,
         )
-        assert rule.interval_n == 5, (
+        assert rule.newest.interval_n == 5, (
             "the encoding swallowed the user's own choice for the one pattern "
             "whose interval lives in a column"
         )
@@ -274,7 +274,7 @@ class TestSwitchingToACadenceWithNoDayOfMonth:
                 ).authored(seed_user["user"].id),
                 calendar_for(seed_user["user"].id),
             )
-            assert rule.nominal_day == 31
+            assert rule.newest.nominal_day == 31
 
             assert _update(
                 rule,
@@ -286,8 +286,8 @@ class TestSwitchingToACadenceWithNoDayOfMonth:
                 seed_user["user"].id,
             ) is None
 
-            assert rule.nominal_day is None
-            assert rule.unit_id == ref_cache.recurrence_unit_id(
+            assert rule.newest.nominal_day is None
+            assert rule.newest.unit_id == ref_cache.recurrence_unit_id(
                 RecurrenceUnitEnum.PERIOD,
             )
 
@@ -363,4 +363,4 @@ class TestSwitchingToACadenceWithNoDayOfMonth:
                 seed_user["user"].id,
             ) is None
 
-            assert rule.nominal_day == 31
+            assert rule.newest.nominal_day == 31

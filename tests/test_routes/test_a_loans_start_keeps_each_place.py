@@ -125,7 +125,7 @@ class TestTheLoansPaymentIsArchived:
         assert _live_dates(extra) == [_FEB_15, _MAR_15, _APR_1, _MAY_1]
         assert set(_rows(extra)) == every
         assert _row_of(extra, _MAY_1).id == may
-        assert extra.recurrence_rule.starts_on == _APR_1
+        assert extra.recurrence_rule.newest.starts_on == _APR_1
 
     def test_a_loan_years_older(self, auth_client, seed_user):
         """First installment Mar 18 2023: April and May move to the 18th, none beside them."""
@@ -140,7 +140,7 @@ class TestTheLoansPaymentIsArchived:
             _FEB_15, _MAR_15, date(2026, 4, 18), date(2026, 5, 18),
         ]
         assert set(_rows(extra)) == every
-        assert extra.recurrence_rule.starts_on == date(2026, 4, 18)
+        assert extra.recurrence_rule.newest.starts_on == date(2026, 4, 18)
 
     def test_the_transfers_first_payment_is_two_months_ahead(
         self, auth_client, seed_user,
@@ -361,7 +361,7 @@ class TestTheOtherDoorsThatWriteTheStart:
 
         assert _live_dates(extra) == [_FEB_15, _MAR_15, _MAY_1]
         assert _row_of(extra, _MAY_1).id == april
-        assert extra.recurrence_rule.starts_on == _MAY_1
+        assert extra.recurrence_rule.newest.starts_on == _MAY_1
 
 
 @pytest.mark.usefixtures("seed_periods")

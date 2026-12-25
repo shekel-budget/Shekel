@@ -14,10 +14,12 @@ from app.extensions import db
 from app.models.recurrence_rule import RecurrenceRule
 from app.services.recurrence import DueOn
 from tests._test_helpers import (
+    give_the_rules_their_sets_again,
     load_migration_module,
     make_cadence_rule,
     make_flat_paycheck_line,
     make_salary_profile,
+    put_the_terms_back_on_the_rule,
     rebuild_calendar,
     run_migration_callable,
 )
@@ -45,21 +47,26 @@ def _kind(request):
 
 def _starts_on(rule, day):
     """Store *day* as *rule*'s start with no door asked, and commit."""
-    rule.starts_on = day
+    rule.newest.starts_on = day
     db.session.commit()
     return rule.id
 
 
 def _run(direction):
-    """Run one *direction* of the migration and commit it."""
+    """Run one *direction* of the migration on the rule's own columns, and commit it.
+
+    Head keeps them in a table of their own (step#5218), where every case reads them, so they
+    go back on the rule for it and come off again.
+    """
+    put_the_terms_back_on_the_rule(db.session)
     run_migration_callable(direction, db.session)
-    db.session.commit()
+    give_the_rules_their_sets_again(db.session)
 
 
 def _start_of(rule_id):
     """The start the rule stores, read back."""
     db.session.expire_all()
-    return db.session.get(RecurrenceRule, rule_id).starts_on
+    return db.session.get(RecurrenceRule, rule_id).newest.starts_on
 
 
 def _dates(definition):

@@ -236,7 +236,7 @@ class TestATransactionDefinitionsEditIsRefused:
             first_paycheck = ref_cache.period_placement_id(
                 PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,
             )
-            assert template.recurrence_rule.placement_id == first_paycheck
+            assert template.recurrence_rule.newest.placement_id == first_paycheck
             row_id, row_due = row.id, row.due_date
 
             resp = auth_client.post(
@@ -255,7 +255,7 @@ class TestATransactionDefinitionsEditIsRefused:
             assert f"open {scheduled.isoformat()}".encode() in resp.data
             saved = _reload(TransactionTemplate, template.id)
             assert saved.account_id == account.id
-            assert saved.recurrence_rule.placement_id == first_paycheck
+            assert saved.recurrence_rule.newest.placement_id == first_paycheck
             kept = _live_row_answering(saved, scheduled)
             assert kept.id == row_id and kept.due_date == row_due
 

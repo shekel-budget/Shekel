@@ -137,7 +137,7 @@ def _answer(client, bill, *, is_envelope):
 def _starts(definition):
     """``(date, place)`` where *definition*'s line starts, read back."""
     db.session.expire_all()
-    return definition.recurrence_rule.starts_on, definition.recurrence_rule.starts_at_place
+    return definition.recurrence_rule.newest.starts_on, definition.recurrence_rule.newest.from_place
 
 
 class TestAPaydayMoves:

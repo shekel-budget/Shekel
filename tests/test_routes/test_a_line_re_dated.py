@@ -429,7 +429,7 @@ def test_a_new_day_the_books_hold_leaves_a_month_whose_new_day_has_passed(
     _edit(auth_client, definition, starts_on="2026-02-13")
 
     db.session.expire_all()
-    assert definition.recurrence_rule.starts_on == _FEB_13
+    assert definition.recurrence_rule.newest.starts_on == _FEB_13
     assert _line(definition, seed_periods) == [
         (1, _FEB_18, _FEB_18, _FEB_13),
         (2, date(2026, 3, 13), date(2026, 3, 13), date(2026, 3, 13)),
@@ -456,7 +456,7 @@ def test_a_new_day_of_today_on_books_opened_today_is_refused(
 
     assert "be due Feb 16, 2026. That day is already counted in an opening balance" in page
     db.session.expire_all()
-    assert definition.recurrence_rule.starts_on == _FEB_18
+    assert definition.recurrence_rule.newest.starts_on == _FEB_18
     assert _line(definition, seed_periods) == before
 
 

@@ -915,7 +915,7 @@ class TestAMovedRowIsKnownByItsHold:
             if from_placement is PeriodPlacementEnum.CONTAINING_DATE
             else PeriodPlacementEnum.CONTAINING_DATE
         )
-        rule.placement_id = ref_cache.period_placement_id(from_placement)
+        rule.newest.placement_id = ref_cache.period_placement_id(from_placement)
         db.session.flush()
         db.session.query(Transaction).filter_by(template_id=bill.id).delete()
         recurrence_engine.generate_for_template(
@@ -926,7 +926,7 @@ class TestAMovedRowIsKnownByItsHold:
         assert row.pay_period_id == seed_periods[period_index].id
         assert row.due_date == before
 
-        rule.placement_id = ref_cache.period_placement_id(other)
+        rule.newest.placement_id = ref_cache.period_placement_id(other)
         db.session.commit()
         assert _regenerate(bill, seed_user["scenario"].id) is None
 
@@ -957,7 +957,7 @@ class TestAMovedRowIsKnownByItsHold:
         Under a rule dating a row from its paycheck, so nothing can read a date off none.
         """
         bill = _bill(seed_user, _card(seed_user), _FEB_5)
-        bill.recurrence_rule.placement_id = ref_cache.period_placement_id(
+        bill.recurrence_rule.newest.placement_id = ref_cache.period_placement_id(
             PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,
         )
         row = _row_of(bill, _FEB_5)

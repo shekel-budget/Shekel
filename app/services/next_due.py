@@ -551,8 +551,9 @@ def _dates_kept(
                 f"{end_bound_before_start_message(end.end_date, first)} {_TO_STOP_IT_NOW}"
             ),
         )
-    if begins.place_in_line != rule.starts_at_place or (
-        end.end_date is not None and begins.day <= end.end_date < rule.starts_on
+    stored = rule.newest
+    if begins.place_in_line != stored.from_place or (
+        end.end_date is not None and begins.day <= end.end_date < stored.starts_on
     ):
         kept = replace(
             kept, starts_on=begins.day, reading=reading_on(unended, begins.day),

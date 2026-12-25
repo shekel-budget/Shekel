@@ -557,7 +557,7 @@ class TestTheInvertedWindowRefusalReadsTheDoor:
             authored = date(2027, 3, 1)
             ctx = _ctx(seed_user)
             _cache_the_bound(second, authored, ctx)
-            starts_on_before = second.recurrence_rule.starts_on
+            starts_on_before = second.recurrence_rule.newest.starts_on
             assert not is_standing_loan_payment(second, ctx), (
                 "precondition: this is NOT the definition whose column is "
                 "the cache, so its refusal must be the inverted-window one"
@@ -590,7 +590,7 @@ class TestTheInvertedWindowRefusalReadsTheDoor:
             assert end_bound_before_start_message(authored, moved_to) in flashed, (
                 flashed
             )
-            assert second.recurrence_rule.starts_on == starts_on_before
+            assert second.recurrence_rule.newest.starts_on == starts_on_before
 
     def test_the_standing_payment_can_store_no_inverted_pair_to_refuse(
         self, app, seed_user, seed_periods,
@@ -611,7 +611,7 @@ class TestTheInvertedWindowRefusalReadsTheDoor:
             loan = _loan(seed_user)
             tpl = _payment_into(seed_user, loan)
             ctx = _ctx(seed_user)
-            inverted = tpl.recurrence_rule.starts_on - date.resolution
+            inverted = tpl.recurrence_rule.newest.starts_on - date.resolution
 
             with pytest.raises(EmptyAuthoredWindowError):
                 _cache_the_bound(tpl, inverted, ctx)

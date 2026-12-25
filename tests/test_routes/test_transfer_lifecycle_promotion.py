@@ -113,7 +113,7 @@ def _standing_payment(seed_user, loan):
     installment, which the precondition below asserts rather than assumes.
     """
     template = make_loan_payment_template(db.session, seed_user, loan)
-    assert template.recurrence_rule.starts_on == _FIRST_INSTALLMENT, (
+    assert template.recurrence_rule.newest.starts_on == _FIRST_INSTALLMENT, (
         "precondition: the standing payment starts at the first installment"
     )
     return template
@@ -229,7 +229,7 @@ class TestArchivePromotesTheNextOldest:
             assert _reload(standing_id).is_active is False
             promoted = _reload(second_id)
             assert promoted.is_active is True
-            assert promoted.recurrence_rule.starts_on == _FIRST_INSTALLMENT
+            assert promoted.recurrence_rule.newest.starts_on == _FIRST_INSTALLMENT
             assert promoted.recurrence_rule.end_date == _OWNERS_STOP
             assert promoted.recurrence_rule.max_occurrences is None
 
@@ -305,7 +305,7 @@ class TestArchivePromotesTheNextOldest:
                 "the refusal flashed and archived anyway"
             )
             untouched = _reload(second_id).recurrence_rule
-            assert untouched.starts_on == _EARLY_START
+            assert untouched.newest.starts_on == _EARLY_START
             assert untouched.end_date == _STOP_BEFORE_FIRST_INSTALLMENT
 
     def test_a_concurrent_edit_is_a_flash_not_a_500(
@@ -396,7 +396,7 @@ class TestUnarchiveDerivesTheRestoredStart:
             assert resp.headers["Location"].endswith("/transfers")
             restored = _reload(archived_id)
             assert restored.is_active is True
-            assert restored.recurrence_rule.starts_on == _FIRST_INSTALLMENT
+            assert restored.recurrence_rule.newest.starts_on == _FIRST_INSTALLMENT
             assert restored.recurrence_rule.end_date == _OWNERS_STOP
             rows = _live_rows_of(archived_id)
             assert rows, "the restored definition generated nothing"
@@ -464,8 +464,8 @@ class TestUnarchiveDerivesTheRestoredStart:
             resp = auth_client.post(f"/transfers/{older_id}/unarchive")
 
             assert resp.status_code == 302, _flashes(auth_client)
-            assert _reload(older_id).recurrence_rule.starts_on == _FIRST_INSTALLMENT
-            assert _reload(live_id).recurrence_rule.starts_on == _FIRST_INSTALLMENT
+            assert _reload(older_id).recurrence_rule.newest.starts_on == _FIRST_INSTALLMENT
+            assert _reload(live_id).recurrence_rule.newest.starts_on == _FIRST_INSTALLMENT
 
     def test_a_restored_stop_the_contracts_start_would_pass_refuses_the_unarchive_whole(
         self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
@@ -491,7 +491,7 @@ class TestUnarchiveDerivesTheRestoredStart:
             assert sentence in _flashes(auth_client), _flashes(auth_client)
             still = _reload(archived_id)
             assert still.is_active is False, "the refusal flashed and unarchived anyway"
-            assert still.recurrence_rule.starts_on == _EARLY_START
+            assert still.recurrence_rule.newest.starts_on == _EARLY_START
             assert _live_rows_of(archived_id) == []
 
 
@@ -516,7 +516,7 @@ class TestHardDeletePromotesOnBothArms:
             assert resp.status_code == 302, _flashes(auth_client)
             assert _reload(standing_id) is None
             promoted = _reload(second_id)
-            assert promoted.recurrence_rule.starts_on == _FIRST_INSTALLMENT
+            assert promoted.recurrence_rule.newest.starts_on == _FIRST_INSTALLMENT
             assert promoted.recurrence_rule.end_date == _OWNERS_STOP
 
     def test_the_history_arm_archives_the_standing_payment_and_promotes(
@@ -553,7 +553,7 @@ class TestHardDeletePromotesOnBothArms:
             fallen_back = _reload(standing_id)
             assert fallen_back is not None and fallen_back.is_active is False
             promoted = _reload(second_id)
-            assert promoted.recurrence_rule.starts_on == _FIRST_INSTALLMENT
+            assert promoted.recurrence_rule.newest.starts_on == _FIRST_INSTALLMENT
             assert promoted.recurrence_rule.end_date == _OWNERS_STOP
 
     def test_a_promoted_stop_the_contracts_start_would_pass_refuses_the_delete_whole(
@@ -582,7 +582,7 @@ class TestHardDeletePromotesOnBothArms:
             assert survivor is not None and survivor.is_active is True, (
                 "the refusal flashed and deleted anyway"
             )
-            assert _reload(second_id).recurrence_rule.starts_on == _EARLY_START
+            assert _reload(second_id).recurrence_rule.newest.starts_on == _EARLY_START
 
 
 class TestTheUpdateDoorBoundsASecondTransferByTheLoansStart:
@@ -650,7 +650,9 @@ class TestTheUpdateDoorBoundsASecondTransferByTheLoansStart:
             assert resp.status_code == 302, _flashes(auth_client)
             assert resp.headers["Location"].endswith("/transfers"), _flashes(auth_client)
             assert _flashes(auth_client) == ["Recurring transfer 'One-off' updated."]
-            assert _reload(one_off_id).recurrence_rule.unit_id == ref_cache.recurrence_unit_id(
+            assert _reload(
+                one_off_id,
+            ).recurrence_rule.newest.unit_id == ref_cache.recurrence_unit_id(
                 RecurrenceUnitEnum.PERIOD,
             )
             assert _live_dates_of(one_off_id) == [date(2026, 4, 24), date(2026, 5, 8)]
@@ -786,7 +788,7 @@ class TestTheUpdateDoorReadsTheSeamsIdentity:
             assert resp.headers["Location"].endswith("/transfers"), _flashes(auth_client)
             moved = _reload(older_id)
             assert moved.to_account_id == loan.id
-            assert moved.recurrence_rule.starts_on == _FIRST_INSTALLMENT
+            assert moved.recurrence_rule.newest.starts_on == _FIRST_INSTALLMENT
             assert moved.recurrence_rule.end_date is None, (
                 "the standing branch writes the unbounded rule (R-R77)"
             )
@@ -842,7 +844,7 @@ class TestTheUpdateDoorReDerivesAfterACadenceUnitEdit:
                 calendar_for(seed_user["user"].id),
             )
             db.session.commit()
-            payday = standing.recurrence_rule.starts_on
+            payday = standing.recurrence_rule.newest.starts_on
             assert payday != _FIRST_INSTALLMENT, (
                 "precondition: an every-paycheck rule stores the payday"
             )
@@ -852,5 +854,5 @@ class TestTheUpdateDoorReDerivesAfterACadenceUnitEdit:
             assert resp.status_code == 302, _flashes(auth_client)
             assert resp.headers["Location"].endswith("/transfers"), _flashes(auth_client)
             rule = _reload(standing.id).recurrence_rule
-            assert rule.starts_on == _FIRST_INSTALLMENT
+            assert rule.newest.starts_on == _FIRST_INSTALLMENT
             assert rule.end_date is None

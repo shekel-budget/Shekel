@@ -348,7 +348,7 @@ class RecurrenceGenerationError(ShekelError):
     understood; what it asks for is a walk this step does not implement (a
     business-day shift, whose first author is plan step R8) or one that cannot
     terminate (a non-positive interval, which
-    ``ck_recurrence_rules_positive_interval`` and the write door both refuse,
+    ``ck_recurrence_stretches_positive_interval`` and the write door both refuse,
     so only a hand-built value can carry it).
 
     Raised rather than ignored because both alternatives are worse than an
@@ -770,7 +770,7 @@ def _require_generable(resolved: ResolvedRecurrence) -> None:
     UNCONSTRUCTIBLE rather than by being dropped.**  It checked that
     ``nominal_day`` clamped to the day ``starts_on`` carries -- a pair that says
     one thing twice, which the schema could not fully express and so a guard
-    stood in for.  That step completes ``ck_recurrence_rules_nominal_day`` with
+    stood in for.  That step completes ``ck_recurrence_stretches_nominal_day`` with
     the clamp equality and moves the in-memory half into
     :meth:`~._resolution.ResolvedRecurrence.__post_init__`, so the value cannot
     exist and there is no state for a walk-time fence to catch.  A guard whose
@@ -798,7 +798,7 @@ def _require_generable(resolved: ResolvedRecurrence) -> None:
             f"recurrence interval_n must be positive, got "
             f"{resolved.interval_n}.  A non-positive interval emits the same "
             f"date forever, so this is refused rather than allowed to spin; "
-            f"ck_recurrence_rules_positive_interval and "
+            f"ck_recurrence_stretches_positive_interval and "
             f"app.services.recurrence.resolve both refuse it upstream, so "
             f"only a hand-built value reaches here."
         )

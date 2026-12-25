@@ -146,7 +146,7 @@ def _unit_of(template):
     rule = db.session.query(RecurrenceRule).filter_by(
         transfer_template_id=template.id,
     ).one_or_none()
-    return None if rule is None else rule.unit_id
+    return None if rule is None else rule.newest.unit_id
 
 
 def _due_date_unit_id():
@@ -225,7 +225,7 @@ class TestAnExpenseOrIncomeDefinitionIsRefused:
             assert response.status_code == 302
             assert _flashes(auth_client) == [ONLY_A_TRANSFER_REPEATS_ON_DUE_DATES]
             db.session.expire_all()
-            assert rule.unit_id == months
+            assert rule.newest.unit_id == months
 
 
 class TestAPayrollLineIsRefused:
@@ -497,7 +497,7 @@ class TestTheUpdateDoor:
                 template,
             )
             db.session.commit()
-            assert rule.nominal_day == 31
+            assert rule.newest.nominal_day == 31
             cadence = _due_dates_cadence()
             del cadence["starts_on"]
 
@@ -508,8 +508,8 @@ class TestTheUpdateDoor:
 
             assert response.status_code == 302
             db.session.expire_all()
-            assert rule.unit_id == _due_date_unit_id()
-            assert rule.nominal_day is None
+            assert rule.newest.unit_id == _due_date_unit_id()
+            assert rule.newest.nominal_day is None
 
 
 @pytest.mark.usefixtures("seed_periods")

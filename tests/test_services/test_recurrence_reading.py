@@ -28,7 +28,6 @@ import pytest
 
 from app import ref_cache
 from app.enums import BusinessDayShiftEnum, RecurrenceUnitEnum
-from app.models.recurrence_rule import RecurrenceRule
 from app.models.transaction_template import TransactionTemplate
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import (
@@ -49,6 +48,7 @@ from app.services.recurrence import (
 from app.services.recurrence import _reading
 
 from tests._test_helpers import (
+    bare_rule,
     eras_of,
 )
 from tests.oracles.recurrence_baseline import (
@@ -110,7 +110,7 @@ def _rule(cadence, starts_on=_A_FIRST_OCCURRENCE, *, owner_id=_USER_ID,
     defaults = {
         # 1 rather than the cadence's own interval, because one case below
         # deliberately stores the value
-        # ``ck_recurrence_rules_positive_interval`` refuses and every other
+        # ``ck_recurrence_stretches_positive_interval`` refuses and every other
         # assertion here is about the anchor rather than the rhythm.  A caller
         # that cares states it.
         "interval_n": 1,
@@ -118,10 +118,10 @@ def _rule(cadence, starts_on=_A_FIRST_OCCURRENCE, *, owner_id=_USER_ID,
         "placement_id": ref_cache.period_placement_id(cadence.placement),
         "shift_id": ref_cache.business_day_shift_id(BusinessDayShiftEnum.NONE),
         "starts_on": starts_on,
-        "starts_at_place": FIRST_PLACE_IN_LINE,
+        "from_place": FIRST_PLACE_IN_LINE,
     }
     defaults.update(columns)
-    rule = RecurrenceRule(**defaults)
+    rule = bare_rule(**defaults)
     TransactionTemplate(user_id=owner_id).recurrence_rule = rule
     return rule
 
@@ -466,7 +466,7 @@ class TestItSwallowsNothingElse:
                 for member in RecurrenceUnitEnum
             )
             rule = _rule(MONTHLY)
-            rule.unit_id = highest + 1000
+            rule.newest.unit_id = highest + 1000
 
             with pytest.raises(RecurrenceResolutionError, match="matches no"):
                 resolved_recurrence(rule, calendar)
@@ -497,7 +497,7 @@ class TestItSwallowsNothingElse:
                 for member in RecurrenceUnitEnum
             )
             rule = _rule(MONTHLY)
-            rule.unit_id = highest + 1000
+            rule.newest.unit_id = highest + 1000
 
             with pytest.raises(RecurrenceResolutionError, match="matches no"):
                 resolved_recurrence(rule, empty)
@@ -516,7 +516,7 @@ class TestItSwallowsNothingElse:
                 resolved_recurrence(rule, other)
 
     def test_a_non_positive_interval_still_raises(self, app):
-        """``ck_recurrence_rules_positive_interval``'s reader-side refusal."""
+        """``ck_recurrence_stretches_positive_interval``'s reader-side refusal."""
         with app.app_context():
             calendar = build_calendar()
             rule = _rule(EVERY_N_PERIODS, interval_n=0)

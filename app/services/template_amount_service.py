@@ -594,7 +594,7 @@ def state_an_edits_amount(
         _refuse_a_worked_out_amount(template, amount)
         today = display_today()
         starts = effective_on if effective_on > today else min(
-            today, template.recurrence_rule.starts_on,
+            today, template.recurrence_rule.newest.starts_on,
         )
         standing = _version_in_effect(template, effective_on, series_before)
         if (

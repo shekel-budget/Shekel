@@ -95,10 +95,11 @@ def compute_due_date(
     # The dating itself is the pure leaf the occurrence walk asks too (plan
     # step pay_calendar:C18-a, ruling R-PC86): one body for "the day a row
     # carries", whichever caller holds the rule.
+    terms = rule.newest
     return date_row(
         occurrence, period,
-        unit=unit_member(rule.unit_id),
-        placement=placement_member(rule.placement_id),
+        unit=unit_member(terms.unit_id),
+        placement=placement_member(terms.placement_id),
     )
 
 
@@ -120,7 +121,7 @@ def period_of_occurrence(
     Returns:
         The pay period, or ``None`` when the saved schedule does not reach *occurrence*.
     """
-    return place(occurrence, calendar, placement_member(rule.placement_id))
+    return place(occurrence, calendar, placement_member(rule.newest.placement_id))
 
 
 __all__ = ["compute_due_date", "period_of_occurrence"]

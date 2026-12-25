@@ -514,7 +514,7 @@ class TestTheDayOfMonthAccessor:
         nominal day records a day the month CLAMPED (ruling R-R3), so a date
         that is not its own month's last day leaves no day open; both value
         types refuse the pair in ``__post_init__`` and
-        ``ck_recurrence_rules_nominal_day`` refuses the row.  Nothing falsy can
+        ``ck_recurrence_stretches_nominal_day`` refuses the row.  Nothing falsy can
         reach the accessor because nothing but 29, 30 or 31 beside a
         short-month date can reach it at all.
         """

@@ -37,7 +37,7 @@ from app.services.recurrence._bounds import (
     end_bound_from_columns,
 )
 from app.services.recurrence._picker import MonthReading
-from app.services.recurrence._reading import recurrence_spec_with_cadence
+from app.services.recurrence._stored import recurrence_spec_with_cadence
 from app.services.recurrence._spec import DueOn, RecurrenceSpec
 
 
@@ -250,8 +250,9 @@ class RecurrenceSubmission:
         if rule is None:
             stated = self.starts_on_over(None)
             return today if stated is None else stated
-        stated = self.starts_on_over(rule.starts_on)
-        return today if stated == rule.starts_on else max(stated, today)
+        stored = rule.newest.starts_on
+        stated = self.starts_on_over(stored)
+        return today if stated == stored else max(stated, today)
 
     def changes_the_end(self, rule: RecurrenceRule | None) -> bool:
         """Whether this EDIT states another end than *rule* stores.
@@ -329,7 +330,7 @@ class RecurrenceSubmission:
             interval_n=cadence.interval_n,
             unit=cadence.unit,
             placement=cadence.placement,
-            max_per_month=cadence.ceiling_over(rule.max_per_month),
+            max_per_month=cadence.ceiling_over(rule.newest.max_per_month),
         )
         if isinstance(self.starts_on, date):
             # The date and its reading are replaced TOGETHER, so a stored

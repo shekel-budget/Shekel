@@ -585,8 +585,8 @@ def end_the_old_line(template: TransactionTemplate | TransferTemplate) -> frozen
     Returns:
         The ids of the rows that left, in every scenario.
     """
-    rule = template.recurrence_rule
-    leaving = rows_replaced(template, TakesOver(rule.starts_at_place, rule.starts_on))
+    begins = template.recurrence_rule.newest
+    leaving = rows_replaced(template, TakesOver(begins.from_place, begins.starts_on))
     if isinstance(template, TransferTemplate):
         transfer_service.take_out_of_the_line(leaving)
     else:

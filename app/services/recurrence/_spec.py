@@ -31,10 +31,10 @@ from app.services.recurrence._nominal_day import _require_nominal_day_pair
 #: bound of N holds places ``FIRST_PLACE_IN_LINE`` through N.  A new
 #: schedule's dates start here, and a re-dating keeps every earlier place
 #: where it was and starts the new dates at a later one (ruling#5685), which
-#: ``budget.recurrence_rules.starts_at_place`` records.  Stated in this module
+#: ``budget.recurrence_stretches.from_place`` records.  Stated in this module
 #: because :class:`RecurrenceSpec` defaults to it and :mod:`._resolution`, which
 #: refuses a value below it, imports this module rather than the reverse.
-#: ``ck_recurrence_rules_positive_starts_at_place`` and
+#: ``ck_recurrence_stretches_positive_from_place`` and
 #: ``ck_transactions_positive_place_in_line`` (and its transfer twin) state the
 #: same floor in the table.
 FIRST_PLACE_IN_LINE = 1
@@ -78,7 +78,7 @@ def _require_month_ceiling_pair(
     can act on, which is how a value comes to be maintained by nobody and
     believed by someone.
 
-    The actionable check in front of ``ck_recurrence_rules_max_per_month_unit``
+    The actionable check in front of ``ck_recurrence_stretches_max_per_month_unit``
     (step#2302), which holds a writer of a monthly or yearly rule that never
     reaches this one.
 
@@ -203,9 +203,9 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
             *nominal_day*, on a unit with no month coordinate, and where the
             date does not fit it
             (:func:`~._month_coordinate._require_weekday_reading_pair`), so
-            ``ck_recurrence_rules_weekday_reading``,
-            ``ck_recurrence_rules_weekday_reading_unit`` and
-            ``ck_recurrence_rules_one_month_reading`` are never what refuses
+            ``ck_recurrence_stretches_weekday_reading``,
+            ``ck_recurrence_stretches_weekday_reading_unit`` and
+            ``ck_recurrence_stretches_one_month_reading`` are never what refuses
             one.
         starts_at_place: The place in the schedule's line that *starts_on*'s
             occurrence holds (step#5216, ruling#5685): the line is the
@@ -271,7 +271,7 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
                 f"starts_on.  It is the rule's FIRST OCCURRENCE and carries "
                 f"the cadence's day, its cycle phase and its opening bound "
                 f"(ruling R-R16), so there is nothing left to derive one from; "
-                f"budget.recurrence_rules.starts_on is NOT NULL, and the form "
+                f"budget.recurrence_stretches.starts_on is NOT NULL, and the form "
                 f"collects it whenever a cadence is chosen."
             )
         if self.unit is not RecurrenceUnitEnum.PERIOD:

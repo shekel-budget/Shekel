@@ -277,7 +277,7 @@ class TestContributionPrompt:
             .filter_by(to_account_id=acct.id, user_id=seed_user["user"].id)
             .one()
         )
-        assert template.recurrence_rule.starts_on == todays.start_date
+        assert template.recurrence_rule.newest.starts_on == todays.start_date
         written = (
             db.session.query(Transfer)
             .filter(Transfer.transfer_template_id == template.id)

@@ -257,20 +257,17 @@ def due_date_repeats_into(account_id: int) -> list[TransferTemplate]:
     Returns:
         The definitions, oldest first; ``[]`` when none repeats on its dates.
     """
-    return (
-        db.session.query(TransferTemplate)
+    due_dates = ref_cache.recurrence_unit_id(RecurrenceUnitEnum.DUE_DATE)
+    return [
+        template for template in db.session.query(TransferTemplate)
         .join(
             RecurrenceRule,
             RecurrenceRule.transfer_template_id == TransferTemplate.id,
         )
-        .filter(
-            TransferTemplate.to_account_id == account_id,
-            RecurrenceRule.unit_id
-            == ref_cache.recurrence_unit_id(RecurrenceUnitEnum.DUE_DATE),
-        )
+        .filter(TransferTemplate.to_account_id == account_id)
         .order_by(TransferTemplate.id)
-        .all()
-    )
+        if template.recurrence_rule.newest.unit_id == due_dates
+    ]
 
 
 def active_recurring_transfer_template(

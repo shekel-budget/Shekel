@@ -192,7 +192,7 @@ class TestADeliberateClearIsRefusedOnATransactionTemplate:
             reloaded = db.session.get(TransactionTemplate, template_id)
             assert reloaded.recurrence_rule is not None
             assert reloaded.recurrence_rule.id == rule_id
-            assert reloaded.recurrence_rule.unit_id == ref_cache.recurrence_unit_id(
+            assert reloaded.recurrence_rule.newest.unit_id == ref_cache.recurrence_unit_id(
                 RecurrenceUnitEnum.MONTH,
             )
 

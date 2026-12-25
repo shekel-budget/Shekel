@@ -73,7 +73,7 @@ def _starts(definition):
     """``(date, place)`` the rule stores."""
     db.session.expire_all()
     rule = definition.recurrence_rule
-    return rule.starts_on, rule.starts_at_place
+    return rule.newest.starts_on, rule.newest.from_place
 
 
 def _refused_with(client, definition, sentence, **typed):
@@ -193,7 +193,7 @@ class TestAYearlyBill:
     def _yearly(self, client, seed_user, kind, first):
         """A yearly *kind* whose first occurrence, *first*, is paid."""
         paying = _monthly(seed_user, kind, first)
-        paying.recurrence_rule.interval_n = 12
+        paying.recurrence_rule.newest.interval_n = 12
         db.session.flush()
         for row in _rows(paying).values():
             if row.occurs_on != first:

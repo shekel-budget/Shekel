@@ -567,7 +567,7 @@ class TestAnEditStatesTheOpeningBoundOrSaysNothing:
             template = _template_with_starts_on(
                 seed_user, txn_type, date(2026, 5, 7),
             )
-            before = template.recurrence_rule.starts_on
+            before = template.recurrence_rule.newest.starts_on
 
             auth_client.post(
                 f"/templates/{template.id}",
@@ -586,7 +586,7 @@ class TestAnEditStatesTheOpeningBoundOrSaysNothing:
 
             db.session.expire_all()
             stored = db.session.get(TransactionTemplate, template.id)
-            assert stored.recurrence_rule.starts_on == before
+            assert stored.recurrence_rule.newest.starts_on == before
 
     def test_a_cleared_box_keeps_the_stored_date_rather_than_nulling_it(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -614,7 +614,7 @@ class TestAnEditStatesTheOpeningBoundOrSaysNothing:
             template = _template_with_starts_on(
                 seed_user, txn_type, date(2026, 5, 7),
             )
-            before = template.recurrence_rule.starts_on
+            before = template.recurrence_rule.newest.starts_on
 
             resp = auth_client.post(
                 f"/templates/{template.id}",
@@ -635,7 +635,7 @@ class TestAnEditStatesTheOpeningBoundOrSaysNothing:
             assert resp.status_code == 200
             db.session.expire_all()
             stored = db.session.get(TransactionTemplate, template.id)
-            assert stored.recurrence_rule.starts_on == before
+            assert stored.recurrence_rule.newest.starts_on == before
             assert newest_price(stored) == Decimal("42.00"), (
                 "the rest of the edit must still have landed"
             )

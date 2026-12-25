@@ -114,14 +114,12 @@ class DerivedStop(ABC):
     rather than the ``date``-or-``None`` pair the cached column collapsed it
     to.  That pair spells two of the three alike: a real closing date and a
     window that closed before the definition ever fired are both a ``date``,
-    and telling them apart is what ``ck_recurrence_rules_valid_window`` was
-    drafted for and then held back on (plan ledger row **D35**).  An owner
+    and a CHECK drafted to refuse an end before the start could not tell them apart, so
+    it was held back (plan ledger row **D35**).  An owner
     AUTHORING a stop before a start has made a mistake to report; a loan trued
     to zero before its first installment has an empty window that is CORRECT at
-    nought occurrences, and a CHECK that cannot tell those apart would have
-    turned a true-up into an unhandled ``CheckViolation`` while the column
-    held both.  The CHECK landed at plan step R7d-g, once the column held
-    only what owners author and this value alone carried the derived stop.
+    nought occurrences.  Since plan step R7d-g the column holds only what owners
+    author and this value alone carries the derived stop.
 
     **Every shape answers :meth:`admits`, and this base implements none of
     it.**  A default here -- "a shape that does not recognise the question
@@ -310,10 +308,8 @@ class Empty(DerivedStop):
     A loan originated 2026-06-20 with a ``payment_day`` of 15 owes its first
     installment 2026-07-15; true its balance to zero on 2026-06-21 and it
     retires that day, so the derived window is ``[2026-07-15, 2026-06-21]`` --
-    CORRECT at nought occurrences.  Plan ledger row **D35** carries the same
-    shape as the state that held ``ck_recurrence_rules_valid_window`` back
-    until plan step R7d-g, because a CHECK could not tell it from an owner's
-    mistake while both were stored; it is this VALUE now and never a column.
+    CORRECT at nought occurrences, where an owner's end before a start is a mistake
+    (plan ledger row **D35**); it is this VALUE and never a column.
 
     **This shape is STABLE, and plan step ``recurrence:R7d-h`` is what made it
     so.**  A retired loan's closing bound USED TO BE the read pass's own

@@ -15,7 +15,7 @@ from app.services.recurrence import (
 )
 
 
-#: Every column of ``budget.recurrence_rules`` a CALLER states.  Named once so
+#: Every column of a rule and of its newest terms a CALLER states.  Named once so
 #: :func:`authored_columns` cannot silently stop covering one that is added,
 #: and pinned against the table by
 #: :class:`TestTheAuthoredSurfaceIsWholeAndClosed`.
@@ -38,17 +38,17 @@ from app.services.recurrence import (
 #: that definition's -- so it is neither authored nor derived here; it is not a
 #: column at all, and the two owning FKs that replaced it are
 #: :data:`_OWNING_ARC_COLUMNS`.
-#: **``starts_at_place`` ARRIVED at step#5216** (ruling#5685): where the line's
+#: **Two tables since step#5218**: the end is the line's (``budget.recurrence_rules``)
+#: and the rest is a stretch's (``budget.recurrence_stretches``).
+#: ``from_place`` was ``starts_at_place`` (step#5216, ruling#5685): where the line's
 #: current dates start, which the door writes off the resolved value, and
 #: ``resolve`` carries the spec's across verbatim, so the stored value is the
-#: request's and no schedule rebuild moves it.
-#: **``rhythm_starts_at_place`` ARRIVED at step#5216's task#6405**, and is the one
-#: name here no caller states: the door works out where the current repeat began
-#: from the row it is about to overwrite.  It is listed for what the assertions
-#: built on this list ask, that re-authoring a rule as it stands moves nothing.
-_AUTHORED_COLUMNS = (
-    "end_date", "max_occurrences", "starts_at_place", "rhythm_starts_at_place",
-)
+#: request's and no schedule rebuild moves it.  ``series_number`` is the one
+#: name here no caller states: the door goes on from the prices the rule's terms read
+#: already.  It is listed for what the assertions built on this list ask, that
+#: re-authoring a rule as it stands moves nothing.
+_LINE_COLUMNS = ("end_date", "max_occurrences")
+_AUTHORED_COLUMNS = ("from_place", "series_number")
 
 
 #: The OWNING ARC: which definition this rule belongs to (plan step R-F6).
@@ -105,9 +105,10 @@ _DERIVED_COLUMNS = (
 )
 
 
-#: The two columns the DATABASE assigns, which no caller may author: the
-#: surrogate key and the insert timestamp (``CreatedAtMixin``, server default).
-_DB_ASSIGNED_COLUMNS = frozenset({"id", "created_at"})
+#: The columns the DATABASE or the session assigns, which no caller may author: the
+#: surrogate key, the insert timestamp (``CreatedAtMixin``, server default), and which
+#: line a stretch is of.
+_DB_ASSIGNED_COLUMNS = frozenset({"id", "created_at", "rule_id"})
 
 
 #: RETIRED columns: on the table, written by nobody, read by nobody, awaiting
@@ -134,15 +135,21 @@ _RETIRED_COLUMNS: frozenset[str] = frozenset()
 
 
 def authored_columns(rule: RecurrenceRule) -> dict:
-    """Return every authored column of *rule* as a plain dict.
+    """Return every authored column of *rule* and its newest terms as a plain dict.
 
     Args:
         rule: The rule to read.
 
     Returns:
-        ``{column_name: value}`` over :data:`_AUTHORED_COLUMNS`.
+        ``{column_name: value}`` over :data:`_LINE_COLUMNS` and
+        :data:`_AUTHORED_COLUMNS`, with the first places of all its sets of terms, so a
+        write that dropped or added one shows.
     """
-    return {name: getattr(rule, name) for name in _AUTHORED_COLUMNS}
+    return {
+        **{name: getattr(rule, name) for name in _LINE_COLUMNS},
+        **{name: getattr(rule.newest, name) for name in _AUTHORED_COLUMNS},
+        "terms from": sorted(stretch.from_place for stretch in rule.stretches),
+    }
 
 
 def derived_columns(rule: RecurrenceRule) -> dict:
@@ -154,7 +161,7 @@ def derived_columns(rule: RecurrenceRule) -> dict:
     Returns:
         ``{column_name: value}`` over :data:`_DERIVED_COLUMNS`.
     """
-    return {name: getattr(rule, name) for name in _DERIVED_COLUMNS}
+    return {name: getattr(rule.newest, name) for name in _DERIVED_COLUMNS}
 
 
 def resolved_for(rule: RecurrenceRule) -> ResolvedRecurrence:

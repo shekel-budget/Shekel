@@ -227,7 +227,7 @@ class TestARowRecordsItsOccurrence:
                 rule,
                 replace(
                     recurrence_spec(rule),
-                    starts_on=rule.starts_on.replace(day=19),
+                    starts_on=rule.newest.starts_on.replace(day=19),
                 ),
                 calendar_for(template.user_id),
             )
@@ -442,7 +442,7 @@ class TestARowRecordsItsOccurrence:
                 rule,
                 replace(
                     recurrence_spec(rule),
-                    starts_on=rule.starts_on.replace(day=7),
+                    starts_on=rule.newest.starts_on.replace(day=7),
                 ),
                 calendar_for(template.user_id),
             )

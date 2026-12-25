@@ -155,7 +155,7 @@ class TestTemplateCreate:
                 .one()
             )
             assert template.recurrence_rule is not None
-            assert template.recurrence_rule.starts_on == starts_on
+            assert template.recurrence_rule.newest.starts_on == starts_on
 
     def test_create_a_weekly_template_at_the_interval_ceiling_fires_once(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -196,7 +196,7 @@ class TestTemplateCreate:
                 .filter_by(name="Once In A Long While")
                 .one()
             )
-            assert template.recurrence_rule.interval_n == 2_147_483_647
+            assert template.recurrence_rule.newest.interval_n == 2_147_483_647
             rows = db.session.query(Transaction).filter_by(
                 template_id=template.id, is_deleted=False,
             ).all()

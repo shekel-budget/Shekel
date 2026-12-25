@@ -227,7 +227,7 @@ class TestThePaycheckItFallsInPaysIt:
         A reset of the paydays leaves one there.  A rename moves no bill and stores Nov 28.
         """
         bill = _made(seed_user, kind, EVERY_PERIOD, date(2025, 11, 28), "100.00")
-        bill.recurrence_rule.starts_on = date(2025, 11, 20)
+        bill.recurrence_rule.newest.starts_on = date(2025, 11, 20)
         db.session.commit()
         with _later(auth_client, _JAN_30):
             before = _to_pay(bill, _JAN_30)

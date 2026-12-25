@@ -65,7 +65,13 @@ from app.services._line_dates import endless
 from app.services.balance_at import BalanceContext
 from app.services.line_places import DefinitionLine, dated_rows
 from app.services.new_rhythm import TakesOver, rows_replaced
-from app.services.recurrence import ResolvedRecurrence, occurrences, recurrence_spec
+from app.services.recurrence import (
+    ResolvedRecurrence,
+    occurrences,
+    read_prices_from,
+    recurrence_spec,
+    where_its_repeat_began,
+)
 from app.services.recurring_definition import UnsavedDefinition
 from app.services.template_amount_service import current_series, open_next_series
 
@@ -271,6 +277,7 @@ def begin_the_line(
     """
     series_number = open_next_series(template)
     rule = template.recurrence_rule
+    read_prices_from(rule, series_number)
     resolved = ctx.resolved_for(
         recurrence_spec(rule), UnsavedDefinition(to_account_id=pays_into),
     )
@@ -307,7 +314,7 @@ def price_those_taken_from(
             which reaches no bill already due.
     """
     series_number = current_series(template)
-    begins = template.recurrence_rule.rhythm_starts_at_place
+    begins = where_its_repeat_began(template.recurrence_rule)
     for row in dated_rows(template):
         if (
             row.place_in_line is not None and row.place_in_line >= begins

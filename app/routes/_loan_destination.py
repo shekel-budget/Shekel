@@ -695,7 +695,7 @@ def _refuse_second_transfers_start(
         return None
     # The start the edit LEAVES, through the submission's one merge rule.
     starts_on = submission.starts_on_over(
-        rule.starts_on if rule is not None else None,
+        rule.newest.starts_on if rule is not None else None,
     )
     if starts_on is None:
         return None

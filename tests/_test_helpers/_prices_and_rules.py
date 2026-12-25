@@ -665,6 +665,44 @@ def _cadence_spec(
     )
 
 
+#: The columns of a rule that are its line's own; every other one is its terms'
+#: (``app.models.recurrence_stretch``).
+_LINE_COLUMNS = frozenset({
+    "transaction_template_id", "transfer_template_id", "paycheck_line_id",
+    "end_date", "max_occurrences",
+})
+
+
+def bare_rule(**columns):
+    """Build an unsaved rule and its one set of terms, column by column.
+
+    For a test whose rule must bypass the write door (``recurrence.author_rule``): one whose
+    subject is what the door or the database REFUSES, or a pure one with no database to write
+    through.  Every other test authors one (:func:`make_cadence_rule`).
+
+    Args:
+        **columns: The columns to state, of the line and of its terms alike.  A set of terms
+            that says nothing of where it starts or of its prices starts at the line's first
+            place, in the first series, as a new schedule's does.
+
+    Returns:
+        The unsaved :class:`~app.models.recurrence_rule.RecurrenceRule`, whose ``newest`` is
+        its one :class:`~app.models.recurrence_stretch.RecurrenceStretch`.
+    """
+    # Pylint: ``import-outside-toplevel`` -- see the module's first import of an app model.
+    # pylint: disable=import-outside-toplevel
+    from app.models.recurrence_rule import RecurrenceRule
+    from app.models.recurrence_stretch import RecurrenceStretch
+    terms = {
+        "from_place": 1, "series_number": 1,
+        **{name: said for name, said in columns.items() if name not in _LINE_COLUMNS},
+    }
+    return RecurrenceRule(
+        stretches=[RecurrenceStretch(**terms)],
+        **{name: said for name, said in columns.items() if name in _LINE_COLUMNS},
+    )
+
+
 def make_cadence_rule(owner, cadence, **kwargs):
     """Author one rule of a stated CADENCE ONTO *owner*, through the write door.
 

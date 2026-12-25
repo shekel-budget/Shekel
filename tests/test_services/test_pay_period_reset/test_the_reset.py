@@ -377,7 +377,7 @@ class TestResetHappyPath:
                 calendar_for(user_id),
             )
             db.session.commit()
-            assert rule.starts_on == stated_start
+            assert rule.newest.starts_on == stated_start
             assert stated_start < _NEW_START
 
             pay_period_admin.reset_pay_periods(
@@ -387,7 +387,7 @@ class TestResetHappyPath:
             db.session.commit()
 
             rule = db.session.get(RecurrenceRule, rule.id)
-            assert rule.starts_on == stated_start
+            assert rule.newest.starts_on == stated_start
 
     def test_every_n_rule_rephased_onto_new_schedule(self, app, db, seed_user):
         """An EVERY_N_PERIODS rule re-phases onto the rebuilt schedule.

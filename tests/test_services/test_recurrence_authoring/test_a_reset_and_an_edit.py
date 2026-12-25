@@ -78,14 +78,14 @@ class TestScheduleRebuildRepoint:
         # have carried the stale date into the leaf that makes it
         # authoritative.
         new_calendar = calendar_for(user_id)
-        assert rule.starts_on == date(2026, 1, 2)
+        assert rule.newest.starts_on == date(2026, 1, 2)
         assert resolve(
             recurrence_spec(rule), new_calendar,
         ).starts_on == date(2027, 3, 5)
 
         reauthor_rule(rule, recurrence_spec(rule), new_calendar)
         db.session.flush()
-        assert rule.starts_on == date(2027, 3, 5), (
+        assert rule.newest.starts_on == date(2027, 3, 5), (
             "a rule REWRITTEN after the rebuild must pick the new schedule up"
         )
         assert_reauthoring_changes_nothing(rule)
@@ -125,7 +125,7 @@ class TestScheduleRebuildRepoint:
         )
         db.session.flush()
 
-        assert rule.starts_on == stated_start
+        assert rule.newest.starts_on == stated_start
         assert resolved_for(rule).starts_on == stated_start
 
     def test_a_reset_re_phases_an_every_n_rule_through_the_new_schedule(
@@ -199,7 +199,7 @@ class TestScheduleRebuildRepoint:
             bare_expense_template(db.session, seed_user),
         )
         db.session.flush()
-        assert rule.starts_on == seed_periods[0].start_date
+        assert rule.newest.starts_on == seed_periods[0].start_date
         assert resolved_for(rule).starts_on == seed_periods[0].start_date
         before = authored_columns(rule)
 

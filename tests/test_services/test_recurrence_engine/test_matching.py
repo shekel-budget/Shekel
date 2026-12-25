@@ -269,7 +269,7 @@ class TestMatchPeriodsEdgeCases:
         that replaced it.
         """
         rule = build_rule(cadence=MONTHLY)
-        rule.unit_id = 99999
+        rule.newest.unit_id = 99999
         effective_from = biweekly_periods[0].start_date
 
         with pytest.raises(RecurrenceResolutionError, match="99999"):
@@ -411,7 +411,7 @@ class TestMatchPeriodsEdgeCaseSafety:
     differs by field:
 
       * ``interval_n`` is NOT NULL with CHECK ``> 0``
-        (``ck_recurrence_rules_positive_interval``), so an invalid 0 / None
+        (``ck_recurrence_stretches_positive_interval``), so an invalid 0 / None
         is a programming error: 0 is REFUSED, naming the value, and ``None``
         raises ``TypeError`` at the same check -- neither is coerced to 1,
         which would mis-generate on every period instead of every N.
@@ -441,7 +441,7 @@ class TestMatchPeriodsEdgeCaseSafety:
     ):
         """interval_n=0 is refused, naming the value (fail-loud, no coercion).
 
-        ``ck_recurrence_rules_positive_interval`` + NOT NULL make a persisted
+        ``ck_recurrence_stretches_positive_interval`` + NOT NULL make a persisted
         interval_n=0 impossible, so reaching the matcher with 0 means an
         invalid in-memory rule (a programming error).  It used to surface as a
         bare ``ZeroDivisionError`` from the phase modulo; the resolution door

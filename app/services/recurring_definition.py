@@ -23,8 +23,7 @@ bound's own column, so one column held two facts and every reader was trusting
 that some earlier write was recent enough (plan ledger row **D35**).  That is
 ``CLAUDE.md`` rule 14's stored-and-derived case, and the remedy is to delete a
 home rather than keep two in step -- which plan step R7d-g did: the writers
-are gone, the cache is NULLed (ruling **R-R80**) and
-``ck_recurrence_rules_valid_window`` holds on every row.
+are gone and the cache is NULLed (ruling **R-R80**).
 
 Deleting it left five surfaces that each need the conjunction: generation,
 this surface's next date, its cadence sentence, the ``/obligations`` and

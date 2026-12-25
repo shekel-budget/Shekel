@@ -43,10 +43,10 @@ def repeats_on_paydays(definition: TransferTemplate) -> bool:
     Returns:
         ``True`` for a repeat counted in paydays.
     """
-    repeat = definition.recurrence_rule
+    rule = definition.recurrence_rule
     return (
-        repeat is not None
-        and repeat.unit_id == ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD)
+        rule is not None
+        and rule.newest.unit_id == ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD)
     )
 
 

@@ -41,6 +41,7 @@ from urllib.parse import parse_qs, urlsplit
 from _recurrence_form_cadence import COVERING, _choose_placement
 from _recurrence_form_kit import (
     DEV_BASE_URL,
+    NEWEST_TERMS,
     POST_SPACING_SECONDS,
     _check,
     _leave_date,
@@ -687,9 +688,10 @@ def _check_stored(kind: str, definition_id: str, rows_table: str) -> None:
         ("transaction_template_id", "template_id") if kind == "transaction"
         else ("transfer_template_id", "transfer_template_id")
     )
-    rule = _sql("SELECT starts_on, coalesce(nominal_day::text, ''), "
-                "coalesce(weekday_reading, '') FROM budget.recurrence_rules "
-                f"WHERE {rule_link} = {int(definition_id)}")
+    rule = _sql("SELECT s.starts_on, coalesce(s.nominal_day::text, ''), "
+                "coalesce(s.weekday_reading, '') FROM budget.recurrence_rules r "
+                f"JOIN {NEWEST_TERMS} s ON s.rule_id = r.id "
+                f"WHERE r.{rule_link} = {int(definition_id)}")
     _check(f"{kind} WT: the rule stores Nov 17, no nominal day, and the from-start reading",
            rule == [f"{THIRD_TUESDAY}||from_start"], str(rule))
     due = _sql(f"SELECT due_date FROM budget.{rows_table} "

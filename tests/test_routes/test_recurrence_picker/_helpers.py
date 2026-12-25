@@ -9,13 +9,12 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import BusinessDayShiftEnum, RecurrenceUnitEnum, TxnTypeEnum
 from app.extensions import db
-from app.models.recurrence_rule import RecurrenceRule
 from app.models.ref import AccountType, RecurrenceUnit
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import account_service
 from app.services.recurrence import modelled_unit
-from tests._test_helpers import state_template_price, leftover_answer_for
+from tests._test_helpers import bare_rule, leftover_answer_for, state_template_price
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
@@ -195,7 +194,7 @@ def _rule_on_cadence(owner, cadence, interval_n=None, unit_id=None):
         The flushed :class:`~app.models.recurrence_rule.RecurrenceRule`.
     """
     own_interval = 1 if cadence.interval_n is None else cadence.interval_n
-    rule = RecurrenceRule(
+    rule = bare_rule(
         interval_n=own_interval if interval_n is None else interval_n,
         unit_id=(
             ref_cache.recurrence_unit_id(cadence.unit) if unit_id is None

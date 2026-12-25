@@ -149,11 +149,11 @@ def _changed(client, definition, **typed):
 
 def _refused(client, definition, **typed):
     """Save the edit, assert it changed nothing, and answer the page it lands on."""
-    before = _stored(definition), definition.recurrence_rule.unit_id, _live_dates(definition)
+    before = _stored(definition), definition.recurrence_rule.newest.unit_id, _live_dates(definition)
     page = _edit(client, definition, **typed).data.decode()
     db.session.expire_all()
     assert before == (
-        _stored(definition), definition.recurrence_rule.unit_id, _live_dates(definition),
+        _stored(definition), definition.recurrence_rule.newest.unit_id, _live_dates(definition),
     )
     return page
 
@@ -206,7 +206,7 @@ class TestWhereItStarts:
 
         _changed(auth_client, own, **_repeats(_EVERY_PAYCHECK))
 
-        assert own.recurrence_rule.starts_on == _APR_10
+        assert own.recurrence_rule.newest.starts_on == _APR_10
         assert _live_dates(own) == [
             date(2026, 1, 25), date(2026, 2, 25), date(2026, 3, 25),
             _APR_10, _APR_24, _MAY_8,

@@ -250,7 +250,7 @@ def _unit_the_edit_leaves(
     if submission.mentions_the_cadence:
         return named_unit(submission)
     rule = template.recurrence_rule
-    return None if rule is None else modelled_unit(rule.unit_id)
+    return None if rule is None else modelled_unit(rule.newest.unit_id)
 
 
 def _first_template_fk_refusal(template, data, submission: RecurrenceSubmission):

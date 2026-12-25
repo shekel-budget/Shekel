@@ -344,8 +344,8 @@ class TestAnUnreadableRuleCannotBeDestroyedBySavingIt:
             # The SAME rule row, re-pointed -- not a new one, so every
             # generated row keeps its lineage.
             assert reloaded.recurrence_rule.id == rule_id
-            assert reloaded.recurrence_rule.unit_id == month_id
+            assert reloaded.recurrence_rule.newest.unit_id == month_id
             # The repaired rule fires on the date the form stated, which is
             # the whole of what it says about its cycle since plan step
             # R7c-c: the day and the month are that date's.
-            assert reloaded.recurrence_rule.starts_on == date(2026, 9, 1)
+            assert reloaded.recurrence_rule.newest.starts_on == date(2026, 9, 1)

@@ -247,17 +247,10 @@ def refuse_inverted_window(
     :func:`~app.services.next_due.settle_next_due`): a date past the end is refused in
     that box's words.  This grades what it leaves, a loan's own payment included.
 
-    **``ck_recurrence_rules_valid_window`` stands behind both doors since plan
-    step R7d-g**, and it is neither door's way of saying no: it refuses an
-    inverted STORED pair at the flush as an ``IntegrityError``, which is a 500
-    and not a sentence.  This door grades the authored pair before any write;
-    the write door grades the pair it would store before its first assignment
+    **This door grades the authored pair before any write; the write door grades the
+    pair it would store before its first assignment**
     (:class:`~app.services.recurrence.EmptyAuthoredWindowError`).  They are
-    different pairs, as the paragraphs below show.  The CHECK was held back
-    until R7d-g on a developer ruling (2026-08-15): the columns carried
-    DERIVED loan-payment windows beside authored ones, and an empty derived
-    window was a correct answer a constraint could not tell from a user's
-    mistake.  Nothing derived is stored there now.  See
+    different pairs, as the paragraphs below show.  See
     :func:`~app.services.recurrence.end_bound_before_start_message`, which every
     door words the refusal with.
 

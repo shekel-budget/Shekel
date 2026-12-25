@@ -42,7 +42,7 @@ import pytest
 import sqlalchemy as sa
 
 from app.extensions import db
-from tests._test_helpers import bare_expense_template
+from tests._test_helpers import bare_expense_template, put_the_terms_back_on_the_rule
 # The guards, IMPORTED rather than loaded from a revision by filename.
 from migrations.versions import (  # noqa: E501  pylint: disable=line-too-long
     b6d41f0a9c27_the_two_axis_columns_become_authoritative as _R7CB,
@@ -68,6 +68,16 @@ def _ref_id(table: str, name: str) -> int:
         sa.text(f"SELECT id FROM ref.{table} WHERE name = :name"),
         {"name": name},
     ).scalar_one()
+
+
+@pytest.fixture(autouse=True)
+def _the_terms_are_on_the_rule(app, db, seed_user):
+    """Every guard reads the rule's own columns, which step#5218 moved to another table.
+
+    The owner is made first: recording their paydays reads their rules.
+    """
+    del app, seed_user
+    put_the_terms_back_on_the_rule(db.session)
 
 
 def _plant_rule(seed_user, starts_on, nominal_day=None):

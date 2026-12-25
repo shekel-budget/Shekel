@@ -104,6 +104,7 @@ AUDITED_TABLES: tuple[tuple[str, str], ...] = (
     ("budget", "paycheck_leftover_choices"),
     ("budget", "rate_history"),
     ("budget", "recurrence_rules"),
+    ("budget", "recurrence_stretches"),
     ("budget", "savings_goals"),
     ("budget", "scenarios"),
     ("budget", "statement_imports"),

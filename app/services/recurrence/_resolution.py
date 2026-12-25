@@ -151,13 +151,13 @@ from app.utils.leftover import EnvelopePaychecks
 if TYPE_CHECKING:  # pragma: no cover -- typing only: _placement imports this module
     from app.services.recurrence._placement import OccurrencePlacement
 
-#: The floor ``ck_recurrence_rules_positive_max_per_month`` bounds its column
+#: The floor ``ck_recurrence_stretches_positive_max_per_month`` bounds its column
 #: to (plan step salary:R15-a).  A ceiling of zero would be a rule that never
 #: fires spelled as a cadence, which is the ``Once`` shape plan step R2e-3
 #: deleted; "no ceiling" is ``NULL`` and nothing else.
 _MAX_PER_MONTH_MIN = 1
 
-#: The window ``ck_recurrence_rules_starts_on_range`` bounds its column to, and
+#: The window ``ck_recurrence_stretches_starts_on_range`` bounds its column to, and
 #: the one both template schemas bound their ``starts_on`` field with.  Read
 #: from the application's own calendar vocabulary rather than restated, so the
 #: door, the schemas and the CHECK cannot come to disagree about how far the
@@ -238,7 +238,7 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             at a place on the same numbering, so "after 12 times" re-dated
             from the 6th place walks 7 more.  At least
             :data:`FIRST_PLACE_IN_LINE`.
-            The rule stores it (``budget.recurrence_rules.starts_at_place``)
+            The rule stores it (``budget.recurrence_stretches.from_place``)
             and :func:`resolve` carries the spec's across verbatim.
         placement: How an occurrence DATE maps onto the pay period a row lives
             in.  The axis today's Monthly and Monthly First patterns differ on.
@@ -295,7 +295,7 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             (:func:`~._month_coordinate._require_weekday_reading_pair`).
             **Read it through :attr:`month_coordinate`**, as *nominal_day*.
             :func:`resolve` carries :class:`RecurrenceSpec`'s verbatim, and
-            ``budget.recurrence_rules.weekday_reading`` stores it.
+            ``budget.recurrence_stretches.weekday_reading`` stores it.
         books_opened_on: The latest day the books start across every
             account the definition moves money in, or ``None`` for no
             floor (ruling **R-PC85**, plan step ``pay_calendar:C18-a``).  **The
@@ -646,7 +646,7 @@ def _require_authored_domains(spec: RecurrenceSpec) -> None:
 
     **``max_per_month`` JOINED it at plan step salary:R15-a**, the same kind
     of refusal for the same kind of reason: the door writes it verbatim into a
-    column carrying ``ck_recurrence_rules_positive_max_per_month``, and a
+    column carrying ``ck_recurrence_stretches_positive_max_per_month``, and a
     ceiling of zero would reach the flush as an ``IntegrityError`` -- or,
     unguarded, be a rule that never fires spelled as a cadence.
 
@@ -666,7 +666,7 @@ def _require_authored_domains(spec: RecurrenceSpec) -> None:
             f"recurrence max_per_month must be NULL or at least "
             f"{_MAX_PER_MONTH_MIN}, got {ceiling} for a {spec.unit!r} "
             f"recurrence (user {spec.user_id}).  It is written to a column "
-            f"carrying ck_recurrence_rules_positive_max_per_month, so letting "
+            f"carrying ck_recurrence_stretches_positive_max_per_month, so letting "
             f"it through would raise an unhandled IntegrityError at the "
             f"flush; and a ceiling of zero would be a rule that never fires "
             f"spelled as a cadence, which is the Once shape plan step R2e-3 "
@@ -696,7 +696,7 @@ def _require_authored_start_window(spec: RecurrenceSpec) -> None:
     invented here: :data:`~app.schemas.validation._helpers.EFFECTIVE_DATE_MIN`
     and ``_MAX`` bound how far its calendar reaches, the two template schemas
     bound ``starts_on`` with them, and
-    ``ck_recurrence_rules_starts_on_range`` mirrors them on the column for a
+    ``ck_recurrence_stretches_starts_on_range`` mirrors them on the column for a
     writer that never sees a schema.  Stating it HERE as well is what closes
     the door the schema does not stand in front of -- the preview reads query
     args, and its docstring's rule is that every bound lives on the column and
@@ -715,7 +715,7 @@ def _require_authored_start_window(spec: RecurrenceSpec) -> None:
         f"recurrence starts_on must fall between {_STARTS_ON_MIN} and "
         f"{_STARTS_ON_MAX}, got {spec.stated_day} for a {spec.unit!r} "
         f"recurrence (user {spec.user_id}).  It is written to a column "
-        f"carrying ck_recurrence_rules_starts_on_range, and a date near the "
+        f"carrying ck_recurrence_stretches_starts_on_range, and a date near the "
         f"end of the representable range overflows the pay calendar's forward "
         f"projection -- an OverflowError from outside this package's error "
         f"hierarchy rather than a refusal naming the field."
@@ -725,7 +725,7 @@ def _require_authored_start_window(spec: RecurrenceSpec) -> None:
 def _first_occurrence(spec: RecurrenceSpec, calendar: PayCalendar) -> date:
     """Return the date this recurrence FIRST fires on, for any unit.
 
-    **The value ``budget.recurrence_rules.starts_on`` holds** (ruling
+    **The value ``budget.recurrence_stretches.starts_on`` holds** (ruling
     **R-R16**), and for every unit but the paycheck it is simply what the
     caller authored: a calendar cadence names its own dates, so the first one
     is a fact about the rule rather than about the owner's schedule.  For the

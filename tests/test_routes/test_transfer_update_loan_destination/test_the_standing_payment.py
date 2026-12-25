@@ -30,7 +30,7 @@ class TestTheStandingPaymentCannotChangeDestination:
         """Return the loan's COMMITTED standing payment and its stored start."""
         template = make_loan_payment_template(db.session, seed_user, loan)
         db.session.commit()
-        return template, template.recurrence_rule.starts_on
+        return template, template.recurrence_rule.newest.starts_on
 
     @pytest.mark.parametrize("elsewhere", ["savings", "another loan"])
     def test_moved_off_its_loan_is_refused(
@@ -66,7 +66,7 @@ class TestTheStandingPaymentCannotChangeDestination:
         )
         template = _reload(template)
         assert template.to_account_id == loan.id
-        assert template.recurrence_rule.starts_on == stored_start
+        assert template.recurrence_rule.newest.starts_on == stored_start
         assert _generated_into(destination) == []
 
     def test_a_settings_carrying_second_payment_may_not_move_either(
@@ -132,7 +132,7 @@ class TestTheStandingPaymentCannotChangeDestination:
         )
         template = _reload(template)
         assert template.to_account_id == loan.id
-        assert template.recurrence_rule.starts_on == stored_start
+        assert template.recurrence_rule.newest.starts_on == stored_start
 
     def test_a_second_transfer_into_a_paid_loan_may_move(
         self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
@@ -187,7 +187,7 @@ class TestTheStandingPaymentCannotChangeDestination:
         template = _reload(template)
         assert template.name == renamed, _flashes(auth_client)
         assert template.to_account_id == loan.id
-        assert template.recurrence_rule.starts_on == stored_start
+        assert template.recurrence_rule.newest.starts_on == stored_start
 
 
 class TestTheDestinationIsOwnerCheckedBeforeItIsRead:
@@ -211,7 +211,7 @@ class TestTheDestinationIsOwnerCheckedBeforeItIsRead:
         foreign_loan = _mortgage(seed_second_user, name="Not Yours")
         savings = _savings(seed_user)
         template = _recurring_into(seed_user, savings)
-        stored_start = template.recurrence_rule.starts_on
+        stored_start = template.recurrence_rule.newest.starts_on
 
         def _never(account_id):
             raise AssertionError(
@@ -234,4 +234,4 @@ class TestTheDestinationIsOwnerCheckedBeforeItIsRead:
         )
         template = _reload(template)
         assert template.to_account_id == savings.id
-        assert template.recurrence_rule.starts_on == stored_start
+        assert template.recurrence_rule.newest.starts_on == stored_start

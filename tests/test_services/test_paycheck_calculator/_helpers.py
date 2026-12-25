@@ -130,10 +130,11 @@ class FakeRule:
         self.weekday_reading = None
         self.end_date = None
         self.max_occurrences = None
-        # The column step#5216 (task#5687) added, which ``recurrence_spec``
-        # carries off every row: where the line's current dates start, the
-        # line's first place on every migrated line's rule.
-        self.starts_at_place = FIRST_PLACE_IN_LINE
+        # Where the line's one set of terms starts, its first place, which
+        # ``recurrence_spec`` carries off the newest set (step#5218).  This stands for
+        # both rows, so its newest terms are its own.
+        self.from_place = FIRST_PLACE_IN_LINE
+        self.newest = self
 
 
 def twenty_four_rule(starts_on, **kwargs):

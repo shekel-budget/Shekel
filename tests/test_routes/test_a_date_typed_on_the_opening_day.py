@@ -118,8 +118,8 @@ def test_today_is_refused_and_says_why(
     assert _COUNTED in html.unescape(_edit(auth_client, definition, **typed).data.decode())
 
     assert _line(definition, seed_periods) == before
-    assert definition.recurrence_rule.starts_on == first
-    assert definition.recurrence_rule.unit_id == int(
+    assert definition.recurrence_rule.newest.starts_on == first
+    assert definition.recurrence_rule.newest.unit_id == int(
         _repeats(RecurrenceUnitEnum.MONTH)["recurrence_unit"],
     )
 

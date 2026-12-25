@@ -27,6 +27,7 @@ from app.services.recurrence import RecurrenceSpec, author_rule
 from tests._test_helpers import (
     create_account_of_type,
     load_migration_module,
+    put_the_terms_back_on_the_rule,
     run_migration_callable,
 )
 
@@ -77,17 +78,17 @@ class TestTheWriteDoorStoresTheStart:
         with app.app_context():
             rule = _due_date_payment(seed_user)
 
-            assert rule.unit_id == ref_cache.recurrence_unit_id(
+            assert rule.newest.unit_id == ref_cache.recurrence_unit_id(
                 RecurrenceUnitEnum.DUE_DATE,
             )
-            assert rule.starts_on == date(2026, 12, 4)
-            assert rule.interval_n == 1
-            assert rule.nominal_day is None
-            assert rule.max_per_month is None
+            assert rule.newest.starts_on == date(2026, 12, 4)
+            assert rule.newest.interval_n == 1
+            assert rule.newest.nominal_day is None
+            assert rule.newest.max_per_month is None
 
 
 class TestTheMigration:
-    """Down and up again on this test's clone."""
+    """Down and up again on this test's clone, a rule's unit back on the rule for it."""
 
     def test_the_downgrade_deletes_the_row_and_the_upgrade_restores_it(
         self, app, seed_user,
@@ -96,6 +97,7 @@ class TestTheMigration:
         with app.app_context():
             assert seed_user
             assert _unit_rows() == 1
+            put_the_terms_back_on_the_rule(db.session)
 
             run_migration_callable(_MIGRATION.downgrade, db.session)
             assert _unit_rows() == 0
@@ -109,10 +111,11 @@ class TestTheMigration:
     ):
         """It names the rule and deletes nothing."""
         with app.app_context():
-            rule = _due_date_payment(seed_user)
+            rule_id = _due_date_payment(seed_user).id
+            put_the_terms_back_on_the_rule(db.session)
 
             with pytest.raises(
-                RuntimeError, match=rf"recurrence rules {rule.id} repeat by it",
+                RuntimeError, match=rf"recurrence rules {rule_id} repeat by it",
             ):
                 run_migration_callable(_MIGRATION.downgrade, db.session)
 

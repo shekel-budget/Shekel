@@ -47,7 +47,6 @@ import pytest
 from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum, TxnTypeEnum
 from app.extensions import db
-from app.models.recurrence_rule import RecurrenceRule
 from app.models.template_amount_version import TemplateAmountVersion
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
@@ -55,9 +54,10 @@ from app.services import obligations_aggregator, recurring_view
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import PayCadence, calendar_for
 from app.services.pay_rhythm import FixedDays
-from app.services.recurrence import FIRST_PLACE_IN_LINE, RecurrenceResolutionError
+from app.services.recurrence import RecurrenceResolutionError
 from app.utils.money import MONTHS_PER_YEAR
 from tests._test_helpers import (
+    bare_rule,
     make_cadence_rule,
     read_pass_over_paydays,
     state_template_price,
@@ -184,7 +184,7 @@ def _fake_template(
             series_number=1, id=_STAND_IN_TEMPLATE, effective_date=None, amount=amount,
         ),
     ]
-    template.recurrence_rule = RecurrenceRule(
+    template.recurrence_rule = bare_rule(
         unit_id=unit_id,
         interval_n=interval_n,
         starts_on=_SCHEDULE_START,
@@ -196,7 +196,6 @@ def _fake_template(
         end_date=end_date,
         max_occurrences=None,
         max_per_month=None,
-        starts_at_place=FIRST_PLACE_IN_LINE,
     )
     return template
 

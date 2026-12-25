@@ -9,13 +9,15 @@ a package whose private modules are fenced by ``shekel-private-module-import``
 What a rule AUTHORS, and nothing else
 --------------------------------------
 
-``budget.recurrence_rules`` states its recurrence in SIX columns: ``interval_n``,
-``unit_id``, ``placement_id``, ``shift_id``, ``starts_on`` and the 0-or-1
-``nominal_day``.  A caller states the same thing (:class:`RecurrenceSpec`) and
-every reader takes it from there.  That is the END of plan step R7c's expand /
-migrate / contract: **R7c-a** added the columns and had the write door keep them
-in step while nothing read them, **R7c-b** moved every reader across and gave the
-form one date to collect, **R7c-c** dropped the closed set.
+``budget.recurrence_rules`` holds one repeating definition's line of occurrences and when
+it ends.  Each ``budget.recurrence_stretches`` row holds one set of the terms the line has
+had, from the first occurrence it governs (step#5218): ``interval_n``,
+``unit_id``, ``placement_id``, ``shift_id``, ``starts_on``, the 0-or-1
+``nominal_day`` and ``weekday_reading``, and ``max_per_month``.  A caller states the same
+thing (:class:`RecurrenceSpec`) and every reader takes it from there.  One representation
+is the END of plan step R7c's expand / migrate / contract: **R7c-a** added the columns and
+had the write door keep them in step while nothing read them, **R7c-b** moved every reader
+across and gave the form one date to collect, **R7c-c** dropped the closed set.
 
 **There is no encoding left.**  ``pattern_id``, ``day_of_month``,
 ``month_of_year``, ``start_date``, ``start_period_id`` and ``offset_periods``
@@ -56,7 +58,7 @@ What this package offers
   meaning.  No Flask, no ORM, no clock, no database read.
   Its ``starts_on`` is the rule's FIRST OCCURRENCE, with ONE meaning for every
   unit (ruling **R-R16**, plan ledger row **D28**), and it is what
-  ``budget.recurrence_rules.starts_on`` holds.  ``anchor_date`` and the
+  ``budget.recurrence_stretches.starts_on`` holds.  ``anchor_date`` and the
   standalone ``first_occurrence`` went at plan step R7c-b: that field was the
   first occurrence for a calendar cadence and the opening BOUND for a
   pay-period one (row **D6**), so one name meant two things and a second
@@ -165,8 +167,10 @@ What lives where
   it (:class:`CardDays`, :class:`RowsComeOn`), and the one rule of what that day
   does to the row's date (:func:`~app.utils.due_days.day_on_a_card`, ruling#4836 /
   ruling#4837).
-* ``_reading`` -- the READ door: a stored rule's authored state, its
-  occurrences, and the projection onto periods.  Its own module rather than a
+* ``_stored`` -- what a rule's rows SAY, back out as the values that authored
+  them: its newest terms, its end, and where the way it repeats now began.
+* ``_reading`` -- the READ door: what a stored rule means against its owner's
+  schedule, its occurrences, and the projection onto periods.  Its own module rather than a
   line in ``_authoring`` because reading is not writing -- and because
   ``_authoring`` carries the session while nothing here needs one -- and
   rather than a line in ``_occurrence`` because that module is pure by
@@ -207,6 +211,7 @@ from app.services.recurrence._authoring import (
     RecurrenceOwner,
     author_rule,
     build_transient_rule,
+    read_prices_from,
     reauthor_rule,
 )
 from app.services.recurrence._bounds import (
@@ -293,18 +298,13 @@ from app.services.recurrence._placement import (
 )
 from app.services.recurrence._reading import (
     RuleReading,
-    cadence_of,
     has_ended,
     placed_occurrences,
     placed_periods,
     read_rule,
-    recurrence_spec,
-    recurrence_spec_with_cadence,
     resolved_recurrence,
     resolved_spec,
     rule_occurrences,
-    scheduling_day_of_month,
-    stored_cadence,
 )
 from app.services.recurrence._resolution import (
     ResolvedRecurrence,
@@ -316,6 +316,14 @@ from app.services.recurrence._spec import (
     RecurrenceSpec,
 )
 from app.services.recurrence._row_date import compute_due_date, period_of_occurrence
+from app.services.recurrence._stored import (
+    cadence_of,
+    recurrence_spec,
+    recurrence_spec_with_cadence,
+    scheduling_day_of_month,
+    stored_cadence,
+    where_its_repeat_began,
+)
 from app.services.recurrence._submission import (
     UNSET,
     RecurrenceSubmission,
@@ -459,4 +467,5 @@ __all__ = [
     "takes_a_monthly_limit",
     "weekday_reading_choices",
     "weekday_reading_options",
+    "where_its_repeat_began",
 ]

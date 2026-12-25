@@ -208,7 +208,7 @@ class PayEra(UserScopedMixin, CreatedAtMixin, db.Model):
                           it -- 29, 30 or 31 -- and NULL otherwise, so the
                           meant day never decays: an era opening 2026-02-28
                           meaning the 31st projects 03-31, 04-30, 05-31.
-                          The shape ``budget.recurrence_rules.nominal_day``
+                          The shape ``budget.recurrence_stretches.nominal_day``
                           gives a rule (ruling ``recurrence:R-R3``), under
                           the same three-conjunct CHECK
                           (``ck_pay_eras_nominal_day``): presence IMPLIES the

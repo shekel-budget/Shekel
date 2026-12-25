@@ -732,24 +732,20 @@ def _rules_by_paycheck(user_id: int) -> list[RecurrenceRule]:
         The rules, one whose stored cadence the application cannot read left out: it has
         no dates until its owner chooses another.
     """
+    by_paycheck = ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD)
     return [
         rule for rule in db.session.query(RecurrenceRule)
         .outerjoin(RecurrenceRule.transaction_template)
         .outerjoin(RecurrenceRule.transfer_template)
         .outerjoin(RecurrenceRule.paycheck_line)
         .outerjoin(SalaryProfile, PaycheckLine.salary_profile_id == SalaryProfile.id)
-        .filter(
-            RecurrenceRule.unit_id == ref_cache.recurrence_unit_id(
-                RecurrenceUnitEnum.PERIOD,
-            ),
-            or_(
-                TransactionTemplate.user_id == user_id,
-                TransferTemplate.user_id == user_id,
-                SalaryProfile.user_id == user_id,
-            ),
-        )
+        .filter(or_(
+            TransactionTemplate.user_id == user_id,
+            TransferTemplate.user_id == user_id,
+            SalaryProfile.user_id == user_id,
+        ))
         .order_by(RecurrenceRule.id)
-        if stored_cadence(rule) is not None
+        if rule.newest.unit_id == by_paycheck and stored_cadence(rule) is not None
     ]
 
 

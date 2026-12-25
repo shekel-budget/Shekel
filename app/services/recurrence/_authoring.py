@@ -14,18 +14,24 @@ The shape that leaves nothing for a writer to get half-right:
 * a caller states what it AUTHORS
   (:class:`~app.services.recurrence.RecurrenceSpec` -- a cadence since plan
   step R7b, never a closed-set pattern id, and never a column);
-* :func:`_author` writes that whole spec, and it is the only function in the
-  application that assigns a column of ``budget.recurrence_rules``;
+* :func:`_author` writes that whole spec, and nothing outside this module assigns a
+  column of ``budget.recurrence_rules`` or of ``budget.recurrence_stretches``;
 * every value derived on write is taken from the same
   :func:`~app.services.recurrence.resolve` call that validates the spec --
   never from the payload, which is what closes defect D1.
+
+**A write starts at a place and leaves every earlier one alone** (step#5218,
+**ruling#5374**).  The spec's ``starts_at_place`` is the first occurrence its terms govern;
+the terms before it stay stored, so a bill planned under them can be worked out again with
+no row to say when it was due.  Until ``budget.recurrence_stretches`` there was one set of
+terms a rule, and each write lost the one before.
 
 **Since plan step R7c-c there is ONE representation and this function writes
 it.**  The rule states its recurrence in ``interval_n`` / ``unit_id`` /
 ``placement_id`` / ``shift_id`` / ``starts_on`` / ``nominal_day`` (with
 ``max_per_month`` since plan step salary:R15-a and ``weekday_reading`` since
 plan step recurrence:R8-c), and that is
-the whole table apart from the closing bound's exclusive arc and the unit's
+the whole of its terms apart from the unit's
 carried day-of-month flag (``due_day_of_month`` was the other exception until
 plan step recurrence:R5-a dropped it, ruling **R-R96**).  The closed set's storage
 encoding -- ``pattern_id``,
@@ -67,18 +73,19 @@ from app import ref_cache
 from app.extensions import db
 from app.models.paycheck_line import PaycheckLine
 from app.models.recurrence_rule import RecurrenceRule
+from app.models.recurrence_stretch import RecurrenceStretch
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence._frequency import (
     RecurrenceResolutionError,
-    canonical_cadence,
     has_day_of_month_coordinate,
 )
-from app.services.recurrence._reading import stored_cadence
 from app.services.recurrence._resolution import ResolvedRecurrence, resolve
 from app.services.recurrence._spec import RecurrenceSpec
 from app.services.recurrence._window import ends_before_its_first
+from app.services.template_amount_service import FIRST_SERIES
+
 
 class EmptyAuthoredWindowError(RecurrenceResolutionError):
     """The spec's date stop precedes the first occurrence of all, as the write door stores it.
@@ -93,18 +100,18 @@ class EmptyAuthoredWindowError(RecurrenceResolutionError):
     every-paycheck rule authored entirely before the schedule opens passes
     them (``2025-06-01`` to ``2025-12-01`` on a schedule opening ``2026-01-02``)
     and would reach the table as ``[2026-01-02, 2025-12-01]``: the inverted
-    pair ``ck_recurrence_rules_valid_window`` refuses, as an unhandled
-    ``IntegrityError``.  Refusing HERE, off the value that would be stored, is
-    what makes the constraint true by construction: one writer, one comparison
-    over the stored pair, and the doors translate this into their own sentence
-    (``end_bound_before_start_message``, worded off the same two dates).
+    pair, a schedule that never happens.  Refusing HERE, off the value that would be
+    stored, is one comparison at the one writer, and the doors translate this into their
+    own sentence (``end_bound_before_start_message``, worded off the same two dates).  No
+    CHECK stands behind it since step#5218: the end is the line's and the start is its first
+    terms', which are two tables.
 
     **Of a line whose current dates begin at its first place** (step#5216's
     task#6411, :func:`~._window.ends_before_its_first`): one whose dates have moved
     may stop before the day they begin, and keeps the bills before.
 
     NOT in ``resolve``, deliberately: readers resolve stored rules on every
-    pass, and a stored pair the constraint admits can re-normalise past its
+    pass, and a stored pair this door admitted can re-normalise past its
     stop after a pay-schedule rebuild moves the opening payday (plan ledger
     row **D39**'s shape) -- an EMPTY window the walk answers with zero
     occurrences, which a refusal on read would turn into a 500 on every
@@ -120,9 +127,7 @@ class EmptyAuthoredWindowError(RecurrenceResolutionError):
         self.end_date = end_date
         super().__init__(
             f"recurrence stops on {end_date} before its first occurrence "
-            f"{starts_on}: the pair would violate "
-            f"ck_recurrence_rules_valid_window, so it is refused before the "
-            f"write rather than by the flush"
+            f"{starts_on}, so it would never happen"
         )
 
 
@@ -135,76 +140,68 @@ class EmptyAuthoredWindowError(RecurrenceResolutionError):
 RecurrenceOwner = TransactionTemplate | TransferTemplate | PaycheckLine
 
 
-def _where_its_repeat_begins(rule: RecurrenceRule, resolved: ResolvedRecurrence) -> int:
-    """Return the place in its line where *rule*'s repeat begins, once it is *resolved*.
+def _terms_from(rule: RecurrenceRule, resolved: ResolvedRecurrence) -> RecurrenceStretch:
+    """Return the stretch of *rule* that will hold *resolved*'s terms, written.
 
-    **Worked out here and stated by no caller** (step#5216's task#6405), so a door that
-    changes how often a rule repeats cannot forget it.  What makes a change is what makes
-    one for :func:`app.services.new_rhythm.rhythm_of`: both compare the canonical cadence,
-    so a yearly bill saved as "every 12 months" goes on as the repeat it was.
+    The one *rule* has at that place already, or a new one.  Changed in place where there is
+    one, because the session writes a new row before it deletes an old one, and two at one
+    place are refused (``uq_recurrence_stretches_rule_id_from_place``).
 
     Args:
-        rule: The rule as it stands, before the write.  A new one repeats at nothing yet.
-        resolved: What it is about to mean.
+        rule: The rule as it stands, before the write.
+        resolved: What its occurrences from ``resolved.starts_at_place`` on will mean.
 
     Returns:
-        The new dates' first place where how often it repeats changes, or cannot be read as
-        it stands.  Otherwise the stored one, or the new start where that is earlier: every
-        place from the start on is dated by this repeat, whichever began there.
+        The :class:`~app.models.recurrence_stretch.RecurrenceStretch`, every column of it set
+        and not yet *rule*'s own where it is new.  Its prices are the ones *rule*'s next
+        occurrences read already; a change of how often opens others afterwards
+        (:func:`read_prices_from`).
     """
-    begins = resolved.starts_at_place
-    repeated = stored_cadence(rule)
-    if repeated is None or repeated.cadence != canonical_cadence(
-        resolved.interval_n, resolved.unit, resolved.max_per_month,
-    ):
-        return begins
-    return min(rule.rhythm_starts_at_place, begins)
+    prices = rule.newest.series_number if rule.stretches else FIRST_SERIES
+    terms = next(
+        (
+            stretch for stretch in rule.stretches
+            if stretch.from_place == resolved.starts_at_place
+        ),
+        None,
+    )
+    if terms is None:
+        terms = RecurrenceStretch(from_place=resolved.starts_at_place)
+    terms.series_number = prices
+    terms.interval_n = resolved.interval_n
+    terms.unit_id = ref_cache.recurrence_unit_id(resolved.unit)
+    # The unit's flag, carried so the row's CHECKs can read it
+    # (step#2302, ruling#2748): off the same resolved unit, because
+    # ``fk_recurrence_stretches_unit_day_of_month`` refuses a pair that disagrees.
+    terms.unit_has_day_of_month = has_day_of_month_coordinate(resolved.unit)
+    terms.placement_id = ref_cache.period_placement_id(resolved.placement)
+    terms.shift_id = ref_cache.business_day_shift_id(resolved.shift)
+    # ``resolved``'s rather than the spec's: a caller may author any date for a
+    # paycheck-space cadence and ``resolve`` answers the payday of the paycheck that hosts
+    # it, so what reaches the column is always a real occurrence (ruling **R-R16**).
+    terms.starts_on = resolved.starts_on
+    terms.nominal_day = resolved.nominal_day
+    # How ``starts_on`` is read (plan step recurrence:R8-c): the member's
+    # value, the literal ``ck_recurrence_stretches_weekday_reading`` names, and
+    # ``None`` for terms read by their day of the month.
+    terms.weekday_reading = (
+        None if resolved.weekday_reading is None
+        else resolved.weekday_reading.value
+    )
+    # The cadence's third value (plan step salary:R15-a, ruling R-SAL29).
+    terms.max_per_month = resolved.max_per_month
+    return terms
 
 
 def _author(
     rule: RecurrenceRule, spec: RecurrenceSpec, calendar: PayCalendar,
 ) -> None:
-    """Write *spec* onto *rule*, every column of it.
+    """Write *spec* onto *rule*: its terms from the place it starts at, and when it ends.
 
-    The ONE place a recurrence rule's columns are assigned.  It writes the
-    authored spec -- the columns that state the recurrence, plus the closing
-    bound's exclusive arc -- taking every
-    value from the same ``resolve`` call that validates it, which is also where
-    the pay-period normalisation and the canonical cadence are decided.
-
-    **There is nothing left to ENCODE since plan step R7c-c.**  The table stated
-    its cadence with a closed set of pattern names until then, so this function
-    wrote two representations of one fact: the authored columns, and
-    ``pattern_id`` / ``interval_n`` / ``day_of_month`` derived from them.  All
-    three of the second set are dropped, and what remains is a straight write of
-    what the caller stated -- which is what makes "a stored authored value is a
-    fact" true of every column on the row rather than of five of eight.  Two
-    columns nobody states: the unit's carried flag (step#2302), which its key
-    holds to the unit rather than this function's word, and where the current
-    repeat begins (:func:`_where_its_repeat_begins`).
-
-    **The two-axis columns are AUTHORED from plan step R7c-b**, which is what
-    retires the "a stored derivation is a cache" objection ruling R2d raised
-    against writing them at all.  ``starts_on`` is what the form collects and
-    what the loan sync writes from a contract; there is no input left for it to
-    lag behind.  The window in which it could drift was the window in which
-    nothing read it, and that window closed with R7c-b's re-backfill.
-
-    **A day-less LOAN PAYMENT is the one value still measured against the
-    schedule**, and it is narrow.  Its date is the loan's first contractual
-    installment; when the rule bills by PAYCHECK rather than on a day of the
-    month, the stored value is the payday of the paycheck that installment falls
-    in, so a schedule rebuilt under it moves what the column would be re-derived
-    as -- and the installment date is not recoverable from the row, which can
-    put the rule's opening bound up to a pay period before the loan exists.
-    Both of the developer's live loan payments fire on a day of the month,
-    where the installment IS the occurrence and the value is contract-derived.
-    Plan ledger row **D39** tracks the day-less shape, and owns it at plan step
-    R5.  (It was **D6** until plan step R7c-c, which CLOSED that row: D6 said
-    folding the opening bound into the anchor was lossy, and ruling **R-R16**
-    answers that -- there is no fold, the first occurrence IS the bound -- so
-    the residual was re-measured under an id of its own rather than carried
-    under a wording that no longer described it.)
+    **The terms before that place stay as they are, and every one from it on is replaced**
+    (step#5218, ruling#5374).  Rent on the 25th from Jan 25 whose third is re-dated to
+    Mar 10 keeps the 25th for its first two.  An edit that starts at the newest terms' own
+    place writes over those alone.
 
     **Resolved BEFORE the write, and ONE call does every job.**  A recurrence
     that cannot be resolved must not reach the table, and ``resolve`` is where
@@ -215,22 +212,24 @@ def _author(
     Taking the normalised date, the canonical cadence and the nominal day from
     that one result rather than deriving each again is the other half: several
     calls could not disagree today, but they would be several producers of one
-    value, which is the shape this step exists to remove.
+    value.
 
-    **A refusal ran here BEFORE ``resolve`` until plan step R7c-c, and where it
-    went is worth stating.**  ``encode_cadence`` was a pure table lookup asking
-    "has this cadence anywhere to be written at all", and running it first was
-    measured by an adversarial review of plan step R7b-2: resolving first meant
-    doing arbitrary month arithmetic on a cadence about to be refused anyway,
-    and ``(10000, YEAR)`` reached ``_months.clamped_day``, which builds a
-    ``date`` from a month ordinal, raising ``ValueError: year must be in
-    1..9999`` -- outside this package's error hierarchy, so the recurrence
-    preview's handler did not catch it and a signed-in GET was an unhandled 500.
-    R7c-c makes every cadence storable, so that lookup has nothing left to
-    refuse -- and the hazard it incidentally covered is now closed at its own
-    root instead, in ``_months.walk_months``, which stops at the last month the
-    application's calendar reaches rather than walking off the end of ``date``.
-    A cadence whose second occurrence lies past that point fires once.
+    **A day-less LOAN PAYMENT is the one value still measured against the
+    schedule**, and it is narrow.  Its date is the loan's first contractual
+    installment; when the rule bills by PAYCHECK rather than on a day of the
+    month, the stored value is the payday of the paycheck that installment falls
+    in, so a schedule rebuilt under it moves what the column would be re-derived
+    as -- and the installment date is not recoverable from the row, which can
+    put the rule's opening bound up to a pay period before the loan exists.
+    Both of the developer's live loan payments fire on a day of the month,
+    where the installment IS the occurrence and the value is contract-derived.
+    Plan ledger row **D39** tracks the day-less shape.
+
+    **The owner is NOT written here, since plan step R-F6**: a rule's owner is the
+    definition holding it, and ``RecurrenceRule.user_id`` reads through to that
+    definition's.  ``spec.user_id`` states which owner the caller BELIEVES it is authoring
+    for, and its whole job is the pairing check in ``resolve`` -- a spec resolved against
+    somebody else's pay calendar produces a plausible wrong date rather than an error.
 
     Args:
         rule: The rule to write, new or existing.
@@ -240,13 +239,6 @@ def _author(
     Raises:
         RecurrenceResolutionError: When *spec* cannot be resolved against
             *calendar* -- see :func:`~app.services.recurrence.resolve`.
-
-            **``RecurrenceGenerationError`` left this list at plan step
-            R7c-b**, and it left because the function that raised it did.  The
-            pay-period normalisation is ``resolve``'s now, so an empty schedule
-            is refused in the resolution hierarchy rather than in the
-            generation one -- one door, one error class for a caller to catch
-            around.
         EmptyAuthoredWindowError: The stop *spec* states precedes the line's
             first occurrence, which this call would store (a subclass of the
             above, so a caller catching the base catches it too).  Nothing is
@@ -263,67 +255,13 @@ def _author(
     ):
         raise EmptyAuthoredWindowError(starts_on=resolved.starts_on, end_date=stop)
 
-    # **The owner is NOT written here, since plan step R-F6**, and it is the
-    # one authored-looking value this function does not touch: a rule's owner
-    # is the definition holding it (``rule.transaction_template`` /
-    # ``rule.transfer_template``), and ``RecurrenceRule.user_id`` reads through
-    # to that definition's.  ``spec.user_id`` states which owner the caller
-    # BELIEVES it is authoring for, and its whole job is the pairing check in
-    # ``resolve`` above -- a spec resolved against somebody else's pay calendar
-    # produces a plausible wrong date rather than an error.  Writing it onto
-    # the row would put a second copy of the owner beside the first, which is
-    # what that step deleted.
-    # ---- what the rule AUTHORS -------------------------------------------
-    #
-    # **The WHOLE table since plan step R7c-c**: six columns, every one of them
-    # a value a caller states, and no encoding beside them -- seven since plan
-    # step salary:R15-a added the per-month ceiling, eight since plan step
-    # recurrence:R8-c added the weekday reading, nine since step#5216 added
-    # where the line's current dates start.  Two columns no caller states: the
-    # carried unit flag (step#2302), and where the repeat begins, which is read
-    # off the rule BEFORE the cadence it is compared with is overwritten.  They are written
-    # from the ONE ``resolve`` call above, whose cadence has already been
-    # through
-    # :func:`~app.services.recurrence._frequency.canonical_cadence` -- so
-    # ``interval_n`` and ``unit_id`` are the
-    # canonical spelling of the cadence rather than whatever the caller happened
-    # to type, and every other column is derived from that same pair.
-    #
-    # ``starts_on`` is ``resolved``'s rather than ``spec``'s, and the difference
-    # is the pay-period NORMALISATION: a caller may author any date for a
-    # paycheck-space cadence and ``resolve`` answers the payday of the paycheck
-    # that hosts it, so what reaches the column is always a real occurrence
-    # (ruling **R-R16**).  For every other unit the two are the same value.
-    rule.rhythm_starts_at_place = _where_its_repeat_begins(rule, resolved)
-    rule.interval_n = resolved.interval_n
-    rule.unit_id = ref_cache.recurrence_unit_id(resolved.unit)
-    # The unit's flag, carried so the row's CHECKs can read it
-    # (step#2302, ruling#2748): off the same resolved unit, because
-    # ``fk_recurrence_rules_unit_day_of_month`` refuses a pair that disagrees.
-    rule.unit_has_day_of_month = has_day_of_month_coordinate(resolved.unit)
-    rule.placement_id = ref_cache.period_placement_id(resolved.placement)
-    rule.shift_id = ref_cache.business_day_shift_id(resolved.shift)
-    rule.starts_on = resolved.starts_on
-    rule.nominal_day = resolved.nominal_day
-    # How ``starts_on`` is read (plan step recurrence:R8-c): the member's
-    # value, the literal ``ck_recurrence_rules_weekday_reading`` names, and
-    # ``None`` for a rule read by its day of the month.  Off the resolved
-    # value like the day beside it, so the reading the walk takes and the
-    # reading the row holds are one.
-    rule.weekday_reading = (
-        None if resolved.weekday_reading is None
-        else resolved.weekday_reading.value
-    )
-    # The cadence's third value (plan step salary:R15-a, ruling R-SAL29):
-    # off the resolved value like the two beside it, so the ceiling the walk
-    # applies and the ceiling the row holds come from one canonicalisation.
-    rule.max_per_month = resolved.max_per_month
-    # Where the line's current dates start (step#5216, ruling#5685): off the
-    # resolved value like the columns above, which carries the spec's
-    # verbatim, so the place the walk numbers ``starts_on`` from and the place
-    # the row holds are one.  A create states the line's first place; a
-    # re-author read back through ``recurrence_spec`` keeps the stored one.
-    rule.starts_at_place = resolved.starts_at_place
+    rule.stretches = [
+        *(
+            stretch for stretch in rule.stretches
+            if stretch.from_place < resolved.starts_at_place
+        ),
+        _terms_from(rule, resolved),
+    ]
     # The closing bound is ONE authored value and TWO columns under an
     # exclusive arc (``ck_recurrence_rules_single_end_bound``), so it is split
     # here and rejoined at the read door -- the only two places the pair is
@@ -333,6 +271,21 @@ def _author(
     end_columns = spec.end_bound.columns()
     rule.end_date = end_columns.end_date
     rule.max_occurrences = end_columns.max_occurrences
+
+
+def read_prices_from(rule: RecurrenceRule, series_number: int) -> None:
+    """Have *rule*'s newest terms read their prices from the series *series_number*.
+
+    For the one act that opens a series, a line that begins
+    (:func:`app.services.line_start.begin_the_line`): a price belongs to one way of
+    repeating (**ruling#4960**), and the series is opened once the rule is written, from
+    what the definition is then.
+
+    Args:
+        rule: The rule, its new terms written.
+        series_number: The number its occurrences from those terms on read.
+    """
+    rule.newest.series_number = series_number
 
 
 def build_transient_rule(
@@ -479,8 +432,9 @@ def reauthor_rule(
     """Replace an existing rule's entire authored state, in place.
 
     The rule keeps its primary key and its owning arc -- and therefore every
-    generated row's lineage -- while every column it defines is re-derived from
-    *spec*.  It cannot change owner: the arc is not part of the authored state
+    generated row's lineage -- while its terms from the place *spec* starts at are
+    re-derived from it; the terms before that place stay (:func:`_author`).  It cannot
+    change owner: the arc is not part of the authored state
     and nothing in a spec names a definition.
 
     Args:

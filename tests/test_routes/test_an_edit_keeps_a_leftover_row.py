@@ -127,7 +127,7 @@ def _put_and_followed(client, bill, paycheck, **typed):
 def _funded_from(template, placement):
     """Fund *template* from *placement* and write its rows again, as though made that way."""
     is_transfer = isinstance(template, TransferTemplate)
-    template.recurrence_rule.placement_id = ref_cache.period_placement_id(placement)
+    template.recurrence_rule.newest.placement_id = ref_cache.period_placement_id(placement)
     db.session.flush()
     if is_transfer:
         db.session.query(Transfer).filter_by(transfer_template_id=template.id).delete()

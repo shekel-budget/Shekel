@@ -1,35 +1,25 @@
 """
-Shekel Budget App -- a closing date never precedes the first occurrence (recurrence:R7d-g)
+Shekel Budget App -- a closing date never preceded the first occurrence (recurrence:R7d-g)
 
-One fact on ``budget.recurrence_rules`` (finding **D35**, ruling **R-R80**,
+One fact there was on ``budget.recurrence_rules`` (finding **D35**, ruling **R-R80**,
 migration ``bf50951a3599``)::
 
     ck_recurrence_rules_valid_window
         end_date IS NULL OR end_date >= starts_on
 
-**Of a schedule whose dates begin at its line's first place, since step#5216's
-task#6411** (migration ``d35977b39d66``, ruling#6587): one whose dates have moved may
-end before the day they begin.  Every rule here is at that first place;
-``test_an_end_before_dates_that_moved_migration`` grades the other.
+**It stood until step#5218**, whose migration ``b3e7d14a9c52`` keeps every set of dates a
+schedule has had in a table of their own, so the two columns are no longer in one row.
+The write door refuses the pair before it writes, as it did in front of the CHECK
+(``EmptyAuthoredWindowError``, graded by ``test_recurrence_authoring``).  What is graded
+here is the MIGRATION, which every database older than it still passes through.
 
 Drafted for plan step R7c-b and HELD BACK on a developer ruling (2026-08-15)
 because the two columns then held two KINDS of fact -- what an owner authors,
 and the derived payoff ten chokepoints wrote for a loan payment, where a loan
 cleared before its first installment inverts the pair honestly.  R7d-g deleted
-the writers, so every stored pair is an owner's word and both authoring doors
-already refuse an inverted one; the constraint makes the state unrepresentable
-rather than merely unproduced.
+the writers, so every stored pair was an owner's word.
 
-**Three classes.**  The CHECK itself, exercised in every direction a writer
-could reach it from -- an INSERT with the pair inverted, an UPDATE moving the
-stop below the start, an UPDATE moving the start past the stop -- and the two
-accepted shapes on the boundary (equal dates; a count bound, which the CHECK
-does not name).  Every row is built BARE, for the reason
-``test_template_row_needs_due_date`` gives: the write door and the two form
-refusals exist to make the refused states unreachable, so a control routed
-through one would grade the door and never the constraint.
-
-Then the MIGRATION, driven over this test's private clone: its ``upgrade``
+Driven over this test's private clone: its ``upgrade``
 NULLs exactly the rows ruling **R-R80** names -- the standing payment of a
 configured loan and an ARCHIVED transfer into one -- and leaves a second
 active transfer's owner-authored stop and a count bound alone; its
@@ -50,19 +40,16 @@ from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 
 from app.extensions import db
-from app.models.recurrence_rule import RecurrenceRule
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext, is_standing_loan_payment
 from tests._test_helpers import (
     create_loan_account,
-    create_savings_account,
     load_migration_module,
     make_cadence_rule,
     make_loan_payment_template,
-    make_transfer_template,
+    put_the_terms_back_on_the_rule,
     state_template_price,
 )
-from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import MONTHLY
 
 _CONSTRAINT = "ck_recurrence_rules_valid_window"
@@ -99,125 +86,34 @@ def _run(step):
             step()
 
 
-def _flush_refused():
-    """Flush, asserting the database refuses it naming the window CHECK."""
-    with pytest.raises(sqlalchemy.exc.IntegrityError) as exc:
-        db.session.flush()
-    assert _CONSTRAINT in str(exc.value)
-    db.session.rollback()
-
-
-def _monthly_rule(template, starts_on, **columns):
-    """Return an UNFLUSHED monthly rule on *template* starting *starts_on*.
-
-    Through the fixture's own write door for the cadence, then the closing
-    bound columns are set BARE (the door refuses an inverted pair, which is
-    the thing under test).  The caller flushes or commits.
-    """
-    rule = make_cadence_rule(template, MONTHLY, starts_on=starts_on)
-    for column, value in columns.items():
-        setattr(rule, column, value)
-    return rule
-
-
 def _set_columns(rule_id, **columns):
-    """Set closing-bound columns on a rule by id with one UPDATE, flushed."""
-    rule = db.session.get(RecurrenceRule, rule_id)
-    for column, value in columns.items():
-        setattr(rule, column, value)
-    db.session.flush()
+    """Set closing-bound columns on a rule by id with one UPDATE, and commit."""
+    db.session.execute(sqlalchemy.text(
+        "UPDATE budget.recurrence_rules SET "
+        + ", ".join(f"{name} = :{name}" for name in columns) + " WHERE id = :rule_id"
+    ), {**columns, "rule_id": rule_id})
+    db.session.commit()
 
 
-class TestTheCheckRefusesAnInvertedPair:
-    """The constraint, in every direction a writer could reach it from."""
+def _end_of(rule_id):
+    """``(end_date, max_occurrences)`` as the rule stores them."""
+    return tuple(db.session.execute(sqlalchemy.text(
+        "SELECT end_date, max_occurrences FROM budget.recurrence_rules WHERE id = :rule_id"
+    ), {"rule_id": rule_id}).one())
 
-    def test_an_insert_with_the_stop_below_the_start_is_refused(
-        self, app, db, seed_user,
-    ):
-        """INSERT direction."""
-        with app.app_context():
-            savings = create_savings_account(
-                seed_user, db.session, "Window savings", Decimal("0.00"),
-            )
-            template = make_transfer_template(db.session, seed_user, savings)
-            db.session.commit()
-            clear_the_schedule(template)
 
-            _monthly_rule(
-                template, date(2026, 5, 15), end_date=date(2026, 5, 14),
-            )
-            _flush_refused()
+def _below_the_revision():
+    """Step down to where the revision's own ``downgrade`` leaves the table: no CHECK.
 
-    def test_an_update_moving_the_stop_below_the_start_is_refused(
-        self, app, db, seed_user,
-    ):
-        """UPDATE direction, the stop side: the form's inverted-window shape."""
-        with app.app_context():
-            savings = create_savings_account(
-                seed_user, db.session, "Window savings", Decimal("0.00"),
-            )
-            template = make_transfer_template(db.session, seed_user, savings)
-            db.session.commit()
-            clear_the_schedule(template)
-            rule = _monthly_rule(
-                template, date(2026, 5, 15), end_date=date(2026, 12, 15),
-            )
-            db.session.commit()
-
-            rule.end_date = date(2026, 5, 14)
-            _flush_refused()
-
-    def test_an_update_moving_the_start_past_the_stop_is_refused(
-        self, app, db, seed_user,
-    ):
-        """UPDATE direction, the start side: the loan-params edit's shape.
-
-        The one pair a loan edit could reach, which
-        ``loan_recurrence_sync._sync_loan_cadence`` refuses before it writes;
-        this is the backstop that refusal stands in front of.
-        """
-        with app.app_context():
-            savings = create_savings_account(
-                seed_user, db.session, "Window savings", Decimal("0.00"),
-            )
-            template = make_transfer_template(db.session, seed_user, savings)
-            db.session.commit()
-            clear_the_schedule(template)
-            rule = _monthly_rule(
-                template, date(2026, 5, 15), end_date=date(2026, 6, 15),
-            )
-            db.session.commit()
-
-            rule.starts_on = date(2026, 6, 16)
-            _flush_refused()
-
-    def test_a_stop_ON_the_start_is_admitted(self, app, db, seed_user):
-        """The boundary: ``end_date = starts_on`` names exactly one occurrence."""
-        with app.app_context():
-            savings = create_savings_account(
-                seed_user, db.session, "Window savings", Decimal("0.00"),
-            )
-            template = make_transfer_template(db.session, seed_user, savings)
-            db.session.commit()
-            clear_the_schedule(template)
-            rule = _monthly_rule(
-                template, date(2026, 5, 15), end_date=date(2026, 5, 15),
-            )
-            db.session.commit()
-            assert rule.id is not None
-
-    def test_a_count_bound_is_not_graded(self, app, db, seed_user):
-        """A COUNT cannot invert against a date, and the CHECK does not name it."""
-        with app.app_context():
-            savings = create_savings_account(
-                seed_user, db.session, "Window savings", Decimal("0.00"),
-            )
-            template = make_transfer_template(db.session, seed_user, savings)
-            db.session.commit()
-            clear_the_schedule(template)
-            rule = _monthly_rule(template, date(2026, 5, 15), max_occurrences=1)
-            db.session.commit()
-            assert rule.id is not None
+    ``b3e7d14a9c52`` (step#5218) goes first: it dropped the CHECK for good and moved
+    ``starts_on``, one of the two columns it compared, off the rule.  Every definition a
+    case needs is made before this, since no rule is read through the app after it.
+    """
+    put_the_terms_back_on_the_rule(db.session)
+    assert _constraint_is_bound()
+    _run(_MIGRATION.downgrade)
+    db.session.commit()
+    assert not _constraint_is_bound()
 
 
 def _loan_with_three_definitions(seed_user):
@@ -276,19 +172,10 @@ class TestTheMigrationRoundTrips:
         cache, and each reads red here.
         """
         with app.app_context():
-            assert _constraint_is_bound()
-            _run(_MIGRATION.downgrade)
-            db.session.commit()
-            assert not _constraint_is_bound()
-
             standing, second, archived = _loan_with_three_definitions(seed_user)
             assert is_standing_loan_payment(
                 standing, BalanceContext.build(seed_user["user"].id),
             ), "precondition: the standing payment is the one the sync wrote for"
-            _set_columns(standing.recurrence_rule.id, end_date=date(2028, 1, 1))
-            _set_columns(second.recurrence_rule.id, end_date=date(2027, 6, 1))
-            _set_columns(archived.recurrence_rule.id, end_date=date(2027, 9, 1))
-            db.session.commit()
             # A second loan whose standing payment carries a COUNT: not a
             # cache (the writers never wrote one), so it stays.
             counted_loan = create_loan_account(
@@ -300,35 +187,39 @@ class TestTheMigrationRoundTrips:
                 db.session, seed_user, counted_loan,
             )
             counted.name = "Counted payment"
-            db.session.flush()
-            _set_columns(counted.recurrence_rule.id, max_occurrences=6)
             db.session.commit()
+            standing_id, second_id, archived_id, counted_id = (
+                template.recurrence_rule.id
+                for template in (standing, second, archived, counted)
+            )
+            _below_the_revision()
+            _set_columns(standing_id, end_date=date(2028, 1, 1))
+            _set_columns(second_id, end_date=date(2027, 6, 1))
+            _set_columns(archived_id, end_date=date(2027, 9, 1))
+            _set_columns(counted_id, max_occurrences=6)
 
             _run(_MIGRATION.upgrade)
             db.session.commit()
-            db.session.expire_all()
 
             assert _constraint_is_bound()
-            assert standing.recurrence_rule.end_date is None, (
+            assert _end_of(standing_id) == (None, None), (
                 "the standing payment's cache survived the migration"
             )
-            assert archived.recurrence_rule.end_date is None, (
+            assert _end_of(archived_id) == (None, None), (
                 "the archived transfer's cache survived the migration"
             )
-            assert second.recurrence_rule.end_date == date(2027, 6, 1), (
+            assert _end_of(second_id) == (date(2027, 6, 1), None), (
                 "a second transfer's owner-authored stop was erased"
             )
-            assert counted.recurrence_rule.max_occurrences == 6
-            assert counted.recurrence_rule.end_date is None
+            assert _end_of(counted_id) == (None, 6)
 
             _run(_MIGRATION.downgrade)
             db.session.commit()
-            db.session.expire_all()
             assert not _constraint_is_bound()
-            assert standing.recurrence_rule.end_date is None, (
+            assert _end_of(standing_id) == (None, None), (
                 "the downgrade restored a cache it cannot know"
             )
-            assert second.recurrence_rule.end_date == date(2027, 6, 1)
+            assert _end_of(second_id) == (date(2027, 6, 1), None)
 
             _run(_MIGRATION.upgrade)
             db.session.commit()
@@ -346,34 +237,27 @@ class TestTheMigrationRoundTrips:
         payment's cache gone with no CHECK to show for it.
         """
         with app.app_context():
-            _run(_MIGRATION.downgrade)
-            db.session.commit()
-            assert not _constraint_is_bound()
-
             standing, second, _archived = _loan_with_three_definitions(seed_user)
-            _set_columns(standing.recurrence_rule.id, end_date=date(2028, 1, 1))
-            _set_columns(
-                second.recurrence_rule.id,
-                end_date=second.recurrence_rule.starts_on - date.resolution,
-            )
-            db.session.commit()
+            standing_id, second_id = standing.recurrence_rule.id, second.recurrence_rule.id
+            before_its_start = second.recurrence_rule.newest.starts_on - date.resolution
+            _below_the_revision()
+            _set_columns(standing_id, end_date=date(2028, 1, 1))
+            _set_columns(second_id, end_date=before_its_start)
 
             with pytest.raises(sqlalchemy.exc.IntegrityError) as exc:
                 _run(_MIGRATION.upgrade)
             assert _CONSTRAINT in str(exc.value)
             db.session.rollback()
-            db.session.expire_all()
             assert not _constraint_is_bound(), (
                 "a refused upgrade must leave the constraint unbound"
             )
-            assert standing.recurrence_rule.end_date == date(2028, 1, 1), (
+            assert _end_of(standing_id) == (date(2028, 1, 1), None), (
                 "a refused upgrade must take its first step's NULLs back"
             )
 
             # Repair the planted pair the way the owner would, and the
             # upgrade binds.
-            _set_columns(second.recurrence_rule.id, end_date=None)
-            db.session.commit()
+            _set_columns(second_id, end_date=None)
             _run(_MIGRATION.upgrade)
             db.session.commit()
             assert _constraint_is_bound()

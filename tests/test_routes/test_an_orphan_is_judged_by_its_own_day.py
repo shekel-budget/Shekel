@@ -428,7 +428,7 @@ def _orphaned(rows):
     """
     ordered = sorted(rows, key=lambda row: row.occurs_on)
     template = ordered[0].template
-    template.recurrence_rule.starts_on = ordered[2].occurs_on
+    template.recurrence_rule.newest.starts_on = ordered[2].occurs_on
     _db.session.flush()
     return (ordered[0], ordered[1]), template
 
@@ -448,7 +448,7 @@ def _edited_onto(ordered, account):
     """Apply one edit to the rows' definition: onto *account*, its start on the third row."""
     template = ordered[0].template
     template.account_id = account.id
-    template.recurrence_rule.starts_on = ordered[2].occurs_on
+    template.recurrence_rule.newest.starts_on = ordered[2].occurs_on
     _db.session.flush()
     return template
 
@@ -539,7 +539,7 @@ def _envelope_orphan_on_books_opening_on_its_payday(
     status_seam.apply_status_change(
         ordered[0], ref_cache.status_id(StatusEnum.CANCELLED),
     )
-    ordered[0].template.recurrence_rule.starts_on = ordered[2].occurs_on
+    ordered[0].template.recurrence_rule.newest.starts_on = ordered[2].occurs_on
     payday = ordered[1].due_date
     _open_books_directly(account, payday - _ONE_DAY if day_before else payday)
     return account, ordered

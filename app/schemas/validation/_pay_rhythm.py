@@ -214,7 +214,7 @@ class BusinessDayShiftField(_RefEnumField):
 
     What payroll does when a payday lands on a day no money moves on (plan
     step **pay_calendar:C14-b**, ruling **R-PC56**).  The vocabulary is the
-    one ``budget.recurrence_rules.shift_id`` already keys to, seeded at
+    one ``budget.recurrence_stretches.shift_id`` already keys to, seeded at
     ``recurrence:R2``, so a bill's cash date and a payday ask one question of
     one table (**R-PC47**).
 

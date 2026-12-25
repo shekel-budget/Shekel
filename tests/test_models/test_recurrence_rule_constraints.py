@@ -1,4 +1,7 @@
-"""Database CHECK constraint regression tests for budget.recurrence_rules.
+"""Database CHECK constraint regression tests for a schedule's terms.
+
+They are ``budget.recurrence_stretches``' since step#5218, which moved each off
+``budget.recurrence_rules`` with its column.
 
 Locks the STORAGE tier: what the table itself refuses, with no service, no
 schema and no form in front of it.  Two families live here.
@@ -15,27 +18,27 @@ storage encoding the write door derived from the resolved first occurrence.
 Ruling **R-R16** collapsed both into ``starts_on`` -- a real DATE, which cannot
 hold a 99th day or a 15th month at all -- so the states those CHECKs refused
 are unrepresentable rather than refused, and
-``ck_recurrence_rules_starts_on_range`` is what bounds the value that replaced
+``ck_recurrence_stretches_starts_on_range`` is what bounds the value that replaced
 them.  This file's own docstring predicted the retirement one leaf earlier.
 
 **The two CHECKs plan step R7c-b added**, which is the other half of that
 step: with the two-axis columns authored and ``NOT NULL``, the table can state
 rules it previously could not, and each closes a state a service guard used to
-stand in for.  A THIRD was drafted -- ``end_date >= starts_on`` -- and held
-back on a developer ruling until plan step R7d-g landed it as
-``ck_recurrence_rules_valid_window``; :class:`TestTheWindowIsHeldAtTheTableToo`
-carries the reason for the wait and pins the state it now refuses.
+stand in for.  A THIRD, ``end_date >= starts_on``, stood from plan step R7d-g
+(``ck_recurrence_rules_valid_window``) until step#5218, which put its two columns
+in two tables: the write door refuses the pair, graded by
+``test_recurrence_authoring``'s ``TestTheWriteDoorRefusesAnInvertedStoredPair``.
 
-  * ck_recurrence_rules_nominal_day -- COMPLETED at R7c-b with the clamp
+  * ck_recurrence_stretches_nominal_day -- COMPLETED at R7c-b with the clamp
     equality, which is what let ``_occurrence._require_generable`` lose its
     third refusal;
-  * ck_recurrence_rules_starts_on_range -- the first occurrence falls inside
+  * ck_recurrence_stretches_starts_on_range -- the first occurrence falls inside
     the calendar this application reaches.
 
 **The two CHECKs plan step recurrence:R8-c added** with ``weekday_reading``:
-``ck_recurrence_rules_weekday_reading`` (the column's two values, and the
+``ck_recurrence_stretches_weekday_reading`` (the column's two values, and the
 position each needs of ``starts_on``) and
-``ck_recurrence_rules_one_month_reading`` (never beside ``nominal_day``);
+``ck_recurrence_stretches_one_month_reading`` (never beside ``nominal_day``);
 :class:`TestTheWeekdayReadingIsHeldToItsDate` drives every edge of both.  The
 third, on the unit, is graded with its two twins in
 ``test_a_rule_is_held_to_its_unit``.
@@ -65,8 +68,7 @@ from app.enums import (
     RecurrenceUnitEnum,
 )
 from app.extensions import db
-from app.models.recurrence_rule import RecurrenceRule
-from tests._test_helpers import bare_expense_template
+from tests._test_helpers import bare_expense_template, bare_rule
 
 #: A first occurrence inside the calendar window, on a day every month holds.
 #:
@@ -146,7 +148,7 @@ def _refused(seed_user, constraint, label="", **columns):
             refuses it -- which is what tells a "NOT NULL caught it first"
             failure apart from the refusal the case is about.
     """
-    rule = RecurrenceRule(
+    rule = bare_rule(
         transaction_template_id=_owner_id(seed_user), **_storable_columns(**columns),
     )
     db.session.add(rule)
@@ -175,16 +177,16 @@ class TestRecurrenceRuleRangeConstraints:
         every read, so there is no stored value to default.
         """
         with app.app_context():
-            rule = RecurrenceRule(
+            rule = bare_rule(
                 transaction_template_id=_owner_id(seed_user), **_storable_columns(),
             )
             db.session.add(rule)
             db.session.flush()
-            assert rule.interval_n == 1
+            assert rule.newest.interval_n == 1
             db.session.rollback()
 
 class TestTheNominalDayIsOnlyEverAClamp:
-    """``ck_recurrence_rules_nominal_day``, completed at plan step R7c-b.
+    """``ck_recurrence_stretches_nominal_day``, completed at plan step R7c-b.
 
     ``nominal_day`` records the day a rule MEANS when its first occurrence's
     own month was too short to hold it (ruling R-R3), and NOTHING else.  Three
@@ -202,7 +204,7 @@ class TestTheNominalDayIsOnlyEverAClamp:
         delete month-end recurrence from the application.
         """
         with app.app_context():
-            rule = RecurrenceRule(
+            rule = bare_rule(
                 transaction_template_id=_owner_id(seed_user),
                 **_storable_columns(
                     starts_on=date(2026, 4, 30), nominal_day=31,
@@ -224,11 +226,11 @@ class TestTheNominalDayIsOnlyEverAClamp:
         could say which of the two was meant.
 
         NEGATIVE CONTROL: drop the LEAST(...) conjunct from
-        ``ck_recurrence_rules_nominal_day`` and this goes green.
+        ``ck_recurrence_stretches_nominal_day`` and this goes green.
         """
         with app.app_context():
             _refused(
-                seed_user, "ck_recurrence_rules_nominal_day",
+                seed_user, "ck_recurrence_stretches_nominal_day",
                 starts_on=date(2026, 4, 15), nominal_day=30,
             )
 
@@ -243,7 +245,7 @@ class TestTheNominalDayIsOnlyEverAClamp:
         """
         with app.app_context():
             _refused(
-                seed_user, "ck_recurrence_rules_nominal_day",
+                seed_user, "ck_recurrence_stretches_nominal_day",
                 starts_on=date(2026, 1, 31), nominal_day=31,
             )
 
@@ -256,90 +258,16 @@ class TestTheNominalDayIsOnlyEverAClamp:
         """
         with app.app_context():
             _refused(
-                seed_user, "ck_recurrence_rules_nominal_day",
+                seed_user, "ck_recurrence_stretches_nominal_day",
                 starts_on=date(2026, 2, 27), nominal_day=28,
             )
-
-
-class TestTheWindowIsHeldAtTheTableToo:
-    """``end_date >= starts_on`` is a CHECK since plan step R7d-g (``ck_recurrence_rules_valid_window``).
-
-    Until R7d-g this class pinned the CHECK's ABSENCE as the ruling it was
-    (developer, 2026-08-15): the two columns held two different KINDS of fact
-    -- a USER-authored stop before the start is a mistake to report, while the
-    window ``loan_recurrence_sync`` DERIVED for a loan payment was empty
-    whenever the loan owed nothing yet, a correct answer -- and a constraint
-    cannot tell them apart, so the rule lived at the two authoring doors alone
-    and the table's side of that division was asserted here so nobody re-added
-    the CHECK by accident.  R7d-g deleted the derived writer, so every stored
-    pair is an owner's word and the CHECK landed (migration ``bf50951a3599``,
-    ruling **R-R80**); the doors keep the rule as the layer that can REPORT it.
-    ``test_recurrence_window_check`` grades the constraint in every writer
-    direction and the migration round trip; this class keeps the boundary and
-    the two admitted shapes beside the other constraints of the table.
-    """
-
-    def test_an_end_before_the_start_is_REFUSED_by_the_table(
-        self, app, db, seed_user,
-    ):
-        """The state that was storable until R7d-g, and is not now.
-
-        The measured shape that held the CHECK back: a loan originating
-        2026-08-01 with ``payment_day`` 1 owes its first installment 2026-09-01
-        and is trued to zero on 2026-08-15, so the derived window is
-        ``[2026-09-01, 2026-08-15]``.  The sync wrote that pair; nothing does
-        now, and the composed door answers ``EMPTY`` for it as a value
-        (``recurrence.DerivedStop``) that no column carries.
-        """
-        with app.app_context():
-            _refused(
-                seed_user, "ck_recurrence_rules_valid_window",
-                starts_on=date(2026, 9, 1), end_date=date(2026, 8, 15),
-            )
-
-    def test_an_end_ON_the_start_is_admitted(self, app, db, seed_user):
-        """The boundary the DOORS use ``>=`` rather than ``>`` for.
-
-        A real cadence -- a one-off whose closing bound is its own first
-        occurrence, which fires exactly once.  Pinned here as well as at the
-        doors because it is the case a tightening would break first.
-        """
-        with app.app_context():
-            rule = RecurrenceRule(
-                transaction_template_id=_owner_id(seed_user),
-                **_storable_columns(
-                    starts_on=date(2026, 6, 1), end_date=date(2026, 6, 1),
-                ),
-            )
-            db.session.add(rule)
-            db.session.flush()
-
-            assert rule.id is not None
-            db.session.rollback()
-
-    def test_no_end_at_all_is_admitted(self, app, db, seed_user):
-        """The common case: a rule that never ends, which 41 of 46 live rules are.
-
-        Pinned so a future tightening cannot make every unbounded recurrence
-        unstorable without breaking here loudly.
-        """
-        with app.app_context():
-            rule = RecurrenceRule(
-                transaction_template_id=_owner_id(seed_user),
-                **_storable_columns(end_date=None),
-            )
-            db.session.add(rule)
-            db.session.flush()
-
-            assert rule.id is not None
-            db.session.rollback()
 
 
 class TestTheWeekdayReadingIsHeldToItsDate:
     """The two CHECKs plan step recurrence:R8-c added (ruling#2668, ruling#2670).
 
-    ``ck_recurrence_rules_weekday_reading`` names the column's two values and
-    the position each needs of ``starts_on``; ``ck_recurrence_rules_one_month_reading``
+    ``ck_recurrence_stretches_weekday_reading`` names the column's two values and
+    the position each needs of ``starts_on``; ``ck_recurrence_stretches_one_month_reading``
     is the exclusive arc with ``nominal_day`` (ruling R-R25).  Every edge is
     driven from both sides, because an off-by-one in either CHECK would refuse
     a real "last Friday" or admit a fifth weekday, and the refusals alone pass
@@ -365,7 +293,7 @@ class TestTheWeekdayReadingIsHeldToItsDate:
     ):
         """The positive controls: each value on the last date it fits."""
         with app.app_context():
-            rule = RecurrenceRule(
+            rule = bare_rule(
                 transaction_template_id=_owner_id(seed_user),
                 **_storable_columns(starts_on=starts_on, weekday_reading=reading),
             )
@@ -393,7 +321,7 @@ class TestTheWeekdayReadingIsHeldToItsDate:
         """Each value one day past its edge, and a value outside the two."""
         with app.app_context():
             _refused(
-                seed_user, "ck_recurrence_rules_weekday_reading",
+                seed_user, "ck_recurrence_stretches_weekday_reading",
                 label=label, starts_on=starts_on, weekday_reading=reading,
             )
 
@@ -406,14 +334,14 @@ class TestTheWeekdayReadingIsHeldToItsDate:
         """
         with app.app_context():
             _refused(
-                seed_user, "ck_recurrence_rules_one_month_reading",
+                seed_user, "ck_recurrence_stretches_one_month_reading",
                 starts_on=date(2026, 4, 30), nominal_day=31,
                 weekday_reading="from_end",
             )
 
 
 class TestTheStartFallsInsideTheCalendar:
-    """``ck_recurrence_rules_starts_on_range``, added at plan step R7c-b."""
+    """``ck_recurrence_stretches_starts_on_range``, added at plan step R7c-b."""
 
     @pytest.mark.parametrize(
         "label,starts_on",
@@ -438,7 +366,7 @@ class TestTheStartFallsInsideTheCalendar:
         """
         with app.app_context():
             _refused(
-                seed_user, "ck_recurrence_rules_starts_on_range",
+                seed_user, "ck_recurrence_stretches_starts_on_range",
                 label=label, starts_on=starts_on,
             )
 
@@ -459,7 +387,7 @@ class TestTheStartFallsInsideTheCalendar:
         window the application says it reaches.
         """
         with app.app_context():
-            rule = RecurrenceRule(
+            rule = bare_rule(
                 transaction_template_id=_owner_id(seed_user),
                 **_storable_columns(starts_on=starts_on),
             )

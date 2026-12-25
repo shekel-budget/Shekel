@@ -47,6 +47,7 @@ from app.services.recurrence import (
     author_rule,
 )
 from tests._test_helpers import (
+    bare_rule,
     bare_expense_template,
     create_savings_account,
     make_every_period_rule,
@@ -250,7 +251,7 @@ class TestTheOwningArcRefusesWhatItIsFor:
         Returns:
             The unsaved :class:`~app.models.recurrence_rule.RecurrenceRule`.
         """
-        return RecurrenceRule(
+        return bare_rule(
             interval_n=1,
             unit_id=ref_cache.recurrence_unit_id(RecurrenceUnitEnum.MONTH),
             unit_has_day_of_month=ref_cache.recurrence_unit_has_day_of_month(

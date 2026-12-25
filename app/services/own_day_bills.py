@@ -40,7 +40,7 @@ from app.services._line_dates import put_by_hand
 from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import DerivedPeriod
-from app.services.recurrence import RuleReading
+from app.services.recurrence import RuleReading, where_its_repeat_began
 from app.utils.balance_predicates import is_projected_clause
 
 
@@ -154,7 +154,7 @@ def _off_the_dates_to_come(rows, template, to_come: range):
     place = rows.model.place_in_line
     of_its_own = and_(
         rows.template_fk_col == template.id,
-        place >= template.recurrence_rule.rhythm_starts_at_place,
+        place >= where_its_repeat_began(template.recurrence_rule),
     )
     if not to_come:
         return of_its_own

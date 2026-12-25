@@ -162,7 +162,7 @@ def walk_months(
     ``date``: a ``ValueError`` from outside this package's error hierarchy,
     which the recurrence preview's handler does not catch, on an endpoint that
     reads its values from ``request.args`` where no schema stands.  That is the
-    same shape ``ck_recurrence_rules_starts_on_range`` was added for one leaf
+    same shape ``ck_recurrence_stretches_starts_on_range`` was added for one leaf
     earlier, arriving through the other authored value.
 
     The bound is the month of the last grid day on or before
@@ -172,7 +172,7 @@ def walk_months(
     read too since plan step ``recurrence:R25``, ruling **R-R122**, stated over
     any one-day-a-month grid since ``R8-c``), read from the application's own
     calendar vocabulary rather than restated, so the walk,
-    ``ck_recurrence_rules_starts_on_range`` and
+    ``ck_recurrence_stretches_starts_on_range`` and
     ``_resolution._require_authored_start_window`` all bound the same
     calendar.  It is applied to the ORDINAL rather than to the yielded date,
     so the overflowing ``date`` is never constructed.

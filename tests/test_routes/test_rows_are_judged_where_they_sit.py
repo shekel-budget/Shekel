@@ -663,7 +663,7 @@ def _orphan_transfers(template_id):
         .all(),
         key=lambda row: row.occurs_on,
     )
-    ordered[0].template.recurrence_rule.starts_on = ordered[2].occurs_on
+    ordered[0].template.recurrence_rule.newest.starts_on = ordered[2].occurs_on
     _db.session.flush()
     return ordered
 

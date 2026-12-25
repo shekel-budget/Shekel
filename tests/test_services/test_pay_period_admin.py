@@ -325,7 +325,7 @@ class TestClassifyPeriodLock:
             )
             db.session.flush()
 
-            assert rule.starts_on == periods[3].start_date
+            assert rule.newest.starts_on == periods[3].start_date
             assert _lock(periods[3], display_today()) is None
 
     def test_historical_precedes_settled(self, app, db, seed_user):

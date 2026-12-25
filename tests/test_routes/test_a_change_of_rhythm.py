@@ -133,7 +133,7 @@ def _repeats(unit, interval_n=1):
 def _taken_over(definition, place, day):
     """End *definition*'s line where a rule written to start at *place*, on *day*, does."""
     rule = definition.recurrence_rule
-    rule.starts_at_place, rule.starts_on = place, day
+    rule.newest.from_place, rule.newest.starts_on = place, day
     end_the_old_line(definition)
 
 
@@ -172,7 +172,7 @@ def _starts(definition):
     """``(first date, its place)`` of *definition*'s schedule as stored, read fresh."""
     db.session.expire_all()
     rule = definition.recurrence_rule
-    return rule.starts_on, rule.starts_at_place
+    return rule.newest.starts_on, rule.newest.from_place
 
 
 def _places(definition):

@@ -76,9 +76,13 @@ from app.enums import (
     RecurrenceUnitEnum,
 )
 from app.extensions import db
-from app.models.recurrence_rule import RecurrenceRule
 from app.services.recurrence import scheduling_day_of_month
-from tests._test_helpers import bare_expense_template, load_migration_module
+from tests._test_helpers import (
+    bare_expense_template,
+    bare_rule,
+    load_migration_module,
+    put_the_terms_back_on_the_rule,
+)
 
 _MIGRATION_FILENAME = "d9f5c1a48b73_the_closed_pattern_set_dies.py"
 _MIGRATION = load_migration_module(_MIGRATION_FILENAME)
@@ -112,7 +116,7 @@ def _plant_rule(seed_user, unit, placement, *, starts_on, nominal_day=None,
     Returns:
         The flushed :class:`~app.models.recurrence_rule.RecurrenceRule`.
     """
-    rule = RecurrenceRule(
+    rule = bare_rule(
         transaction_template_id=bare_expense_template(
             db.session, seed_user,
         ).id,
@@ -221,9 +225,8 @@ class TestThePatternInverse:
 class TestTheDowngradeRefusesWhatItCannotEncode:
     """``refuse_unencodable_cadences``, driven against the live database.
 
-    No DDL: it reads ``interval_n`` and the two axis ids, all of which survive
-    at head, which is what lets the guard that matters most be a real test
-    rather than a hand drive on a clone.
+    It reads ``interval_n`` and the two axis ids off the rule, which
+    ``b3e7d14a9c52``'s downgrade puts back there (step#5218 moved them).
     """
 
     def test_the_live_database_passes(self, app, seed_user):
@@ -234,6 +237,7 @@ class TestTheDowngradeRefusesWhatItCannotEncode:
         """
         assert seed_user
         with app.app_context():
+            put_the_terms_back_on_the_rule(db.session)
             _MIGRATION.refuse_unencodable_cadences(db.session)
 
     def test_an_every_other_month_rule_is_refused_by_id(self, app, seed_user):
@@ -251,12 +255,14 @@ class TestTheDowngradeRefusesWhatItCannotEncode:
                 starts_on=date(2026, 3, 15),
                 interval_n=2,
             )
+            rule_id = rule.id
+            put_the_terms_back_on_the_rule(db.session)
 
             with pytest.raises(RuntimeError) as exc:
                 _MIGRATION.refuse_unencodable_cadences(db.session)
 
             message = str(exc.value)
-            assert f"id={rule.id}" in message
+            assert f"id={rule_id}" in message
             assert "every 2 month" in message
             assert "RESTORING THE DATABASE" in message
 
@@ -275,11 +281,13 @@ class TestTheDowngradeRefusesWhatItCannotEncode:
                 starts_on=date(2026, 3, 15),
                 interval_n=1,
             )
+            rule_id = rule.id
+            put_the_terms_back_on_the_rule(db.session)
 
             with pytest.raises(RuntimeError) as exc:
                 _MIGRATION.refuse_unencodable_cadences(db.session)
 
-            assert f"id={rule.id}" in str(exc.value)
+            assert f"id={rule_id}" in str(exc.value)
 
 
 class TestTheSqlDerivationIsThePythonOne:
@@ -359,6 +367,8 @@ class TestTheSqlDerivationIsThePythonOne:
                 seed_user, unit, placement,
                 starts_on=starts_on, nominal_day=nominal_day,
             )
+            rule_id, expected = rule.id, scheduling_day_of_month(rule)
+            put_the_terms_back_on_the_rule(db.session)
 
             derived = db.session.execute(
                 text(
@@ -370,10 +380,9 @@ class TestTheSqlDerivationIsThePythonOne:
                     WHERE r.id = :rule_id
                     """
                 ),
-                {"rule_id": rule.id},
+                {"rule_id": rule_id},
             ).scalar_one()
 
-            expected = scheduling_day_of_month(rule)
             assert (
                 None if derived is None else int(derived)
             ) == expected, label

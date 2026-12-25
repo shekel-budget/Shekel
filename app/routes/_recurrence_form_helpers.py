@@ -167,8 +167,7 @@ def author_recurrence_for_create(
     **The refusal is the write door's, worded here** (plan step R7d-g).  The
     schema grades the stop against the AUTHORED start; the door stores the
     NORMALISED one, and for an every-paycheck cadence authored entirely before
-    the owner's first payday the two part -- the stored pair would invert and
-    ``ck_recurrence_rules_valid_window`` would answer the flush with a 500.
+    the owner's first payday the two part, and the stored pair would never happen.
     The door refuses off the stored pair (:class:`~app.services.recurrence
     .EmptyAuthoredWindowError`) and this says so in the sentence the schema
     would have used, naming the first occurrence the rule would actually have.
@@ -439,7 +438,7 @@ def _author_a_first_cadence(
     # **The one UPDATE branch that AUTHORS**, and therefore the one that needs
     # the first occurrence the update schemas stopped requiring.  Adding a
     # cadence to a template that had none builds a fresh rule below, and a rule
-    # cannot be authored without a start (``budget.recurrence_rules.starts_on``
+    # cannot be authored without a start (``budget.recurrence_stretches.starts_on``
     # is NOT NULL) -- so an unstated one would reach the write door as a
     # ``RecurrenceResolutionError``, which is a broken-invariant signal and not
     # a field the user can fix.

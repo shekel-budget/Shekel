@@ -583,7 +583,7 @@ class TestTemplateCreateSchemaBoundary:
         floor: every month holds its first 28 days, so no first occurrence can
         ever have CLAMPED a 28.  Such a value would restate the day
         ``starts_on`` already carries, which
-        ``ck_recurrence_rules_nominal_day`` refuses in the table.
+        ``ck_recurrence_stretches_nominal_day`` refuses in the table.
         """
         with pytest.raises(ValidationError) as exc:
             TemplateCreateSchema().load(
@@ -609,7 +609,7 @@ class TestTemplateCreateSchemaBoundary:
         The schema grades the DOMAIN alone; whether 31 may sit beside this
         particular ``starts_on`` is a two-field rule the field cannot see, and
         ``RecurrenceSpec.__post_init__`` refuses the contradicting pair at the
-        write door (mirroring ``ck_recurrence_rules_nominal_day``).
+        write door (mirroring ``ck_recurrence_stretches_nominal_day``).
         """
         data = TemplateCreateSchema().load(
             self._valid_template_data(repeats_on="31")
@@ -624,7 +624,7 @@ class TestTemplateCreateSchemaBoundary:
         ``cadence_days`` to a start -- which raised ``OverflowError`` on the
         recurrence-preview endpoint for any signed-in user (found at plan step
         R7c-b).  The window is ``app.utils.dates.CALENDAR_DATE_MIN``..``_MAX``,
-        mirrored by ``ck_recurrence_rules_starts_on_range``.
+        mirrored by ``ck_recurrence_stretches_starts_on_range``.
         """
         with pytest.raises(ValidationError) as exc:
             TemplateCreateSchema().load(

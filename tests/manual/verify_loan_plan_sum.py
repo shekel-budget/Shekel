@@ -536,7 +536,7 @@ def _door_1():
     print(
         f"# DOOR 1 planted sweep id below the payment's: "
         f"{sweep.id} < {mortgage_payment.id}; starts_on="
-        f"{sweep.recurrence_rule.starts_on}"
+        f"{sweep.recurrence_rule.newest.starts_on}"
     )
     ctx1 = BalanceContext.build(USER_ID, AS_OF)
     _plan_lines("D1", _loan(MORTGAGE_ACCOUNT_ID), ctx1, months=12)

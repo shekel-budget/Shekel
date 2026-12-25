@@ -460,4 +460,4 @@ def test_a_payroll_line_starts_on_the_payday_that_replaced_its_own(
         db.session.commit()
 
         rule = line.recurrence_rule
-        assert (rule.starts_on, rule.starts_at_place) == (date(2026, 2, 2), 1)
+        assert (rule.newest.starts_on, rule.newest.from_place) == (date(2026, 2, 2), 1)

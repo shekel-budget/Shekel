@@ -7,20 +7,16 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
-from app.models.recurrence_rule import RecurrenceRule
 from app.models.ref import TransactionType
 from app import ref_cache
 from app.enums import BusinessDayShiftEnum
 from app.services import entry_service
 from app.services.pay_calendar import PayCalendar, calendar_for
-from app.services.recurrence import (
-    FIRST_PLACE_IN_LINE,
-    placed_periods,
-    rule_occurrences,
-)
+from app.services.recurrence import placed_periods, rule_occurrences
 from tests._events import bought, event
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._test_helpers import (
+    bare_rule,
     an_entered_day,
     eras_of,
     make_cadence_rule,
@@ -159,7 +155,7 @@ def build_rule(cadence=EVERY_PERIOD,
     # ``user_id`` column any more.  The template is transient like the rule;
     # neither is added to a session, so these stay pure tests.
     own_interval = 1 if cadence.interval_n is None else cadence.interval_n
-    rule = RecurrenceRule(
+    rule = bare_rule(
         interval_n=(
             own_interval if interval_n is _CADENCES_OWN_INTERVAL
             else interval_n
@@ -170,7 +166,6 @@ def build_rule(cadence=EVERY_PERIOD,
         starts_on=starts_on,
         nominal_day=nominal_day,
         end_date=end_date,
-        starts_at_place=FIRST_PLACE_IN_LINE,
     )
     TransactionTemplate(user_id=_MATCH_USER_ID).recurrence_rule = rule
     return rule

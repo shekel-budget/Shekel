@@ -85,7 +85,7 @@ def _rule_columns(template_id):
     """Return the stored ``(starts_on, nominal_day, weekday_reading)`` of a template's rule."""
     db.session.expire_all()
     rule = db.session.get(TransferTemplate, template_id).recurrence_rule
-    return rule.starts_on, rule.nominal_day, rule.weekday_reading
+    return rule.newest.starts_on, rule.newest.nominal_day, rule.newest.weekday_reading
 
 
 @pytest.mark.usefixtures("seed_periods")

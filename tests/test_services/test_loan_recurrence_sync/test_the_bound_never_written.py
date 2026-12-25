@@ -152,7 +152,7 @@ class TestTheClosingBoundIsNeverWritten:
             bind_rule_to_loan(tpl.recurrence_rule, loan.id)
             db.session.commit()
             rule = tpl.recurrence_rule
-            first_installment = rule.starts_on
+            first_installment = rule.newest.starts_on
             assert first_installment == date(2026, 8, 1)
             rule.end_date = date(2026, 8, 3)
             db.session.commit()
@@ -168,7 +168,7 @@ class TestTheClosingBoundIsNeverWritten:
             assert "Aug 3, 2026" in str(refused.value)
             db.session.rollback()
             db.session.refresh(rule)
-            assert rule.starts_on == first_installment
+            assert rule.newest.starts_on == first_installment
             assert rule.end_date == date(2026, 8, 3)
 
             # The control: a stop the moved start does NOT pass is left alone
@@ -181,7 +181,7 @@ class TestTheClosingBoundIsNeverWritten:
             loan_recurrence_sync.sync_loan_payment_start(loan.id)
             db.session.commit()
             db.session.refresh(rule)
-            assert rule.starts_on == date(2026, 8, 15)
+            assert rule.newest.starts_on == date(2026, 8, 15)
             assert rule.end_date == date(2026, 8, 15)
 
     def test_the_refusal_is_graded_on_the_STORED_start_of_a_paycheck_rule(
@@ -206,9 +206,9 @@ class TestTheClosingBoundIsNeverWritten:
             bind_rule_to_loan(tpl.recurrence_rule, loan.id)
             db.session.commit()
             rule = tpl.recurrence_rule
-            assert rule.starts_on == date(2026, 7, 31), (
+            assert rule.newest.starts_on == date(2026, 7, 31), (
                 "precondition: the 08-01 installment is hosted by the paycheck "
-                f"opening 07-31, got {rule.starts_on}"
+                f"opening 07-31, got {rule.newest.starts_on}"
             )
 
             rule.end_date = date(2026, 8, 14)
@@ -219,7 +219,7 @@ class TestTheClosingBoundIsNeverWritten:
             loan_recurrence_sync.sync_loan_payment_start(loan.id)
             db.session.commit()
             db.session.refresh(rule)
-            assert rule.starts_on == date(2026, 8, 14)
+            assert rule.newest.starts_on == date(2026, 8, 14)
             assert rule.end_date == date(2026, 8, 14)
 
             # Back to the 1st (start 07-31), then a stop the 15th's payday
@@ -232,7 +232,7 @@ class TestTheClosingBoundIsNeverWritten:
             loan_recurrence_sync.sync_loan_payment_start(loan.id)
             db.session.commit()
             db.session.refresh(rule)
-            assert rule.starts_on == date(2026, 7, 31)
+            assert rule.newest.starts_on == date(2026, 7, 31)
             rule.end_date = date(2026, 8, 13)
             db.session.commit()
             params = load_loan_params(loan.id)

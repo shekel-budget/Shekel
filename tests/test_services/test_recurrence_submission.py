@@ -259,7 +259,7 @@ class TestAStartStatedOverPaychecks:
 
         assert applied.starts_on == DueOn(self._FEB_4)
         reauthor_rule(rule, applied, calendar_for(rule.user_id))
-        assert (rule.starts_on, rule.starts_at_place) == (self._FEB_4, 3)
+        assert (rule.newest.starts_on, rule.newest.from_place) == (self._FEB_4, 3)
         assert recurrence_spec(rule) == applied
 
     def test_one_not_settled_names_its_paycheck(self, db, seed_user):
@@ -271,7 +271,7 @@ class TestAStartStatedOverPaychecks:
 
         assert applied.starts_on == self._FEB_4
         reauthor_rule(rule, applied, calendar_for(rule.user_id))
-        assert rule.starts_on == date(2026, 1, 30)
+        assert rule.newest.starts_on == date(2026, 1, 30)
 
     def test_a_date_stored_by_a_monthly_rule_names_its_paycheck(self, db, seed_user):
         """Made every paycheck with no date stated, 2026-02-10 is a day of 01-30's paycheck."""
@@ -281,7 +281,7 @@ class TestAStartStatedOverPaychecks:
 
         assert applied.starts_on == _STORED_START
         reauthor_rule(rule, applied, calendar_for(rule.user_id))
-        assert rule.starts_on == date(2026, 1, 30)
+        assert rule.newest.starts_on == date(2026, 1, 30)
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -340,8 +340,8 @@ class TestTheMergeReadsNoStoredCadence:
         surplus = RecurrenceUnit(name="Blue Moon")
         db.session.add(surplus)
         db.session.flush()
-        rule.unit_id = surplus.id
-        rule.unit_has_day_of_month = surplus.has_day_of_month
+        rule.newest.unit_id = surplus.id
+        rule.newest.unit_has_day_of_month = surplus.has_day_of_month
         db.session.flush()
         with pytest.raises(RecurrenceResolutionError):
             recurrence_spec(rule)

@@ -591,7 +591,7 @@ def update_entry(
     # UNRENDERABLE while an assertion resets the ledger -- the fold emits the
     # purchase on its settle day and the correction on the statement's, so the
     # balance stops equalling what the user asserted (see
-    # ``StatementCoverage._recorded_anchor_id`` for the theorem and the
+    # ``StatementCoverage._index_holding`` for the theorem and the
     # production figure).  Refusing the edit would trap a user who is doing
     # exactly what the panel's own copy asks -- *"correct it if your statement
     # shows a different day"* -- so the day wins and the observation is dropped

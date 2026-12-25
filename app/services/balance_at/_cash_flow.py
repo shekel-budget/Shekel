@@ -380,7 +380,7 @@ def cash_daily_facts_series(
     first_day: date,
     last_day: date,
 ) -> "_cash_day_facts.CashDaySeries":
-    """Return each day's cash-flow balance beside the three tiers that moved it.
+    """Return each day's cash-flow balance beside the tiers that moved it.
 
     :func:`cash_daily_balance_series` with the day's MOVEMENT split out, for a
     reader comparing the account against a record kept OUTSIDE the app -- the
@@ -443,14 +443,15 @@ def books_lines_on(
 ) -> "list[BooksLine]":
     """Return the books' lines dated *day*, each saying whether it waits to post.
 
-    What makes up a day's :attr:`~._cash_day_facts.CashDayFacts.recorded` and
-    :attr:`~._cash_day_facts.CashDayFacts.waiting`, read off the one
-    classification those two are split by (:func:`~._assertions.lines_on`), so a
-    reader listing a day lists all of it and marks what waits: the lines not
-    waiting sum to the day's ``recorded``, the rest to its ``waiting``
-    (ruling#5371).  The account's settled movements, and on a card its rows
-    counted from their dates (ruling#2926), its purchases in flight, each
-    under its movement, and the redemptions it makes by itself (task#6167).
+    What makes up a day's :attr:`~._cash_day_facts.CashDayFacts.recorded`,
+    :attr:`~._cash_day_facts.CashDayFacts.waiting` and
+    :attr:`~._cash_day_facts.CashDayFacts.early`, read off the one
+    classification those are split by (:func:`~._assertions.lines_on`), so a
+    reader listing a day lists all of it and marks what waits (ruling#5371) and what a
+    typed balance held before the bank took it (step#6768).  The account's settled
+    movements, and on a card its rows counted from their dates (ruling#2926), its
+    purchases in flight, each under its movement, and the redemptions it makes by
+    itself (task#6167).
 
     Args:
         account: The account to read.  Must be session-attached.

@@ -240,7 +240,9 @@ def _first_paid_after(
     )
 
 
-def _recorded_credit_date(share: Share, calendar: PayCalendar) -> date:
+def _recorded_credit_date(
+    share: Share, moved_on: date, calendar: PayCalendar,
+) -> date:
     """Return the day a recorded credit counts from: its row's date or the day it moved.
 
     The earlier of the two (:mod:`._card_payment`'s module docstring): paid
@@ -260,6 +262,8 @@ def _recorded_credit_date(share: Share, calendar: PayCalendar) -> date:
 
     Args:
         share: Money the card took in.
+        moved_on: The day the card's balance counts it from
+            (:meth:`~app.services.cash_ledger.StatementCoverage.counted_from`).
         calendar: The owner's pay calendar, read for a transfer with no date.
 
     Returns:
@@ -276,7 +280,7 @@ def _recorded_credit_date(share: Share, calendar: PayCalendar) -> date:
         row_day = calendar.require_period(
             FiledRow.for_row(parent_of(share.plan)),
         ).attribution_day(None)
-    return min(row_day, share.side.bank_day.civil)
+    return min(row_day, moved_on)
 
 
 def _transfer_id(item: PlanItem | Share) -> int | None:
@@ -289,6 +293,10 @@ def _recorded_credits(
 ) -> "list[_Credit]":
     """Return the money the card has been recorded taking in.
 
+    Each from the day the card's balance counts it (step#6768): a payment inside the
+    $800.00 typed Jan 17 and posted Jan 18 paid what was owed on Jan 17, and dated
+    Jan 18 a close between the two would ask for it again.
+
     Args:
         walk: The card's walk.
         calendar: The owner's pay calendar.
@@ -296,17 +304,21 @@ def _recorded_credits(
     Returns:
         One :class:`_Credit` per dated movement worth more than zero.
     """
+    coverage = walk.coverage
+    counted = [
+        (share, coverage.counted_from(share.side))
+        for share in walk.moved if share.amount > ZERO
+    ]
     return [
         _Credit(
-            dated_on=_recorded_credit_date(share, calendar),
-            held_from=share.side.bank_day.civil,
+            dated_on=_recorded_credit_date(share, counted_from, calendar),
+            held_from=counted_from,
             amount=share.amount,
             transfer_id=_transfer_id(share.plan),
             is_payment=isinstance(share.plan, TransferLeg),
             recorded=True,
         )
-        for share in walk.moved
-        if share.amount > ZERO
+        for share, counted_from in counted
     ]
 
 

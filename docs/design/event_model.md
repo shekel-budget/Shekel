@@ -251,6 +251,14 @@ a typed balance does to it. They stop storing their answer, and the rule does no
 balances can share a day, and the link says which of them holds the money
 (`app/services/cash_ledger/_clearing.py`).
 
+**Which balance holds a side is asked apart from the bank's day** (step#6768). A bank can post money
+days after a typed balance already had it: $200.00 is sent to a card and $800.00 typed for it on Jan
+17, and the line posts Jan 18. The balance holding a side is the earlier of the one its link names
+and the first typed on or after the bank's day, and never one it was known to come after. For a
+payment into a card, whose website drops as soon as it is sent (ruling#6700), the day its line says
+it was sent stands in for the bank's day. That day is read off the line each time
+(`app/services/bank_line_days.py`) and stored nowhere.
+
 **Worked.** Electric is $120.00 and checking opens at $1,000.00. Paid is pressed on Oct 5 and the
 bank takes it on Oct 6.
 
@@ -365,7 +373,8 @@ on the plan's category. On a transfer, each side's line is balanced by the money
 Spending counts on the day it happened and cash on the day the bank took it, and the amount waits in
 an "uncleared" line between the two (R-BAL376). Both count in the plan's pay period (R-BAL381).
 
-**A balance** on a day is the account's opening and every side the bank had taken by then. After
+**A balance** on a day is the account's opening and every side the bank had taken by then. A side a
+typed balance had before the bank took it counts from that balance's day instead (4.2). After
 uncleared items, it also counts the sides still waiting.
 
 **A loan** takes each payment on the bank day of the payment's side on the loan (4.2), the day its

@@ -465,9 +465,13 @@ def update_entry(
     )
     # The posting day the save's other changes leave, BEFORE the two day rules
     # below, so they are checked on the result.
-    valid_updates |= posting_day_update(
+    left_by_the_rest = posting_day_update(
         entry, valid_updates, moves=moves_to is not None,
     )
+    valid_updates |= left_by_the_rest
+    # A corrected date moves a ticked purchase's posting day with it and contradicts no
+    # tick (``_details.day_with_a_new_date``); a day the owner submitted does.
+    follows_its_date = moves_to is None and bool(left_by_the_rest)
 
     # The same boundary the create door applies, and only when the caller is
     # actually moving the date -- a partial update that leaves ``purchased_on``
@@ -518,7 +522,9 @@ def update_entry(
         own_day=valid_updates.get("purchased_on"),
     )
     if "settle_day" in valid_updates:
-        money_writer.state_bank_day({entry_id: valid_updates["settle_day"]})
+        money_writer.state_bank_day(
+            {entry_id: valid_updates["settle_day"]}, follows_its_date=follows_its_date,
+        )
     db.session.flush()
 
     log_event(

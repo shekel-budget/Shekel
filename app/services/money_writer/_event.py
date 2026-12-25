@@ -21,7 +21,7 @@ from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.settle_day import SettleDay
 from app.services.transfer_legs import leg_label
 
-from ._records import raise_plans_version, records, transfer_of
+from ._records import raise_plans_version, records, transfer_of, which_payment
 
 
 @dataclass(frozen=True)
@@ -109,12 +109,15 @@ def record(
         The new records.
 
     Raises:
-        ValidationError: When a side's day is on or before its account's opening.  Nothing is
-            written.
+        ValidationError: When a side's day is on or before its account's opening, naming a
+            transfer's payment too.  Nothing is written.
     """
+    refused_as = which_payment(plan if isinstance(plan, Transfer) else None)
     for side in sides:
         if side.bank_day is not None:
-            reject_movement_before_books_open(side.account_id, side.bank_day.day)
+            reject_movement_before_books_open(
+                side.account_id, side.bank_day.day, remedy=refused_as,
+            )
     if isinstance(plan, Transfer):
         rows = _sides_of_a_transfer(plan, sides, said)
         _state_figure(plan, said.figure)

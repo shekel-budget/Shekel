@@ -1,18 +1,23 @@
-"""``money_writer.remove`` and ``move_account``, asked of a transfer's sides (step#6235).
+"""``remove``, ``move_account`` and ``state_bank_day``, asked of a transfer's sides (step#6235).
 
 What each does to a purchase, a payment and the bank lines they explained is graded through
-the pages' own doors; these are what no door asks, so only the writer can refuse it.
+the pages' own doors.  The first two are asked here what no door asks, so only the writer can
+refuse it, and the third what its refusal calls a payment already recorded.
 """
 
+import re
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
 
+from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import money_writer, transfer_service
+from app.services.cash_ledger import account_opening_fact
 from app.services.transfer_legs import transfer_sides
 from tests._events import event_of
-from tests._test_helpers import create_account_of_type, create_transfer
+from tests._test_helpers import an_entered_day, create_account_of_type, create_transfer
 
 _AMOUNT = Decimal("500.00")
 
@@ -70,3 +75,26 @@ def test_a_side_does_not_move_to_another_account_alone(paid, seed_user):
     assert [side.account_id for side in event_of(paid).sides] == [
         paid.from_account_id, paid.to_account_id,
     ]
+
+
+def test_a_day_the_other_accounts_opening_holds_names_the_payment(paid):
+    """Checking takes the day and Savings opened on it: the refusal says which payment.
+
+    One day corrected dates both sides, so the account in the way can be the one the owner
+    is not looking at (finding#3050).  Neither side is written.
+    """
+    opened_on = account_opening_fact(paid.to_account_id).opened_on
+    paying, receiving = _both(paid)
+    before = [side.bank_day for side in event_of(paid).sides]
+
+    with pytest.raises(ValidationError, match=(
+        rf"Savings's books open on {opened_on}.*"
+        rf"The payment is {re.escape(paid.name)}\.$"
+    )):
+        money_writer.state_bank_day({
+            paying: an_entered_day(opened_on + timedelta(days=1)),
+            receiving: an_entered_day(opened_on),
+        })
+
+    db.session.commit()
+    assert [side.bank_day for side in event_of(paid).sides] == before

@@ -47,6 +47,16 @@ def transfer_of(record: TransactionEntry) -> Transfer | None:
     return record.expense_transfer or record.income_transfer
 
 
+def which_payment(transfer: Transfer | None) -> str:
+    """Return the sentence a refused day ends on: which payment it was, for a transfer's.
+
+    A tick on one account's list dates both sides, so the opening in the way can be the
+    other account's, whose name alone would not say what was refused (finding#3050).
+    Empty for a purchase and a bill, on the one account they are read on.
+    """
+    return "" if transfer is None else f"The payment is {transfer.name}."
+
+
 def raise_plans_version(record: TransactionEntry) -> None:
     """Raise the version of the bill or transfer whose popup shows *record*.
 

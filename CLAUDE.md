@@ -227,7 +227,7 @@ quill task-file task#T     # task T's file, committed with its last piece
 quill pr step#N --title T --body-file B   # N's pull request into dev
 
 # Josh's, in a terminal of its own, from any folder: his next session, never run by a session
-lane                       # or `lane credit-card`, a goal's work alone; `lane step#N`, that card
+lane                       # or `lane her-money`, a goal's work alone; `lane step#N`, that card
 ```
 
 ## Architecture

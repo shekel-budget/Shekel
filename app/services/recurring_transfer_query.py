@@ -243,7 +243,10 @@ def owners_active_recurring_transfer_templates(
 
 
 def due_date_repeats_into(account_id: int) -> list[TransferTemplate]:
-    """Return every transfer repeating on *account_id*'s statement due dates.
+    """Return every transfer some of whose terms repeat on *account_id*'s statement due dates.
+
+    One that repeated on them once and repeats another way now is among them (step#5218): a
+    payment left from then is still for its statement.
 
     **An ARCHIVED definition counts**, because its rule outlives the archive
     and the read pass walks it for the rows its unarchive would restore: the
@@ -266,7 +269,9 @@ def due_date_repeats_into(account_id: int) -> list[TransferTemplate]:
         )
         .filter(TransferTemplate.to_account_id == account_id)
         .order_by(TransferTemplate.id)
-        if template.recurrence_rule.newest.unit_id == due_dates
+        if any(
+            terms.unit_id == due_dates for terms in template.recurrence_rule.stretches
+        )
     ]
 
 

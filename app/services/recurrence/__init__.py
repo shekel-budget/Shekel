@@ -63,7 +63,8 @@ What this package offers
   first occurrence for a calendar cadence and the opening BOUND for a
   pay-period one (row **D6**), so one name meant two things and a second
   function existed to reconcile them.
-* :func:`author_rule` / :func:`reauthor_rule` / :func:`build_transient_rule`
+* :func:`author_rule` / :func:`reauthor_rule` / :func:`restate_line` /
+  :func:`build_transient_rule`
   -- the ORM-facing door.  A caller states what it AUTHORS
   (:class:`RecurrenceSpec`), never a column.
 * :func:`occurrences` / :func:`place` / :func:`occurrence_placements` -- the
@@ -216,6 +217,7 @@ from app.services.recurrence._authoring import (
     build_transient_rule,
     read_prices_from,
     reauthor_rule,
+    restate_line,
 )
 from app.services.recurrence._bounds import (
     END_BOUND_KINDS,
@@ -477,6 +479,7 @@ __all__ = [
     "resolve",
     "resolve_line",
     "resolved_recurrence",
+    "restate_line",
     "resolved_line",
     "rule_occurrences",
     "scheduling_day_of_month",

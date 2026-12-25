@@ -38,7 +38,13 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services._line_dates import day_due, day_put_by_hand, endless, has_passed
+from app.services._line_dates import (
+    LineDates,
+    day_due,
+    day_put_by_hand,
+    endless,
+    has_passed,
+)
 from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
@@ -413,6 +419,30 @@ class DefinitionLine:
             self.resolved.closing.stops_from if end == self.authored
             else self.end_may_stop_from()
         ))
+
+    def given_up_by(self, end: EndBound) -> tuple[int, ...]:
+        """Return the places a save that states *end* gives up, whatever becomes of that end.
+
+        **A payment a card's corrected terms left on its old day has two dates**
+        (**ruling#5204**): its own, and the one gone by that its statement has now.  $200.00 due
+        Feb 27, the due day corrected to the 20th on Feb 22, is stopped by "ends Feb 25"
+        (step#5216's Decision for its task#6585).  Its row is all that says Feb 27, so once
+        that has gone the schedule would plan the place again on Feb 20, which the end admits.
+
+        Args:
+            end: The end the save leaves, another than the one stored.
+
+        Returns:
+            Each place whose date has gone by and whose row, in any state, is on another day
+            *end* stops, ascending.
+        """
+        closing = self.closing_left_by(end)
+        gone_by = LineDates(self.resolved, self.ctx.calendar(), self.today).gone_by
+        return tuple(
+            number for number, row in sorted(self.rows.items())
+            if gone_by.get(number, row.day) != row.day
+            and not closing.end_admits(place_in_line=number, occurrence=row.day)
+        )
 
     def _its_paycheck_has_ended(self, place: LinePlace) -> bool:
         """Whether the paycheck that would fund *place*, which no row holds, is over."""

@@ -18,9 +18,8 @@ row is due.
 
 **A line's dates change in two ways that only move them**, a payday rebuilt on another day
 (:mod:`app.services.pay_period_lines`) and a card's corrected terms
-(:mod:`app.services.card_payment_lines`).  Both restate where the line starts, by a rule of
-their own, and both read the line as if it had no end (:func:`without_its_end`) and move an
-end date with the last bill it admits (:func:`last_admitted`, :func:`end_that_follows`).
+(:mod:`app.services.card_payment_lines`).  What both do to the line itself is
+:mod:`app.services._moved_line`'s.
 
 **So a row's ``occurs_on`` is its date and not its name.**  It equals the walk's date for
 the row's place while the row moves with its line, and parts from it for a row that kept
@@ -30,16 +29,15 @@ Services-boundary discipline (``CLAUDE.md`` Architecture): rows and plain values
 answer out; no Flask symbol, no query, no write, and today is handed in.
 """
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from datetime import date, timedelta
+from datetime import date
 from functools import cached_property
 from typing import Protocol
 
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.card_row_dates import RowDates
-from app.services.card_statement import DueDateSchedule
 from app.services.card_today import date_its_owner_gave, sits_off_its_rule_day
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import (
@@ -47,16 +45,13 @@ from app.services.recurrence import (
     Closing,
     Occurrence,
     OccurrencePlacement,
-    RecurrenceSpec,
     ResolvedRecurrence,
     RowsComeOn,
     RuleReading,
     books_admit,
     occurrences,
-    resolve,
 )
 from app.utils.dates import CALENDAR_DATE_MAX
-from app.utils.leftover import EnvelopePaychecks
 
 
 class DatedRow(Protocol):
@@ -136,7 +131,7 @@ class LineDates:
         )
 
     @cached_property
-    def _gone_by(self) -> Mapping[int, date]:
+    def gone_by(self) -> Mapping[int, date]:
         """The places whose date has passed, with that date, whatever the schedule's end."""
         return {
             occurrence.place_in_line: occurrence.day
@@ -239,7 +234,7 @@ class LineDates:
             return False
         if not self.resolved.names(place):
             return True
-        return self._gone_by.get(place, row.occurs_on) != row.occurs_on
+        return self.gone_by.get(place, row.occurs_on) != row.occurs_on
 
     def names(self, row: DatedRow) -> bool:
         """Whether *row* still answers one of the schedule's occurrences.
@@ -392,87 +387,13 @@ def endless(resolved: ResolvedRecurrence) -> ResolvedRecurrence:
     return replace(resolved, closing=Closing(authored=NEVER_ENDS))
 
 
-def without_its_end(
-    spec: RecurrenceSpec, calendar: PayCalendar, *,
-    due_dates: DueDateSchedule | None = None,
-    envelopes: EnvelopePaychecks = EnvelopePaychecks(),
-) -> Iterator[Occurrence]:
-    """Yield *spec*'s occurrences as if it had no end, through the calendar's last day.
-
-    Args:
-        spec: The recurrence as stored, or as it is about to be.
-        calendar: The calendar to walk it on.
-        due_dates: The card's due dates, for a repeat on each statement's due date; a
-            repeat of any other kind reads none.
-        envelopes: The paychecks its definition is an envelope in, where it can be one.
-
-    Returns:
-        Its occurrences in order: which of them its end admits is the caller's question.
-    """
-    resolved = resolve(spec, calendar).as_envelopes_in(envelopes, calendar)
-    return occurrences(
-        endless(replace(resolved, due_dates=due_dates)), calendar,
-        through=CALENDAR_DATE_MAX,
-    )
-
-
-def last_admitted(line: Iterator[Occurrence], end: date) -> Occurrence | None:
-    """Return the last occurrence of *line* on or before *end*, or ``None`` for none.
-
-    Args:
-        line: A line's occurrences in order (:func:`without_its_end`).
-        end: The date it stops on.
-
-    Returns:
-        The last bill an end on that date admits.
-    """
-    last = None
-    for occurrence in line:
-        if occurrence.day > end:
-            break
-        last = occurrence
-    return last
-
-
-def end_that_follows(end: date, last_place: int, line: Iterator[Occurrence]) -> date:
-    """Return the date *end* becomes when a line's dates only moved, so it admits the same bills.
-
-    To the last bill's new date when that is later; to the day before the next one's when
-    that now falls inside it.  **An end date follows the last bill it admits**
-    (**ruling#5682**: no bill is created or dropped).  A card payment due on
-    the 27th that ends Mar 31, the due day corrected to the 2nd: Mar 27's is due Apr 2, and
-    an end left on Mar 31 would drop it.
-
-    Args:
-        end: The end date as stored.
-        last_place: The place of the last bill it admits (:func:`last_admitted`).
-        line: The line's occurrences on its new dates (:func:`without_its_end`), starting
-            at that place or before.
-
-    Returns:
-        The end date to store.
-    """
-    days = {}
-    for occurrence in line:
-        days[occurrence.place_in_line] = occurrence.day
-        if occurrence.place_in_line > last_place:
-            break
-    following = days.get(last_place + 1)
-    if following is not None and following <= end:
-        return following - timedelta(days=1)
-    return max(end, days.get(last_place, end))
-
-
 __all__ = [
     "DatedRow",
     "LineDates",
     "day_due",
     "day_put_by_hand",
-    "end_that_follows",
     "endless",
     "has_passed",
-    "last_admitted",
     "put_by_hand",
     "takes_its_new_day",
-    "without_its_end",
 ]

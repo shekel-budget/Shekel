@@ -671,3 +671,33 @@ class TestTheOtherDoors:
             (2, _JAN_30), (3, _FEB_27), (4, date(2026, 3, 27)), (5, date(2026, 4, 24)),
             (6, date(2026, 5, 22)),
         ]
+
+    @pytest.mark.parametrize("removed, starts, brought_back", [
+        # Jan 2's is gone, and the older dates start at the second bill, Jan 16's.
+        (1, [(_JAN_16, 2), (_FEB_13, 4)], [(2, _JAN_16), (3, _JAN_30), (4, _FEB_13)]),
+        # Both are gone, so the older dates start at the third, Jan 30's.
+        (2, [(_JAN_30, 3), (_FEB_13, 4)], [(3, _JAN_30), (4, _FEB_13)]),
+        # Every bill of the older dates is gone, and the dates with them.
+        (3, [(_FEB_13, 4)], [(4, _FEB_13)]),
+    ])
+    def test_older_dates_go_with_the_first_paychecks(
+        self, auth_client, seed_user, seed_periods, *, removed, starts, brought_back,
+    ):
+        """Every paycheck from Jan 2, its fourth stated again as Feb 13's: two sets of dates.
+
+        Left starting at place 1, the older set would name its three places from the first
+        paycheck kept, and generating again would plan a bill twice (step#5218).
+        """
+        bill = _by_paycheck(seed_user, "bill", _JAN_2)
+        _re_date(bill, _FEB_13, 4)
+
+        assert auth_client.post("/pay-periods/remove-earlier", data={
+            "start_from_period_id": str(seed_periods[removed].id),
+        }).status_code == 302
+
+        db.session.expire_all()
+        assert sorted(
+            (one.starts_on, one.from_place) for one in bill.recurrence_rule.stretches
+        ) == starts
+        auth_client.post("/pay-periods/extend", data={"num_periods": "1"})
+        assert _line(bill)[:len(brought_back)] == _on_its_payday(*brought_back)

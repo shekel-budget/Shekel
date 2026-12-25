@@ -551,8 +551,11 @@ def _dates_kept(
     Feb 25": its dates still begin Mar 6, none of them is reached, and taking the end away
     gives them back.
 
-    **A start is stated where an end typed before the stored day still admits the first
-    date**: an envelope typed as due Feb 11 is due Feb 6, and ended Feb 8 it starts Feb 6.
+    **A start is stated in two cases.**  An end typed before the stored day still admits the
+    first date: an envelope typed as due Feb 11 is due Feb 6, and ended Feb 8 it starts Feb 6.
+    And the end gives up a payment on a day of its own
+    (:meth:`~app.services.line_places.DefinitionLine.given_up_by`): the newest terms go on
+    after it and the older ones stop before it.
 
     **An end typed before every bill the line has is refused.**
 
@@ -565,7 +568,7 @@ def _dates_kept(
 
     Returns:
         The :class:`SettledNextDue`, its submission stating neither a start nor a reading but
-        for the one above.  An end left as it was refuses nothing: a schedule that has ended
+        for the two above.  An end left as it was refuses nothing: a schedule that has ended
         can be renamed, whatever became of its bills since.
     """
     kept = replace(submission, starts_on=UNSET, reading=UNSET, taken_by=UNSET)
@@ -575,8 +578,10 @@ def _dates_kept(
     unended = line.ctx.resolved_for(
         AuthoredLine(replace(kept.applied_to(rule), end_bound=NEVER_ENDS)), definition,
     )
+    given_up = line.given_up_by(end)
     begins = next(
-        occurrences(unended, line.ctx.calendar(), through=CALENDAR_DATE_MAX),
+        one for one in occurrences(unended, line.ctx.calendar(), through=CALENDAR_DATE_MAX)
+        if one.place_in_line > max(given_up, default=0)
     )
     first = min([begins.day, *(
         place.day for place in takewhile(
@@ -590,10 +595,15 @@ def _dates_kept(
                 f"{end_bound_before_start_message(end.end_date, first)} {_TO_STOP_IT_NOW}"
             ),
         )
-    if end.end_date is not None and begins.day <= end.end_date < rule.newest.starts_on:
+    if given_up or (
+        end.end_date is not None and begins.day <= end.end_date < rule.newest.starts_on
+    ):
         kept = replace(
             kept, starts_on=begins.day, reading=reading_on(unended.newest, begins.day),
-            places=SettledPlaces(starts_at=begins.place_in_line, kept_through=None),
+            places=SettledPlaces(
+                starts_at=begins.place_in_line,
+                kept_through=given_up[0] - 1 if given_up else None,
+            ),
         )
     return SettledNextDue(kept, notice=notice)
 

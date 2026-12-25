@@ -21,8 +21,8 @@ save would leave them, and offers the ones that could take the date typed in "Ne
 * which day each is due, one a card counts from the day it came onto it among them, and
   which the save leaves on the account they are on, are
   :class:`~app.services._edit_once_saved.EditOnceSaved`'s;
-* which stay due on a day the schedule has none, and which of them the save asks about, are
-  :func:`~app.services.off_schedule.taken_off_schedule`'s.
+* which stay due on a day the schedule has none, which of them the save asks about, and which
+  its end removes for good are :func:`~app.services.off_schedule.taken_off_schedule`'s.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): the definition's line, a
 submission and the accounts the form names in, plain values out; no Flask symbol, no write.
@@ -43,6 +43,7 @@ from app.services.line_start import BeginningLine, once_it_begins
 from app.services.loan_next_due import settle_on_its_loan
 from app.services.next_due import SettledNextDue, settle_on_line
 from app.services.off_schedule import (
+    GoneRow,
     RowOnceSaved,
     StayingRow,
     places_never_removed,
@@ -144,6 +145,8 @@ class ComingDates:
         asked_about: The days of those the save asks whether to keep, in order, however far
             ahead of :attr:`dates` they are: each was changed by hand, and this save takes
             it off the schedule.
+        gone_for_good: The unpaid ones the end typed removes that taking it away would not
+            bring back (:func:`~app.services.off_schedule.taken_off_schedule`), in order.
     """
 
     dates: tuple[ComingDate, ...] = ()
@@ -152,6 +155,7 @@ class ComingDates:
     gone_by: DateGoneBy | None = None
     asks_what_starts_it: bool = False
     asked_about: tuple[date, ...] = ()
+    gone_for_good: tuple[GoneRow, ...] = ()
 
     @property
     def taking(self) -> ComingDate | None:
@@ -205,7 +209,7 @@ def coming_dates(
         if settled.starts_a_new_rhythm else None
     )
     off = taken_off_schedule(line, saved.repeat, begins)
-    lines, planned = _lines(line, settled, saved, begins, off)
+    lines, planned = _lines(line, settled, saved, begins, off.staying)
     newest = saved.repeat.newest
     return ComingDates(
         dates=_listed(settled, newest.starts_on, lines, planned),
@@ -217,7 +221,8 @@ def coming_dates(
             ),
         ),
         asks_what_starts_it=settled.names_no_date,
-        asked_about=tuple(row.day for row in off if row.is_asked_about),
+        asked_about=tuple(row.day for row in off.staying if row.is_asked_about),
+        gone_for_good=off.gone_for_good,
     )
 
 

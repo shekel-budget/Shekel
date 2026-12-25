@@ -7,15 +7,13 @@ correcting the closing or the due day changes them with nothing written on the p
 I change the closing date for the statement I'm not creating a new statement": every payment
 keeps its statement, a paid one is not owed again and a deleted one stays deleted.
 
-**What has to be written is where the line starts.**  A rule stores one date and the place
-it holds (``starts_on``, ``starts_at_place``), and under new terms the first due date from
-that day on can be another statement's: due the 15th, from Dec 4, the first is Dec 15; due
-the 1st it is Jan 1, though Dec 15's statement is now due Dec 1.  :func:`restated` pairs a
-statement either side of the change and stores its new date with the place it already had.
-
-**A payment from before the line's current dates is dated by its own row**
-(**ruling#5685**), so it is that row's day that says which statement it is for, and it moves
-with it as the others do (:func:`_older_changing`, :func:`_move_the_older`).
+**What has to be written is where each set of the line's terms starts.**  A rule stores each
+set with the first place it governs and that place's date (step#5218), and under new terms
+the first due date from that day on can be another statement's: due the 15th, from Dec 4, the
+first is Dec 15; due the 1st it is Jan 1, though Dec 15's statement is now due Dec 1.
+:func:`restated` pairs a statement either side of the change and stores the date that leaves
+it at the place it already had.  Every set that repeats on the due dates is asked, so a
+payment left from before the line's current dates moves with its own statement too.
 
 :func:`follow_the_terms` restates every payment into the card, archived ones too, brings the
 rows of each active one into line by the pass no edit runs, and says what became of what
@@ -28,41 +26,31 @@ in, plain values out; no Flask symbol.  It flushes and never commits.
 
 import enum
 from collections import deque
-from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
-from itertools import islice
+from itertools import takewhile
 
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services import transfer_recurrence, transfer_service
-from app.services._line_dates import (
-    LineDates,
-    end_that_follows,
-    last_admitted,
-    put_by_hand,
-    without_its_end,
-)
-from app.services._recurrence_maintain import rows_re_dated
+from app.services import transfer_recurrence
+from app.services._line_dates import put_by_hand
+from app.services._moved_line import DatedLine, with_its_end
 from app.services.amount_ownership import owns_its_amount
 from app.services.balance_at import BalanceContext
-from app.services.card_row_dates import RowDating
 from app.services.card_statement import DueDateSchedule, close_of_statement_paid_on
 from app.services.line_places import rows_by_place
 from app.services.pay_calendar import PayCalendar
 from app.services.period_population import retained_by_the_unedited_pass
 from app.services.recurrence import (
-    EndsOnDate,
-    OccurrencePlacement,
+    AuthoredLine,
     RecurrenceSpec,
     authored_line,
     definition_recurs,
     ends_before_its_first,
-    place,
-    reauthor_rule,
-    recurrence_spec,
+    follows_card_due_dates,
+    restate_line,
 )
 from app.services.recurring_transfer_query import due_date_repeats_into
 from app.utils.balance_predicates import is_projected_clause
@@ -80,6 +68,10 @@ _PLACES_BACK = 2
 #: due date.  Several versions of the terms in a row can each skip a close and leave a longer
 #: gap, so the search ends on the first due date past this and not before it.
 _FURTHEST_PAIR = timedelta(days=89)
+
+#: The longest from one statement's due date to the next under one version of a card's terms:
+#: how far back to look for each due date before another.
+_A_MONTH = timedelta(days=31)
 
 
 @dataclass(frozen=True)
@@ -124,84 +116,117 @@ class DueDateMove:
 
 
 def restated(
-    spec: RecurrenceSpec, move: DueDateMove, calendar: PayCalendar, today: date,
-) -> RecurrenceSpec:
-    """Return *spec*, which repeats on a card's due dates, with its line on the new ones.
+    line: AuthoredLine, move: DueDateMove, calendar: PayCalendar, today: date,
+) -> AuthoredLine:
+    """Return *line* with each set of its terms on a card's due dates on the new ones.
 
-    **The start** is the statement :data:`_PLACES_BACK` places before the first due today
-    or later, or the line's own first, with its new due date
-    (:meth:`DueDateMove.taken_by`) and the place it had.  The places after it follow in
-    order.  Where the stored start already gives that statement its date it stands.
+    **No set of terms is added and none goes** (a Decision on step#5218): the schedule is
+    what it was, and each place of it is still for the statement it was for
+    (:func:`_on_the_new_dates`).
 
-    **An end date follows the last payment it admits**
-    (:func:`~app.services._line_dates.end_that_follows`).  **A line over before the
-    statement paired is restated too** (step#5216's task#6411), so "Never" later goes on
-    with each statement's own payment.  Its end stands, but for one the paired statement's
-    new date falls inside: that goes to the day before, so no payment comes back.
+    **The end admits the payments it did** (:func:`~app.services._moved_line.with_its_end`).
+    **A line over before the statement paired is restated too** (step#5216's task#6411), so
+    "Never" later goes on with each statement's own payment.
 
     Args:
-        spec: The rule as stored.
+        line: The line as stored.
         move: The change.
         calendar: The owner's pay calendar.
         today: The owner's day.
 
     Returns:
-        The spec to store; *spec* itself where the end would come before the line's first
-        payment of all, which has none for a new date to be about.
+        The line to store; *line* itself where nothing changes, and where the end would come
+        before its first payment of all, which has none for a new date to be about.
     """
-    nearby: deque = deque(maxlen=_PLACES_BACK + 1)
-    for occurrence in without_its_end(spec, calendar, due_dates=move.before):
-        nearby.append(occurrence)
-        if occurrence.day >= today:
-            break
-    paired = nearby[0]
-    new = replace(
-        spec, starts_on=move.taken_by(paired.day), starts_at_place=paired.place_in_line,
+    new = with_its_end(
+        DatedLine(line, calendar, due_dates=move.before),
+        DatedLine(
+            AuthoredLine(
+                newest=_on_the_new_dates(line.newest, None, move, calendar, today),
+                earlier=tuple(
+                    replace(terms, spec=_on_the_new_dates(
+                        terms.spec, terms.through_place, move, calendar, today,
+                    ))
+                    for terms in line.earlier
+                ),
+            ),
+            calendar, due_dates=move.after,
+        ),
     )
-    if _dates_from(spec, calendar, move.after, paired.place_in_line, 1) == {
-        paired.place_in_line: new.stated_day,
-    }:
-        new = spec
-    end = spec.end_bound.end_date
-    if end is None:
-        return new
-    last = last_admitted(without_its_end(spec, calendar, due_dates=move.before), end)
-    # The last place within the end, or the one before the paired where that is later.
-    last_place = max(
-        paired.place_in_line - 1, 0 if last is None else last.place_in_line,
-    )
-    end = end_that_follows(
-        end, last_place, without_its_end(new, calendar, due_dates=move.after),
-    )
-    if ends_before_its_first(
-        end, starts_on=new.stated_day, starts_at_place=new.starts_at_place,
+    if new == line or ends_before_its_first(
+        new.newest.end_bound.end_date, starts_on=new.newest.stated_day,
+        starts_at_place=new.newest.starts_at_place,
     ):
-        return spec
-    return replace(new, end_bound=EndsOnDate(on=end))
+        return line
+    return new
 
 
-def _dates_from(
-    spec: RecurrenceSpec, calendar: PayCalendar, due_dates: DueDateSchedule,
-    first: int, count: int,
-) -> dict[int, date]:
-    """Return ``{place: due date}`` for *count* places of *spec*'s line from *first*.
+def _on_the_new_dates(
+    spec: RecurrenceSpec, through_place: int | None, move: DueDateMove,
+    calendar: PayCalendar, today: date,
+) -> RecurrenceSpec:
+    """Return one set of a line's terms starting where the new terms keep its statements.
+
+    **A statement near today is paired and the rest follow from it**: the one
+    :data:`_PLACES_BACK` places before the first due today or later, or before the set's
+    last, takes its new due date (:meth:`DueDateMove.taken_by`) at the place it had, and the
+    set starts as many due dates before that as it has places before it.  A change from a
+    date on can skip a statement or bring two to one day, so a place counted from a start
+    years back would be another statement's.  Where the stored start already gives the paired
+    statement its new date it stands.
 
     Args:
-        spec: The recurrence, its end not read.
+        spec: The set, as stored.
+        through_place: The last place it governs, or ``None`` for the newest.
+        move: The change.
         calendar: The owner's pay calendar.
-        due_dates: The card's due dates to walk it on.
-        first: The first place, at or after the one *spec* starts at.
-        count: How many.
+        today: The owner's day.
 
     Returns:
-        The dates, fewer than *count* only at the calendar's last day.
+        The set to store, at the same first place; *spec* itself where it repeats another
+        way, whose dates no card's terms give.
     """
-    skipped = first - spec.starts_at_place
-    return {
-        occurrence.place_in_line: occurrence.day for occurrence in islice(
-            without_its_end(spec, calendar, due_dates=due_dates), skipped, skipped + count,
-        )
-    }
+    if not follows_card_due_dates(spec.unit):
+        return spec
+    nearby: deque = deque(maxlen=_PLACES_BACK + 1)
+    for occurrence in DatedLine(
+        AuthoredLine(spec), calendar, due_dates=move.before,
+    ).without_its_end():
+        nearby.append(occurrence)
+        if occurrence.day >= today or occurrence.place_in_line == through_place:
+            break
+    paired = nearby[0]
+    its_new_day = move.taken_by(paired.day)
+    stands = DatedLine(AuthoredLine(spec), calendar, due_dates=move.after).first_from(
+        paired.place_in_line, paired.place_in_line,
+    )
+    if stands is not None and stands.day == its_new_day:
+        return spec
+    return replace(spec, starts_on=_due_dates_before(
+        move.after, its_new_day, paired.place_in_line - spec.starts_at_place,
+    ))
+
+
+def _due_dates_before(due_dates: DueDateSchedule, day: date, count: int) -> date:
+    """Return the due date *count* before *day*, itself one; *day* for a count of none.
+
+    Args:
+        due_dates: A card's due dates.
+        day: One of them.
+        count: How many to go back.
+
+    Returns:
+        The due date.  A card's first terms are read for every day before them, so there is
+        always another to go back to.
+    """
+    reach = _A_MONTH * count
+    while True:
+        earlier = list(takewhile(
+            lambda due: due <= day, due_dates.on_or_after(day - reach),
+        ))
+        if len(earlier) > count:
+            return earlier[-1 - count]
+        reach *= 2
 
 
 class StaysBecause(enum.Enum):
@@ -302,7 +327,7 @@ def follow_the_terms(
 
     Returns:
         One :class:`FollowedPayment` for each active payment with a row whose due date
-        changed, or with a row the pass left alone.
+        changed, still to be paid or on a day still ahead, or with a row the pass left alone.
 
     Raises:
         NotFoundError: From ``transfer_service``, writing a row.
@@ -330,16 +355,14 @@ def _follow(
         The :class:`FollowedPayment`, or ``None`` with nothing to say.
     """
     rule, calendar = template.recurrence_rule, ctx.calendar()
-    old = recurrence_spec(rule)
+    old = authored_line(rule)
     new = restated(old, move, calendar, ctx.as_of)
     if new != old:
-        reauthor_rule(rule, new, calendar)
+        restate_line(rule, new, calendar)
         db.session.flush()
     if ctx.scenario is None or not definition_recurs(template):
         return None
-    older = _older_changing(template, move, new, ctx)
-    _move_the_older(template, older, new, ctx)
-    changed = older + _rows_changing(template, move, (old, new), ctx)
+    changed = _rows_changing(template, move, (old, new), ctx)
     retained = retained_by_the_unedited_pass(
         template, transfer_recurrence.regenerate_for_template, ctx, ctx.as_of,
     )
@@ -379,111 +402,35 @@ def _follow(
 
 def _rows_changing(
     template: TransferTemplate, move: DueDateMove,
-    specs: tuple[RecurrenceSpec, RecurrenceSpec], ctx: BalanceContext,
+    lines: tuple[AuthoredLine, AuthoredLine], ctx: BalanceContext,
 ) -> list[_RowBefore]:
     """Return *template*'s rows at a place whose due date the change moves, by place.
 
     Args:
         template: The payment, its line restated and its pass not yet run.
         move: The change.
-        specs: Its recurrence either side.
+        lines: Its line either side.
         ctx: The read pass.
 
     Returns:
-        The rows, a place's live one ahead of its deleted ones.  None at a place before
-        the line's current dates start, which :func:`_older_changing` answers for.
+        The rows still to be paid, and any other on a day still ahead, a place's live one
+        ahead of its deleted ones.  None at a place no terms name, which no change of the
+        card's dates moves.
     """
-    old, new = specs
     rows = rows_by_place(template, ctx)
-    places = sorted(place for place in rows if place >= new.starts_at_place)
-    if not places:
+    if not rows:
         return []
-    count = places[-1] - new.starts_at_place + 1
-    before: Mapping[int, date] = _dates_from(
-        old, ctx.calendar(), move.before, new.starts_at_place, count,
-    )
-    after: Mapping[int, date] = _dates_from(
-        new, ctx.calendar(), move.after, new.starts_at_place, count,
+    before, after = (
+        DatedLine(line, ctx.calendar(), due_dates=due_dates).days_through(max(rows))
+        for line, due_dates in zip(lines, (move.before, move.after), strict=True)
     )
     return [
-        _RowBefore(row=rows[place], was_due=rows[place].due_date, new_day=after[place])
-        for place in places if before[place] != after[place]
-    ]
-
-
-def _older_changing(
-    template: TransferTemplate, move: DueDateMove, new: RecurrenceSpec,
-    ctx: BalanceContext,
-) -> list[_RowBefore]:
-    """Return the rows from before the line's current dates whose statement's day changes.
-
-    **Its own day says which statement a row is for, where that is one of the due dates
-    being replaced** (a Decision on step#5216).  Counting places back from the start would
-    not: on Feb 10 "Apr 27" typed for March's payment leaves Feb 27's one place before it and
-    two statements.  A payment that kept its day through an earlier change, its new date
-    passed, is on no such date, and stays: due the 27th made the 8th leaves February's on
-    Feb 27, nearer to Mar 8 than to its own Feb 8.
-
-    Args:
-        template: The payment, its line restated.
-        move: The change.
-        new: Its recurrence with the change made.
-        ctx: The read pass.
-
-    Returns:
-        The rows still to be paid, and any other on a day still ahead, by place.
-    """
-    changing = []
-    for place_in_line, row in sorted(rows_by_place(template, ctx).items()):
-        day = row.occurs_on
-        if place_in_line >= new.starts_at_place or day != next(
-            iter(move.before.on_or_after(day)), None,
-        ):
-            continue
-        new_day = move.taken_by(day)
-        if new_day != day and (
-            _is_owed(row) or max(row.due_date, new_day) >= ctx.as_of
-        ):
-            changing.append(_RowBefore(row=row, was_due=row.due_date, new_day=new_day))
-    return changing
-
-
-def _move_the_older(
-    template: TransferTemplate, older: list[_RowBefore], new: RecurrenceSpec,
-    ctx: BalanceContext,
-) -> None:
-    """Move each of *older* to its statement's new date, by the rule the pass moves the rest by.
-
-    The pass dates the places the line's walk names, and no walk names these.  Which of them
-    move is :meth:`~app.services._line_dates.LineDates.moves`'s to say all the same: not one
-    paid, deleted or put elsewhere by its owner, nor one whose new date has passed or is in no
-    saved paycheck.
-
-    Args:
-        template: The payment, its line restated.
-        older: :func:`_older_changing`'s answer.
-        new: Its recurrence with the change made.
-        ctx: The read pass.
-    """
-    calendar, dating = ctx.calendar(), RowDating.of(template)
-    line = LineDates(
-        resolved=ctx.resolved_for(
-            authored_line(template.recurrence_rule), template,
-        ),
-        calendar=calendar, today=ctx.as_of,
-        dates={
-            one.row.place_in_line: OccurrencePlacement(
-                occurrence=one.new_day, place_in_line=one.row.place_in_line,
-                period=place(one.new_day, calendar, new.placement),
-            )
-            for one in older
-        },
-    )
-    for row, to in rows_re_dated([one.row for one in older], line):
-        transfer_service.re_date(
-            row, to.occurrence, to.period.period_id,
-            dating.of_a_re_dated_row(row, to),
+        _RowBefore(row=row, was_due=row.due_date, new_day=after[place])
+        for place, row in sorted(rows.items())
+        if place in after and before.get(place) != after[place] and (
+            _is_owed(row) or max(row.due_date, after[place]) >= ctx.as_of
         )
+    ]
 
 
 def _is_owed(row: Transfer) -> bool:

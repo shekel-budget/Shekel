@@ -26,6 +26,10 @@ the terms before it stay stored, so a bill planned under them can be worked out 
 no row to say when it was due.  Until ``budget.recurrence_stretches`` there was one set of
 terms a rule, and each write lost the one before.
 
+**A change outside the schedule writes every set it re-dates** (:func:`restate_line`): new
+paydays or a card's corrected terms move a bill planned under older terms as they move the
+next one, and start no terms of their own.
+
 **Since plan step R7c-c there is ONE representation and this function writes
 it.**  The rule states its recurrence in ``interval_n`` / ``unit_id`` /
 ``placement_id`` / ``shift_id`` / ``starts_on`` / ``nominal_day`` (with
@@ -84,8 +88,8 @@ from app.services.recurrence._frequency import (
 from app.services.recurrence._bounds import NEVER_ENDS
 from app.services.recurrence._resolution import resolve
 from app.services.recurrence._stored import kept_terms
-from app.services.recurrence._stretch import ResolvedStretch
-from app.services.recurrence._spec import RecurrenceSpec
+from app.services.recurrence._stretch import ResolvedStretch, terms_in_force
+from app.services.recurrence._spec import AuthoredLine, RecurrenceSpec
 from app.services.recurrence._window import ends_before_its_first
 from app.services.template_amount_service import FIRST_SERIES
 
@@ -156,9 +160,9 @@ def _terms_from(rule: RecurrenceRule, resolved: ResolvedStretch) -> RecurrenceSt
 
     Returns:
         The :class:`~app.models.recurrence_stretch.RecurrenceStretch`, every column of it set
-        and not yet *rule*'s own where it is new.  Its prices are the ones *rule*'s next
-        occurrences read already; a change of how often opens others afterwards
-        (:func:`read_prices_from`).
+        but how far it goes (:func:`_hold`), and not yet *rule*'s own where it is new.  Its
+        prices are the ones *rule*'s next occurrences read already; a change of how often
+        opens others afterwards (:func:`read_prices_from`).
     """
     prices = rule.newest.series_number if rule.stretches else FIRST_SERIES
     terms = next(
@@ -169,10 +173,20 @@ def _terms_from(rule: RecurrenceRule, resolved: ResolvedStretch) -> RecurrenceSt
         None,
     )
     if terms is None:
-        terms = RecurrenceStretch(from_place=resolved.from_place)
+        terms = RecurrenceStretch()
     terms.series_number = prices
-    # The newest run on: only the line's end stops them.
-    terms.until_place = None
+    _write_terms(terms, resolved)
+    return terms
+
+
+def _write_terms(terms: RecurrenceStretch, resolved: ResolvedStretch) -> None:
+    """Write *resolved* onto *terms*: every column but the prices they read and how far they go.
+
+    Args:
+        terms: The stored set, new or existing.
+        resolved: What it is to mean, from the place it is to start at.
+    """
+    terms.from_place = resolved.from_place
     terms.interval_n = resolved.interval_n
     terms.unit_id = ref_cache.recurrence_unit_id(resolved.unit)
     # The unit's flag, carried so the row's CHECKs can read it
@@ -195,7 +209,6 @@ def _terms_from(rule: RecurrenceRule, resolved: ResolvedStretch) -> RecurrenceSt
     )
     # The cadence's third value (plan step salary:R15-a, ruling R-SAL29).
     terms.max_per_month = resolved.max_per_month
-    return terms
 
 
 def _author(
@@ -263,11 +276,37 @@ def _author(
         raise EmptyAuthoredWindowError(starts_on=resolved.starts_on, end_date=stop)
 
     kept = kept_terms(rule, spec)
-    rule.stretches = [*(terms for terms, _ in kept), _terms_from(rule, resolved)]
-    for (terms, through_place), following in zip(kept, rule.stretches[1:], strict=True):
+    _hold(
+        rule, [*(terms for terms, _ in kept), _terms_from(rule, resolved)],
+        [through_place for _, through_place in kept],
+    )
+    _write_end(rule, spec)
+
+
+def _hold(
+    rule: RecurrenceRule, stretches: list[RecurrenceStretch], last_places: list[int],
+) -> None:
+    """Make *stretches* the whole of *rule*'s terms, and say how far each of them goes.
+
+    Args:
+        rule: The rule.
+        stretches: Its sets of terms, written, in the order of the places they govern.  One
+            it holds that is not among them is deleted.
+        last_places: The last place of each but the newest, which runs on: only the line's
+            end stops it.  Stored only where the next set's first does not say it.
+    """
+    rule.stretches = stretches
+    for terms, following, last_place in zip(
+        stretches[:-1], stretches[1:], last_places, strict=True,
+    ):
         terms.until_place = (
-            None if through_place == following.from_place - 1 else through_place
+            None if last_place == following.from_place - 1 else last_place
         )
+    stretches[-1].until_place = None
+
+
+def _write_end(rule: RecurrenceRule, spec: RecurrenceSpec) -> None:
+    """Write when *rule*'s line stops, which *spec* states."""
     # The closing bound is ONE authored value and TWO columns under an
     # exclusive arc (``ck_recurrence_rules_single_end_bound``), so it is split
     # here and rejoined at the read door -- the only two places the pair is
@@ -456,3 +495,40 @@ def reauthor_rule(
             :func:`~app.services.recurrence.resolve`.
     """
     _author(rule, spec, calendar)
+
+
+def restate_line(
+    rule: RecurrenceRule, line: AuthoredLine, calendar: PayCalendar,
+) -> None:
+    """Write *line*, which is *rule*'s own on other dates, over the whole of its terms.
+
+    **For what re-dates a schedule from outside it**: new paydays
+    (:mod:`app.services.pay_period_lines`) and a card's corrected terms
+    (:mod:`app.services.card_payment_lines`).  Each set is written over the one that governs
+    its first place, so it keeps the prices it reads and no set is added; one *line* no
+    longer has, every paycheck of it removed, is deleted.
+
+    Args:
+        rule: The rule.
+        line: Its line (:func:`~._stored.authored_line`) with the starts of its terms, and
+            its end, moved.  No set starts before a place an older one governs.
+        calendar: The owner's pay-period schedule.
+
+    Raises:
+        RecurrenceResolutionError: When a spec cannot be resolved -- see
+            :func:`~app.services.recurrence.resolve`.
+    """
+    stored = sorted(rule.stretches, key=lambda stretch: stretch.from_place)
+    specs = [*(terms.spec for terms in line.earlier), line.newest]
+    # Every answer first: writing a set's first place changes which governs one.
+    written = [
+        (terms_in_force(stored, spec.starts_at_place), resolve(spec, calendar).newest)
+        for spec in specs
+    ]
+    for terms, resolved in written:
+        _write_terms(terms, resolved)
+    _hold(
+        rule, [terms for terms, _ in written],
+        [terms.through_place for terms in line.earlier],
+    )
+    _write_end(rule, line.newest)

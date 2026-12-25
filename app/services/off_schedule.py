@@ -1,5 +1,5 @@
 """
-Shekel Budget App -- The unpaid ones a save takes off the schedule that stay due
+Shekel Budget App -- The unpaid ones a save takes off the schedule: which stay due, which go
 
 A change of how often a definition repeats, or an end set sooner, takes some of its unpaid
 rows off its schedule (step#5216, its task#6204), and a schedule given to a definition that
@@ -18,7 +18,9 @@ Two readers ask about them before a save is made:
 
 **One the pass removes is planned again when its end is taken away** (step#5218), one from
 before the schedule's current dates too: $100.00 due Feb 25 and Mar 25, then Apr 20 on, ended Feb
-28 and then set to "Never", has Mar 25's again.
+28 and then set to "Never", has Mar 25's again.  **One its row alone dates is gone for good**, and
+the list names it before the save: a payment a card's corrected terms left on its old day
+(:meth:`~app.services.line_places.DefinitionLine.given_up_by`).
 
 **The same rows wait for a paycheck** (task#6408, :func:`places_never_removed`).  One the pass
 never removes, given a date past the saved paychecks, stays on the day it has until that paycheck
@@ -33,6 +35,7 @@ read pass in, plain values out; no Flask symbol, no write.
 
 from collections.abc import Collection
 from datetime import date
+from decimal import Decimal
 from operator import attrgetter
 from typing import NamedTuple
 
@@ -44,11 +47,13 @@ from app.models.transfer_template import TransferTemplate
 from app.services._line_dates import LineDates, day_due
 from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
+from app.services.cash_ledger import amounts_by_key
 from app.services.generation_schedule import GenerationSchedule
 from app.services.line_places import DefinitionLine, rows_by_place
 from app.services.line_start import BeginningLine, owner_records_among
 from app.services.recurrence import ResolvedRecurrence, stored_cadence
 from app.services.recurring_definition import resolved_definition
+from app.services.transfer_legs import cell_key, item_of
 
 
 class StayingRow(NamedTuple):
@@ -72,6 +77,30 @@ class StayingRow(NamedTuple):
     place_in_line: int | None
     row_id: int
     is_left_over: bool
+
+
+class GoneRow(NamedTuple):
+    """An unpaid row the end a save states removes, which taking that end away does not bring back.
+
+    Attributes:
+        day: The day it is due.
+        amount: What it comes to.
+    """
+
+    day: date
+    amount: Decimal
+
+
+class OffSchedule(NamedTuple):
+    """The unpaid rows a save takes off the schedule, as its owner is told of them.
+
+    Attributes:
+        staying: Those that stay due, in date order, one an earlier save left off among them.
+        gone_for_good: Those the save's end removes for good, in date order.
+    """
+
+    staying: tuple[StayingRow, ...] = ()
+    gone_for_good: tuple[GoneRow, ...] = ()
 
 
 class RowOnceSaved(NamedTuple):
@@ -211,8 +240,8 @@ def _rows_at(
 
 def taken_off_schedule(
     line: DefinitionLine, saved: ResolvedRecurrence, begins: BeginningLine | None,
-) -> tuple[StayingRow, ...]:
-    """Return the unpaid rows *saved* does not name that stay due all the same.
+) -> OffSchedule:
+    """Return the unpaid rows *saved* does not name: those that stay due, and those gone for good.
 
     Args:
         line: The definition's line as it stands, before the save.
@@ -221,35 +250,58 @@ def taken_off_schedule(
             repeats, which says the place each row has then; ``None`` where it does not.
 
     Returns:
-        The rows, in date order, one an earlier save left off among them.  **An end is asked
-        of the date each answers, and each is named by the day it is due**
-        (:func:`~app.services._line_dates.day_due`), as the save's question names it: March's
-        card bill its owner dated Apr 10 is still March's.
+        The :class:`OffSchedule`.  A row the pass removes and the schedule still dates is in
+        neither half.  **An end is asked of the date each answers, and each is named by the
+        day it is due** (:func:`~app.services._line_dates.day_due`), as the save's question
+        names it: March's card bill its owner dated Apr 10 is still March's.
     """
     template, ctx = line.template, line.ctx
     dates = LineDates(saved, ctx.calendar(), line.today)
+    place_of = attrgetter("place_in_line") if begins is None else begins.place_of
     off = [
         row for row in unpaid_rows(template, ctx)
-        if not dates.names(RowOnceSaved(
-            row.place_in_line if begins is None else begins.place_of(row), row.occurs_on,
-        ))
+        if not dates.names(RowOnceSaved(place_of(row), row.occurs_on))
     ]
     if not off:
-        return ()
+        return OffSchedule()
     kept, schedule = _kept_unasked(line, off), GenerationSchedule.for_pass(ctx)
     not_asked = by_hand_off_schedule(template, ctx) | kept
-    return tuple(sorted((
-        StayingRow(
-            day_due(row), row.pay_period_id,
-            is_asked_about=template.is_active and row.id not in not_asked,
-            place_in_line=row.place_in_line, row_id=row.id,
-            is_left_over=schedule.is_left_over(row, line.today),
-        )
-        for row in off if row.is_override or row.id in kept
-    ), key=attrgetter("day")))
+    stays = {row.id for row in off if row.is_override or row.id in kept}
+    return OffSchedule(
+        staying=tuple(sorted((
+            StayingRow(
+                day_due(row), row.pay_period_id,
+                is_asked_about=template.is_active and row.id not in not_asked,
+                place_in_line=row.place_in_line, row_id=row.id,
+                is_left_over=schedule.is_left_over(row, line.today),
+            )
+            for row in off if row.id in stays
+        ), key=attrgetter("day"))),
+        gone_for_good=_priced([
+            row for row in off
+            if row.id not in stays and place_of(row) is not None
+            and not saved.names(place_of(row))
+        ], ctx),
+    )
+
+
+def _priced(
+    rows: list[Transaction | Transfer], ctx: BalanceContext,
+) -> tuple[GoneRow, ...]:
+    """Return each of *rows* with what it comes to, in the order given."""
+    if not rows:
+        return ()
+    items = [item_of(row) for row in rows]
+    amounts = amounts_by_key(items, ctx.amounts())
+    return tuple(
+        GoneRow(day_due(row), amounts[cell_key(item)])
+        for row, item in zip(rows, items, strict=True)
+    )
 
 
 __all__ = [
+    "GoneRow",
+    "OffSchedule",
     "RowOnceSaved",
     "StayingRow",
     "by_hand_off_schedule",

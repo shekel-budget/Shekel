@@ -24,11 +24,13 @@ from app.services.card_statement import DueDateSchedule, close_of_statement_paid
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
     NEVER_ENDS,
+    AuthoredLine,
+    EarlierTerms,
     EndsAfterOccurrences,
     EndsOnDate,
     RecurrenceSpec,
     occurrences,
-    resolve,
+    resolve_line,
 )
 
 _ALWAYS = date(2020, 1, 1)
@@ -69,9 +71,18 @@ def _line(seed_user):
     )
 
 
-def _dates(spec, terms, calendar, *, through=date(2027, 6, 30)):
-    """``{place: due date}`` of *spec* on *terms*, its end obeyed."""
-    resolved = replace(resolve(spec, calendar), due_dates=terms)
+def _moved(spec, move, calendar, today):
+    """*spec*, the whole of its line, once *move* is made on *today*."""
+    new = restated(AuthoredLine(spec), move, calendar, today)
+    assert not new.earlier
+    return new.newest
+
+
+def _dates(line, terms, calendar, *, through=date(2027, 6, 30)):
+    """``{place: due date}`` of *line*, or of a spec that is one, on *terms*, its end obeyed."""
+    if isinstance(line, RecurrenceSpec):
+        line = AuthoredLine(line)
+    resolved = replace(resolve_line(line, calendar), due_dates=terms)
     return {
         one.place_in_line: one.day
         for one in occurrences(resolved, calendar, through=through)
@@ -87,25 +98,30 @@ class TestTheDecisionsCases:
         The statement closing Nov 20 is due Dec 1, 14 days from Dec 15; the one closing Dec
         21 is due Jan 1, 17 days away and 31 days from its close.  Read from Jun 15 with the
         start left alone, place 1 is Jul 1's and Dec 15's place would be Jan 1.
-        """
-        new = restated(line, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
 
-        # Two places before Dec 15 is Oct 15, place 5: its statement is due Oct 1.
-        assert (new.starts_on, new.starts_at_place) == (date(2026, 10, 1), 5)
+        Two places before Dec 15 is Oct 15, place 5, whose statement is due Oct 1.  Four due
+        dates before that is Jun 1, so the line still starts at its first place (a Decision
+        on step#5218).
+        """
+        new = _moved(line, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
+
+        assert (new.starts_on, new.starts_at_place) == (date(2026, 6, 1), 1)
         dates = _dates(new, _DUE_1, calendar)
-        assert (dates[7], dates[8]) == (date(2026, 12, 1), date(2027, 1, 1))
+        assert (dates[5], dates[7], dates[8]) == (
+            date(2026, 10, 1), date(2026, 12, 1), date(2027, 1, 1),
+        )
 
     def test_a_closing_day_corrected_alone_moves_nothing(self, line, calendar):
         """Closes 10 days before the 15th: every date is the same, and so is the line."""
         after = _terms((_ALWAYS, 15, 10))
 
-        assert restated(line, DueDateMove(_DUE_15, after), calendar, _DEC_4) is line
+        assert _moved(line, DueDateMove(_DUE_15, after), calendar, _DEC_4) is line
 
     def test_a_change_taken_back_the_next_day(self, line, calendar):
         """Due the 1st on Dec 4 and the 15th again on Dec 5: Dec 15 is place 7 as before."""
-        there = restated(line, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
+        there = _moved(line, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
 
-        back = restated(
+        back = _moved(
             there, DueDateMove(_DUE_1, _DUE_15), calendar, date(2026, 12, 5),
         )
 
@@ -116,7 +132,7 @@ class TestTheDecisionsCases:
         """From Jan 10, 2027, first due Jan 15: due the 1st, that statement's is Jan 1."""
         ahead = replace(line, starts_on=date(2027, 1, 10))
 
-        new = restated(ahead, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
+        new = _moved(ahead, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
 
         assert (new.starts_on, new.starts_at_place) == (date(2027, 1, 1), 1)
 
@@ -126,7 +142,7 @@ class TestWhereTheLineEnds:
 
     def _end(self, line, calendar, end, after):
         """The end stored for *line* ending *end* once it is due on *after*'s dates."""
-        new = restated(
+        new = _moved(
             replace(line, end_bound=EndsOnDate(on=end)),
             DueDateMove(_DUE_15, after), calendar, _DEC_4,
         )
@@ -151,17 +167,17 @@ class TestWhereTheLineEnds:
     def test_a_line_already_over_takes_its_new_dates(self, line, calendar):
         """Ended Sep 30 with Sep 15's, place 4, before the statement paired, Oct 15's.
 
-        That one is place 5 and due Oct 1 now, as for the line with no end: "Never" later
+        That one is place 5 and due Oct 1 now, so the line starts Jun 1: "Never" later
         goes on with January's payment on Jan 1, place 8, where it skipped it before
-        (task#6411's Decision).  The end is still Sep 30, and no payment is due.
+        (task#6411's Decision).  The end is still Sep 30, and Sep 15's is still the last.
         """
         over = replace(line, end_bound=EndsOnDate(on=date(2026, 9, 30)))
 
-        new = restated(over, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
+        new = _moved(over, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
 
-        assert (new.starts_on, new.starts_at_place) == (date(2026, 10, 1), 5)
+        assert (new.starts_on, new.starts_at_place) == (date(2026, 6, 1), 1)
         assert new.end_bound == EndsOnDate(on=date(2026, 9, 30))
-        assert not _dates(new, _DUE_1, calendar)
+        assert max(_dates(new, _DUE_1, calendar)) == 4
         again = _dates(replace(new, end_bound=NEVER_ENDS), _DUE_1, calendar)
         assert again[8] == date(2027, 1, 1)
 
@@ -169,11 +185,11 @@ class TestWhereTheLineEnds:
         """Ended Oct 10: Oct 15's was stopped, and due Oct 1 now it is stopped still."""
         over = replace(line, end_bound=EndsOnDate(on=date(2026, 10, 10)))
 
-        new = restated(over, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
+        new = _moved(over, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
 
-        assert (new.starts_on, new.starts_at_place) == (date(2026, 10, 1), 5)
+        assert (new.starts_on, new.starts_at_place) == (date(2026, 6, 1), 1)
         assert new.end_bound == EndsOnDate(on=date(2026, 9, 30))
-        assert not _dates(new, _DUE_1, calendar)
+        assert max(_dates(new, _DUE_1, calendar)) == 4
 
     def test_a_line_with_no_payment_at_all_gets_none(self, line, calendar):
         """From Dec 10 through Dec 12, it named none; Dec 15's is due Dec 1 now, before it."""
@@ -183,7 +199,7 @@ class TestWhereTheLineEnds:
         )
         assert not _dates(none, _DUE_15, calendar)
 
-        new = restated(none, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
+        new = _moved(none, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
 
         assert new == none and not _dates(new, _DUE_1, calendar)
 
@@ -191,10 +207,78 @@ class TestWhereTheLineEnds:
         """Eight payments: the eighth was Jan 15, 2027 and is Jan 1."""
         eight = replace(line, end_bound=EndsAfterOccurrences(count=8))
 
-        new = restated(eight, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
+        new = _moved(eight, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
 
         dates = _dates(new, _DUE_1, calendar)
         assert (max(dates), dates[8]) == (8, date(2027, 1, 1))
+
+
+class TestAnOlderSetOfDates:
+    """From Jun 15 through Dec 15's, place 7, then from Feb 15, place 8, a month left out."""
+
+    @pytest.fixture(name="two_sets")
+    def _two_sets(self, line):
+        """The line, with no end."""
+        return AuthoredLine(
+            newest=replace(line, starts_on=date(2027, 2, 15), starts_at_place=8),
+            earlier=(EarlierTerms(line, through_place=7),),
+        )
+
+    def test_each_moves_with_its_own_statements(self, two_sets, calendar):
+        """Due the 1st: Dec 15's is Dec 1 and Feb 15's is Feb 1, and neither set starts anew."""
+        new = restated(two_sets, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
+
+        (older,), newest = new.earlier, new.newest
+        assert (older.spec.starts_on, older.spec.starts_at_place, older.through_place) == (
+            date(2026, 6, 1), 1, 7,
+        )
+        assert (newest.starts_on, newest.starts_at_place) == (date(2027, 2, 1), 8)
+        dates = _dates(new, _DUE_1, calendar)
+        assert (dates[7], dates[8], dates[9]) == (
+            date(2026, 12, 1), date(2027, 2, 1), date(2027, 3, 1),
+        )
+
+    def test_taken_back_it_is_the_line_it_was(self, two_sets, calendar):
+        """Due the 1st on Dec 4 and the 15th again the next day: every payment is where it was.
+
+        The start stored for the newest may stay Feb 1, whose first due date is Feb 15.
+        """
+        there = restated(two_sets, DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4)
+
+        back = restated(there, DueDateMove(_DUE_1, _DUE_15), calendar, date(2026, 12, 5))
+
+        assert _dates(back, _DUE_15, calendar) == _dates(two_sets, _DUE_15, calendar)
+
+    def test_an_end_follows_an_older_payment(self, two_sets, calendar):
+        """Ends Dec 16 with Dec 15's: due the 18th, it ends Dec 18 and stops Feb 18's still.
+
+        The first place it may stop is Feb 18's, the 8th, which it had stopped.
+        """
+        due_18 = _terms((_ALWAYS, 18, 28))
+        ended = replace(two_sets, newest=replace(
+            two_sets.newest, end_bound=EndsOnDate(on=date(2026, 12, 16)),
+        ))
+
+        new = restated(ended, DueDateMove(_DUE_15, due_18), calendar, _DEC_4)
+
+        assert new.newest.end_bound == EndsOnDate(on=date(2026, 12, 18))
+        assert new.newest.end_from_place == 8
+        assert max(_dates(new, due_18, calendar)) == 7
+
+    def test_one_that_repeats_another_way_now(self, two_sets, calendar, seed_user):
+        """Made monthly on the 10th from its 8th: those stay, and the older ones move."""
+        monthly = RecurrenceSpec(
+            user_id=seed_user["user"].id, unit=RecurrenceUnitEnum.MONTH,
+            starts_on=date(2027, 2, 10), starts_at_place=8,
+        )
+
+        new = restated(
+            replace(two_sets, newest=monthly),
+            DueDateMove(_DUE_15, _DUE_1), calendar, _DEC_4,
+        )
+
+        assert new.newest == monthly
+        assert new.earlier[0].spec.starts_on == date(2026, 6, 1)
 
 
 class TestTheNearestStatement:

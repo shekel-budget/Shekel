@@ -46,8 +46,11 @@ from app.schemas.validation import PaycheckLineCreateSchema
 from app.schemas.validation.templates import ONLY_A_TRANSFER_REPEATS_ON_DUE_DATES
 from app.services.card_terms import configured_card_ids, is_configured_card
 from app.services.pay_calendar import calendar_for
-from app.services.recurrence import RecurrenceSpec, author_rule
-from app.utils.account_validation import DUE_DATE_REPEAT_KEEPS_ITS_CARD
+from app.services.recurrence import RecurrenceSpec, author_rule, reauthor_rule
+from app.utils.account_validation import (
+    DUE_DATE_PAYMENTS_KEEP_THEIR_CARD,
+    DUE_DATE_REPEAT_KEEPS_ITS_CARD,
+)
 from tests._test_helpers import (
     cadence_payload,
     create_account_of_type,
@@ -553,6 +556,37 @@ class TestTheAccountTypeDoor:
                 card="Visa", payment="Pay the Visa",
             )]
             assert response.status_code == 302
+
+    def test_one_that_repeated_on_them_once_still_holds_it(
+        self, app, auth_client, seed_user,
+    ):
+        """Monthly from its third payment: the first two are for the card's statements.
+
+        Re-typed, every page that plans the transfer would ask a savings account's due dates
+        (step#5218).  Changing how it repeats is not offered, since it was changed.
+        """
+        with app.app_context():
+            card = _card(seed_user)
+            template = _payment(seed_user, card)
+            reauthor_rule(template.recurrence_rule, RecurrenceSpec(
+                user_id=seed_user["user"].id, unit=RecurrenceUnitEnum.MONTH,
+                starts_on=date(2026, 6, 10), starts_at_place=3,
+            ), calendar_for(seed_user["user"].id))
+            db.session.commit()
+            card_type = card.account_type_id
+            store_credit = _store_credit_type(seed_user)
+
+            response = auth_client.post(
+                f"/accounts/{card.id}",
+                data={"account_type_id": str(store_credit.id)},
+            )
+
+            assert response.status_code == 302
+            assert _flashes(auth_client) == [DUE_DATE_PAYMENTS_KEEP_THEIR_CARD.format(
+                card="Visa", payment="Pay the Visa",
+            )]
+            db.session.expire_all()
+            assert card.account_type_id == card_type
 
     def test_a_card_only_a_monthly_transfer_pays_can_be_re_typed(
         self, app, auth_client, seed_user,

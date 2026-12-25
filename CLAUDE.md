@@ -29,7 +29,9 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
    what they then see, lose or pay. Never call one pre-existing or unrelated in place of tracing it.
    Someone who meets it is Josh or his wife, using the app as their records show they do, or a
    screen too new for records as it is meant to be used; or a session or a release it would stop or
-   mislead. Then do the first of these that fits:
+   mislead. A fault your card's own work makes is fixed in that card before it lands, whatever its
+   size, when it is wrong money or someone would meet it. For any other, do the first of these that
+   fits:
    - **Wrong money is never let go**: a wrong amount, date or paid state that the app shows, stores,
      plans or moves. Where their use reaches it, or will, file its step and raise it
      (`quill raise step#N --test amount`). Where only something the app offers and they have never

@@ -16,7 +16,8 @@ from app.models.transaction import Transaction
 from app.services.one_off import PlacedDates
 from app.utils.balance_predicates import is_projected_clause
 
-from ._context import _CarryForwardContext, _discrete_dates
+from ._carried_dates import _discrete_dates
+from ._context import _CarryForwardContext
 
 
 def _move_discrete_rows(ctx: _CarryForwardContext) -> int:
@@ -171,7 +172,7 @@ def _partition_discrete(ctx: _CarryForwardContext) -> _DiscretePartition:
 
     **A PLACED row -- a rule-less definition's -- keeps the day somebody gave it,
     and one nobody gave a day follows its paycheck** (step#6536):
-    :func:`._context._discrete_dates` is what it is left with.  Off a card that
+    :func:`._carried_dates._discrete_dates` is what it is left with.  Off a card that
     writes the paycheck alone.  **On a card it may write the dates too**
     (**ruling#2976**), and here the rows whose dates change are collected by what
     they take and written in one UPDATE each.  A passed bill nobody dated is one: its
@@ -194,7 +195,7 @@ def _partition_discrete(ctx: _CarryForwardContext) -> _DiscretePartition:
 
     Raises:
         ValidationError: A placed row the batch cannot carry
-            (:func:`._context._discrete_dates`).
+            (:func:`._carried_dates._discrete_dates`).
     """
     carried = _discrete_dates(ctx)
     recurring: "dict[date | None, list[int]]" = {}

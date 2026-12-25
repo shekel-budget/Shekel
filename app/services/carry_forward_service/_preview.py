@@ -25,17 +25,15 @@ from app.services.pay_calendar import DerivedPeriod
 from app.services.row_valuation import purchases_total
 from app.services.transfer_legs import PlanItem, TransferLeg, cell_key, leg_of
 
+from ._carried_dates import _CarriedDate, _discrete_dates, _transfer_dates
 from ._context import (
     _build_carry_forward_context,
-    _CarriedDate,
     _CarryForwardContext,
     _classify_leftover_target,
-    _discrete_dates,
     _empty_rows,
     _is_finalised,
     _TargetKind,
     _TargetResolution,
-    _transfer_dates,
 )
 
 
@@ -70,7 +68,7 @@ BLOCK_AMBIGUOUS_TARGETS = "ambiguous_targets"
 BLOCK_CLOSED_TARGET = "closed_target"
 # A placed row or transfer that moves whole has nowhere to land: the target holds
 # a row of its definition, or another row answers the day the move would date it
-# (``_context._CarriedDate``).
+# (``_carried_dates._CarriedDate``).
 BLOCK_NOWHERE_TO_LAND = "nowhere_to_land"
 # A card's payoff row carried to an earlier paycheck than its own, which no
 # payoff row may move to (**ruling#4910**).
@@ -754,7 +752,7 @@ def _build_discrete_plan(
     A row of a recurring definition never blocks: the relaxed partial unique
     index allows the moved row to coexist with any rule-generated sibling in
     the target period.  A placed row is re-placed, and can have nowhere to land
-    (:func:`._context._discrete_dates`).
+    (:func:`._carried_dates._discrete_dates`).
 
     Args:
         source_txn: The row that would move whole.
@@ -779,7 +777,7 @@ def _build_transfer_plan(
     The mutating path delegates to ``transfer_service.update_transfer``
     which moves the parent and both legs together.  What a placed transfer is
     due once moved is decided there, and it can have nowhere to land
-    (:func:`._context._transfer_dates`); the target period's ownership and
+    (:func:`._carried_dates._transfer_dates`); the target period's ownership and
     ``is_override`` are both already validated upstream.
 
     **The subject is the TRANSFER since plan step balance:X-bi-6-4c-2**, and

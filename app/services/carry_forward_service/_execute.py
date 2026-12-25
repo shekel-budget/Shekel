@@ -104,7 +104,7 @@ def carry_forward_unpaid(source_period_id, target_period_id, scenario_id,
             (**ruling#3976**), and neither to one whose money goes back to
             checking, which asks for no destination.  (e) A placed row or transfer whose move
             would date it on a day another row of its definition answers
-            (:func:`._context._discrete_dates`, and for a transfer
+            (:func:`._carried_dates._discrete_dates`, and for a transfer
             ``update_transfer``'s own refusal).  (f) A card's payoff row
             carried to an EARLIER paycheck than its own
             (**ruling#4910**, ``update_transfer``'s refusal too).

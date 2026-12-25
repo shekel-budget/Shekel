@@ -217,3 +217,21 @@ window as drawn.
 **The card opens under the top bar.** The bar is stuck to the window's top and drawn over the card,
 so a card too tall for the room above its cell hid its title and its close button. In
 `grid_edit.js`, `popoverTopLimit` is the one limit, for where the card starts and how tall it is.
+
+## The Due Date box (step#6885, 2026-12-25): the audit and Loop A
+
+Read on the app at `18493a2fc`, over a copy of production made the same day. No planned one-time
+item there was given a date, so each of their cards shows a day nobody gave in a box that looks
+typed in.
+
+| Surface | What it shows | What it should say | Verdict |
+|---|---|---|---|
+| Card of a one-time bill or income (`_transaction_full_edit.html`), no date given | The box holds its paycheck's first day, as if it had been given | That no date was given, and the day it shows as due | Replace |
+| The same card, a date given | The date, in a box that may not be emptied | The date, in a box that may | Extend |
+| Card of a one-time transfer (`_transfer_full_edit.html`) | The same two, word for word | The same as the bill's | Replace, extend |
+| The line under the item's name ("Due 12/31") | The day it shows as due | The same: it answers "when", and the box answers "did I say so" | Leave |
+| Card of a repeating item | The date as text, and that the repeat sets it | The same | Leave |
+| Card of a repeating item a move re-dated on a card (ruling#2991) | The date, in a box that may not be emptied | The same: empty, it would show its paycheck's day and not its repeat's | Leave |
+| Paid and cancelled cards (`_paid_item_macros.html`, `_cancelled_item_macros.html`) | The day as a fact, with no box | The same | Leave |
+| The forms that add an item | No due date box | The same | Leave |
+| The grid cell's caption (`grid_view_service.due_captions_by_key`) | The due day where it is not the paycheck's own | The same: a day that says nothing new stays quiet, given or not | Leave |

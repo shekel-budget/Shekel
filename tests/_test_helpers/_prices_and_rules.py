@@ -740,6 +740,40 @@ def make_cadence_rule(owner, cadence, **kwargs):
     )
 
 
+def walked_phase(resolved, calendar):
+    """Return which paychecks of its cycle an every-N-paychecks rule fires on.
+
+    The first occurrence's paycheck index modulo the interval, read off the
+    WALK, with the two occurrences after it asserted to keep the same one: the
+    phase is what a rule does and nothing states it (step#1084 deleted the
+    derived ``offset_periods``).
+
+    Args:
+        resolved: The :class:`~app.services.recurrence.ResolvedRecurrence` of a
+            paycheck cadence whose first three occurrences the calendar holds
+            or projects.
+        calendar: The owner's calendar.
+
+    Returns:
+        int: The phase, in ``0 .. interval_n - 1``.
+    """
+    # Pylint: ``import-outside-toplevel`` -- this module imports no app
+    # symbols at top level (its collection-time-safety convention).
+    # pylint: disable=import-outside-toplevel
+    from itertools import islice
+
+    from app.services.recurrence import occurrences
+    from app.utils.dates import CALENDAR_DATE_MAX
+
+    fired = [
+        calendar.span_containing(day).period_index
+        for day in islice(occurrences(resolved, calendar, through=CALENDAR_DATE_MAX), 3)
+    ]
+    first = fired[0]
+    assert fired == [first, first + resolved.interval_n, first + 2 * resolved.interval_n]
+    return first % resolved.interval_n
+
+
 def rows_by_paycheck(rows, periods):
     """Group generated rows by their paycheck's payday, as ``(occurs_on, due_date)``.
 

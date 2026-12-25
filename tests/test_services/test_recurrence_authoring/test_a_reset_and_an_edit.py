@@ -8,7 +8,7 @@ from app.services import pay_period_admin
 from app.services.pay_calendar import calendar_for
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, EVERY_N_PERIODS
 from app.services.recurrence import author_rule, reauthor_rule, recurrence_spec, resolve
-from tests._test_helpers import rhythm_of, bare_expense_template
+from tests._test_helpers import rhythm_of, bare_expense_template, walked_phase
 
 from ._helpers import authored_columns, resolved_for, spec_for, assert_reauthoring_changes_nothing
 
@@ -137,13 +137,9 @@ class TestScheduleRebuildRepoint:
         hand-maintained copy of ``first_period.period_index % interval_n``.
         Nothing transcribes it now and nothing re-points either: the rule
         keeps its stated bound, the new schedule's opening dominates it, and
-        the phase is the ordinal of the paycheck that maximum falls in --
-        index 0, so 0 for every interval.  Same value the copy asserted, with
-        no writer left to get it wrong.
-
-        The COLUMN is stale until something re-authors the rule, and that is
-        correct rather than overlooked: nothing reads it (plan step R7b-4), so
-        the resolved answer below is what every consumer sees.
+        the rule fires from the paycheck that maximum falls in -- index 0, so
+        phase 0 for every interval.  Same value the copy asserted, with no
+        writer left to get it wrong.
         """
         user_id = seed_user["user"].id
         rule = author_rule(
@@ -157,7 +153,7 @@ class TestScheduleRebuildRepoint:
             bare_expense_template(db.session, seed_user),
         )
         db.session.flush()
-        assert resolved_for(rule).offset_periods == 2  # index 2 % interval 3
+        assert walked_phase(resolved_for(rule), calendar_for(user_id)) == 2  # index 2 % interval 3
 
         pay_period_admin.reset_pay_periods(
             user_id, date(2027, 3, 5), num_periods=10, rhythm=rhythm_of(14),
@@ -165,21 +161,14 @@ class TestScheduleRebuildRepoint:
         db.session.flush()
 
         resolved = resolved_for(rule)
-        assert resolved.offset_periods == 0  # new index 0 % interval 3
+        assert walked_phase(resolved, calendar_for(user_id)) == 0  # new index 0 % interval 3
         assert resolved.interval_n == 3
 
-        # **The stale-phase COLUMN this used to assert about is DROPPED**
-        # (plan step R7c-c).  It held the OLD schedule's phase until a
-        # re-author brought it into line, and the case pinned both halves
-        # because a reader could otherwise suspect the reset had left
-        # something wrong.  There is no column to be stale: the phase is
-        # derived from the first occurrence on every read, which is what the
-        # assertion above already measures.  Re-authoring is still exercised,
-        # because idempotence after a reset is a different claim from the
-        # resolved answer being right.
+        # Re-authoring is exercised too, because idempotence after a reset is a
+        # different claim from the resolved answer being right.
         reauthor_rule(rule, recurrence_spec(rule), calendar_for(user_id))
         db.session.flush()
-        assert resolved_for(rule).offset_periods == 0
+        assert walked_phase(resolved_for(rule), calendar_for(user_id)) == 0
 
     def test_a_rule_with_NO_start_period_follows_the_reset_without_a_write(
         self, seed_user, db, seed_periods,
@@ -265,11 +254,10 @@ class TestPhasePreservedAcrossAnEdit:
             bare_expense_template(db.session, seed_user),
         )
         db.session.flush()
-        # index 2 % interval 3.  Read through the RESOLVER since plan step
-        # R7c-c dropped the column: the phase is derived from the rule's
-        # first occurrence on every read, which is the whole reason defect
-        # D1's stale-column shape is now unconstructible rather than guarded.
-        assert resolved_for(rule).offset_periods == 2
+        # index 2 % interval 3, read off the walk: the phase IS the rule's
+        # first occurrence, which is the whole reason defect D1's stale-column
+        # shape is now unconstructible rather than guarded.
+        assert walked_phase(resolved_for(rule), calendar_for(user_id)) == 2
 
         # An amount-only edit: read the rule whole, change nothing the phase
         # depends on, write it whole.
@@ -278,4 +266,4 @@ class TestPhasePreservedAcrossAnEdit:
         )
         db.session.flush()
 
-        assert resolved_for(rule).offset_periods == 2
+        assert walked_phase(resolved_for(rule), calendar_for(user_id)) == 2

@@ -10,6 +10,7 @@ from app.routes._redirect_target import RedirectTarget
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import recurrence_spec, resolve
+from tests._test_helpers import walked_phase
 from tests.test_routes._recurrence_submission import submission_from
 
 
@@ -33,22 +34,18 @@ class _Definition(SimpleNamespace):
 def _phase_of(rule):
     """Return the cycle phase *rule* resolves to.
 
-    **Read through the RESOLVER since plan step R7c-c**, which dropped
-    ``budget.recurrence_rules.offset_periods``.  Every case below asserted the
-    column; the phase is derived from the rule's own first occurrence on every
-    read now, which is what makes defect **D1**'s stale-phase shape
-    unconstructible rather than guarded -- so the resolved answer is both what
-    the cases meant and the only thing left to read.
+    **Read off the WALK** (:func:`~tests._test_helpers.walked_phase`): the
+    phase is the paycheck the rule's own first occurrence falls in, so there is
+    no stored or derived value for it to disagree with -- which is what makes
+    defect **D1**'s stale-phase shape unconstructible rather than guarded.
 
     Args:
         rule: The rule to resolve.
 
     Returns:
-        int: Its ``offset_periods`` phase.
+        int: Its phase within the cycle.
     """
-    return resolve(
-        recurrence_spec(rule), calendar_for(rule.user_id),
-    ).offset_periods
+    return _phase_of_spec(recurrence_spec(rule))
 
 
 def _phase_of_spec(spec):
@@ -58,16 +55,16 @@ def _phase_of_spec(spec):
     authored rather than what a row stored -- which is what
     :meth:`~app.services.recurrence.RecurrenceSubmission.authored` answers
     (``recurrence_spec_from_form`` until plan step R7e), since plan step R-F6
-    split reading a submission from writing it.  Same producer, same question,
-    one hop earlier.
+    split reading a submission from writing it.
 
     Args:
         spec: The :class:`~app.services.recurrence.RecurrenceSpec` to resolve.
 
     Returns:
-        int: Its ``offset_periods`` phase.
+        int: Its phase within the cycle.
     """
-    return resolve(spec, calendar_for(spec.user_id)).offset_periods
+    calendar = calendar_for(spec.user_id)
+    return walked_phase(resolve(spec, calendar), calendar)
 
 
 def _update(rule, data, user_id):

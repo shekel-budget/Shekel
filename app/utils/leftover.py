@@ -15,6 +15,7 @@ posts one, the columns hold one, and ``None`` states no answer.  No query, no
 Flask.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
 
@@ -192,6 +193,28 @@ class LeftoverSetting:
         if read is None:
             return replace(self, first=answer_id)
         return self.stating(answer_id, read.effective_date)
+
+    def redated(self, day_taking: Callable[[date], date]) -> "LeftoverSetting":
+        """Return this setting with each change on the day its paycheck has now (step#6852).
+
+        **The latest first, and one that would land on or after the next goes** (a Decision
+        on step#6852).  No paycheck is left to read it, and the next is what its owner last
+        said of every paycheck from there on.  Paid at one rhythm, paydays keep their order
+        and none ever goes.
+
+        Args:
+            day_taking: The day a change is dated once the paydays have moved
+                (:meth:`~app.services.payday_move.PaydayMove.day_taking`).
+
+        Returns:
+            The setting, its first answer as it was.
+        """
+        latest_first: list[LeftoverChange] = []
+        for change in reversed(self.changes):
+            day = day_taking(change.effective_date)
+            if not latest_first or day < latest_first[-1].effective_date:
+                latest_first.append(replace(change, effective_date=day))
+        return replace(self, changes=tuple(reversed(latest_first)))
 
 
 #: The setting of what has none: a transfer, a form with nothing picked.

@@ -63,7 +63,8 @@ def set_history_opening(
     and with them the schedule row -- before it calls here.
 
     **Every bill keeps its date** (:func:`~app.services.pay_period_lines.restated`):
-    no payday moves, so all that is restated is where a limited line goes on from.
+    no payday moves, so all that is restated is where a limited line goes on from, and no
+    change of an item's answer for money left over is.
 
     Args:
         user_id: The owning user's id.

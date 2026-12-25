@@ -2,7 +2,8 @@
 Shekel Budget App -- Which payday takes another's place when the paydays change
 
 One question of one change of an owner's paydays (step#5216), asked by everything stored that
-names a payday: where a bill's line starts, and which paycheck a kept bill goes to
+names a payday: where a bill's line starts, which paycheck a kept bill goes to, and which one
+a change of an item's answer for money left over starts with
 (:mod:`app.services.pay_period_lines`).
 
 **The payday that takes another's place** (:meth:`PaydayMove.taken_by`).  One the change
@@ -29,6 +30,7 @@ from app.services.pay_calendar import (
     PayCalendar,
     era_index_at,
     payday_covering,
+    payday_on_or_after,
     paydays_from,
     span_starting_on_or_after,
 )
@@ -135,6 +137,40 @@ class PaydayMove:
         """
         now = self.taken_by(payday) if self.keeps_its_rhythm(payday) else payday
         return self.after.span_containing(max(now, self.after.opening_bound()))
+
+    def day_taking(self, day: date) -> date:
+        """Return the day a setting dated *day* is dated afterwards.
+
+        For a setting that starts with a paycheck and is stored as its payday (step#6852): the
+        first paycheck from *day* on is the one that reads it, and it goes where that one does.
+        Gas set to go back to checking starting with Jun 19 goes back from Jun 18, paid that
+        day for the holiday, and from Jun 22 paid then.
+
+        **The day stands wherever moving it could lose what its owner picked**:
+
+        * Where the rhythm changed no paycheck takes the old one's place.  Jun 19 with pay
+          made every three weeks from Jun 5 is first read by Jun 26, and by Jun 19 again once
+          the mistake is put right.  Moved to Jun 26, it would then start with Jul 3.
+        * So does a day left between two paydays that way, while the same paycheck is still
+          the first to read it.  Every paycheck added later asks this again.
+        * One before every payday :attr:`before` knows is on a paycheck its owner removed,
+          and theirs again once they add it back.
+
+        Args:
+            day: The stored day, a payday or not.
+
+        Returns:
+            The day to store.
+        """
+        if self.before is None or payday_covering(self.before, day) is None:
+            return day
+        reads_it = payday_on_or_after(self.before, day)
+        if reads_it is None or not self.keeps_its_rhythm(reads_it):
+            return day
+        now = self.taken_by(reads_it)
+        if day != reads_it and payday_on_or_after(self.after, day) == now:
+            return day
+        return now
 
     def keeps_its_rhythm(self, payday: date) -> bool:
         """Whether the paydays from :attr:`same_paycheck` to *payday* only moved.

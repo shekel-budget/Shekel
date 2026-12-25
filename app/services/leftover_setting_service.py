@@ -26,6 +26,10 @@ an envelope never.  It is the one thing of a row's that the answer decides, so n
 over the item's rows has to start from the answer's paycheck, and an account, a price
 or a schedule saved for a later day stays there (a Decision on step#6530).
 
+**A change goes with its paycheck when the paydays move** (step#6852): its day is that
+paycheck's name, and :mod:`app.services.pay_period_lines` says the new one.  It reads
+:func:`items_with_changes` and stores through :func:`restate_changes`.
+
 Boundary discipline (``CLAUDE.md`` Architecture): rows and plain data in, plain data
 out, no Flask import.  It MUTATES and does not commit.
 """
@@ -143,6 +147,44 @@ def save_answer(definition: TransactionTemplate, save: AnswerSave) -> None:
             definition.bump_for_its_rows()
         definition.leftover_answer_id = after.first
         definition.transaction_type_id = save.type_id
+
+
+def items_with_changes(user_id: int) -> list[TransactionTemplate]:
+    """Return each item of *user_id*'s whose answer has changed from some paycheck on, by id.
+
+    Whatever it repeats by, or not at all, and archived ones too: each reads its change by a
+    paycheck's first day.
+
+    Args:
+        user_id: The owner.
+
+    Returns:
+        The items.
+    """
+    return (
+        db.session.query(TransactionTemplate)
+        .filter(
+            TransactionTemplate.user_id == user_id,
+            TransactionTemplate.leftover_changes.any(),
+        )
+        .order_by(TransactionTemplate.id)
+        .all()
+    )
+
+
+def restate_changes(definition: TransactionTemplate, after: LeftoverSetting) -> None:
+    """Store *after*, *definition*'s setting with its changes on the days they have now.
+
+    No answer changes, so no row turns and nothing is refused: each paycheck reads what the
+    one it took the place of read.  The item's counter advances as :func:`save_answer`'s
+    does, since a form open on the old days shows paychecks that are gone.
+
+    Args:
+        definition: The stored item.
+        after: :meth:`~app.utils.leftover.LeftoverSetting.redated`'s answer for it.
+    """
+    _store_changes(definition, after)
+    definition.bump_for_its_rows()
 
 
 def _turned_rows(
@@ -474,7 +516,9 @@ __all__ = [
     "AnswerSave",
     "HeldByAnEnvelope",
     "build_answer_history",
+    "items_with_changes",
     "move_refusal",
+    "restate_changes",
     "save_answer",
     "setting_after",
     "what_only_an_envelope_holds",

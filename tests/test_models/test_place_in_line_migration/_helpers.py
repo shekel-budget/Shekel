@@ -1,4 +1,4 @@
-"""The migration under test, loaded once, and a stored rule's columns as its backfill reads them."""
+"""The migration under test, loaded once, and a stored rule as its backfill reads it."""
 
 from types import SimpleNamespace
 
@@ -16,14 +16,14 @@ RULE_ID = 41
 
 def rule_of(  # pylint: disable=too-many-arguments
     unit, starts_on, *, interval_n=1, months_per_unit=None, nominal_day=None,
-    weekday_reading=None, max_per_month=None, card_id=None,
+    weekday_reading=None, max_per_month=None, history_opens_on=None, card_id=None,
 ):
     """Return one rule as the backfill's SELECT reads it, built by hand.
 
     The migration's ``_Rule`` takes a row of that SELECT; a namespace with the same names is
     that row, so the frozen walk is graded on exactly the values a stored rule hands it.
 
-    Pylint: ``too-many-arguments`` (9/5) -- one keyword per column the SELECT reads, each
+    Pylint: ``too-many-arguments`` (10/5) -- one keyword per column the SELECT reads, each
     defaulting to what a plain monthly bill stores.
 
     Args:
@@ -36,6 +36,7 @@ def rule_of(  # pylint: disable=too-many-arguments
         nominal_day: The day a clamped first month means.
         weekday_reading: ``from_start``, ``from_end`` or ``None``.
         max_per_month: The per-month ceiling.
+        history_opens_on: The day its owner's paychecks are said to have begun.
         card_id: The card a due-date repeat pays.
 
     Returns:
@@ -48,5 +49,5 @@ def rule_of(  # pylint: disable=too-many-arguments
         user_id=3, unit_name=unit, months_per_unit=months_per_unit,
         interval_n=interval_n, starts_on=starts_on, nominal_day=nominal_day,
         weekday_reading=weekday_reading, max_per_month=max_per_month,
-        to_account_id=card_id,
+        history_opens_on=history_opens_on, to_account_id=card_id,
     ))

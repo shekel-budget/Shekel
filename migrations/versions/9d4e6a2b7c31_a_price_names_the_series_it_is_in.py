@@ -35,10 +35,11 @@ added with a default of 1, which every existing row takes with no UPDATE and so
 no audit row, and the default is dropped in the same step: a writer that forgets
 the number is refused rather than given one.
 
-**Locking.**  Each statement holds its table exclusively and briefly: a column
-added with a constant default rewrites nothing, and the tables hold hundreds of
-rows (171 prices, 808 transactions and 262 transfers on the 2026-12-22 production
-dump).
+**Locking.**  Each statement takes its table exclusively, and the upgrade's one
+transaction holds all three tables until it commits.  Little is done while they are
+held: a column added with a constant default rewrites nothing, and the tables hold
+hundreds of rows (171 prices, 808 transactions and 262 transfers on the 2026-12-22
+production dump).
 
 Downgrade
 ---------

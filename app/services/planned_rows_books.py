@@ -66,9 +66,12 @@ developer 2026-09-23, the round-6 review's H1).
 *Does its schedule drop it?*  The WALK decides, never a stored day (this
 step's first review, H1): :func:`~app.services.definition_unarchive
 .books_reading` names the occurrences the books drop from the walk the save
-would leave, and a row is matched to its occurrence by ``occurs_on``, the
-key the maintain pass matches by, so a door refuses exactly the rows the
-pass would stop naming.
+would leave, and a row is matched to one by its DATE, ``occurs_on``.  The
+maintain pass matches by the row's place in its schedule's line first
+(step#5216); the date is right here because the question is which side of the
+books a day falls on, one answer for every row on that day, and because a row
+the save re-dates is not asked this one: it is judged on its new day
+(``_stranded_by``'s ``rewrites``).
 Reading a row's STORED due day instead let a save through that strands one:
 the regeneration re-dates every still-named row by the NEW rule, so funding a
 bill from the paycheck containing its date moves its cash day back onto its
@@ -257,8 +260,8 @@ def first_row_below_the_books(
 
     * **does its schedule drop it?** -- whether its ``occurs_on`` is an
       occurrence :func:`~app.services.definition_unarchive.books_reading`
-      reports the walk's books floor dropping, the key the maintain pass
-      matches by, so the rows found are the ones a pass would stop naming;
+      reports the walk's books floor dropping (by its date, not its place:
+      the module docstring says why);
     * **do the books of the account it SITS ON hold its own day?**
       (:func:`~app.services.definition_unarchive.own_day_held`) -- the
       balance counts it there, so on or before that opening it is counted a

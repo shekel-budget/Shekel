@@ -43,10 +43,12 @@ which writers can leave one is made here.
 **A row a walk names is judged by the WALK for what its schedule drops**
 (the round-1 review's finding H1): :func:`books_reading` asks
 :func:`~app.services.recurrence.occurrence_walk` which occurrences the books
-drop, and a row is matched to the occurrence it answers by
-``occurs_on``, the key the maintain pass matches by -- the same question, of
-the same producer, the refusals ask.  A stored day would be wrong for THAT
-question, because the regeneration re-dates every row its walk still names.
+drop, and a row is matched to one by its date, ``occurs_on`` -- the same
+question, of the same producer, the refusals ask.  By its date and not by its
+place in the line, which the maintain pass matches by first (step#5216):
+which side of the books a day falls on is one answer for every row on it.  The
+day a row is DUE would be wrong for THAT question, because the regeneration
+re-dates every row its walk still names.
 
 **Every row is ALSO judged by its OWN day, against the books of the account
 it SITS ON** (:func:`own_day_held`; rulings **R-PC96**, **R-PC98** and

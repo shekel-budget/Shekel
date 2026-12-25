@@ -1,12 +1,13 @@
-"""The migration's backfill and downgrade, run on rows the application wrote, and the keys it leaves.
+"""The migration's backfill and downgrade, run on rows the app wrote, and the keys it leaves.
 
 Each case clones a fresh database, so running the head revision's own ``downgrade`` and
 ``upgrade`` against it (``run_migration_callable``) leaves nothing behind.  The rows are the
-engine's (``generate_row_of``), which write no place before step#5216's next task, so every
-place read here is the backfill's.  The owner is paid every 14 days from Friday Jan 2 2026
-(``seed_periods``: Jan 2, 16, 30, Feb 13, 27, Mar 13, 27, Apr 10, 24, May 8), and an
-every-paycheck rule's line starts at the opening payday (``make_every_period_rule``), so the
-payday ``seed_periods[k]`` holds the line's place ``k + 1``.
+engine's (``generate_row_of``), which writes each one's place; the downgrade a backfill case
+runs first drops them all, so a place it reads after the upgrade is the backfill's.  The owner
+is paid every 14 days from Friday Jan 2 2026 (``seed_periods``: Jan 2, 16, 30, Feb 13, 27,
+Mar 13, 27, Apr 10, 24, May 8), and an every-paycheck rule's line starts at the opening payday
+(``make_every_period_rule``), so the payday ``seed_periods[k]`` holds the line's place
+``k + 1``.
 """
 
 from datetime import date, timedelta
@@ -19,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
+from app.models.pay_schedule import PaySchedule
 from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext
 from app.services.card_terms import load_card_term_versions, set_terms
@@ -198,26 +200,26 @@ class TestTheBackfill:
             make_transfer_template(db.session, seed_user, savings), seed_periods[0],
         )
         due = seed_periods[0].start_date + timedelta(days=3)
-        first = said.first_due_on
-        bill_id, transfer_id, said_id, once_id = bill.id, transfer.id, said.id, once.id
+        expected = {
+            ("transactions", bill.id): due, ("transfers", transfer.id): due,
+            ("transactions", said.id): said.first_due_on, ("transactions", once.id): None,
+        }
+        unsaid = [row for row, day in expected.items() if day == due]
         db.session.commit()
 
         run_migration_callable(PLACES.downgrade, db.session)
-        for table, row_id in (("transactions", bill_id), ("transfers", transfer_id)):
+        for table, row_id in unsaid:
             _set(table, row_id, due_date=due, first_due_on=None)
         db.session.commit()
         run_migration_callable(PLACES.upgrade, db.session)
 
-        def _first_day(table, row_id):
-            return db.session.execute(
+        assert {
+            (table, row_id): db.session.execute(
                 sqlalchemy.text(f"SELECT first_due_on FROM budget.{table} WHERE id = :id"),
                 {"id": row_id},
             ).scalar()
-
-        assert _first_day("transactions", bill_id) == due
-        assert _first_day("transfers", transfer_id) == due
-        assert _first_day("transactions", said_id) == first
-        assert _first_day("transactions", once_id) is None
+            for table, row_id in expected
+        } == expected
 
     def test_a_rule_whose_line_it_cannot_start_refuses_and_changes_nothing(
         self, seed_user, seed_periods,
@@ -242,6 +244,39 @@ class TestTheBackfill:
 
         assert not _has_place_column()
 
+    def test_a_limit_it_cannot_count_refuses_until_the_day_said_is_cleared(
+        self, seed_user, seed_periods,
+    ):
+        """At most 1 a month, the paychecks said to have begun Jun 1, 2025: refused by name.
+
+        January's first saved payday is Jan 2, and the app counts back to the day said.  With
+        that day cleared the saved paydays are all there are: Jan 2 is 1st and Feb 13 2nd.
+        """
+        user_id = seed_user["user"].id
+        expense = make_expense_template(db.session, seed_user)
+        first, third = (generate_row_of(expense, seed_periods[k]).id for k in (0, 3))
+        rule_id = expense.recurrence_rule.id
+        expense.recurrence_rule.max_per_month = 1
+        schedule = db.session.query(PaySchedule).filter_by(user_id=user_id).one()
+        schedule.history_opens_on = date(2025, 6, 1)
+        db.session.commit()
+        run_migration_callable(PLACES.downgrade, db.session)
+
+        with pytest.raises(
+            RuntimeError, match=f"recurrence rule {rule_id} .* begun 2025-06-01",
+        ):
+            run_migration_callable(PLACES.upgrade, db.session)
+        db.session.rollback()
+        assert not _has_place_column()
+
+        db.session.execute(sqlalchemy.text(
+            "UPDATE budget.pay_schedule SET history_opens_on = NULL WHERE user_id = :owner"
+        ), {"owner": user_id})
+        db.session.commit()
+        run_migration_callable(PLACES.upgrade, db.session)
+
+        assert _places("transactions", [first, third]) == {first: 1, third: 2}
+
 
 @pytest.mark.usefixtures("app")
 class TestTheDowngrade:
@@ -265,7 +300,10 @@ class TestTheDowngrade:
         )
         db.session.commit()
 
-        with pytest.raises(RuntimeError, match="1 date\\(s\\) hold more than one live row"):
+        with pytest.raises(
+            RuntimeError,
+            match="1 date\\(s\\) hold more than one live row.*restore the backup",
+        ):
             run_migration_callable(PLACES.downgrade, db.session)
         db.session.rollback()
 

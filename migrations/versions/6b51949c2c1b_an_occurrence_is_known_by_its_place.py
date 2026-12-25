@@ -113,24 +113,39 @@ outright, the defect ``48e2c7ee593d`` records.  Every unit is walked:
 A per-month ceiling admits a month's first N of the rule's own occurrences, or
 for a paycheck rule its first N paydays of the month on the owner's calendar.
 
-**One shape is refused rather than guessed**: a paycheck rule whose start falls
-after its owner's last saved payday without being one, holding a row dated on
-that payday.  Whether its line starts at that payday or at the next projected
-one depends on where the last saved paycheck ends, which the schedule's era
-grid decides and this module does not copy.  None on the 2026-12-22 dump; the
-refusal names the rule.  A due-date repeat whose card has no terms, holding a
-dated row, is refused for the same reason: the live walk refuses it too.
+**Three shapes are refused rather than guessed**, each named, with nothing
+changed.  The first two turn on paydays the schedule's era grid works out, which
+this module does not copy:
+
+* a paycheck rule whose start falls after its owner's last saved payday without
+  being one, holding a row dated on that payday: whether its line starts there or
+  at the next projected payday depends on where the last saved paycheck ends;
+* a paycheck rule with a per-month ceiling, holding a dated row, whose line names
+  a payday in the month of its owner's first saved one, where the owner has said
+  their paychecks began before it (``budget.pay_schedule.history_opens_on``): the
+  live walk counts that month's earlier paydays too, back to the day stated, so
+  the saved ones alone can admit a payday it drops and put every later place one
+  too high (step#5216's review);
+* a due-date repeat whose card has no terms, holding a dated row: the live walk
+  refuses it too.
+
+None on the 2026-12-22 dump, whose 13 rules with a ceiling are all payroll lines,
+which own no row.
 
 Downgrade
 ---------
 
 Restores the date key over every dated live row, after refusing when two live
 rows of one definition share a date (a re-dating can now leave them, and the
-old key cannot hold them), and drops the columns.  Value-lossy and harmlessly
-so: the places are this revision's reading of the dates, and a starting place
-other than 1 records a re-dating the older code has no reading for.  A
-``first_due_on`` the upgrade filled stays: it is the ``due_date`` the older code
-reads in its place.
+old key cannot hold them), and drops the columns.  A ``first_due_on`` the upgrade
+filled stays: it is the ``due_date`` the older code reads in its place.
+
+**It undoes the upgrade only until a schedule is first re-dated.**  Until then each
+place is this revision's reading of its row's date, and nothing is lost.  A
+re-dating leaves an unpaid bill whose new day has passed on its old one
+(ruling#5204), a date its schedule no longer names: the place alone says which
+occurrence it answers, so the older code can delete it or plan that occurrence
+again.  From then on the way back is the backup taken before this revision.
 """
 import calendar
 import heapq
@@ -169,7 +184,7 @@ class _Rule:  # pylint: disable=too-few-public-methods,too-many-instance-attribu
     """One recurrence rule's columns, as this revision stores them.
 
     Pylint: ``too-few-public-methods`` (0/2), ``too-many-instance-attributes``
-    (10/7) -- a record of one SELECT's row, read flat by the walks below.
+    (13/7) -- a record of one SELECT's row, read flat by the walks below.
     """
 
     def __init__(self, row: sa.Row) -> None:
@@ -195,6 +210,7 @@ class _Rule:  # pylint: disable=too-few-public-methods,too-many-instance-attribu
         self.nominal_day = row.nominal_day
         self.weekday_reading = row.weekday_reading
         self.max_per_month = row.max_per_month
+        self.history_opens_on = row.history_opens_on
         self.card_id = row.to_account_id
 
 
@@ -483,6 +499,31 @@ def _due_date_walk(rule: _Rule, terms: list[tuple]):
             yield due
 
 
+def _counts_unsaved_paydays(rule: _Rule, day: date, first_saved: date) -> bool:
+    """Return whether the live count of *day*'s month can reach below the record.
+
+    ``pay_calendar._rhythm._backdated_paydays`` at this revision: the paydays from
+    the day the owner's paychecks began to the one before the first saved payday,
+    of which only those in *day*'s own month are counted.
+
+    Args:
+        rule: A paycheck rule with a per-month ceiling.
+        day: One of its dates.
+        first_saved: Its owner's first saved payday.
+
+    Returns:
+        ``True`` when *day* is in *first_saved*'s month and a day of that month
+        falls before *first_saved*, on or after the day stated.
+    """
+    if rule.history_opens_on is None:
+        return False
+    month_opens = first_saved.replace(day=1)
+    return (
+        day.replace(day=1) == month_opens
+        and max(rule.history_opens_on, month_opens) < first_saved
+    )
+
+
 def _ceilinged(rule: _Rule, walk, paydays: list[date]):
     """Drop every date past the Nth in its month (``_occurrence._ceilinged``).
 
@@ -497,6 +538,12 @@ def _ceilinged(rule: _Rule, walk, paydays: list[date]):
 
     Yields:
         The admitted dates, ascending.
+
+    Raises:
+        _Refused: When a paycheck rule's date falls in the month of the first
+            saved payday and the owner's paychecks are said to have begun before
+            that payday: the live walk counts that month's earlier paydays too,
+            which are the era grid's, and this module does not copy it.
     """
     ceiling = rule.max_per_month
     if ceiling is None:
@@ -504,6 +551,18 @@ def _ceilinged(rule: _Rule, walk, paydays: list[date]):
         return
     if rule.unit == "period":
         for day in walk:
+            if _counts_unsaved_paydays(rule, day, paydays[0]):
+                raise _Refused(
+                    f"recurrence rule {rule.rule_id} repeats every paycheck, at "
+                    f"most {ceiling} a month, and its owner's paychecks are said "
+                    f"to have begun {rule.history_opens_on}, before their first "
+                    f"saved payday {paydays[0]}.  Which paydays of that month it "
+                    f"takes depends on the ones before the first saved, which the "
+                    f"pay schedule's grid decides and this migration does not "
+                    f"copy.  Clear the day under \"When did these paychecks "
+                    f"start?\" in Settings, run the upgrade again, and save the "
+                    f"day once more afterwards."
+                )
             in_month = sum(
                 1 for payday in paydays
                 if (payday.year, payday.month) == (day.year, day.month)
@@ -536,8 +595,8 @@ def _walk(rule: _Rule, paydays: list[date], terms: list[tuple], held: set[date])
         An iterator of its dates.
 
     Raises:
-        _Refused: See :func:`_paycheck_walk`, or a due-date repeat whose card
-            has no terms.
+        _Refused: See :func:`_paycheck_walk` and :func:`_ceilinged`, or a
+            due-date repeat whose card has no terms.
         RuntimeError: A unit this revision does not walk.
     """
     if rule.unit == "period":
@@ -612,13 +671,16 @@ def _read_rules(conn) -> list[_Rule]:
         "SELECT r.id, r.transaction_template_id, r.transfer_template_id, "
         "r.interval_n, r.starts_on, r.nominal_day, r.weekday_reading, "
         "r.max_per_month, u.name AS unit_name, u.months_per_unit, "
-        "COALESCE(tt.user_id, xt.user_id) AS user_id, xt.to_account_id "
+        "COALESCE(tt.user_id, xt.user_id) AS user_id, xt.to_account_id, "
+        "ps.history_opens_on "
         "FROM budget.recurrence_rules r "
         "JOIN ref.recurrence_units u ON u.id = r.unit_id "
         "LEFT JOIN budget.transaction_templates tt "
         "  ON tt.id = r.transaction_template_id "
         "LEFT JOIN budget.transfer_templates xt "
         "  ON xt.id = r.transfer_template_id "
+        "LEFT JOIN budget.pay_schedule ps "
+        "  ON ps.user_id = COALESCE(tt.user_id, xt.user_id) "
         "WHERE r.paycheck_line_id IS NULL "
         "ORDER BY r.id"
     )).fetchall()
@@ -849,8 +911,8 @@ def downgrade():
     Raises:
         RuntimeError: When two live rows of one definition share a date, which
             a re-dating can leave, or a transfer dated by hand once its schedule
-            is cleared, and the restored key cannot hold.  The operator resolves
-            each pair (deletes one) and runs it again.
+            is cleared, and the restored key cannot hold.  Each is a payment of
+            its own, so the way back is the backup (the module docstring).
     """
     conn = op.get_bind()
     for table, column, _templates in _TABLES:
@@ -861,8 +923,9 @@ def downgrade():
             raise RuntimeError(
                 f"budget.{table}: {shared} date(s) hold more than one live row "
                 f"of one definition, which the date key below 6b51949c2c1b "
-                f"refuses.  Each is a payment of its own; delete one of each "
-                f"pair before downgrading."
+                f"refuses.  Each is a payment of its own, so none is to be "
+                f"deleted for it: restore the backup taken before 6b51949c2c1b "
+                f"instead."
             )
     for table, column, _templates in _TABLES:
         if table == _KEEPS_A_DATE_KEY:

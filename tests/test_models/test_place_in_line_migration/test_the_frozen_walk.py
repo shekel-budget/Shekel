@@ -3,7 +3,7 @@
 ``places_of`` numbers a rule's dates from 1, before any bound and after its per-month ceiling,
 and answers the place of each date a row holds that the walk names.  Production held monthly,
 yearly and every-paycheck rules only (the migration's docstring), so the week, the due dates,
-the weekday readings, the ceiling and both refusals are graded here and nowhere else.  Every
+the weekday readings, the ceiling and the refusals are graded here and nowhere else.  Every
 expected place is counted by hand in the case's docstring, and every date is a literal: the walk
 reads no clock.
 """
@@ -207,8 +207,74 @@ class TestTheCeiling:
         ) == {date(2026, 2, 27): 2, date(2026, 3, 27): 3}
 
 
-class TestTheTwoRefusals:
-    """The two shapes the walk refuses to guess, each beside the shape it lets through."""
+class TestALimitWhereThePaychecksBeganEarlier:
+    """A limited paycheck rule is refused where paydays the app never saved could count.
+
+    Paid every 14 days, first saved Jan 16 2026.  The live walk counts Jan 2 too once the
+    owner says their paychecks began before it, so "at most 1 a month" from Jan 16 names
+    Feb 13 first; the saved paydays alone name Jan 16 first and Feb 13 second.
+    """
+
+    @pytest.mark.parametrize("began", [date(2025, 6, 1), date(2026, 1, 15)])
+    def test_a_line_through_the_first_saved_month_is_refused(self, began):
+        """Begun long before, or the day before the first saved payday: the rule is named."""
+        rule = rule_of(
+            "period", date(2026, 1, 16), max_per_month=1, history_opens_on=began,
+        )
+
+        with pytest.raises(
+            # Pylint: ``protected-access`` -- the migration's own refusal type,
+            # which its backfill gathers by class.
+            PLACES._Refused,  # pylint: disable=protected-access
+            match=f"rule {RULE_ID} .* at most 1 a month, .* begun {began}, .* 2026-01-16",
+        ):
+            _places(rule, {date(2026, 2, 13)}, paydays=_PAYDAYS[1:])
+
+    @pytest.mark.parametrize("began", [None, date(2026, 1, 16)])
+    def test_no_earlier_paycheck_said_is_placed(self, began):
+        """Nothing said, or begun on the first saved payday: Jan 16 1st, Feb 13 2nd."""
+        rule = rule_of(
+            "period", date(2026, 1, 16), max_per_month=1, history_opens_on=began,
+        )
+
+        assert _places(
+            rule, {date(2026, 1, 16), date(2026, 2, 13)}, paydays=_PAYDAYS[1:],
+        ) == {date(2026, 1, 16): 1, date(2026, 2, 13): 2}
+
+    def test_a_line_starting_in_a_later_month_is_placed(self):
+        """Started Feb 13: every payday of February and March is saved.  Mar 13 is 2nd."""
+        rule = rule_of(
+            "period", date(2026, 2, 13), max_per_month=1,
+            history_opens_on=date(2025, 6, 1),
+        )
+
+        assert _places(
+            rule, {date(2026, 2, 13), date(2026, 3, 13)}, paydays=_PAYDAYS[1:],
+        ) == {date(2026, 2, 13): 1, date(2026, 3, 13): 2}
+
+    def test_a_first_saved_payday_on_the_1st_is_placed(self):
+        """First saved Jan 1: no day of January comes before it.  Jan 1 1st, Feb 12 2nd."""
+        paydays = [date(2026, 1, 1), date(2026, 1, 15), date(2026, 1, 29), date(2026, 2, 12)]
+        rule = rule_of(
+            "period", date(2026, 1, 1), max_per_month=1,
+            history_opens_on=date(2025, 6, 1),
+        )
+
+        assert _places(
+            rule, {date(2026, 1, 1), date(2026, 2, 12)}, paydays=paydays,
+        ) == {date(2026, 1, 1): 1, date(2026, 2, 12): 2}
+
+    def test_a_rule_with_no_limit_is_placed(self):
+        """The same history with no limit counts no month: Jan 16 1st, Feb 13 3rd."""
+        rule = rule_of("period", date(2026, 1, 16), history_opens_on=date(2025, 6, 1))
+
+        assert _places(
+            rule, {date(2026, 1, 16), date(2026, 2, 13)}, paydays=_PAYDAYS[1:],
+        ) == {date(2026, 1, 16): 1, date(2026, 2, 13): 3}
+
+
+class TestTheOtherTwoRefusals:
+    """The two other shapes the walk refuses, each beside the shape it lets through."""
 
     def test_a_start_after_the_last_saved_payday_is_refused_where_a_row_holds_it(self):
         """Started Tue Jan 20 after the last saved payday Jan 16, a row on Jan 16: refused.

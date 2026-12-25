@@ -107,13 +107,11 @@ def _actual_steps(
     event count from, and for how much" is precisely how the fold and the posted
     ledger drift apart (the shape plan step E1a found on the loan side).
 
-    **The assertion steps are the fold's CHOICE since plan step X-f3c-1**, and
-    naming that is the point: ``dated_deltas`` carried them until then, so every
-    consumer of the leaf inherited the RESET whether its account kind wanted one
-    or not (ruling R-FO says the modelled kinds do and plan step X-f3c says the
-    PLAIN ones do not).  They are merged HERE, from
-    :func:`~._assertions.assertion_corrections`, which is the one place the
-    cutover has to delete them from.
+    **The assertion steps are merged HERE since plan step X-f3c-1**, from
+    :func:`~._assertions.assertion_corrections`: ``dated_deltas`` carried them until
+    then, so every consumer of the leaf inherited the RESET whether its account
+    wanted one or not.  An account a typed balance only checks has none to merge
+    (step#1226).
 
     **The seed they are added to is a RECORDED FACT, and ruling R-I's
     back-projection is GONE** (plan step **X-f3c-2a**, ruling **R-GX**).  It is

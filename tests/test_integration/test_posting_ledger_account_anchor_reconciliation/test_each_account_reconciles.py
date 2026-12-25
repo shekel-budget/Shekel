@@ -98,7 +98,7 @@ class TestAbsoluteInvariantPerAccount:
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             savings = create_account_of_type(
-                seed_user, db.session, "Savings", "Critical1 Savings",
+                seed_user, db.session, "HYSA", "Critical1 Savings",
                 anchor_balance=Decimal("500.00"),
             )
             db.session.commit()
@@ -136,12 +136,15 @@ class TestAbsoluteInvariantPerAccount:
                 savings.id, scenario_id,
             ) == Decimal("-300.00")  # both spends' movements, the ledger-native cash effect
 
-            # The equity twin nets -(opening 500 + true-up 50) = -550.00.
-            assert ledger_net(
-                db.session,
-                account_counter_key(LedgerAccountKindEnum.ANCHOR_EQUITY, savings.id),
-                scenario_id,
-            ) == Decimal("-550.00")
+            # The opening's 500 is equity, and the true-up's 50 is the savings'
+            # interest (ruling#100).
+            for kind, booked in (
+                (LedgerAccountKindEnum.ANCHOR_EQUITY, Decimal("-500.00")),
+                (LedgerAccountKindEnum.INTEREST_INCOME, Decimal("-50.00")),
+            ):
+                assert ledger_net(
+                    db.session, account_counter_key(kind, savings.id), scenario_id,
+                ) == booked
 
             _assert_account_anchors_reconcile(scenario_id)
 
@@ -169,7 +172,7 @@ class TestAbsoluteInvariantPerAccount:
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             savings = create_account_of_type(
-                seed_user, db.session, "Savings", "Tie Savings",
+                seed_user, db.session, "HYSA", "Tie Savings",
                 anchor_balance=Decimal("500.00"),
             )
             db.session.commit()
@@ -305,7 +308,7 @@ class TestLedgerThroughEachAssertionDay:
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             savings = create_account_of_type(
-                seed_user, db.session, "Savings", "AsOf Savings",
+                seed_user, db.session, "HYSA", "AsOf Savings",
                 anchor_balance=Decimal("500.00"),
             )
             db.session.commit()
@@ -365,8 +368,8 @@ class TestRevertAfterTrueupSelfHeals:
         Continuing from anchor 500 / spend 200 (T+1h) / true-up 350 (T+2h) /
         spend 100 (T+3h) -- linked ledger 250.00 -- the $200.00 pre-true-up
         expense is reverted through the status seam.  The true-up's walked
-        ``ledger_before`` moves 300 -> 500, so its delta moves +50 -> -150.  The reverted source drops
-        from the transaction truth too:
+        ``ledger_before`` moves 300 -> 500, so its delta moves +50 -> -150.  The
+        reverted source drops from the transaction truth too:
 
           linked = 500 (opening) - 150 (re-based true-up) - 100 = 250.00
                  = latest anchor 350 + post-assertion (-100.00)
@@ -376,7 +379,7 @@ class TestRevertAfterTrueupSelfHeals:
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             savings = create_account_of_type(
-                seed_user, db.session, "Savings", "Revert Savings",
+                seed_user, db.session, "HYSA", "Revert Savings",
                 anchor_balance=Decimal("500.00"),
             )
             db.session.commit()

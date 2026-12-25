@@ -84,7 +84,7 @@ def check_balance_anomalies(session):
         # attention that still render.
         # BA-01 asks about the OWNER's assertions: since plan step
         # balance:X-bj-1 the same table holds the bank's statement placements,
-        # and ``resolve_anchor`` reads the owner's rows alone until the flip
+        # and ``resolve_anchor`` reads the owner's rows alone
         # (``balance_predicates.owner_declared_clause``; this raw SQL is that
         # predicate's one second spelling, named there).  An account whose
         # only level is a bank's is an account the resolver still raises for.

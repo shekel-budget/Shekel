@@ -257,8 +257,9 @@ class TestABackDatedAssertionNoLongerRedefinesTheOpening:
     ):  # pylint: disable=unused-argument
         """Insert an EARLIER assertion; the recorded level does not move.
 
-        Hand-computed.  The account's books open at $1,000.00 on the fixture's
-        own day.  A balance of $250.00 is then asserted for a day two weeks
+        Hand-computed, on a credit card, whose recorded balance sets it: Checking's
+        is a check and moves nothing (step#1226).  Its books open owing $1,000.00 on
+        the fixture's own day.  $250.00 owed is then asserted for a day two weeks
         BEFORE it -- which is now the earliest assertion, and under the deleted
         rule would have become "the opening", making the derived level
         $250.00 and moving every date before it by $750.00.
@@ -270,8 +271,8 @@ class TestABackDatedAssertionNoLongerRedefinesTheOpening:
         """
         with app.app_context():
             account = create_account_via_service(
-                seed_user, db.session, "Checking", "Back-dated Checking",
-                anchor_balance=Decimal("1000.00"),
+                seed_user, db.session, "Credit Card", "Back-dated Card",
+                anchor_balance=Decimal("-1000.00"),
             )
             db.session.commit()
             opened_on = _governing(account).opened_on
@@ -284,17 +285,17 @@ class TestABackDatedAssertionNoLongerRedefinesTheOpening:
             )
             assert balance_at.cash_balance_at(
                 account, ctx, before_any,
-            ) == Decimal("1000.00")
+            ) == Decimal("-1000.00")
 
             append_balance_assertion(
-                db.session, account, Decimal("250.00"),
+                db.session, account, Decimal("-250.00"),
                 settle_instant_on(opened_on - timedelta(days=14)),
             )
             db.session.commit()
 
-            # The RECORD is untouched: one row, still $1,000.00.
+            # The RECORD is untouched: one row, still owing $1,000.00.
             assert len(_openings(account)) == 1
-            assert _governing(account).opening_equity == Decimal("1000.00")
+            assert _governing(account).opening_equity == Decimal("-1000.00")
 
             # And so is the balance at a date before every assertion, which is
             # the figure the deleted rule would have moved by $750.00.
@@ -305,4 +306,8 @@ class TestABackDatedAssertionNoLongerRedefinesTheOpening:
             )
             assert balance_at.cash_balance_at(
                 account, fresh, before_any,
-            ) == Decimal("1000.00")
+            ) == Decimal("-1000.00")
+            # While the day it was asserted for reads it.
+            assert balance_at.cash_balance_at(
+                account, fresh, opened_on - timedelta(days=14),
+            ) == Decimal("-250.00")

@@ -472,7 +472,7 @@ def _compare(account_id: int, bank_path: str, shape: str) -> None:
     scenario = db.session.execute(
         db.select(Scenario).filter_by(user_id=account.user_id, is_baseline=True)
     ).scalar_one()
-    walk = walk_cash_ledger(account_id, scenario.id)
+    walk = walk_cash_ledger(account, scenario.id)
     if not walk.anchor_facts:
         raise SystemExit(f"account {account_id} has no balance assertion")
 

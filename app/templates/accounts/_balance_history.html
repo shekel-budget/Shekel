@@ -61,6 +61,8 @@
                       opening is NOT counted: the header says "recorded", and
                       nobody recorded the books opening.
      reconcilable  -- whether the ledger / correction columns are shown.
+     only_checks   -- whether each balance typed only checked the account's records
+                      (ruling#5020), so the card is a plain list of them.
      panel_id      -- the page region's DOM id, which this partial uses only to
                       name its own disclosure target.
      account_id    -- the account, for the opening row's "Restate" link.  The
@@ -108,7 +110,8 @@
 <div class="card mb-3">
   <div class="card-header d-flex justify-content-between align-items-center gap-2">
     <h6 class="mb-0">
-      <i class="bi bi-clipboard-check" aria-hidden="true"></i> Balance history
+      <i class="bi bi-clipboard-check" aria-hidden="true"></i>
+      {% if history.only_checks %}Balances you typed{% else %}Balance history{% endif %}
     </h6>
     {% if history.total %}
     <span class="text-body-secondary small">
@@ -122,8 +125,8 @@
     <table class="table table-sm mb-0 align-middle">
       <thead>
         <tr>
-          <th scope="col">As of</th>
-          <th scope="col" class="text-end">Recorded</th>
+          <th scope="col">{% if history.only_checks %}For{% else %}As of{% endif %}</th>
+          <th scope="col" class="text-end">{% if history.only_checks %}You typed{% else %}Recorded{% endif %}</th>
           {% if history.reconcilable %}
           <th scope="col" class="text-end">Ledger</th>
           <th scope="col" class="text-end">Correction</th>
@@ -210,6 +213,9 @@
     before it, so negative means your bank held less than the ledger did. On a
     day you recorded more than once, "just before" is your previous entry, not
     the records: the entries on one day add up to that day's whole correction.
+    {% elif history.only_checks %}
+    What you typed, and for which day. Each one checks your records; none of them
+    changes your balance.
     {% else %}
     This account's balance includes modelled growth its recorded transactions
     do not carry, so there is nothing here to reconcile against. The log is

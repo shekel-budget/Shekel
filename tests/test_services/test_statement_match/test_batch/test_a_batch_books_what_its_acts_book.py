@@ -5,10 +5,9 @@ the cent.
 from datetime import timedelta
 from decimal import Decimal
 
-from app.enums import LedgerAccountKindEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db as _db
 from app.services import balance_at, statement_match
-from app.services.ledger_lines import account_counter_key
 from app.services.statement_match import Consent, ReviewedBatch
 
 from tests._ledger_reads import linked_key_of, nets_by_key_and_day
@@ -245,17 +244,13 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
             assert as_a_batch["events"] == singly["events"]
             assert as_a_batch["ledger"] == singly["ledger"]
             # The figures, or that comparison could hold between two empty
-            # ledgers.  The bank's day is the seed's assertion day, so Checking's
-            # own line nets nothing there (the assertion takes the -279.96 back
-            # as a true-up): the money shows on its counter, Electricity 180.00
-            # + Water corrected onto it 42.00 + the swipe 57.96 = 279.96 moved
-            # off Anchor equity.  Three days on, the purchase re-dated to where
-            # it posted.  Water's old day holds nothing.
+            # ledgers.  On the bank's day Checking's own line nets Electricity
+            # 180.00 + Water corrected onto it 42.00 + the swipe 57.96 = 279.96
+            # out; the balance typed for that day is a check and takes nothing
+            # back (step#1226).  Three days on, the purchase re-dated to where it
+            # posted.  Water's old day holds nothing.
             cash = linked_key_of(_db.session, seed_user["account"].id)
-            equity = account_counter_key(
-                LedgerAccountKindEnum.ANCHOR_EQUITY, seed_user["account"].id,
-            )
             day = seed_user["bootstrap_period"].start_date
-            assert singly["ledger"][(equity, day)] == Decimal("-279.96")
+            assert singly["ledger"][(cash, day)] == Decimal("-279.96")
             assert singly["ledger"][(cash, day + timedelta(days=3))] == Decimal("-31.00")
             assert (cash, day + timedelta(days=4)) not in singly["ledger"]

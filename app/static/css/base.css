@@ -572,6 +572,15 @@ td.htmx-loading::after {
   z-index: 11000;
 }
 
+/* A balance typed that differs from the records (accounts/_bank_check_toast.html):
+   something to look at, never a save that failed, so it keeps the page's surface
+   and takes the warning colour at its edge alone. */
+.toast--apart {
+  background-color: var(--shekel-surface-raised);
+  color: var(--shekel-text-primary);
+  border: 1px solid var(--shekel-warning);
+}
+
 
 /* =============================================
    NAVBAR OFFCANVAS DRAWER

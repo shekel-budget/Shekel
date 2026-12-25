@@ -32,8 +32,8 @@ ticked it is cleared by the statement it names,
 that one exactly (:meth:`StatementCoverage.named_anchor_id`).  A posting day, the
 bank line's or for a purchase the owner's, ends the state, and the date rule answers
 (task#5094).  Which lines those
-are is the fold's to say (``balance_at._assertions``), because this package asks
-no account's kind (ruling **R-J**).
+are is the fold's to say (``balance_at._assertions``), which reads what a card counts
+beside its movements.
 
 **Everywhere else it does not exist yet, and its absence is what made plan step
 X-f3a-1 balance-neutral.**  Recording that a statement was walked is X-f3a-2's
@@ -51,18 +51,22 @@ its bank day's own counts from that balance's day
 goes by the date rule: between the two days stands a balance that would have to
 read its typed figure plus the line.  Measured: honouring one such link made a
 production clone render ``$2,246.58`` on a day its owner had asserted
-``$2,746.58``.  **Plan step X-f3c is what frees it**, because an
-assertion stops resetting anything there.  A purchase on a card is outside
+``$2,746.58``.  A purchase on a card is outside
 the bound by ruling: a day its owner typed a balance for reads that balance PLUS
 the purchases not yet in it, so there is no equality to break.
+
+**On an account a typed balance only checks, nothing resets** (step#1226,
+ruling#5020).  There this rule answers only which typed balance a line is in, for
+what that balance is compared with (``balance_at._assertions.held_by_then``): no day
+money counts from is its to say
+(:meth:`~._walk.CashLedgerWalk.counted_from`).
 
 **The date rule is therefore not a fallback bolted on** -- it is the answer for
 UNKNOWN and the answer wherever the reset denies the record its say, and it
 lives HERE rather than at any call site.  Ruling R-FL's own amendment required
 that much: a link cannot simply REPLACE it, because
 :func:`~._walk.dated_deltas` emits every source and only the
-assertion's correction cancels the ones it absorbed.  Plan step X-f4 deletes it
-when the cutover makes ``balance(T)`` a sum of postings.
+assertion's correction cancels the ones it absorbed.
 
 **Assignment, not a prefix scan.**  Both balance walks advanced a monotonic
 pointer through day-sorted sources, which is correct only while "cleared by this
@@ -70,8 +74,7 @@ assertion" is monotone in the day.  It is today, in the day a line counts from -
 bound above is what makes it so -- and it stopped being something the money may REST on:
 the walks now ask
 per LINE and GROUP by the answer, so the loaders' ordering is a reproducibility
-contract rather than a precondition of the balance, and X-f3c frees the record
-without touching either walk again.
+contract rather than a precondition of the balance.
 
 **This module imports NOTHING from its own package**: every other module of the
 cash ledger may ask the rule.  What it needs of an assertion is the protocol

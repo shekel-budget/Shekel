@@ -253,6 +253,11 @@ class _CashPlan:
     deltas: "dict[_PlanItem, Decimal]"
 
     @cached_property
+    def on_their_way(self) -> "tuple[Share, ...]":
+        """The account's purchases its bank has not been seen to take, whatever their day."""
+        return tuple(item for item in self.rows if isinstance(item, Share))
+
+    @cached_property
     def priced_on_their_dates(self) -> "tuple[OwnDatedItem, ...]":
         """Each of :attr:`on_their_dates` with its day and its price, worked out once per plan.
 

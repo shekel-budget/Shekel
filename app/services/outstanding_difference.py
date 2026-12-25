@@ -1,38 +1,27 @@
-"""What an account's books cannot explain, and what has CHECKED those days.
+"""What an account's records cannot explain of a balance typed for it, and what checked those days.
 
-Plan step **balance:X-f3c-3** (shipped at ``a7dbfdca``).
-Two facts that only mean anything together, resolved in ONE call:
+Facts that only mean anything together, resolved in ONE call:
 
-* the OUTSTANDING DIFFERENCE -- the owner's latest declared balance less what
-  the account's books produce for that same day, which is
+* the OUTSTANDING DIFFERENCE: the owner's latest typed balance less what the account's
+  records say it could hold, which is
   :func:`app.services.balance_at.cash_outstanding_difference`;
 * whether an imported bank statement RECONCILES the days that difference
   accumulated over, which is a reading of
-  :func:`app.services.bank_agreement.bank_agreement`.
+  :func:`app.services.bank_agreement.bank_agreement`;
+* whether the bank has answered it since: a file imported after the balance was typed
+  covers its day (:func:`app.services.bank_file_coverage.answered_through`), so on an
+  account a typed balance only checks the question is over (ruling#5020).
 
-**Money-neutral.**  Nothing here writes, and nothing here offers an act: the
-figure is the INSTRUMENT plan step X-f3c-4 needs, and the act that ACCEPTS it
-as an ordinary uncategorized transaction is that step (ruling **R-FN**).
+**Money-neutral.**  Nothing here writes, and the difference is stored nowhere.
 
-**Why the two travel together, and why that is this module rather than the
-route.**  A difference the books cannot explain means one thing over a span the
-bank has confirmed line by line and quite another over a span nobody has
-imported -- ruling **R-GY** turns exactly that into X-f3c-4's offer gate.  The
-span the verdict must be about is the DIFFERENCE's own
-(:class:`~app.services.balance_at.BooksSpan`, carried on the difference), so a
-caller that resolved the two halves separately would hold a figure and a span
-as independent arguments and could pair them wrongly -- the shape finding
-**N-354** closed one layer down.  One door, one account, nothing left to pair.
+**Why they travel together.**  A difference the records cannot explain means one thing
+over a span the bank has confirmed line by line and quite another over a span nobody has
+imported.  The span the verdict must be about is the DIFFERENCE's own
+(:class:`~app.services.balance_at.BooksSpan`, carried on the difference), so a caller that
+resolved the halves separately could pair them wrongly (finding **N-354**).
 
-**Its own module rather than four more values in** :mod:`.bank_agreement`,
-and the reason is measured rather than tidy: that module stood at 797 lines of
-pylint's 1000-line ceiling before this step and the first build of this leaf
-put it at **993**, seven lines of headroom for whoever touches it next.
-Findings **N-152**, **N-156** and **N-201** record the same ceiling on three
-other service modules and rule the same answer -- a split on the seam, never
-another round of shaving prose off a measured claim.  The seam is real: that
-module owns the per-DAY comparison, and this owns a reading of it beside a
-figure from a different package.
+**Its own module rather than more values in** :mod:`.bank_agreement`, which owns the
+per-DAY comparison: this owns a reading of it beside a figure from a different package.
 
 **It also TAKES THAT VERDICT APART** (plan step **balance:X-bk-1**, ruling
 **R-BAL232**): :func:`disagreement_list` cuts the same span into back-to-back
@@ -57,6 +46,8 @@ from itertools import groupby
 
 from app.models.account import Account
 from app.services import balance_at, bank_agreement
+from app.services.account_projection import typed_balance_sets_it
+from app.services.bank_file_coverage import answered_through
 
 #: One civil day, in the list's calendar arithmetic only: a stretch or piece
 #: ends the day before the next begins, a window's END edge is the day after
@@ -74,10 +65,7 @@ class SpanAgreement:
     to the days one figure accumulated over.
 
     **It REPORTS and it refuses nothing**, which is ruling **R-GF** applied to
-    a narrower question than the whole comparison page: what GATES the
-    acceptance act is X-f3c-4's decision (ruling **R-GY**), taken where the
-    money moves, and this value is what that decision reads rather than the
-    decision itself.
+    a narrower question than the whole comparison page.
 
     **The test is per DAY, never on the net.**  That is the same measurement
     :attr:`~app.services.bank_agreement.AgreementDay.agrees` rests on: on the
@@ -231,9 +219,7 @@ class SpanAgreement:
         :attr:`StretchKind.NO_STATEMENT`, the act that day calls for.
 
         **A vacuous truth is not reconciliation.**  An empty span satisfies "no
-        day disagrees" for free, and so does a span of days nobody imported --
-        which is exactly the shape that would let an owner accept a difference
-        over months nothing has ever read.
+        day disagrees" for free, and so does a span of days nobody imported.
 
         **:attr:`unchecked` CONTAINS :attr:`unimported`, so its zero implies
         the other's.**  Every compared day is an imported one (a day inside no import's
@@ -272,8 +258,7 @@ class SpanAgreement:
 class OutstandingDifference:
     """One account's unexplained difference, beside what has checked its span.
 
-    The output of :func:`outstanding_difference`, and the whole of what plan
-    step X-f3c-4 needs before it may offer to book the figure.
+    The output of :func:`outstanding_difference`.
 
     Attributes:
         difference: The
@@ -286,10 +271,14 @@ class OutstandingDifference:
             for: "nobody has imported a statement" and "the statements say
             nothing disagrees" are different answers and a surface must not
             print the second for the first.
+        bank_has_answered: Whether a file imported since the balance was typed covers its
+            day, on an account a typed balance only checks, which ends the question.
+            ``False`` on a card, whose typed balance is also what it owes.
     """
 
     difference: "balance_at.CashOutstandingDifference"
     reconciliation: "SpanAgreement | None"
+    bank_has_answered: bool
 
 
 class StretchKind(Enum):
@@ -485,7 +474,8 @@ def outstanding_difference(
     since the band builder folds the account before this card is built -- the
     whole instrument is **5 SQL statements** where a bank balance stands and 3
     where none does (a test's account each, 2026-12-21), every one of them the
-    bank comparison's; the FIGURE itself is **0**, because it reads the fold the
+    bank comparison's, and one more where a typed balance only checks the account, for
+    the files imported since; the FIGURE itself is **0**, because it reads the fold the
     pass already holds.  On a COLD pass it was 25
     (the dev database, 2026-09-01), which is the fold's own assembly and not
     this function's.
@@ -499,6 +489,12 @@ def outstanding_difference(
         reconciliation=(
             None if agreement is None
             else span_agreement(agreement, difference.span)
+        ),
+        bank_has_answered=(
+            not typed_balance_sets_it(account)
+            and answered_through(
+                account.id, difference.asserted_on, difference.asserted_at,
+            ) is not None
         ),
     )
 

@@ -135,8 +135,8 @@ class TestEachWalkIsItsAccountsOwn:
             )
 
             assert records.walks == {
-                checking.id: walk_cash_ledger(checking.id, scenario_id),
-                savings.id: walk_cash_ledger(savings.id, scenario_id),
+                checking.id: walk_cash_ledger(checking, scenario_id),
+                savings.id: walk_cash_ledger(savings, scenario_id),
             }
             assert records.walks[checking.id].opening.opening_equity == (
                 Decimal("1234.56")
@@ -150,17 +150,17 @@ class TestEachWalkIsItsAccountsOwn:
                 Decimal("250.00"),
             ]
 
-    def test_an_account_with_books_and_no_balance_check_walks_no_source(
+    def test_an_account_with_books_and_no_balance_check_walks_its_money(
         self, app, db, seed_user, seed_periods,
     ):
-        """Books opened, no balance check, a $40.00 bill settled on it: no source.
+        """Books opened, no balance typed, a $40.00 bill settled on it: its walk holds it.
 
         An account built outside the factory carries neither row; its books
         are then opened (500.00 on 2026-01-01) and a bill settles on it.  Its
-        walk from either door holds the opening, no balance check and no
-        source, as :func:`app.services.cash_ledger.walk_cash_ledger` states
-        for an account with no assertion; the owner's movements still hold
-        the bill's.
+        walk from either door holds the opening, the bill and no balance check, so
+        the account holds 500 - 40 = $460.00 with nobody having typed one.  Until
+        step#1226 a walk with no balance typed held no money either, which made
+        what an account holds rest on somebody having typed a balance for it.
         """
         with app.app_context():
             account = account_never_asserted(
@@ -186,12 +186,10 @@ class TestEachWalkIsItsAccountsOwn:
             )
 
             walk = records.walks[account.id]
-            assert walk == walk_cash_ledger(account.id, scenario_id)
+            assert walk == walk_cash_ledger(account, scenario_id)
             assert walk.opening.opening_equity == Decimal("500.00")
-            assert (walk.anchor_facts, walk.moved) == ([], [])
-            assert account.id in {
-                share.side.account_id for share in records.moved
-            }
+            assert walk.anchor_facts == []
+            assert [share.amount for share in walk.moved] == [Decimal("-40.00")]
 
     def test_the_movements_are_the_owners_each_once(
         self, app, db, seed_user, seed_periods, seed_second_user,

@@ -24,7 +24,8 @@
    ``app.opening_infrastructure`` calls a restatement rare in as many words.
 
    THE HELP TEXT SAYS WHAT A RESTATEMENT DOES NOT DO, and that sentence is
-   measured: the account's later assertions still say what they said, so the
+   measured, for every account a typed balance sets (on checking the balance itself
+   moves, and the note says so): the later assertions still say what they said, so the
    gap this opens is booked as a correction against them rather than absorbed.
    On the developer's own archived Fidelity account, taking a $4,863.56 opening
    to $0.00 leaves the 2026-04-06 assertion booking a $5,363.56 true-up and the
@@ -46,6 +47,8 @@
                           other meaning, ruling R-CC61) sit INLINE so an
                           asset's card renders byte-identical to before that
                           step (no ``trim_blocks`` here).
+     only_checks       -- bool: True where the balances typed since only check the
+                          records (ruling#5020), so restating moves the balance.
      asks_rewards      -- bool: True for a credit card, whose books also open
                           holding cash back (step#1038, ruling#5567).  Its
                           sentence clause and its box sit INLINE, as the
@@ -173,14 +176,24 @@
          unrealized gain on the income statement. The balance is right
          throughout; the income statement is not, until the assertions are
          restated too. Saying "a correction" and stopping was the copy that
-         let an owner meet that without warning. #}
+         let an owner meet that without warning.
+
+         ON CHECKING NOTHING IS BOOKED (ruling#5020): the balances typed since only
+         check the records, so the change stated here is a change in the balance. #}
       <div class="alert alert-secondary small mt-3 mb-3" role="note">
+        {% if books_opening.only_checks -%}
+        This account's balance is this figure plus everything you have recorded
+        since, so <strong>changing it changes your balance by the same
+        amount</strong>. Balances you typed after this day are left exactly as
+        they are, and each is checked against the new figure.
+        {%- else -%}
         Balances you recorded after this day are left exactly as they are, so
         the difference shows up as a correction against the first of them.
         <strong>On a savings, investment or property account that correction is
         reported as a gain or as interest</strong> -- so a large restatement can
         briefly show a return that never happened. The balance stays right.
         Restating those later balances too is what clears it.
+        {%- endif %}
       </div>
 
       <button type="submit" class="btn btn-outline-primary">

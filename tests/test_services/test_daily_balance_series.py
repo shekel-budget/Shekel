@@ -58,6 +58,7 @@ from tests._test_helpers import (
     freeze_today,
     last_covered_day,
     mark_purchase_settled,
+    restate_opening_equity,
     settle_instant_on,
 )
 
@@ -251,7 +252,7 @@ class TestDailySeriesEdges:
     ):
         """The entry-aware reservation drives the line and still reconciles.
 
-        Period 6 (carrying the $1000 anchor forward): a projected $500 grocery
+        Period 6 (carrying the $1,000 Checking holds): a projected $500 grocery
         envelope due Apr 5 with a $300 purchase made and posted Mar 19, which
         the user then confirmed against a balance they read that same day.  The
         posted debit is already inside that balance, so the entry-aware
@@ -271,14 +272,11 @@ class TestDailySeriesEdges:
         reservation would be the same $200 at any ``as_of``.  Backdating stays
         allowed and is what this fixture uses.
 
-        **The Mar 19 balance assertion is what makes the purchase reconciled,
-        and it is not scenery** (plan step S1-c, ruling R-DH (d)).  The retired
-        ``is_cleared`` flag claimed the purchase was inside the January opening
-        -- an anchor read two months before the money moved, which production
-        cannot produce (finding N-132 / R8).  The assertion re-states the same
-        $1,000.00 the records already hold at that instant, so its own
-        correction is $0.00 and no figure below moves because of it; what it
-        changes is which purchases the reservation may subtract.
+        **Checking opened with $1,300.00, and the purchase takes it to the
+        $1,000.00 typed for it on Mar 19**, so the typed balance agrees with the
+        records and moves nothing, as none does on Checking (step#1226).  *It
+        opened with $1,000.00 until then, and the typed balance put the $300.00
+        back.*
         """
         with app.app_context():
             account = seed_user["account"]
@@ -289,9 +287,9 @@ class TestDailySeriesEdges:
             purchase = bought(
                 txn, Decimal("300.00"), date(2026, 3, 19), description="Confirmed purchase",
             )
-            # The user read their bank balance on Mar 19 and it still showed
-            # $1,000.00 -- no settled row has moved the account, so this
-            # assertion books nothing.
+            # The user read their bank balance on Mar 19, after the purchase:
+            # 1,300.00 - 300.00 = $1,000.00.
+            restate_opening_equity(db.session, account, Decimal("1300.00"))
             append_balance_assertion(
                 db.session, account, Decimal("1000.00"),
                 settle_instant_on(date(2026, 3, 19)),

@@ -10,6 +10,7 @@ from app.services.money_moved import moved_on
 from tests._events import bought, paid
 from tests._test_helpers import (
     create_settled_cash_transaction,
+    make_its_typed_balance_set_it,
     one_off_row_of,
 )
 
@@ -58,7 +59,8 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         was consistent when it was written.  A refusal would be a 500 on every
         screen showing that account, reached by an ordinary act.
         """
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         _opened_at(account, _instant(2026, 1, 1))
         txn = create_settled_cash_transaction(
             seed_user, seed_periods[0], Decimal("100.00"),
@@ -103,7 +105,8 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         refuse: every screen for this account would otherwise 500, with no
         in-app repair, after two acts the app invites.
         """
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         _opened_at(account, _instant(2026, 1, 1))
         txn = create_settled_cash_transaction(
             seed_user, seed_periods[0], Decimal("100.00"),
@@ -156,7 +159,8 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         source moved between two assertions sharing a day is unobservable in any
         balance.
         """
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         _opened_at(account, _instant(2026, 1, 1))
         txn = create_settled_cash_transaction(
             seed_user, seed_periods[0], Decimal("100.00"),
@@ -228,7 +232,8 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         """
         from tests._test_helpers import create_envelope_txn  # pylint: disable=import-outside-toplevel
 
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         _opened_at(account, _instant(2026, 1, 1))
         txn = create_envelope_txn(
             seed_user, db.session, seed_periods[0], "Groceries",
@@ -253,7 +258,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         # true of a fold that never saw it.
         fact, = [
             share for share in walk_cash_ledger(
-                account.id, scenario.id,
+                account, scenario.id,
             ).moved
             if share.side.id == made.ref
         ]
@@ -342,7 +347,8 @@ class TestTheSourceOrderIsLoadBearing:
         them in.  The expected figure is unchanged, which is the point of
         keeping it.
         """
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         _opened_at(account, _instant(2026, 1, 1))
         create_settled_cash_transaction(
             seed_user, seed_periods[0], Decimal("50.00"),

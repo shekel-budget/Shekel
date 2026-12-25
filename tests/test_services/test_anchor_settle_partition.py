@@ -26,11 +26,14 @@ from __future__ import annotations
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db as _db
 from app.services import (
     balance_at,
     cash_anchor_service,
     cash_ledger,
+    entry_service,
     reconcile_service,
 )
 from app.services.balance_at import BalanceContext
@@ -39,12 +42,15 @@ from app.utils.dates import display_today, to_display_date
 from tests._events import bought, purchases_of
 from tests._test_helpers import (
     add_txn,
+    an_entered_day,
     create_account_of_type,
     create_envelope_txn,
     create_settled_cash_transaction,
     current_pay_period,
+    make_its_typed_balance_set_it,
     observed_day_of,
     override_anchor,
+    restate_opening_equity,
     settle_instant_on,
 )
 
@@ -265,8 +271,12 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
         return recorded
 
     def _seed(self, seed_user, period):
-        """Anchor $1,307.66, budget a $500 envelope and $827.61 of other bills."""
-        account = seed_user["account"]
+        """Anchor $1,307.66, budget a $500 envelope and $827.61 of other bills.
+
+        On an account its typed balance sets, which the ruling was made of and Checking
+        no longer is: :class:`TestOnCheckingTypingABalanceMovesNothing`.
+        """
+        account = make_its_typed_balance_set_it(seed_user["account"])
         override_anchor(
             _db.session, account, period, _ANCHOR,
         )
@@ -423,6 +433,76 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
             ) == _PROJECTED_END
 
 
+class TestOnCheckingTypingABalanceMovesNothing:
+    """R-DH (c) on Checking, in both orders and with no balance typed at all (step#1226).
+
+    The same session where a typed balance is a check (ruling#5020).  Checking opened
+    with $1,307.66, a $500.00 envelope and $827.61 of other bills are planned, and the
+    projected end is ``1307.66 - 500.00 - 827.61 = -19.95`` after EVERY step:
+
+    * the $150.27 purchase recorded and not yet posted waits in the envelope, which
+      still holds back its whole $500.00;
+    * posted, it leaves the account and the envelope together,
+      ``(1307.66 - 150.27) - 349.73 - 827.61 = -19.95``;
+    * the $1,157.39 typed moves nothing, whenever it is typed.
+
+    So the figure in the middle, which read ``-$170.22`` between typing the balance and
+    ticking the purchase, cannot be reached: nothing here has to cancel anything.
+    """
+
+    @pytest.mark.parametrize("steps", [
+        pytest.param(("buy", "tick"), id="no balance typed"),
+        pytest.param(("buy", "type", "tick"), id="bought, then typed"),
+        pytest.param(("type", "buy", "tick"), id="typed, then bought"),
+        pytest.param(("buy", "tick", "type"), id="typed last"),
+    ])
+    def test_the_projected_end_never_moves(
+        self, app, db, seed_user, seed_periods_today, steps,
+    ):
+        """-$19.95 before the session and after each of its steps."""
+        with app.app_context():
+            user_id = seed_user["user"].id
+            period = _current_period(user_id)
+            account = seed_user["account"]
+            restate_opening_equity(_db.session, account, _ANCHOR)
+            envelope = create_envelope_txn(
+                seed_user, _db.session, period, "Groceries", _ENVELOPE_BUDGET,
+            )
+            add_txn(
+                _db.session, seed_user, period, "Every other bill", _OTHER_BILLS,
+            )
+            _db.session.commit()
+
+            def take(step):
+                """Do one step of the session through the door that does it, and commit."""
+                if step == "buy":
+                    bought(envelope, _PURCHASE, display_today())
+                elif step == "type":
+                    cash_anchor_service.apply_anchor_true_up(
+                        account=account, new_balance=_ANCHOR_AFTER,
+                    )
+                else:
+                    (purchase,) = purchases_of(envelope)
+                    entry_service.update_entry(
+                        purchase.ref, user_id,
+                        settle_day=an_entered_day(display_today()),
+                    )
+                _db.session.commit()
+
+            read = [_projected_end_balance(account, user_id, period)]
+            for step in steps:
+                take(step)
+                read.append(_projected_end_balance(account, user_id, period))
+
+            assert read == [_PROJECTED_END] * (len(steps) + 1)
+            # The session did happen: the purchase left the account.
+            (purchase,) = purchases_of(envelope)
+            assert purchase.side.bank_day is not None
+            assert balance_at.cash_balance_at(
+                account, BalanceContext.build(user_id), display_today(),
+            ) == _ANCHOR_AFTER
+
+
 class TestTheProjectionIgnoresTheOrderOfABookkeepingSession:
     """R-DH's verification standard 4, at the PROJECTED-BALANCE grain.
 
@@ -457,6 +537,10 @@ class TestTheProjectionIgnoresTheOrderOfABookkeepingSession:
         Under the instant partition the second ordering answered ``-$19.95``,
         a $500.00 swing decided by which button was pressed first.
 
+        Both are accounts their typed balance sets.  On Checking it moves nothing
+        (step#1226), so no order can be told from another there:
+        :class:`TestOnCheckingTypingABalanceMovesNothing`.
+
         **The permutation runs on TWO accounts rather than by re-asserting one**,
         because re-asserting the balance that already governs writes nothing
         (ruling R-EQ) -- correctly, since it changes nothing.  Two accounts
@@ -470,12 +554,12 @@ class TestTheProjectionIgnoresTheOrderOfABookkeepingSession:
             cleared = (Decimal("300.00"), Decimal("200.00"))
 
             anchor_first = create_account_of_type(
-                seed_user, _db.session, "Checking", "Anchor first",
+                seed_user, _db.session, "HYSA", "Anchor first",
                 anchor_balance=Decimal("0.00"),
                 observed_on=period.start_date - timedelta(days=1),
             )
             settles_first = create_account_of_type(
-                seed_user, _db.session, "Checking", "Settles first",
+                seed_user, _db.session, "HYSA", "Settles first",
                 anchor_balance=Decimal("0.00"),
                 observed_on=period.start_date - timedelta(days=1),
             )

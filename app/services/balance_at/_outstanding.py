@@ -1,75 +1,121 @@
-"""Balance-at-T seam -- what an account's own BOOKS cannot explain.
+"""Balance-at-T seam -- what a balance the owner typed is compared with.
 
-Plan step **X-f3c-3** (shipped at ``a7dbfdca``),
-and it moves no money: it is the INSTRUMENT plan step X-f3c-4's acceptance
-act needs, built one step ahead of it so the figure is on screen before
-anything offers to book it.
+**One figure per account, and never one per balance typed.**  The latest balance the
+owner typed, less what the account's records say it could hold: its stored opening
+equity, plus every record a balance typed for that day holds (:func:`could_hold`).  A
+card's true-ups each book the jump to the balance just typed, so they telescope and
+their sum is a function of the last one alone (ruling **R-FN**).
 
-**One figure per account, and never a per-assertion correction.**  The owner's
-latest declared balance, less what the account's books produce for that same
-day -- its stored opening equity plus every posting dated on or before it.
-Ruling **R-FN** is why it is ONE figure: the per-assertion plug is DEFINED as
-whatever forces the ledger to the balance just declared, so the plugs telescope
-and their net is a function of the LAST assertion alone.  Booking them
-individually would record over ``$1,500`` of "spending" on one day and a
-comparable "income" the next, either side of the mortgage payment that caused
-both.
+**It moves no money and is stored nowhere** (ruling#5020).  On checking, and on savings
+whose interest is not estimated, a typed balance does nothing but this: the records are
+the balance, and what is typed is what they are checked against.  On a credit card the
+typed balance also sets what is owed (:mod:`._assertions`), and this is the same
+subtraction with every such reset left out.
 
-**It is the POST-CUTOVER balance function, read today.**  Plan step X-f3c-5
-makes ``balance(T)`` exactly ``opening equity + SUM(postings <= T)`` for a
-PLAIN account; :func:`_books_balance_at` below is that function, assembled out
-of the same walk and sampled through the same
-:func:`~._fold.sample_cumulative` the shipping fold uses.  So this step does
-not model the cutover, it EVALUATES it -- and what the difference measures is
-precisely what the flip will leave unexplained on the day it lands.  Measured
-on a clone of the dev database 2026-09-01: Checking asserts ``$2,501.31`` for
-2026-08-18 where its books produce ``$131.29``, a difference of
-``$2,370.02``.
+**On checking, what its bank had not posted is taken off the records**
+(:func:`~._checked.not_posted_by`, step#1226's Decision).  What is typed there is SECU's
+AVAILABLE balance, which already leaves out what is pending, while the records hold a
+purchase only once it posts.  $1,000.00 of posted records, a $40.00 purchase entered and
+not posted, $960.00 typed: ``1,000.00 - 40.00 = 960.00``, and nothing is unexplained.
+*Compared with the posted records alone it read $40.00 of spend nobody had recorded, of a
+purchase he had.*  **And what he spent later that day, once the two had matched, is left
+out** (:func:`~._checked.left_out_since`), so a check that came out right stays right.
 
-**PLAIN accounts only, and that is the same scope**
-:func:`~._records.records_balance_at` **already states.**  A modelled
-account's assertion is not a check against recorded cash: an IRA has no record
-of a price movement to discard, so the reset IS mark-to-market and the same
-subtraction is its GAIN (ruling **R-FO**).  Captioning that as something the
-books cannot explain would name a model-vs-market difference as untracked
-spend -- on the clone above it would read ``$4,523.33`` on the Roth IRA, which
-is return, not a defect.  Widening the question to those kinds is finding
-**N-213**.
-
-**Its own module rather than a fifth entry in** :mod:`._cash_flow`, for the
-reason :mod:`._cash_periods` is one: this is the assembled fold read a fourth
-way, it shares exactly one input with the readings beside it
-(:class:`~._cash_fold.AssembledCashFold`), and the dependency runs one way.
-The placement also has a job at X-f3c-5 -- the flip is then a matter of
-pointing the PLAIN fold at the reading in here, rather than editing the reading
-back out of a module that answers four other questions.
+**PLAIN accounts only**, the scope :func:`~._records.records_balance_at` states too.  A
+modelled account's typed balance is not a check against recorded cash: an IRA has no
+record of a price moving, so the reset IS mark-to-market and the same subtraction is its
+GAIN (ruling **R-FO**).  Widening the question to those kinds is finding **N-213**.
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from app.models.account import Account
 from app.services.account_projection import (
     AccountProjectionKind,
     classify_account,
 )
+from app.services.cash_ledger import CashLedgerWalk
+from app.services.liability_sign import asks_owed
+from app.services.money_moved import Share
 from app.utils.books_boundary import first_movement_day
 from app.utils.money import ZERO, round_money
 
 from . import _cash_fold
-from ._assertions import on_top_by
-from ._fold import sample_cumulative
+from ._assertions import held_by_then, on_top_by
+from ._checked import left_out_since, not_posted_by
 from ._inputs import _require_scenario
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
     # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
+
+
+class CouldHold(NamedTuple):
+    """What a balance typed for a day could hold, and what was taken off to say so.
+
+    Attributes:
+        balance: What the balance typed is compared with: the opening and the records it
+            holds, :attr:`waiting` taken off.  Signed into the account.
+        waiting: What had been spent or paid by the day that the bank had not posted,
+            which the available balance typed leaves out already: none on a debt, whose
+            lender leaves a pending charge out of what is owed, as the records do
+            (ruling#5060).
+        movement_ids: The recorded movements :attr:`balance` holds, :attr:`waiting` apart.
+    """
+
+    balance: Decimal
+    waiting: list[Share]
+    movement_ids: frozenset[int]
+
+    @property
+    def not_posted(self) -> Decimal:
+        """Return what :attr:`waiting` comes to: negative, or ``0.00``."""
+        return _total(self.waiting)
+
+
+def _total(shares: Iterable[Share]) -> Decimal:
+    """Return what *shares* move the account by together."""
+    return sum((share.amount for share in shares), ZERO)
+
+
+def could_hold(
+    account: Account,
+    folded: "_cash_fold.AssembledCashFold",
+    walk: CashLedgerWalk,
+    day: date,
+) -> CouldHold:
+    """Return what a balance typed on *account* for *day* could hold.
+
+    The ONE figure a typed balance is compared with on an account it only checks, before
+    it is saved (:func:`~._records.records_balance_at`) and once it is
+    (:func:`cash_outstanding_difference`), so what the form says is what the page says.
+
+    Args:
+        account: The account.
+        folded: Its fold, whose purchases on their way the bank has yet to post.
+        walk: The fold's walk, or that walk with a balance about to be saved in it:
+            one carrying a balance typed for *day*.
+        day: The day.
+
+    Returns:
+        The :class:`CouldHold`, exact.
+    """
+    held = held_by_then(walk, folded.card_lines, day)
+    waiting = [] if asks_owed(account.account_type) else not_posted_by(
+        walk, folded.plan.on_their_way, held.movement_ids, day,
+    )
+    return CouldHold(
+        balance=held.total + _total(waiting), waiting=waiting,
+        movement_ids=held.movement_ids,
+    )
 
 
 @dataclass(frozen=True)
@@ -128,31 +174,18 @@ class BooksSpan:
 
 
 @dataclass(frozen=True)
-class CashOutstandingDifference:
-    """What an account's owner declared, beside what its books produce.
+class CashOutstandingDifference:  # pylint: disable=too-many-instance-attributes
+    """What an account's owner typed, beside what its records say it could hold.
 
-    The output of :func:`cash_outstanding_difference`, and the whole of what
-    plan step X-f3c-4 needs from the balance seam: the figure, the day it is
-    about, and the span it accumulated over.
+    Pylint: ``too-many-instance-attributes`` (10/7) -- the two sides of one subtraction,
+    the day and moment it is about, and the five parts that say what the second side
+    starts from and leaves out, each of which the page prints as its own line.
 
-    **Both sides are published, never the difference alone.**  A single number
-    on screen cannot be checked against anything, and this arc has twice
-    measured a surface publishing two different quantities under one label
-    "Difference" -- the balance-history card's per-assertion correction beside
-    the true-up form's records-vs-typed gap (see
-    :class:`~._cash_flow.CashAnchorRow`).  Naming both sides is what lets a
-    reader do the subtraction themselves.
+    The output of :func:`cash_outstanding_difference`.
 
-    **It carries no ``account_id``, and that absence is the reasoned one.**  A
-    first build added the field citing
-    :attr:`~._cash_fold.AssembledCashFold.account_id`'s pairing argument, and
-    adversarial review found no reader for it: the composing door
-    (:func:`app.services.outstanding_difference.outstanding_difference`)
-    resolves this value and its bank comparison from ONE account, so there is
-    no mis-pairing left for a check to catch.  A guard that cannot fire is the
-    *born dead* shape ``lessons.md`` names -- the same defect this step
-    RECORDS one module over as finding **N-433**, which would be a poor thing
-    to write down there and commit here.
+    **Both sides are published, never the difference alone.**  A single number on screen
+    cannot be checked against anything; naming both sides lets the owner do the
+    subtraction.
 
     Attributes:
         opened_on: The civil day the account's books opened.
@@ -161,10 +194,12 @@ class CashOutstandingDifference:
             (plan step X-f3c-2a, ruling **R-GX**), cent-quantized and
             LEDGER-NATIVE.
         asserted_on: The civil day of the account's latest assertion.
+        asserted_at: The moment it was typed.
         asserted: The balance the owner declared for that day, cent-quantized.
-        books: What the account's books produce for that SAME day --
-            :attr:`opening_equity` plus every posting dated on or before it,
-            with no assertion applied, less :attr:`on_top` and :attr:`paid_since`.
+        books: What the account's records say that balance could hold
+            (:func:`could_hold`): :attr:`opening_equity` plus every record dated on or
+            before the day, no assertion applied, :attr:`not_posted` taken off and
+            :attr:`on_top`, :attr:`paid_since` and :attr:`spent_since` left out.
             Cent-quantized.
         on_top: The purchases on a card nobody had seen post by that day, which
             the declared balance leaves out and :attr:`books` therefore does too
@@ -174,15 +209,24 @@ class CashOutstandingDifference:
             signed into the account: positive into a card, for one that came after
             its balance (task#5093), and negative out of the account that paid it,
             for one its bank had yet to take (step#6528).
+        not_posted: What had been spent by that day that the bank had not posted,
+            taken off :attr:`books` (:attr:`CouldHold.not_posted`): negative, and
+            ``0.00`` on a card, whose own are :attr:`on_top`.
+        spent_since: Whether :attr:`books` leaves out what was entered later that day,
+            the balance having matched before it (:func:`~._checked.left_out_since`).
+            Never on a card.
     """
 
     opened_on: date
     opening_equity: Decimal
     asserted_on: date
+    asserted_at: datetime
     asserted: Decimal
     books: Decimal
     on_top: Decimal
     paid_since: Decimal
+    not_posted: Decimal
+    spent_since: bool
 
     @property
     def span(self) -> BooksSpan:
@@ -216,33 +260,28 @@ class CashOutstandingDifference:
         return self.paid_since != ZERO
 
     @property
+    def takes_purchases_off(self) -> bool:
+        """Return whether :attr:`books` has anything taken off that had not posted.
+
+        Returns:
+            True when :attr:`not_posted` is not zero, so the page says what it took off.
+        """
+        return self.not_posted != ZERO
+
+    @property
     def amount(self) -> Decimal:
-        """Return what the books cannot explain, signed.
+        """Return what the records cannot explain, signed.
 
-        **POSITIVE means the owner declared MORE than the books hold** -- money
-        the account has that nothing recorded put there, which is income the
-        app never saw or a budgeted bill that never left.  Negative is the
-        mirror: spend the app never recorded, or a payment that moved earlier
-        than it was budgeted to.  It is the same convention, in the same
-        direction, as the true-up form's own preview
-        (``accounts.difference.difference_verdict``), which is why the two
-        share one verdict rather than each mapping a sign to a meaning.
+        **POSITIVE means the owner typed MORE than the records hold**: money the account
+        has that nothing recorded put there.  Negative is the mirror: spend nobody
+        recorded.  The same convention, in the same direction, as the balance form's
+        preview (``accounts.difference.difference_verdict``), which is why the two share
+        one verdict.  **On checking they share the figure too** (:func:`could_hold`).  On
+        a card they do not: the preview measures against the balance just before the one
+        about to be typed, which holds every earlier true-up's reset, and this measures
+        against the records alone, so each writes its own sentences.
 
-        **The SIGN is shared and the FIGURE is not**, and the two surfaces
-        render on one page, so the distinction is load-bearing rather than
-        pedantic: that preview measures against
-        :func:`~._records.records_balance_at`, the running balance just
-        before a day's assertion, which already contains every EARLIER
-        assertion's reset; this measures against the records alone.  They
-        differ by the net of every prior correction -- ``$0.00`` here against
-        ``-$1,000.00`` there on the fixture
-        ``TestItIsOneFigureAndNotThePerAssertionPlug`` builds -- so each
-        surface writes its own sentences.  Publishing two money figures under
-        one vocabulary is the defect this arc has now measured three times.
-
-        ``0.00`` is the state this whole arc is aiming at, and it is a real
-        answer rather than an empty one: every movement the owner's bank showed
-        is recorded, so their declaration and their books say the same thing.
+        ``0.00`` is what the check is for: every movement the bank showed is recorded.
 
         Returns:
             ``asserted - books``, exact to the cent (both sides are
@@ -254,48 +293,16 @@ class CashOutstandingDifference:
 def cash_outstanding_difference(
     account: Account, ctx: BalanceContext,
 ) -> "CashOutstandingDifference | None":
-    """Return what *account*'s books cannot explain, or ``None``.
+    """Return what *account*'s records cannot explain of its latest typed balance, or ``None``.
 
-    Plan step **X-f3c-3**.  Reads only -- no writes, no commit, and no money
-    moves: the figure is a subtraction over facts the fold has already loaded.
+    Reads only -- no writes, no commit, and no money moves: the figure is a subtraction
+    over facts the fold has already loaded.
 
     **The latest assertion is read off the walk's ORDER, never re-derived.**
     :func:`app.services.cash_ledger.cash_anchor_facts` loads its rows
-    ``(observed_on, created_at, id)`` ascending -- BUSINESS date first -- so the
-    LAST fact is the one :func:`app.services.cash_ledger.resolve_anchor` calls
-    current, which is exactly what
-    :attr:`~app.services.cash_ledger.CashLedgerWalk.reconciled_through` reads
-    and for the same reason.  A ``max()`` here would be a second statement of
-    that order, and the two agreed for free only while ``observed_on`` was
-    derived from ``created_at``; plan step 2 made the column user-supplied and
-    broke that.
-
-    **The books side is the fold's own prefix sum, not a fresh subtraction.**
-    :func:`_books_balance_at` seeds at the assembly's stored opening equity and
-    samples the leaf's :func:`~app.services.cash_ledger.dated_deltas` through
-    the shared :func:`~._fold.sample_cumulative` -- the same re-key the posting
-    writer consumed until task#3133 and the same sampling core every
-    other balance in this package is read off.  Summing ``walk.moved``
-    here instead would be a third statement of "which day does this event count
-    from, and for how much", which is precisely how two balances drift apart.
-
-    **Cross-checked against a producer that shares no code with it.**  On a
-    clone of the dev database migrated to head, 2026-09-01, Checking's figure
-    was ``$2,370.02`` -- and the persisted double-entry ledger, written by
-    ``account_posting_service`` and read by SQL that touches this package at no
-    point, carried exactly ``$2,370.02`` of ``account_trueup`` postings on that
-    account's linked ledger account with ``-$2,370.02`` against
-    ``Checking -- Opening`` equity.  That equity leg is finding **N-171**, and
-    it is what plan step X-f3c-4 moves onto the income statement.
-
-    **THREE figures name that leg across the corpus and they do not contradict
-    each other -- they are one quantity measured on three dates.**
-    Finding N-171's card says ``$15,065.08`` gross / ``-$1,495.10`` net
-    "over four months"; X-f3c-4's card says ``$1,776.88``;
-    this says ``$2,370.02`` on 2026-09-01.  The plug is the NET of every
-    assertion's correction, so it moves every time the owner declares a
-    balance -- which is why each of the three needs its date carried beside it,
-    and why X-f3c-4 must RE-DERIVE rather than quote any of them.
+    ``(observed_on, created_at, id)`` ascending -- BUSINESS date first -- so the LAST
+    fact is the one :func:`app.services.cash_ledger.resolve_anchor` calls current.  A
+    ``max()`` here would be a second statement of that order.
 
     Args:
         account: The account to measure.  Must belong to ``ctx.user_id``, which
@@ -344,79 +351,31 @@ def cash_outstanding_difference(
     # The GOVERNING assertion: the loader's order makes it the last fact, and
     # this reads that order rather than restating it (see above).
     governing = folded.walk.anchor_facts[-1]
-    on_top = on_top_by(
-        folded.walk, folded.card_lines, governing.observed_on.civil,
+    typed_for = governing.observed_on.civil
+    on_top = on_top_by(folded.walk, folded.card_lines, typed_for)
+    compared_with = could_hold(account, folded, folded.walk, typed_for)
+    since = [] if folded.walk.typed_balance_sets_it else left_out_since(
+        governing, compared_with.balance, [
+            *(
+                share for share in folded.walk.moved
+                if share.side.id in compared_with.movement_ids
+            ),
+            *compared_with.waiting,
+        ],
     )
-    purchases, payments = round_money(on_top.purchases), round_money(on_top.payments)
+    since_ids = {share.side.id for share in since}
+    not_posted = _total(
+        share for share in compared_with.waiting if share.side.id not in since_ids
+    )
     return CashOutstandingDifference(
         opened_on=folded.walk.opening.opened_on,
         opening_equity=round_money(folded.walk.opening.opening_equity),
-        asserted_on=governing.observed_on.civil,
+        asserted_on=typed_for,
+        asserted_at=governing.asserted_at,
         asserted=round_money(governing.anchor_balance),
-        books=(
-            _books_balance_at(folded, governing.observed_on.civil) - purchases - payments
-        ),
-        on_top=purchases,
-        paid_since=payments,
+        books=round_money(compared_with.balance - _total(since)),
+        on_top=round_money(on_top.purchases),
+        paid_since=round_money(on_top.payments),
+        not_posted=round_money(not_posted),
+        spent_since=bool(since),
     )
-
-
-def _books_balance_at(
-    folded: "_cash_fold.AssembledCashFold", day: date,
-) -> Decimal:
-    """Return what *folded*'s account's BOOKS produce at *day*, a card's unposted purchases in.
-
-    ``opening equity + SUM(postings <= day)``, and every word of that is plan
-    step **X-f3c-5**'s balance function for a PLAIN account -- built here one
-    step early so the difference it leaves can be shown before the flip lands.
-
-    **Three tiers go in and only ONE comes out, which is what makes it
-    different from** :func:`~._cash_fold.balances_at`.  That reading samples
-    the seed, the recorded steps, the assertion RESETS and the still-projected
-    plan; this one samples the seed and the recorded steps alone, a card's rows on
-    their dates among them.  Dropping the
-    resets is the whole point (ruling **R-FN**: an assertion is a CHECK, and
-    this is what it is checked against).  Dropping the PLAN is the definition
-    rather than an optimisation: the BOOKS are what the account has RECORDED,
-    and what it is projected to hold is a different question this figure must
-    not answer.  **A card's unmarked row counted from its date is in the books**
-    (ruling#2926): nothing further need be recorded for that bill, so a
-    declared balance holding it is no difference.  **So is a redemption the card
-    made by itself** (task#6167): the balance declared off its site is net of it, so
-    $1,250.00 bought, $25.00 redeemed and $1,225.00 declared is no difference.  **And
-    the interest worked out for its closes** (step#1247), which that balance holds
-    from the closing day: $800.00 bought, $19.94 charged and $819.94 declared is none
-    either.  A purchase nobody has seen post
-    is in them too, and in no declared balance (ruling#5060), so the caller
-    takes it back out before comparing: $250.00 declared over $250.00 of posted
-    records and a $55.00 purchase not ticked is no difference, where this alone
-    reads $305.00.
-
-    *A first draft justified the omission by arguing it changed nothing -- that
-    ruling R-G clamps a still-projected row to ``as_of + 1`` and an assertion's
-    day has already happened.  That is true only for a pass reading at TODAY.*
-    :meth:`~._context.BalanceContext.build` *takes an ``as_of``, and a pass
-    pinned to a past one clamps the plan to a day that can precede the latest
-    assertion -- so the two readings would then differ, and an argument that
-    the choice is free would be false exactly where it was load-bearing.  The
-    choice is not free; it is correct.*
-
-    **It reads** :attr:`~._cash_fold.AssembledCashFold.recorded_steps`, **a second
-    build of those steps for this pass, and that is deliberate rather than
-    overlooked.**  The assembly already merged them with the assertion corrections
-    into one sorted list (:func:`~._cash_steps.running_steps`), so there is no
-    recorded tier left on the record to read back.  They are a PURE function of
-    the walk and the plan, so building them twice cannot produce two answers; what
-    it costs is one list build and one sort over the account's settled rows (354 on
-    the real Checking account).
-
-    Args:
-        folded: The account's :class:`~._cash_fold.AssembledCashFold`.
-        day: The civil day to value the books at.
-
-    Returns:
-        The cent-quantized ``Decimal``.  A day before every posting reads the
-        opening equity flat -- the honest fold of an empty prefix, and the same
-        totality every other reading in this package has.
-    """
-    return sample_cumulative(folded.seed, folded.recorded_steps, [day])[day]

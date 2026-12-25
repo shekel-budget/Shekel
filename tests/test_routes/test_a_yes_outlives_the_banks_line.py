@@ -310,7 +310,7 @@ class TestADayHeTypes:
         With Jan 17 typed for the card beside it the two agree, and the $800.00 has it.
         """
         if not dated:
-            owner.payment.due_date = None
+            owner.payment.stated_due_date = None
             db.session.commit()
         balance = _typed(owner.card, "800.00", _JAN[17])
         owner.presses("Save", balance_answer=_said(balance, False))
@@ -350,7 +350,7 @@ class TestADayHeTypes:
         Checking's bank taking it on Jan 20 says nothing of the card's $800.00.  Jan 20 typed
         for checking is the day he sent it, which the $800.00 cannot hold.
         """
-        owner.payment.due_date = None
+        owner.payment.stated_due_date = None
         db.session.commit()
         _changed_after_it_was_paid(owner, True)
         if day is None:
@@ -566,7 +566,7 @@ class TestTheCardsOwnLineAsks:
         Nothing asks beside the line.  The popup shows how it is counted, and a Yes there
         puts it in the $800.00.
         """
-        owner.payment.due_date = _JAN[20]
+        owner.payment.stated_due_date = _JAN[20]
         db.session.commit()
         owner.matches(owner.card, owner.line(owner.card, sent=17))
         assert owner.owes(17, 18, 22) == _NOT_IN_IT

@@ -373,7 +373,7 @@ class Statement:
         date on both accounts (ruling#3046).  Where checking's books
         already hold that date the settle refuses it, naming the day: its one
         writer grades every side's day before it writes
-        (``status_seam._side._reject_days_before_books``), whichever door states
+        (:mod:`app.services.money_writer`), whichever door states
         it, so ``settle_transfer`` stating the card's day from any door is
         refused alike (finding#3050).
 

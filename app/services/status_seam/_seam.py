@@ -401,7 +401,7 @@ def apply_status_change(
     because those members must go while the
     rows they link still exist; and a payment re-pointed by a named
     tender leaves its matches before its account moves
-    (``_covering._re_point``), because the member's composite key would
+    (``money_writer.move_account``), because the member's composite key would
     refuse the account change while it stands.
 
     Args:

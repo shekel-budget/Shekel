@@ -11,6 +11,9 @@ decide it again.
 * :func:`attach`: these records ARE these bank lines (a match), and what the match made;
 * :func:`release`: these records leave whatever bank lines they were joined to;
 * :func:`remove`: these records leave the books, their bank lines freed first;
+* :func:`record`: money moved, for a purchase, a payment or a transfer;
+* :func:`edit`: how much, what it is called, or the day it happened;
+* :func:`close_at_nothing`: a transfer was marked Paid and nothing moved;
 * :func:`move_account`: the money was on another account, its bank lines freed likewise;
 * :func:`state_bank_day`: the day the bank took it;
 * :func:`in_balance` and :func:`not_in_balance`: which typed balance had it, or had not.
@@ -33,19 +36,26 @@ from ._account import move_account
 from ._balance_link import in_balance, not_in_balance
 from ._bank_day import state_bank_day
 from ._bank_line import Joined, Made, attach, release
+from ._event import Figure, NewEvent, NewSide, close_at_nothing, edit, record
 from ._freeing import LEFT_THE_BOOKS, RE_RECORDED, UNDONE
 from ._removal import remove
 
 __all__ = [
+    "Figure",
     "Joined",
     "LEFT_THE_BOOKS",
     "Made",
+    "NewEvent",
+    "NewSide",
     "RE_RECORDED",
     "UNDONE",
     "attach",
+    "close_at_nothing",
+    "edit",
     "in_balance",
     "move_account",
     "not_in_balance",
+    "record",
     "release",
     "remove",
     "state_bank_day",

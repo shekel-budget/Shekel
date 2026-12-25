@@ -9,8 +9,8 @@ endpoint.  Until this step each side's record hung off a hidden twin row and
 this seam wrote it through the row's arm (:mod:`._covering`), one call per
 twin, with the twin's own status, day and clearing link copied onto it.  The
 twins carried nothing a side needs: a transfer's status is ONE column on the
-transfer, and a side's day is its record's.  So this arm writes a side's record
-DIRECTLY, and the transfer writer
+transfer, and a side's day is its record's.  So this arm asks
+``money_writer`` for both sides' records at once, and the transfer writer
 (``transfer_service._status.apply_status_to_all_three``) calls it once per act
 for both sides, under ONE press.
 
@@ -37,18 +37,10 @@ for both sides, under ONE press.
   a matched line is freed only where the page named it (rulings **R-CC127**,
   **R-CC135**).
 
-**The transfer's optimistic-lock counter moves whenever its figure, or a
-side's record or day, nets a change** (developer ruling 2026-08-18, the
-``$214.37`` two-tab lost update); both popovers pin the transfer's
-``version_id``.  A figure correction writes the transfer's own column, so the
-counter moves with it.  A record is a row of another table, so a day
-correction writes nothing of the transfer and its counter would stand still:
-``flag_modified`` forces the transfer into the flush, exactly as the row
-arm's ``_record_moved`` does for a row.  Until this step the transfer
-service compared the twins' counters before and after the act
-(``_update._bump_parent_version_if_a_leg_moved``), which saw a day move only
-because the twin's own day column moved -- a side record's day is its own
-now, and the arm that writes it is the one that knows.
+**The transfer's version rises whenever its figure, or a side's record or day,
+nets a change** (developer ruling 2026-08-18, the ``$214.37`` two-tab lost
+update), since both popups post the transfer's: the writer raises it, whichever
+of those it changed (``money_writer``).
 
 **The tender is the side's endpoint**: a record's account is held to its
 side's endpoint by the side key, so a transfer settle names no tender and a
@@ -63,18 +55,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy.orm.attributes import flag_modified
-
-from app import ref_cache
 from app.extensions import db
-from app.models.account import Account
-from app.models.settled_figure import SettledFigure
-from app.models.transaction_entry import TransactionEntry
+from app.models.transfer import Transfer
 from app.services import money_writer
-from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.match_press import Press
 from app.services.settle_day import SettleDay
-from app.services.settle_day_writer import record_settle_day
 from app.services.status_seam._record import Settlement
 from app.services.status_seam._refusals import (
     reject_future_settle_day,
@@ -82,7 +67,7 @@ from app.services.status_seam._refusals import (
     reject_settlement_on_a_deleted_row,
     reject_settlement_without_settled_status,
 )
-from app.services.transfer_legs import held_records, side_movements
+from app.services.transfer_legs import held_records
 from app.utils.balance_predicates import (
     enters_settled_band,
     settled_status_ids,
@@ -143,7 +128,7 @@ def sync_side_records(
             out of the band.
         settlement: WHAT moved, when the act records a settle; ``None``
             states no figure, so a transfer staying in the band keeps the one
-            it stores and one leaving it holds none (:func:`_follow_figure`).
+            it stores and one leaving it holds none.
         press: The save's :class:`~app.services.match_press.Press`, or
             ``None`` when its door named nothing -- asked by the one removal
             act an undo and a ``$0.00`` close run.
@@ -175,172 +160,86 @@ def sync_side_records(
     # asks the same predicate before it loads the sides' records).
     if not touches_settled_band(transfer, new_status_id):
         return
-    now_settled = new_status_id in settled_status_ids()
-    # A record is refused above beside a status that settles nothing, so a
-    # figure here is one that moved.
-    covers = settlement is not None and settlement.amount != 0
-    withdraws = not now_settled or (settlement is not None and not covers)
-    if covers:
-        moved = _cover_sides(legs, days)
-    elif withdraws:
-        moved = _withdraw_sides(
-            legs, press,
-            because=(
-                money_writer.RE_RECORDED if now_settled
-                else money_writer.UNDONE
-            ),
-        )
-    else:
+    held = _held_ids(legs)
+    if settlement is None and new_status_id in settled_status_ids():
         # A ``$0.00`` close holds none to date.
-        moved = bool(held_records(legs)) and _state_days(legs, days)
-    _follow_figure(transfer, settlement, now_settled=now_settled)
-    if moved:
-        # ``status_id`` for the row arm's reason (``_covering._record_moved``):
-        # the one column every path here has loaded, re-written at its value.
-        flag_modified(transfer, "status_id")
+        _state_days(held, days)
+    elif settlement is None or settlement.amount == 0:
+        _withdraw_sides(transfer, held, settlement, press)
+    elif held:
+        _state_days(held, days)
+        money_writer.edit(held[0], figure=_figure_of(settlement))
+    else:
+        money_writer.record(
+            transfer,
+            [
+                money_writer.NewSide(account.id, day)
+                # The RELATIONSHIPS, not their id columns: an account changed earlier in
+                # this save is on the relationship alone until a flush.
+                for account, day in zip(
+                    (transfer.from_account, transfer.to_account), days, strict=True,
+                )
+            ],
+            # By the owner: the seam records it on their behalf.
+            money_writer.NewEvent(_figure_of(settlement), by_user_id=transfer.user_id),
+        )
 
 
-def _follow_figure(
-    transfer, settlement: Optional[Settlement], *, now_settled: bool,
-) -> None:
-    """Bring *transfer*'s ONE settled figure to the act: stated, kept or released.
+def _held_ids(legs: "tuple[TransferLeg, TransferLeg]") -> list[int]:
+    """Return the ids of the records the sides hold, by which the writer is told of them.
 
-    * A settle or a correction (the act carries a *settlement*): the figure
-      and who wrote it, ``0.00`` for a close of nothing (ruling **R-BAL365**).
-    * Out of the band: cleared, so the next settle prices from the plan
-      (step#6229, ruling#2030).  An undone payment's went with its two records
-      (``money_writer.remove``); what is left to clear here is a close of
-      nothing, which held none, and the delete's return to plan.  A ``$0.00``
-      close still SETTLED keeps its ``0.00``.
-    * Otherwise kept: an act in the band stating no figure leaves it alone.
+    A record this same save made has none until it is flushed.  Only then is there a flush: a
+    save that corrects a payment writes its transfer once.
     """
-    if settlement is not None:
-        _state_figure(transfer, settlement)
-    elif not now_settled and transfer.settled_figure_pair is not None:
-        transfer.settled_figure_pair = None
+    held = held_records(legs)
+    if any(record.id is None for record in held):
+        db.session.flush()
+    return [record.id for record in held]
 
 
-def _state_figure(transfer, settlement: Settlement) -> None:
-    """Store *settlement*'s figure and who wrote it on *transfer*: its one home.
-
-    Assigned only when it differs, so an echo writes nothing and the
-    transfer's version counter moves only for a figure that netted a change.
-    """
-    stated = SettledFigure(
-        settlement.amount,
-        ref_cache.movement_figure_source_id(settlement.source),
-    )
-    if transfer.settled_figure_pair != stated:
-        transfer.settled_figure_pair = stated
-
-
-def _cover_sides(
-    legs: "tuple[TransferLeg, TransferLeg]", days: "tuple[SettleDay, SettleDay]",
-) -> bool:
-    """Ensure each side holds one record, named for the side, on its day.
-
-    A record states no figure: the act's figure is the transfer's
-    (:func:`_state_figure`, ruling **R-BAL366**).  Sides holding records -- a
-    correction of a settled transfer -- keep them, so a match or a log line
-    naming one still names it.  Sides holding none each get a new one.
-
-    Returns:
-        Whether a record -- its name, day or link -- netted a change.
-    """
-    if any(leg.record is None for leg in legs):
-        # Before either is written: the second account's books may refuse its day.
-        for leg, day in zip(legs, days, strict=True):
-            reject_movement_before_books_open(_endpoint(leg).id, day.day)
-        for leg, day in zip(legs, days, strict=True):
-            _record_side(leg, day)
-        return True
-    dated = _state_days(legs, days)
-    renamed = False
-    for leg in legs:
-        renamed = renamed or leg.record.description != leg.name
-        leg.record.description = leg.name
-    return dated or renamed
+def _figure_of(settlement: Settlement) -> money_writer.Figure:
+    """Return what *settlement* says moved, and who said so."""
+    return money_writer.Figure(settlement.amount, settlement.source)
 
 
 def _state_days(
-    legs: "tuple[TransferLeg, TransferLeg]", days: "tuple[SettleDay, SettleDay]",
-) -> bool:
-    """State the day each side's bank took the money; say whether either changed.
+    held: list[int], days: "tuple[SettleDay, SettleDay]",
+) -> None:
+    """State the day each side's bank took the money, both in one call.
 
-    Both in one call: a day the second account's books do not reach is refused
-    before the first is written (the cp2a review's L1).
+    A day the second account's books do not reach is refused before the first is
+    written (the cp2a review's L1).
     """
-    return bool(money_writer.state_bank_day({
-        leg.record.id: day for leg, day in zip(legs, days, strict=True)
-    }))
-
-
-def _record_side(leg: "TransferLeg", day: SettleDay) -> None:
-    """Write *leg*'s side a new record on *day*, on the side's endpoint.
-
-    Filed under the transfer by its side link, owned and authored by the
-    transfer's owner, marked ``covers_settlement``.
-    """
-    transfer = leg.transfer
-    record = TransactionEntry(
-        expense_transfer_id=None if leg.is_income else transfer.id,
-        income_transfer_id=transfer.id if leg.is_income else None,
-        account_id=_endpoint(leg).id,
-        # The transfer's OWNER: the record's account is the owner's
-        # (``fk_transaction_entries_owner_account``), the side key makes it
-        # the endpoint, and the endpoint is the owner's (ruling R-BAL107).
-        owner_id=transfer.user_id,
-        # The AUTHOR: the seam records it on the owner's behalf.
-        user_id=transfer.user_id,
-        covers_settlement=True,
-        description=leg.name,
-        purchased_on=day.day,
-    )
-    record_settle_day(record, day)
-    # Appended to the side's list, the one list the leg's record is read off
-    # and the one removal act takes a record out of
-    # (``transfer_legs.side_movements``, ruling#1984).
-    side_movements(transfer, is_income=leg.is_income).append(record)
-    db.session.add(record)
-
-
-def _endpoint(leg: "TransferLeg") -> Account:
-    """Return the account *leg*'s side is on: the transfer's endpoint for it.
-
-    Read off the transfer's account RELATIONSHIP rather than its id column,
-    because an endpoint move earlier in the same act assigns the relationship
-    and the column reads the old account until a flush.
-    """
-    transfer = leg.transfer
-    return transfer.to_account if leg.is_income else transfer.from_account
+    if held:
+        money_writer.state_bank_day(dict(zip(held, days, strict=True)))
 
 
 def _withdraw_sides(
-    legs: "tuple[TransferLeg, TransferLeg]", press: Press | None, *,
-    because: str,
-) -> bool:
-    """Take every record the two sides hold off the books: nothing moved.
+    transfer: Transfer, held: list[int], settlement: Settlement | None,
+    press: Press | None,
+) -> None:
+    """Take both sides' records off the books: the payment is undone, or moved nothing.
 
     A payment undone keeps none (step#6229), and nor does a ``$0.00`` close
-    (rulings **R-BAL82**, **R-BAL141**: no day and no link either); the band's
-    figure arm ties a stored ``0.00`` to no record on either side at commit
-    (ruling **R-BAL365**).  Both sides in ONE call of the one removal act,
-    under the save's press.
+    (rulings **R-BAL82**, **R-BAL141**: no day and no link either).  Both in ONE
+    call of the one removal act, under the save's press, and then what the transfer
+    says of a close at nothing: who said so, or that it is unpaid again.
 
     Args:
-        legs: The ``(expense, income)`` legs with their records.
+        transfer: The transfer.
+        held: Its sides' records: none where it was closed at ``$0.00``.
+        settlement: The ``$0.00`` close, or ``None`` where the payment is undone.
         press: The save's press, or ``None`` when its door named nothing.
-        because: The withdrawal event's sentence
-            (``money_writer.UNDONE`` or ``RE_RECORDED``).
-
-    Returns:
-        Whether any record was taken off.
     """
-    records = held_records(legs)
-    if not records:
-        return False
-    money_writer.remove(
-        [record.id for record in records], legs[0].transfer.user_id,
-        because=because, press=press,
+    if held:
+        money_writer.remove(
+            held, transfer.user_id,
+            because=(
+                money_writer.UNDONE if settlement is None
+                else money_writer.RE_RECORDED
+            ),
+            press=press,
+        )
+    money_writer.close_at_nothing(
+        transfer, None if settlement is None else settlement.source,
     )
-    return True

@@ -6,7 +6,7 @@ from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.match_press import Press
 
 from ._freeing import MOVED_ACCOUNTS, free_lines
-from ._records import records, transfer_of
+from ._records import raise_plans_version, records, transfer_of
 
 
 def move_account(
@@ -59,4 +59,5 @@ def move_account(
     free_lines([side_id], record.owner_id, because=MOVED_ACCOUNTS, press=press)
     record.reconciled_by_id = None
     record.account_id = account_id
+    raise_plans_version(record)
     return True

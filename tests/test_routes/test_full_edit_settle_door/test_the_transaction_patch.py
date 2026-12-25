@@ -202,7 +202,7 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
         so the row was dirty and its counter moved for free; with those
         columns gone the row stayed clean, tab B's stale pin still matched,
         and B's prefilled ``$200.00`` overwrote A's ``$214.37`` as a 200.
-        ``status_seam._covering._record_moved`` marks the row whenever its
+        ``money_writer`` marks the row whenever its
         record nets a change, so the pin the popover holds is stale the
         moment another tab corrects the figure.
         """

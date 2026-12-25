@@ -22,14 +22,12 @@ from uuid import UUID
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.models.user import User
-from app import ref_cache
 from app.enums import LeftoverAnswerEnum
 from app.exceptions import NotFoundError, ValidationError
 from app.services import match_press, money_writer
 from app.services.money_moved import Share, purchases_of
 from app.services.owned_transaction import load_owned_transaction
 from app.services.settle_day import recorded_settle_day
-from app.services.settle_day_writer import record_settle_day
 from app.services.entry_service._details import (
     EntryDetails,
     charged_on,
@@ -260,43 +258,22 @@ def create_entry(
     _reject_future_posting_day(posting_day)
     _reject_settled_before_purchase(details.purchased_on, posting_day)
 
-    entry = TransactionEntry(
-        transaction_id=transaction_id,
-        # The account the money MOVED THROUGH -- the caller's, gated above,
-        # else the row's own (plan step ``credit_card:CC-5-2``: a card swipe
-        # in a checking envelope is a movement ON the card, ruling **R-CC15**,
-        # and folds there, **R-BAL75**).  Written explicitly rather than
-        # derived at flush time, so this line cannot be silently wrong --
-        # only absent, which is a NOT NULL violation.
-        account_id=account_id,
-        # The ROW's owner, never the caller (``user_id`` below is the AUTHOR,
-        # a companion's own id when a companion records the purchase).
-        # ``fk_transaction_entries_owner_transaction`` refuses any other value
-        # (plan step ``credit_card:CC-5-1``, ruling **R-BAL76**).
-        owner_id=txn.user_id,
-        user_id=user_id,
-        amount=details.figure.amount,
-        description=details.description,
-        purchased_on=details.purchased_on,
-        # WHO WROTE the figure, stated by the caller with the figure itself
-        # (plan step **X-bi-3e-1**, ruling **R-BAL61**): the form says a
-        # person did, the born-purchase builder says the bank did.  It was
-        # inferred from the day beside the figure until that step.  NOT NULL
-        # and no default on the column, so a writer that says nothing is
-        # refused at flush rather than guessed for.
-        figure_source_id=ref_cache.movement_figure_source_id(
-            details.figure.source,
+    recorded = money_writer.record(
+        txn,
+        # The account the money MOVED THROUGH: the caller's, gated above, else the
+        # row's own (plan step ``credit_card:CC-5-2``).
+        [money_writer.NewSide(account_id, settle_day)],
+        money_writer.NewEvent(
+            # WHO WROTE the figure, stated by the caller with it (ruling **R-BAL61**):
+            # the form says a person did, a bank line's purchase says the bank did.
+            money_writer.Figure(details.figure.amount, details.figure.source),
+            # The AUTHOR, a companion's own id when a companion records the purchase.
+            by_user_id=user_id, name=details.description,
+            own_day=details.purchased_on, form_key=form_key,
         ),
-        form_key=form_key,
     )
-    # The posting day and the basis that says how it is known, written as
-    # ONE pair (plan step **X-az**).  Assigned through the shared writer
-    # rather than as two constructor kwargs so this door and
-    # :func:`update_entry` cannot come to disagree about which columns the
-    # pair is -- and so the constructor cannot state half of it.
-    record_settle_day(entry, settle_day)
-    db.session.add(entry)
     db.session.flush()
+    (entry_id,) = recorded.side_ids
 
     log_event(
         logger, logging.INFO, EVT_ENTRY_CREATED, BUSINESS,
@@ -304,7 +281,7 @@ def create_entry(
         user_id=user_id,
         owner_id=owner_id,
         transaction_id=transaction_id,
-        entry_id=entry.id,
+        entry_id=entry_id,
         amount=str(details.figure.amount),
         # WHICH account the money moved through (plan step CC-5-2): a receipt
         # naming the row alone cannot tell a checking debit from a card
@@ -327,20 +304,10 @@ def create_entry(
         ),
     )
 
-    # **The row's ``entries`` are expired here**, which the CC payback's sync
-    # did for this door until task#2930.  The purchase was written by its
-    # foreign key, not
-    # appended to the collection, so a collection this request already loaded
-    # (the ownership read, a caller's earlier walk) does not hold it, and
-    # every later reader of ``txn.purchases`` in the request would miss it.
-    # Measured at task#2930 with the sync call gone and no expiry:
-    # 11 tests across ``test_covering_movement``, ``test_statement_match`` and
-    # ``test_mark_paid_entries`` read the row without its new purchase (an
-    # envelope closed empty, then given one, still summed $0.00), the count
-    # the task's review re-measured.
+    # The row's list is read again, in its own order: a purchase made on an earlier day
+    # than one already in it is not its last.
     db.session.expire(txn, ["entries"])
-
-    return entry
+    return db.session.get_one(TransactionEntry, entry_id)
 
 
 def _posting_day_after(
@@ -396,12 +363,10 @@ def update_entry(
 
     **``settle_day`` is the PAIR, not the column** (plan step **X-az**): a
     :class:`app.services.settle_day.SettleDay` carrying the day AND how that day
-    is known, written to ``settled_on`` and ``settled_day_basis_id`` together by
-    :func:`app.services.settle_day_writer.record_settle_day`.  The key is not a column
-    name because the value is not one column, and the three callers each state a
-    different basis -- the entry PATCH ``entered``, the statement matcher
-    ``observed``, and the reconcile panel writes its own ``asserted`` days
-    through its bulk ``UPDATE`` rather than through this door.
+    is known, written together by :func:`app.services.money_writer.state_bank_day`.
+    The key is not a column name because the value is not one column, and the two
+    callers each state a different basis: the entry PATCH ``entered``, the statement
+    matcher ``observed``.  Reconcile's ticks, ``asserted``, ask the writer themselves.
 
     The day it carries records when the bank took the money.  For a hand-typed
     purchase that is an observation the user makes LATER -- off a statement, or
@@ -521,57 +486,31 @@ def update_entry(
     # would otherwise carry through -- of which production has none.
     _reject_future_posting_day(resulting_posting_day)
 
-    # **The tick's MOVE, before the loop** (task#3142): through the
+    # **The tick's MOVE, first** (task#3142): through the
     # one write of a movement's account, which grades the day the purchase
     # ends with on the new account's books, withdraws every match naming it
     # under the save's press (the edit form named those lines first, ruling
     # **R-CC80**, and posts them back, **R-CC127**) and releases its clearing
-    # link.  Before the loop, so the posting day the loop writes is written
-    # against the account the purchase is on (``record_settle_day`` reads the
-    # column).  CC-380's case: a tick on a purchase matched to a checking line
+    # link.  First, so the posting day below is checked against the account the
+    # purchase is then on.  CC-380's case: a tick on a purchase matched to a checking line
     # moves it onto the card and frees that line, where it was admitted with
     # the match standing.
     if moves_to is not None:
         money_writer.move_account(
             entry.id, moves_to, day=resulting_posting_day, press=press,
         )
-    # The tick and its pick are written above, as the move, so the loop
-    # writes the rest.
-    written = {
-        field: value for field, value in valid_updates.items()
-        if field not in _TICK_FIELDS
-    }
-    for field, value in written.items():
-        # Two keys are VALUES rather than columns, and each is written through
-        # the one writer of its pair.  ``settle_day`` is the day AND the basis
-        # that says how the day is known, and
-        # :func:`app.services.settle_day_writer.record_settle_day` writes both (plan
-        # step **X-az**).  A ``setattr`` here would put a
-        # :class:`~app.services.settle_day.SettleDay` into ``settled_on`` and
-        # leave the basis unwritten, which the table's own
-        # ``ck_transaction_entries_settle_day_basis_pairing`` would then refuse
-        # -- but the point of the branch is that the pair has exactly one writer,
-        # not that the constraint would catch a second one.
-        if field == "settle_day":
-            money_writer.state_bank_day({entry.id: value})
-            continue
-        # ``figure`` is the amount AND who wrote it (plan step **X-bi-3e-1**,
-        # ruling **R-BAL61**): the source moves exactly when the figure is
-        # written, and it is the caller's statement -- the PATCH's ``typed``,
-        # the matcher's ``observed``.  This door used to RAISE a typed figure
-        # to ``observed`` whenever a submission carried an ``observed`` day,
-        # figure written or not; ruling R-BAL61 measured that premise false
-        # (every bank-observed day ever written onto a settled row was a
-        # day-only confirmation), so a day-only edit -- on the owner's word or
-        # the bank's -- leaves the source alone: nothing about who wrote the
-        # figure changed.
-        if field == "figure":
-            entry.amount = value.amount
-            entry.figure_source_id = ref_cache.movement_figure_source_id(
-                value.source,
-            )
-            continue
-        setattr(entry, field, value)
+    figure = valid_updates.get("figure")
+    money_writer.edit(
+        entry.id,
+        # The source moves exactly when the figure is written, and it is the caller's
+        # statement: a day-only edit, on the owner's word or the bank's, says nothing
+        # about who wrote the figure (ruling **R-BAL61**).
+        figure=None if figure is None else money_writer.Figure(figure.amount, figure.source),
+        name=valid_updates.get("description"),
+        own_day=valid_updates.get("purchased_on"),
+    )
+    if "settle_day" in valid_updates:
+        money_writer.state_bank_day({entry.id: valid_updates["settle_day"]})
     db.session.flush()
 
     log_event(

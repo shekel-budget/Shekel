@@ -29,7 +29,7 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
 
     Each case here goes through raw SQL or a bulk ``UPDATE`` on purpose: an ORM
     call would prove only that the service refusal fires, which
-    ``test_the_boundary_and_its_writers.py``'s :class:`TestTheOneOrmWriter`
+    ``test_the_boundary_and_its_writers.py``'s :class:`TestTheWritersOfADay`
     already grades.
     """
 
@@ -38,9 +38,7 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
     ):  # pylint: disable=unused-argument
         """``query.update()`` bypasses every Python guard and is still refused.
 
-        This is the shape ``reconcile_service.record_settled_days`` writes in,
-        and the shape the ``settled_on`` ORM validator documents itself blind
-        to.
+        The shape the ``settled_on`` ORM validator documents itself blind to.
         """
         with app.app_context():
             account = seed_user["account"]

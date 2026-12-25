@@ -25,7 +25,7 @@ from app.services.match_press import Press
 from app.services.match_withdrawal import MatchWithdrawal
 
 from ._freeing import free_lines
-from ._records import records, transfer_of
+from ._records import raise_plans_version, records, transfer_of
 
 
 def remove(
@@ -69,6 +69,8 @@ def remove(
         side_ids, owner_id, because=because, press=press, plans_leaving=plans_leaving,
     )
     for record in leaving:
+        if (transfer_of(record) or record.transaction) not in plans_leaving:
+            raise_plans_version(record)
         # The list is read first: loaded after the delete is staged, its own flush would
         # delete the record and load a list it is no longer in.
         beside = transfer_legs.parent_entries(record)

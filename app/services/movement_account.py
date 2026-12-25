@@ -99,11 +99,9 @@ what the purchase list draws its tick from, beside the "Paid from" accounts
 (:func:`purchase_choices`).
 
 The books boundary on the card's OPENING is not asked by the gate, and by
-construction: the day a movement takes is written by
-``settle_day_writer.record_settle_day``, which reads the MOVEMENT's ``account_id``
--- so a movement dated on or before its account's opening is refused there,
-whatever account its row names.  A movement MOVED to another account keeping
-its day writes none, so ``money_writer.move_account`` asks it itself.
+construction: ``money_writer`` asks it of the MOVEMENT's account wherever it writes a
+day, and wherever it moves a movement that keeps its day, so one dated on or before
+its account's opening is refused there, whatever account its row names.
 
 :func:`purchase_card` is what the tick reads a purchase as and what every
 screen marks CC (task#3143).

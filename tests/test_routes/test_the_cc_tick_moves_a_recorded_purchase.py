@@ -5,8 +5,7 @@ pick only for two or more cards".  On the edit form the tick says where the
 purchase's money went, as the add form's does (task#2930), so
 changing it MOVES the purchase -- onto the owner's card, back to its row's
 account, or between cards -- through the one write of a movement's account
-(``money_writer.move_account``, the core ``status_seam._covering.
-_re_point`` moved there): the day it ends with graded on the new account's
+(``money_writer.move_account``): the day it ends with graded on the new account's
 books, every match naming it withdrawn under the save's press, its clearing
 link released.  The edit form names the lines a move would unmatch before the
 press and posts them back (rulings R-CC80, R-CC127); a companion's move that

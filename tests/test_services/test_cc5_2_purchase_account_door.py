@@ -337,7 +337,7 @@ class TestTheBooksBoundaryIsTheMovementsAccounts:
     def test_a_card_purchase_cannot_be_dated_on_the_cards_opening_day(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """``record_settle_day`` reads the ENTRY's account, whatever its row names.
+        """``money_writer`` asks of the ENTRY's account, whatever its row names.
 
         The card opened the day before the frozen today; checking's books
         opened before the seeded calendar.  The same day settles a checking

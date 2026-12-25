@@ -96,10 +96,9 @@ into market performance that never unwinds).
 
 **The rule is enforced where it cannot be skipped, not where it is convenient.**
 :func:`app.services.cash_ledger.reject_movement_before_books_open` refuses it at
-:func:`app.services.settle_day_writer.record_settle_day` -- the ONE assignment of
-``settled_on`` on either movement table -- and at
-``reconcile_service.record_settled_days``, the bulk ``UPDATE`` that has no ORM
-instance to hand that function.  What makes the state UNSTORABLE rather than
+each place a movement's day is written: ``money_writer``'s for money that moved, and
+:func:`app.services.settle_day_writer.record_settle_day` for a plan row's own copy.
+What makes the state UNSTORABLE rather than
 merely refused is :mod:`app.opening_infrastructure`: deferrable constraint
 triggers over ``budget.transactions``, ``budget.transaction_entries`` and this
 table, so the rule holds in BOTH directions -- an opening cannot be restated

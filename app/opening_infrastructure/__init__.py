@@ -137,9 +137,6 @@ established shape here** -- ``ck_transaction_entries_positive_amount`` beside
 :func:`app.services.cash_ledger.reject_movement_before_books_open` is the
 sentence a date box gets; this is why a bulk ``UPDATE``, a raw statement, a
 psql session or a writer nobody enumerated cannot produce the state anyway.
-The bulk writer is not hypothetical: ``reconcile_service.record_settled_days``
-stamps a statement's day onto ticked purchases with ``query.update()`` and has
-no ORM instance for the service rule to fire on.
 
 SIX files call these builders (a grep of the three builders' names under
 ``migrations/`` and ``scripts/``, task#3960), exactly as

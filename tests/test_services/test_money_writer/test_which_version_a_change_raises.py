@@ -10,7 +10,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import TxnTypeEnum
+from app.enums import MovementFigureSourceEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
@@ -174,3 +174,54 @@ class TestTheBalance:
         assert _raised(
             *transfer, lambda: money_writer.in_balance([transfer[1]], balance_id),
         ) == (0, None)
+
+
+def _typed(amount):
+    """*amount* on the owner's word."""
+    return money_writer.Figure(Decimal(amount), MovementFigureSourceEnum.TYPED)
+
+
+class TestWhatWasRecorded:
+    """``record`` and ``edit``."""
+
+    def test_a_purchase_corrected_raises_its_own(self, purchase, day):
+        """Its amount, its name and the day it was made, each alone."""
+        for said in (
+            {"figure": _typed("21.00")}, {"name": "Kroger"},
+            {"own_day": day - timedelta(days=1)},
+        ):
+            assert _raised(
+                *purchase, lambda said=said: money_writer.edit(purchase[1], **said),
+            ) == (0, 1)
+
+    def test_a_payment_corrected_raises_its_bills_too(self, bill):
+        """$214.37 typed in one tab, and the other tab still holds $80.00."""
+        assert _raised(
+            *bill, lambda: money_writer.edit(bill[1], figure=_typed("214.37")),
+        ) == (1, 1)
+
+    def test_a_transfer_corrected_raises_it_once(self, transfer):
+        """One amount for both sides."""
+        assert _raised(
+            *transfer, lambda: money_writer.edit(transfer[1], figure=_typed("450.00")),
+        ) == (1, None)
+
+    def test_said_again_it_raises_nothing(self, purchase, bill, transfer):
+        """A second save of the same words is no change, or every other tab is refused."""
+        for plan, side_id in (purchase, bill, transfer):
+            money_writer.edit(side_id, figure=_typed("90.00"))
+            db.session.commit()
+            assert _raised(
+                plan, side_id,
+                lambda side_id=side_id: money_writer.edit(side_id, figure=_typed("90.00")),
+            ) in ((0, 0), (0, None))
+
+    def test_a_purchase_added_leaves_its_envelopes(self, purchase, seed_user, day):
+        """An envelope a match made is taken back only while its version stands."""
+        envelope, first = purchase
+        assert _raised(envelope, first, lambda: money_writer.record(
+            envelope, [money_writer.NewSide(seed_user["account"].id, None)],
+            money_writer.NewEvent(
+                _typed("5.00"), by_user_id=seed_user["user"].id, name="Milk", own_day=day,
+            ),
+        )) == (0, 0)

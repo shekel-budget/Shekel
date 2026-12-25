@@ -42,6 +42,7 @@ from app.services import (
     statement_match,
     transfer_service,
 )
+from app.services.bank_line_days import day_made
 from app.services.statement_match import (
     CandidateRow,
     Candidates,
@@ -55,7 +56,6 @@ from app.services.statement_match import (
     matched_subjects,
 )
 from app.services.statement_match._acts import acts_of, named_rows
-from app.services.statement_match._offers import day_made
 from app.services.statement_match._claims import (
     MatchedSubjects,
     unmatched_rows,

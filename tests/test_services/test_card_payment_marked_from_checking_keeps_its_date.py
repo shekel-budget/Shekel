@@ -178,7 +178,9 @@ class TestHoweverItIsMarked:
         """Checking's side the day it was marked by; the card's Jan 5, still a guess.
 
         Checking is $1,000.00 the day before that day and 1,000 - 200 = $800.00 on
-        it.  The card's side names no statement: nobody read the card's.
+        it.  The card's side names no statement, since nobody read the card's, but where he
+        answered beside the line that the card's Jan 6 balance had the payment: his Yes is
+        saved where he gives it (a Decision on step#6768).
         """
         card, _, transfer = _example(seed_user, seed_periods)
 
@@ -187,7 +189,10 @@ class TestHoweverItIsMarked:
         assert _days_of(transfer) == {
             seed_user["account"].id: marked_by, card.id: (_JAN_5, BORROWED),
         }
-        assert _sides(transfer)[card.id][2] is None
+        assert _sides(transfer)[card.id][2] == (
+            cash_ledger.governing_anchor(card.id).anchor_id
+            if door == "matched to checking's Jan 7 bank line" else None
+        )
         assert _checking_at(seed_user, _JAN_6) == Decimal("1000.00")
         assert _checking_at(seed_user, marked_by[0]) == Decimal("800.00")
 

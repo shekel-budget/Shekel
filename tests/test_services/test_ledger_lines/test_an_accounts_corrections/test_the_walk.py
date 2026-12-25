@@ -353,7 +353,7 @@ class TestTheAccountWalk:
 
         The shape that discriminates it is the one the reconcile panel writes --
         TWO assertions sharing a civil day, where the link picks between them
-        (``StatementCoverage._recorded_anchor_id``).  A ``$40.00`` purchase the
+        (``StatementCoverage._index_holding``).  A ``$40.00`` purchase the
         bank took before both; the account's opening asserts ``$1,000.00`` and
         the two same-day assertions declare ``$1,000.00`` then ``$2,000.00``.
 

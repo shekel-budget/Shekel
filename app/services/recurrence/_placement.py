@@ -32,6 +32,7 @@ from app.enums import PeriodPlacementEnum
 from app.services.pay_calendar import (
     DerivedPeriod,
     PayCalendar,
+    earlier_paydays,
     payday_covering,
     payday_on_or_after,
     span_starting_on_or_after,
@@ -63,7 +64,7 @@ class OccurrencePlacement:
         occurrence: The date the cadence names.  For the ``PERIOD`` unit this
             is the paycheck's own payday; see the module docstring.
         period: The pay period the row lives in, or ``None`` when the SAVED
-            schedule does not reach this occurrence.  ``None`` is a real
+            schedule does not reach this occurrence, on either side.  ``None`` is a real
             answer, not an error, and it is ORDINARY -- see the module
             docstring for why it is no longer an operator signal.
     """
@@ -152,8 +153,10 @@ def _searches(calendar: PayCalendar, placement: PeriodPlacementEnum) -> _Searche
         )
     if placement is PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER:
         return _Searches(
-            saved=calendar.period_starting_on_or_after,
-            projecting=lambda day: span_starting_on_or_after(calendar, day),
+            saved=_funded_from_the_record(calendar, calendar.period_starting_on_or_after),
+            projecting=_funded_from_the_record(
+                calendar, lambda day: span_starting_on_or_after(calendar, day),
+            ),
             payday=lambda day: payday_on_or_after(calendar, day),
         )
     raise RecurrenceGenerationError(
@@ -162,6 +165,49 @@ def _searches(calendar: PayCalendar, placement: PeriodPlacementEnum) -> _Searche
         f"answering None instead would read as a schedule that cannot host "
         f"the row."
     )
+
+
+def _funded_from_the_record(
+    calendar: PayCalendar, search: "Callable[[date], DerivedPeriod | None]",
+) -> "Callable[[date], DerivedPeriod | None]":
+    """Return *search*, answering ``None`` for a date an earlier paycheck funds.
+
+    **The first recorded paycheck is not the first one the owner was paid**
+    (finding#1507, step#1084).  A forward search answers it for any earlier
+    day, however old, so a bill repeating since 2019 wrote one row for every
+    month since then into one paycheck.  A paycheck funds the days after the
+    payday before it, through its own: so a date on or before the payday the
+    owner's rhythm puts just below the record belongs to a paycheck the record
+    does not hold, and lands on none, and one after it lands on the record's
+    first.
+
+    The payday is the day it was PAID, not the day it was scheduled: with
+    paydays moved ahead of holidays and a record opening 2026-01-15, that is
+    2025-12-31, so a bill dated 2026-01-01 is the record's.  It is the day "Add
+    earlier paychecks" would record (:func:`~app.services.pay_calendar
+    .earlier_paydays`), so adding them files each date where this left room for
+    it and moves none.  It is read for every owner, one who has not said when
+    their paychecks began included: it counts no paycheck, it says which days
+    the first recorded one does not fund.
+
+    Laid over both of a placement's searches for rows, so generation and the
+    balance seam's estimate cannot part.  Payroll does not ask it
+    (:func:`paydays_taken`), and neither do the calendar's own searches, whose
+    other readers mean "which saved paycheck opens next".
+
+    Args:
+        calendar: The owner's pay-period schedule.
+        search: A forward search over it.
+
+    Returns:
+        The bounded search; *search* itself for a schedule with no payday,
+        which answers ``None`` for every day already.
+    """
+    opening = calendar.opening_bound()
+    if opening is None:
+        return search
+    _, (before,) = earlier_paydays(calendar.eras, opening, 1)
+    return lambda day: None if day <= before else search(day)
 
 
 def place(
@@ -184,8 +230,8 @@ def place(
 
     Returns:
         The :class:`~app.services.pay_calendar.DerivedPeriod` the row lives in,
-        or ``None`` when the SAVED schedule holds no such period -- a date
-        before it opens, or past its horizon.  Since plan step C2-b2 a date in
+        or ``None`` when the SAVED schedule holds no such period -- a date an
+        earlier paycheck funds, or one past its horizon.  Since plan step C2-b2 a date in
         a HOLE is not a third case: derived periods tile their covered span.
 
     Raises:
@@ -384,8 +430,8 @@ def _lands_inside_the_books(
     occurrences this stops keeping.
 
     **An UNPLACED occurrence is kept**, because it has no row day to compare
-    and no row: ``period`` is ``None`` only below the owner's first payday
-    under ``CONTAINING_DATE`` or past the saved horizon, and no reader writes
+    and no row: ``period`` is ``None`` only for a date a paycheck before the
+    record funds or one past the saved horizon, and no reader writes
     or estimates such an occurrence (ruling **R-R64**), though the rule's
     CLOSING counts it, as it counts every occurrence the rule names (ruling
     **R-PC94**) -- keeping it is the walk's answer before this bound,
@@ -505,13 +551,15 @@ def projected_occurrence_placements(
     projected period carries ``period_id = None`` so nothing can write against
     it by mistake.
 
-    ``period`` is ``None`` for exactly one reason here: the occurrence falls
-    BEFORE the owner's first payday under ``CONTAINING_DATE``, where nothing is
+    ``period`` is ``None`` for exactly one reason here: a paycheck BEFORE the
+    owner's first recorded one funds the occurrence, and no period is
     projected backwards (the 2026-08-10 ruling).  That is the boundary ruling
     **R-R64** carries: an occurrence the schedule cannot place is neither
-    generated nor estimated.  Under ``PERIOD_STARTING_ON_OR_AFTER`` such an
-    occurrence places on the FIRST paycheck, which is also what generation
-    does with it.
+    generated nor estimated.  Under ``CONTAINING_DATE`` that is every date
+    before the record; under ``PERIOD_STARTING_ON_OR_AFTER`` it is every date
+    through the payday just below it (:func:`_funded_from_the_record`), and
+    the days between the two are the first recorded paycheck's, in generation
+    and here alike.
 
     *through* is required, and deliberately has no default: the saved horizon
     is a materialisation boundary, and a caller projecting past it must say
@@ -524,8 +572,8 @@ def projected_occurrence_placements(
 
     Returns:
         One :class:`OccurrencePlacement` per occurrence, ascending by date,
-        each placed on a saved or projected paycheck (``None`` only before the
-        opening bound under ``CONTAINING_DATE``) -- less any whose row would
+        each placed on a saved or projected paycheck (``None`` only where a
+        paycheck before the record funds it) -- less any whose row would
         land on or before the definition's books, the bound the saved walk
         applies through the same composition (plan step
         ``pay_calendar:C18-a``).  Empty for a schedule with no periods.

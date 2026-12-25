@@ -92,11 +92,10 @@ under the ``PERIOD`` unit.**  Every occurrence it emits is a paycheck's own
 ``start_date``, and both placements carry such a date back to that same
 paycheck -- ``CONTAINING_DATE`` because the period contains its own opening
 day, and ``PERIOD_STARTING_ON_OR_AFTER`` because no earlier period starts
-later.  Past the SAVED horizon both answer ``None`` instead, and they still
-agree: since plan step R16-b-1 the walk names PROJECTED paydays too, and a
-projected payday is not a row either search can return.  That is the ordinary
-"the schedule has not got there yet", which is what ``period is None`` means
-everywhere else here.  The
+later.  Outside the SAVED schedule both answer ``None`` instead, and they
+still agree: the walk names the paydays past its horizon (plan step R16-b-1)
+and, for an owner who stated their history, the ones below the record
+(step#1084), and neither is a row either search can return.  The
 plan's section 3 says the opposite ("a mid-period bound places differently
 under the two placements"); that claim reads the anchor as the emitted
 occurrence, which the paragraph above is exactly the decision not to do.
@@ -154,8 +153,10 @@ and ``_recurrence_common.report_schedule_gaps`` (plan steps **C2-b2** /
 **C5a**, which is recurrence **R-F10**).
 
 So ``period is None`` means exactly one thing: the SAVED schedule does not
-reach this occurrence.  That is ordinary rather than alarming, and on a
-perfectly healthy schedule it happens constantly -- under
+reach this occurrence.  Below the record that is for good, unless the owner
+adds the paycheck that funds it (``_placement._funded_from_the_record``); past
+the horizon it is ordinary rather than alarming, and on a perfectly healthy
+schedule it happens constantly -- under
 ``PERIOD_STARTING_ON_OR_AFTER`` an occurrence dated after the LAST PAYDAY has
 no paycheck to defer onto even though
 :meth:`~app.services.pay_calendar.PayCalendar.period_containing` finds the day

@@ -588,8 +588,14 @@ class TestThePerMonthCeiling:
         month holds a payday, which a 14-day cadence guarantees.  Graded
         against the placed periods, since a month rule's occurrences are
         dates rather than paydays.
+
+        **They agree from the record's first whole month**, and in its opening
+        month once the owner says their paychecks reach it (step#1084): the
+        record opens 2026-03-26, two weeks after 03-12, so March's 1st is
+        03-12's to fund and the month rule names no saved paycheck for it.
+        The ceiling counts the paydays the calendar KNOWS, so it reads 03-26 as
+        March's first until a history is stated and as its second after.
         """
-        calendar = build_calendar()
         ceilinged = resolved_value(
             unit=RecurrenceUnitEnum.PERIOD, starts_on=date(2026, 3, 26),
             max_per_month=1,
@@ -599,11 +605,14 @@ class TestThePerMonthCeiling:
             placement=PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,
         )
 
-        assert placed_indices(ceilinged, calendar) == placed_indices(
-            monthly_first, calendar,
-        )
-        # 29 calendar months hold a payday between 2026-03-26 and 2028-07-13.
-        assert len(placed_indices(ceilinged, calendar)) == 29
+        stated = build_calendar(history_opens_on=date(2025, 1, 1))
+        from_april = placed_indices(monthly_first, stated)
+        # The 28 calendar months from April 2026 to July 2028.
+        assert len(from_april) == 28
+        assert placed_indices(ceilinged, stated) == from_april
+        unstated = build_calendar()
+        assert placed_indices(monthly_first, unstated) == from_april
+        assert placed_indices(ceilinged, unstated) == [0, *from_april]
 
     def test_a_paycheck_rule_counts_the_CALENDARS_paydays_not_its_own(self):
         """Every 2 paychecks at most 1 a month admits only in-phase MONTH-FIRST paydays.

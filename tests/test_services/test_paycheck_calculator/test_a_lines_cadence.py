@@ -411,6 +411,30 @@ class TestTheBasisReadsEachLinesCadence:
         assert basis.line_applies_on(line, date(2028, 1, 14)) is True
         assert basis.line_applies_on(line, date(2028, 1, 28)) is False
 
+    def test_a_payday_a_year_after_the_first_asked_is_admitted(self):
+        """What a line is taken on does not depend on which payday was asked first.
+
+        A line on the 10th, asked 2026-01-02 and then 2027-01-01, whose paycheck
+        runs to 01-14 and so holds the 10th.  The memo walked to 366 days past
+        its first ask, 2027-01-03, until step#1084: the second payday was inside
+        that reach, the 10th was outside it, and the line was not taken.  Asked
+        on its own, the same payday answered ``True``.
+        """
+        # pylint: disable=import-outside-toplevel
+        from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
+
+        line = FakeDeduction(name="Union dues", amount="25", recurrence_rule=FakeRule(
+            unit=RecurrenceUnitEnum.MONTH,
+            placement=PeriodPlacementEnum.CONTAINING_DATE,
+            starts_on=date(2026, 1, 10),
+        ))
+        profile = FakeProfile(pay=Decimal("2307.69"), lines=[line])  # $60,000.00 a year / 26
+        in_order = payroll_basis(profile, self._january())
+        assert in_order.line_applies_on(line, date(2026, 1, 2)) is True
+        assert in_order.line_applies_on(line, date(2027, 1, 1)) is True
+        alone = payroll_basis(profile, self._january())
+        assert alone.line_applies_on(line, date(2027, 1, 1)) is True
+
     def test_the_cumulative_asks_no_month_ordinal(self):
         """The capped line's year-to-date replays membership, not the month (SAL-556).
 

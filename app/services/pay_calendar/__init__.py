@@ -146,7 +146,7 @@ from ._searches import (
     opening_payday,
     period_by_id,
 )
-from ._walks import paychecks_from, span_starting_on_or_after
+from ._walks import span_starting_on_or_after
 from ._window import PeriodWindow
 
 __all__ = [
@@ -179,7 +179,6 @@ __all__ = [
     "nominal_payday",
     "opening_payday",
     "opening_rephase",
-    "paychecks_from",
     "span_starting_on_or_after",
     "payday_covering",
     "payday_on_or_after",

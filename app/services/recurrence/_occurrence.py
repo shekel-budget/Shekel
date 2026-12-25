@@ -72,7 +72,10 @@ What an occurrence IS, per unit
   card's :class:`~app.services.card_statement.DueDateSchedule`, which the read
   pass attaches to the resolved value; this pure walk never loads terms, and a
   value without them is refused rather than walked as empty.
-* ``PERIOD`` -- **the qualifying paycheck's own payday.**  A paycheck qualifies
+* ``PERIOD`` -- **the qualifying paycheck's own payday**, over every payday the
+  owner's calendar knows: below the record back to a history they stated,
+  recorded, and projected (:func:`~app.services.pay_calendar.paydays_from`,
+  step#1084).  A paycheck qualifies
   when it has not already ENDED before ``starts_on`` -- which is what the
   reverse matcher selected (``p.end_date >= effective_from``) -- and it is
   deliberate that a mid-period date bills in that period rather than the next:
@@ -106,16 +109,16 @@ The per-month CEILING (plan step salary:R15-a, ruling R-SAL29)
 --------------------------------------------------------------
 
 A rule may admit at most N occurrences in any calendar month
-(:attr:`~app.services.recurrence.ResolvedRecurrence.max_per_month`), and
-:func:`_ceilinged` is the one place that drops the rest -- between the unit's
-walk and the closing bound, for every unit alike.  For the ``PERIOD`` unit the
-N are the month's first N paydays on the owner's calendar; for every other
-unit they are the rule's own first N occurrences of the month.  It is how
+(:attr:`~app.services.recurrence.ResolvedRecurrence.max_per_month`), and the
+rest are dropped between the unit's walk and the closing bound
+(:func:`_unbounded`).  For the ``PERIOD`` unit the N are the month's first N
+paydays on the owner's calendar, which :func:`_period_walk` numbers as it goes;
+for every other unit they are the rule's own first N occurrences of the month
+(:func:`_ceilinged`).  It is how
 "every paycheck, at most 2 a month" says a payroll benefit taken on a month's
 first two paychecks, the cadence ledger row **D59** measured the two axes
 unable to state; that function's docstring carries what the alternatives on
-those axes were measured to get wrong, and why the paycheck unit counts the
-calendar rather than itself.
+those axes were measured to get wrong.
 
 Bounds are OCCURRENCE bounds (ruling R-R6)
 ------------------------------------------
@@ -274,6 +277,7 @@ states comes from the reference cache, loaded once per process
 """
 from collections.abc import Iterator
 from datetime import date
+from itertools import islice
 
 from app.enums import (
     BusinessDayShiftEnum,
@@ -282,7 +286,7 @@ from app.enums import (
 from app.exceptions import ShekelError
 from app.services.pay_calendar import (
     PayCalendar,
-    paychecks_from,
+    paydays_from,
     paydays_in_month_through,
 )
 from app.services.recurrence._months import (
@@ -350,70 +354,93 @@ def _period_walk(
 ) -> Iterator[date]:
     """Yield the payday of every paycheck this rule fires in.
 
-    The ``PERIOD`` unit's occurrences, and the reason
-    :func:`occurrences` takes a calendar at all (finding D9).  A paycheck
-    qualifies when it has not ENDED before ``starts_on`` and when its index is
-    in the rule's phase.  Both tests are verbatim what the reverse matcher
-    applied (``p.end_date >= effective_from`` and
-    ``(p.period_index - offset) % n == 0``), which is what made plan step
-    R4a's cutover a no-op for every pay-period-space rule.
+    The ``PERIOD`` unit's occurrences, and the reason :func:`occurrences` takes
+    a calendar at all (finding D9): every ``interval_n``-th payday the calendar
+    knows (:func:`~app.services.pay_calendar.paydays_from`), counted from the
+    paycheck ``starts_on`` falls in.
 
-    **The phase and the first occurrence are ONE fact, so the divergence this
-    note used to record is gone** (plan step R7b-4).  It said: deriving the
-    phase from the anchor agrees whenever the anchor names a qualifying period,
-    but ``_phased_period_anchor`` fell back to the raw bound when the schedule
-    reached NO period in phase, and the derived form would then take the first
-    remaining period, in phase or not.  Both halves were symptoms of one cause:
-    the phase was stored INDEPENDENTLY of the bound.  ``resolve`` reads the
-    phase off ``starts_on`` now (``_derive_offset_periods``), the paycheck that
-    date falls in is in phase by construction, and the advancing anchor is
-    deleted.  ``resolved`` still carries ``offset_periods`` because this walk is
-    the ONE reader of it; plan step R7c-c dropped the COLUMN it used to be
-    written to, so what rides here is a derivation and nothing stores it.
+    **The first occurrence IS the phase** (step#1084).  An index modulo the
+    interval stood for it until then, derived from the same date and read here
+    alone; a payday below the record has no index, and a rule that starts on a
+    payday is in phase there by construction.
 
-    **``starts_on`` is this walk's own first yield, since plan step R7c-b**, and
-    that is structural rather than checked: ``_resolution._first_occurrence``
-    normalises an authored date onto the payday of the first paycheck not
-    ending before it, which is this loop's admission test read directly.
-    Nothing has to agree with anything.
+    **``starts_on`` is this walk's own first yield**, and that is structural
+    rather than checked: ``_resolution._first_occurrence`` normalises an
+    authored date by asking this same sequence for its first payday.
 
-    **It walks the owner's paychecks, saved AND projected, since plan step
-    R16-b-1 -- and until then it TRUNCATED in silence.**  It iterated
-    ``calendar.periods``, the SAVED set, so a caller asking for occurrences
-    past the schedule's horizon got fewer dates than it asked for and no
-    signal that it had: measured on a production clone (2026-08-27), an
-    every-paycheck rule asked through ``2036-01-01`` answered 62 dates ending
-    ``2028-07-27`` against the 255 that owner is actually paid in the window,
-    the last ``2035-12-20`` -- 193 paydays dropped in silence.
-    A truncated walk and a completed one are indistinguishable from the
-    occurrences alone, which is the shape ledger row **P23** refuses one
-    concept over -- an axis that covers part of its range reads exactly like
-    one that covers all of it.
+    **It names paydays on both sides of the saved schedule.**  Past the
+    horizon since plan step R16-b-1: the horizon is a MATERIALISATION boundary,
+    not a fact about the cadence, and a walk that stopped there answered an
+    every-paycheck rule 62 dates where that owner is paid 255 (measured on a
+    production clone, 2026-08-27), with nothing to say it had.  Below the
+    record since step#1084, for an owner who has stated when their paychecks
+    began (ruling#446): the paycheck engine prices those paydays, so a rule has
+    to be able to name them.  A payday no saved paycheck holds is a fact about
+    PLACEMENT, and no row is written for it.
 
-    The horizon is a MATERIALISATION boundary, not a fact about the cadence:
-    an owner goes on being paid after the last payday anyone has saved, so
-    this sequence goes on naming paydays.
-    :func:`~app.services.pay_calendar.paychecks_from` is where
-    that continuation lives, beside the derivation it continues, and it bounds
-    the sequence at :data:`~app.utils.dates.CALENDAR_DATE_MAX` exactly as
-    :func:`~._months.walk_months` does -- so this walk stops where the MONTH
-    walk stops, and :func:`_bounded` is once again the ONLY place a bound is
-    applied.  (:func:`_week_walk`, the third sibling, is bounded at the same
-    constant since plan step R8-b opened its unit.)
+    **The per-month ceiling is applied here**, because "the Nth payday of its
+    month" counts every payday the calendar knows, the ones this rule's phase
+    skips included, and only this walk sees those (:func:`_numbered_in_month`).
+    So "every paycheck, at most 2 a month" is a month's first two paychecks
+    whatever paycheck the rule started on, which is what an employer taking a
+    benefit premium on the first two paychecks of each month does.
+
+    **That is the developer's amendment to R-SAL29** (2026-09-13), and an
+    adversarial review of plan step salary:R15-a is why: the ceiling first
+    counted the rule's own occurrences, which agrees with the calendar from a
+    rule's second month on and disagrees in its FIRST month whenever the rule
+    starts on a month's second or later payday -- a ``$100.00`` allowance
+    started 2026-07-16 would have been paid on 2026-07-30 too, July's third
+    payday, which is ledger row **D59**'s defect for one month.  The cost the
+    amendment accepts: "every 2 paychecks, at most 1 a month" admits an
+    in-phase paycheck only when it is also its month's first, so a month whose
+    first payday is out of phase gets none.  No consumer composes the two.
 
     Args:
         resolved: The recurrence's two-axis meaning.
         calendar: The owner's pay-period schedule.
 
     Yields:
-        Qualifying paychecks' ``start_date`` values, ascending -- saved where
-        the schedule reaches, projected at the owner's cadence beyond it.
+        Qualifying paydays, ascending, through
+        :data:`~app.utils.dates.CALENDAR_DATE_MAX`, where the other walks stop.
     """
-    for period in paychecks_from(calendar, resolved.starts_on):
-        phase = period.period_index - resolved.offset_periods
-        if phase % resolved.interval_n != 0:
-            continue
-        yield period.start_date
+    ceiling = resolved.max_per_month
+    numbered = _numbered_in_month(calendar, resolved.starts_on)
+    for payday, position in islice(numbered, 0, None, resolved.interval_n):
+        if ceiling is None or position <= ceiling:
+            yield payday
+
+
+def _numbered_in_month(
+    calendar: PayCalendar, starts_on: date,
+) -> Iterator[tuple[date, int]]:
+    """Yield each payday from *starts_on* on beside its position in its month.
+
+    The position is a running tally, so numbering a payday costs one addition
+    where asking the calendar again cost a month's search each (finding#1492).
+    It is seeded from the calendar, because the walk may open on a month's
+    second payday, and that one is the month's second whatever this rule names.
+
+    Args:
+        calendar: The owner's pay-period schedule.
+        starts_on: The rule's first occurrence.
+
+    Yields:
+        ``(payday, position)``, ascending, the position counted from 1 over
+        every payday the calendar knows
+        (:func:`~app.services.pay_calendar.paydays_in_month_through`).
+    """
+    month: tuple[int, int] | None = None
+    position = 0
+    for payday in paydays_from(calendar, starts_on):
+        if month is None:
+            position = len(paydays_in_month_through(calendar, payday))
+        elif month == (payday.year, payday.month):
+            position += 1
+        else:
+            position = 1
+        month = (payday.year, payday.month)
+        yield payday, position
 
 
 def _due_date_walk(resolved: ResolvedRecurrence) -> Iterator[date]:
@@ -451,11 +478,14 @@ def _due_date_walk(resolved: ResolvedRecurrence) -> Iterator[date]:
 def _unbounded(
     resolved: ResolvedRecurrence, calendar: PayCalendar,
 ) -> Iterator[date]:
-    """Return the rule's raw occurrence sequence, before any bound.
+    """Return every occurrence the rule names, before any closing bound.
 
     Total over :class:`~app.enums.RecurrenceUnitEnum`: every member has a
     walk, and an unrecognised value raises rather than returning an empty
-    sequence that would read as "this rule never fires".
+    sequence that would read as "this rule never fires".  The per-month ceiling
+    is part of what a rule names, so it is applied here: by the paycheck walk
+    itself, over the calendar's paydays, and by :func:`_ceilinged` over every
+    other unit's own occurrences.
 
     Args:
         resolved: The recurrence's two-axis meaning.
@@ -474,9 +504,25 @@ def _unbounded(
         RecurrenceGenerationError: When *resolved* names a unit this engine
             does not walk.
     """
-    unit = resolved.unit
-    if unit is RecurrenceUnitEnum.PERIOD:
+    if resolved.unit is RecurrenceUnitEnum.PERIOD:
         return _period_walk(resolved, calendar)
+    return _ceilinged(_dated_walk(resolved), resolved.max_per_month)
+
+
+def _dated_walk(resolved: ResolvedRecurrence) -> Iterator[date]:
+    """Return the raw dates of a unit whose occurrences are not paydays.
+
+    Args:
+        resolved: The recurrence's two-axis meaning, its unit any but
+            ``PERIOD``.
+
+    Returns:
+        The dates its cadence names, ascending, before any ceiling or bound.
+
+    Raises:
+        RecurrenceGenerationError: See :func:`_unbounded`.
+    """
+    unit = resolved.unit
     if unit is RecurrenceUnitEnum.WEEK:
         return _week_walk(resolved.starts_on, resolved.interval_n)
     if unit is RecurrenceUnitEnum.DUE_DATE:
@@ -488,7 +534,7 @@ def _unbounded(
     # day" is how a rule comes to fire on the 31st and read as the 30th -- or,
     # until R8-c, on the 17th while meaning the third Tuesday (plan ledger row
     # D29).  It answers ``None`` for a unit with no month coordinate, which
-    # after the three returns above means a unit this engine has no walk for
+    # after the two returns above means a unit this engine has no walk for
     # -- so ONE refusal covers both, and ``walk_months`` is never handed a
     # ``None`` to fail on three frames down with a bare ``TypeError``.
     coordinate = resolved.month_coordinate
@@ -532,37 +578,15 @@ def _unbounded(
     )
 
 
-def _ceilinged(
-    raw: Iterator[date], resolved: ResolvedRecurrence, calendar: PayCalendar,
-) -> Iterator[date]:
+def _ceilinged(raw: Iterator[date], ceiling: int | None) -> Iterator[date]:
     """Yield from *raw*, dropping every occurrence past the Nth in its month.
 
-    **The per-month ceiling, applied in ONE place for every unit** (plan step
-    salary:R15-a, ruling **R-SAL29** as amended 2026-09-13).  What "the Nth in
-    its month" counts is the sequence the UNIT is measured in:
-
-    * for the ``PERIOD`` unit an occurrence is a payday, and it is admitted
-      when it is among the month's first N paydays ON THE OWNER'S CALENDAR
-      (:func:`~app.services.pay_calendar.paydays_in_month_through`, the same
-      producer the paycheck engine's month-ordinal rule reads) -- so "every
-      paycheck, at most 2 a month" is a month's first two paychecks whatever
-      paycheck the rule started on, which is what an employer taking a
-      benefit premium on the first two paychecks of each month does;
-    * for every other unit it is the rule's OWN occurrences, counted per
-      calendar month from the first, because a weekly date is not a payday
-      and the calendar has no ordinal to answer for it.
-
-    **The first reading is the developer's amendment**, and an adversarial
-    review of this step is why: the ceiling first counted the rule's own
-    occurrences for every unit, which agrees with the calendar from a rule's
-    second month on and disagrees in its FIRST month whenever the rule starts
-    on a month's second or later payday -- a ``$100.00`` allowance started
-    2026-07-16 would have been paid on 2026-07-30 too, July's third payday,
-    which is ledger row **D59**'s defect for one month.  The cost the
-    amendment accepts: "every 2 paychecks, at most 1 a month" admits an
-    in-phase paycheck only when it is also its month's first, so a month
-    whose first payday is out of phase gets none.  No consumer composes the
-    two.
+    The per-month ceiling (plan step salary:R15-a, ruling **R-SAL29**) for a
+    unit whose occurrences are DATES: it counts the rule's own, per calendar
+    month from the first, because a weekly date is not a payday and the
+    calendar has no position to answer for it.  The paycheck unit counts the
+    calendar's paydays instead, in :func:`_period_walk`, whose docstring says
+    why.
 
     A unit that cannot put two occurrences in a month
     (:func:`~app.services.recurrence.can_repeat_within_month`) never reaches
@@ -587,22 +611,14 @@ def _ceilinged(
 
     Args:
         raw: The rule's unbounded occurrence sequence, ascending.
-        resolved: The recurrence's two-axis meaning, read for the unit and
-            the ceiling.  ``None`` passes every occurrence through untouched.
-        calendar: The owner's pay-period schedule, which the ``PERIOD`` unit's
-            month tally is counted over.
+        ceiling: The most occurrences one calendar month admits, or ``None``
+            to pass every occurrence through untouched.
 
     Yields:
         The admitted occurrence dates, ascending.
     """
-    ceiling = resolved.max_per_month
     if ceiling is None:
         yield from raw
-        return
-    if resolved.unit is RecurrenceUnitEnum.PERIOD:
-        for occurrence in raw:
-            if len(paydays_in_month_through(calendar, occurrence)) <= ceiling:
-                yield occurrence
         return
     month: tuple[int, int] | None = None
     admitted = 0
@@ -722,9 +738,9 @@ def occurrences(
     """Return the dates this recurrence fires on, ascending, through *through*.
 
     The forward half of the redesign's generation model.  Walks the rule's own
-    cadence from :attr:`ResolvedRecurrence.starts_on`, applying the value's
-    per-month ceiling (:func:`_ceilinged`, plan step salary:R15-a), then its
-    whole :attr:`~ResolvedRecurrence.closing` -- the bound its owner authored
+    cadence from :attr:`ResolvedRecurrence.starts_on` under the value's
+    per-month ceiling (:func:`_unbounded`, plan step salary:R15-a), then
+    applies its whole :attr:`~ResolvedRecurrence.closing` -- the bound its owner authored
     AND any stop derived from its destination -- and the caller's window.  See
     the module docstring for what an occurrence IS under each unit.
 
@@ -784,8 +800,7 @@ def occurrences(
     """
     _require_generable(resolved)
     return _bounded(
-        _ceilinged(_unbounded(resolved, calendar), resolved, calendar),
-        resolved, through,
+        _unbounded(resolved, calendar), resolved, through,
     )
 
 

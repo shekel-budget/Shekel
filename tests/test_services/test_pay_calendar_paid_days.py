@@ -29,7 +29,7 @@ from app.services.pay_calendar import (
     PaidDays,
     PayCalendar,
     days_paid_for,
-    paychecks_from,
+    paydays_from,
     scheduled_payday,
 )
 from tests._test_helpers import era_of
@@ -169,8 +169,8 @@ class TestThePeriodsTile:
     def _walk(self, count):
         """The first *count* paychecks with the days each pays for."""
         return [
-            (paycheck.start_date, days_paid_for(self.CALENDAR, paycheck.start_date, GAP))
-            for paycheck in islice(paychecks_from(self.CALENDAR, date(2026, 1, 2)), count)
+            (payday, days_paid_for(self.CALENDAR, payday, GAP))
+            for payday in islice(paydays_from(self.CALENDAR, date(2026, 1, 2)), count)
         ]
 
     def test_each_first_day_follows_the_previous_last_day(self):

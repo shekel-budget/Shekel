@@ -32,7 +32,7 @@ from app.services.pay_calendar import (
     PaidDays,
     PayCalendar,
     days_paid_for,
-    paychecks_from,
+    paydays_from,
     scheduled_payday,
 )
 from app.services.salary_paydays import not_a_payday
@@ -172,11 +172,11 @@ def pay_period_view(
         latest = calendar.periods[0]
     upcoming = tuple(
         UpcomingPaycheck(
-            payday=paycheck.start_date,
-            paid_days=days_paid_for(calendar, paycheck.start_date, ends_days_before),
+            payday=payday,
+            paid_days=days_paid_for(calendar, payday, ends_days_before),
         )
-        for paycheck in islice(
-            (p for p in paychecks_from(calendar, today) if p.start_date >= today),
+        for payday in islice(
+            (day for day in paydays_from(calendar, today) if day >= today),
             UPCOMING_PAYCHECKS_SHOWN,
         )
     )

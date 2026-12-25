@@ -2,7 +2,7 @@
 
 The package's FOURTH shape.  :mod:`._searches` answers "which period is X",
 :mod:`._views` answers "which SLICE of this schedule does a surface report
-over", :mod:`._walks` answers "keep giving me paychecks from here".  This one
+over", :mod:`._walks` answers "which paycheck opens next".  This one
 answers **"on which days is this owner paid"** -- paydays rather than a period
 or a window -- as one sequence (:func:`paydays_from`, step#1084) and as the
 two COUNTS over it the engine asks, of a month and of a year.  Beside them,
@@ -71,8 +71,8 @@ copy in prose only decays, and this one decayed within its own step.*
 Forward past the schedule's horizon it runs to
 :data:`~app.utils.dates.CALENDAR_DATE_MAX` (ruling ``pay_calendar:R-PC9``) --
 a property of the APPLICATION, and genuinely unbounded, because the balance
-axis projects years out and :func:`~._walks.paychecks_from` walks to the end of
-the app's calendar.  Backward below the opening payday it runs to
+axis projects years out and :func:`paydays_from` walks to the end of the app's
+calendar.  Backward below the opening payday it runs to
 ``budget.pay_schedule.history_opens_on`` (ruling ``balance:R-IA``, plan step
 **balance:X-bh-2**) -- a property of the OWNER, which no derivation can supply,
 and which is asked for rather than assumed.  **A ``NULL`` there means NOT
@@ -400,8 +400,8 @@ def _known_paydays(calendar: PayCalendar, first_day: date) -> "Iterator[date]":
 
     **The two continuations do not share a producer, and that asymmetry is
     deliberate.**  The forward one yields :class:`~._derive.DerivedPeriod`
-    values because :func:`~._views.axis_window` and :mod:`._walks` consume the
-    same sequence.  The backward one must NOT produce periods at all: a
+    values because :func:`~._views.axis_window` consumes the same sequence as a
+    window of periods.  The backward one must NOT produce periods at all: a
     fabricated period is a thing a consumer could try to file into, which is
     what ruling ``pay_calendar:R-PC14`` refuses.  What the two DO share is the
     arithmetic of where a paycheck lands (:func:`~._eras.projected_payday`).

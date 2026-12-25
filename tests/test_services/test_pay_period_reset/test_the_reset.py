@@ -45,6 +45,7 @@ from tests._test_helpers import (
     make_transfer_template,
     seam_cash_balance_at,
     leftover_answer_for,
+    walked_phase,
 )
 from tests.oracles.recurrence_baseline import EVERY_N_PERIODS
 
@@ -60,11 +61,8 @@ def _make_every_n_template(db_session, seed_user, start_period, interval_n=2):
     """Build an EVERY_N_PERIODS expense template phased to ``start_period``.
 
     States the FIRST OCCURRENCE -- ``start_period``'s own payday -- and lets
-    the write door derive the phase from it (plan step R7b-4), which is the
-    exact phased state a reset must re-base onto the new schedule.  The
-    ``offset_periods`` column comes out of that derivation against the OLD
-    schedule, so it really is the stale value a pre-reset rule holds, and the
-    point of the case is what happens to it.
+    the walk phase the rule from it, which is the exact phased state a reset
+    must re-base onto the new schedule.
 
     **Authored through the write door since plan step R7c-b** rather than
     written column by column: the two-axis columns are ``NOT NULL``, and the
@@ -410,14 +408,13 @@ class TestResetHappyPath:
             user_id = seed_user["user"].id
             _seed_old_schedule(db.session, seed_user)
             old_periods = all_periods(user_id)
-            # Phase the rule to an OLD odd index (3) -> offset 1 under n=2.
+            # Phase the rule to an OLD odd index (3) -> phase 1 under n=2.
             template = _make_every_n_template(
                 db.session, seed_user, old_periods[3], interval_n=2,
             )
             rule = template.recurrence_rule
-            assert resolve(
-                recurrence_spec(rule), calendar_for(rule.user_id),
-            ).offset_periods == 1
+            calendar = calendar_for(rule.user_id)
+            assert walked_phase(resolve(recurrence_spec(rule), calendar), calendar) == 1
             db.session.commit()
 
             new_periods = _reset_and_populate(

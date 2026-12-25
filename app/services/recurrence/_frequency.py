@@ -177,7 +177,7 @@ class Cadence:
             paycheck, at most 2 a month" is a month's first two paychecks
             whatever paycheck the rule started on; for the week unit they are
             the rule's own first N of the month, a weekly date being no
-            payday.  ``_occurrence._ceilinged`` carries the argument.
+            payday.  ``_occurrence._period_walk`` carries the argument.
     """
 
     interval_n: int

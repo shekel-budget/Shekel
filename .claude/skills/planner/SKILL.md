@@ -122,9 +122,9 @@ never dropped but by a later ruling of his. The reason names the ruling. A place
 himself on the board is his word on what it serves too: `quill unsorted` marks each such step "put
 there by Josh". It stays there, sorted, with no reason owed, and `quill goal` is never run on it.
 When he has closed that goal, or ticked or struck out that sub-goal, it is listed as not sorted, "by
-Josh", and is judged like any other. A step he put back after a drop, which `quill unsorted` says
-was "put back" and "by Josh", is one he wants kept: it is placed, and not dropped again until he
-says so.
+Josh", and is judged like any other. A step or a piece he put back after a drop, which
+`quill unsorted` says beneath it was "put back" and "by Josh", is one he wants kept, with each step
+that came back with it: none is dropped again until he says so.
 
 **A step only Josh can judge**, because which sub-goal it serves, or whether to build it at all,
 turns on what his money means or what he wants, stays where it is, and its reason begins "Waits on

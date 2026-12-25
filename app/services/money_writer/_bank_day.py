@@ -5,6 +5,7 @@ transfer's two sides alike, each rule once with the kinds side by side.
 """
 
 from collections.abc import Collection, Mapping
+from datetime import date
 
 from app.enums import SettledDayBasisEnum
 from app.extensions import db
@@ -35,23 +36,42 @@ def state_bank_day(days: Mapping[int, SettleDay | None]) -> frozenset[int]:
         The records written.
 
     Raises:
-        ValidationError: When a day is on or before its account's opening.  Nothing is
-            written.
+        ValidationError: When a day is on or before its account's opening, naming the
+            earliest such day of the first such account.  Nothing is written.
     """
     changed = [
         (record, day)
         for record, day in zip(records(days), days.values(), strict=True)
         if _says_more(record, day)
     ]
-    for record, day in changed:
-        if day is not None:
-            reject_movement_before_books_open(record.account_id, day.day)
+    for account_id, first in _earliest_of_each_account(changed).items():
+        reject_movement_before_books_open(account_id, first)
     for record, day in changed:
         _write(record, day, typed=_typed(day, days.values()))
     # After both sides: writing the second may read, and so save, the first.
     for record, _ in changed:
         raise_plans_version(record)
     return frozenset(record.id for record, _ in changed)
+
+
+def _earliest_of_each_account(
+    stated: Collection[tuple[TransactionEntry, SettleDay | None]],
+) -> dict[int, date]:
+    """Return the earliest day stated on each account, its accounts in the order given.
+
+    An account's opening refuses every day up to it, so its earliest answers for all, and
+    Reconcile ticks many purchases of one account at a time.
+
+    Args:
+        stated: Each record, and the day stated for it.
+    """
+    earliest: dict[int, date] = {}
+    for record, day in stated:
+        if day is not None:
+            earliest[record.account_id] = min(
+                day.day, earliest.get(record.account_id, day.day),
+            )
+    return earliest
 
 
 def _says_more(record: TransactionEntry, day: SettleDay | None) -> bool:

@@ -143,8 +143,10 @@ class StatementCoverage:
         Ruling **R-FL**, whole:
 
         * a side naming no statement is UNKNOWN, and the date rule answers: the
-          EARLIEST assertion on or after its day (:meth:`_closing_over`), because an
-          assertion is the closing balance for its civil day (ruling R-DH (a));
+          EARLIEST assertion on or after the first day a balance has it
+          (:attr:`~app.services.money_moved.Side.in_balances_from`,
+          :meth:`_closing_over`), because an assertion is the closing balance for its
+          civil day (ruling R-DH (a));
         * a side naming one is held by it, unless the date rule finds an earlier day
           (:meth:`_index_holding`);
         * a payment into a card known NOT to be in a balance, on either account, is
@@ -177,8 +179,9 @@ class StatementCoverage:
         owes $800.00 on both days.  Counted from Jan 18 while the $800.00 holds it, Jan 17
         would read $1,000.00, the day $800.00 was typed for.
 
-        For every other side the two are one day: the date rule never picks a balance
-        before the money moved.
+        For every other side the two are one day: the date rule picks a balance typed
+        before the bank took the money only for a payment into a card, whose line says it
+        was sent by then.
 
         Args:
             side: A side the bank was seen to take.
@@ -210,9 +213,9 @@ class StatementCoverage:
               - (sources held by A_1..A_j)
 
         and the reset's whole promise -- ruling **R-S**, "an assertion always
-        wins" -- is that those two sets are equal for EVERY j.  A source held by the
-        date rule's assertion counts from its bank day, on or before that
-        assertion's; one held by an EARLIER assertion counts from that one's day
+        wins" -- is that those two sets are equal for EVERY j.  A source held by an
+        assertion on or after its bank day counts from that bank day; one held by an
+        EARLIER assertion counts from that one's day
         (:meth:`counted_from`): both are in both sets from the holding assertion on
         and in neither before it.  A source held by a LATER one would be counted by
         the date rule's assertion and held by none yet, so that day would read the
@@ -250,7 +253,7 @@ class StatementCoverage:
         if side.bank_day is None:
             return len(self.anchor_ids)
         earliest = self._first_past(side.after_balance_id)
-        dated = max(earliest, self._closing_over(side.bank_day.civil))
+        dated = max(earliest, self._closing_over(side.in_balances_from))
         if side.balance_id is None:
             return dated
         named = self.anchor_ids.index(self.named_anchor_id(side))

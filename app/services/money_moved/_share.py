@@ -64,6 +64,11 @@ class Side:
             it, and on the paying account for one its bank had yet to take
             (:attr:`app.services.transfer_legs.TransferLeg.after_balance_id`);
             ``None`` for every other side.
+        in_balances_from: The first day a balance typed for the account has the money,
+            where nobody said which does.  :attr:`bank_day`'s day, but for a payment into
+            a card that its bank line shows: the day the line says it was sent, since the
+            card's website drops then and the line posts later (ruling#6700, step#6768;
+            :mod:`._made`).  ``None`` exactly where :attr:`bank_day` is.
     """
 
     id: int
@@ -71,6 +76,7 @@ class Side:
     bank_day: MovedOn | None
     balance_id: int | None
     after_balance_id: int | None
+    in_balances_from: date | None
 
 
 @dataclass(frozen=True)

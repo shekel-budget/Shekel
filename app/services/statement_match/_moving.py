@@ -260,7 +260,9 @@ def _apply_day(
     ):
         return outcome
 
-    settle_day = SettleDay(day=posts_on, basis=SettledDayBasisEnum.OBSERVED)
+    settle_day = SettleDay(
+        day=posts_on, basis=SettledDayBasisEnum.OBSERVED, made_on=days.happened_on,
+    )
     stated = (
         None if figure is None
         else StatedFigure(

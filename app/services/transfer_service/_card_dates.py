@@ -201,6 +201,27 @@ class DatedPayment:
     first_dated: bool
     said_on_card: bool
 
+    @property
+    def left_on(self) -> date:
+        """Return the day the money had left the paying account by.
+
+        The day the card's own line says it was sent, where that line is what marks it
+        paid; else the paying side's day.
+        """
+        return self.by_date.income.made_on or self.by_date.expense.day
+
+    @property
+    def in_balances_from(self) -> date:
+        """Return the first day a balance typed for the card has the payment.
+
+        The day the card's own line says it was sent: the card's website drops then, and
+        the line posts later (ruling#6700, step#6768).  A payoff of the $1,000.00 typed
+        for Jan 17, sent that day and posted Jan 18, would be in the $1,000.00 by that
+        day alone, so it has to name the balance it came after.  Else the card side's
+        day.
+        """
+        return self.by_date.income.made_on or self.by_date.income.day
+
 
 def balance_it_came_after(payment: DatedPayment) -> CashAnchorFact | None:
     """Return the last balance typed for the card that *payment* is not in, or ``None``.
@@ -228,10 +249,10 @@ def balance_it_came_after(payment: DatedPayment) -> CashAnchorFact | None:
     if payment.settlement is not None and payment.settlement.amount == 0:
         return None
     if payment.first_dated and not payment.said_on_card:
-        latest = _last_by(transfer.to_account, payment.by_date.expense.day)
+        latest = _last_by(transfer.to_account, payment.left_on)
         if (
             latest is not None
-            and payment.by_date.income.day <= latest.observed_on.civil
+            and payment.in_balances_from <= latest.observed_on.civil
             and _planned_after(transfer, payment.settlement, latest)
         ):
             return latest

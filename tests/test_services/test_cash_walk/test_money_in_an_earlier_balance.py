@@ -73,7 +73,7 @@ def test_the_balance_that_holds_it_and_the_day_it_counts(
     side = Side(
         id=1, account_id=1,
         bank_day=MovedOn(_JAN[bank_day], an_entered_day(_JAN[bank_day]).basis),
-        balance_id=names, after_balance_id=not_in,
+        balance_id=names, after_balance_id=not_in, in_balances_from=_JAN[bank_day],
     )
 
     assert _TYPED.anchor_holding(side) == held_by

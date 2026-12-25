@@ -35,5 +35,5 @@ def test_the_balance_that_holds_it(day, after, held_by):
     assert _TYPED.planned_anchor_holding(day, after) == held_by
     assert _TYPED.anchor_holding(Side(
         id=1, account_id=1, bank_day=MovedOn(day, an_entered_day(day).basis),
-        balance_id=None, after_balance_id=after,
+        balance_id=None, after_balance_id=after, in_balances_from=day,
     )) == held_by

@@ -38,15 +38,18 @@ _JUL_15 = date(2026, 7, 15)
 _AUG_15 = date(2026, 8, 15)
 
 
-def _calendar(spec, paydays, *eras):
-    """*spec*'s owner's calendar: *paydays* saved, on *eras*' ``(from, cadence, shift)``."""
+def _calendar(spec, paydays, *eras, started=None):
+    """*spec*'s owner's calendar: *paydays* saved, on *eras*' ``(from, cadence, shift)``.
+
+    *started* is the day they say their paychecks started, or ``None`` where they do not.
+    """
     return PayCalendar.from_paydays(
         paydays=list(enumerate(paydays, start=1)),
         eras=tuple(
             Era(effective_from=day, rhythm=Rhythm(cadence=cadence, shift=shift))
             for day, cadence, shift in eras
         ),
-        user_id=spec.user_id, history_opens_on=None,
+        user_id=spec.user_id, history_opens_on=started,
     )
 
 
@@ -321,6 +324,113 @@ class TestADayItsOwnerTyped:
             ),
         ))
         assert new.starts_on == DueOn(date(2026, 2, 16))
+
+
+class TestAMonthlyLimit:
+    """Task#6398: which paydays of a month a limited line comes from after a change."""
+
+    def _moved(self, spec, limit, move):
+        """``(start, place)`` of *spec*, at most *limit* a month, after *move*."""
+        new = restated(replace(spec, max_per_month=limit), move)
+        return new.stated_day, new.starts_at_place
+
+    def test_a_third_payday_goes_on_in_the_next_month(self, every_paycheck):
+        """Paid weekly from Dec 12, at most 2 a month from Dec 19, and Dec 5 is added.
+
+        Dec 5 and 12 are December's two now, so Dec 19's stays by itself and the line goes
+        on Jan 2 at place 2, where it was.
+        """
+        weekly = (date(2025, 12, 12), FixedDays(7), _NONE)
+        kept = [date(2025, 12, 12), date(2025, 12, 19), date(2025, 12, 26), date(2026, 1, 2)]
+        assert self._moved(
+            _starting(every_paycheck, date(2025, 12, 19), 1), 2, PaydayMove(
+                before=_calendar(every_paycheck, kept, weekly),
+                after=_calendar(
+                    every_paycheck, [date(2025, 12, 5), *kept],
+                    (date(2025, 12, 5), FixedDays(7), _NONE),
+                ),
+                kept=frozenset(kept),
+            ),
+        ) == (date(2026, 1, 2), 2)
+
+    def test_a_holiday_payday_paid_in_the_month_before(self, every_paycheck):
+        """At most 2 a month from Jan 1, paid Dec 31 now: December's third, so Jan 15."""
+        first, kept = date(2025, 12, 4), [date(2025, 12, 4), date(2025, 12, 18)]
+        jan_1 = date(2026, 1, 1)
+        assert self._moved(
+            _starting(every_paycheck, jan_1, 1), 2, PaydayMove(
+                before=_calendar(every_paycheck, [*kept, jan_1], (first, FixedDays(14), _NONE)),
+                after=_calendar(
+                    every_paycheck, [*kept, date(2025, 12, 31)],
+                    (first, FixedDays(14), _NONE), (jan_1, FixedDays(14), _PRIOR),
+                ),
+                kept=frozenset(kept),
+            ),
+        ) == (date(2026, 1, 15), 1)
+
+    @pytest.mark.parametrize("started, first_due", [
+        # December has one payday, Dec 30, as far as the app knows.
+        (None, date(2025, 12, 30)),
+        # Dec 2 and Dec 16 came before it, so Jan 13 is the first of a month.
+        (date(2025, 6, 1), date(2026, 1, 13)),
+    ])
+    def test_the_first_payday_corrected(self, every_paycheck, started, first_due):
+        """Jan 2 is Dec 30 and none is kept, at most 1 a month from the first paycheck."""
+        jan_2, dec_30 = date(2026, 1, 2), date(2025, 12, 30)
+        assert self._moved(
+            _starting(every_paycheck, jan_2, 1), 1, PaydayMove(
+                before=_calendar(
+                    every_paycheck, [jan_2], (jan_2, FixedDays(14), _NONE), started=started,
+                ),
+                after=_calendar(
+                    every_paycheck, [dec_30], (dec_30, FixedDays(14), _NONE), started=started,
+                ),
+                kept=frozenset(),
+            ),
+        ) == (first_due, 1)
+
+    def test_the_same_paydays_from_further_back(self, every_paycheck):
+        """Jan 16's was January's, and Jan 2 is its first payday now: due Jan 2, not Feb 13."""
+        jan_2, jan_16 = date(2026, 1, 2), date(2026, 1, 16)
+        assert self._moved(
+            _starting(every_paycheck, jan_16, 1), 1, PaydayMove(
+                before=_calendar(every_paycheck, [jan_16], (jan_16, FixedDays(14), _NONE)),
+                after=_calendar(every_paycheck, [jan_2, jan_16], (jan_2, FixedDays(14), _NONE)),
+                kept=frozenset(),
+            ),
+        ) == (jan_2, 1)
+
+    def test_a_start_with_no_bill_of_its_own(self, every_paycheck):
+        """At most 1 a month from Jan 30, January's third: first due Feb 13 before and after.
+
+        Reset on the same paydays.  Taken back to Jan 2, it would have a bill it never had.
+        """
+        jan_2 = date(2026, 1, 2)
+        same = _calendar(every_paycheck, [jan_2], (jan_2, FixedDays(14), _NONE))
+        assert self._moved(
+            _starting(every_paycheck, date(2026, 1, 30), 1), 1,
+            PaydayMove(before=same, after=same, kept=frozenset()),
+        ) == (date(2026, 2, 13), 1)
+
+    def test_a_month_paid_before_the_first_paycheck(self, every_paycheck):
+        """At most 2 a month from Jan 16, paid every week from Jan 16 now: next is Feb 6.
+
+        January's first two paydays, Jan 2 and 9, are before the first paycheck the app
+        holds, so no bill can come from them.
+        """
+        jan_2, jan_16, started = date(2026, 1, 2), date(2026, 1, 16), date(2025, 6, 1)
+        assert self._moved(
+            _starting(every_paycheck, jan_16, 1), 2, PaydayMove(
+                before=_calendar(
+                    every_paycheck, [jan_2, jan_16], (jan_2, FixedDays(14), _NONE),
+                    started=started,
+                ),
+                after=_calendar(
+                    every_paycheck, [jan_16], (jan_16, FixedDays(7), _NONE), started=started,
+                ),
+                kept=frozenset(),
+            ),
+        ) == (date(2026, 2, 6), 1)
 
 
 @pytest.mark.usefixtures("seed_periods")

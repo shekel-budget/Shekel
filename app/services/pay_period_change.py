@@ -15,6 +15,7 @@ from datetime import date
 from app.services import pay_era_write, pay_rhythm
 from app.services.pay_calendar import PayCalendar, PayCalendarError
 from app.services.pay_period_lines import LinesPlan, PaydayMove, planned
+from app.services.pay_schedule_service import ScheduleFacts
 
 
 @dataclass(frozen=True)
@@ -127,7 +128,7 @@ class PaydayChange:
 
 def with_its_lines(
     change: PaydayChange, current: "list[tuple[int, date]]",
-    eras: "tuple[pay_rhythm.Era, ...]", *, keeps_bills: bool = False,
+    facts: "ScheduleFacts | None", *, keeps_bills: bool = False,
 ) -> PaydayChange:
     """Return *change* with what it does to the owner's recurring definitions.
 
@@ -136,7 +137,9 @@ def with_its_lines(
     Args:
         change: The change, its paydays and era decided.
         current: The owner's ``(id, payday)`` pairs as they stand.
-        eras: Their eras as they stand, empty for an owner who has stated none.
+        facts: Their eras and the day their paychecks started, as they stand, or ``None`` for
+            an owner with no schedule yet.  Both calendars are of that day, which no change
+            of the paydays moves: a monthly limit counts the paydays from it on.
         keeps_bills: Whether the bills of the retired paychecks are kept.
 
     Returns:
@@ -153,12 +156,13 @@ def with_its_lines(
     # A payday not saved yet is a paycheck the bills can go to, so it answers with an id;
     # below zero, no saved one can be mistaken for it.
     recording = [(-n, payday) for n, payday in enumerate(change.recording, start=1)]
+    eras = () if facts is None else facts.eras
 
     def _calendar(paydays, of_eras):
         """Return the owner's calendar of *paydays*, planned on *of_eras*."""
         return PayCalendar.from_paydays(
             paydays=paydays, eras=of_eras, user_id=change.user_id,
-            history_opens_on=None,
+            history_opens_on=None if facts is None else facts.history_opens_on,
         )
 
     try:

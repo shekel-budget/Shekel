@@ -90,8 +90,11 @@ def _kind(request):
     return request.param
 
 
-def _made(seed_user, kind, cadence, starts_on, price):
-    """A *kind* repeating at *cadence* from *starts_on* at *price*, its rows generated."""
+def _made(seed_user, kind, cadence, starts_on, price, **rule):
+    """A *kind* repeating at *cadence* from *starts_on* at *price*, its rows generated.
+
+    *rule* is anything else the rule states (``make_cadence_rule``).
+    """
     if kind == "transfer":
         definition = TransferTemplate(
             user_id=seed_user["user"].id, name="Rent",
@@ -110,7 +113,7 @@ def _made(seed_user, kind, cadence, starts_on, price):
     db.session.add(definition)
     db.session.flush()
     state_template_price(definition, Decimal(price), effective_on=date(2025, 11, 28))
-    make_cadence_rule(definition, cadence, starts_on=starts_on)
+    make_cadence_rule(definition, cadence, starts_on=starts_on, **rule)
     db.session.flush()
     engine.generate_for_template(
         definition, _schedule(definition.user_id), seed_user["scenario"].id,

@@ -42,6 +42,7 @@ from app.schemas.validation import (
     rhythm_to_wire,
 )
 from app.services import (
+    pay_history_write,
     pay_period_admin,
     pay_period_write,
     pay_schedule_service,
@@ -684,7 +685,7 @@ def history():
 
     data = _history_schema.load(request.form)
     try:
-        pay_schedule_service.set_history_opening(
+        pay_history_write.set_history_opening(
             current_user.id, data["history_opens_on"],
         )
     except ValidationError as exc:

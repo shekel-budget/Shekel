@@ -386,7 +386,7 @@ def _record_batch(
             era=era,
             eras_standing=tuple(e.effective_from for e in standing),
         ),
-        current, () if stored is None else stored.eras,
+        current, stored,
         keeps_bills=approve is not None,
     )
     if approve is not None:
@@ -524,7 +524,7 @@ def continue_paydays(user_id: int, num_periods: int) -> "list[PayPeriod]":
             era=None,
             eras_standing=tuple(era.effective_from for era in facts.eras),
         ),
-        current, facts.eras,
+        current, facts,
     ))
     # The rhythm the event names is the one the first recorded payday was
     # planned on -- the era COVERING it, which for an owner truncated below
@@ -649,7 +649,7 @@ def prepend_paydays(user_id: int, num_periods: int) -> "list[PayPeriod]":
             ),
             eras_standing=tuple(stood.effective_from for stood in facts.eras),
         ),
-        current, facts.eras,
+        current, facts,
     ))
     log_event(
         logger, logging.INFO, EVT_PAY_PERIODS_GENERATED, BUSINESS,
@@ -758,12 +758,12 @@ def retire_paydays(user_id: int, doomed_ids: "set[int]") -> int:
     surviving = [
         payday for period_id, payday in current if period_id not in retiring
     ]
-    eras = pay_calendar.schedule_for(user_id).eras
+    facts = pay_calendar.schedule_for(user_id)
     era = None
     if surviving and current[0][0] in retiring:
         # Asked before any statement, so R-PC110's refusal writes nothing.
         era = pay_era_write.era_to_move(
-            eras, [payday for _period_id, payday in current], surviving[0],
+            facts.eras, [payday for _period_id, payday in current], surviving[0],
         )
     _apply(with_its_lines(
         PaydayChange(
@@ -773,7 +773,7 @@ def retire_paydays(user_id: int, doomed_ids: "set[int]") -> int:
             era=era,
             eras_standing=(),
         ),
-        current, eras,
+        current, facts,
     ))
     return len(retiring)
 

@@ -1,14 +1,17 @@
 """The Spending tab: its hero, breakdown and rail, a refunded category, and the history note."""
 
+import html as html_lib
 from decimal import Decimal
 
 from tests._events import bought
 from tests._test_helpers import (
+    add_txn,
     create_account_of_type,
     create_envelope_txn,
     create_spent_envelope,
     set_default_grid_account,
 )
+from app.enums import StatusEnum
 from app.routes.analytics_view import _bar_pct, _history_note, _size_lens_rows
 from app.services.spending_report_service import (
     SeriesPoint,
@@ -18,6 +21,13 @@ from app.services.spending_report_service import (
 )
 
 from ._helpers import _shell_autoload_target, _chart_payload, _settled_spending_txn
+
+
+def _scope_line(response):
+    """The line under the page's title: which accounts its figures are of, as one line."""
+    page = html_lib.unescape(response.get_data(as_text=True))
+    opening = "Spending from "
+    return " ".join((opening + page.split(opening, 1)[1].split("</p>", 1)[0]).split())
 
 
 class TestSpendingTab:
@@ -238,8 +248,60 @@ class TestSpendingTab:
                 headers={"HX-Request": "true"},
             )
             assert resp.status_code == 200
-            assert "Spending from your Rainy Day account." in (
-                resp.data.decode()
+            assert _scope_line(resp) == (
+                "Spending from Rainy Day, by the month each bill was due."
+            )
+
+    def test_spending_tab_scope_names_the_card_its_figures_are_of(
+        self, app, auth_client, seed_user, seed_periods, db,
+    ):
+        """Rent $500.00 on Checking and a $45.00 phone bill on the card: $545.00 (**ruling#7061**).
+
+        The line under the title named Checking alone over a total that holds the
+        card's bill, so it names both, and says the card's payment is not in it.
+        """
+        with app.app_context():
+            card = create_account_of_type(
+                seed_user, db.session, "Credit Card", "Capital One",
+                anchor_balance=Decimal("-500.00"),
+            )
+            _settled_spending_txn(seed_user, seed_periods[0], "Rent", "Rent", "500.00")
+            add_txn(
+                db.session, seed_user, seed_periods[0], "Phone", "45.00",
+                status_enum=StatusEnum.DONE, category_key="Groceries", account=card,
+                settled_on=seed_periods[0].start_date,
+            )
+            db.session.commit()
+
+            resp = auth_client.get(
+                "/analytics/spending?year=2026&month=1",
+                headers={"HX-Request": "true"},
+            )
+            assert _scope_line(resp) == (
+                "Spending from Checking and on Capital One, by the month each bill was due. "
+                "Paying the card isn't counted again."
+            )
+            assert "$545.00" in resp.data.decode()
+
+    def test_spending_tab_scope_names_every_card(
+        self, app, auth_client, seed_user, seed_periods, db,
+    ):
+        """Two cards and nothing bought: both are named, whatever the month holds."""
+        with app.app_context():
+            for name in ("Amex", "Capital One"):
+                create_account_of_type(
+                    seed_user, db.session, "Credit Card", name,
+                    anchor_balance=Decimal("0.00"),
+                )
+            db.session.commit()
+
+            resp = auth_client.get(
+                "/analytics/spending?year=2026&month=1",
+                headers={"HX-Request": "true"},
+            )
+            assert _scope_line(resp) == (
+                "Spending from Checking and on Amex and Capital One, by the month each "
+                "bill was due. Paying a card isn't counted again."
             )
 
     def test_an_open_envelope_counts_and_nothing_says_settled(

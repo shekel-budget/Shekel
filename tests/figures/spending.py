@@ -51,8 +51,9 @@ def _figures(
     report: SpendingReport, payday_of: "dict[int, date]",
 ) -> "Iterator[tuple[tuple[str, ...], object]]":
     """Yield each figure of one report, by its part and what it is about."""
-    for figure, value in fields_of(report.scope):
+    for figure, value in fields_of(report.scope, "card_names"):
         yield ("scope", figure), value
+    yield ("scope", "card_names"), "; ".join(report.scope.card_names) or "none"
     hero = report.hero
     yield ("hero", "spent_total"), hero.spent_total
     yield ("hero", "moved_total"), hero.moved_total

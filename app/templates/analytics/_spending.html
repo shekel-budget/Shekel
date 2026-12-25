@@ -72,7 +72,12 @@
      ) }}
 </div>
 <p class="text-muted small mb-3">
-  Spending from your {{ report.scope.account_name }} account.
+  {#- Every account the figures are of, by name (ruling#7061): checking's alone
+      stood over a month that was a quarter card spending. -#}
+  {% set cards = report.scope.card_names %}
+  Spending from {{ report.scope.account_name }}
+  {%- if cards %} and on {{ cards | join(" and ") }}{% endif %}, by the month each bill was due.
+  {%- if cards %} Paying {{ "the" if cards | length == 1 else "a" }} card isn't counted again.{% endif %}
   {%- if is_current_month %} <span class="fst-italic">{{ month_name }} is still in progress.</span>{% endif %}
 </p>
 

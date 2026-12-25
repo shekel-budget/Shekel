@@ -396,7 +396,87 @@ class TestTheTickMovesThePurchase:
             ) == []
 
 class TestThePostingDayGoesWithTheOldAccount:
-    """``_details.settle_day_after_move``: a day the save did not move is the old account's."""
+    """``_details.settle_day_after_move``: a day the save did not move is the old account's.
+
+    The form says so before the Save, in ruling#7061's words; it cleared the day
+    without a word until then.
+    """
+
+    @staticmethod
+    def _posted(txn, seed_user, **account):
+        """A $12.34 Kroger under *txn*, posted the day after it was bought."""
+        kroger = purchase_row(
+            txn, Decimal("12.34"), _day(seed_user),
+            bank_day=_day(seed_user) + timedelta(days=1), description="Kroger", **account,
+        )
+        db.session.commit()
+        return kroger, (_day(seed_user) + timedelta(days=1)).strftime("%b %-d")
+
+    def test_the_form_says_the_day_is_cleared_before_the_save(
+        self, app, auth_client, seed_user,
+    ):
+        """One card: the account it leaves, the day and the card it would go to, all named.
+
+        The tick is described by the sentence, so it is read out with the box.
+        """
+        with app.app_context():
+            add_card(seed_user, "Capital One")
+            txn = _groceries(seed_user)
+            kroger, day = self._posted(txn, seed_user)
+
+            page = _list(auth_client, txn.id, editing=kroger.id)
+
+            assert (
+                f"Moving this to another account clears its Posted day ({day}), because that "
+                "day was Checking's. If you know when Capital One took it, type that day."
+            ) in _caption(page)
+            note = f"cc-clears-entry-list-{txn.id}-{kroger.id}"
+            assert f'id="{note}"' in page
+            assert f'aria-describedby="{note}"' in page
+
+    def test_off_the_card_the_day_was_the_cards(self, app, auth_client, seed_user):
+        """On the one card, un-ticking is the only move, so the row's account is named."""
+        with app.app_context():
+            card = add_card(seed_user, "Capital One")
+            txn = _groceries(seed_user)
+            kroger, day = self._posted(txn, seed_user, account=card)
+
+            assert (
+                f"clears its Posted day ({day}), because that day was Capital One's. If you "
+                "know when Checking took it, type that day."
+            ) in _caption(_list(auth_client, txn.id, editing=kroger.id))
+
+    def test_with_two_accounts_it_could_go_to_neither_is_named(
+        self, app, auth_client, seed_user,
+    ):
+        """Two cards to pick from: which one took it is not known until one is picked."""
+        with app.app_context():
+            add_card(seed_user, "Capital One")
+            add_card(seed_user, "Visa")
+            txn = _groceries(seed_user)
+            kroger, _ = self._posted(txn, seed_user)
+
+            assert (
+                "If you know when the new account took it, type that day."
+            ) in _caption(_list(auth_client, txn.id, editing=kroger.id))
+
+    @pytest.mark.parametrize("held", ["a day and no card", "a card and no day"])
+    def test_with_no_day_or_no_card_nothing_is_said(
+        self, app, auth_client, seed_user, held,
+    ):
+        """A purchase with no Posted day, or that nothing can move, has none to lose."""
+        with app.app_context():
+            txn = _groceries(seed_user)
+            if held == "a card and no day":
+                add_card(seed_user, "Capital One")
+                kroger = _purchase(seed_user, txn, "12.34", "Kroger")
+            else:
+                kroger, _ = self._posted(txn, seed_user)
+
+            page = _list(auth_client, txn.id, editing=kroger.id)
+
+            assert 'name="settled_on"' in page, "the form is open"
+            assert "clears its Posted day" not in page
 
     def test_a_posted_purchase_moved_onto_the_card_loses_its_day_and_link(
         self, app, auth_client, seed_user,

@@ -237,6 +237,10 @@ def compute_spending_report(
         scope=SpendingScope(
             account_id=cash_flow.balance.id,
             account_name=cash_flow.balance.name,
+            card_names=tuple(
+                member.name for member in cash_flow.members
+                if member.id != cash_flow.balance.id
+            ),
             window_label=resolved.label,
         ),
         hero=_build_hero(txns, series, current_by_cat),

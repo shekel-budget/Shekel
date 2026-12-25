@@ -196,8 +196,8 @@ def off_statement_sum(txn) -> Decimal:
 
     * a purchase whose money moved through ANOTHER account than the row's
       (plan step ``credit_card:CC-5-2``, ruling **R-CC15**) -- a card swipe
-      recorded in a checking envelope, which the card's statement shows and
-      checking's never will;
+      or a savings withdrawal recorded in a checking envelope, which that
+      account's statement shows and checking's never will;
     * a purchase on this account whose bank posting day is already recorded,
       whose cash left on its own day and is a movement of its own in the
       ledger (ruling **R-FM**, plan step ``balance:X-f3b``).

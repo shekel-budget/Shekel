@@ -8,17 +8,19 @@ is.  A scheduled row is dated by a deadline and pays its own statement; a payoff
 row is only its paycheck's, and asks for whatever the card owes by then
 (``balance_at._card_payment``).
 
-So "is this a payoff row" decides three things, and this is its one home:
+So "is this a payoff row" decides two things, and this is its one home:
 
 * **what a move does to it** (**ruling#4909** and **ruling#4910**): it is
   cancelled where it is, because its figure belongs to its paycheck and the
   later paycheck has a payoff row of its own
   (``transfer_service._payoff_move``), where every other row is re-dated
   (:mod:`app.services.card_today`);
-* **which day its card keeps it on** when it is marked after a true-up
-  (``transfer_service._card_dates``, **ruling#4906**);
 * **which money it counts and which statement it pays**, off its definition
   alone (``balance_at._card_payment_rule``).
+
+**Which day its card keeps it on** when it is marked after a true-up (**ruling#4906**) is
+asked of every payment into the card the owner sends himself, a payoff row one of them
+(``transfer_service._card_dates.taken_on_its_due_date``, step#6885).
 
 It reads the definition, never who typed the figure, so a payoff row typed over
 is one.  A leaf: it writes nothing and imports no Flask.

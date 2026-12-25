@@ -135,8 +135,8 @@ def _reject_generated_due_date_edit(txn, data):
     (:func:`~app.services.card_today.date_left_by_a_move`), and a date beside a
     move is the owner's too.  A row typed over and never moved stays refused until
     an edit of its rule's funding moves its paycheck out from under it, and the date
-    may move but not clear, as a placed row's may not.  The price follows
-    it, which the ruling names as a cost.
+    may move but not clear: empty, the row would show its paycheck's day and not its
+    repeat's.  The price follows it, which the ruling names as a cost.
 
     **Which rows it refuses is keyed on ``Transaction.recurs`` since plan
     step ``balance:X-bi-7a``, not on the link**, and the two shapes get two
@@ -153,16 +153,12 @@ def _reject_generated_due_date_edit(txn, data):
     the amount model's own answer, stated rather than refused, and measured
     (``test_one_off_row_doors``); a one-off's series holds ONE version once
     the doors leaf mints it (**R-BAL21**), and then the move prices nothing
-    differently.  CLEARING it is not allowed: the date box shows the day a row
-    is due whether or not somebody gave it, so an empty box cannot yet say *no
-    date* (step#6885 makes it so; ruling#6884).  The popover
-    renders the input ``required`` for such a row since leaf 7b-2 of
-    ``X-bi-7b``, so this arm is the crafted-request and stale-form backstop
-    every guard in this module is.  A MOVED date carries ``occurs_on`` with
+    differently.  CLEARING it takes the day back (step#6885), and the save
+    refuses the one row that may not, a bill its card already counts from that
+    day (``._field_updates._refuse_the_dates_left``): which rows those are turns
+    on what else the save changes.  A MOVED date carries ``occurs_on`` with
     it at the field write (ruling **R-BAL25**), which is not this gate's to
-    do.  So every date this gate lets through may move and none may clear:
-    a row past the first refusal is placed, or a repeating row whose box a
-    move opened.
+    do.
 
     Args:
         txn: The Transaction being edited.
@@ -184,11 +180,11 @@ def _reject_generated_due_date_edit(txn, data):
             "transaction to move every instance, or type an amount here to make "
             "this month's figure its own.",
         )
-    if data["due_date"] is None:
+    if txn.recurs and data["due_date"] is None:
         return _error_transaction_response(
             txn.id,
-            "This item's due date can be moved but not cleared: its price is "
-            "resolved on that day.",
+            "This item repeats, so its due date can be moved but not cleared: "
+            "its price is resolved on that day.",
         )
     return None
 

@@ -44,7 +44,10 @@ from app.utils.error_fragments import (
     INVALID_REFERENCE_MSG,
     flatten_schema_errors,
 )
-from app.routes._authored_figure import figure_was_authored
+from app.routes._authored_figure import (
+    figure_was_authored,
+    keep_only_a_typed_due_date,
+)
 from app.routes._popup_act import take_act
 from app.routes._typed_figure import typed_figure
 from app.routes._refused_press import answer_refused_press
@@ -776,11 +779,9 @@ def _execute_transfer_update(xfer, data, *, amount_authored, undoes):
     # states through ``open_series``: a state the app does not write, so it is not
     # caught here, as its twin does not catch it.
     figure = data.pop("amount", None)
-    # The form posts its date box on every save, so the day the transfer is due
-    # already is no date typed.  Sent on, it would store a day the app worked out
-    # as one the owner gave (step#6536).
-    if data.get("due_date") == xfer.due_date:
-        data.pop("due_date", None)
+    # The form posts its date box on every save, so what it was drawn with is no
+    # date typed.
+    keep_only_a_typed_due_date(data)
     typed_on_placed = amount_authored and figure is not None and xfer.is_placed
     if typed_on_placed and template_amount_service.owns_its_amount(xfer.template):
         data["definition_price"] = figure

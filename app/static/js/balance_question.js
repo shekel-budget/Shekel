@@ -15,7 +15,9 @@
  * the paying account (ruling#6763), drawn while the day in the box ``data-shown-while-day``
  * names is on or before ``data-is-by``, that balance's day.
  *
- * Each page swaps these in after load, so the listeners are the document's.
+ * Most pages swap these in after load, so the listeners are the document's.  An account's
+ * own page draws the reconcile list with it, so the questions are set at `pageshow` too:
+ * the browser's Back puts a tick or an amount back with no event (step#4991).
  *
  * The window a card's balance opens before it is saved holds the same answers
  * (templates/accounts/_payment_questions_modal.html, ruling#6697).  It closes as its
@@ -45,8 +47,7 @@
     part.disabled = !shown;
   }
 
-  function open(e) {
-    if (!e.target.matches('input')) return;
+  function sync() {
     document.querySelectorAll('[data-asks-of-amount], [data-asks-of-tick]')
       .forEach(function(question) { show(question, asks(question)); });
     document.querySelectorAll('[data-shown-by]').forEach(function(part) {
@@ -55,6 +56,10 @@
     document.querySelectorAll('[data-shown-while-day]').forEach(function(part) {
       show(part, isBy(part));
     });
+  }
+
+  function open(e) {
+    if (e.target.matches('input')) sync();
   }
 
   function closeOnceAnswered(e) {
@@ -71,6 +76,7 @@
 
   document.addEventListener('input', open);
   document.addEventListener('change', open);
+  window.addEventListener('pageshow', sync);
   document.addEventListener('htmx:beforeSwap', closeOnceAnswered);
   document.addEventListener('hidden.bs.modal', returnToTheBox);
 })();

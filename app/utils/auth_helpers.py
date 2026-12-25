@@ -37,6 +37,7 @@ volume.
 import logging
 from datetime import datetime, timedelta, timezone
 from functools import wraps
+from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 
 from flask import (
     Response,
@@ -48,6 +49,7 @@ from flask import (
     url_for,
 )
 from flask_login import current_user
+from werkzeug.exceptions import HTTPException
 
 from app import ref_cache
 from app.enums import RoleEnum
@@ -638,9 +640,11 @@ def fresh_login_required(
     """Require a recent re-authentication for high-value operations.
 
     Wraps a route handler and redirects to ``/reauth`` (with
-    ``?next=`` set to the original URL) when the user's last
-    password verification is older than ``max_age_minutes``, or leaves
-    less than *leaving* of them.  HTMX
+    ``?next=`` naming the page the user was on, so the re-confirm
+    returns them to it, and ``pressed`` where it was a form they
+    posted, so they are told there that nothing was done) when the
+    user's last password verification is older than
+    ``max_age_minutes``, or leaves less than *leaving* of them.  HTMX
     requests receive a ``204`` (no body) with an ``HX-Redirect``
     header instead of a 302, because htmx swaps response bodies
     rather than following redirects -- a plain redirect would render
@@ -706,22 +710,68 @@ def fresh_login_required(
             left = fresh_login_left(max_age_minutes)
             if left is not None and left >= leaving:
                 return f(*args, **kwargs)
-            # The user must re-authenticate.  Build a /reauth URL
-            # carrying the current request URL as ``next``.
-            # ``request.url`` is the full URL (including query
-            # string), and the /reauth handler validates it through
-            # the same ``_is_safe_redirect`` helper used by /login,
-            # which refuses any absolute URL: so the user lands on
-            # /dashboard and re-issues the action, and an attacker
-            # who somehow seeds a malicious ``next`` (e.g. via an
-            # open redirect on a third-party site that links into a
-            # decorated route) cannot redirect the user off-origin
-            # after re-auth.
-            return full_page_redirect(
-                url_for("auth.reauth", next=request.url),
-            )
+            # The user must re-authenticate, and comes back to the page
+            # they were on: the one this request asked for, or the one
+            # holding the form it posted, which the browser names in the
+            # Referer.  With neither a page of Shekel's own there is no
+            # ``next``.  A form's act is not repeated and what was typed
+            # in it is gone, so ``pressed`` has the re-confirm say so.
+            # Both ride the address, so each tab keeps its own.
+            opened = request.method == "GET"
+            return full_page_redirect(url_for(
+                "auth.reauth",
+                next=own_page(request.url if opened else request.referrer),
+                pressed=None if opened else 1,
+            ))
         return wrapper
     return decorator
+
+
+def own_page(url: str | None) -> str | None:
+    """Return the address of the page of Shekel's own *url* means, or ``None`` for none.
+
+    The one answer to "may the browser be sent here?" for an address the
+    request supplied: a ``next``, or the Referer.  *url* is only looked up,
+    in the app's own route table, and never sent.  What comes back is built
+    again from the page that matched, so it starts with that route's own
+    path, one slash and then the route's own text, and no value can make it
+    name another site: there is no list of dangerous forms to keep, and no
+    guess about how a browser reads a form this function reads otherwise
+    (step#2174: ``////host`` read as a path here and as a host by Firefox).
+
+    An address no browser could open is no page either.  Only a route that
+    answers GET matches, so a form's POST-only address is ``None`` rather
+    than a 405.
+
+    The host is compared by name alone.  Both nginx files send the app
+    ``Host $host``, which drops the port the browser's own addresses keep.
+
+    Args:
+        url: The address as the request gave it, a path or a whole one.
+
+    Returns:
+        The page's path, with *url*'s query encoded again, or ``None`` where
+        *url* is missing, cannot be parsed, names another host, or matches no
+        route that answers GET.
+    """
+    if not url:
+        return None
+    routes = current_app.url_map.bind("")
+    try:
+        asked = urlsplit(url)
+        if asked.hostname not in (None, urlsplit(f"//{request.host}").hostname):
+            return None
+        endpoint, values = routes.match(unquote(asked.path), method="GET")
+    except (ValueError, HTTPException):
+        # ``urlsplit`` refuses a malformed host; the route table answers an
+        # address it does not serve by GET with a 404, a 405 or a redirect.
+        return None
+    # The adapter's build, not ``url_for``, which adds a static file's ``v=``;
+    # and the query as text, since ``url_for`` reads ``_external`` and
+    # ``_method`` among its arguments as orders.
+    page = routes.build(endpoint, values)
+    query = urlencode(parse_qsl(asked.query, keep_blank_values=True))
+    return f"{page}?{query}" if query else page
 
 
 def full_page_redirect(url: str) -> Response:

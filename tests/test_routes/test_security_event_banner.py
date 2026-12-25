@@ -201,7 +201,7 @@ class TestDismissEndpoint:
     def test_non_htmx_dismiss_redirects_to_referer(
         self, app, auth_client, seed_user,
     ):
-        """A normal POST redirects to a safe Referer or the dashboard."""
+        """A normal POST goes back to the page the banner was dismissed on."""
         self._stamp(seed_user["user"].id)
 
         response = auth_client.post(
@@ -210,11 +210,8 @@ class TestDismissEndpoint:
             follow_redirects=False,
         )
         assert response.status_code == 302
-        location = response.headers.get("Location", "")
-        # Local path only -- absolute URLs are stripped to the path.
-        assert location.endswith("/settings") or location.endswith(
-            "/dashboard"
-        )
+        # The page's own path: the Referer's address is never sent as given.
+        assert response.headers["Location"] == "/settings"
 
     def test_dismiss_with_unsafe_referer_falls_back_to_dashboard(
         self, app, auth_client, seed_user,

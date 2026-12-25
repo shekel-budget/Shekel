@@ -293,6 +293,33 @@ class CardPaymentModeEnum(enum.Enum):
     MINIMUM_PAYMENT = "minimum_payment"
 
 
+class CardItemKindEnum(enum.Enum):
+    """WHICH of a card's own items a definition is (step#1247, ruling#6719).
+
+    Values match ``ref.card_item_kinds.name``, the catalogue behind
+    ``budget.card_items.kind_id``::
+
+        CASH_BACK -- the cash back the card has redeemed (ruling#5568)
+        INTEREST  -- the interest the card has charged
+        FEE       -- the fees the card has charged
+
+    **Interest and fees are two kinds**, because a recorded interest charge
+    takes the place of the one the app works out for a close and a fee takes
+    no charge's place: with one item for both, a $29.00 late fee would wipe
+    the $20.15 of interest worked out beside it.
+
+    Application code resolves these via ``ref_cache.card_item_kind_id`` and
+    compares members or integer IDs -- never the string ``name`` -- matching
+    the project-wide ``ref-table: IDs for logic, strings for display only``
+    invariant.  What each kind's item is CALLED is
+    :data:`app.services.card_item.CARD_ITEM_WORDS`'.
+    """
+
+    CASH_BACK = "cash_back"
+    INTEREST = "interest"
+    FEE = "fee"
+
+
 class LeftoverAnswerEnum(enum.Enum):
     """What happens to money left in an expense when its paycheck ends (step#6530).
 

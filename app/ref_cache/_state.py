@@ -38,6 +38,7 @@ from app.enums import (
     MovementFigureSourceEnum,
     BusinessDayShiftEnum,
     CalcMethodEnum,
+    CardItemKindEnum,
     CardPaymentModeEnum,
     CompoundingFrequencyEnum,
     FilingStatusEnum,
@@ -251,6 +252,7 @@ def _build_ref_specs(ref_models) -> list[_RefSpec]:
         _RefSpec(WithholdingKindEnum, ref_models.WithholdingKind),
         _RefSpec(FilingStatusEnum, ref_models.FilingStatus),
         _RefSpec(CardPaymentModeEnum, ref_models.CardPaymentMode),
+        _RefSpec(CardItemKindEnum, ref_models.CardItemKind),
         _RefSpec(LeftoverAnswerEnum, ref_models.LeftoverAnswer),
     ]
 

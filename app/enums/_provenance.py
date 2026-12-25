@@ -63,10 +63,8 @@ class AmountSourceEnum(enum.Enum):
     fact: the row says *my definition prices me*, and the definition says how.
     ``credit_card:CC4b``'s card payment needs no new value here -- it prices
     through its transfer template's satellite, the same shape as a loan payment
-    -- and neither does ``CC5a``'s rewards accrual.  **``CC4c``'s projected
-    finance charge DOES**, and a first draft of this paragraph claimed the card
-    arc needed none: that row carries no pricing link at all and its producer is
-    reached from the row's ACCOUNT, which is finding **N-264**.
+    -- and neither does a card's cash back or its interest, which are worked out
+    and are no row (step#1247's Decision, which answers finding#1436).
 
     Application code resolves these via ``ref_cache.amount_source_id`` and
     compares against the integer ID -- never the string ``name`` -- matching the

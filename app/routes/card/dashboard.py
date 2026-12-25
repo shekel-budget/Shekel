@@ -11,8 +11,8 @@ everything; and the anchored-cash surfaces a card shares with checking (the
 reconcile panel, the Outstanding difference and the Balance history), each
 from its own module's builder, so the two pages cannot come to disagree about
 any of them.  The loan dashboard's shape (``app/routes/loan/dashboard.py``):
-the page, a refresh fragment each for its band and its purchases, and the
-hero the anchor editor reverts to.
+the page, a refresh fragment each for its band, its purchases and its Interest
+section, and the hero the anchor editor reverts to.
 
 ``accounts.cash_detail`` sends a card here (a bookmark of its old address
 still lands), and ``_acct_macros.detail_endpoint`` links a card here.
@@ -37,8 +37,8 @@ from app.routes.accounts.reconcile import (
     reconcile_statement,
 )
 from app.routes.card._bp import card_bp
-from app.routes.card._helpers import load_card_or_404
-from app.routes.card._page import card_page_context
+from app.routes.card._helpers import load_card_or_404, load_configured_card_or_404
+from app.routes.card._page import card_page_context, interest_context
 from app.routes.card._terms_form import RefusedSave, form_sent_back
 from app.services.account_projection import is_revolving
 from app.services.balance_at import BalanceContext
@@ -296,6 +296,27 @@ def purchases(account_id):
             cycle_purchases(account, BalanceContext.build(current_user.id), versions)
             if versions else None
         ),
+    )
+
+
+@card_bp.route("/accounts/<int:account_id>/card/interest")
+@require_owner
+def interest(account_id):
+    """HTMX partial: redraw the card's Interest section on ``balanceChanged``.
+
+    A balance typed moves what the card owes, and so what its next close charges, and
+    holds a charge this app could not work out, so the section is redrawn from the
+    builder the page uses (:func:`~app.routes.card._page.interest_context`).  404 for
+    not-found, not-yours, not-a-card and a card with no terms alike, whose page draws no
+    section.  Non-HTMX requests go to the page itself.
+    """
+    if not request.headers.get("HX-Request"):
+        return redirect(url_for("card.dashboard", account_id=account_id))
+    account = load_configured_card_or_404(account_id)
+    return render_template(
+        "accounts/_card_interest_figures.html",
+        account=account,
+        **interest_context(account, BalanceContext.build(current_user.id)),
     )
 
 

@@ -22,6 +22,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.routes._purchase_form import compose_the_amount, pair_the_posting_day
 from app.routes._shown_lines import read_posted
 from app.routes._typed_figure import typed_figure
+from app.enums import CardItemKindEnum
 from app.routes._render_helpers import (
     fragment_amounts,
     render_carried_into_cells,
@@ -35,7 +36,7 @@ from app.schemas.validation import (
 from app.services import entry_service
 from app.services.balance_at import BalanceContext
 from app.services.card_cash_back import short_after_the_press
-from app.services.card_cash_back_item import holds_cash_back
+from app.services.card_item import item_kind_of_row
 from app.services.movement_account import owner_accounts, purchase_choices
 from app.services.match_press import OwnerOnly, Press, Shown
 from app.services.pay_calendar import FiledRow, calendar_for
@@ -399,7 +400,7 @@ def _cash_back_notice(txn: Transaction) -> "_Notice | None":
         The notice; ``None`` for any row that is not a card's Cash back item's,
         and while the cash back covers every redemption.
     """
-    if not holds_cash_back(txn):
+    if item_kind_of_row(txn) is not CardItemKindEnum.CASH_BACK:
         return None
     short = short_after_the_press(txn.account, BalanceContext.build(txn.user_id))
     return None if short is None else _Notice("cash_back_short", short)
@@ -645,7 +646,7 @@ def create_entry(txn_id):
         # The list draws this sentence where its Add form would stand, so only
         # a stale page or a crafted post reaches it (step#1038).
         refused = entry_service.hand_purchase_refusal(
-            txn, is_cash_back=holds_cash_back(txn),
+            txn, item=item_kind_of_row(txn),
         )
         if refused is not None:
             raise ValidationError(refused)

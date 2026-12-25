@@ -1,4 +1,4 @@
-"""The answer set as stored and as routed: the table's CHECKs, the five answers' round trip, the
+"""The answer set as stored and as routed: the table's CHECKs, the six answers' round trip, the
 bank's sign, and which pipeline a line enters.
 """
 
@@ -6,6 +6,8 @@ from decimal import Decimal
 
 import pytest
 
+from app import ref_cache
+from app.enums import CardItemKindEnum
 from app.models.merchant import Merchant
 from app.models.merchant_rule import MerchantRule
 from app.services.statement_match import (
@@ -18,6 +20,7 @@ from app.services.statement_match import (
 from app.services.statement_match._rules import is_inflow
 from app.services.statement_match._stating import _columns_of
 
+from tests._test_helpers import create_account_of_type
 from tests.test_services.test_statement_match._builders import (
     a_merchant,
     a_rule,
@@ -82,6 +85,40 @@ class TestTheTableRefusesWhatIsNotAnAnswer:
 
         assert "ck_merchant_rules_one_answer" in str(caught.value)
 
+    @pytest.mark.parametrize("beside", (
+        "template_id", "envelope_name", "income_category_id",
+        "never_a_purchase",
+    ))
+    def test_a_CARDS_ITEM_beside_any_other_answer_is_unwritable(
+        self, app, db, seed_user, beside,
+    ):
+        """A card's own item is an answer alone (step#1247, ruling#6720).
+
+        ``ck_merchant_rules_card_item_alone``, once per answer it could sit
+        beside, because each is a column of its own that the CHECK has to name.
+        """
+        category_id = seed_user["categories"]["Groceries"].id
+        others = {
+            "template_id": lambda: {"template_id": a_transaction(
+                seed_user, name="Groceries", is_envelope=True,
+            ).template_id},
+            "envelope_name": lambda: {
+                "envelope_name": "Lowe's", "category_id": category_id,
+            },
+            "income_category_id": lambda: {"income_category_id": category_id},
+            "never_a_purchase": lambda: {"never_a_purchase": True},
+        }
+        with pytest.raises(Exception) as caught:
+            self._row(
+                db, seed_user,
+                card_item_kind_id=ref_cache.card_item_kind_id(
+                    CardItemKindEnum.INTEREST,
+                ),
+                **others[beside](),
+            )
+
+        assert "ck_merchant_rules_card_item_alone" in str(caught.value)
+
     def test_a_BLANK_merchant_is_unwritable(self, app, db, seed_user):
         """A blank name is a merchant the owner could neither read nor restate.
 
@@ -141,11 +178,11 @@ class TestTheTableRefusesWhatIsNotAnAnswer:
         )
 
 
-class TestTheFiveAnswersRoundTrip:
+class TestTheSixAnswersRoundTrip:
     """What an answer WRITES and what a row READS BACK are one mapping.
 
-    ``_columns_of`` turns an answer into five columns and ``RuleAnswer.of``
-    turns five columns back into an answer.  They are inverse functions stated
+    ``_columns_of`` turns an answer into six columns and ``RuleAnswer.of``
+    turns six columns back into an answer.  They are inverse functions stated
     twice, which is the shape a new answer breaks by being added to one side
     only -- so what is graded is the round trip over EVERY member rather than
     one hand-picked case each, and a member added to the enum without a column
@@ -160,7 +197,7 @@ class TestTheFiveAnswersRoundTrip:
     """
 
     def test_every_answer_reads_back_as_itself(self, app, db, seed_user):
-        """All four, driven off the enum rather than off a list here.
+        """All of them, driven off the enum rather than off a list here.
 
         ``for answer in RuleAnswer`` is the point: a list re-typed in this file
         would go stale exactly when the mapping did.
@@ -175,6 +212,7 @@ class TestTheFiveAnswersRoundTrip:
                 "envelope_name": "Lowe's", "category_id": category.id,
             },
             RuleAnswer.INCOME_CATEGORY: {"income_category_id": category.id},
+            RuleAnswer.CARD_ITEM: {"card_item": CardItemKindEnum.FEE},
             RuleAnswer.NEVER: {},
             RuleAnswer.ALWAYS_ASK: {},
         }
@@ -209,14 +247,19 @@ class TestTheFiveAnswersRoundTrip:
         STORED correctly and RECEIPTED as *ask me every time* -- telling the
         owner they said something they did not.  **That fall-through is a raise
         since plan step ``bank_import:X-gj-2a``**, and this case is what makes
-        it a test failure rather than a 500.  The round trip above catches the storage half; this catches the
-        sentence, which is the half the owner reads.  Named by adversarial
-        review 2026-08-26.
+        it a test failure rather than a 500.  The round trip above catches the
+        storage half; this catches the sentence, which is the half the owner
+        reads.  Named by adversarial review 2026-08-26.
 
-        Distinct sentences rather than four literals, because what has to hold
+        Distinct sentences rather than a literal each, because what has to hold
         is that no two answers report the same thing, not what any one of them
-        says.
+        says.  **Asked of a credit card**, the one account every answer can be
+        given on: a card's own item is refused anywhere else (step#1247).
         """
+        card = create_account_of_type(
+            seed_user, db.session, "Credit Card", "Everyday Card",
+            anchor_balance=Decimal("-100.00"),
+        )
         envelope = a_transaction(
             seed_user, name="Groceries", is_envelope=True,
         )
@@ -227,6 +270,7 @@ class TestTheFiveAnswersRoundTrip:
                 "envelope_name": "Lowe's", "category_id": category.id,
             },
             RuleAnswer.INCOME_CATEGORY: {"income_category_id": category.id},
+            RuleAnswer.CARD_ITEM: {"card_item": CardItemKindEnum.FEE},
             RuleAnswer.NEVER: {},
             RuleAnswer.ALWAYS_ASK: {},
         }
@@ -238,10 +282,10 @@ class TestTheFiveAnswersRoundTrip:
             recorded = state_rules(
                 (a_statement(
                     seed_user, f"Merchant {answer.value}", answer,
-                    **fields[answer],
+                    account=card, **fields[answer],
                 ),),
                 seed_user["user"].id,
-                seed_user["account"].id,
+                card.id,
             )
             db.session.flush()
             assert recorded.refused == ()
@@ -257,8 +301,8 @@ class TestTheFiveAnswersRoundTrip:
 
         ``state_rules`` is exported from the package, so its input is a public
         contract: a caller that built *never a purchase* while leaving a
-        ``template_id`` on the value would, under a mapping that copied all
-        four columns, store a TEMPLATE row whose own stated answer said
+        ``template_id`` on the value would, under a mapping that copied every
+        column, store a TEMPLATE row whose own stated answer said
         otherwise.  ``ck_merchant_rules_one_answer`` would not catch it --
         template-and-nothing-else is a legal shape -- so the refusal has to be
         that the field is never read.
@@ -273,6 +317,7 @@ class TestTheFiveAnswersRoundTrip:
             envelope_name="Lowe's",
             category_id=seed_user["categories"]["Groceries"].id,
             income_category_id=seed_user["categories"]["Groceries"].id,
+            card_item=CardItemKindEnum.INTEREST,
         ))
 
         assert columns == {
@@ -280,6 +325,7 @@ class TestTheFiveAnswersRoundTrip:
             "envelope_name": None,
             "category_id": None,
             "income_category_id": None,
+            "card_item_kind_id": None,
             "never_a_purchase": True,
         }
 
@@ -421,7 +467,7 @@ class TestWhichPipelineALineEnters:
     could have; it was standing in for the ANSWER.
 
     **Graded as a whole TABLE rather than as cases**, because the failure this
-    shape invites is an uncovered cell rather than a wrong one: a sixth
+    shape invites is an uncovered cell rather than a wrong one: another
     ``RuleAnswer`` added without a decision here would silently take whatever
     the fall-through does, and "no suggestion" is a plausible-looking answer
     that nobody chose.  The round-trip assertion below is the same
@@ -431,7 +477,7 @@ class TestWhichPipelineALineEnters:
 
     #: Every cell of (answer x direction), stated rather than derived, so a new
     #: answer fails the coverage assertion below instead of inheriting a
-    #: default.  ``None`` is the sixth key: no rule at all.
+    #: default.  ``None`` is the last key: no rule at all.
     EXPECTED = {
         (RuleAnswer.TEMPLATE, False): LinePipeline.PURCHASE,
         (RuleAnswer.TEMPLATE, True): LinePipeline.PURCHASE,
@@ -439,6 +485,10 @@ class TestWhichPipelineALineEnters:
         (RuleAnswer.NEW_ENVELOPE, True): LinePipeline.PURCHASE,
         (RuleAnswer.INCOME_CATEGORY, False): LinePipeline.PURCHASE,
         (RuleAnswer.INCOME_CATEGORY, True): LinePipeline.INCOME,
+        # A card's own item claims money OUT alone: money in is what the
+        # account says unclaimed money is, a refund on a card (step#1247).
+        (RuleAnswer.CARD_ITEM, False): LinePipeline.PURCHASE,
+        (RuleAnswer.CARD_ITEM, True): LinePipeline.INCOME,
         (RuleAnswer.NEVER, False): LinePipeline.PURCHASE,
         (RuleAnswer.NEVER, True): LinePipeline.INCOME,
         (RuleAnswer.ALWAYS_ASK, False): LinePipeline.PURCHASE,
@@ -498,7 +548,7 @@ class TestWhichPipelineALineEnters:
 
         assert moved == {
             (RuleAnswer.NEVER, True), (RuleAnswer.ALWAYS_ASK, True),
-            (None, True),
+            (RuleAnswer.CARD_ITEM, True), (None, True),
         }
 
     def test_a_CONTAINER_answer_is_what_makes_an_inflow_a_purchase(self):

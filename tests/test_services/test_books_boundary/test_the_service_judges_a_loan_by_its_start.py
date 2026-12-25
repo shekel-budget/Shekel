@@ -28,7 +28,6 @@ from app import ref_cache
 from app.enums import AcctTypeEnum
 from app.exceptions import ValidationError
 from app.models.account import Account
-from app.models.transaction_entry import TransactionEntry
 from app.services.cash_ledger import (
     BooksStart,
     BooksStartKind,
@@ -38,6 +37,7 @@ from app.services.cash_ledger import (
     reject_movement_before_books_open,
     required_books_start,
 )
+from tests._events import all_events, side_on
 from tests._test_helpers import (
     account_never_asserted,
     capture_sql_statements,
@@ -348,10 +348,8 @@ class TestTheMovementRefusalJudgesALoanByItsStart:
             )
             db.session.commit()
 
-            legs = db.session.query(TransactionEntry.settled_on).filter(
-                TransactionEntry.account_id == loan.id,
-            ).all()
-            assert legs == [(_BETWEEN,)]
+            [moved] = all_events()
+            assert side_on(moved, loan).bank_day.day == _BETWEEN
 
     def test_a_payment_settled_on_the_origination_is_refused_before_commit(
         self, app, db, seed_user, seed_periods,
@@ -371,9 +369,7 @@ class TestTheMovementRefusalJudgesALoanByItsStart:
                 )
             db.session.rollback()
 
-            assert db.session.query(TransactionEntry).filter(
-                TransactionEntry.account_id == loan.id,
-            ).count() == 0
+            assert not all_events()
 
 
 class TestEachStartsRefusalNamesItsOwnDoor:
@@ -423,9 +419,7 @@ class TestEachStartsRefusalNamesItsOwnDoor:
                 "its own page, entering the day it started as its origination "
                 "date: its books then start on that day."
             )
-            assert db.session.query(TransactionEntry).filter(
-                TransactionEntry.account_id == account.id,
-            ).count() == 0
+            assert not all_events()
 
     def test_a_cash_account_keeps_the_restate_sentence(
         self, app, db, seed_user,

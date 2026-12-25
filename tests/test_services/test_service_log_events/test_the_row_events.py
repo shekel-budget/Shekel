@@ -27,6 +27,7 @@ from app.utils.log_events import (
     EVT_ENTRY_UPDATED,
     EVT_TRANSACTION_SETTLED_FROM_ENTRIES,
 )
+from tests._events import event, events_of, payment_of
 from tests._test_helpers import add_txn, typed
 from tests.test_services.test_reconcile_service._helpers import _statement
 
@@ -55,7 +56,7 @@ class TestCreditWorkflowLogging:
             assert record.user_id == seed_user["user"].id
             assert record.transaction_id == _projected_expense.id
             assert record.card_account_id == card.id
-            assert record.settled_on == row.settled_on.isoformat()
+            assert record.settled_on == payment_of(row).happened_on.isoformat()
             assert record.amount == "50.00"
 
     @pytest.mark.parametrize("door", ["undo_payment", "status_projected"])
@@ -106,7 +107,7 @@ class TestCreditWorkflowLogging:
                 transaction_service.undo_payment(row)
 
             assert cap.find(EVT_CREDIT_UNMARKED) is None
-            assert row.entries == []
+            assert not events_of(row)
             assert row.account_id == card.id
 
 
@@ -281,7 +282,7 @@ class TestReconcileServiceLogging:
 
         assert count == 0
         assert cap.find(EVT_ENTRIES_SETTLED_DAY_RECORDED) is None
-        assert entry.settled_on is None
+        assert event(entry.id).side.bank_day is None
 
 
 # ── Entry credit workflow ──────────────────────────────────────────

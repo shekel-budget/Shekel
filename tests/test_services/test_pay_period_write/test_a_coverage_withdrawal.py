@@ -17,6 +17,7 @@ from app.services import (
     pay_schedule_service,
     transfer_service,
 )
+from tests._events import event_of, payment_of, side_on
 from tests._test_helpers import (
     rhythm_of,
     add_txn,
@@ -24,7 +25,6 @@ from tests._test_helpers import (
     create_savings_account,
     freeze_today,
     record_paydays_across_a_hole,
-    transfer_side_settle_day,
 )
 from app.models.amount_ownership import AmountOwnership
 
@@ -161,7 +161,7 @@ class TestACoverageWithdrawalIsAccepted:
             assert survivor is not None
             assert survivor.pay_period_id == home_period_id
             # The settle day is now outside every paycheck, and untouched.
-            assert survivor.settled_on == date(2026, 6, 15)
+            assert payment_of(survivor).happened_on == date(2026, 6, 15)
 
     def test_a_truncate_that_strands_NOTHING_is_accepted(
         self, app, db, seed_user, seed_periods, monkeypatch,
@@ -262,9 +262,10 @@ class TestACoverageWithdrawalIsAccepted:
             assert _paydays(user_id)[-1] == (
                 self._LAST_PAYDAY, self._LAST_COVERED, 9,
             )
-            assert db.session.get(Transfer, xfer_id) is not None
+            stranded = db.session.get(Transfer, xfer_id)
+            assert stranded is not None
             assert {
-                transfer_side_settle_day(db.session, xfer_id, account_id).day
+                side_on(event_of(stranded), account_id).bank_day.day
                 for account_id in (seed_user["account"].id, savings.id)
             } == {date(2026, 6, 15)}
 
@@ -380,7 +381,7 @@ class TestACoverageWithdrawalIsAccepted:
             # append, so the settle day below is now covered by nothing.
             assert rows[-2] == (self._LAST_PAYDAY, date(2026, 5, 10), 9)
             survivor = db.session.get(Transaction, row_id)
-            assert survivor.settled_on == date(2026, 5, 18)
+            assert payment_of(survivor).happened_on == date(2026, 5, 18)
             assert not any(
                 start <= date(2026, 5, 18) <= end for start, end, _index in rows
             )

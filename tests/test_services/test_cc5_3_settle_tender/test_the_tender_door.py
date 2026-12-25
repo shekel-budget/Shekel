@@ -10,7 +10,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
@@ -19,6 +19,7 @@ from app.services.ledger_lines import linked_key
 from app.services.row_valuation import settled_figure
 from app.services.transaction_service import settle_transaction
 from app.utils.dates import display_today
+from tests._events import events_of, payment_of, purchases_of
 from tests._ledger_reads import ledger_net
 from tests._test_helpers import (
     create_account_of_type,
@@ -32,7 +33,7 @@ from ._helpers import (
     _HOTEL,
     _card,
     _hotel_bill,
-    _movement,
+    _payment,
     _revert,
     _per_day,
     _latest_anchor,
@@ -57,7 +58,7 @@ class TestASettleBooksOnTheTender:
             txn = _hotel_bill(seed_user, seed_periods[0])
             settle_transaction(txn)
             db.session.commit()
-            assert _movement(txn).account_id == txn.account_id
+            assert _payment(txn).side.account_id == txn.account_id
 
     def test_a_bill_charged_to_the_card_holds_its_movement_on_the_card(
         self, app, seed_user, seed_periods,
@@ -92,20 +93,16 @@ class TestASettleBooksOnTheTender:
             )
             db.session.commit()
 
-            movement = _movement(txn)
+            payment = _payment(txn)
             assert txn.account_id == checking.id
-            assert movement.account_id == card.id
-            assert movement.owner_id == txn.user_id
-            assert movement.amount == _HOTEL
-            assert movement.settled_on == txn.settled_on
-            assert txn.settled_on is not None
-            assert movement.settled_day_basis_id == ref_cache.settled_day_basis_id(
-                SettledDayBasisEnum.ENTERED,
-            )
+            assert payment.side.account_id == card.id
+            assert payment.record.owner_id == txn.user_id
+            assert payment.amount == _HOTEL
+            assert txn.settled_on == payment.happened_on == display_today()
             on_the_card = _per_day(card.id, scenario_id)
             on_checking = _per_day(checking.id, scenario_id)
-            assert on_the_card[txn.settled_on] == -_HOTEL
-            assert txn.settled_on not in on_checking
+            assert on_the_card[payment.happened_on] == -_HOTEL
+            assert payment.happened_on not in on_checking
             assert ledger_net(db.session, card_ledger, scenario_id) - card_before == -_HOTEL
             assert ledger_net(db.session, checking_ledger, scenario_id) == checking_before
             assert settled_figure(txn) == _HOTEL
@@ -119,7 +116,7 @@ class TestASettleBooksOnTheTender:
             txn = _hotel_bill(seed_user, seed_periods[0])
             settle_transaction(txn, tender_account_id=txn.account_id)
             db.session.commit()
-            assert _movement(txn).account_id == txn.account_id
+            assert _payment(txn).side.account_id == txn.account_id
 
     def test_a_row_on_savings_may_be_paid_from_checking(
         self, app, seed_user, seed_periods,
@@ -138,7 +135,7 @@ class TestASettleBooksOnTheTender:
             txn = _hotel_bill(seed_user, seed_periods[0], account=savings)
             settle_transaction(txn, tender_account_id=checking.id)
             db.session.commit()
-            assert _movement(txn).account_id == checking.id
+            assert _payment(txn).side.account_id == checking.id
 
 
 class TestTheTenderGate:
@@ -160,8 +157,7 @@ class TestTheTenderGate:
         db.session.expire_all()
         fresh = db.session.get(Transaction, txn.id)
         assert fresh.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-        assert fresh.settled_on is None
-        assert fresh.covering_movements == []
+        assert not events_of(fresh)
 
     def test_another_owners_account_is_not_found(
         self, app, seed_user, seed_periods, second_user,
@@ -275,7 +271,7 @@ class TestTheTenderGate:
                 settle_transaction(txn, tender_account_id=account.id)
                 db.session.commit()
                 assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
-                assert _movement(txn).account_id == account.id
+                assert _payment(txn).side.account_id == account.id
 
     def test_a_foreign_tender_on_a_replayed_settle_is_still_a_404(
         self, app, seed_user, seed_periods, second_user,
@@ -312,20 +308,20 @@ class TestAnUndoForgetsTheTender:
             txn = _hotel_bill(seed_user, seed_periods[0], account=savings)
             settle_transaction(txn, tender_account_id=checking.id)
             db.session.commit()
-            first_id = _movement(txn).id
+            first_ref = _payment(txn).ref
 
             _revert(txn)
-            assert txn.entries == []
+            assert not events_of(txn)
             assert status_seam.tender_account_id_of(txn) == savings.id
 
             settle_transaction(txn)
             db.session.commit()
-            movement = _movement(txn)
-            assert movement.id != first_id
-            assert movement.account_id == savings.id
+            payment = _payment(txn)
+            assert payment.ref != first_ref
+            assert payment.side.account_id == savings.id
             scenario_id = txn.scenario_id
-            assert _per_day(savings.id, scenario_id)[txn.settled_on] == -_HOTEL
-            assert txn.settled_on not in _per_day(checking.id, scenario_id)
+            assert _per_day(savings.id, scenario_id)[payment.happened_on] == -_HOTEL
+            assert payment.happened_on not in _per_day(checking.id, scenario_id)
 
     def test_naming_the_tender_again_books_there_again(
         self, app, seed_user, seed_periods,
@@ -341,10 +337,11 @@ class TestAnUndoForgetsTheTender:
 
             settle_transaction(txn, tender_account_id=checking.id)
             db.session.commit()
-            assert _movement(txn).account_id == checking.id
+            payment = _payment(txn)
+            assert payment.side.account_id == checking.id
             scenario_id = txn.scenario_id
-            assert _per_day(checking.id, scenario_id)[txn.settled_on] == -_HOTEL
-            assert txn.settled_on not in _per_day(savings.id, scenario_id)
+            assert _per_day(checking.id, scenario_id)[payment.happened_on] == -_HOTEL
+            assert payment.happened_on not in _per_day(savings.id, scenario_id)
 
     def test_a_row_holding_no_record_defaults_to_its_own_account(
         self, app, seed_user, seed_periods,
@@ -385,25 +382,25 @@ class TestATenderCorrectionOnASettledRow:
             settle_transaction(txn)
             status_seam.record_clearing(txn, _latest_anchor(checking.id).id)
             db.session.commit()
-            movement = _movement(txn)
-            assert movement.reconciled_by_id is not None
+            payment = _payment(txn)
+            assert payment.side.in_balance_id is not None
             assert txn.reconciled_by_id is not None
             # The $1,000.00 its link names already had the $120.00 (step#6768's
             # Decision on anything marked as in a typed balance): 1000 - 1000 = 0.
             assert ledger_net(db.session, checking_ledger, scenario_id) == checking_before
-            first_id, version_before = movement.id, txn.version_id
+            before, version_before = (payment.ref, payment.happened_on), txn.version_id
 
             _correct_tender(txn, savings.id)
 
-            movement = _movement(txn)
-            assert movement.id == first_id
-            assert movement.account_id == savings.id
-            assert movement.reconciled_by_id is None
+            payment = _payment(txn)
+            assert payment.side.account_id == savings.id
+            assert payment.side.in_balance_id is None
             assert txn.reconciled_by_id is None
             assert txn.version_id == version_before + 1
-            assert movement.settled_on == txn.settled_on
-            assert _per_day(savings.id, scenario_id)[txn.settled_on] == -_HOTEL
-            assert txn.settled_on not in _per_day(checking.id, scenario_id)
+            assert (payment.ref, payment.happened_on) == before
+            assert txn.settled_on == payment.happened_on
+            assert _per_day(savings.id, scenario_id)[payment.happened_on] == -_HOTEL
+            assert payment.happened_on not in _per_day(checking.id, scenario_id)
             assert ledger_net(db.session, checking_ledger, scenario_id) == checking_before
             assert (
                 ledger_net(db.session, savings_ledger, scenario_id) - savings_before
@@ -426,9 +423,9 @@ class TestATenderCorrectionOnASettledRow:
 
             _correct_tender(txn, checking.id)
 
-            movement = _movement(txn)
-            assert movement.account_id == checking.id
-            assert movement.reconciled_by_id == anchor_id
+            payment = _payment(txn)
+            assert payment.side.account_id == checking.id
+            assert payment.side.in_balance_id == anchor_id
             assert txn.reconciled_by_id == anchor_id
             assert txn.version_id == version_before
 
@@ -453,7 +450,7 @@ class TestATenderCorrectionOnASettledRow:
             db.session.expire_all()
             fresh = db.session.get(Transaction, txn.id)
             assert fresh.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert _movement(fresh).account_id == checking.id
+            assert _payment(fresh).side.account_id == checking.id
 
             transaction_service.apply_requested_status(
                 fresh, projected,
@@ -461,7 +458,7 @@ class TestATenderCorrectionOnASettledRow:
             )
             db.session.commit()
             assert fresh.status_id == projected
-            assert fresh.entries == []
+            assert not events_of(fresh)
 
     def test_a_tender_on_a_row_settled_from_its_purchases_is_refused(
         self, app, seed_user, seed_periods,
@@ -497,7 +494,7 @@ class TestATenderCorrectionOnASettledRow:
             txn = _hotel_bill(seed_user, seed_periods[0])
             settle_transaction(txn, submitted=typed(Decimal("0.00")))
             db.session.commit()
-            assert txn.covering_movements == []
+            assert payment_of(txn) is None
             with pytest.raises(ValidationError, match=re.escape(
                 "Hotel was closed at $0.00, so it has no payment to move to Savings. "
                 "Type the amount that moved too."
@@ -531,4 +528,4 @@ class TestATenderCorrectionOnASettledRow:
             db.session.commit()
             assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
             assert txn.covering_movements == []
-            assert [e.account_id for e in txn.purchases] == [txn.account_id]
+            assert [one.side.account_id for one in purchases_of(txn)] == [txn.account_id]

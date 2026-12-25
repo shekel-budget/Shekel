@@ -13,6 +13,7 @@ from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.services import transaction_service
 from app.services.money_moved import moved_on
+from tests._events import payment_of
 from tests._test_helpers import create_account_of_type, generate_row_of, make_expense_template
 
 
@@ -42,12 +43,11 @@ def _hotel_bill(seed_user, period, *, account=None, is_envelope=False):
     return row
 
 
-def _movement(txn):
-    """Return the row's one covering movement, re-read from the database."""
-    db.session.expire(txn)
-    movements = txn.covering_movements
-    assert len(movements) == 1, f"expected one covering movement, got {len(movements)}"
-    return movements[0]
+def _payment(txn):
+    """Return the row's one payment, as it is stored now."""
+    payment = payment_of(txn)
+    assert payment is not None, "expected one payment, got none"
+    return payment
 
 
 def _revert(txn):

@@ -17,6 +17,7 @@ from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.one_off import state_due_date
 from app.services.row_valuation import settled_figure
+from tests._events import events_of
 from tests._test_helpers import (
     derived_span,
     generate_row_of,
@@ -216,7 +217,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             assert source.pay_period_id == seed_periods[0].id
             assert source.status.is_settled is True
             assert settled_figure(source) == Decimal("30.00")
-            assert [entry.amount for entry in source.entries] == [Decimal("30.00")]
+            assert [one.amount for one in events_of(source)] == [Decimal("30.00")]
             # The leftover's row: the definition's, placed on the target's
             # start, answering it, $0.00 of its own and worth the leftover.
             target_start = derived_span(seed_periods[1]).start_date
@@ -227,7 +228,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             assert placed.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             _assert_rolled_into(placed, "70.00", source, own="0.00")
             assert placed.amount_source_id is None
-            assert placed.entries == []
+            assert not events_of(placed)
 
     def test_a_rule_less_envelopes_leftover_tops_up_a_projected_sibling(
         self, app, db, seed_user, seed_periods,

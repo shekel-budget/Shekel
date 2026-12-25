@@ -13,11 +13,11 @@ from app.models.loan_params import LoanParams
 from app.models.ref import AccountType
 from app.services import account_service
 from app.utils.dates import display_today
+from tests._events import bought
 from tests._test_helpers import (
     generate_row_of,
     insert_origination_rate,
     make_expense_template,
-    purchase_row,
 )
 
 
@@ -72,10 +72,10 @@ def _make_savings_account(seed_user, anchor_balance="500.00"):
 def _make_projected_expense_with_past_dated_entry(seed_user, period, amount):
     """Create a Projected expense with one unobserved past-dated debit entry.
 
-    Used by the two tests that pin what a true-up does NOT do: its
-    ``settled_on`` starts NULL -- the bank has not been seen to take it -- and
-    it must still be NULL afterwards.  Returns the
-    :class:`TransactionEntry` so the caller can re-read that column.
+    Used by the two tests that pin what a true-up does NOT do: the purchase
+    starts with no bank day -- the bank has not been seen to take it -- and
+    it must still have none afterwards.  Returns the purchase as an
+    :class:`~tests._events.Event`, whose ``ref`` the caller re-reads it by.
 
     The envelope is the engine's own row of a priced, repeating definition
     (:func:`generate_row_of`, plan step balance:X-cf) rather than a copy built
@@ -87,12 +87,12 @@ def _make_projected_expense_with_past_dated_entry(seed_user, period, amount):
     )
     txn = generate_row_of(template, period)
 
-    entry = purchase_row(
+    purchase = bought(
         txn, Decimal(amount), display_today() - timedelta(days=1),
         description="Past-dated debit",
     )
     db.session.commit()
-    return entry
+    return purchase
 
 
 # ── Loan Anchor Trueup ────────────────────────────────────────────────

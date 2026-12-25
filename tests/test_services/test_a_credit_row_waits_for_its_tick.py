@@ -23,8 +23,6 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import SettledDayBasisEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
@@ -41,7 +39,7 @@ from app.services.balance_at import (
     records_balance_at,
 )
 from tests._cards import add_savings
-from tests._events import event_of, shown
+from tests._events import BankDay, HowKnown, event_of, events_of, shown
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -100,8 +98,7 @@ def _credit(row, **kwargs):
 def _payment(row):
     """*row*'s one payment, read fresh."""
     db.session.expire_all()
-    [payment] = db.session.get(Transaction, row.id).covering_movements
-    return payment
+    return event_of(row)
 
 
 def _put_on_the_card(seed_user, seed_periods, on):
@@ -187,7 +184,7 @@ class TestItCountsOnTopOfATypedBalance:
         [group] = _offers(seed_user, card).groups
         assert (group.kind, group.charge.amount) == (_DEPOSIT, Decimal("-55.00"))
 
-        assert _tick(_statement(seed_user, card), purchases={_payment(row).id}) == 1
+        assert _tick(_statement(seed_user, card), purchases={_payment(row).ref}) == 1
 
         assert _owed(seed_user, card, _JAN_20) == Decimal("250.00")
 
@@ -213,7 +210,7 @@ class TestATickPutsItInsideThatBalance:
         payment = _put_on_the_card(seed_user, seed_periods, dated)
         _true_up(card, "250.00", _JAN_20)
 
-        assert _tick(_statement(seed_user, card), purchases={payment.id}) == 1
+        assert _tick(_statement(seed_user, card), purchases={payment.ref}) == 1
 
         assert _owed(seed_user, card, _JAN_19) == Decimal(jan_19)
         assert _owed(seed_user, card, _JAN_20) == Decimal("250.00")
@@ -222,21 +219,18 @@ class TestATickPutsItInsideThatBalance:
         assert _checking_after(seed_user) == Decimal("250.00")
 
     def test_the_tick_writes_the_link_and_no_day(self, seed_user, seed_periods):
-        """Dated Jan 18, ticked on Jan 20's balance: still Jan 18, still the owner's word."""
+        """Dated Jan 18, ticked on Jan 20's balance: still Jan 18, and in that balance."""
         card = _card(seed_user)
         payment = _put_on_the_card(seed_user, seed_periods, _JAN_18)
         _true_up(card, "250.00", _JAN_20)
         statement = _statement(seed_user, card)
 
-        assert _tick(statement, purchases={payment.id}) == 1
+        assert _tick(statement, purchases={payment.ref}) == 1
 
         row = db.session.query(Transaction).filter_by(name="Pharmacy").one()
-        [payment] = row.covering_movements
-        entered = ref_cache.settled_day_basis_id(SettledDayBasisEnum.ENTERED)
-        assert payment.reconciled_by_id == cash_ledger.governing_anchor(card.id).anchor_id
-        assert (payment.settled_on, payment.settled_day_basis_id) == (_JAN_18, entered)
-        assert payment.purchased_on == _JAN_18
-        assert (row.settled_on, row.settled_day_basis_id) == (_JAN_18, entered)
+        took = event_of(row).side
+        assert took.in_balance_id == cash_ledger.governing_anchor(card.id).anchor_id
+        assert took.bank_day == BankDay(_JAN_18, HowKnown.BALANCE)
 
     def test_ticked_on_a_later_balance_the_days_between_keep_it(
         self, seed_user, seed_periods,
@@ -251,7 +245,7 @@ class TestATickPutsItInsideThatBalance:
             Decimal("305.00"), Decimal("305.00"), Decimal("360.00"),
         ]
 
-        assert _tick(_statement(seed_user, card), purchases={payment.id}) == 1
+        assert _tick(_statement(seed_user, card), purchases={payment.ref}) == 1
 
         assert [_owed(seed_user, card, day) for day in days] == [Decimal("305.00")] * 3
 
@@ -263,16 +257,16 @@ class TestATickPutsItInsideThatBalance:
         card = _card(seed_user)
         payment = _put_on_the_card(seed_user, seed_periods, _JAN_18)
         _true_up(card, "250.00", _JAN_20)
-        _tick(_statement(seed_user, card), purchases={payment.id})
+        _tick(_statement(seed_user, card), purchases={payment.ref})
         row = db.session.query(Transaction).filter_by(name="Pharmacy").one()
 
         transaction_service.undo_payment(row)
         db.session.commit()
 
-        assert row.entries == []
+        assert not events_of(row)
         assert _owed(seed_user, card, _JAN_20) == Decimal("250.00")
 
-        assert _credit(row).reconciled_by_id is None
+        assert _credit(row).side.in_balance_id is None
         assert _owed(seed_user, card, _JAN_20) == Decimal("305.00")
         assert _offers(seed_user, card).purchase_total == Decimal("55.00")
 
@@ -300,7 +294,7 @@ class TestATickPutsItInsideThatBalance:
             ]
 
         assert _adds_up() == [True] * 5
-        _tick(_statement(seed_user, card), purchases={payment.id})
+        _tick(_statement(seed_user, card), purchases={payment.ref})
         assert _adds_up() == [True] * 5
 
 
@@ -320,7 +314,7 @@ class TestTheListOffersIt:
         )
         assert group.settle is None
         assert group.charge == reconcile_service.OutstandingPurchase(
-            entry_id=payment.id, purchased_on=_JAN_18, description="Pharmacy",
+            entry_id=payment.ref, purchased_on=_JAN_18, description="Pharmacy",
             amount=Decimal("55.00"), kind=_BILL,
         )
 
@@ -351,11 +345,11 @@ class TestTheListOffersIt:
         card = _card(seed_user)
         payment = _put_on_the_card(seed_user, seed_periods, _JAN_18)
         _true_up(card, "250.00", _JAN_20)
-        _tick(_statement(seed_user, card), purchases={payment.id})
+        _tick(_statement(seed_user, card), purchases={payment.ref})
         _true_up(card, "300.00", _JAN_22)
 
         assert _offers(seed_user, card).is_empty
-        assert _tick(_statement(seed_user, card), purchases={payment.id}) == 0
+        assert _tick(_statement(seed_user, card), purchases={payment.ref}) == 0
         assert _owed(seed_user, card, _JAN_22) == Decimal("300.00")
 
 

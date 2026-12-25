@@ -240,8 +240,9 @@ class TestThePlannedTier:
             Decimal("200.00"),
         )
         txn.due_date = date(2026, 4, 5)
-        bought(txn, Decimal("120.00"), date(2026, 3, 19))
-        mark_purchase_settled(db.session, account, txn.entries[0])
+        mark_purchase_settled(
+            db.session, account, bought(txn, Decimal("120.00"), date(2026, 3, 19)),
+        )
         db.session.commit()
 
         folded = _fold(account, scenario, [
@@ -303,8 +304,9 @@ class TestThePlannedTier:
             Decimal("200.00"),
         )
         txn.due_date = date(2026, 4, 5)
-        bought(txn, Decimal("120.00"), date(2026, 3, 19))
-        mark_purchase_settled(db.session, account, txn.entries[0])
+        mark_purchase_settled(
+            db.session, account, bought(txn, Decimal("120.00"), date(2026, 3, 19)),
+        )
         db.session.commit()
 
         # The purchase (03-19) is NINE DAYS after the reader's as_of.

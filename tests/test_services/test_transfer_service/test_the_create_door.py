@@ -18,13 +18,13 @@ from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.amount_ownership import derived_ownership
 from app.exceptions import NotFoundError, ValidationError
+from tests._events import events_of
 from tests._test_helpers import (
     create_loan_account,
     generate_transfer_of,
     record_paydays_across_a_hole,
     rhythm_of,
     transfer_amount,
-    transfer_side_record,
 )
 from app.models.amount_ownership import AmountOwnership
 
@@ -38,7 +38,7 @@ class TestCreateTransfer:
     """Tests for transfer_service.create_transfer."""
 
     def test_produces_one_transfer_with_correct_fields(
-        self, app, db, transfer_data,
+        self, app, transfer_data,
     ):
         """create_transfer writes ONE row, the transfer, carrying the spec's fields.
 
@@ -74,10 +74,7 @@ class TestCreateTransfer:
             assert row.is_deleted is False
             assert row.from_account_id == td["account"].id
             assert row.to_account_id == td["savings_account"].id
-            for account_id in (row.from_account_id, row.to_account_id):
-                assert transfer_side_record(
-                    db.session, xfer_id, account_id,
-                ) is None
+            assert not events_of(row)
 
     def test_with_category(self, app, transfer_data):
         """The transfer files under the user-selected category.

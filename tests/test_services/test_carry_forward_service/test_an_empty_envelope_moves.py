@@ -28,6 +28,7 @@ from app.services import (
 from app.services.balance_at import BalanceContext
 from app.services.one_off import state_due_date
 from app.services.row_valuation import settled_figure
+from tests._events import events_of, purchases_of
 from tests._test_helpers import (
     derived_span,
     generate_row_of,
@@ -130,11 +131,11 @@ class TestOneEmptyRowFollowsTheSpentEnvelope:
             spent, empty = _spent_then_carried(seed_user, seed_periods)
             _carry(seed_user, seed_periods[1], seed_periods[2])
             errant = next(
-                entry for entry in spent.entries
-                if entry.amount == Decimal("40.00")
+                one for one in purchases_of(spent)
+                if one.amount == Decimal("40.00")
             )
 
-            entry_service.delete_entry(errant.id, seed_user["user"].id)
+            entry_service.delete_entry(errant.ref, seed_user["user"].id)
             db.session.commit()
 
             assert empty.pay_period_id == seed_periods[2].id
@@ -155,7 +156,7 @@ class TestOneEmptyRowFollowsTheSpentEnvelope:
             db.session.commit()
             transaction_service.apply_requested_status(paid, projected_id)
             db.session.commit()
-            assert paid.entries == []
+            assert not events_of(paid)
 
             _carry(seed_user, seed_periods[1], seed_periods[2])
 
@@ -268,7 +269,7 @@ class TestItMovesOnlyWhereARowWouldBeCreated:
             assert empty.status.is_settled is True
             _assert_rolled_into(following, "100.00", empty)
 
-            entry_service.delete_entry(errant.id, seed_user["user"].id)
+            entry_service.delete_entry(errant.ref, seed_user["user"].id)
             db.session.commit()
             _assert_rolled_into(following, "140.00", empty)
 

@@ -8,10 +8,10 @@ from decimal import Decimal
 import pytest
 from marshmallow import ValidationError as MarshmallowValidationError
 
-from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from app.schemas.validation import EntryCreateSchema, EntryUpdateSchema
 from app.exceptions import ValidationError
+from tests._events import event
 from tests._test_helpers import typed
 
 
@@ -314,9 +314,7 @@ class TestNeitherHandDoorTakesATypedSign:
             db.session.commit()
 
             assert entry.amount == Decimal("-28.29")
-            assert db.session.get(
-                TransactionEntry, entry.id,
-            ).amount == Decimal("-28.29")
+            assert event(entry.id).amount == Decimal("-28.29")
 
 
 class TestEntryUpdateSchema:

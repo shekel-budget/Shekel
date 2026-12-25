@@ -12,10 +12,10 @@ from sqlalchemy.exc import IntegrityError
 
 from app.models.account import Account, AccountAnchorHistory
 from app.models.ref import AccountType
-from app.models.transaction_entry import TransactionEntry
 from app.services import account_service, cash_anchor_service
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.cash_anchor_service import apply_anchor_true_up
+from tests._events import event
 from tests._test_helpers import current_pay_period
 from app.services import cash_ledger
 
@@ -53,7 +53,7 @@ class TestApplyAnchorTrueUpCommitted:
             # An unrelated past-dated checking debit -- must stay
             # uncleared because the savings true-up does not run the
             # entry reconcile.
-            entry = _make_projected_expense_with_past_dated_entry(
+            purchase = _make_projected_expense_with_past_dated_entry(
                 seed_user, current_period, amount="50.00",
             )
             history_count_before = (
@@ -86,8 +86,7 @@ class TestApplyAnchorTrueUpCommitted:
             # too -- the bulk clear was checking-only -- so this arm is a
             # rename rather than a re-ruling; the checking test beside it is
             # the one whose expectation INVERTED.
-            entry_after = db.session.get(TransactionEntry, entry.id)
-            assert entry_after.settled_on is None, (
+            assert event(purchase.ref).side.bank_day is None, (
                 "A true-up records no posting day on any account's "
                 "purchases (ruling R-DH (d))."
             )
@@ -136,7 +135,7 @@ class TestApplyAnchorTrueUpCommitted:
             current_period = current_pay_period(
                 seed_user["user"].id
             )
-            entry = _make_projected_expense_with_past_dated_entry(
+            purchase = _make_projected_expense_with_past_dated_entry(
                 seed_user, current_period, amount="50.00",
             )
             history_count_before = (
@@ -163,8 +162,7 @@ class TestApplyAnchorTrueUpCommitted:
             )
             assert history_count_after == history_count_before + 1
 
-            entry_after = db.session.get(TransactionEntry, entry.id)
-            assert entry_after.settled_on is None, (
+            assert event(purchase.ref).side.bank_day is None, (
                 "A true-up must record NO posting day: whether the bank has "
                 "taken a purchase is not derivable from a balance reading "
                 "(ruling R-DH (d) / plan step S1-c)."

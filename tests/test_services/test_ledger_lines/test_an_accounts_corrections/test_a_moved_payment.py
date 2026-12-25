@@ -34,6 +34,7 @@ from app.models.account import AccountAnchorHistory
 from app.services import cash_anchor_service, transaction_service
 from app.services.anchor_service import AnchorTrueUpOutcome
 from tests._cards import tick_the_purchases
+from tests._events import payment_of
 from tests._ledger_reads import account_net
 from tests._test_helpers import (
     an_entered_day,
@@ -141,7 +142,7 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
             )
             _db.session.commit()
             tick_the_purchases(card)
-            assert row.covering_movements[0].account_id == card.id
+            assert payment_of(row).side.account_id == card.id
             scenario_id = row.scenario_id
             assert account_net(
                 _db.session, card.id, scenario_id,
@@ -159,7 +160,7 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
             )
             _db.session.commit()
 
-            assert row.covering_movements[0].account_id == checking.id
+            assert payment_of(row).side.account_id == checking.id
             assert account_net(
                 _db.session, card.id, scenario_id,
             ) == Decimal("-500.00")
@@ -209,7 +210,7 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
 
             _move_paid_from(row, savings)
 
-            assert row.covering_movements[0].account_id == savings.id
+            assert payment_of(row).side.account_id == savings.id
             assert account_net(
                 _db.session, checking.id, scenario_id,
             ) == Decimal("1000.00")

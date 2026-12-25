@@ -36,7 +36,7 @@ from app.services.balance_at import BalanceContext, cash_anchor_history
 from app.services.transfer_service import PaymentAnswer
 from app.utils.balance_predicates import is_projected
 from app.utils.dates import display_today
-from tests._events import event_of
+from tests._events import HowKnown, event_of
 from tests._form_controls import press
 from tests._test_helpers import (
     make_every_period_rule,
@@ -765,13 +765,14 @@ class TestAYesTakenBack:
         """The balance is no longer said to have shown it, so the next one's list has it."""
         balance = self._yes_on_jan_10(client, card, extra)
         assert _ends_at(seed_user, card, _JAN_17) == self._IN_IT
-        days = {account: side[:2] for account, side in _sides(extra).items()}
+        before = _sides(extra)
 
         _saved(client, extra, balance_answer=_said(balance, False))
 
         assert extra.after_balance_id == balance
-        assert _sides(extra)[card.id][2] is None
-        assert {account: side[:2] for account, side in _sides(extra).items()} == days
+        checking, now = extra.from_account_id, _sides(extra)
+        assert now[card.id] == (before[card.id][0], HowKnown.OWNER, None)
+        assert now[checking][:2] == before[checking][:2]
         assert _ends_at(seed_user, card, _JAN_17) == self._NOT_IN_IT
 
         after = _typed(card, "600.00")

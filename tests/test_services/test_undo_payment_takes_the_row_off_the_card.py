@@ -23,15 +23,15 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import status_seam, transaction_service
 from app.services.grid_view_service import DrawnStatus, drawn_status
 from app.services.ledger_lines import linked_key
 from tests._cards import DRAWN_CREDIT, DRAWN_PAID
+from tests._events import WhoSaid, event, event_of, events_of, payment_of, share_for
 from tests._ledger_reads import ledger_net
 from tests._test_helpers import an_entered_day, typed
 from tests.test_services.test_card_payment_follows_what_is_owed import _balances, _true_up
@@ -80,14 +80,13 @@ class TestUndoPaymentTakesTheRowOffTheCard:
         """
         _card(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
-        movement_id = status_seam.covering_movement_of(row).id
+        payment_ref = payment_of(row).ref
 
         row = _undo(row)
 
         assert row.status_id == _status(StatusEnum.PROJECTED)
-        assert row.settled_on is None
-        assert row.entries == []
-        assert db.session.get(TransactionEntry, movement_id) is None
+        assert not events_of(row)
+        assert event(payment_ref) is None
         assert drawn_status(row) == DrawnStatus(
             name="Projected", is_settled=False, on_card=False,
         )
@@ -116,7 +115,7 @@ class TestUndoPaymentTakesTheRowOffTheCard:
 
         row = _paid_on(row, _JAN_10)
 
-        assert [m.account_id for m in row.entries] == [seed_user["account"].id]
+        assert event_of(row).side.account_id == seed_user["account"].id
         assert drawn_status(row) == DRAWN_PAID
         assert _balances(seed_user, card, _JAN_10, _JAN_10) == (Decimal("200.00"), _ZERO)
 
@@ -127,8 +126,8 @@ class TestUndoPaymentTakesTheRowOffTheCard:
 
         row = _press(_undo(row))
 
-        movement = status_seam.covering_movement_of(row)
-        assert (movement.account_id, movement.amount, movement.settled_on) == (
+        payment = payment_of(row)
+        assert (payment.side.account_id, payment.amount, payment.happened_on) == (
             card.id, _EIGHT_HUNDRED, _JAN_3,
         )
         assert drawn_status(row) == DRAWN_CREDIT
@@ -153,13 +152,11 @@ class TestUndoPaymentTakesTheRowOffTheCard:
 
         row = _paid_on(_undo(row), _JAN_10)
 
-        movement = status_seam.covering_movement_of(row)
-        assert (movement.account_id, movement.amount) == (
+        payment = payment_of(row)
+        assert (payment.side.account_id, payment.amount) == (
             seed_user["account"].id, _EIGHT_HUNDRED,
         )
-        assert movement.figure_source_id == ref_cache.movement_figure_source_id(
-            MovementFigureSourceEnum.RESOLVED,
-        )
+        assert share_for(payment, row).said_by is WhoSaid.PLAN
         assert _balances(seed_user, card, _JAN_10, _JAN_10) == (Decimal("200.00"), _ZERO)
 
     def test_a_payment_the_cards_statement_cleared_is_taken_away(
@@ -169,14 +166,12 @@ class TestUndoPaymentTakesTheRowOffTheCard:
         card = _card(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
         _true_up(card, "800.00", _JAN_10)
-        payment = status_seam.covering_movement_of(row)
-        assert _tick(_statement(seed_user, card), purchases={payment.id}) == 1
-        assert status_seam.covering_movement_of(row).reconciled_by_id is not None
+        assert _tick(_statement(seed_user, card), purchases={payment_of(row).ref}) == 1
+        assert payment_of(row).side.in_balance_id is not None
 
         row = _undo(row)
 
-        assert row.entries == []
-        assert row.reconciled_by_id is None
+        assert not events_of(row)
         assert row.status_id == _status(StatusEnum.PROJECTED)
 
     def test_the_posted_ledger_follows_the_payment(self, seed_user, seed_periods):
@@ -220,7 +215,7 @@ class TestUndoPaymentTakesTheRowOffTheCard:
         db.session.expire_all()
         row = db.session.get(Transaction, row.id)
         assert row.status_id == _status(StatusEnum.PROJECTED)
-        assert row.entries == []
+        assert not events_of(row)
 
 
 class TestABillThatLivesOnTheCard:
@@ -244,7 +239,7 @@ class TestABillThatLivesOnTheCard:
         row = _undo(row)
 
         assert row.status_id == _status(StatusEnum.PROJECTED)
-        assert row.entries == []
+        assert not events_of(row)
         assert status_seam.tender_account_id_of(row) == card.id
         assert _balances(seed_user, card, _JAN_10, _JAN_3)[1] == Decimal("-800.00")
 
@@ -272,7 +267,7 @@ class TestARowNotOnACard:
         row = _undo(row)
 
         assert row.status_id == _status(StatusEnum.PROJECTED)
-        assert (row.settled_on, row.entries) == (None, [])
+        assert not events_of(row)
         assert _balances(seed_user, card, _JAN_10, _JAN_10) == (Decimal("1000.00"), _ZERO)
 
     def test_a_cancelled_row_is_refused_and_stays_cancelled(self, seed_user, seed_periods):

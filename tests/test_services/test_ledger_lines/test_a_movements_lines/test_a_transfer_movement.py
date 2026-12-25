@@ -9,8 +9,8 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db as _db
-from app.models.transaction_entry import TransactionEntry
 from app.utils.dates import display_today
+from tests._events import event_of
 from tests._ledger_reads import account_net
 from tests._records_oracle import settled_transfer_effect
 from tests._test_helpers import (
@@ -89,10 +89,9 @@ class TestATransferMovementIsReadUnderItsLeg:
             assert f"transfer {transfer.id} " in str(caught.value)
             _db.session.expire_all()
             assert transfer.is_deleted is False
-            assert _db.session.query(TransactionEntry).filter(
-                (TransactionEntry.expense_transfer_id == transfer.id)
-                | (TransactionEntry.income_transfer_id == transfer.id),
-            ).count() == 2
+            assert [side.account_id for side in event_of(transfer).sides] == [
+                checking.id, savings.id,
+            ]
 
     @pytest.mark.usefixtures("db")
     def test_the_oracle_counts_a_dated_leg_whatever_the_transfers_status(
@@ -156,8 +155,6 @@ class TestATransferMovementIsReadUnderItsLeg:
             assert f"transfer {transfer.id} " in str(caught.value)
             _db.session.expire_all()
             assert transfer.status.is_settled
-            assert _db.session.query(TransactionEntry).filter(
-                (TransactionEntry.expense_transfer_id == transfer.id)
-                | (TransactionEntry.income_transfer_id == transfer.id),
-                TransactionEntry.settled_on.isnot(None),
-            ).count() == 2
+            sides = event_of(transfer).sides
+            assert [side.account_id for side in sides] == [checking.id, savings.id]
+            assert all(side.bank_day is not None for side in sides)

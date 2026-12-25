@@ -25,7 +25,7 @@ from app.models.category import Category
 from app.models.ref import Status
 from app.services import transfer_service
 from app.models.amount_ownership import AmountOwnership
-from tests._test_helpers import transfer_side_settle_day
+from tests._events import event_of, side_on
 
 
 # ── Fixture ─────────────────────────────────────────────────────────
@@ -110,9 +110,7 @@ class TestTransferServiceLegalTransitions:
             db.session.refresh(xfer)
             assert xfer.status_id == done_id
             for account_id in (xfer.from_account_id, xfer.to_account_id):
-                assert transfer_side_settle_day(
-                    db.session, xfer.id, account_id,
-                ) is not None
+                assert side_on(event_of(xfer), account_id).bank_day is not None
 
     def test_done_to_projected_revert_propagates(self, app, db, transfer_data):
         """done -> projected (revert) is legal."""

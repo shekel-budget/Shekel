@@ -15,6 +15,7 @@ from app.models.merchant import Merchant
 from app.models.merchant_rule import MerchantRule
 from app.services import status_seam, transaction_service
 from app.services.row_valuation import settled_figure
+from tests._events import payment_of
 from tests._ledger_reads import (
     account_net,
     net_booked_by_day,
@@ -66,7 +67,7 @@ class TestApplyRequestedStatusTheDoorVerb:
             )
 
             assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert txn.settled_on == display_today()
+            assert payment_of(txn).happened_on == display_today()
             # The row's FAMILY (plan step X-bi-3a): the $100.00 is booked under
             # the covering movement the seam wrote, on today, its settle day.
             assert net_booked_by_day(db.session, txn.scenario_id) == {
@@ -126,7 +127,7 @@ class TestApplyRequestedStatusTheDoorVerb:
             )
 
             assert txn.status_id == ref_cache.status_id(StatusEnum.CANCELLED)
-            assert txn.settled_on is None
+            assert payment_of(txn) is None
             assert self._ledger_nets(seed_user["user"].id) == ledger_before
 
     def test_an_illegal_transition_raises_and_posts_nothing(
@@ -230,7 +231,7 @@ class TestTheDoorAppliesTheStatusANDTheCorrection:
         with app.app_context():
             txn = self._settled_row(seed_user, seed_periods[0])
             assert settled_figure(txn) == Decimal("100.00")
-            day = txn.settled_on
+            day = payment_of(txn).happened_on
 
             transaction_service.apply_requested_status(
                 txn, txn.status_id,
@@ -242,7 +243,7 @@ class TestTheDoorAppliesTheStatusANDTheCorrection:
             assert status_seam.recorded_settlement(txn).source is (
                 MovementFigureSourceEnum.TYPED
             )
-            assert txn.settled_on == day, (
+            assert payment_of(txn).happened_on == day, (
                 "a figure correction moved the settle day"
             )
             # The worked-out ledger: what the row's records book, per day.
@@ -271,7 +272,7 @@ class TestTheDoorAppliesTheStatusANDTheCorrection:
             # The LEDGER before, from the worked-out lines rather than the row --
             # see the archive test for why the row-tier reader is not an oracle.
             ledger_before = net_booked_by_day(db.session, txn.scenario_id)
-            assert ledger_before == {txn.settled_on: Decimal("100.00")}
+            assert ledger_before == {payment_of(txn).happened_on: Decimal("100.00")}
 
             with pytest.raises(ValidationError) as exc:
                 transaction_service.apply_requested_status(

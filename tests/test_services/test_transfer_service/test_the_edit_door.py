@@ -15,14 +15,12 @@ from app.models.ref import Status
 from app.services import transfer_service
 from app.utils.dates import display_today
 from app.exceptions import NotFoundError, ValidationError
+from tests._events import event_of, events_of, side_on
 from tests._test_helpers import (
     an_entered_day,
     on_both_sides,
     record_paydays_across_a_hole,
     rhythm_of,
-    transfer_side_figure,
-    transfer_side_record,
-    transfer_side_settle_day,
     typed,
 )
 from app.models.amount_ownership import AmountOwnership
@@ -61,13 +59,12 @@ class TestUpdateTransfer:
             assert _reread(xfer_id).amount == Decimal("400.00")
 
     def test_a_paid_edit_settles_the_transfer_and_dates_both_sides_records(
-        self, app, db, transfer_data,
+        self, app, transfer_data,
     ):
         """Marking Paid writes Paid on the transfer's row and a dated record on each side.
 
-        The transfer's status is the one status; each side's payment record
-        is the one thing still stored per side, read by its own SQL
-        (:func:`tests._test_helpers.transfer_side_settle_day`), where each
+        The transfer's status is the one status; the day is the one thing
+        still held per side (:func:`tests._events.side_on`), where each
         shadow said Paid until plan step ``balance:X-bi-6-4d-2`` (ruling
         R-BAL167 class 1).  The row is re-read from the database since that
         step's checkpoint 2e-2b-1b-1 (ruling R-BAL290 part 1).  The one copy
@@ -86,11 +83,11 @@ class TestUpdateTransfer:
                 xfer_id, td["user"].id, status_id=paid_id,
             )
 
-            assert _reread(xfer_id).status_id == paid_id
+            row = _reread(xfer_id)
+            assert row.status_id == paid_id
+            moved = event_of(row)
             for account_id in sides:
-                assert transfer_side_settle_day(
-                    db.session, xfer_id, account_id,
-                ) is not None
+                assert side_on(moved, account_id).bank_day is not None
 
     def test_a_period_edit_writes_the_transfers_period(self, app, transfer_data):
         """A period edit writes the new period on the transfer's row.
@@ -175,7 +172,7 @@ class TestUpdateTransfer:
             row = _reread(xfer_id)
             assert (row.notes, row.amount) == ("Updated notes", Decimal("250.00"))
 
-    def test_a_figure_on_an_UNSETTLED_transfer_is_REFUSED(self, app, db, transfer_data):
+    def test_a_figure_on_an_UNSETTLED_transfer_is_REFUSED(self, app, transfer_data):
         """A figure records a settle, so an unsettled pair cannot be handed one.
 
         **This asserted the opposite until plan step X-au-c3** -- an
@@ -204,10 +201,7 @@ class TestUpdateTransfer:
                     xfer.id, td["user"].id, figure=typed(Decimal("245.00"))
                 )
 
-            for account_id in (xfer.from_account_id, xfer.to_account_id):
-                assert transfer_side_record(
-                    db.session, xfer.id, account_id,
-                ) is None
+            assert not events_of(xfer)
 
     def test_an_override_edit_flags_the_transfer(self, app, transfer_data):
         """An override edit writes the flag on the transfer's row.
@@ -359,17 +353,13 @@ class TestUpdateTransfer:
         with app.app_context():
             td = transfer_data
             xfer = _create_basic_transfer(td)
-            sides = (xfer.from_account_id, xfer.to_account_id)
 
             transfer_service.update_transfer(
                 xfer.id, td["user"].id,
                 status_id=ref_cache.status_id(StatusEnum.DONE),
                 figure=typed(Decimal("100")),
             )
-            for account_id in sides:
-                assert transfer_side_figure(
-                    db.session, xfer.id, account_id,
-                ) == Decimal("100")
+            assert event_of(xfer).amount == Decimal("100")
 
             transfer_service.update_transfer(
                 xfer.id, td["user"].id,
@@ -377,8 +367,7 @@ class TestUpdateTransfer:
             )
 
             db.session.expire_all()
-            for account_id in sides:
-                assert transfer_side_record(db.session, xfer.id, account_id) is None
+            assert not events_of(xfer)
             assert (xfer.settled_figure, xfer.settled_figure_source_id) == (None, None)
 
     def test_settle_day_defaults_to_today_when_omitted(
@@ -405,10 +394,10 @@ class TestUpdateTransfer:
             )
             db.session.flush()
 
+            moved = event_of(xfer)
             for account_id in (xfer.from_account_id, xfer.to_account_id):
-                record = transfer_side_record(db.session, xfer.id, account_id)
-                assert record is not None and record.settled_on is not None, (
-                    f"The side on account {account_id} has no settled_on "
+                assert side_on(moved, account_id).bank_day is not None, (
+                    f"The side on account {account_id} has no day "
                     f"after settle without explicit kwarg; defense-in-depth "
                     f"failed."
                 )
@@ -450,10 +439,9 @@ class TestUpdateTransfer:
                 ),
             )
             db.session.flush()
+            moved = event_of(xfer)
             for account_id in (xfer.from_account_id, xfer.to_account_id):
-                day = transfer_side_record(
-                    db.session, xfer.id, account_id,
-                ).settled_on
+                day = side_on(moved, account_id).bank_day.day
                 assert day == explicit, (
                     f"The side on account {account_id} took the default day "
                     f"{day} instead of the explicit {explicit}."
@@ -486,27 +474,22 @@ class TestUpdateTransfer:
                 xfer.id, td["user"].id, status_id=done_status.id,
             )
             db.session.flush()
+            moved = event_of(xfer)
             for account_id in sides:
-                assert transfer_side_settle_day(
-                    db.session, xfer.id, account_id,
-                ) is not None
+                assert side_on(moved, account_id).bank_day is not None
 
             # Revert to Projected with no explicit day.
             transfer_service.update_transfer(
                 xfer.id, td["user"].id, status_id=projected_status.id,
             )
             db.session.flush()
-            for account_id in sides:
-                assert transfer_side_settle_day(
-                    db.session, xfer.id, account_id,
-                ) is None, (
-                    f"The side on account {account_id} retained a stale "
-                    f"settle day after revert to Projected; the F-048 "
-                    f"invariant is violated."
-                )
+            assert not events_of(xfer), (
+                "A side retained a stale settle day after revert to "
+                "Projected; the F-048 invariant is violated."
+            )
 
     def test_a_combined_edit_writes_every_field_it_names(
-        self, app, db, transfer_data,
+        self, app, transfer_data,
     ):
         """An amount, Paid and a period in ONE edit land on the row; the settle stores the amount.
 
@@ -519,8 +502,8 @@ class TestUpdateTransfer:
         since plan step ``balance:X-bi-6-4d-2``'s 4d-4 half (rulings
         **R-BAL365**, **R-BAL366**), where each side's record carried a copy
         until then.  The row is re-read from the database and each side's
-        record read by its own SQL
-        (:func:`tests._test_helpers.transfer_side_record`).  Moved here from
+        day is the bank's on that account (:func:`tests._events.side_on`).
+        Moved here from
         the invariant group as ``test_multiple_updates_maintain_invariants``
         at plan step ``balance:X-bi-6-4d-2``'s checkpoint 2e-2b-1b-1 (ruling
         R-BAL290 part 1), where it read both legs' periods and, after the
@@ -554,8 +537,7 @@ class TestUpdateTransfer:
             assert (row.amount, row.status_id, row.pay_period_id) == (
                 Decimal("999.99"), paid_id, period_id,
             )
+            moved = event_of(row)
+            assert moved.amount == Decimal("999.99")
             for account_id in sides:
-                record = transfer_side_record(db.session, xfer_id, account_id)
-                assert (row.settled_figure, record.settled_on is not None) == (
-                    Decimal("999.99"), True,
-                )
+                assert side_on(moved, account_id).bank_day is not None

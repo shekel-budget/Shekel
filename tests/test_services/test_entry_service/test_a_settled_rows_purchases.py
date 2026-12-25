@@ -8,19 +8,15 @@ from decimal import Decimal
 import pytest
 
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from app.exceptions import ValidationError
-from app import ref_cache
-from app.enums import MovementFigureSourceEnum
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
-from tests._events import paid, planted
+from tests._events import WhoSaid, event, paid, planted, purchases_of, share_for
 from tests._test_helpers import (
     typed,
     account_never_asserted,
     an_entered_day,
-    purchases_of,
     reassert_balance_on,
     settle_instant_on,
 )
@@ -85,9 +81,7 @@ class TestTheMarkPurchaseSettledHelperGuardsItsPrecondition:
             assert too_late.isoformat() in message
             assert seed_periods[0].start_date.isoformat() in message
             db.session.expire_all()
-            assert db.session.get(
-                TransactionEntry, entry.id,
-            ).settled_on is None
+            assert event(entry.ref).side.bank_day is None
 
     def test_it_refuses_when_the_account_has_asserted_nothing(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -144,9 +138,7 @@ class TestTheMarkPurchaseSettledHelperGuardsItsPrecondition:
             db.session.commit()
 
             db.session.expire_all()
-            assert db.session.get(
-                TransactionEntry, entry.id,
-            ).settled_on == seed_periods[0].start_date
+            assert event(entry.ref).side.bank_day.day == seed_periods[0].start_date
 
 
 class TestASettledRowsPurchasesFollowItsFigure:
@@ -190,14 +182,13 @@ class TestASettledRowsPurchasesFollowItsFigure:
             assert settled_figure(txn) == Decimal("50.00")
 
             entry_service.update_entry(
-                entry.id, seed_user["user"].id, figure=typed(Decimal("500.00")),
+                entry.ref, seed_user["user"].id, figure=typed(Decimal("500.00")),
             )
             db.session.flush()
 
-            assert entry.amount == Decimal("500.00")
-            assert entry.figure_source_id == ref_cache.movement_figure_source_id(
-                MovementFigureSourceEnum.TYPED,
-            )
+            corrected = event(entry.ref)
+            assert corrected.amount == Decimal("500.00")
+            assert share_for(corrected, txn).said_by is WhoSaid.OWNER
             assert settled_figure(txn) == Decimal("500.00")
             assert txn.covering_movements == []
 
@@ -222,20 +213,22 @@ class TestASettledRowsPurchasesFollowItsFigure:
             )
             self._close(txn)
             assert settled_figure(txn) == Decimal("500.00")
-            entry = db.session.get(TransactionEntry, planted(
+            entry = planted(
                 txn, Decimal("50.00"), date(2026, 1, 5), description="Kroger",
                 reason="the app adds no purchase to a bill paid at a fixed figure",
-            ).ref)
+            )
 
             with pytest.raises(ValidationError, match="records a fixed figure"):
                 entry_service.update_entry(
-                    entry.id, seed_user["user"].id, **change,
+                    entry.ref, seed_user["user"].id, **change,
                 )
 
-            # No rollback: the guard runs BEFORE anything is staged.
-            assert entry.amount == Decimal("50.00")
-            assert entry.settled_on is None
-            assert entry.description == "Kroger"
+            # No rollback: the guard runs BEFORE anything is staged.  The read flushes first,
+            # so a change that was staged would show.
+            left = event(entry.ref)
+            assert left.amount == Decimal("50.00")
+            assert left.side.bank_day is None
+            assert left.description == "Kroger"
 
     def test_delete_of_an_undated_purchase_is_admitted(
         self, app, db, seed_user, seed_entry_template,
@@ -260,11 +253,10 @@ class TestASettledRowsPurchasesFollowItsFigure:
             )
             entry = _make_entry(txn, amount="50.00")
             self._close(txn)
-            entry_id = entry.id
 
-            entry_service.delete_entry(entry_id, seed_user["user"].id)
+            entry_service.delete_entry(entry.ref, seed_user["user"].id)
             db.session.flush()
-            assert db.session.get(TransactionEntry, entry_id) is None
+            assert event(entry.ref) is None
 
     def test_a_row_closed_at_a_fixed_figure_refuses_a_late_purchase(
         self, app, db, seed_user, seed_entry_template,
@@ -294,7 +286,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
 
             assert settled_figure(txn) == recorded_before
             # No purchase landed; the covering movement is not one (X-bi-3a).
-            assert purchases_of(txn.id) == []
+            assert not purchases_of(txn)
 
     def test_the_BANK_POSTING_DAY_is_still_recordable(
         self, app, db, seed_user, seed_entry_template,
@@ -330,21 +322,21 @@ class TestASettledRowsPurchasesFollowItsFigure:
             posted_on = display_today()
 
             entry_service.update_entry(
-                entry.id, seed_user["user"].id, settle_day=an_entered_day(posted_on),
+                entry.ref, seed_user["user"].id, settle_day=an_entered_day(posted_on),
             )
             db.session.flush()
 
-            assert entry.settled_on == posted_on
+            assert event(entry.ref).side.bank_day.day == posted_on
             # What the row COST is untouched.
             assert settled_figure(txn) == recorded_before
 
             # And it can be WITHDRAWN again, which is what "the statement does
             # not actually show it" means.
             entry_service.update_entry(
-                entry.id, seed_user["user"].id, settle_day=None,
+                entry.ref, seed_user["user"].id, settle_day=None,
             )
             db.session.flush()
-            assert entry.settled_on is None
+            assert event(entry.ref).side.bank_day is None
             assert settled_figure(txn) == recorded_before
 
     def test_a_posting_day_edit_that_also_RE_PRICES_lands_whole(
@@ -364,14 +356,15 @@ class TestASettledRowsPurchasesFollowItsFigure:
             posted_on = display_today()
 
             entry_service.update_entry(
-                entry.id, seed_user["user"].id,
+                entry.ref, seed_user["user"].id,
                 settle_day=an_entered_day(posted_on),
                 figure=typed(Decimal("55.00")),
             )
             db.session.flush()
 
-            assert entry.amount == Decimal("55.00")
-            assert entry.settled_on == posted_on
+            corrected = event(entry.ref)
+            assert corrected.amount == Decimal("55.00")
+            assert corrected.side.bank_day.day == posted_on
             assert settled_figure(txn) == Decimal("55.00")
 
     def test_the_PURCHASE_DAY_is_recordable_on_a_closed_row(
@@ -396,11 +389,11 @@ class TestASettledRowsPurchasesFollowItsFigure:
 
             corrected = made_on - timedelta(days=3)
             entry_service.update_entry(
-                entry.id, seed_user["user"].id, purchased_on=corrected,
+                entry.ref, seed_user["user"].id, purchased_on=corrected,
             )
             db.session.flush()
 
-            assert entry.purchased_on == corrected
+            assert event(entry.ref).happened_on == corrected
             # What the row COST is untouched.
             assert settled_figure(txn) == recorded_before
 
@@ -417,9 +410,9 @@ class TestASettledRowsPurchasesFollowItsFigure:
             recorded_before = settled_figure(txn)
 
             entry_service.update_entry(
-                entry.id, seed_user["user"].id, description="Food Lion",
+                entry.ref, seed_user["user"].id, description="Food Lion",
             )
             db.session.flush()
 
-            assert entry.description == "Food Lion"
+            assert event(entry.ref).description == "Food Lion"
             assert settled_figure(txn) == recorded_before

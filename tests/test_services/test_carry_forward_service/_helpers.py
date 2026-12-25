@@ -10,12 +10,12 @@ from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.models.ref import Status
 from app.services import transfer_service
+from tests._events import bought
 from tests._test_helpers import (
     add_txn,
     create_account_of_type,
     make_cadence_rule,
     make_expense_template,
-    purchase_row,
     resolved_amount,
 )
 from tests._test_helpers import clear_the_schedule
@@ -198,11 +198,11 @@ def _assert_rolled_into(target, total, *sources, own=None):
 
 
 def _add_entry(txn, amount, *, description="Test purchase", account=None):
-    """Record a purchase on *txn* and return its stored row.
+    """Record a purchase on *txn* and return it.
 
     *account* is the account the purchase's money moved on, the row's
     when ``None``; a card puts it on the card.
     """
-    return purchase_row(
+    return bought(
         txn, Decimal(amount), date(2026, 1, 5), account=account, description=description,
     )

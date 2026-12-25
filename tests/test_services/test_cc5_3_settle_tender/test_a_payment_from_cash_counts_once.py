@@ -25,7 +25,7 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.services import balance_at
+from app.services import balance_at, status_seam
 from app.services.account_projection import AccountProjectionKind, classify_account
 from app.services.balance_at import BalanceContext
 from app.services.ledger_lines import linked_key
@@ -41,7 +41,7 @@ from tests._test_helpers import (
     make_expense_template,
 )
 
-from ._helpers import _movement
+from ._helpers import _payment
 
 _BILL = Decimal("800.00")
 _OPENING = Decimal("5000.00")
@@ -98,10 +98,12 @@ class TestABillPaidFromAnotherCashAccount:
         """Mark *txn* Paid, then move its payment onto *account*: Paid from that account."""
         settle_transaction(txn)
         db.session.commit()
-        movement = _movement(txn)
-        assert re_point_movement(movement, account.id, day=movement.settled_on, press=None)
+        assert re_point_movement(
+            status_seam.covering_movement_of(txn), account.id,
+            day=_payment(txn).happened_on, press=None,
+        )
         db.session.commit()
-        return _movement(txn)
+        return _payment(txn)
 
     def test_the_paying_account_counts_it_once_and_checking_not_at_all(
         self, app, seed_user, seed_periods, make_account,
@@ -132,10 +134,10 @@ class TestABillPaidFromAnotherCashAccount:
             assert _balance(checking) == checking_start - _BILL
             assert _balance(paying) == _OPENING
 
-            movement = self._paid_from(txn, paying)
+            payment = self._paid_from(txn, paying)
 
-            assert movement.account_id == paying.id
-            assert movement.amount == _BILL
+            assert payment.side.account_id == paying.id
+            assert payment.amount == _BILL
             assert txn.account_id == checking.id
             assert settled_figure(txn) == _BILL
             assert _balance(checking) == checking_start
@@ -159,8 +161,8 @@ class TestABillPaidFromAnotherCashAccount:
             db.session.commit()
             checking_start = _balance(checking)
             txn = self._bill(seed_user, seed_periods)
-            movement = self._paid_from(txn, paying)
-            assert movement.settled_on == _TRUE_UP_AT.date()
+            payment = self._paid_from(txn, paying)
+            assert payment.happened_on == _TRUE_UP_AT.date()
 
             append_balance_assertion(db.session, paying, "4200.00", at=_TRUE_UP_AT)
             append_balance_assertion(db.session, checking, str(checking_start), at=_TRUE_UP_AT)
@@ -195,8 +197,8 @@ class TestABillPaidFromAnotherCashAccount:
             assert _balance(paying) == _OPENING
             txn = self._bill(seed_user, seed_periods)
 
-            movement = self._paid_from(txn, paying)
+            payment = self._paid_from(txn, paying)
 
-            assert movement.settled_on > _BEFORE_AT.date()
+            assert payment.happened_on > _BEFORE_AT.date()
             assert _balance(paying) == Decimal("4200.00")
             assert _balance(checking) == checking_start

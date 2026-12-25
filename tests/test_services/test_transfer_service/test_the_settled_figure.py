@@ -20,10 +20,10 @@ from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db
 from app.services import transfer_service
+from tests._events import Plan, events_of
 from tests._test_helpers import (
     create_savings_account,
     create_settled_transfer,
-    transfer_side_record,
     typed,
 )
 
@@ -44,8 +44,13 @@ def _stored(transfer_id):
     return figure, (None if source_id is None else members[source_id])
 
 
+def _moved(transfer_id):
+    """Return what moved on a transfer: its one event, or nothing."""
+    return events_of(Plan(transfer_id, is_transfer=True))
+
+
 def _settled(seed_user, seed_periods, amount="120.00"):
-    """Settle a ``checking -> savings`` transfer planned at *amount*; return ``(id, savings id)``."""
+    """Settle a ``checking -> savings`` transfer planned at *amount*; return its id."""
     savings = create_savings_account(
         seed_user, db.session, "Savings", Decimal("0.00"),
     )
@@ -54,7 +59,7 @@ def _settled(seed_user, seed_periods, amount="120.00"):
         amount=Decimal(amount),
     )
     db.session.commit()
-    return xfer.id, savings.id
+    return xfer.id
 
 
 def _move(transfer_id, user_id, member, **kwargs):
@@ -71,7 +76,7 @@ class TestTheFigureIsStatedOnce:
     def test_a_settle_then_a_typed_correction(self, app, seed_user, seed_periods):
         """``$120.00`` resolved at the settle; ``$118.40`` typed after the correction."""
         with app.app_context():
-            xfer_id, _ = _settled(seed_user, seed_periods)
+            xfer_id = _settled(seed_user, seed_periods)
             assert _stored(xfer_id) == (
                 Decimal("120.00"), MovementFigureSourceEnum.RESOLVED,
             )
@@ -86,7 +91,7 @@ class TestTheFigureIsStatedOnce:
     def test_a_close_of_nothing_stores_zero(self, app, seed_user, seed_periods):
         """A typed ``$0.00`` stores ``0.00`` and who typed it, with no record either side."""
         with app.app_context():
-            xfer_id, savings_id = _settled(seed_user, seed_periods)
+            xfer_id = _settled(seed_user, seed_periods)
             transfer_service.update_transfer(
                 xfer_id, seed_user["user"].id, figure=typed(Decimal("0")),
             )
@@ -94,7 +99,7 @@ class TestTheFigureIsStatedOnce:
             assert _stored(xfer_id) == (
                 Decimal("0.00"), MovementFigureSourceEnum.TYPED,
             )
-            assert transfer_side_record(db.session, xfer_id, savings_id) is None
+            assert not _moved(xfer_id)
 
 
 class TestAnUndo:
@@ -110,19 +115,19 @@ class TestAnUndo:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            xfer_id, savings_id = _settled(seed_user, seed_periods)
+            xfer_id = _settled(seed_user, seed_periods)
             transfer_service.update_transfer(
                 xfer_id, user_id, figure=typed(Decimal("118.40")),
             )
             db.session.commit()
             _move(xfer_id, user_id, StatusEnum.PROJECTED)
             assert _stored(xfer_id) == (None, None)
-            assert transfer_side_record(db.session, xfer_id, savings_id) is None
+            assert not _moved(xfer_id)
             _move(xfer_id, user_id, StatusEnum.DONE)
             assert _stored(xfer_id) == (
                 Decimal("120.00"), MovementFigureSourceEnum.RESOLVED,
             )
-            assert transfer_side_record(db.session, xfer_id, savings_id) is not None
+            assert _moved(xfer_id)
 
     def test_a_reverted_close_of_nothing_is_cleared_and_reprices(
         self, app, seed_user, seed_periods,
@@ -137,7 +142,7 @@ class TestAnUndo:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            xfer_id, _ = _settled(seed_user, seed_periods)
+            xfer_id = _settled(seed_user, seed_periods)
             transfer_service.update_transfer(
                 xfer_id, user_id, figure=typed(Decimal("0")),
             )
@@ -156,7 +161,7 @@ class TestTheDeleteReleasesTheFigure:
     def test_a_settled_transfer(self, app, seed_user, seed_periods):
         """Settled, soft-deleted: back to plan (R-BAL246) holding no figure."""
         with app.app_context():
-            xfer_id, _ = _settled(seed_user, seed_periods)
+            xfer_id = _settled(seed_user, seed_periods)
             transfer_service.delete_transfer(
                 xfer_id, seed_user["user"].id, soft=True,
             )
@@ -169,19 +174,19 @@ class TestTheDeleteReleasesTheFigure:
         """Undone, it holds no record and no figure, and the delete leaves it so."""
         with app.app_context():
             user_id = seed_user["user"].id
-            xfer_id, savings_id = _settled(seed_user, seed_periods)
+            xfer_id = _settled(seed_user, seed_periods)
             _move(xfer_id, user_id, StatusEnum.PROJECTED)
-            assert transfer_side_record(db.session, xfer_id, savings_id) is None
+            assert not _moved(xfer_id)
             transfer_service.delete_transfer(xfer_id, user_id, soft=True)
             db.session.commit()
             assert _stored(xfer_id) == (None, None)
-            assert transfer_side_record(db.session, xfer_id, savings_id) is None
+            assert not _moved(xfer_id)
 
     def test_a_close_of_nothing_keeps_its_zero(self, app, seed_user, seed_periods):
         """A ``$0.00`` close held nothing: it stays Paid at ``0.00`` (R-BAL246's exception)."""
         with app.app_context():
             user_id = seed_user["user"].id
-            xfer_id, _ = _settled(seed_user, seed_periods)
+            xfer_id = _settled(seed_user, seed_periods)
             transfer_service.update_transfer(
                 xfer_id, user_id, figure=typed(Decimal("0")),
             )

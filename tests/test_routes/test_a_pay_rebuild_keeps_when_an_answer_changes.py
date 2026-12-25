@@ -66,8 +66,10 @@ _JAN_30 = date(2026, 1, 30)
 _FEB_2 = date(2026, 2, 2)
 _FEB_4 = date(2026, 2, 4)
 _FEB_5 = date(2026, 2, 5)
+_FEB_13 = date(2026, 2, 13)
 _FEB_16 = date(2026, 2, 16)
 _FEB_19 = date(2026, 2, 19)
+_FEB_27 = date(2026, 2, 27)
 _JUN_5 = date(2026, 6, 5)
 _JUN_18 = date(2026, 6, 18)
 _JUN_19 = date(2026, 6, 19)
@@ -158,6 +160,14 @@ def _written(seed_user, start, shift=BusinessDayShiftEnum.NONE):
     db.session.commit()
 
 
+def _reset(client, start, days):
+    """Build the schedule again from *start*, ten paychecks *days* apart."""
+    assert client.post("/pay-periods/reset", data={
+        "new_start_date": start.isoformat(), "num_periods": "10", "confirm": "true",
+        "cadence_kind": "fixed_days", "cadence_days": str(days), "shift": shift_form_value(),
+    }).status_code == 302
+
+
 def _the_card(seed_user):
     """A card of the owner's, committed."""
     card = _card(seed_user)
@@ -240,12 +250,32 @@ class TestItGoesWithItsPaycheck:
             ))
             db.session.commit()
 
-            assert client.post("/pay-periods/reset", data={
-                "new_start_date": _JAN_5.isoformat(), "num_periods": "10", "confirm": "true",
-                "cadence_kind": "fixed_days", "cadence_days": "14", "shift": shift_form_value(),
-            }).status_code == 302
+            _reset(client, _JAN_5, 14)
 
             assert _stored(gas) == (_OVER, [(_FEB_2, _BACK)])
+
+    def test_one_that_would_pass_the_next_goes(self, client, seed_user):
+        """The Decision's case: back from Jan 30's, over again from Feb 13's.
+
+        Every four weeks from Jan 16, no paycheck starts Jan 30, and both stand.  Then from
+        Jan 30: Jan 16's paycheck is Jan 30's and Feb 13's is Feb 27's, so the first would
+        start with Feb 27's too.  Left on Jan 30, Jan 16's paycheck would go back.
+        """
+        with _later(client, date(2025, 12, 28)):
+            gas = _item(client, seed_user, starts_on=_JAN_2)
+            for answer, payday in ((_BACK, _JAN_30), (_OVER, _FEB_13)):
+                save_answer(gas, AnswerSave(
+                    answer_id=_id(answer), type_id=gas.transaction_type_id, payday=payday,
+                ))
+                db.session.commit()
+
+            _reset(client, _JAN_16, 28)
+            assert _stored(gas) == (_OVER, [(_JAN_30, _BACK), (_FEB_13, _OVER)])
+
+            _reset(client, _JAN_30, 28)
+            assert _stored(gas) == (_OVER, [(_FEB_27, _OVER)])
+            answers = _answers(gas)
+            assert (answers[_JAN_30], answers[_FEB_27]) == (_OVER, _OVER)
 
 
 class TestTheBillsThatReadIt:
@@ -415,11 +445,28 @@ class TestWhenItIsStored:
         assert _stored(gas) == (_OVER, [(_JUN_18, _BACK)])
         assert gas.version_id == was + 1
 
+    @pytest.mark.usefixtures("seed_second_periods")
+    def test_another_owners_stays_where_it_is(
+        self, client, seed_second_user, second_auth_client,
+    ):
+        """Paid on the same days, theirs starts with Jan 30's before this one's rebuild."""
+        gas = _item(second_auth_client, seed_second_user, starts_on=_JAN_2)
+        save_answer(gas, AnswerSave(
+            answer_id=_id(_BACK), type_id=gas.transaction_type_id, payday=_JAN_30,
+        ))
+        db.session.commit()
+        was = gas.version_id
+
+        _rebuild(client, _FEB_2)
+
+        assert _stored(gas) == (_OVER, [(_JAN_30, _BACK)])
+        assert gas.version_id == was
+
     def test_a_rebuild_that_stops_to_ask_moves_nothing(self, client, seed_user):
         """An item entered by hand in Feb 13's paycheck would be lost, so the page asks."""
         gas = _item(client, seed_user)
         _changed(client, gas, _BACK, _JAN_30)
-        add_txn(db.session, seed_user, _paycheck(date(2026, 2, 13)), "Cash", "50.00")
+        add_txn(db.session, seed_user, _paycheck(_FEB_13), "Cash", "50.00")
         db.session.commit()
         was = gas.version_id
 

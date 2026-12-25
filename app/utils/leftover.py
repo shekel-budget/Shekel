@@ -125,7 +125,8 @@ class LeftoverSetting:
             back**, though an answer given since for an earlier paycheck makes it
             repeat the one before it (a Decision on step#6530): it is still what he
             said of that paycheck, and dropped in silence it would be gone when he
-            put the earlier answer right.
+            put the earlier answer right.  A change of the paydays can drop one
+            (:meth:`redated`).
     """
 
     first: int | None = None
@@ -198,9 +199,10 @@ class LeftoverSetting:
         """Return this setting with each change on the day its paycheck has now (step#6852).
 
         **The latest first, and one that would land on or after the next goes** (a Decision
-        on step#6852).  No paycheck is left to read it, and the next is what its owner last
-        said of every paycheck from there on.  Paid at one rhythm, paydays keep their order
-        and none ever goes.
+        on step#6852).  The next is what its owner last said of every paycheck from there on,
+        and left on the day it has, this one would be read by a paycheck that took an earlier
+        one's place.  That takes a change of how often they are paid, which can leave a
+        change's day between two paydays.  While that never changes, none goes.
 
         Args:
             day_taking: The day a change is dated once the paydays have moved

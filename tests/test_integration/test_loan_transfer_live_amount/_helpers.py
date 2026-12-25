@@ -12,12 +12,12 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import cash_ledger, transfer_legs
 from app.services import template_amount_service
+from tests._events import events_of, side_on
 from tests._test_helpers import (
     add_escrow_line,
     create_loan_account,
     loan_params_for,
     make_cadence_rule,
-    transfer_side_record,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 
@@ -187,12 +187,15 @@ def _side_leg(transfer_id, account_id):
     so a settled side is the transfer's status and the side's record, where
     these cases read the twin row until then.  ``test_transfer_settle_freeze/``
     imports it.  The leg reads its record off the transfer's list since
-    **ruling#1984** and can no longer be handed one, so the independent SQL over
-    the side links (``transfer_side_record``, never ``transfer_legs``' own
-    read) stays as a check on that read rather than as its source.
+    **ruling#1984** and can no longer be handed one, so the tests' own read of what
+    the transfer moved stays as a check on that read rather than as its source:
+    ``events_of`` fails where the list and the stored rows disagree, and the record
+    is the one on the leg's own account.
     """
-    leg = transfer_legs.leg_of(db.session.get(Transfer, transfer_id), account_id)
-    assert leg.record is transfer_side_record(db.session, transfer_id, account_id)
+    transfer = db.session.get(Transfer, transfer_id)
+    leg = transfer_legs.leg_of(transfer, account_id)
+    stored = [side_on(moved, account_id).account_id for moved in events_of(transfer)]
+    assert stored == ([] if leg.record is None else [leg.record.account_id])
     return leg
 
 

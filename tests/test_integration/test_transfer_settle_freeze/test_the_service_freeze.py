@@ -6,7 +6,8 @@ from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.models.transfer import Transfer
 from app.services import transaction_service, transfer_service
-from tests._test_helpers import typed, amount_basis_for, transfer_side_figure
+from tests._events import event_of
+from tests._test_helpers import typed, amount_basis_for
 from tests.test_integration.test_loan_transfer_live_amount._helpers import _side_leg
 from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import parent_of
@@ -50,10 +51,8 @@ class TestTheSettleFreezeIsTheSERVICEs:
                 assert settled_contribution(
                     parent_of(_side_leg(xfer.id, account_id)),
                 ) == _LIVE_PITI
-                # What it RECORDS -- the side's record's figure.
-                assert transfer_side_figure(
-                    db.session, xfer.id, account_id,
-                ) == _LIVE_PITI
+            # What it RECORDS -- the figure that moved.
+            assert event_of(xfer).amount == _LIVE_PITI
             # The transfer's PLAN column is empty after the settle, and that
             # is what keeps the freeze idempotent (plan step X-au-g-2c-2): a
             # settle that wrote its booked figure there would hand a later
@@ -88,10 +87,8 @@ class TestTheSettleFreezeIsTheSERVICEs:
             db.session.commit()
 
             db.session.expire_all()
+            assert event_of(xfer).amount == Decimal("1512.44")
             for account_id in _sides(xfer.id):
-                assert transfer_side_figure(
-                    db.session, xfer.id, account_id,
-                ) == Decimal("1512.44")
                 assert settled_contribution(
                     parent_of(_side_leg(xfer.id, account_id)),
                 ) == Decimal("1512.44")
@@ -136,12 +133,10 @@ class TestTheSettleFreezeIsTheSERVICEs:
                 assert _side_settlement(xfer.id, account_id).source is (
                     MovementFigureSourceEnum.RESOLVED
                 )
-                assert transfer_side_figure(
-                    db.session, xfer.id, account_id,
-                ) == Decimal("250.00")
                 assert settled_contribution(
                     parent_of(_side_leg(xfer.id, account_id)),
                 ) == Decimal("250.00")
+            assert event_of(xfer).amount == Decimal("250.00")
 
     # ``test_an_explicit_None_still_CLEARS_a_typed_actual`` lived here until
     # plan step X-au-c3, and BOTH halves of its premise are gone.  It wrote
@@ -196,15 +191,13 @@ class TestTheSettleFreezeIsTheSERVICEs:
 
             db.session.expire_all()
             assert db.session.get(Transfer, xfer.id).amount == Decimal("1325.00")
+            # An uncorrected settle RECORDS what it booked on the
+            # ``derived`` basis (plan step X-au-c3).  This asserted a NULL
+            # figure until that step, because a NULL was the only signal
+            # that no human had typed one; the basis carries that now, so
+            # the record can state the figure AND stay distinguishable.
+            assert event_of(xfer).amount == Decimal("1325.00")
             for account_id in _sides(xfer.id):
-                # An uncorrected settle RECORDS what it booked on the
-                # ``derived`` basis (plan step X-au-c3).  This asserted a NULL
-                # figure until that step, because a NULL was the only signal
-                # that no human had typed one; the basis carries that now, so
-                # the record can state the figure AND stay distinguishable.
-                assert transfer_side_figure(
-                    db.session, xfer.id, account_id,
-                ) == Decimal("1325.00")
                 assert settled_contribution(
                     parent_of(_side_leg(xfer.id, account_id)),
                 ) == Decimal("1325.00")
@@ -232,9 +225,7 @@ class TestTheSettleFreezeIsTheSERVICEs:
             )
             db.session.commit()
             db.session.expire_all()
-            assert transfer_side_figure(
-                db.session, xfer.id, xfer.from_account_id,
-            ) == _LIVE_PITI
+            assert event_of(xfer).amount == _LIVE_PITI
 
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id, status_id=done_id,
@@ -242,10 +233,8 @@ class TestTheSettleFreezeIsTheSERVICEs:
             db.session.commit()
 
             db.session.expire_all()
+            assert event_of(xfer).amount == _LIVE_PITI
             for account_id in _sides(xfer.id):
-                assert transfer_side_figure(
-                    db.session, xfer.id, account_id,
-                ) == _LIVE_PITI
                 assert settled_contribution(
                     parent_of(_side_leg(xfer.id, account_id)),
                 ) == _LIVE_PITI
@@ -291,6 +280,4 @@ class TestTheSettleFreezeIsTheSERVICEs:
             assert settled_contribution(
                 parent_of(_side_leg(xfer.id, xfer.from_account_id)),
             ) == offered
-            assert transfer_side_figure(
-                db.session, xfer.id, xfer.from_account_id,
-            ) == offered
+            assert event_of(xfer).amount == offered

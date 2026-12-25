@@ -13,6 +13,11 @@ Their sum is what the account's own line in the worked-out ledger holds once
 its anchor corrections are set aside, which is the per-account invariant the
 reconciliation suites grade.
 
+Both start from the money.  Two more start from the PLANS, so a suite can hold
+the one to the other: :func:`paid_transfer_sides`, a side of each transfer that
+is Paid, and :func:`counted_moves`, what one row's payment and posted purchases
+moved.
+
 **They read what moved by the tests' own reader and restate the posting rule
 rather than share it** (:mod:`tests._events`) -- the deliberate independence
 every oracle here keeps.  An oracle that imported
@@ -25,6 +30,7 @@ called them, and the stored ledger's writers that module served went after
 it, at task#3133.*
 """
 
+from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
@@ -32,7 +38,8 @@ from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from tests._events import Kind, all_events
+from app.utils.balance_predicates import settled_status_ids
+from tests._events import Kind, all_events, events_of
 
 
 def settled_transfer_effect(account_id: int, scenario_id: int) -> Decimal:
@@ -129,3 +136,72 @@ def posted_purchase_effect(account_id: int, scenario_id: int) -> Decimal:
             if share.plan.id in is_income:
                 effect += share.amount if is_income[share.plan.id] else -share.amount
     return effect
+
+
+def paid_transfer_sides(account_id: int, scenario_id: int) -> list[tuple[date, Decimal]]:
+    """Return ``(bank day, signed effect)`` for each Paid transfer's side on an account.
+
+    The transfers in *scenario_id* that are Paid and not deleted, each side at
+    the transfer's one figure: ``+`` where the money reached the account, ``-``
+    where it left.  A transfer closed at ``$0.00`` moved nothing and has no side
+    here (ruling **R-BAL82**).
+
+    Args:
+        account_id: The account.
+        scenario_id: The scenario to scope to.
+
+    Returns:
+        One pair a side.
+    """
+    effects = []
+    for transfer in db.session.query(Transfer).filter(
+        Transfer.scenario_id == scenario_id,
+        Transfer.is_deleted.is_(False),
+        Transfer.status_id.in_(settled_status_ids()),
+    ):
+        for moved in events_of(transfer):
+            left, reached = moved.sides
+            effects += [
+                (side.bank_day.day, effect)
+                for side, effect in ((left, -moved.amount), (reached, moved.amount))
+                if side.account_id == account_id
+            ]
+    return effects
+
+
+def paid_transfers_effect(account_id: int, scenario_id: int) -> Decimal:
+    """Return an account's net effect from its Paid transfers: :func:`paid_transfer_sides`'."""
+    return sum(
+        (effect for _day, effect in paid_transfer_sides(account_id, scenario_id)),
+        Decimal("0"),
+    )
+
+
+def counted_moves(txn: Transaction) -> list[tuple[int, date, Decimal]]:
+    """Return ``(account, day, signed cash)`` for all of *txn*'s money the ledger books.
+
+    Its payment, on the day it happened, and each purchase its bank has taken, on
+    the bank's day; one the bank has not taken books nothing yet.  Signed ``+``
+    for an income row and ``-`` for an expense, whatever the row's state: a plan
+    row books nothing of its own (ruling **R-BAL80**), and what became of the
+    plan changes none of it (step#6230).
+
+    Args:
+        txn: The bill, paycheck or envelope.  A payment a bank line dated is not
+            read here, and fails by name.
+
+    Returns:
+        One entry a payment or purchase.
+    """
+    moves = []
+    for moved in events_of(txn):
+        if moved.kind is Kind.PAYMENT:
+            day = moved.happened_on
+        elif moved.side.bank_day is not None:
+            day = moved.side.bank_day.day
+        else:
+            continue
+        moves.append((
+            moved.side.account_id, day, moved.amount if txn.is_income else -moved.amount,
+        ))
+    return moves

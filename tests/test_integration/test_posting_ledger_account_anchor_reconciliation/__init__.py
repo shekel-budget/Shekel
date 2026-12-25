@@ -29,10 +29,9 @@ true-up deltas and only a strictly LATER day rides on top.
 
 **Both sides of that comparison are stored DAYS, and this oracle was written in
 INSTANTS end to end until plan step X-f1** (ruling **R-EC**).  The source side
-is ``transactions.settled_on`` -- a transfer side's read off that side's RECORD
-(``transaction_entries.settled_on``; off its shadow until plan step
-``balance:X-bi-6-4d-2``, ruling R-BAL167 class 4) -- with NO fallback: an undated
-settled row is a broken invariant the engine refuses, and this oracle asserts
+is the day a payment happened -- for a transfer, its side's own day -- with NO
+fallback: a settled row with no such day is a broken invariant the engine refuses,
+and this oracle asserts
 the same rather than substituting a pay-period start.  The assertion side is
 ``account_anchor_history.observed_on``, and "latest" orders on
 ``(observed_on, created_at, id)``: the BUSINESS day first, because
@@ -54,8 +53,8 @@ cash oracle is (the ``test_posting_ledger_cash_reconciliation`` package):
     post-true-up => linked ledger 250.00), owing nothing to any producer;
   * **independent cross-table queries** -- the ledger side is the worked-out read
     (``tests/_ledger_reads.py``, step#2913) and the source side
-    (``_independent_post_assertion_source_effect``) reads ``transactions`` and
-    the transfers' side records with
+    (``_independent_post_assertion_source_effect``) reads ``transactions``,
+    ``transfers`` and what each one moved with
     independently-written Python / SQL, so asserting the two reconcile checks
     what the read BOOKS against the transaction source of truth;
   * **the records oracle** -- ``tests/_records_oracle.py``'s

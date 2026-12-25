@@ -15,7 +15,7 @@ from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import parent_of
 from app.services import template_amount_service
 from app.utils.dates import display_today
-from tests._test_helpers import transfer_side_figure
+from tests._events import Plan, event_of
 
 from ._helpers import (
     _derived_cash,
@@ -97,19 +97,17 @@ def test_settling_derived_loan_payment_captures_live_amount(
         xfer = db.session.get(Transfer, transfer_id)
         assert xfer.status.is_settled is True
         # Capture-on-settle froze the LIVE PITI, not the $1.00 estimate.
-        assert transfer_side_figure(
-            db.session, transfer_id, loan.id,
-        ) == Decimal("1499.10")
+        assert event_of(Plan(transfer_id, is_transfer=True)).amount == Decimal("1499.10")
         assert settled_contribution(
             parent_of(_side_leg(transfer_id, loan.id)),
         ) == Decimal("1499.10")
         # The PLAN column stays empty: a settle RECORDS what moved beside the
         # plan (plan step X-au-c3) and never writes into it.
         assert xfer.amount is None
-        # Both sides record the captured figure.
-        assert transfer_side_figure(
-            db.session, transfer_id, xfer.from_account_id,
-        ) == Decimal("1499.10")
+        # One figure for the whole transfer: checking lost what the loan gained.
+        assert [side.account_id for side in event_of(xfer).sides] == [
+            xfer.from_account_id, loan.id,
+        ]
 
         # cash == split: the genesis split reads the frozen cash and subtracts
         # the same escrow, leaving principal = P&I.
@@ -313,9 +311,7 @@ def test_settling_with_extra_lands_the_extra_in_principal(
 
         db.session.expire_all()
         # Frozen cash carries P&I + escrow + extra.
-        assert transfer_side_figure(
-            db.session, transfer_id, loan.id,
-        ) == Decimal("1599.10")
+        assert event_of(Plan(transfer_id, is_transfer=True)).amount == Decimal("1599.10")
 
         # The genesis split routes the extra into principal (cash == split).
         splits = loan_ledger.compute_loan_payment_splits(
@@ -375,9 +371,7 @@ def test_settling_manual_payment_with_extra_captures_base_plus_extra(
 
         db.session.expire_all()
         xfer = db.session.get(Transfer, transfer_id)
-        assert transfer_side_figure(
-            db.session, transfer_id, loan.id,
-        ) == Decimal("1599.10")
+        assert event_of(Plan(transfer_id, is_transfer=True)).amount == Decimal("1599.10")
         # The manual BASE is untouched, so a second settle would freeze the
         # same 1,599.10 rather than 1,699.10: the derivation must never read
         # its own output.  **That base is on the DEFINITION since plan step

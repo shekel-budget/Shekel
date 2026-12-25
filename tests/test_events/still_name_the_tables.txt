@@ -31,23 +31,13 @@ tests/figures/plant.py: gives every stored payment and purchase a new number, to
 tests/manual/measure_settled_derived_plan_reproduction.py: finds a copy's paid rows by SQL, to measure one migration
 tests/manual/move_hand_built_rows.py: rewrites tests that built rows by their columns, and names those columns
 tests/manual/verify_statement_baseline.py: reads every day a paid row keeps, a closed envelope's among them, as a second opinion beside the ledger
-tests/test_adversarial/test_hostile_qa/test_the_state_machine.py
+tests/test_adversarial/test_hostile_qa/test_the_state_machine.py: checks that a reopened paycheck keeps no day and no balance of its own, beside that what moved went
 tests/test_events/test_building.py: counts the stored rows, to hold the package's acts to them
 tests/test_events/test_reading.py: changes one stored column at a time, to hold the package's readings to it
 tests/test_events/test_what_a_match_made.py: changes one stored fact at a time, to show each reading follows its own
 tests/test_events/test_who_may_name_the_tables.py: the names this list is about
 tests/test_figures/test_the_planted_changes.py: checks that new numbers leave every stored row and match as they were
-tests/test_integration/test_loan_principal_settles.py
-tests/test_integration/test_posting_ledger_account_anchor_reconciliation/_helpers.py
-tests/test_integration/test_posting_ledger_cash_reconciliation/_helpers.py
-tests/test_integration/test_posting_ledger_cash_reconciliation/test_a_revert_or_a_delete_reconciles.py
-tests/test_integration/test_posting_ledger_cash_reconciliation/test_every_account_reconciles.py
-tests/test_integration/test_posting_ledger_loan_reconciliation/_helpers.py
-tests/test_integration/test_posting_ledger_reconciliation.py
-tests/test_integration/test_transfer_settle_freeze/test_every_door.py
-tests/test_integration/test_transfer_settle_freeze/test_the_named_verb.py
-tests/test_integration/test_workflows/test_the_credit_workflow.py
-tests/test_integration/test_workflows/test_the_grid_and_balance.py
+tests/test_integration/test_posting_ledger_cash_reconciliation/test_a_revert_or_a_delete_reconciles.py: checks that an envelope closed on its purchases holds no payment record
 tests/test_models/_production_ledger_tables_2026_12_16.py: production's own columns, as they were read before a migration
 tests/test_models/test_a_cards_cash_back_one_offs_migration/_helpers.py: tests a migration, and plants the rows it finds
 tests/test_models/test_a_cards_cash_back_one_offs_migration/test_the_downgrade.py: tests a migration, and plants the rows it finds

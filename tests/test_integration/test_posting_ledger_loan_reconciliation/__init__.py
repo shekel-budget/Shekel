@@ -77,8 +77,8 @@ pinned by the first; the second pins the READERS:
     (structural, see ``_assert_loan_reconciles``) cannot; and
   * **independent cross-table queries** -- the ledger side is the worked-out read
     (``tests/_ledger_reads.py``, step#2913) and the source side
-    (``_independent_settled_income_cash``) reads ``transfers`` and their loan-side
-    records in ``transaction_entries``.  This pins the
+    (``paid_transfers_effect``) starts from the ``transfers`` that are Paid and
+    reads what each one moved into the loan.  This pins the
     READ (a scenario-scope or chart-resolution bug in it is caught here), NOT the
     split value -- which the sweep's identities hold
     regardless of.

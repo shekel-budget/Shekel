@@ -520,3 +520,45 @@ back-dated write a retrieval path (N-205), the ordering alone does not discharge
    toast that lies.
 6. **Placement: below the Outstanding purchases card.** The band is the answer, the reconcile panel
    is the task, the history is the record.
+
+## Surface 8: The balance form (2026-12-24, step#6528)
+
+The form a click on a balance opens (`grid/_anchor_edit.html`), from six screens: the grid, the
+dashboard, the accounts page, an investment's page, a cash account's page and a card's page
+(`routes/accounts/_anchor_surfaces.py`, `SURFACES`). It never had an audit of its own.
+
+### The surface's job
+
+"What does my bank or card say I have, or owe, and as of which day?" He types a figure and presses
+Enter, about every second day, so the usual case stays one figure and one key.
+
+### What exists today, and the divergence
+
+| Part | What it should say | What the code does | Verdict |
+| ---- | ------------------ | ------------------ | ------- |
+| The figure | What the bank shows, or what the card says he owes | One box, worded by what the account asks (`asks_owed`) | Keep |
+| "Balance as of" | The day the figure was true | Today, his to change | Keep |
+| Save and Cancel | Save on Enter; Escape or the cross goes back | As said, on all six screens | Keep |
+| "Your records" | How far his records are from the figure | Compares once a box changes. On a card it leaves out an unpaid payment the figure may already hold, so it is off by that payment | Fix: wait for the answer |
+| Unpaid payments into a card | Whether the figure already holds each one | Asks nothing; since task#6703 the save is refused, with nowhere to answer | Add |
+| After Enter | The balance, then "Has your bank taken these yet?" | A payment he just said is not in the balance is offered there, and a tick marks it Paid and in it | Fix: leave it out, and say so |
+
+### Loop A ruling (developer, 2026-12-24)
+
+ruling#6697: a window after Enter ("B. After Enter" in the mockup). The form stays as it is with
+nothing to ask about.
+
+### Loop B build contract
+
+- The save answers with the window, over the form, which keeps what was typed. **Back**, the cross,
+  Escape and a click outside all go back to it.
+- The window names the figure and the day, asks about each payment, oldest first, and says what each
+  answer does. Yes holds the day it was sent; No says the payment stays unpaid. Neither is chosen
+  for him.
+- One macro (`_balance_question.html`) draws the two answers here, in the payment's popup and on the
+  paying account's list.
+- "Your records" waits on the form, and shows in the window once each payment is answered, each Yes
+  counted in.
+- A refusal is drawn in the window with his answers kept: under the payment it is about, or at the
+  foot where it is about them all.
+- After the save the list leaves out each payment answered No and names it.

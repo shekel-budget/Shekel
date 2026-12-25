@@ -12,7 +12,8 @@ from app.exceptions import ValidationError
 from app.models.account import Account, AccountAnchorHistory
 from app.models.pay_period import PayPeriod
 from app.services import anchor_service, pay_period_service
-from app.services.anchor_service import AnchorTrueUpOutcome, apply_anchor_true_up
+from app.services.anchor_service import AnchorTrueUpOutcome
+from app.services.cash_anchor_service import apply_anchor_true_up
 from app.services.balance_at import BalanceContext, cash_balance_at
 from app.utils.dates import display_today
 from tests._test_helpers import create_settled_cash_transaction, freeze_today

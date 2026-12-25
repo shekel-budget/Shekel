@@ -275,25 +275,27 @@ class TestALaterChangeKeepsIt:
             Decimal("200.00"), Decimal("300.00"), Decimal("300.00"),
         )
 
-    def test_unmarked_a_later_balance_holds_it(self, client, seed_user, card, payoff):
-        """The same row, still unmarked, and $300.00 typed Jan 24: that balance holds it.
+    def test_unmarked_no_later_balance_holds_it(self, client, seed_user, card, payoff):
+        """The same row, still unmarked, and $300.00 typed Jan 24: the $500.00 is still to come.
 
-        The card owes $300.00 from Jan 24 and Jan 30 asks $300.00; from Jan 17, the day of
-        the balance it came after, to Jan 23 it reads 800 - 500 = $300.00 too.
+        Nothing says the $300.00 holds it (ruling#6516), so the card reads $800.00 to Jan
+        23 and $300.00 on Jan 24, and the $500.00 leaves tomorrow: Jan 30 asks nothing, as
+        300 - 500 is below zero, and checking reads 1,000 - 500 = $500.00.  The save that
+        types the $300.00 asks.
         """
         row, _ = _marked(client, card, payoff)
         _saved(client, row, status_id=_status(StatusEnum.PROJECTED))
         _saved(client, row, amount="500.00")
         with _held_at(_JAN_24):
             _true_up(card, "300.00", _JAN_24)
-            assert _ends_at(seed_user, card, payoff, as_of=_JAN_24)[1:] == (
-                Decimal("300.00"), Decimal("300.00"),
+            assert _ends_at(seed_user, card, payoff, as_of=_JAN_24) == (
+                Decimal("500.00"), Decimal("300.00"), _ZERO,
             )
             days = [
                 -_balances(seed_user, card, _JAN_24, day)[1]
                 for day in (_JAN_16, _JAN_17, _JAN_20)
             ]
-        assert days == [Decimal("800.00"), Decimal("300.00"), Decimal("300.00")]
+        assert days == [Decimal("800.00")] * 3
 
     def test_marked_after_that_later_balance_it_stays_in_it(
         self, client, seed_user, card, payoff,
@@ -368,7 +370,7 @@ class TestALaterChangeKeepsIt:
     def test_a_day_typed_before_the_balance_puts_it_inside(
         self, client, seed_user, card, payoff,
     ):
-        """He types that the money left Jan 16: the Jan 17 balance held it (ruling#2963).
+        """He types that the money left Jan 16: the Jan 17 balance held it (ruling#6700).
 
         The card owes the $800.00 he typed and Jan 30 asks it, as for any payment made
         before a balance was typed.
@@ -408,12 +410,19 @@ class TestThePlanSaysWhichPaymentsComeAfter:
         assert extra.after_balance_id == balance
 
     def test_one_dated_the_balances_day_is_inside_it(
-        self, client, seed_user, seed_periods, card,
+        self, seed_user, seed_periods, card,
     ):
-        """$200.00 dated Jan 17: the $800.00 typed that day holds it (rulings 2963, 4906)."""
+        """$200.00 dated Jan 17, matched to checking's line and in it: that day's $800.00.
+
+        The match asks (``test_a_match_asks_about_a_payment.py``), as Paid pressed does
+        (``test_an_unpaid_payment_asks_before_paid.py``).
+        """
         extra = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_17)
         _true_up(card, "800.00", _JAN_17)
-        _paid(client, extra)
+        shown(
+            extra, Decimal("-200.00"), _JAN_17, account=seed_user["account"], already_in=True,
+        )
+        db.session.commit()
 
         checking, held = _balances(seed_user, card, _JAN_17, _JAN_17)
         assert (checking, -held) == (Decimal("800.00"), Decimal("800.00"))

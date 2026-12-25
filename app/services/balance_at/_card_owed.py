@@ -150,8 +150,8 @@ def _interest_line(on: date, amount: Decimal) -> CardLine:
     makes by itself is: the figure on the card's site holds what it has charged.
     """
     return CardLine(
-        day=on, net=-amount, counts_on_top=False, after_balance_id=None,
-        movement_id=None, name=WORKED_OUT_INTEREST_NAME,
+        day=on, net=-amount, counts_on_top=False, movement_id=None,
+        name=WORKED_OUT_INTEREST_NAME,
     )
 
 

@@ -383,7 +383,7 @@ class TestThePaymentThatComesNext:
 
 
 class TestAPaymentTypedOver:
-    """The owner's own figure is taken as made, whatever is typed after (ruling#2963)."""
+    """The owner's own figure counts in full, whatever is typed after it (ruling#6516)."""
 
     @pytest.mark.parametrize("typed", ["0.00", "900.00"])
     def test_it_counts_in_full(self, paid_each_payday, typed):

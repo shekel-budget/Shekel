@@ -814,7 +814,7 @@ def _pricing_over(
     """
     laid_on = card_lines(plan, redemptions, ())
     corrections = assertion_corrections(walk, laid_on)
-    bought = () if plan.card is None else (
+    bought = () if plan.card_opened_on is None else (
         *recorded_charges(walk, terms), *planned_charges(plan, terms),
     )
     return _CardPricing(
@@ -822,7 +822,7 @@ def _pricing_over(
         owed=_CardOwed(
             walk=walk,
             steps=running_steps(walk, laid_on, corrections, _planned_day_nets(plan)),
-            others=[] if plan.card is None else [
+            others=[] if plan.card_opened_on is None else [
                 *_recorded_credits(walk, calendar),
                 *_planned_credits(plan, calendar),
                 *(redemption.as_credit() for redemption in redemptions),

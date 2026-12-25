@@ -28,6 +28,7 @@ from app.schemas.validation._helpers import (
     RowId,
     _normalize_empty_inputs,
 )
+from app.schemas.validation.transfers import MatchedPaymentAnswerSchema
 from app.services.statement_import import supported_sources
 from app.services.statement_match import (
     NEW_ENVELOPE,
@@ -459,6 +460,11 @@ class StatementMatchSchema(BaseSchema):
     #: ceiling, for one reason, so they are spelled the same way.
     lines = fields.List(ReviewedLineField(), required=False, load_default=list)
     rows = fields.List(ReviewedRowField(), required=False, load_default=list)
+    #: What was said of each payment into a card among the rows (ruling#6760).
+    answers = fields.List(
+        fields.Nested(MatchedPaymentAnswerSchema),
+        required=False, load_default=list,
+    )
     #: What this match's CONSENT control submitted: the DIFFERENCE it states
     #: it was REVIEWED against, and the member it lands on, as ONE value
     #: (plan steps ``bank_import:X-f6d-4`` and ``X-gp``; rulings **R-FN** and

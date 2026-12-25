@@ -99,8 +99,8 @@ class DayPath:
 
     Each point is what the card holds at the end of its day, and money into
     the card is held from the day it reaches it: a payment dated in the past
-    and not marked paid no earlier than tomorrow (ruling R-G), unless a
-    balance typed since holds it (ruling#2963).  A statement's balance counts
+    and not marked paid no earlier than tomorrow (ruling R-G), whatever balance
+    has been typed since.  A statement's balance counts
     money into the card by its date (ruling#2910,
     :func:`app.services.balance_at.statement_closed_on`), so the point of a
     close is its statement's balance only while no money dated by then is

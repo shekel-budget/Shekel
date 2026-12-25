@@ -154,7 +154,7 @@ def _cycles_after(
         with no terms.
     """
     pricing = walked.pricing
-    if through is None or pricing.plan.card is None or not pricing.terms.loaded:
+    if through is None or pricing.plan.card_opened_on is None or not pricing.terms.loaded:
         return []
     priced_to = max(walked.interest, default=pricing.owed.walk.opening.opened_on)
     return statement_sequence(pricing.terms.versions, priced_to + _ONE_DAY, through)

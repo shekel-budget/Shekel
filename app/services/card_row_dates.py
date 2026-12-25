@@ -37,7 +37,7 @@ a card counts from its date:
   it (:func:`dates_once_turned`), since the pass that follows may start on a later day.
 
 **Off a card the day is ``None``** and the rule's day stands, as it does for an envelope,
-which no card counts from its date (``balance_at._cash_plan._day_it_counts_from``), and
+which no card counts from its date (``balance_at._cash_plan.own_day_on_a_card``), and
 for the card's own worked-out payment, whose rows are placed by its repeat
 (ruling#2669, ruling#2671).  **Whether a row is an envelope is its own paycheck's answer**
 (step#6530): one item can be an envelope in Dec 3's and a bill from Dec 17's on, so each

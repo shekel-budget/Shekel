@@ -193,7 +193,7 @@ class AutomaticRedemption:
         """
         return CardLine(
             day=self.on, net=self.amount, counts_on_top=False,
-            after_balance_id=None, movement_id=None, name=AUTOMATIC_REDEMPTION_NAME,
+            movement_id=None, name=AUTOMATIC_REDEMPTION_NAME,
         )
 
 
@@ -378,7 +378,7 @@ class RewardsWalk:
     @property
     def versions(self) -> "list[CreditCardParams]":
         """The card's terms versions, earliest first; none off a card and for a dormant card."""
-        return [] if self._plan.card is None else self.terms.loaded
+        return [] if self._plan.card_opened_on is None else self.terms.loaded
 
     def walked(self, through: date) -> CardRewards:
         """Return the card's cash back walked from its books' opening, through *through*.

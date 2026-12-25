@@ -74,6 +74,7 @@ _JAN_18 = date(2026, 1, 18)
 _JAN_19 = date(2026, 1, 19)
 _JAN_20 = date(2026, 1, 20)
 _JAN_21 = date(2026, 1, 21)
+_JAN_22 = date(2026, 1, 22)
 _JAN_27 = date(2026, 1, 27)
 _JAN_29 = date(2026, 1, 29)
 _JAN_30 = date(2026, 1, 30)
@@ -318,8 +319,8 @@ class TestAPaymentIntoTheCard:
 
     The ruling's example: $800 on the card Jan 3, $200 sent to it dated Jan 5 and not
     marked, the card trued up to $600 owed on Jan 20 and the $200 ticked there.  The
-    card counts the $200 from Jan 5 before the tick, because the Jan 20 true-up holds
-    it (ruling#2963).  **The control** for each case is the statement's day, as
+    tick says the $600 holds the $200, which nothing took as said before it
+    (ruling#6503).  **The control** for each case is the statement's day, as
     the tick recorded it: Jan 20 on both accounts (measured on this tree before the
     fix).
     """
@@ -340,24 +341,28 @@ class TestAPaymentIntoTheCard:
             seed_user["account"].id: (_JAN_5, SettledDayBasisEnum.BORROWED, None),
         }
 
-    def test_the_card_owes_what_it_owed_before_the_tick(self, seed_user, seed_periods):
-        """The card: -$800.00 on Jan 4, -$600.00 on Jan 5, Jan 19 and Jan 20, ticked as unticked.
+    def test_the_tick_puts_it_in_the_balance_on_its_date(self, seed_user, seed_periods):
+        """Ticked: -$800.00 on Jan 4, then -$600.00 on Jan 5, Jan 19, Jan 20 and Jan 22.
 
         0 - 800 = -800 from Jan 3; + 200 = -600 from Jan 5; the Jan 20 true-up states
-        -600, so it corrects nothing.  The control: -$800.00 through Jan 19, the $200
-        counted from Jan 20, so the card owed $200 more Jan 5-19.
+        -600, so it corrects nothing.  Not ticked, the $200 is still to come: -$800.00
+        through Jan 19, the -$600.00 stated on Jan 20, and tomorrow, Jan 22, -600 + 200 =
+        -$400.00 (ruling#6503).  The control: -$800.00 through Jan 19, the $200 counted
+        from Jan 20, so the card owed $200 more Jan 5-19.
         """
         card = _card(seed_user)
         transfer = _payment(seed_user, seed_periods, card)
-        days = (_JAN_4, _JAN_5, _JAN_19, _JAN_20)
-        expected = [
-            Decimal("-800.00"), Decimal("-600.00"), Decimal("-600.00"),
-            Decimal("-600.00"),
+        days = (_JAN_4, _JAN_5, _JAN_19, _JAN_20, _JAN_22)
+        assert [_card_at(seed_user, card, day) for day in days] == [
+            Decimal("-800.00"), Decimal("-800.00"), Decimal("-800.00"),
+            Decimal("-600.00"), Decimal("-400.00"),
         ]
-        assert [_card_at(seed_user, card, day) for day in days] == expected
 
         assert _tick(_statement(seed_user, card), transfers={transfer.id}) == 1
-        assert [_card_at(seed_user, card, day) for day in days] == expected
+        assert [_card_at(seed_user, card, day) for day in days] == [
+            Decimal("-800.00"), Decimal("-600.00"), Decimal("-600.00"),
+            Decimal("-600.00"), Decimal("-600.00"),
+        ]
 
     def test_checking_pays_it_on_its_date(self, seed_user, seed_periods):
         """Checking: $1,000.00 on Jan 4, $800.00 on Jan 5, Jan 19 and Jan 20.

@@ -281,6 +281,9 @@ class LineCard:
         owner has not picked (ruling **R-HS** pre-fills only what a rule
         names), so the card opens on the pane where they pick it.
 
+        **Nor where a payment it matches needs an answer** (ruling#6760): one
+        click posts none, so the door could only refuse it.
+
         Returns:
             ``True`` exactly when a verb was justified, that verb has a door
             and takes nothing the owner has not been shown, no row the books
@@ -291,6 +294,8 @@ class LineCard:
         if self.suggested is None or self.already_held is not None:
             return False
         if self.came_back or self.suggested is Verb.TRANSFER:
+            return False
+        if self.panel.proposal_asks:
             return False
         return self.panel.offer_for(self.suggested).is_open
 
@@ -567,7 +572,7 @@ class CardSection:
 
 
 def proposal_card(
-    review: "ReviewSet", proposal: "MatchProposal",
+    review: "ReviewSet", proposal: "MatchProposal", asks: bool = False,
 ) -> LineCard:
     """Return the card for a match a TIER proposes.
 
@@ -575,6 +580,8 @@ def proposal_card(
         review: The pass.
         proposal: The proposal, which names exactly one line -- every tier
             constructs ``lines=(line,)``.
+        asks: Whether it waits for an answer about a payment into a card
+            (:attr:`~._panel.VerbPanel.proposal_asks`).
 
     Returns:
         The :class:`LineCard`.
@@ -604,6 +611,7 @@ def proposal_card(
             add=None,
             proposal=proposal,
             transfer=offers.transfer,
+            proposal_asks=asks,
         ),
     )
 

@@ -55,9 +55,12 @@ nothing here (ruling#5785 counts no balance dated after the due date), but bound
 what an unmarked row can claim.  A warning that turns out false costs recording one
 payment; a late fee nobody was warned of costs money (ruling#4159).
 
-**A row the owner typed their own figure over is not one of these**: a balance
-typed after its date holds it (ruling#2963), so it counts in full, as every
-credit that is no worked-out row does.
+**A row the owner typed their own figure over is not one of these**: he is asked
+whether each balance he types already holds it (ruling#6516), so until it is marked
+paid it is still to come and counts in full, as every credit that is no worked-out
+row does.  *It counts from its own date, so one never sent reads its statement as
+paid and that statement is charged no interest, whatever balance is typed since*
+(step#6680).
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no query, no write; all
 money is :class:`~decimal.Decimal`.

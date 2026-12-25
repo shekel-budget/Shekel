@@ -12,7 +12,7 @@ import pytest
 
 from app.enums import LedgerAccountKindEnum
 from app.extensions import db as _db
-from app.services import anchor_service, cash_ledger
+from app.services import cash_anchor_service, cash_ledger
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.utils.dates import display_today
 from app.services.ledger_lines import account_counter_key, linked_key
@@ -262,7 +262,7 @@ class TestBackDatedTrueUpReBasesTheLedger:
     the records for the same input, using this file's independent oracles
     rather than the service's own helpers.
 
-    Both go through ``anchor_service.apply_anchor_true_up`` -- the production
+    Both go through ``cash_anchor_service.apply_anchor_true_up`` -- the production
     door, with its lock and its duplicate rule (and its re-sync, until
     task#3076) -- not the
     deterministic ``_assert_balance_at`` stand-in the older classes use, because
@@ -301,12 +301,12 @@ class TestBackDatedTrueUpReBasesTheLedger:
             )
             db.session.commit()
 
-            anchor_service.apply_anchor_true_up(
+            cash_anchor_service.apply_anchor_true_up(
                 account=savings, new_balance=Decimal("900.00"),
                 observed_on=opening_day + timedelta(days=20),
             )
             # THE BACK-DATE: strictly between the expense and the later true-up.
-            outcome = anchor_service.apply_anchor_true_up(
+            outcome = cash_anchor_service.apply_anchor_true_up(
                 account=savings, new_balance=Decimal("700.00"),
                 observed_on=opening_day + timedelta(days=10),
             ).outcome
@@ -375,7 +375,7 @@ class TestBackDatedTrueUpReBasesTheLedger:
             ], "precondition: exactly one assertion, and it is the opening"
 
             earlier = opening_day - timedelta(days=10)
-            anchor_service.apply_anchor_true_up(
+            cash_anchor_service.apply_anchor_true_up(
                 account=savings, new_balance=Decimal("250.00"),
                 observed_on=earlier,
             )

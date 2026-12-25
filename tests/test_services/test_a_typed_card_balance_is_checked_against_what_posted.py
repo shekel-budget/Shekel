@@ -13,7 +13,8 @@ records and a $55.00 purchase bought Jan 18:
 * the Outstanding difference read $305.00 of books and $55.00 unexplained;
 * a purchase ticked on Jan 22's balance was in the form's figure for Jan 20, and not in
   what a balance saved for Jan 20 was checked against;
-* $200.00 sent to the card and not marked was out of the form's figure and in the save's.
+* $200.00 sent to the card and not marked was out of the form's figure and in the save's; it
+  is out of both now, until it is marked paid (ruling#6503).
 
 **Paydays are Jan 2, Jan 16, Jan 30 and Feb 13.**  Every read is held at Jan 23.
 """
@@ -141,11 +142,11 @@ class TestTheFormChecksWhatTheSaveWill:
 
         assert _checked_against(seed_user, card, day) == checked
 
-    def test_a_payment_sent_and_not_marked_is_in_it(self, seed_user, seed_periods):
-        """$800.00 owed, $200.00 sent Jan 5 and not marked: 800 - 200 = $600.00 on Jan 10.
+    def test_a_payment_not_marked_paid_is_not_in_it(self, seed_user, seed_periods):
+        """$800.00 owed, $200.00 dated Jan 5 and not marked: $800.00 on Jan 10, before and after.
 
-        A balance typed from Jan 5 holds the payment, marked or not (ruling#2963),
-        so the save checks $600.00; the form printed $800.00.
+        No typed balance holds the payment until it is marked paid (ruling#6503), so
+        $600.00 typed is $200.00 off the $800.00.
         """
         card = _card(seed_user)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
@@ -154,9 +155,11 @@ class TestTheFormChecksWhatTheSaveWill:
 
         _true_up(card, "600.00", _JAN_10)
 
-        assert before == (Decimal("-600.00"), _ZERO)
+        assert before == (Decimal("-800.00"), _ZERO)
         assert _checked_against(seed_user, card, _JAN_10) == before
-        assert _history(seed_user, card, _JAN_10) == (Decimal("-600.00"), _ZERO)
+        assert _history(seed_user, card, _JAN_10) == (
+            Decimal("-800.00"), Decimal("200.00"),
+        )
 
     def test_a_refund_not_yet_posted_is_on_top_the_other_way(
         self, seed_user, seed_periods,

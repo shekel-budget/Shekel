@@ -11,7 +11,11 @@
    ``{transfer_id: what it recorded}`` from ``transfer_settled_amount``, which
    the paid body reads.  Two producers rather than one because the quick edit
    renders a plan and no record.
-   ``balance_question`` is ``transfer_service.balance_question``'s answer.
+   ``balance_question`` is ``transfer_service.balance_question``'s answer, and
+   ``refusal`` what refused the press this redraws, or None: in its own words
+   where that was the question's answer (``answer_refused``).  ``paid_waits`` is
+   Paid pressed before anyone answered (ruling#6698): Status is drawn Paid, so
+   the Save that answers does what was pressed.
    Optional: leg_account_id -- when opened from a transfer LEG's grid cell
    (plan step balance:X-bi-6-1, ruling R-BAL87: the account that leg is on),
    the form and the quick buttons target that cell,
@@ -43,7 +47,11 @@
   </div>
   {#- Drawn only on a redraw: nothing was saved, and the card below is what
       is true now (ruling R-CC128). -#}
-  {% if page_refusal %}{{ page_refusal_banner(page_refusal) }}{% endif %}
+  {% if refusal and answer_refused %}
+  <div class="small text-danger mb-2" role="alert">{{ refusal.facts }}</div>
+  {% elif refusal %}
+  {{ page_refusal_banner(refusal.facts) }}
+  {% endif %}
 
   {% if undo %}
   {% include "transfers/_transfer_full_edit_paid.html" %}
@@ -116,7 +124,7 @@
       </div>
     </div>
     {% if balance_question %}
-    {{ balance_question_fields(balance_question, "balance_answer", "transfer-amount-" ~ xfer.id) }}
+    {{ balance_question_fields(balance_question, "balance_answer", "transfer-amount-" ~ xfer.id, paid_from=xfer.from_account.name, paid_waits=paid_waits, paying=paying_question) }}
     {% endif %}
 
     {# Status selector.  Pre-hint (grid audit D2, ruled 2026-07-11):
@@ -126,13 +134,14 @@
        default keeps legacy render sites without the context
        permissive. #}
     {% set allowed_ids = allowed_status_ids if allowed_status_ids is defined else none %}
+    {% set drawn_status_id = STATUS_DONE if paid_waits else xfer.status_id %}
     <div class="mb-2">
       <label class="form-label mb-0 small">Status</label>
       <select name="status_id" class="form-select form-select-sm">
         {% for s in statuses|sort(attribute='name') %}
         {% set illegal = allowed_ids is not none and s.id not in allowed_ids %}
         <option value="{{ s.id }}"
-                {{ 'selected' if xfer.status_id == s.id else '' }}
+                {{ 'selected' if drawn_status_id == s.id else '' }}
                 {% if illegal %}disabled
                 title="Not reachable from {{ xfer.status.name if xfer.status else 'the current status' }}"{% endif %}>
           {{ s.name }}

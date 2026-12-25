@@ -104,12 +104,6 @@ class StatementWarning:
         statement: The statement, its figures the seam's.
         below_the_minimum: Whether some of its minimum is still to pay (the
             warning), else it is paid in part (the softer note).
-        stated_note: Where its due date's balance is already stated
-            (:attr:`StatementChoices.due_date_stated`), so no payment can be
-            planned toward it, the sentence drawn in place of the form: the
-            door's own refusal
-            (:data:`~app.services.card_statement_payment.DUE_DATE_STATED`), so
-            the two say one thing.  ``None`` otherwise.
         choices: The amounts it offers, in ruling#4117's order, each with
             something left to pay; the amount typed is always offered besides.
         shown: The hidden fields the form posts back, each choice's figure
@@ -124,7 +118,6 @@ class StatementWarning:
 
     statement: StatementToFallDue
     below_the_minimum: bool
-    stated_note: str | None
     choices: tuple[StatementChoice, ...]
     shown: tuple[tuple[str, Decimal], ...]
     enough_for_the_minimum: Decimal | None
@@ -151,12 +144,6 @@ def _warning(
         statement=statement,
         below_the_minimum=(
             statement.shortfall is StatementShortfall.BELOW_THE_MINIMUM
-        ),
-        stated_note=(
-            card_statement_payment.DUE_DATE_STATED.format(
-                due=statement.due_on.strftime(card_statement_payment.DAY_IN_WORDS),
-            )
-            if choices.due_date_stated else None
         ),
         choices=tuple(
             StatementChoice(

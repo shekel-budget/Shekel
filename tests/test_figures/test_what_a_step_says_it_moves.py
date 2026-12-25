@@ -8,6 +8,7 @@ import json
 import runpy
 import subprocess
 import sys
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -15,7 +16,13 @@ from sqlalchemy import text
 
 from app import ref_cache
 from app.enums import StatusEnum
-from app.services import carry_forward_service, transaction_service, transfer_service
+from app.models.account import AccountAnchorHistory
+from app.services import (
+    carry_forward_service,
+    cash_anchor_service,
+    transaction_service,
+    transfer_service,
+)
 from app.services.balance_at import BalanceContext
 from app.services.card_terms import set_terms
 from app.services.statement_match import accept_match
@@ -28,6 +35,7 @@ from tests._test_helpers import (
     add_entry,
     add_txn,
     an_entered_day,
+    create_account_of_type,
     create_transfer,
     generate_row_of,
     make_expense_template,
@@ -403,6 +411,159 @@ def test_a_paid_transfers_page_opens_on_its_payment(db, seed_user, seed_periods_
     )
 
     assert said == {page: "500.00, 500.00, 500.00, 800.00, 500.00, 0.00, 500.00"}
+
+
+def test_a_paid_card_payments_page_asks_about_the_balance(
+    db, seed_user, seed_periods_today, tmp_path,
+):
+    """300.00 is typed for the card: step#6528's module puts it on the pages that now ask.
+
+    120.00 paid by that day, planned at 100.00: the 300.00 goes after what Undo asks (the 120.00
+    and its bank lines) and the box's 120.00, whether the payment has two lines, one or none.
+    What stays: a payoff that asks already, a payment the card counts the day after the balance,
+    one into savings, and one still unpaid.
+    """
+    read_on = seed_periods_today[3].start_date
+    opened_on = seed_periods_today[0].start_date
+    card = create_account_of_type(
+        seed_user, db.session, "Credit Card", "Visa",
+        anchor_balance=Decimal("0.00"), observed_on=opened_on,
+    )
+    savings = add_savings(seed_user, observed_on=opened_on)
+
+    # Each in a paycheck of its own: two alike in one are refused as the same transfer.
+    paychecks = iter(seed_periods_today)
+
+    def page_of(account, day):
+        """The page of 120.00 paid into *account* on *day*, or still unpaid where it is None."""
+        xfer = create_transfer(
+            seed_user, seed_user["account"], account, next(paychecks), Decimal("100.00"),
+            due_date=read_on,
+        )
+        db.session.commit()
+        if day is not None:
+            transfer_service.settle_transfer(
+                xfer.id, xfer.user_id, submitted=typed(Decimal("120.00")),
+                side_days=tuple(
+                    transfer_service.SideDay(side, an_entered_day(day))
+                    for side in (xfer.from_account_id, xfer.to_account_id)),
+            )
+            db.session.commit()
+        return f"page/transfers/transfer-{xfer.id}/full-edit"
+
+    moves = {
+        page_of(card, read_on): (
+            "120.00, 120.00, 120.00, 120.00, 120.00, 120.00, 0.00, 100.00",
+            "120.00, 120.00, 120.00, 120.00, 300.00, 120.00, 120.00, 0.00, 100.00"),
+        page_of(card, read_on - timedelta(days=1)): (
+            "120.00, 120.00, 120.00, 120.00, 0.00, 100.00",
+            "120.00, 120.00, 120.00, 300.00, 120.00, 0.00, 100.00"),
+        page_of(card, read_on - timedelta(days=2)): (
+            "120.00, 120.00, 100.00", "120.00, 120.00, 300.00, 100.00"),
+    }
+    kept = {
+        page_of(card, read_on): "120.00, 120.00, 300.00, 100.00",
+        page_of(card, read_on + timedelta(days=1)): "120.00, 120.00, 100.00",
+        page_of(savings, read_on): "120.00, 120.00, 100.00",
+        "balance/1/x": "610.00",
+    }
+    cash_anchor_service.apply_anchor_true_up(
+        account=card, new_balance=Decimal("-300.00"), observed_on=read_on)
+    kept[page_of(card, None)] = "100.00, 100.00, 100.00"
+    module = _MODULES / "a_paid_card_payment_asks_about_the_balance.py"
+
+    done, written = _expect(
+        db, tmp_path, module.read_text(encoding="utf-8"),
+        {**kept, **{page: before for page, (before, _) in moves.items()}},
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert json.loads(written.read_text(encoding="utf-8")) == {
+        **kept, **{page: after for page, (_, after) in moves.items()},
+    }
+
+
+def test_a_paid_card_payments_page_asks_about_the_paying_account(
+    db, seed_user, seed_periods_today, tmp_path,
+):
+    """2,000.00 is typed for checking the day 300.00 is for the card: step#6528's module says both.
+
+    The 2,000.00 comes just after the 300.00, on a page that asked before too.  It is not said of
+    a payment sent the day after that balance, nor of one the bank's own line dates before it;
+    the same line on the balance's day leaves it open.  Each account's statement states another
+    balance for the next day, which nobody typed and no question is about.
+    """
+    read_on = seed_periods_today[3].start_date
+    checking = seed_user["account"]
+    card = create_account_of_type(
+        seed_user, db.session, "Credit Card", "Visa",
+        anchor_balance=Decimal("0.00"), observed_on=seed_periods_today[0].start_date,
+    )
+    paychecks = iter(seed_periods_today)
+
+    def page_of(sent, line=False):
+        """The page of 120.00 the card had by the balance's day, *sent* from checking."""
+        xfer = create_transfer(
+            seed_user, checking, card, next(paychecks), Decimal("100.00"), due_date=read_on,
+        )
+        db.session.commit()
+        transfer_service.settle_transfer(
+            xfer.id, xfer.user_id, submitted=typed(Decimal("120.00")),
+            side_days=(
+                transfer_service.SideDay(checking.id, an_entered_day(sent)),
+                transfer_service.SideDay(card.id, an_entered_day(read_on)),
+            ),
+        )
+        db.session.commit()
+        if line:
+            shown = a_bank_line(
+                seed_user, an_import(seed_user), amount="-120.00", posted_on=sent,
+                description=f"VISA PMT {xfer.id}",
+            )
+            db.session.commit()
+            scope = a_scope(seed_user)
+            accept_match(a_submission(scope, lines=[shown], transfers=[xfer]), scope)
+            db.session.commit()
+        return f"page/transfers/transfer-{xfer.id}/full-edit"
+
+    before = read_on - timedelta(days=1)
+    moves = {
+        page_of(before): ("120.00, 120.00, 100.00", "120.00, 120.00, 300.00, 2000.00, 100.00"),
+        # Asked about the card already, as a payoff's was.
+        page_of(before): (
+            "120.00, 120.00, 300.00, 100.00", "120.00, 120.00, 300.00, 2000.00, 100.00"),
+        page_of(read_on + timedelta(days=1)): (
+            "120.00, 120.00, 100.00", "120.00, 120.00, 300.00, 100.00"),
+        page_of(before, line=True): (
+            "120.00, 120.00, 120.00, 120.00, 0.00, 100.00",
+            "120.00, 120.00, 120.00, 300.00, 120.00, 0.00, 100.00"),
+        page_of(read_on, line=True): (
+            "120.00, 120.00, 120.00, 120.00, 0.00, 100.00",
+            "120.00, 120.00, 120.00, 300.00, 2000.00, 120.00, 0.00, 100.00"),
+    }
+    for account, holds in ((card, "-300.00"), (checking, "2000.00")):
+        cash_anchor_service.apply_anchor_true_up(
+            account=account, new_balance=Decimal(holds), observed_on=read_on)
+        statement = an_import(seed_user, account)
+        statement.stated_balance = Decimal("1.00")
+        statement.stated_balance_on = read_on + timedelta(days=1)
+        db.session.flush()
+        db.session.add(AccountAnchorHistory(
+            account_id=account.id, anchor_balance=statement.stated_balance,
+            observed_on=statement.stated_balance_on, statement_import_id=statement.id,
+        ))
+    db.session.commit()
+
+    done, written = _expect(
+        db, tmp_path,
+        (_MODULES / "a_paid_card_payment_asks_about_the_balance.py").read_text(encoding="utf-8"),
+        {page: said for page, (said, _) in moves.items()},
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert json.loads(written.read_text(encoding="utf-8")) == {
+        page: after for page, (_, after) in moves.items()
+    }
 
 
 class _BeforeTheStep:

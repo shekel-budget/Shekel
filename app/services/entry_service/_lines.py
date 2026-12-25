@@ -101,7 +101,9 @@ class PurchaseList:
             (:func:`~app.services.movement_account.purchase_choices`): exactly the ones
             the purchase door admits.  The form draws its picker for two or more.
         tick_cards: The cards the CC tick offers: none draws no tick, and two or more draw
-            a "Which card" pick beside it (ruling#2888).
+            a "Which card" pick beside it (ruling#2888).  A row of a card's own item
+            (*card_item*) offers none whatever cards the owner has: its entries are money
+            that card itself moved, so no other card can have charged them.
         owner_viewing: Whether whoever is looking owns the row, so its controls may name
             the owner's bank lines (rulings **R-CC130**, **R-CC132**).
         closed: Why the row takes no purchase added by hand, in the add door's own words,
@@ -207,7 +209,7 @@ def entry_list_view(
         ],
         remaining=-money.variance,
         accounts=choices.accounts,
-        tick_cards=choices.cards,
+        tick_cards=choices.cards if controls.card_item is None else (),
         owner_viewing=controls.owner_viewing,
         closed=controls.closed,
         card_item=controls.card_item,

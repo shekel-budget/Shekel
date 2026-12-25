@@ -446,8 +446,9 @@
           for two or more cards").  The door files it on the owner's card,
           dated the day it was bought, and checking pays
           the card through the card's payoff row.  Drawn only where there is
-          a card it could mean and the row does not already live on one
-          (`tick_cards`); a companion's tick files on the owner's card.  It
+          a card it could mean, which under a row that lives on a card is
+          another one (`tick_cards`, ruling#3411); a companion's tick files on
+          the owner's card.  It
           posts as `is_credit`, which the schema loads as `on_card`, so a form
           drawn before the deploy means the same. -#}
       {%- if tick_cards %}

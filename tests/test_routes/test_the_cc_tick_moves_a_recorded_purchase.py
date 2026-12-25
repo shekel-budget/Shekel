@@ -35,13 +35,20 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, money_moved, transaction_service
+from app.services.balance_at import BalanceContext, cash_balance_at
 from app.services.cash_ledger import account_opening_fact
 from app.services.row_valuation import settled_figure
 from app.services.statement_match import accept_match
 from tests._cards import add_card
 from tests._events import event
 from tests._explained import lines_explained_on
-from tests._test_helpers import an_entered_day, create_account_of_type, purchase_row, typed
+from tests._test_helpers import (
+    an_entered_day,
+    create_account_of_type,
+    derived_span,
+    purchase_row,
+    typed,
+)
 from tests.test_routes.test_cc5_4a3_captions import _claimed, _day
 from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import (
     _KROGER_LINE,
@@ -97,6 +104,14 @@ def _stored(entry_id):
     _committed()
     entry = db.session.get(TransactionEntry, entry_id)
     return entry.account_id, entry.settled_on
+
+
+def _held(seed_user, *accounts):
+    """What each of *accounts* holds by the paycheck's end, read the day the Kroger was bought."""
+    day = _day(seed_user)
+    ctx = BalanceContext.build(seed_user["user"].id, as_of=day)
+    paid_up_to = derived_span(seed_user["bootstrap_period"]).end_date
+    return tuple(cash_balance_at(account, ctx, paid_up_to) for account in accounts)
 
 
 def _swipe(seed_user, txn, card):
@@ -180,7 +195,11 @@ class TestTheTickMovesThePurchase:
         """$12.34 Kroger ticked: on the Visa from the day it was bought, off checking.
 
         The envelope holds 300.00 - 12.34 = 287.66 on checking either way; what
-        moves is which account the 12.34 is in flight on.
+        moves is which account the 12.34 is in flight on.  Checking opens at
+        $1,000.00 and the Visa owing $0.00, so by the end of the paycheck
+        checking holds 1,000.00 - 287.66 - 12.34 = 700.00 before the Save and
+        1,000.00 - 287.66 = 712.34 after it, and the Visa owes 0.00 before and
+        12.34 after.
         """
         with app.app_context():
             visa = add_card(seed_user, "Visa")
@@ -190,6 +209,8 @@ class TestTheTickMovesThePurchase:
             assert [m.side.id for m in money_moved.on_its_way(
                 seed_user["account"].id, scenario_id,
             )] == [kroger.id]
+            checking = seed_user["account"]
+            assert _held(seed_user, checking, visa) == (Decimal("700.00"), Decimal("0.00"))
 
             response = _save(auth_client, txn, kroger, _ticked)
 
@@ -202,6 +223,9 @@ class TestTheTickMovesThePurchase:
             assert money_moved.on_its_way(
                 seed_user["account"].id, scenario_id,
             ) == []
+            assert _held(seed_user, checking, visa) == (
+                Decimal("712.34"), Decimal("-12.34"),
+            )
 
     def test_un_ticking_moves_a_card_purchase_back_with_its_pick_posted(
         self, app, auth_client, seed_user,

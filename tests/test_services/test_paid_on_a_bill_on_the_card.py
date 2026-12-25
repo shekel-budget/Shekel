@@ -13,10 +13,11 @@ is the one rule, asked by the settle verb every Paid door reaches.
 
 **The one example**: $800.00 of groceries dated Jan 3 in the Jan 2 paycheck,
 living on a Visa that closes on the 5th and falls due on the 27th, its books
-opening Jan 1 with a $0.00 true-up on Jan 2.  **Paydays are Jan 2, Jan 16, Jan 30, Feb 13 and Feb 27.**  The
-suite runs after those days, so a Paid pressed now is pressed after the Jan 5
-close, as the ruling's "pressed Paid on Jan 6" is.  Checking opens at
-$1,000.00.  Each figure is computed by hand in the test that asserts it.
+opening Jan 1 with a $0.00 true-up on Jan 2.  **Paydays are Jan 2, Jan 16,
+Jan 30, Feb 13 and Feb 27.**  The suite runs after those days, so a Paid pressed
+now is pressed after the Jan 5 close, as the ruling's "pressed Paid on Jan 6" is.
+Checking opens at $1,000.00.  Each figure is computed by hand in the test that
+asserts it.
 """
 
 from datetime import date, timedelta
@@ -132,6 +133,24 @@ class TestPaidWithItsCardPicked:
         row = _paid(_groceries(seed_user, seed_periods[0], account=card, due_date=ahead))
 
         assert payment_of(row).happened_on == display_today()
+
+    def test_a_bill_on_a_card_since_archived_is_paid_on_that_card(
+        self, seed_user, seed_periods,
+    ):
+        """The Visa archived with $800 dated Jan 3 unpaid on it: Paid is Jan 3, on the Visa.
+
+        A bill's own account is always one it may be paid from, so archiving the
+        card neither refuses the bill nor sends it to checking.
+        """
+        card = _card(seed_user)
+        row = _groceries(seed_user, seed_periods[0], account=card)
+        card.is_active = False
+        db.session.commit()
+
+        row = _paid(row)
+
+        assert _payment(row) == (card.id, _EIGHT_HUNDRED, _JAN_3)
+        assert drawn_status(row) == DRAWN_CREDIT
 
     def test_a_bill_inside_the_cards_opening_is_refused(self, seed_user, seed_periods):
         """Dated the day the Visa's books open: inside its opening already, so refused.

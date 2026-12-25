@@ -116,8 +116,8 @@ class TestThePreloadReadsEverySideInOneStatement:
         (``uq_transaction_entries_one_expense_side_record``).  The pre-load
         finds both lists loaded and issues no statement, so it cannot
         overwrite the list with what is stored; and the side's record is
-        refused as two, as ``status_seam.covering_movement_of`` refuses a
-        row's second covering movement.
+        refused as two, as ``status_seam.recorded_settlement`` refuses a
+        row's second payment.
         """
         with app.app_context():
             checking = seed_user["account"]

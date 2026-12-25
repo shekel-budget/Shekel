@@ -42,6 +42,7 @@ from typing import Optional
 from app import ref_cache
 from app.enums import SettledDayBasisEnum
 from app.models.mixins import SettleDatedMixin, reject_settle_instant
+from app.utils.kinds_of_day import MovedOn
 
 
 @dataclass(frozen=True)
@@ -251,6 +252,22 @@ def settle_day_from_columns(
         for basis in SettledDayBasisEnum
     }[settled_day_basis_id]
     return SettleDay(day=settled_on, basis=member)
+
+
+def settle_day_of(bank_day: MovedOn | None) -> "SettleDay | None":
+    """Return the day the reader says the bank took money, as a door states one.
+
+    For a door that carries a recorded day forward, or compares one with what a form
+    posted: the reader answers in :class:`~app.utils.kinds_of_day.MovedOn`, which no
+    typed balance's day compares with, and a door states a :class:`SettleDay`.
+
+    Args:
+        bank_day: The side's own day (``money_moved.Side.bank_day``), or ``None``.
+
+    Returns:
+        The same day, known the same way.
+    """
+    return None if bank_day is None else SettleDay(bank_day.civil, bank_day.basis)
 
 
 def recorded_settle_day(row: SettleDatedMixin) -> Optional[SettleDay]:

@@ -262,6 +262,7 @@ class TestThePurchaseDoorsStateTheSource:
                     purchased_on=seed_periods[0].start_date,
                 ),
             )
+            entry = db.session.get(TransactionEntry, entry.side.id)
             assert entry.figure_source_id == _source(MovementFigureSourceEnum.TYPED)
 
     def test_a_purchase_born_from_a_bank_line_is_observed(
@@ -305,6 +306,7 @@ class TestThePurchaseDoorsStateTheSource:
                     purchased_on=seed_periods[0].start_date,
                 ),
             )
+            entry = db.session.get(TransactionEntry, entry.side.id)
             db.session.flush()
             shown(event(entry.id), Decimal("-12.79"), seed_periods[0].start_date)
             assert entry.settled_day_basis_id == ref_cache.settled_day_basis_id(
@@ -351,6 +353,7 @@ class TestThePurchaseDoorsStateTheSource:
                     purchased_on=seed_periods[0].start_date,
                 ),
             )
+            entry = db.session.get(TransactionEntry, entry.side.id)
             db.session.flush()
             shown(
                 event(entry.id), Decimal("-12.97"), seed_periods[0].start_date,
@@ -489,7 +492,7 @@ class TestTheRecordIsMarkedAndTheSeamsAlone:
                 None, None,
             )
             assert envelope.covering_movements == []
-            kept = db.session.get(TransactionEntry, purchase.id)
+            kept = db.session.get(TransactionEntry, purchase.side.id)
             assert kept.amount == Decimal("57.96")
             assert kept.description == "Walmart"
             assert kept.covers_settlement is False

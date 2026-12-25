@@ -64,7 +64,7 @@ def _preview(seed_user, source_period, target_period):
 
 def _late_purchase(seed_user, row, figure):
     """Record a purchase on *row* through the add door, dated in the paycheck."""
-    entry = entry_service.create_entry(
+    entry_service.create_entry(
         transaction_id=row.id,
         user_id=seed_user["user"].id,
         details=entry_service.EntryDetails(
@@ -73,7 +73,6 @@ def _late_purchase(seed_user, row, figure):
         ),
     )
     db.session.commit()
-    return entry
 
 
 def _carried(seed_user, seed_periods, *purchases):

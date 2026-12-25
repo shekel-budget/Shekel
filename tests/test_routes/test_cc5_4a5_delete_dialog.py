@@ -397,7 +397,7 @@ def _bought(seed_user, txn_id, description, amount, on=None):
         ),
     )
     db.session.commit()
-    return entry.id
+    return entry.side.id
 
 
 def _groceries(seed_user):

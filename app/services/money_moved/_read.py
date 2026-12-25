@@ -312,6 +312,24 @@ def shares_of(side_ids: Collection[int]) -> dict[int, Share]:
     }
 
 
+def share_owned_by(owner_id: int, side_id: int) -> Share | None:
+    """Return the share of the side named, where *owner_id* owns its record.
+
+    For a door handed an id by a page: one that is not theirs answers as one that is
+    not there, so the door cannot say it exists.
+
+    Args:
+        owner_id: Whose budget the door acts on.
+        side_id: The side (:attr:`~._share.Side.id`).
+
+    Returns:
+        The share as it is stored now, or ``None``.
+    """
+    theirs = (TransactionEntry.id == side_id, _of_owner(owner_id))
+    found = _row_shares(*theirs) + _side_shares(*theirs)
+    return found[0] if found else None
+
+
 def moved_on(account_id: int, scenario_id: int) -> list[Share]:
     """Return the money the bank was seen to take through *account_id*.
 

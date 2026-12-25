@@ -26,7 +26,7 @@ from app.enums import AcctTypeEnum, StatusEnum
 from app.exceptions import NotFoundError, PageOutOfDate, ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import status_seam, transaction_service
+from app.services import transaction_service
 from app.services.entry_service import EntryDetails, create_entry
 from app.services.grid_view_service import drawn_status
 from app.services.match_press import NOTHING_SHOWN, Press, Shown
@@ -130,17 +130,18 @@ def _assert_unmoved(row_id, account, *, status=StatusEnum.DONE):
 def _facts(row_id):
     """Every stored fact of a row and its payment, but which row and when it was written."""
     row = _fresh(row_id)
-    payment = status_seam.covering_movement_of(row)
-    apart = {"id", "transaction_id", "created_at", "updated_at", "version_id",
-             "template_id", "name"}
-    return [
+    payment = payment_of(row)
+    apart = {"id", "created_at", "updated_at", "version_id", "template_id", "name"}
+    return (
         {
-            column.key: getattr(record, column.key)
-            for column in type(record).__mapper__.column_attrs
+            column.key: getattr(row, column.key)
+            for column in Transaction.__mapper__.column_attrs
             if column.key.lstrip("_") not in apart
-        }
-        for record in (row, payment)
-    ]
+        },
+        payment.sides, payment.held_happened_on,
+        (payment.record.owner_id, payment.record.recorded_by_id),
+        [(share.amount, share.said_by) for share in payment.shares],
+    )
 
 
 class TestThePaymentMoves:

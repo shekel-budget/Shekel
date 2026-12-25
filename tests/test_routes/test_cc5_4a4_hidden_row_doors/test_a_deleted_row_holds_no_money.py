@@ -17,11 +17,12 @@ from app.exceptions import ValidationError
 from app.models.statement_match import StatementMatch, StatementMatchCreation
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import entry_service, match_press, status_seam, transaction_service
+from app.services import entry_service, match_press, transaction_service
 from app.utils.dates import display_today
 from tests._test_helpers import make_every_period_rule, typed
 from tests.test_services.test_statement_match._builders import a_purchase_in_a_minted_envelope
 from tests._cards import add_card
+from tests._events import payment_of
 
 from ._helpers import _occurrence, _settle, _popover_form, _holds_nothing_and_locks_nothing
 
@@ -244,8 +245,8 @@ class TestADeletedRowIsNotFound:
             assert response.status_code == 200
             db.session.expire_all()
             row = db.session.get(Transaction, row.id)
-            movement = status_seam.covering_movement_of(row)
-            assert (movement.account_id, movement.amount) == (card.id, Decimal("80.00"))
+            movement = payment_of(row)
+            assert (movement.side.account_id, movement.amount) == (card.id, Decimal("80.00"))
 
 
 class TestTheSeamRefusesADeletedRow:

@@ -116,7 +116,7 @@ def redeemed_by_hand(seed_user, card, amount, *, on):
             line afterwards, by :func:`tests._events.shown`.
 
     Returns:
-        The redemption: the entry under the card's Cash back item.
+        The redemption, as the app's reader says it.
     """
     placed = place_redemption(
         card, a_scope(seed_user, card).period_holding(on, "this redemption"),

@@ -24,6 +24,7 @@ from app.services.row_valuation import settled_contribution, settled_figure
 
 from ._helpers import _generate_first_row, _TestTransactionCRUDMembers
 from tests._cards import add_card
+from tests._events import payment_of
 
 
 class TestTransactionCRUD(_TestTransactionCRUDMembers):
@@ -116,8 +117,8 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
 
             db.session.refresh(txn)
             assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
-            movement = status_seam.covering_movement_of(txn)
-            assert (movement.account_id, movement.amount) == (card.id, Decimal("123.45"))
+            movement = payment_of(txn)
+            assert (movement.side.account_id, movement.amount) == (card.id, Decimal("123.45"))
 
     def test_create_transaction_full_form(self, app, auth_client, seed_user, seed_periods_today):
         """POST /transactions with all fields creates a complete transaction."""

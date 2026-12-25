@@ -46,13 +46,12 @@ from app.services.cash_ledger import (
     load_settlement_inputs,
 )
 from app.services.movement_account import admitted_payment_account_id
-from app.services.money_moved import spent_on
+from app.services.money_moved import payment_of, spent_on
 from app.services.settle_day import SettleDay
 from app.services.stated_figure import StatedFigure
 from app.services.status_seam import (
     Settlement,
     apply_status_change,
-    covering_movement_of,
     tender_account_id_of,
     tender_for_status,
 )
@@ -598,10 +597,10 @@ def _reject_another_tender_on_a_paid_row(txn: Transaction, tender: int) -> None:
     Raises:
         ValidationError: When *txn* holds a payment.  A 400 at the route.
     """
-    movement = covering_movement_of(txn)
-    if movement is None:
+    payment = payment_of(txn)
+    if payment is None:
         return
-    recorded = db.session.get(Account, movement.account_id).name
+    recorded = db.session.get(Account, payment.side.account_id).name
     was, box = (
         ("received into", "Received into") if txn.is_income
         else ("paid from", "Paid from")

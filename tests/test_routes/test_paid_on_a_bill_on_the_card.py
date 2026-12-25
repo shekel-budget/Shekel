@@ -23,10 +23,10 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import status_seam
 from app.services.grid_view_service import drawn_status
 from app.utils.dates import display_today
 from tests._cards import DRAWN_CREDIT, DRAWN_PAID, add_card
+from tests._events import payment_of
 from tests._form_controls import press
 from tests._test_helpers import add_txn, generate_row_of, make_expense_template
 from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import _popover, _the_save
@@ -51,8 +51,8 @@ def _payment(row_id):
     """The row read fresh, and its covering movement as ``(account id, settled on)``."""
     db.session.expire_all()
     row = db.session.get(Transaction, row_id)
-    movement = status_seam.covering_movement_of(row)
-    return row, (movement.account_id, movement.settled_on)
+    movement = payment_of(row)
+    return row, (movement.side.account_id, movement.happened_on)
 
 
 class TestEveryPaidDoor:

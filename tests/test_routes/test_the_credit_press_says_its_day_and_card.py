@@ -21,8 +21,9 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import status_seam, transaction_service
+from app.services import transaction_service
 from tests._cards import add_card
+from tests._events import payment_of
 from tests._form_controls import press
 from tests._test_helpers import add_txn
 from tests.test_services.test_card_payment_price import _card
@@ -70,10 +71,10 @@ def _credit_button(html):
 
 
 def _read(row_id):
-    """The row read fresh, and its one covering movement."""
+    """The row read fresh, and its payment."""
     db.session.expire_all()
     row = db.session.get(Transaction, row_id)
-    return row, status_seam.covering_movement_of(row)
+    return row, payment_of(row)
 
 
 class TestWhatThePressPosts:
@@ -91,7 +92,7 @@ class TestWhatThePressPosts:
         assert response.status_code == 200
         row, movement = _read(row.id)
         assert row.settled_on == _JAN_5
-        assert (movement.account_id, movement.settled_on, movement.amount) == (
+        assert (movement.side.account_id, movement.happened_on, movement.amount) == (
             visa.id, _JAN_5, _EIGHT_HUNDRED,
         )
 
@@ -119,7 +120,7 @@ class TestWhatThePressPosts:
         ).send(auth_client)
 
         assert response.status_code == 200
-        assert _read(row.id)[1].account_id == amex.id
+        assert _read(row.id)[1].side.account_id == amex.id
 
     def test_a_malformed_day_is_refused_before_anything_moves(
         self, auth_client, seed_user, seed_periods,
@@ -163,7 +164,7 @@ class TestWhatThePressPosts:
         asked.posted["credit_card_account_id"] = [str(visa.id)]
         assert asked.send(auth_client).status_code == 200
         movement = _read(row.id)[1]
-        assert (movement.account_id, movement.amount) == (visa.id, Decimal("64.12"))
+        assert (movement.side.account_id, movement.amount) == (visa.id, Decimal("64.12"))
 
 
 class TestThePopoverSaysItsDayAndCard:
@@ -270,7 +271,7 @@ class TestCreditsOwnDoorReadsNoBox:
 
         assert response.status_code == 200
         row, movement = _read(row.id)
-        assert (movement.account_id, row.settled_on) == (visa.id, _JAN_3)
+        assert (movement.side.account_id, row.settled_on) == (visa.id, _JAN_3)
 
     def test_a_card_sent_is_not_read(self, auth_client, seed_user, seed_periods):
         """Two cards, the Amex named: refused as a press that names none, nothing written."""
@@ -312,4 +313,4 @@ class TestThePressMadeTwice:
 
         row, movement = _read(row.id)
         assert row.settled_on == _JAN_3
-        assert (movement.account_id, movement.amount) == (visa.id, _EIGHT_HUNDRED)
+        assert (movement.side.account_id, movement.amount) == (visa.id, _EIGHT_HUNDRED)

@@ -68,7 +68,7 @@ def _swipe(row, user_id, account_id=None, **overrides):
         "account_id": account_id,
         **overrides,
     })
-    return event(entry_service.create_entry(row.id, user_id, details).id)
+    return event(entry_service.create_entry(row.id, user_id, details).side.id)
 
 
 class TestWhichAccountAPurchaseNames:

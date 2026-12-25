@@ -164,11 +164,11 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import match_withdrawal, money_writer
 from app.services.match_press import Press
+from app.services.money_moved import payment_of
 from app.services.settle_day import recorded_settle_day
 from app.services.status_seam._record import (
     Settlement,
     booked_tender_id,
-    covering_movement_of,
 )
 from app.utils.log_events import BUSINESS, EVT_CREDIT_UNMARKED, log_event
 
@@ -275,13 +275,9 @@ def _withdraw(
         press: The save's press, or ``None`` when its door named nothing.
         because: The withdrawal event's sentence.
     """
-    movements = list(row.covering_movements)
-    if not movements:
-        return
-    money_writer.remove(
-        [movement.id for movement in movements], row.user_id,
-        because=because, press=press,
-    )
+    held = _payment_ids(row)
+    if held:
+        money_writer.remove(held, row.user_id, because=because, press=press)
 
 
 def pending_payment_withdrawal(
@@ -310,13 +306,13 @@ def pending_payment_withdrawal(
         session.
 
     Raises:
-        ValueError: From :func:`~._record.covering_movement_of`, on a row
-            holding two covering movements.
+        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
+            holding two payments.
     """
-    movement = covering_movement_of(row)
-    if movement is None:
+    payment = payment_of(row)
+    if payment is None:
         return None
-    return match_withdrawal.pending_for_movements([movement.id])
+    return match_withdrawal.pending_for_movements([payment.side.id])
 
 
 def _undo_payment(
@@ -350,7 +346,7 @@ def _undo_payment(
             **R-CC130**).
     """
     card_account_id = (
-        covering_movement_of(row).account_id if off_the_card else None
+        payment_of(row).side.account_id if off_the_card else None
     )
     _withdraw(row, press, because=money_writer.UNDONE)
     if card_account_id is None:

@@ -286,7 +286,7 @@ def _paid_rows(seed_user, periods):
         kindle, settle_day=an_entered_day(today),
     )
     db.session.commit()
-    return entry.transaction, kindle
+    return entry.plan, kindle
 
 
 def _save(auth_client, row, **fields):

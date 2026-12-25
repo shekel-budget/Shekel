@@ -588,7 +588,7 @@ class TestEveryOtherRefusalFires:
                 purchased_on=seed_user["bootstrap_period"].start_date,
                 on_card=True,
             ),
-        ).id)
+        ).side.id)
         assert purchase.side.account_id != envelope.account_id
 
         with pytest.raises(ValidationError, match="no longer available"):

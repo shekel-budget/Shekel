@@ -23,8 +23,8 @@ from decimal import Decimal
 from app.enums import CardItemKindEnum
 from app.exceptions import ValidationError
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import transfer_legs
+from app.services.money_moved import Share
 from app.services.status_seam import undo_act, undo_refusal
 from app.utils.balance_predicates import is_cancelled
 from app.utils.dates import display_today
@@ -450,7 +450,7 @@ def _reject_tick_beside_another_account(
         )
 
 
-def _reject_settlement_record(entry: TransactionEntry) -> None:
+def _reject_settlement_record(entry: Share) -> None:
     """Refuse an entry-door write to a row's own SETTLEMENT RECORD.
 
     Plan step **X-bi-3a**, ruling **R-BAL39**: a bill (or an envelope closed
@@ -465,9 +465,8 @@ def _reject_settlement_record(entry: TransactionEntry) -> None:
     ROW's to state (its settle day), and the figure is the settle's.
     Refused by name, with the door that owns the act.
 
-    **The name is the movement's PARENT's, asked of**
-    :func:`app.services.transfer_legs.movement_parent` **since plan step
-    ``balance:X-bi-6-4c-4``** (ruling **R-BAL160**): a plan row's own name,
+    **The name is the plan's** (:attr:`~app.services.money_moved.Share.plan`,
+    ruling **R-BAL160**, plan step ``balance:X-bi-6-4c-4``): a plan row's own name,
     or for a transfer's payment its LEG's label -- the one the grid shows,
     composed from the endpoints' current names -- where it read the shadow
     row's stored copy of that label.  Byte-identical wherever no account was
@@ -493,9 +492,9 @@ def _reject_settlement_record(entry: TransactionEntry) -> None:
     Raises:
         ValidationError: When *entry* is its parent's settlement record.
     """
-    if not entry.covers_settlement:
+    if entry.is_purchase:
         return
-    parent = transfer_legs.movement_parent(entry)
+    parent = entry.plan
     if isinstance(parent, transfer_legs.TransferLeg):
         raise ValidationError(
             f"This is the payment record of {parent.name}, written when "

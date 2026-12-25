@@ -39,8 +39,7 @@ from app.models.account import Account
 from app.models.transfer import Transfer
 from app.services import liability_sign, money_writer
 from app.services.cash_ledger import CashAnchorFact, cash_anchor_facts
-from app.services.money_moved import share_of
-from app.services.settle_day import recorded_settle_day
+from app.services.money_moved import payment_of
 from app.services.transfer_legs import transfer_sides
 from app.services.transfer_service._balance_question import (
     AnswerRefused,
@@ -128,22 +127,23 @@ def paying_question(transfer: Transfer) -> PayingQuestion | None:
     question = last_balance_of(transfer.from_account)
     if question is None or transfer.status_id not in settled_status_ids():
         return question
-    record = transfer_sides(transfer)[0].record
-    if record is None or not (
-        question.asks_of(record.settled_on) or a_balance_has(share_of(record).side)
-    ):
+    payment = payment_of(transfer_sides(transfer)[0])
+    if payment is None:
+        return None
+    side = payment.side
+    if not (question.asks_of(side.bank_day.civil) or a_balance_has(side)):
         return None
     read_on = question.balance.observed_on.civil
     if (
-        recorded_settle_day(record).basis is SettledDayBasisEnum.OBSERVED
-        and record.settled_on < read_on
+        side.bank_day.basis is SettledDayBasisEnum.OBSERVED
+        and side.bank_day.civil < read_on
     ):
         return None
     return PayingQuestion(
         account_name=question.account_name,
         typed=question.typed,
         balance=question.balance,
-        already_out=record.after_balance_id != question.balance.anchor_id,
+        already_out=side.after_balance_id != question.balance.anchor_id,
     )
 
 
@@ -234,10 +234,11 @@ def said_the_same(transfer: Transfer, said: BalanceAnswer | None) -> bool:
         transfer: A payment marked Paid.
         said: The answer, or ``None`` where none was needed.
     """
-    record = transfer_sides(transfer)[0].record
-    if record is None:
+    payment = payment_of(transfer_sides(transfer)[0])
+    if payment is None:
         return False
+    side = payment.side
     if said is None:
-        return record.after_balance_id is None
-    stored = record.reconciled_by_id if said.already_in else record.after_balance_id
+        return side.after_balance_id is None
+    stored = side.balance_id if said.already_in else side.after_balance_id
     return stored == said.balance_id

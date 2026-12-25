@@ -34,9 +34,9 @@ from app.services.balance_at import (
     cash_balance_without_movement,
 )
 from app.services.match_press import Press
+from app.services.money_moved import payment_of
 from app.services.status_seam import (
     card_paid_on,
-    covering_movement_of,
     is_put_on_a_card,
     reject_an_undo_of_nothing,
 )
@@ -129,15 +129,15 @@ def payment_leaves_in_credit(
         card, or the card is left at or below ``$0.00``.
 
     Raises:
-        ValueError: From ``status_seam.covering_movement_of``, on a row
-            holding two covering movements.
+        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
+            holding two payments.
         ForeignAccountError: When *ctx* is another owner's pass.
     """
     card = card_paid_on(txn)
     if card is None:
         return None
     figure = cash_balance_without_movement(
-        card, ctx, ctx.as_of, covering_movement_of(txn).id,
+        card, ctx, ctx.as_of, payment_of(txn).side.id,
     )
     if figure <= ZERO:
         return None

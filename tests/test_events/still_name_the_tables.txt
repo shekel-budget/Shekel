@@ -123,7 +123,6 @@ tests/test_routes/test_accounts/test_reconcile_writes.py
 tests/test_routes/test_adhoc_flags.py
 tests/test_routes/test_books_opening.py
 tests/test_routes/test_c22_tail_doors_keep_purchases.py
-tests/test_routes/test_c_and_the_palette_press_or_open.py
 tests/test_routes/test_card_cash_back_redeem.py
 tests/test_routes/test_card_writers_at_once/test_the_writers.py
 tests/test_routes/test_carry_forward_preview.py

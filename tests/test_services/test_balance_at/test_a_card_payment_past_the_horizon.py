@@ -31,7 +31,7 @@ from app.services.balance_at import (
     cash_estimated_flows,
 )
 from app.services.recurrence_engine import generate_for_template
-from app.services.status_seam import covering_movement_of
+from tests._events import payment_of
 from tests._test_helpers import (
     add_txn,
     bare_expense_template,
@@ -330,12 +330,12 @@ class TestAWhatIfCardPricesItsOwn:
         db.session.commit()
         freeze_today(monkeypatch, date(2026, 5, 15))
         swipe = _press(swipe)
-        movement = covering_movement_of(swipe)
+        movement = payment_of(swipe)
         ctx = BalanceContext.build(seed_user["user"].id, _AS_OF)
         may_22 = date(2026, 5, 22)
 
         assert [
-            cash_balance_without_movement(card, ctx, day, movement.id)
+            cash_balance_without_movement(card, ctx, day, movement.ref)
             for day in (_HORIZON, may_22)
         ] == [Decimal("-250.00"), _ZERO]
         assert [cash_balance_at(card, ctx, day) for day in (_HORIZON, may_22)] == [

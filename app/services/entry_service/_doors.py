@@ -20,14 +20,18 @@ from datetime import date
 from uuid import UUID
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.models.user import User
 from app.enums import LeftoverAnswerEnum
 from app.exceptions import NotFoundError, ValidationError
 from app.services import match_press, money_writer
-from app.services.money_moved import Share, purchases_of
+from app.services.money_moved import (
+    Share,
+    purchases_of,
+    share_owned_by,
+    shares_of,
+)
 from app.services.owned_transaction import load_owned_transaction
-from app.services.settle_day import recorded_settle_day
+from app.services.settle_day import settle_day_of
 from app.services.entry_service._details import (
     EntryDetails,
     charged_on,
@@ -113,7 +117,7 @@ def create_entry(
     details: EntryDetails,
     *,
     form_key: UUID | None = None,
-) -> TransactionEntry:
+) -> Share:
     """Create a new purchase entry against a transaction.
 
     Validates ownership (including companion resolution), entry
@@ -139,7 +143,7 @@ def create_entry(
     it, and an add takes nothing else off the books.
 
     Returns:
-        The newly created TransactionEntry (flushed, id available).
+        The purchase as recorded, flushed: its id and version are the stored ones.
 
     Raises:
         NotFoundError: Transaction not found or not accessible by this
@@ -307,18 +311,36 @@ def create_entry(
     # The row's list is read again, in its own order: a purchase made on an earlier day
     # than one already in it is not its last.
     db.session.expire(txn, ["entries"])
-    return db.session.get_one(TransactionEntry, entry_id)
+    return shares_of([entry_id])[entry_id]
+
+
+def _recorded_for(entry_id: int, owner_id: int) -> Share:
+    """Return the entry *entry_id* names, proven *owner_id*'s before any refusal is asked.
+
+    By the record's OWN owner and not its plan's (plan step ``balance:X-bi-6-4c-4``).
+
+    Args:
+        entry_id: The entry a door was asked to change or remove.
+        owner_id: Whose budget the user acts on.
+
+    Raises:
+        NotFoundError: It is not there, or not theirs.
+    """
+    entry = share_owned_by(owner_id, entry_id)
+    if entry is None:
+        raise NotFoundError(f"Entry {entry_id} not found.")
+    return entry
 
 
 def _posting_day_after(
-    entry: TransactionEntry, valid_updates: dict,
+    entry: Share, valid_updates: dict,
 ) -> date | None:
     """Return the posting day *entry* would carry once *valid_updates* is applied.
 
     The RESULT the update door's two day rules are checked on: the submitted
     pair's day where the submission carries ``settle_day``, else the stored
-    pair's (:func:`~app.services.settle_day.recorded_settle_day`), and
-    ``None`` where the result carries no day at all -- the outstanding state.
+    pair's, and ``None`` where the result carries no day at all -- the
+    outstanding state.
 
     Args:
         entry: The purchase being updated, as stored.
@@ -329,7 +351,7 @@ def _posting_day_after(
     """
     resulting = (
         valid_updates["settle_day"] if "settle_day" in valid_updates
-        else recorded_settle_day(entry)
+        else settle_day_of(entry.side.bank_day)
     )
     return resulting.day if resulting is not None else None
 
@@ -338,7 +360,7 @@ def update_entry(
     entry_id: int, user_id: int, *,
     press: match_press.Press | None = None,
     **kwargs,
-) -> TransactionEntry:
+) -> None:
     """Update an existing entry.
 
     Allowed fields: figure, description, purchased_on, settle_day, on_card,
@@ -389,9 +411,6 @@ def update_entry(
             its own matches (task#3142).
         **kwargs: Fields to update (must be a subset of allowed fields).
 
-    Returns:
-        The updated TransactionEntry.
-
     Raises:
         NotFoundError: Entry not found or not accessible, or the picked card
             is not an account of the row's owner.
@@ -416,20 +435,8 @@ def update_entry(
     if not valid_updates:
         raise ValidationError("No fields to update.")
 
-    entry = db.session.get(TransactionEntry, entry_id)
-    if entry is None:
-        raise NotFoundError(f"Entry {entry_id} not found.")
-
-    # Re-validate ownership on the MOVEMENT's own owner column (plan step
-    # ``balance:X-bi-6-4c-4``).  It read the parent row's ``user_id`` from
-    # plan step ``pay_calendar:C13-b``, and walked
-    # ``entry.transaction.pay_period.user_id`` before that; the two columns
-    # are one value by key (``fk_transaction_entries_owner_transaction``), and
-    # the movement's is the one a transfer's movement keeps once
-    # ``X-bi-6-4d`` re-parents it onto the transfer and it has no row.
     owner_id = resolve_owner_id(user_id)
-    if entry.owner_id != owner_id:
-        raise NotFoundError(f"Entry {entry_id} not found.")
+    entry = _recorded_for(entry_id, owner_id)
 
     # The row's own payment record is the status seam's to write (plan step
     # **X-bi-3a**); checked after ownership for the 404 reason below, and
@@ -440,11 +447,12 @@ def update_entry(
     # row's purchases are closed -- and that refusal reads the parent ROW,
     # which a transfer's payment record will not have.
     _reject_settlement_record(entry)
+    row = entry.plan
     # The rule the other two doors ask (**ruling#4901**), after ownership
     # so a non-owner still gets the 404 rather than a message confirming the
     # row exists.  Only a PURCHASE reaches it, and the one door that writes a
     # purchase (:func:`create_entry`) writes it under a row, never a shadow.
-    _reject_closed_purchases(entry.transaction)
+    _reject_closed_purchases(row)
     # **What the CC tick asks of this purchase** (task#3142,
     # ruling#2888; :func:`~._details.tick_edit`): a MOVE onto the card, back to
     # the row's account or to another card, or nothing.  After the
@@ -476,7 +484,7 @@ def update_entry(
     # directions can break the pair invariant.
     resulting_posting_day = _posting_day_after(entry, valid_updates)
     _reject_settled_before_purchase(
-        valid_updates.get("purchased_on", entry.purchased_on),
+        valid_updates.get("purchased_on", entry.happened.day),
         resulting_posting_day,
     )
     # The posting day's own bound (ruling **R-FM**, plan step X-f3b): a day the
@@ -497,11 +505,11 @@ def update_entry(
     # the match standing.
     if moves_to is not None:
         money_writer.move_account(
-            entry.id, moves_to, day=resulting_posting_day, press=press,
+            entry_id, moves_to, day=resulting_posting_day, press=press,
         )
     figure = valid_updates.get("figure")
     money_writer.edit(
-        entry.id,
+        entry_id,
         # The source moves exactly when the figure is written, and it is the caller's
         # statement: a day-only edit, on the owner's word or the bank's, says nothing
         # about who wrote the figure (ruling **R-BAL61**).
@@ -510,7 +518,7 @@ def update_entry(
         own_day=valid_updates.get("purchased_on"),
     )
     if "settle_day" in valid_updates:
-        money_writer.state_bank_day({entry.id: valid_updates["settle_day"]})
+        money_writer.state_bank_day({entry_id: valid_updates["settle_day"]})
     db.session.flush()
 
     log_event(
@@ -518,7 +526,7 @@ def update_entry(
         "Transaction entry updated",
         user_id=user_id,
         owner_id=owner_id,
-        transaction_id=entry.transaction_id,
+        transaction_id=row.id,
         entry_id=entry_id,
         # Sorting fields_changed keeps the structured log deterministic
         # so dashboards can group by it without ordering noise.
@@ -526,10 +534,8 @@ def update_entry(
         # WHICH account the purchase is on after the edit, as the add door
         # logs it: a CC tick can move it (task#3142), and a receipt
         # naming only the fields could not tell a move from a re-tick.
-        account_id=entry.account_id,
+        account_id=entry.side.account_id if moves_to is None else moves_to,
     )
-
-    return entry
 
 
 def delete_entry(
@@ -562,22 +568,15 @@ def delete_entry(
         PageOutOfDate: When the press would free other bank lines than
             *press*'s page named.
     """
-    entry = db.session.get(TransactionEntry, entry_id)
-    if entry is None:
-        raise NotFoundError(f"Entry {entry_id} not found.")
-
-    # Re-validate ownership on the MOVEMENT's own owner column, for the
-    # reason :func:`update_entry` gives (plan step ``balance:X-bi-6-4c-4``).
     owner_id = resolve_owner_id(user_id)
-    if entry.owner_id != owner_id:
-        raise NotFoundError(f"Entry {entry_id} not found.")
+    entry = _recorded_for(entry_id, owner_id)
 
     # The row's own payment record is withdrawn by a REVERT, never here (plan
     # step **X-bi-3a**); named first, so the refusal says which act owns it.
     _reject_settlement_record(entry)
-    _reject_closed_purchases(entry.transaction)
+    _reject_closed_purchases(entry.plan)
 
-    transaction_id = entry.transaction_id
+    transaction_id = entry.plan.id
     # Off the books through the ONE act every door that removes a movement
     # calls (plan step ``credit_card:CC-5-4a-3``, ruling **R-CC54**): out of
     # the matches naming it -- a bank line matched to this purchase is no
@@ -592,7 +591,7 @@ def delete_entry(
     # step ``credit_card:CC-5-4a-5`` (ruling **R-CC80**, closing finding
     # **CC-367**), and the act compares what it named (ruling **R-CC127**).
     money_writer.remove(
-        [entry.id], owner_id, because=money_writer.LEFT_THE_BOOKS, press=press,
+        [entry_id], owner_id, because=money_writer.LEFT_THE_BOOKS, press=press,
     )
     db.session.flush()
 

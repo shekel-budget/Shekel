@@ -61,12 +61,15 @@ from app.exceptions import ValidationError
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services.account_projection import is_revolving
-from app.services.cash_ledger import reject_movement_before_books_open
+from app.services.cash_ledger import (
+    movement_figure_for,
+    reject_movement_before_books_open,
+)
+from app.services.money_moved import payment_of
 from app.services.movement_account import OwnerAccounts, credit_cards, the_card
 from app.services.settle_day import recorded_settle_day
 from app.services.status_seam import (
     card_paid_on,
-    covering_movement_of,
     settle_day_for_status,
 )
 from app.services.transaction_service._card_day import (
@@ -162,8 +165,8 @@ def mark_as_credit(
         remedy=past_the_opening(txn, card, act="press Credit"),
     )
     settle_onto_card(txn, card, settle_day=settle_day)
-    movement = covering_movement_of(txn)
-    if movement is None:
+    payment = payment_of(txn)
+    if payment is None:
         raise ValidationError(
             f"{txn.name} is $0.00, so there is nothing to put on the card: "
             "set what it cost, then press Credit again."
@@ -175,7 +178,7 @@ def mark_as_credit(
         transaction_id=txn.id,
         card_account_id=card.id,
         settled_on=txn.settled_on.isoformat(),
-        amount=str(movement.amount),
+        amount=str(movement_figure_for(txn, payment.amount)),
     )
 
 

@@ -271,20 +271,21 @@ class TestTheDowngradeRefuses:
             entry = redeemed_by_hand(
                 seed_user, card, "15.00", on=_day(seed_user, 5),
             )
-            before = _whole(entry.transaction_id)
+            row_id = entry.plan.id
+            before = _whole(row_id)
 
             with pytest.raises(
                 RuntimeError,
                 match=(
                     rf"1 cash back redemption\(s\) have no place .* entry "
-                    rf"{entry.id} of transaction {entry.transaction_id} on card "
+                    rf"{entry.side.id} of transaction {row_id} on card "
                     rf"{card.id} matches no bank line"
                 ),
             ):
                 _run(_MIGRATION.downgrade)
             db.session.rollback()
 
-            assert _whole(entry.transaction_id) == before
+            assert _whole(row_id) == before
             assert db.session.query(CardItem).count() == 1
 
     @pytest.mark.parametrize(

@@ -54,7 +54,7 @@ from app.services.cash_ledger import (
     statement_coverage,
     transfer_amount_rule,
 )
-from app.services.money_moved import share_of
+from app.services.money_moved import payment_of
 from app.services.payoff_row import is_payoff_row
 from app.services.recurrence import cadence_of, follows_card_due_dates
 from app.services.status_seam import Settlement
@@ -311,7 +311,7 @@ def _last_without_it(transfer: Transfer) -> CashAnchorFact | None:
     """
     facts = cash_anchor_facts(transfer.to_account.id)
     holder = statement_coverage(facts).anchor_holding(
-        share_of(transfer_sides(transfer)[1].record).side,
+        payment_of(transfer_sides(transfer)[1]).side,
     )
     without = list(takewhile(lambda fact: fact.anchor_id != holder, facts))
     return without[-1] if without else None

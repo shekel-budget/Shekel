@@ -18,7 +18,6 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.routes._purchase_form import compose_the_amount, pair_the_posting_day
 from app.routes._shown_lines import read_posted
 from app.routes._typed_figure import typed_figure
@@ -39,6 +38,7 @@ from app.services.card_cash_back import short_after_the_press
 from app.services.card_item import item_kind_of_row
 from app.services.movement_account import owner_accounts, purchase_choices
 from app.services.match_press import OwnerOnly, Press, Shown
+from app.services.money_moved import Share, recorded_for
 from app.services.pay_calendar import FiledRow, calendar_for
 from app.services.planned_and_spent import planned_and_spent
 from app.exceptions import NotFoundError, PageOutOfDate, ValidationError
@@ -517,7 +517,7 @@ def _stale_entry_response(
 
 def _accessible_txn_and_entry(
     txn_id: int, entry_id: int,
-) -> tuple[Transaction, TransactionEntry] | None:
+) -> tuple[Transaction, Share] | None:
     """Resolve the parent transaction and its owned entry, or ``None``.
 
     The shared ownership preamble for the per-entry mutation routes
@@ -543,10 +543,10 @@ def _accessible_txn_and_entry(
     txn = get_accessible_transaction(txn_id)
     if txn is None:
         return None
-    entry = db.session.get(TransactionEntry, entry_id)
-    if entry is None or entry.transaction_id != txn.id:
-        return None
-    return txn, entry
+    entry = next(
+        (share for share in recorded_for(txn) if share.side.id == entry_id), None,
+    )
+    return None if entry is None else (txn, entry)
 
 
 @entries_bp.route("/transactions/<int:txn_id>/entries", methods=["GET"])
@@ -749,7 +749,7 @@ def update_entry(txn_id, entry_id):
     shown = _entry_shown(
         txn, data,
         refusal=(
-            f"{entry.description} is matched to a line on the bank "
+            f"{entry.name} is matched to a line on the bank "
             "statement, so only the account owner can move it onto or off a "
             "card."
         ),
@@ -757,11 +757,11 @@ def update_entry(txn_id, entry_id):
 
     # Stale-form check (commit C-18 / F-010).
     submitted_version = data.pop("version_id", None)
-    if submitted_version is not None and submitted_version != entry.version_id:
+    if submitted_version is not None and submitted_version != entry.version:
         logger.info(
             "Stale-form conflict on update_entry id=%d "
             "(submitted=%d, current=%d)",
-            entry_id, submitted_version, entry.version_id,
+            entry_id, submitted_version, entry.version,
         )
         return _stale_entry_response(txn, host)
 
@@ -822,7 +822,7 @@ def delete_entry(txn_id, entry_id):
     shown = _entry_shown(
         txn, _shown_lines_schema.load(request.args),
         refusal=(
-            f"{entry.description} is matched to a line on the bank "
+            f"{entry.name} is matched to a line on the bank "
             "statement, so only the account owner can delete it."
         ),
     )

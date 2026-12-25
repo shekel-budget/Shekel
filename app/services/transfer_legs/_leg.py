@@ -200,7 +200,7 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
             ValueError: When the side's list holds more than one record --
                 unstorable under ``uq_transaction_entries_one_*_side_record``,
                 so reaching it means a second was written around the status
-                seam (``status_seam.covering_movement_of`` refuses a row's
+                seam (``status_seam.recorded_settlement`` refuses a row's
                 second the same way).
         """
         movements = side_movements(self.transfer, is_income=self.is_income)

@@ -80,7 +80,7 @@ from app.services.cash_ledger import (
     required_books_start,
     transfer_amount_rule,
 )
-from app.services.money_moved import Side, share_of
+from app.services.money_moved import Side, payment_of
 from app.services.pay_calendar import FiledRow, PayCalendar, calendar_for
 from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
 from app.services.transfer_legs import TransferLeg, transfer_sides
@@ -404,8 +404,8 @@ def _could_be_in(transfer: Transfer, balance: CashAnchorFact) -> bool:
 
 def _on_the_card(transfer: Transfer) -> Side | None:
     """Return the card's side of *transfer*'s payment, ``None`` where it holds no record."""
-    record = transfer_sides(transfer)[1].record
-    return None if record is None else share_of(record).side
+    payment = payment_of(transfer_sides(transfer)[1])
+    return None if payment is None else payment.side
 
 
 def a_balance_has(side: Side) -> bool:
@@ -642,6 +642,8 @@ def side_id_of(leg: TransferLeg) -> int | None:
     Returns:
         The id, or ``None`` for a ``$0.00`` close, which moved nothing for a balance to hold.
     """
+    # The record and not the reader's value, which can ask for the day a card's line says it
+    # was sent: a query here would save the transfer half-made.
     if leg.record is None:
         return None
     if leg.record.id is None:

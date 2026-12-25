@@ -48,11 +48,12 @@ from app.services.money_moved import (
     recorded_on,
     rows_moving_money_on,
     share_of,
+    share_owned_by,
     shares_of,
     spent_on,
 )
 from app.services.settle_day import SettleDay
-from app.services.transfer_legs import transfer_sides
+from app.services.transfer_legs import TransferLeg, transfer_sides
 from app.utils.dates import display_today
 from tests._cards import add_card
 from tests import _events as events
@@ -553,6 +554,16 @@ class TestReadAgain:
         renamed = again[kroger.side.id]
         assert (renamed.name, renamed.amount) == ("Kroger fuel", Decimal("-40.25"))
         assert renamed.version == kroger.version + 1
+
+    def test_one_by_its_owner(self, world, seed_user, seed_second_user):
+        """Each record is its owner's to read by id, and to anyone else is not there."""
+        listed = recorded_on((world.checking.id,), seed_user["scenario"].id)
+        assert {share.is_purchase for share in listed} == {True, False}, "both kinds of record"
+        assert any(isinstance(share.plan, TransferLeg) for share in listed), "and a transfer's"
+
+        for share in listed:
+            assert share_owned_by(seed_user["user"].id, share.side.id) == share
+            assert share_owned_by(seed_second_user["user"].id, share.side.id) is None
 
 
 class TestWhatABankLineExplains:

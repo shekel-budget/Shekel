@@ -307,7 +307,7 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
             assert len(offered) == 3
             for account in offered:
                 written = _swipe(row, seed_user["user"].id, account_id=account.id)
-                assert written.account_id == account.id
+                assert written.side.account_id == account.id
             db.session.commit()
             assert sorted(
                 e.account_id for e in

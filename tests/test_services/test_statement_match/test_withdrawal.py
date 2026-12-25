@@ -670,7 +670,7 @@ class TestReleasingAnActDoesNotWithdrawTwice:
                 figure=typed(Decimal("7.00")), description="Hand purchase",
                 purchased_on=day,
             ),
-        ).id)
+        ).side.id)
         db.session.flush()
         assert envelope.version_id == version_before
         second_line = a_bank_line(

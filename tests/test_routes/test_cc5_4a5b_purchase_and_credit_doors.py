@@ -102,7 +102,7 @@ def _purchase(seed_user, txn, amount, description):
         ),
     )
     db.session.commit()
-    return entry
+    return db.session.get(TransactionEntry, entry.side.id)
 
 
 def _matched_kroger(seed_user, *, companion_visible=False):

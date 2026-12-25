@@ -123,7 +123,6 @@ from app.models.account import Account
 from app.models.category import Category
 from app.models.statement_import import BankStatementLine
 from app.services.card_cash_back import Redemption, place_redemption
-from app.services.money_moved import share_of
 from app.services.money_writer import Made
 from app.services.pay_calendar import DerivedPeriod
 from app.services.scenario_resolver import require_baseline_scenario
@@ -335,7 +334,7 @@ def _redeemed(
         ),
         scenario_id=require_baseline_scenario(scope.owner_id).id,
     )
-    candidate = recorded_row(share_of(placed.entry), scope.calendar)
+    candidate = recorded_row(placed.entry, scope.calendar)
     return _Recorded(
         candidate=candidate,
         created=created_with_its_row(candidate, placed.row, placed.row_placed),

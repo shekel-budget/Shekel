@@ -107,7 +107,7 @@ def _swipe(seed_user, txn, card):
         ),
     )
     db.session.commit()
-    return entry
+    return db.session.get(TransactionEntry, entry.side.id)
 
 
 def _caption(page):
@@ -436,11 +436,11 @@ class TestThePostingDayGoesWithTheOldAccount:
 
             with pytest.raises(ValidationError, match=r"books open on"):
                 entry_service.update_entry(
-                    kroger.id, seed_user["user"].id, on_card=True,
+                    kroger.side.id, seed_user["user"].id, on_card=True,
                     settle_day=an_entered_day(cards_opening),
                 )
             db.session.rollback()
-            assert _stored(kroger.id) == (txn.account_id, None)
+            assert _stored(kroger.side.id) == (txn.account_id, None)
 
 
 class TestAMatchedPurchaseNamesItsLineFirst:

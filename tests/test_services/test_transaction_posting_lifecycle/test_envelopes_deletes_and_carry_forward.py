@@ -148,7 +148,7 @@ class TestEnvelopePostingLifecycle:
                 ),
             )
             entry_service.update_entry(
-                late.id, user_id,
+                late.side.id, user_id,
                 settle_day=an_entered_day(seed_periods[0].start_date + timedelta(days=1)),
             )
             db.session.commit()

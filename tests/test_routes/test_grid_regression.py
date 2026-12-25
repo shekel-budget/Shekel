@@ -41,11 +41,11 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.models.ref import TransactionType
-from app.services import cash_ledger, status_seam
+from app.services import cash_ledger
 from app.services.balance_at import BalanceContext
 from app.services.grid_view_service import drawn_status
 
-from tests._events import paid
+from tests._events import paid, payment_of
 from tests._test_helpers import (
     current_pay_period,
     derived_span,
@@ -329,8 +329,8 @@ class TestPaydayWorkflowRegression:
 
             db.session.refresh(txn)
             assert txn.status.name == "Paid"
-            movement = status_seam.covering_movement_of(txn)
-            assert (movement.account_id, movement.amount) == (
+            movement = payment_of(txn)
+            assert (movement.side.account_id, movement.amount) == (
                 card.id, Decimal("75.00"),
             )
 

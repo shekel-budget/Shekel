@@ -25,7 +25,7 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.services import balance_at, status_seam
+from app.services import balance_at
 from app.services.account_projection import AccountProjectionKind, classify_account
 from app.services.balance_at import BalanceContext
 from app.services.ledger_lines import linked_key
@@ -99,7 +99,7 @@ class TestABillPaidFromAnotherCashAccount:
         settle_transaction(txn)
         db.session.commit()
         assert move_account(
-            status_seam.covering_movement_of(txn).id, account.id,
+            _payment(txn).ref, account.id,
             day=_payment(txn).happened_on, press=None,
         )
         db.session.commit()

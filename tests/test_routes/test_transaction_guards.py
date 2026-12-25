@@ -27,8 +27,8 @@ from tests._test_helpers import (
     leftover_answer_for,
 )
 from app.models.amount_ownership import AmountOwnership
-from app.services import status_seam
 from tests._cards import add_card
+from tests._events import payment_of
 
 
 def _create_savings(seed_user):
@@ -208,7 +208,7 @@ class TestRegularTransactionUnaffected:
             assert resp.status_code == 200
             db.session.refresh(txn)
             assert txn.status.name == "Paid"
-            assert status_seam.covering_movement_of(txn).account_id == card.id
+            assert payment_of(txn).side.account_id == card.id
 
     def test_cancel_regular_transaction(
         self, app, db, auth_client, seed_user, seed_periods_today

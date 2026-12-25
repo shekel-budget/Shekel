@@ -269,6 +269,30 @@ class TestOneThatStaysWhateverIsPicked:
         assert "You changed Apr 25, 2026 by hand" in listed.text
 
 
+class TestWhereNoneCanBePicked:
+    """The new schedule's first line names the bill whose place it takes there too.
+
+    :mod:`tests.test_routes.test_a_loans_change_of_rhythm` holds a loan's own payment to it.
+    """
+
+    def test_after_a_date_gone_by(self, auth_client, monthly):
+        """Every 2 months from Mar 2: May 2 is the next, and takes May 25's place.
+
+        March's and April's stay due, so each month is paid for once.  The list said nothing
+        was due where May 25's was.
+        """
+        listed = _agree(auth_client, monthly, starts_on="2026-03-02", **_every_2_months())
+
+        assert not listed.dots
+        assert _lines(listed, 4) == [
+            (None, "Mar 25", "Mar 25"), (None, "Apr 25", "Apr 25"),
+            (None, "May 25", "May 2"), (None, None, "Jul 2"),
+        ]
+        assert _live_dates(monthly) == [
+            _FEB_25, _MAR_25, _APR_25, date(2026, 5, 2), date(2026, 7, 2),
+        ]
+
+
 class TestADateNothingIsDueOn:
     """One the old schedule names, and no bill is due that day: it is never called a bill."""
 

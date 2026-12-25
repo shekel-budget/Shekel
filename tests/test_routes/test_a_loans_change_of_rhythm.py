@@ -26,7 +26,6 @@ from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.extensions import db
 from app.models.transfer_template import TransferTemplate
-from app.routes._recurrence_form_refusals import LOAN_PAYMENT_BOUND_IS_DERIVED
 from app.services import transfer_recurrence
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
@@ -131,6 +130,9 @@ def _changed(client, definition, **typed):
 
     The list is a few lines long and can run past the saved paychecks, so the two are
     compared as far as both go.
+
+    Returns:
+        Each of the list's lines from today on, as ``(due now, due once saved)``.
     """
     listing = listed_by(client, definition, **typed)
     assert (listing.refusal, listing.dots) == (None, [])
@@ -140,6 +142,9 @@ def _changed(client, definition, **typed):
     if definition.is_active:
         both = min(len(to_pay), len(listed))
         assert both > 1 and listed[:both] == to_pay[:both]
+    return [
+        (line.due_now, line.due_after) for line in listing.dates if line.due_after >= _MAR_20
+    ]
 
 
 def _refused(client, definition, **typed):
@@ -172,8 +177,10 @@ class TestWhereItStarts:
         own = _own(seed_user, _loan(seed_user, _DEC_10))
         _pay_each(auth_client, own, [_FEB_1, _MAR_1])
 
-        _changed(auth_client, own, **_repeats(_EVERY_PAYCHECK))
+        lines = _changed(auth_client, own, **_repeats(_EVERY_PAYCHECK))
 
+        # The list said nothing was due where April's was, so the page never said it goes.
+        assert lines[:2] == [(_APR_1, _APR_10), (None, _APR_24)]
         assert _stored(own) == (_APR_10, 4)
         assert _live_dates(own) == [_FEB_1, _MAR_1, _APR_10, _APR_24, _MAY_8]
 
@@ -186,8 +193,9 @@ class TestWhereItStarts:
         own = _own(seed_user, _loan(seed_user, _DEC_10), cadence=EVERY_PERIOD)
         _pay_each(auth_client, own, _PAYDAYS_GONE)
 
-        _changed(auth_client, own, **_repeats(_EVERY_MONTH))
+        lines = _changed(auth_client, own, **_repeats(_EVERY_MONTH))
 
+        assert lines[:3] == [(_MAR_27, _MAR_27), (_APR_10, _APR_1), (None, _MAY_1)]
         assert _stored(own) == (_APR_1, 8)
         assert _live_dates(own) == [*_PAYDAYS_GONE, _MAR_27, _APR_1, _MAY_1]
 
@@ -212,8 +220,9 @@ class TestWhereItStarts:
         own = _own(seed_user, _loan(seed_user, date(2026, 3, 25)))
         assert _live_dates(own) == [_APR_1, _MAY_1]
 
-        _changed(auth_client, own, **_repeats(_EVERY_PAYCHECK))
+        lines = _changed(auth_client, own, **_repeats(_EVERY_PAYCHECK))
 
+        assert lines[:2] == [(_APR_1, _MAR_27), (None, _APR_10)]
         assert _stored(own) == (_MAR_27, 1)
         assert _live_dates(own) == [_MAR_27, _APR_10, _APR_24, _MAY_8]
 
@@ -449,10 +458,11 @@ class TestATransferMovedOntoTheLoan:
         loan = _loan(seed_user, date(2023, 12, 10))
         _pay_each(auth_client, extra, _PAYDAYS_GONE)
 
-        _changed(
+        lines = _changed(
             auth_client, extra, to_account_id=str(loan.id), **_repeats(_EVERY_MONTH),
         )
 
+        assert lines[:2] == [(_MAR_27, _APR_1), (None, _MAY_1)]
         assert _stored(extra) == (_APR_1, 7)
         assert _live_dates(extra) == [*_PAYDAYS_GONE, _APR_1, _MAY_1]
 
@@ -565,4 +575,7 @@ class TestRefused:
             auth_client, own, starts_on=_APR_24.isoformat(), **_repeats(_EVERY_PAYCHECK),
         )
 
-        assert LOAN_PAYMENT_BOUND_IS_DERIVED.replace("'", "&#39;") in page
+        assert (
+            "A loan payment runs from the loan&#39;s first installment until it is paid off, "
+            "so when it starts and stops is not something you set."
+        ) in page

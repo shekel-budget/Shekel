@@ -226,6 +226,10 @@ class DefinitionLine:
                 scheduled=occurrence.day,
             ) if row is None else replace(row, scheduled=occurrence.day)
 
+    def place_at(self, number: int) -> LinePlace:
+        """Return the place numbered *number*, one that :meth:`places` yields."""
+        return next(place for place in self.places() if place.number == number)
+
     def comes_at(self, day: date) -> date:
         """Return the day *day* counts as beside the line's places.
 

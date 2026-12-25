@@ -361,12 +361,17 @@ def _beside_the_old_ones(
         has the dot marked, and the day the bill whose place it takes is due now, where that
         bill goes: rent of Mar 20 made every paycheck is due Mar 6, and Mar 20 as before, so
         it does not go to Mar 6.  A later one has the dot of the old bill due that very day.
-        Where the bill whose place it takes stays due beside it, that one has no dot.
+        Where the bill whose place it takes stays due beside it, that one has no dot.  **That
+        bill is named where there is none to pick too**, after a date gone by and for a
+        payment its loan dates: a mortgage of Apr 1 made every paycheck is due Apr 10.
     """
     first = settled.submission.starts_at_place
     kept = {coming.place_in_line for coming in on_their_own}
     offered = [one for one in settled.could_take if one.number not in kept]
     due = {one.number: one for one in offered if line.is_due_now(one)}
+    replaced = line.place_at(first)
+    if first not in kept and line.is_due_now(replaced):
+        due[first] = replaced
     last = max((one.due for one in due.values()), default=date.min)
     lines = _through(lambda coming: coming.due_after >= last, new_ones)
     if first in due and any(coming.due_after == due[first].due for coming in lines):

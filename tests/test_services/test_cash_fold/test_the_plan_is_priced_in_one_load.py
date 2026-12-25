@@ -22,8 +22,8 @@ from decimal import Decimal
 
 from app.extensions import db as _db
 from app.services.balance_at._cash_fold import assembled_fold, balances_at
+from tests._events import bought
 from tests._test_helpers import (
-    add_entry,
     add_txn,
     capture_sql_statements,
     create_savings_account,
@@ -65,7 +65,7 @@ def _plan_in(seed_user, period, savings):
         _db.session, seed_user, period, "Groceries", _ESTIMATE,
         category_key="Groceries", is_envelope=True,
     )
-    add_entry(_db.session, seed_user, expense, _PURCHASE, date(2026, 1, 2))
+    bought(expense, _PURCHASE, date(2026, 1, 2))
     add_txn(
         _db.session, seed_user, period, "Paycheck", _PAYCHECK,
         is_income=True, category_key="Salary",

@@ -11,6 +11,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.utils.dates import display_today
+from tests._events import paid
 from tests._test_helpers import (
     an_entered_day,
     append_balance_assertion,
@@ -18,13 +19,11 @@ from tests._test_helpers import (
     make_expense_template,
     open_books_before_the_first_assertion,
     settle_instant_on,
-    settlement_if_settling,
 )
-from app.models.ref import AccountType, Status
+from app.models.ref import AccountType
 from app.models.transaction import Transaction
-from app.services import account_service, status_seam, transaction_service
+from app.services import account_service, entry_service, status_seam, transaction_service
 from app.services.row_valuation import settled_figure
-from app.services.settle_day_writer import record_settle_day
 
 from ._helpers import _TestTheReconcileRouteMembers
 
@@ -215,11 +214,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
                     ("100.00", past, False, None),
                 ],
             )
-            paid = db.session.query(Status).filter_by(name="Paid").one()
-            status_seam.apply_status_change(
-                txn, paid.id,
-                settlement=settlement_if_settling(txn, paid.id),
-            )
+            paid(txn)
             db.session.commit()
             self._true_up(auth_client, seed_user["account"].id, "5000.00")
             entry_id = self._entries_of(txn.id)[0].id
@@ -466,7 +461,9 @@ class TestTheReconcileRoutesUngradedBranches:
             lands_id, already_id = lands.id, already.id
             # The second entry is settled behind the panel's back -- the second
             # device.  The form still posts both ids.
-            record_settle_day(db.session.get(type(already), already_id), an_entered_day(past))
+            entry_service.update_entry(
+                already_id, already.user_id, settle_day=an_entered_day(past),
+            )
             db.session.commit()
 
             response = auth_client.post(
@@ -496,11 +493,8 @@ class TestTheReconcileRoutesUngradedBranches:
             )
             self._true_up(auth_client, seed_user["account"].id, "4537.66")
             entry_id = self._entries_of(txn.id)[0].id
-            record_settle_day(
-                db.session.get(
-                    type(self._entries_of(txn.id)[0]), entry_id,
-                ),
-                an_entered_day(past),
+            entry_service.update_entry(
+                entry_id, txn.user_id, settle_day=an_entered_day(past),
             )
             db.session.commit()
 

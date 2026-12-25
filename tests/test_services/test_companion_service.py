@@ -24,14 +24,13 @@ from app import ref_cache
 from app.enums import RoleEnum, TxnTypeEnum
 from app.exceptions import NotFoundError
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.models.user import User, UserSettings
 from app.services import companion_service
 from app.services.auth_service import hash_password
 from app.services.pay_calendar import PayCalendarError, calendar_for
+from tests._events import bought
 from tests._test_helpers import (
     capture_sql_statements,
-    figure_source_columns,
     generate_row_of,
     make_expense_template,
     moved_by_the_owner,
@@ -567,15 +566,7 @@ class TestEntryEagerLoading:
             seed_user, companion_visible=True, track=True, name="Groceries",
         )
         txn = _make_txn(seed_periods_today[0], template)
-        entry = TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-            user_id=seed_user["user"].id,
-            amount=Decimal("42.50"),
-            description="Kroger",
-            purchased_on=date(2026, 1, 5),
-        )
-        db.session.add(entry)
+        bought(txn, Decimal("42.50"), date(2026, 1, 5), description="Kroger")
         db.session.commit()
 
         companion = seed_companion["user"]
@@ -612,18 +603,8 @@ class TestEntryDataComputation:
             amount="500.00",
         )
         txn = _make_txn(seed_periods_today[0], template)
-        db.session.add(TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id, user_id=seed_user["user"].id,
-            amount=Decimal("100.00"), description="Kroger",
-            purchased_on=date(2026, 1, 5),
-        ))
-        db.session.add(TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id, user_id=seed_user["user"].id,
-            amount=Decimal("50.00"), description="Walmart",
-            purchased_on=date(2026, 1, 6),
-        ))
+        bought(txn, Decimal("100.00"), date(2026, 1, 5), description="Kroger")
+        bought(txn, Decimal("50.00"), date(2026, 1, 6), description="Walmart")
         db.session.commit()
 
         companion = seed_companion["user"]
@@ -657,18 +638,8 @@ class TestEntryDataComputation:
             amount="100.00",
         )
         txn = _make_txn(seed_periods_today[0], template)
-        db.session.add(TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id, user_id=seed_user["user"].id,
-            amount=Decimal("70.00"), description="Shell",
-            purchased_on=date(2026, 1, 5),
-        ))
-        db.session.add(TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id, user_id=seed_user["user"].id,
-            amount=Decimal("50.00"), description="BP",
-            purchased_on=date(2026, 1, 6),
-        ))
+        bought(txn, Decimal("70.00"), date(2026, 1, 5), description="Shell")
+        bought(txn, Decimal("50.00"), date(2026, 1, 6), description="BP")
         db.session.commit()
 
         companion = seed_companion["user"]

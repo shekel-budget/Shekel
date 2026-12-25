@@ -32,7 +32,8 @@ from app.services.balance_at import BalanceContext, cash_balance_at
 from app.services.card_terms import set_terms
 from app.services.carry_forward_service import carry_forward_unpaid
 from app.services.transfer_service import SideDay
-from tests._test_helpers import add_entry, add_txn, an_entered_day, freeze_today
+from tests import _events
+from tests._test_helpers import add_txn, an_entered_day, freeze_today
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _payoff,
     _scheduled,
@@ -318,11 +319,8 @@ def _bought_and_refunded(seed_user, card, period, *, bought, refund):
         Decimal(amount) - Decimal(back), due_date=bought_on, account=card,
         is_envelope=True,
     )
-    add_entry(db.session, seed_user, row, Decimal(amount), bought_on, settled_on=bought_on)
-    add_entry(
-        db.session, seed_user, row, -Decimal(back), made_on,
-        settled_on=posted_on, description="Refund",
-    )
+    _events.bought(row, Decimal(amount), bought_on, bank_day=bought_on)
+    _events.bought(row, -Decimal(back), made_on, bank_day=posted_on, description="Refund")
     db.session.commit()
 
 

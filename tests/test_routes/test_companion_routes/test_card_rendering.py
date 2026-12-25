@@ -5,11 +5,8 @@ inline entry list and its tap to expand.
 from datetime import date
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import StatusEnum
-from app.services import status_seam
-from app.models.transaction_entry import TransactionEntry
-from tests._test_helpers import figure_source_columns, generate_row_of, settlement_if_settling
+from tests._events import bought, paid
+from tests._test_helpers import generate_row_of
 from tests._two_factor_sign_in import sign_in_seed_companion
 
 from ._helpers import _make_template
@@ -33,12 +30,7 @@ class TestEntryDataInHTML:
             seed_user, companion_visible=True, track=True, name="Groceries",
         )
         txn = generate_row_of(template, seed_periods_today[0])
-        db.session.add(TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id, user_id=seed_user["user"].id,
-            amount=Decimal("200.00"), description="Kroger",
-            purchased_on=date(2026, 1, 5),
-        ))
+        bought(txn, Decimal("200.00"), date(2026, 1, 5), description="Kroger")
         db.session.commit()
 
         comp = sign_in_seed_companion(app)
@@ -100,12 +92,7 @@ class TestEntryDataInHTML:
             amount="100.00",
         )
         txn = generate_row_of(template, seed_periods_today[0])
-        db.session.add(TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id, user_id=seed_user["user"].id,
-            amount=Decimal("120.00"), description="Shell",
-            purchased_on=date(2026, 1, 5),
-        ))
+        bought(txn, Decimal("120.00"), date(2026, 1, 5), description="Shell")
         db.session.commit()
 
         comp = sign_in_seed_companion(app)
@@ -137,12 +124,7 @@ class TestEntryDataInHTML:
             amount="100.00",
         )
         txn = generate_row_of(template, seed_periods_today[0])
-        db.session.add(TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id, user_id=seed_user["user"].id,
-            amount=Decimal("55.50"), description="Kroger",
-            purchased_on=date(2026, 1, 5),
-        ))
+        bought(txn, Decimal("55.50"), date(2026, 1, 5), description="Kroger")
         db.session.commit()
 
         comp = sign_in_seed_companion(app)
@@ -218,7 +200,7 @@ class TestMarkPaidButtonVisibility:
             seed_user, companion_visible=True, name="Groceries",
         )
         txn = generate_row_of(template, seed_periods_today[0])
-        status_seam.apply_status_change(txn, ref_cache.status_id(StatusEnum.DONE), settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.DONE)))
+        paid(txn)
         db.session.commit()
 
         comp = sign_in_seed_companion(app)

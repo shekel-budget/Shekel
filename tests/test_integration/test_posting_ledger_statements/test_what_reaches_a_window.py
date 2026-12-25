@@ -5,12 +5,11 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.models.pay_period import PayPeriod
-from app.services import ledger_report_service, status_seam
+from app.services import ledger_report_service
 from app.services.ledger_report_service import StatementWindow
 
+from tests._events import reopened
 from tests._test_helpers import create_settled_cash_transaction
 
 from ._helpers import (
@@ -59,12 +58,9 @@ class TestRevertAndResidueDropped:
             )
             assert before.expense.total == Decimal("400.00")
 
-            # Through the ONE status door first (plan step X-bi-3a): a settle
-            # writes a covering movement that carries the money, and only the
-            # seam's revert releases it.
-            status_seam.apply_status_change(
-                txn, ref_cache.status_id(StatusEnum.PROJECTED),
-            )
+            # The settle wrote a movement that carries the money, and only an
+            # undo releases it.
+            reopened(txn)
             db.session.commit()
 
             after = ledger_report_service.compute_income_statement(

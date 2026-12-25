@@ -21,14 +21,14 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.ref import Status, TransactionType
+from app.models.ref import TransactionType
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import account_service, status_seam
+from tests._events import paid
 from tests._test_helpers import (
     one_off_row_of,
     open_books_before_the_first_assertion,
-    settlement_if_settling,
     transfer_side_settle_day,
     unheld_status_id,
 )
@@ -59,28 +59,19 @@ def _create_projected_expense(seed_user, seed_periods_today, period_index=0):
 
 
 def _walk_to(txn, status_name):
-    """Drive a freshly-projected row to *status_name* through the SEAM.
+    """Drive a freshly-projected row to *status_name*.
 
     Bypasses the ROUTE layer so the test bodies stay short -- the route-layer
     transitions used here are themselves covered by the legal-transition tests
     in ``test_c21_state_machine_routes.py`` and the grid suite -- but not the
-    service layer beneath it.
-
-    **It used to assign ``status_id`` directly, and that made every row it
-    built illegal** (plan step X-au-c3).  ``status_seam.apply_status_change`` is
-    the ONE door that writes a status, and since that step it writes what the
-    row RECORDS as having moved in the same call; a raw column write produced a
-    settled row that recorded nothing, which no door can create and which
-    ``row_valuation.settled_figure`` now refuses outright rather than valuing at
-    the row's PLAN.  Seven fixtures across the suite were in that state and the
-    refusal is what found them.  A test that grades a refusal against an
-    impossible row grades nothing.
+    service layer beneath it.  ``"Projected"`` leaves it as it is.
     """
-    target = db.session.query(Status).filter_by(name=status_name).one()
-    status_seam.apply_status_change(
-        txn, target.id,
-        settlement=settlement_if_settling(txn, target.id),
-    )
+    if status_name == "Cancelled":
+        status_seam.apply_status_change(txn, ref_cache.status_id(StatusEnum.CANCELLED))
+    elif status_name == "Paid":
+        paid(txn)
+    else:
+        assert status_name == "Projected", f"no way to {status_name} here"
     db.session.commit()
 
 

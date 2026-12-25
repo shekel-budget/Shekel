@@ -17,11 +17,10 @@ from app.models.transfer_template import TransferTemplate
 from app.services import account_service
 from app.services.investment_projection import AccountPayrollFeed
 from app.services.paycheck_contributions import PaycheckContribution
+from tests._events import bought
 from tests._test_helpers import (
-    figure_source_columns,
     generate_row_of,
     make_expense_template,
-    settle_day_columns,
     start_test_pay_list,
 )
 from app.services.investment_dashboard_service._context import _ProjectionContext
@@ -303,9 +302,12 @@ def _add_envelope_expense_with_cleared_entries_inv(
     a row on its DEFINITION's account, so the account is stated there.
     These are the entries that produce the F-009 / CRIT-01 silent-degrade
     gap when the consuming query forgets to ``selectinload(entries)``.
-    """
-    from app.models.transaction_entry import TransactionEntry  # pylint: disable=import-outside-toplevel
 
+    The purchases are of one day in May, before the account's books open, so
+    the books are opened before that day first.
+    """
+    made_on = date(2026, 5, 15)
+    open_books_before_the_first_assertion(db_session, account, also_before=made_on)
     template = make_expense_template(
         db_session, seed_user, amount=estimated,
         name="Investment-side expense", category_key="Groceries",
@@ -314,15 +316,7 @@ def _add_envelope_expense_with_cleared_entries_inv(
     txn = generate_row_of(template, period)
 
     for amt in cleared_amounts:
-        db_session.add(TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-            user_id=seed_user["user"].id,
-            amount=amt,
-            description="Cleared purchase",
-            purchased_on=date(2026, 5, 15),
-            **settle_day_columns(date(2026, 5, 15)),
-        ))
+        bought(txn, amt, made_on, bank_day=made_on, description="Cleared purchase")
     db_session.flush()
     return txn
 

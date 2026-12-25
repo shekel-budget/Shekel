@@ -8,8 +8,9 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.cash_ledger import amounts_by_key, contributions_by_key
 from app.utils.dates import display_today
+from tests._events import bought
 from tests._ledger_reads import budgeted_nets_by_period, linked_key_of
-from tests._test_helpers import add_entry, amount_basis_for, create_envelope_txn, priced_alone
+from tests._test_helpers import amount_basis_for, create_envelope_txn, priced_alone
 
 
 def _plan_worth(txn):
@@ -39,9 +40,7 @@ def _gas_envelope(seed_user, period):
     txn = create_envelope_txn(
         seed_user, db.session, period, "Gas", Decimal("80.00"),
     )
-    add_entry(
-        db.session, seed_user, txn, Decimal("48.98"), display_today(),
-    )
+    bought(txn, Decimal("48.98"), display_today())
     db.session.commit()
     return txn
 

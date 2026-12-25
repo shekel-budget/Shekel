@@ -15,9 +15,8 @@ from app.exceptions import ValidationError
 from app.extensions import db as _db
 from app.models.transfer import Transfer
 from app.services import pay_period_admin, transfer_service
-from tests._events import shown
+from tests._events import bought, shown
 from tests._test_helpers import (
-    add_entry,
     add_txn,
     create_loan_account,
     create_loan_with_trueup,
@@ -87,10 +86,7 @@ class TestMoneyDatedInsideTheHead:
                 db.session, seed_user, seed_periods[0], "Food", "90.00",
                 is_envelope=True,
             )
-            add_entry(
-                db.session, seed_user, row, Decimal("25.00"), self.DAY,
-                settled_on=self.DAY, description="Market",
-            )
+            bought(row, Decimal("25.00"), self.DAY, bank_day=self.DAY, description="Market")
             db.session.commit()
 
             assert _held(user_id, seed_periods[0]) == self._refusal(
@@ -280,9 +276,9 @@ class TestMoneyDatedInsideTheHead:
                 db.session, seed_user, seed_periods[0], "Food", "90.00",
                 is_envelope=True,
             )
-            add_entry(
-                db.session, seed_companion, row, Decimal("25.00"), self.DAY,
-                settled_on=self.DAY, description="Market",
+            bought(
+                row, Decimal("25.00"), self.DAY,
+                bank_day=self.DAY, description="Market", by=seed_companion["user"],
             )
             db.session.commit()
 

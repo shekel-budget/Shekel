@@ -23,10 +23,10 @@ from app.models.ref import Status
 from app.services import status_seam, transaction_service
 from app.services.state_machine import PlanFact
 from app.utils.dates import display_today
+from tests import _events
 from tests._cards import add_card
 from tests._events import payment_of
 from tests._test_helpers import (
-    add_entry,
     add_txn,
     generate_row_of,
     make_expense_template,
@@ -91,9 +91,7 @@ class TestTheActsName:
         )
         row = generate_row_of(template, seed_periods[0])
         for amount in bought:
-            add_entry(
-                db.session, seed_user, row, Decimal(amount), seed_periods[0].start_date,
-            )
+            _events.bought(row, Decimal(amount), seed_periods[0].start_date)
         db.session.commit()
         row = _paid(row)
 

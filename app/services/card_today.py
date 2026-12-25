@@ -143,8 +143,10 @@ def date_left_by_a_move(row: Transaction | Transfer, calendar: PayCalendar) -> b
 
     **What it cannot tell.**  A row typed over and never moved reads ``True`` once its
     rule's funding is edited, because the paycheck the rule names moved out from under
-    it.  Its date box opens, which it need not use, and "use" hands back its figure and
-    leaves its date (:attr:`~app.services.use_the_template.UseRestore.keep_their_hold`).
+    it.  So does one filed in the first recorded paycheck, before step#1084, for a date
+    an earlier paycheck funds, which the rule now names no paycheck for.  Its date box
+    opens, which it need not use, and "use" hands back its figure and leaves its date
+    (:attr:`~app.services.use_the_template.UseRestore.keep_their_hold`).
 
     ``False`` for a row answering no occurrence, which has nothing to compare, and a row
     :func:`card_today_of_repeating_row` leaves alone.

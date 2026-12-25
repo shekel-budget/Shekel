@@ -41,8 +41,8 @@ whose flag disagrees with its unit is refused rather than reconciled.
 directly), ``day_of_month`` and ``month_of_year`` (the cycle's day and its
 residue class, both carried by the first occurrence), ``start_date`` (the
 opening bound, which the first occurrence IS), ``start_period_id`` (the
-paycheck a rule started in), ``offset_periods`` (the cycle phase, derived from
-the first occurrence on every read), and ``interval_n``'s ENCODED value -- the
+paycheck a rule started in), ``offset_periods`` (the cycle phase, which the
+first occurrence IS), and ``interval_n``'s ENCODED value -- the
 column held ``1`` for every pattern whose interval was baked into its name, so
 a Quarterly rule read as monthly at face value until that migration re-pointed
 it.
@@ -551,7 +551,7 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
     # the developer's twelve payroll deductions carry and his Health
     # Insurance Allowance is paid on -- and on a week cadence the rule's own
     # first N of the month, a weekly date being no payday.  Applied by the
-    # occurrence walk for every unit (``recurrence._occurrence._ceilinged``)
+    # occurrence walk for every unit (``recurrence._occurrence._unbounded``)
     # and read by every count of "how often" (``recurrence.Cadence``), so a
     # ceilinged rule prices at 24 a year and not 26 everywhere it is asked.
     #

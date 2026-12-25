@@ -70,11 +70,11 @@ function initRecurrenceForm() {
   var intervalWrap = document.getElementById('field-interval');
   var interval = document.getElementById('interval_n');
   // The per-month CEILING, the cadence's third value (plan step salary:R15-a).
-  // Its row shows and its input is enabled only beside a unit whose
-  // occurrences can repeat within a month -- the wire's
-  // can_repeat_within_month, stated by the SERVER about the chosen offer --
-  // and disabled otherwise, because a hidden input still submits and a
-  // ceiling beside a monthly unit is the pair the write door refuses.
+  // Its row shows and its input is enabled beside paychecks alone
+  // (ruling#6631) -- the wire's takes_a_monthly_limit, stated by the SERVER
+  // about the chosen offer -- and disabled otherwise, because a hidden input
+  // still submits and a ceiling beside any other unit is the pair the write
+  // door refuses.
   var ceilingWrap = document.getElementById('field-max-per-month');
   var ceiling = document.getElementById('max_per_month');
   var placementWrap = document.getElementById('field-placement');
@@ -204,10 +204,13 @@ function initRecurrenceForm() {
     options = [];
   }
 
-  // In-flight preview fetch.  A rapid field change aborts the previous
-  // request; otherwise the LAST response to ARRIVE wins and a slow earlier
-  // fetch can clobber the preview with stale dates.
-  var previewAbortController = null;
+  // An edit form whose definition has dates lists what is due next once it is
+  // saved, from its own route, in place of the preview (ruling#5860).
+  var comingDatesUrl = preview && preview.getAttribute('data-coming-dates-url');
+
+  // What is on screen there, the dot pressed in it and the fetch that fills it
+  // (recurrence_dates.js).
+  var dates = preview && recurrenceDates(preview);
 
   function unitId() {
     return unitSelect.value;
@@ -639,14 +642,14 @@ function initRecurrenceForm() {
     if (!startsOnLocked) repeatsOn.disabled = !any;
   }
 
-  // The value is NOT cleared with the row: switching to a monthly unit and
-  // back should not lose a typed ceiling, and the update door reads an ABSENT key (a disabled control) as
-  // "leave the stored one alone" and drops a stored ceiling itself where the
-  // saved unit cannot hold it.
-  function syncCeiling(canRepeatWithinMonth) {
+  // The value is NOT cleared with the row: switching to another unit and back
+  // should not lose a typed ceiling, and the update door reads an ABSENT key
+  // (a disabled control) as "leave the stored one alone" and drops a stored
+  // ceiling itself where the saved unit cannot hold it.
+  function syncCeiling(takesALimit) {
     if (!ceilingWrap || !ceiling) return;
-    ceilingWrap.classList.toggle('d-none', !canRepeatWithinMonth);
-    ceiling.disabled = !canRepeatWithinMonth;
+    ceilingWrap.classList.toggle('d-none', !takesALimit);
+    ceiling.disabled = !takesALimit;
   }
 
   function toggleFields() {
@@ -703,7 +706,7 @@ function initRecurrenceForm() {
     // month at all -- keyed on the unit; see syncRepeatsOn.
     var hasDayCoordinate =
       chosen !== null && chosen.has_day_of_month_coordinate;
-    syncCeiling(chosen !== null && chosen.can_repeat_within_month);
+    syncCeiling(chosen !== null && chosen.takes_a_monthly_limit);
 
     syncStartPeriod(true);
     syncStartsOn(true);
@@ -734,6 +737,7 @@ function initRecurrenceForm() {
 
   function fetchPreview() {
     if (!preview) return;
+    dates.stop();
 
     // A cadence is a unit AND a count, so a missing either is the same state
     // and gets the same sentence.  The copy matches the pre-script render in
@@ -741,7 +745,12 @@ function initRecurrenceForm() {
     var id = unitId();
     var everyN = currentInterval();
     if (!id || everyN === null) {
-      preview.innerHTML = '<small class="text-muted">Choose how often this repeats to see upcoming dates</small>';
+      dates.say('Choose how often this repeats to see upcoming dates');
+      return;
+    }
+
+    if (comingDatesUrl) {
+      fetchComingDates();
       return;
     }
 
@@ -784,7 +793,7 @@ function initRecurrenceForm() {
     }
 
     // The per-month ceiling, sent exactly when the save would carry it: an
-    // enabled control with a value.  A disabled one (a monthly unit) states
+    // enabled control with a value.  A disabled one (any unit but paychecks) states
     // nothing, and an empty one is "no ceiling", which the endpoint reads
     // from the key's absence.
     if (ceiling && !ceiling.disabled && ceiling.value) {
@@ -840,21 +849,30 @@ function initRecurrenceForm() {
     var leftover = document.querySelector(LEFTOVER_ANSWERS + ':checked:enabled');
     if (leftover) params.set('leftover_answer_id', leftover.value);
 
-    // Abort any preview still in flight, then reject non-2xx so a 4xx/5xx or
-    // session-expiry login page is never injected as if it were the dates.
-    if (previewAbortController) previewAbortController.abort();
-    previewAbortController = new AbortController();
-    fetch(previewUrl + '?' + params.toString(), { signal: previewAbortController.signal })
-      .then(function(r) {
-        if (!r.ok) throw new Error('recurrence preview fetch failed: ' + r.status);
-        return r.text();
-      })
-      .then(function(html) { preview.innerHTML = html; })
-      .catch(function(err) {
-        // A newer field change aborted this preview -- intentional, not an error.
-        if (err.name === 'AbortError') return;
-        preview.innerHTML = '<small class="text-muted">Could not load preview</small>';
+    dates.show(previewUrl, params);
+  }
+
+  // Ask what is due next once this form is saved, with what the browser would post.
+  //
+  // FormData is what a save is: it leaves out a disabled control and keeps a cleared
+  // box, the two states the save tells apart.  Only the recurrence rows' controls, the
+  // accounts, the day they change ("Amount effective from", task#6758) and what decides
+  // which paychecks it is an envelope in are sent, so no name or amount is in an address.
+  function fetchComingDates() {
+    var asked = SOURCE_ACCOUNT_FIELDS.concat(
+      'to_account_id', 'transaction_type_id', 'leftover_answer_id',
+      'leftover_start_period_id', 'effective_from'
+    );
+    [controls, placementWrap, container].forEach(function(rows) {
+      Array.prototype.forEach.call(rows.querySelectorAll('input, select'), function(el) {
+        asked.push(el.name);
       });
+    });
+    var params = new URLSearchParams();
+    new FormData(preview.closest('form')).forEach(function(value, name) {
+      if (asked.indexOf(name) !== -1) params.append(name, value);
+    });
+    dates.list(comingDatesUrl, params);
   }
 
   // Listen for changes.  The unit re-links everything below it; the interval
@@ -883,9 +901,11 @@ function initRecurrenceForm() {
   // The source accounts and the answer for money left over re-preview too
   // (plan step pay_calendar:C18-a): the books floor the endpoint bounds by is
   // theirs, and the answer picks which of a row's days it is compared on.  So
-  // does the Type, which turns the answer off for income.
+  // does the Type, which turns the answer off for income, and the paycheck a
+  // changed answer starts with ("leftover-start", on the edit form alone, as is the day
+  // the accounts change).
   ['repeats_on', 'max_per_month', 'end_date', 'max_occurrences',
-   'transaction_type_id'].concat(SOURCE_ACCOUNT_FIELDS).forEach(function(id) {
+   'transaction_type_id', 'leftover-start', 'effective_from'].concat(SOURCE_ACCOUNT_FIELDS).forEach(function(id) {
     var el = document.getElementById(id);
     if (el) el.addEventListener('change', fetchPreview);
   });
@@ -898,6 +918,7 @@ function initRecurrenceForm() {
   // user made under the old one.
   if (startsOn) {
     startsOn.addEventListener('change', function() {
+      if (dates) dates.forgetThePick();
       var chosen = currentOption(unitId(), placementSelect.value);
       syncRepeatsOn(
         chosen !== null && chosen.has_day_of_month_coordinate &&
@@ -922,6 +943,8 @@ function initRecurrenceForm() {
       fetchPreview();
     });
   }
+  // A dot pressed in the list: ask again with it.
+  if (comingDatesUrl) dates.whenPressed(fetchPreview);
   // The pay-period <select> no longer drives the preview: it is shown only
   // when the definition does NOT repeat, and a non-repeating definition has
   // no occurrences to list.

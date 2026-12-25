@@ -92,7 +92,7 @@ class TestHistoryPanel:
                 (None, "100.00"), (date(2026, 6, 1), "120.00"),
             ):
                 template.amount_versions.append(TemplateAmountVersion(
-                    effective_date=effective_date, amount=Decimal(amount),
+                    series_number=1, effective_date=effective_date, amount=Decimal(amount),
                 ))
             macros = app.jinja_env.get_template("_amount_macros.html").module
 

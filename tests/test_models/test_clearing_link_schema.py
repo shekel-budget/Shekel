@@ -155,6 +155,7 @@ def _make_transaction(data, **overrides) -> Transaction:
         "template_id": definition.id,
         "pay_period_id": data["periods"][0].id,
         "scenario_id": data["scenario"].id,
+        "series_number": 1,
         "account_id": data["account"].id,
         "status_id": ref_cache.status_id(StatusEnum.PROJECTED),
         "name": "Clearing control",

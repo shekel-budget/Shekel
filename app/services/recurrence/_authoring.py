@@ -72,13 +72,16 @@ from app.models.transfer_template import TransferTemplate
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence._frequency import (
     RecurrenceResolutionError,
+    canonical_cadence,
     has_day_of_month_coordinate,
 )
-from app.services.recurrence._resolution import resolve
+from app.services.recurrence._reading import stored_cadence
+from app.services.recurrence._resolution import ResolvedRecurrence, resolve
 from app.services.recurrence._spec import RecurrenceSpec
+from app.services.recurrence._window import ends_before_its_first
 
 class EmptyAuthoredWindowError(RecurrenceResolutionError):
-    """The spec's date stop precedes the first occurrence the write door would store.
+    """The spec's date stop precedes the first occurrence of all, as the write door stores it.
 
     **The one refusal that lives at the WRITE door rather than in ``resolve``**
     (plan step R7d-g), and where it lives is the point.  ``_author`` stores
@@ -95,6 +98,10 @@ class EmptyAuthoredWindowError(RecurrenceResolutionError):
     what makes the constraint true by construction: one writer, one comparison
     over the stored pair, and the doors translate this into their own sentence
     (``end_bound_before_start_message``, worded off the same two dates).
+
+    **Of a line whose current dates begin at its first place** (step#5216's
+    task#6411, :func:`~._window.ends_before_its_first`): one whose dates have moved
+    may stop before the day they begin, and keeps the bills before.
 
     NOT in ``resolve``, deliberately: readers resolve stored rules on every
     pass, and a stored pair the constraint admits can re-normalise past its
@@ -128,6 +135,32 @@ class EmptyAuthoredWindowError(RecurrenceResolutionError):
 RecurrenceOwner = TransactionTemplate | TransferTemplate | PaycheckLine
 
 
+def _where_its_repeat_begins(rule: RecurrenceRule, resolved: ResolvedRecurrence) -> int:
+    """Return the place in its line where *rule*'s repeat begins, once it is *resolved*.
+
+    **Worked out here and stated by no caller** (step#5216's task#6405), so a door that
+    changes how often a rule repeats cannot forget it.  What makes a change is what makes
+    one for :func:`app.services.new_rhythm.rhythm_of`: both compare the canonical cadence,
+    so a yearly bill saved as "every 12 months" goes on as the repeat it was.
+
+    Args:
+        rule: The rule as it stands, before the write.  A new one repeats at nothing yet.
+        resolved: What it is about to mean.
+
+    Returns:
+        The new dates' first place where how often it repeats changes, or cannot be read as
+        it stands.  Otherwise the stored one, or the new start where that is earlier: every
+        place from the start on is dated by this repeat, whichever began there.
+    """
+    begins = resolved.starts_at_place
+    repeated = stored_cadence(rule)
+    if repeated is None or repeated.cadence != canonical_cadence(
+        resolved.interval_n, resolved.unit, resolved.max_per_month,
+    ):
+        return begins
+    return min(rule.rhythm_starts_at_place, begins)
+
+
 def _author(
     rule: RecurrenceRule, spec: RecurrenceSpec, calendar: PayCalendar,
 ) -> None:
@@ -145,9 +178,10 @@ def _author(
     ``pattern_id`` / ``interval_n`` / ``day_of_month`` derived from them.  All
     three of the second set are dropped, and what remains is a straight write of
     what the caller stated -- which is what makes "a stored authored value is a
-    fact" true of every column on the row rather than of five of eight.  The
-    one column nobody states is the unit's carried flag (step#2302),
-    and its key holds it to the unit rather than this function's word.
+    fact" true of every column on the row rather than of five of eight.  Two
+    columns nobody states: the unit's carried flag (step#2302), which its key
+    holds to the unit rather than this function's word, and where the current
+    repeat begins (:func:`_where_its_repeat_begins`).
 
     **The two-axis columns are AUTHORED from plan step R7c-b**, which is what
     retires the "a stored derivation is a cache" objection ruling R2d raised
@@ -213,9 +247,10 @@ def _author(
             is refused in the resolution hierarchy rather than in the
             generation one -- one door, one error class for a caller to catch
             around.
-        EmptyAuthoredWindowError: The stop *spec* states precedes the first
-            occurrence this call would store (a subclass of the above, so a
-            caller catching the base catches it too).  Nothing is written.
+        EmptyAuthoredWindowError: The stop *spec* states precedes the line's
+            first occurrence, which this call would store (a subclass of the
+            above, so a caller catching the base catches it too).  Nothing is
+            written.
     """
     resolved = resolve(spec, calendar)
     # The pair this call would STORE, graded before the first assignment
@@ -223,7 +258,9 @@ def _author(
     # :class:`EmptyAuthoredWindowError` for why this is the one comparison and
     # why it is here and not in ``resolve``.
     stop = spec.end_bound.columns().end_date
-    if stop is not None and stop < resolved.starts_on:
+    if ends_before_its_first(
+        stop, starts_on=resolved.starts_on, starts_at_place=resolved.starts_at_place,
+    ):
         raise EmptyAuthoredWindowError(starts_on=resolved.starts_on, end_date=stop)
 
     # **The owner is NOT written here, since plan step R-F6**, and it is the
@@ -241,8 +278,10 @@ def _author(
     # **The WHOLE table since plan step R7c-c**: six columns, every one of them
     # a value a caller states, and no encoding beside them -- seven since plan
     # step salary:R15-a added the per-month ceiling, eight since plan step
-    # recurrence:R8-c added the weekday reading, with the carried unit flag
-    # below the one column no caller states since step#2302.  They are written
+    # recurrence:R8-c added the weekday reading, nine since step#5216 added
+    # where the line's current dates start.  Two columns no caller states: the
+    # carried unit flag (step#2302), and where the repeat begins, which is read
+    # off the rule BEFORE the cadence it is compared with is overwritten.  They are written
     # from the ONE ``resolve`` call above, whose cadence has already been
     # through
     # :func:`~app.services.recurrence._frequency.canonical_cadence` -- so
@@ -255,6 +294,7 @@ def _author(
     # paycheck-space cadence and ``resolve`` answers the payday of the paycheck
     # that hosts it, so what reaches the column is always a real occurrence
     # (ruling **R-R16**).  For every other unit the two are the same value.
+    rule.rhythm_starts_at_place = _where_its_repeat_begins(rule, resolved)
     rule.interval_n = resolved.interval_n
     rule.unit_id = ref_cache.recurrence_unit_id(resolved.unit)
     # The unit's flag, carried so the row's CHECKs can read it
@@ -278,6 +318,12 @@ def _author(
     # off the resolved value like the two beside it, so the ceiling the walk
     # applies and the ceiling the row holds come from one canonicalisation.
     rule.max_per_month = resolved.max_per_month
+    # Where the line's current dates start (step#5216, ruling#5685): off the
+    # resolved value like the columns above, which carries the spec's
+    # verbatim, so the place the walk numbers ``starts_on`` from and the place
+    # the row holds are one.  A create states the line's first place; a
+    # re-author read back through ``recurrence_spec`` keeps the stored one.
+    rule.starts_at_place = resolved.starts_at_place
     # The closing bound is ONE authored value and TWO columns under an
     # exclusive arc (``ck_recurrence_rules_single_end_bound``), so it is split
     # here and rejoined at the read door -- the only two places the pair is

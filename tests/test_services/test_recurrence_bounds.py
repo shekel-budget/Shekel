@@ -28,6 +28,7 @@ import pytest
 
 from app.services.recurrence import (
     END_BOUND_KINDS,
+    FIRST_PLACE_IN_LINE,
     NEVER_ENDS,
     BoundReading,
     EndBound,
@@ -96,19 +97,28 @@ def _never_called() -> BoundReading:
     )
 
 
-def _reading(*occurrences, horizon=date(2099, 12, 31)):
+def _reading(
+    *occurrences, horizon=date(2099, 12, 31),
+    starts_at_place=FIRST_PLACE_IN_LINE,
+):
     """Return a :class:`BoundReading` stated directly.
 
     Args:
         *occurrences: The dates the rule names through *horizon*, ascending.
         horizon: The last day the schedule reaches.  Defaults far enough out
             that a case not about truncation does not have to think about it.
+        starts_at_place: The place in the line the first of *occurrences*
+            holds (step#5216).  Defaults to the line's first, a line no
+            re-dating has started later.
 
     Returns:
         A callable yielding the reading, which is the shape ``has_closed``
         takes.
     """
-    value = BoundReading(occurrences=tuple(occurrences), horizon=horizon)
+    value = BoundReading(
+        occurrences=tuple(occurrences), horizon=horizon,
+        starts_at_place=starts_at_place,
+    )
     return lambda: value
 
 
@@ -170,8 +180,10 @@ class TestTheUnboundedShape:
 
     def test_it_admits_every_occurrence(self):
         """Nothing stops the walk, at any count or any date."""
-        assert NEVER_ENDS.admits(emitted=0, occurrence=date(2026, 1, 1))
-        assert NEVER_ENDS.admits(emitted=10_000, occurrence=date(2099, 12, 31))
+        assert NEVER_ENDS.admits(place_in_line=1, occurrence=date(2026, 1, 1))
+        assert NEVER_ENDS.admits(
+            place_in_line=10_001, occurrence=date(2099, 12, 31),
+        )
 
     def test_it_never_closes_and_never_walks(self):
         """An indefinite commitment is live forever, and costs no schedule.
@@ -207,19 +219,19 @@ class TestTheDateShape:
         """
         bound = EndsOnDate(on=_DAY)
 
-        assert bound.admits(emitted=0, occurrence=_DAY) is True
+        assert bound.admits(place_in_line=1, occurrence=_DAY) is True
         assert bound.admits(
-            emitted=0, occurrence=date(2027, 2, 28),
+            place_in_line=1, occurrence=date(2027, 2, 28),
         ) is True
         assert bound.admits(
-            emitted=0, occurrence=date(2027, 3, 2),
+            place_in_line=1, occurrence=date(2027, 3, 2),
         ) is False
 
     def test_the_count_is_not_read(self):
-        """A date bound stops on a date whatever the walk has emitted."""
+        """A date bound stops on a date whatever place the occurrence holds."""
         bound = EndsOnDate(on=_DAY)
 
-        assert bound.admits(emitted=10_000, occurrence=_DAY) is True
+        assert bound.admits(place_in_line=10_001, occurrence=_DAY) is True
 
     def test_a_bound_already_past_needs_no_walk(self):
         """The cheap arm: past the bound nothing can fall on or after *on*.
@@ -295,18 +307,20 @@ class TestTheCountShape:
         )
 
     def test_it_admits_exactly_its_count(self):
-        """The twelfth occurrence is emitted; the thirteenth is not."""
+        """The twelfth place in the line is emitted; the thirteenth is not."""
         bound = EndsAfterOccurrences(count=12)
 
-        assert bound.admits(emitted=0, occurrence=_DAY) is True
-        assert bound.admits(emitted=11, occurrence=_DAY) is True
-        assert bound.admits(emitted=12, occurrence=_DAY) is False
+        assert bound.admits(place_in_line=1, occurrence=_DAY) is True
+        assert bound.admits(place_in_line=12, occurrence=_DAY) is True
+        assert bound.admits(place_in_line=13, occurrence=_DAY) is False
 
     def test_the_date_is_not_read(self):
         """A count bound stops after N whatever date the occurrence carries."""
         bound = EndsAfterOccurrences(count=1)
 
-        assert bound.admits(emitted=0, occurrence=date(2099, 12, 31)) is True
+        assert bound.admits(
+            place_in_line=1, occurrence=date(2099, 12, 31),
+        ) is True
 
     def test_a_count_below_one_is_unconstructible(self):
         """``ck_recurrence_rules_positive_max_occurrences``, held by the type.
@@ -373,6 +387,36 @@ class TestTheCountShape:
         """The same guard at its extreme: an owner with no pay periods."""
         assert EndsAfterOccurrences(count=3).has_closed(
             on=date(2026, 4, 1), reading=_reading(horizon=None),
+        ) is False
+
+    def test_a_re_dated_line_closes_at_its_last_place(self):
+        """After 12 times re-dated from the 6th place: the 7 dates left spend it.
+
+        The count is a place in the line (step#5216).  Places 1-5 are the
+        line's earlier dates, so the walk's seven dates are places 6-12
+        (``6 - 1 + 7 = 12``), and with all seven before the day asked about
+        the line has named its 12th.  Counted by how many dates the walk
+        named, as it was until then, ``7 >= 12`` is false and the
+        commitment would have stayed in both totals for good.
+        """
+        seven = [date(2026, month, 1) for month in range(1, 8)]
+
+        assert EndsAfterOccurrences(count=12).has_closed(
+            on=date(2026, 8, 1),
+            reading=_reading(*seven, starts_at_place=6),
+        ) is True
+
+    def test_a_re_dated_line_short_of_its_last_place_is_still_live(self):
+        """Places 6-11 named and all past: the 12th has not fallen yet.
+
+        ``6 - 1 + 6 = 11``, one short of the count, so the schedule has not
+        reached the line's last place and the commitment is live.
+        """
+        six = [date(2026, month, 1) for month in range(1, 7)]
+
+        assert EndsAfterOccurrences(count=12).has_closed(
+            on=date(2026, 8, 1),
+            reading=_reading(*six, starts_at_place=6),
         ) is False
 
     def test_a_blank_count_is_refused_against_its_own_field(self):

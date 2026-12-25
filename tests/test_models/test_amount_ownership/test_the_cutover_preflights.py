@@ -114,7 +114,7 @@ class TestTheTemplateCutoverRefusesRatherThanStrandingARow:
         with app.app_context():
             template = _plain_template(seed_user)
             db.session.add(TemplateAmountVersion(
-                transaction_template_id=template.id,
+                transaction_template_id=template.id, series_number=1,
                 effective_date=date(2026, 1, 1), amount=Decimal("7.77"),
             ))
             _make_transaction(
@@ -141,7 +141,7 @@ class TestTheTemplateCutoverRefusesRatherThanStrandingARow:
         with app.app_context():
             template = _plain_template(seed_user)
             db.session.add(TemplateAmountVersion(
-                transaction_template_id=template.id,
+                transaction_template_id=template.id, series_number=1,
                 effective_date=date(2026, 1, 1), amount=Decimal("7.77"),
             ))
             txn = _make_transaction(
@@ -188,7 +188,7 @@ def _state_series(data, amount, effective_on=date(2026, 1, 1)):
     """
     template = data["transfer_template"]
     db.session.add(TemplateAmountVersion(
-        transfer_template_id=template.id,
+        transfer_template_id=template.id, series_number=1,
         effective_date=effective_on, amount=amount,
     ))
     return template

@@ -22,6 +22,7 @@ each.  Checking opens at $1,000.00.  **A case's clock is its fixture's**, asked 
 ``auth_client``, because a login followed by a travel back answers 302.
 """
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -225,15 +226,18 @@ def _reads(row, as_of):
     return priced_alone(amounts_by_key, row, basis)
 
 
-def _regenerate(template, scenario_id):
-    """Run the maintain pass as a template door does, from today, and answer what it held."""
+def _regenerate(template, scenario_id, comes_on=None):
+    """Run the maintain pass as a template door does, from today, and answer what it held.
+
+    *comes_on* is what the owner's save says of its rows, where the pass is one.
+    """
     engine = (
         transfer_recurrence if isinstance(template, TransferTemplate)
         else recurrence_engine
     )
     try:
         engine.regenerate_for_template(
-            template, _schedule(template.user_id), scenario_id,
+            template, replace(_schedule(template.user_id), comes_on=comes_on), scenario_id,
             effective_from=display_today(),
         )
     except RecurrenceConflict as conflict:
@@ -937,6 +941,8 @@ class TestAMovedRowIsKnownByItsHold:
         bill = _bill(seed_user, _card(seed_user), _FEB_5)
         row = _row_of(bill, _FEB_5)
         row.is_override = True
+        # An undated row answers no place either (the table refuses one).
+        row.place_in_line = None
         row.occurs_on = None
         db.session.flush()
 

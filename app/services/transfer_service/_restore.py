@@ -16,8 +16,14 @@ Flask-isolated like the rest of the package: plain data in, ORM rows out, no
 """
 
 import logging
+from collections.abc import Mapping
 
 from app.extensions import db
+from app.models.transfer import Transfer
+from app.services.transfer_service._endpoints import (
+    _apply_endpoint_move,
+    _resolve_endpoints,
+)
 from app.services.transfer_service._validation import (
     _get_transfer_or_raise,
     assert_restorable,
@@ -110,3 +116,35 @@ def restore_transfer(transfer_id, user_id):
         transfer_id=transfer_id,
     )
     return xfer
+
+
+def put_a_deleted_one_on(xfer: Transfer, where: Mapping[str, object]) -> None:
+    """Put soft-deleted *xfer* where it will come back, before it is asked whether it does.
+
+    A deleted transfer its owner asks back with an edit of its accounts comes back on the
+    new ones (**ruling#3230**, task#6540), and whether it comes back at all is asked of the
+    books of the accounts it will sit on (ruling **R-BAL253**), which are read off the row.
+    :func:`~app.services.transfer_service.update_transfer` treats a deleted transfer as
+    absent, so this is the one writer that moves one.  The move is refused for what any
+    other is (``_endpoints._resolve_endpoints``).  **It moves no money**: the soft delete
+    took each side's record off the books, and the database refuses to hide a transfer that
+    still holds one.
+
+    Args:
+        xfer: The deleted transfer, of a definition that repeats.  Written through the ORM
+            under its version counter; nothing is flushed here.
+        where: The columns to write, by name: the accounts it goes to
+            (``from_account_id``, ``to_account_id``) and its days there (``due_date``,
+            ``on_card_from``).  One left out stands.
+
+    Raises:
+        NotFoundError: An account is not its owner's.
+        ValidationError: See ``_endpoints._resolve_endpoints``.
+        ValueError: *xfer* is paid, as one closed at ``$0.00`` and then deleted is.  No page
+            offers one back: a paid row is in none of the lists an edit asks about
+            (``_recurrence_maintain.owner_hold_on``).
+    """
+    _apply_endpoint_move(xfer, _resolve_endpoints(xfer, xfer.user_id, dict(where)))
+    for day in ("due_date", "on_card_from"):
+        if day in where:
+            setattr(xfer, day, where[day])

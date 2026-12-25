@@ -125,7 +125,10 @@ def _walked(
         unit=unit, starts_on=starts_on, interval_n=interval_n,
         weekday_reading=reading,
     )
-    return list(occurrences(resolved, build_calendar(), through=through))
+    return [
+        occurrence.day
+        for occurrence in occurrences(resolved, build_calendar(), through=through)
+    ]
 
 
 class TestWhichReadingsADateAllows:
@@ -619,12 +622,12 @@ class TestResolveCarriesTheReading:
 
         assert (resolved.interval_n, resolved.unit) == (1, _YEAR)
         assert resolved.weekday_reading is _FROM_START
-        assert list(
-            occurrences(
+        assert [
+            occurrence.day for occurrence in occurrences(
                 resolved, build_calendar(user_id=_OWNER_ID),
                 through=date(2028, 12, 31),
-            ),
-        ) == [date(2026, 11, 26), date(2027, 11, 25), date(2028, 11, 23)]
+            )
+        ] == [date(2026, 11, 26), date(2027, 11, 25), date(2028, 11, 23)]
 
 
 class TestNoFixedDay:

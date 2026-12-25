@@ -325,7 +325,7 @@ class TestTheChooserOffersTheOwnAmount:
             ),
         )
 
-        assert choice.your_amount == Decimal("500.00")
+        assert choice.amount.figure == Decimal("500.00")
 
 
 def _three_into_the_fourth(db_session, seed_user, periods, *, links):

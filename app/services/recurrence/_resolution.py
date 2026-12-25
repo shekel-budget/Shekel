@@ -26,14 +26,16 @@ them three ledger rows:
   from it.
 
 **``starts_on`` has ONE meaning for every unit**, which is the whole content of
-the ruling: the first date a calendar cadence fires on, and the payday of the
-first paycheck a pay-period cadence bills in.  The asymmetry plan ledger row
+the ruling: the day the first occurrence is due.  The asymmetry plan ledger row
 **D6** records -- ``anchor_date`` meaning an occurrence for three units and an
-opening BOUND for the fourth -- is gone with the field's old name.  A caller
-may author any date for a pay-period cadence and :func:`_first_occurrence`
-NORMALISES it onto the paycheck that hosts it, so the value this module returns
-is a real occurrence by construction rather than by a second function agreeing
-with the walk.
+opening BOUND for the fourth -- is gone with the field's old name.  For a
+pay-period cadence that day is a payday, unless its owner typed another day of
+the same paycheck as the day it is next due (:class:`~._spec.DueOn`,
+**ruling#6630**, which departs from the ruling's "the payday of the first
+paycheck" in that one case).  A caller may author any other date for one and
+:func:`_first_occurrence` NORMALISES it onto the paycheck that hosts it, so the
+value this module returns is a real occurrence by construction rather than by a
+second function agreeing with the walk.
 
 **The card's due dates are the one unit whose ``starts_on`` is a BOUND**
 (plan step credit_card:CC-6, ruling#2671): the first day the repeat
@@ -76,7 +78,9 @@ IS ``spec.starts_on``: the caller named a date the cadence fires on, and nothing
 about the owner's schedule can move it.  For the ``PERIOD`` unit the occurrences
 are PAYDAYS, so an authored date is normalised onto the payday of the first
 paycheck that has not ENDED before it, which is the first payday of the very
-sequence :func:`app.services.recurrence._occurrence._period_walk` walks.
+sequence :func:`app.services.recurrence._occurrence._period_walk` walks.  A date
+meant as the very day (:class:`~._spec.DueOn`) is kept, and only the first
+occurrence is due on it.
 
 ``end_date >= starts_on`` is NOT validated here.  It is a two-field comparison
 over values the FORM collects, so it belongs to the submission's validator
@@ -97,8 +101,11 @@ carried by :class:`~app.services.recurrence.EndBound`, which cannot express
 either violation, so this module holds no refusal for them and neither does
 anything else.
 """
-from dataclasses import dataclass
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
 from datetime import date
+from typing import TYPE_CHECKING
 
 from app.enums import (
     BusinessDayShiftEnum,
@@ -106,7 +113,12 @@ from app.enums import (
     RecurrenceUnitEnum,
 )
 from app.services.card_statement import DueDateSchedule
-from app.services.pay_calendar import DerivedPeriod, PayCalendar, paydays_from
+from app.services.pay_calendar import (
+    DerivedPeriod,
+    PayCalendar,
+    payday_covering,
+    paydays_from,
+)
 from app.services.recurrence._closing import Closing
 from app.services.recurrence._frequency import (
     RecurrenceResolutionError,
@@ -126,6 +138,8 @@ from app.services.recurrence._offer import (
 from app.services.recurrence._card_days import CardDays
 from app.services.recurrence._row_day import date_row
 from app.services.recurrence._spec import (
+    FIRST_PLACE_IN_LINE,
+    DueOn,
     RecurrenceSpec,
     _require_month_ceiling_pair,
 )
@@ -133,6 +147,9 @@ from app.utils.books_boundary import BooksDay, row_books_day
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
 from app.utils.due_days import day_on_a_card
 from app.utils.leftover import EnvelopePaychecks
+
+if TYPE_CHECKING:  # pragma: no cover -- typing only: _placement imports this module
+    from app.services.recurrence._placement import OccurrencePlacement
 
 #: The floor ``ck_recurrence_rules_positive_max_per_month`` bounds its column
 #: to (plan step salary:R15-a).  A ceiling of zero would be a rule that never
@@ -159,7 +176,7 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
     is mostly a typed reading of them -- the one thing it still computes is
     the pay-period normalisation, stated in the module docstring.
 
-    Pylint: ``too-many-instance-attributes`` (13/7) -- the first nine are what
+    Pylint: ``too-many-instance-attributes`` (14/7) -- the first nine are what
     one recurrence means, read as a flat unit by a single consumer, and the
     plan's END-state table (section 3) carries them; the
     eighth, ``max_per_month``, joined at plan step salary:R15-a as the
@@ -176,7 +193,11 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
     about the definition's DESTINATION the read pass attaches the same way
     (plan step credit_card:CC-6), read by the walk alone; the thirteenth,
     ``card_days``, is a fact about its ROWS attached beside it
-    (task#4849), read by :meth:`row_date` alone.  Pairing
+    (task#4849), read by :meth:`row_date` alone.  The fourteenth,
+    ``starts_at_place`` (step#5216), is the place in the line ``starts_on``'s
+    occurrence holds, flat beside it because the walk is its one reader and
+    reads it as a number, while every other reader of ``starts_on`` reads the
+    date alone.  Pairing
     ``starts_on`` with ``nominal_day`` was weighed and rejected: it would make
     every consumer unwrap a two-field object to ask for a date, and since this
     step the pair cannot disagree, so there is nothing for a wrapper to police.
@@ -204,6 +225,21 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             occurrence is the first due date on or after it, which the card's
             terms decide and can move, so it is worked out on every walk
             rather than stored.  Nothing is generated before it there either.
+            **For an envelope it is the payday** whatever day the rule stores
+            (:meth:`as_envelopes_in`).
+        starts_at_place: The place in the schedule's line that the walk's
+            first occurrence holds (step#5216, ruling#5682): the line is the
+            schedule's occurrences in order, 1st, 2nd, 3rd..., and the walk
+            numbers each date it names from this place on, so that what the
+            owner did to an occurrence can belong to its place rather than
+            its date.
+            A re-dating keeps every earlier place where it was and starts the
+            new dates at a later place (ruling#5685), and a count bound stops
+            at a place on the same numbering, so "after 12 times" re-dated
+            from the 6th place walks 7 more.  At least
+            :data:`FIRST_PLACE_IN_LINE`.
+            The rule stores it (``budget.recurrence_rules.starts_at_place``)
+            and :func:`resolve` carries the spec's across verbatim.
         placement: How an occurrence DATE maps onto the pay period a row lives
             in.  The axis today's Monthly and Monthly First patterns differ on.
         shift: Weekend / holiday adjustment for the occurrence date.  Always
@@ -246,11 +282,9 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         max_per_month: The most occurrences any one calendar month admits,
             or ``None`` for no ceiling (plan step salary:R15-a, ruling
             **R-SAL29**, amended 2026-09-13): a month's first N paydays on
-            the owner's calendar for the paycheck unit, the rule's own first
-            N of the month for the week unit.  The occurrence walk drops the
-            rest, for every unit; it is refused at construction beside a unit
-            whose occurrences cannot repeat within a month, so a value here is
-            one the walk can act on.
+            the owner's calendar.  The paycheck walk drops the rest; it is
+            refused at construction beside any other unit (ruling#6631), so a
+            value here is one the walk can act on.
         weekday_reading: How *starts_on* is read by its WEEKDAY -- "the
             third Tuesday" from the month's start, "the last Friday" from its
             end -- or ``None`` to read it by its day of the month (plan step
@@ -329,6 +363,7 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
     interval_n: int
     unit: RecurrenceUnitEnum
     starts_on: date
+    starts_at_place: int
     placement: PeriodPlacementEnum
     shift: BusinessDayShiftEnum
     closing: Closing
@@ -351,9 +386,9 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         reachability condition was that somebody built this pair by hand.
 
         **And the ``(unit, max_per_month)`` pair, for the same reason** (plan
-        step salary:R15-a): a ceiling on a calendar-month cadence is a value
-        the walk applies and never reads, so it is unconstructible here rather
-        than filtered there.  **And the weekday reading** (plan step
+        step salary:R15-a): a ceiling on any unit but the paycheck is a value
+        no walk reads, so it is unconstructible here rather than filtered
+        there.  **And the weekday reading** (plan step
         recurrence:R8-c), whose shape the walk would otherwise land in the
         wrong month or on a day its owner did not choose.
 
@@ -363,12 +398,24 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         the due-date unit is constructible, because :func:`resolve` is pure
         and the read pass attaches them; the walk refuses it.
 
+        **And a starting place below the line's first** (step#5216): the
+        walk would number occurrences 0 or below, places no line holds, and
+        a count bound would admit occurrences past its count.
+
         Raises:
             RecurrenceResolutionError: See :func:`_require_nominal_day_pair`,
                 :func:`~._month_coordinate._require_weekday_reading_pair` and
                 :func:`_require_month_ceiling_pair`; or *due_dates* beside a
-                unit other than the card's due dates.
+                unit other than the card's due dates; or *starts_at_place*
+                below :data:`FIRST_PLACE_IN_LINE`.
         """
+        if self.starts_at_place < FIRST_PLACE_IN_LINE:
+            raise RecurrenceResolutionError(
+                f"a resolved recurrence starting {self.starts_on} cannot start "
+                f"at place {self.starts_at_place} in its line: a line is "
+                f"counted from place {FIRST_PLACE_IN_LINE}, so the walk would "
+                f"number occurrences no line holds."
+            )
         _require_nominal_day_pair(
             self.unit, self.starts_on, self.nominal_day,
             where="a resolved recurrence",
@@ -437,8 +484,8 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             return None
         return coordinate.day_of_month
 
-    def row_date(self, occurrence: date, period: DerivedPeriod) -> date:
-        """Return the day the row for *occurrence* is due, as the books compare it.
+    def row_date(self, placement: OccurrencePlacement) -> date:
+        """Return the day the row for *placement* is due, as the books compare it.
 
         **Two steps, each the one the writers take.**  The repeat's own day is
         :func:`~app.services.recurrence._row_day.date_row`'s, the body
@@ -460,26 +507,39 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         ``due_date``.
 
         Args:
-            occurrence: The date the cadence names, off the placement.
-            period: The pay period that placement seats it in, saved or
-                projected.
+            placement: The occurrence and the pay period it is seated in, saved
+                or projected, never one with no period.
 
         Returns:
             The due day.
         """
         return day_on_a_card(
-            date_row(
-                occurrence, period, unit=self.unit, placement=self.placement,
-            ),
-            None if self.card_days is None
-            else self.card_days.since(occurrence, period),
+            self.day_off_a_card(placement.occurrence, placement.period),
+            None if self.card_days is None else self.card_days.since(placement),
         )
 
-    def books_day(self, occurrence: date, period: DerivedPeriod) -> BooksDay:
-        """Return the day of the row for *occurrence* that the books are compared with.
+    def day_off_a_card(self, occurrence: date, period: DerivedPeriod) -> date:
+        """Return the day this repeat gives a row, before any card dates it later.
+
+        :func:`~app.services.recurrence.compute_due_date`'s answer for a repeat no rule
+        stores yet.
+
+        Args:
+            occurrence: The date the row answers.
+            period: The paycheck it is dated in.
+
+        Returns:
+            The day.
+        """
+        return date_row(
+            occurrence, period, unit=self.unit, placement=self.placement,
+        )
+
+    def books_day(self, placement: OccurrencePlacement) -> BooksDay:
+        """Return the day of the row for *placement* that the books are compared with.
 
         :func:`~app.utils.books_boundary.row_books_day` over this value's own
-        row date and *period*'s last day (plan step ``pay_calendar:C18-a``):
+        row date and its paycheck's last day (plan step ``pay_calendar:C18-a``):
         the due day for a bill (ruling **R-PC86**), the paycheck's last day
         for an envelope (ruling **R-PC89**).  The picker lives in that pure
         leaf beside :func:`~app.utils.books_boundary.books_hold`, the one
@@ -488,18 +548,43 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         walk that asks this.
 
         Args:
-            occurrence: The date the cadence names, off the placement.
-            period: The pay period that placement seats it in, saved or
-                projected.
+            placement: The occurrence and the pay period it is seated in, saved
+                or projected, never one with no period.
 
         Returns:
             The :class:`~app.utils.books_boundary.BooksDay` whose day the walk
             hands :func:`~app.utils.books_boundary.books_hold`.
         """
         return row_books_day(
-            self.row_date(occurrence, period), period.end_date,
-            is_envelope=self.envelopes.on(period.start_date),
+            self.row_date(placement), placement.period.end_date,
+            is_envelope=self.envelopes.on(placement.period.start_date),
         )
+
+    def as_envelopes_in(
+        self, envelopes: EnvelopePaychecks, calendar: PayCalendar,
+    ) -> ResolvedRecurrence:
+        """Return this recurrence for a definition that is an envelope in *envelopes*' paychecks.
+
+        **An envelope that repeats by paycheck is due on its payday** (**ruling#6630**), so
+        where the first is one it starts there, whatever day its owner typed: $100.00 due
+        Feb 11, in Feb 6's paycheck, is due Feb 6 as an envelope.  The rule goes on storing
+        Feb 11, which is due again if the item is made a bill.  Worked out here, beside the
+        setting it follows from, so no door that changes the setting or the paydays has a
+        date to put right.
+
+        Args:
+            envelopes: See :attr:`envelopes`.
+            calendar: The calendar this was resolved on.
+
+        Returns:
+            The recurrence, :attr:`envelopes` set.
+        """
+        starts_on = self.starts_on
+        if self.unit is RecurrenceUnitEnum.PERIOD:
+            payday = payday_covering(calendar, starts_on)
+            if envelopes.on(payday):
+                starts_on = payday
+        return replace(self, envelopes=envelopes, starts_on=starts_on)
 
 
 def _require_owner(spec: RecurrenceSpec, calendar: PayCalendar) -> None:
@@ -624,11 +709,11 @@ def _require_authored_start_window(spec: RecurrenceSpec) -> None:
         RecurrenceResolutionError: The first occurrence lies outside
             ``[EFFECTIVE_DATE_MIN, EFFECTIVE_DATE_MAX]``.
     """
-    if _STARTS_ON_MIN <= spec.starts_on <= _STARTS_ON_MAX:
+    if _STARTS_ON_MIN <= spec.stated_day <= _STARTS_ON_MAX:
         return
     raise RecurrenceResolutionError(
         f"recurrence starts_on must fall between {_STARTS_ON_MIN} and "
-        f"{_STARTS_ON_MAX}, got {spec.starts_on} for a {spec.unit!r} "
+        f"{_STARTS_ON_MAX}, got {spec.stated_day} for a {spec.unit!r} "
         f"recurrence (user {spec.user_id}).  It is written to a column "
         f"carrying ck_recurrence_rules_starts_on_range, and a date near the "
         f"end of the representable range overflows the pay calendar's forward "
@@ -650,8 +735,9 @@ def _first_occurrence(spec: RecurrenceSpec, calendar: PayCalendar) -> date:
 
     **The ``PERIOD`` unit is the one that normalises, and that is what removes
     plan ledger row D6's asymmetry rather than restating it.**  Its occurrences
-    are PAYDAYS, so an authored date that is not one does not name an
-    occurrence at all.  The paycheck the rule bills in is the first one that
+    are PAYDAYS, so an authored date that is not one names an occurrence only
+    where it is meant as the day the first is due (:class:`~._spec.DueOn`,
+    **ruling#6630**).  The paycheck the rule bills in is the first one that
     has not ENDED before that date -- which is exactly
     :func:`app.services.recurrence._occurrence._period_walk`'s own admission
     test, so this is the first payday of the sequence that walk reads
@@ -661,9 +747,9 @@ def _first_occurrence(spec: RecurrenceSpec, calendar: PayCalendar) -> date:
     **A date below the owner's first RECORDED payday names a paycheck there
     when they have stated a history that reaches it** (ruling#446, step#1084),
     so "every 2 paychecks from 2026-01-20" keeps the paycheck of 01-15.  Below
-    every payday the calendar knows it names the first one, because there is no
-    earlier paycheck to bill in: the record's first for an owner who has stated
-    nothing.
+    every payday the calendar knows it names the first one, however it is
+    meant, because there is no earlier paycheck to bill in: the record's first
+    for an owner who has stated nothing.
 
     **What the normalisation does NOT keep is the authored date itself, and
     that is plan ledger row D39** (opened at plan step R7c-c, owned by R5).
@@ -697,8 +783,8 @@ def _first_occurrence(spec: RecurrenceSpec, calendar: PayCalendar) -> date:
             one is a broken invariant rather than a state to paper over.
     """
     if spec.unit is not RecurrenceUnitEnum.PERIOD:
-        return spec.starts_on
-    first = next(paydays_from(calendar, spec.starts_on), None)
+        return spec.stated_day
+    first = next(paydays_from(calendar, spec.stated_day), None)
     if first is None:
         raise RecurrenceResolutionError(
             f"user {spec.user_id} has no pay periods, so a pay-period "
@@ -707,6 +793,8 @@ def _first_occurrence(spec: RecurrenceSpec, calendar: PayCalendar) -> date:
             f"schedule here is a broken invariant rather than a state to "
             f"paper over."
         )
+    if isinstance(spec.starts_on, DueOn):
+        return max(first, spec.stated_day)
     return first
 
 
@@ -777,6 +865,11 @@ def resolve(spec: RecurrenceSpec, calendar: PayCalendar) -> ResolvedRecurrence:
         interval_n=cadence.interval_n,
         unit=cadence.unit,
         starts_on=_first_occurrence(spec, calendar),
+        # VERBATIM: where the line's current dates start is the rule's own
+        # stored fact (ruling#5685), read back by ``recurrence_spec`` and
+        # written by the one write door from this value, so resolving derives
+        # nothing from it and a rule never re-dated starts at its first place.
+        starts_at_place=spec.starts_at_place,
         placement=spec.placement,
         shift=BusinessDayShiftEnum.NONE,
         # The AUTHORED half only: this function is pure, and deciding whether

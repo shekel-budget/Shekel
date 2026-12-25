@@ -25,7 +25,10 @@ from app.exceptions import (
     PayPeriodUnresolved,
     ValidationError,
 )
-from app.routes._period_population import populate_new_periods
+from app.routes._period_population import (
+    bring_rows_into_line,
+    populate_new_periods,
+)
 from app.routes.settings import render_settings_dashboard
 from app.schemas.validation import (
     PayHistorySchema,
@@ -39,6 +42,7 @@ from app.schemas.validation import (
     rhythm_to_wire,
 )
 from app.services import (
+    pay_history_write,
     pay_period_admin,
     pay_period_write,
     pay_schedule_service,
@@ -511,7 +515,7 @@ def truncate():
         #
         # Leaving it would be the exact defect the paragraph above rejects for
         # ``PayPeriodUnresolved``: a business-rule refusal added anywhere under
-        # ``_gate_deletable_tail`` in future would be flashed as advice about a
+        # ``gate_unlocked_tail`` in future would be flashed as advice about a
         # dropdown and silently rolled back, instead of surfacing.  Found by an
         # adversarial review of C4-c, 2026-09-01.
         #
@@ -552,9 +556,11 @@ def regenerate():
             data["rhythm"],
             confirm_discard=data["confirm_discard"],
         )
-        # The rebuilt tail comes back EMPTY; this fills it.  See the extend
-        # route for why the pass may only be opened here (ruling R-R38).
+        # The rebuilt tail comes back holding the bills it kept; this writes the
+        # ones no bill answers yet, there and in the paychecks that stayed.  See
+        # the extend route for why the pass may only be opened here (R-R38).
         populate_new_periods(current_user.id, new_periods)
+        bring_rows_into_line(current_user.id)
     except (PayPeriodLocked, ValidationError) as exc:
         # Rolled back for the reason the generate route states.  *Until plan
         # step C3-b composed the truncate and the rebuild into ONE writer call
@@ -679,7 +685,7 @@ def history():
 
     data = _history_schema.load(request.form)
     try:
-        pay_schedule_service.set_history_opening(
+        pay_history_write.set_history_opening(
             current_user.id, data["history_opens_on"],
         )
     except ValidationError as exc:

@@ -35,8 +35,13 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import DerivedPeriod
-from app.services.recurrence import RuleReading, definition_recurs
+from app.services.recurrence import (
+    OccurrencePlacement,
+    RuleReading,
+    definition_recurs,
+)
 from app.services.recurring_definition import read_definition
+from app.services._line_dates import LineDates
 from app.services._recurrence_common import check_scenario_ownership
 
 logger = logging.getLogger(__name__)
@@ -71,10 +76,16 @@ class PlannedOccurrence(NamedTuple):
     have had to walk the cadence a second time, which is the redundant-producer
     shape this arc removes everywhere else.
 
+    **The occurrence's place in its schedule's line rides beside its date
+    since step#5216** (ruling#5682), the walk's own
+    (:attr:`~app.services.recurrence.OccurrencePlacement.place_in_line`),
+    carried rather than re-derived for the reason the date is.
+
     Attributes:
         occurrence: The date the rule's cadence names.  For the ``PERIOD``
             unit this is the paycheck's own payday; see
             :mod:`app.services.recurrence._occurrence`.
+        place_in_line: Its place in the schedule's line, 1st, 2nd, 3rd...
         period: The :class:`~app.services.pay_calendar.DerivedPeriod` the
             generated record lives in.  Always inside the pass's write window,
             always materialised (so its ``period_id`` is a real
@@ -87,6 +98,7 @@ class PlannedOccurrence(NamedTuple):
     """
 
     occurrence: date
+    place_in_line: int
     period: DerivedPeriod
 
 
@@ -109,11 +121,21 @@ class GenerationPlan(NamedTuple):
             -- and since plan step **R17** re-keyed the unique index onto the
             occurrence, both rows STORE.  It was refused until then (plan
             ledger row D19), because the index held one row per paycheck.
-        out_of_reach: ``{occurrence: the paycheck that funds it}`` for the dates the
-            definition still names and this pass could not write a row for
+        out_of_reach: The walk's own placements of the occurrences the definition
+            still names and this pass could not write a row for
             (:func:`_named_out_of_reach`), so a row answering one is no row the rule
-            dropped (**ruling#4960**).  ``None`` stands for the paycheck of a
-            date before the owner's first payday, which has none.
+            dropped (**ruling#4960**).  Each carries its place and its date, the
+            two keys a row may answer it by (step#5216), beside the paycheck that
+            funds it: ``None`` for a date before the owner's first payday, which
+            has none.
+        line: Every placement the walk gives, through the schedule's horizon:
+            those this pass writes, those out of its reach, those past the saved
+            paychecks and those the books drop.  A row is asked whether its
+            place moves it whichever of them it holds, wherever it sits
+            (``MaintainWork.re_dated``).
+        dates: The line's :class:`~app.services._line_dates.LineDates`: which rows
+            move to their place's new date and which keep their own (step#5216).
+            ``None`` for an owner with no pay periods, who has no rows.
         projected_id: The ``Projected`` status id every generated row carries.
 
     **It carried a fourth field until plan step C2-b2**, ``gaps`` -- the
@@ -132,14 +154,16 @@ class GenerationPlan(NamedTuple):
     """
 
     placements: tuple[PlannedOccurrence, ...]
-    out_of_reach: dict[date, DerivedPeriod | None]
+    out_of_reach: tuple[OccurrencePlacement, ...]
+    line: tuple[OccurrencePlacement, ...]
+    dates: LineDates | None
     projected_id: int
 
 
 def _named_out_of_reach(
     reading: RuleReading, schedule: GenerationSchedule, effective_from: date | None,
-) -> dict[date, DerivedPeriod | None]:
-    """Return the dates *reading* names whose paycheck this pass never writes into.
+) -> tuple[OccurrencePlacement, ...]:
+    """Return the occurrences *reading* names whose paycheck this pass never writes into.
 
     What a maintain pass keeps a row for although it could not write one
     (**ruling#4960**): the bill still falls on that date, and its paycheck ended before
@@ -161,14 +185,14 @@ def _named_out_of_reach(
         :attr:`GenerationPlan.out_of_reach`.
     """
     opening = schedule.calendar.opening_bound()
-    return {
-        placement.occurrence: placement.period
+    return tuple(
+        placement
         for placement in (*reading.placements, *reading.below_the_books)
         if (
             placement.occurrence < opening if placement.period is None
             else not schedule.writes_into(placement.period, effective_from)
         )
-    }
+    )
 
 
 def resolve_generation_plan(
@@ -361,9 +385,18 @@ def resolve_generation_plan(
             continue
         if not schedule.writes_into(period, effective_from):
             continue
-        placements.append(PlannedOccurrence(placement.occurrence, period))
+        placements.append(PlannedOccurrence(
+            occurrence=placement.occurrence,
+            place_in_line=placement.place_in_line,
+            period=period,
+        ))
     return GenerationPlan(
         placements=tuple(placements),
         out_of_reach=_named_out_of_reach(reading, schedule, effective_from),
+        line=(*reading.placements, *reading.below_the_books),
+        dates=LineDates.of(
+            reading, schedule.calendar, schedule.ctx.as_of,
+            comes_on=schedule.comes_on,
+        ),
         projected_id=ref_cache.status_id(StatusEnum.PROJECTED),
     )

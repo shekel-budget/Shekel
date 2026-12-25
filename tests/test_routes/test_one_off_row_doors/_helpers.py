@@ -11,6 +11,7 @@ from app.extensions import db
 from app.services.one_off import OneOffToPlace, place_one_off
 from werkzeug.datastructures import MultiDict
 from tests._test_helpers import (
+    clear_the_schedule,
     derived_span,
     generate_row_of,
     make_expense_template,
@@ -30,7 +31,7 @@ def _one_off(seed_user, seed_periods_today):
         category_key="Groceries",
     )
     row = generate_row_of(template, seed_periods_today[0])
-    template.recurrence_rule = None
+    clear_the_schedule(template)
     db.session.commit()
     assert row.template_id == template.id
     assert row.recurs is False

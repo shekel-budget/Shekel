@@ -360,7 +360,7 @@ class TestClassifyScheduleLocks:
     was a delegating wrapper (``0c7bb2a``) with no ``app/`` caller, so the
     assertion read "the door agrees with itself".  It is DELETED, and what
     replaces it grades the two properties a caller actually rests on -- the KEY
-    SET, because ``_gate_deletable_tail`` indexes this map rather than
+    SET, because ``gate_unlocked_tail`` indexes this map rather than
     ``.get``-ing it, and that every reason is reachable.*
     """
 
@@ -385,7 +385,7 @@ class TestClassifyScheduleLocks:
     ):
         """The key set is the owner's saved schedule, exactly.
 
-        ``_gate_deletable_tail`` reads ``locks[period.period_id]`` for every
+        ``gate_unlocked_tail`` reads ``locks[period.period_id]`` for every
         period it is about to delete, and its docstring argues that indexing
         rather than ``.get``-ing is the fail-closed choice.  That argument only
         holds while the map covers the whole schedule, which is what this pins.
@@ -507,7 +507,7 @@ class TestTheDoorsDecideOnTheOwnersDay:
 class TestTheGateRefusesAMapItCannotIndex:
     """The documented fail-closed choice, with the control its docstring owes.
 
-    :func:`_gate_deletable_tail` reads ``locks[period.period_id]`` and its
+    :func:`gate_unlocked_tail` reads ``locks[period.period_id]`` and its
     docstring argues the reason: *"treating the miss as 'unlocked' is the
     direction that deletes settled money."*  An adversarial review measured
     ``.get`` passing the whole suite, so the argument had no control -- and
@@ -545,8 +545,8 @@ class TestTheGateRefusesAMapItCannotIndex:
 
             with pytest.raises(KeyError) as excinfo:
                 # pylint: disable=protected-access
-                pay_period_gates.gate_deletable_tail(
-                    saved, kept, False, partial,
+                pay_period_gates.gate_unlocked_tail(
+                    saved, kept, partial,
                 )
             assert str(missing) in str(excinfo.value)
 
@@ -559,8 +559,8 @@ class TestTheGateRefusesAMapItCannotIndex:
             calendar = calendar_for(seed_user["user"].id)
             kept = calendar.period_by_id(periods[0].id)
             # pylint: disable=protected-access
-            doomed = pay_period_gates.gate_deletable_tail(
-                calendar.saved(), kept, False,
+            doomed = pay_period_gates.gate_unlocked_tail(
+                calendar.saved(), kept,
                 pay_period_locks.classify_schedule_locks(
                     calendar, as_of=display_today(),
                 ),
@@ -724,7 +724,7 @@ class TestTruncateResolvesItsFactsOnce:
     TWICE.  Truncate classified once already -- but over the TAIL, and plan step
     C2-f3b widened it to the whole schedule so that one map can serve both
     doors.  An adversarial review named the widened argument as ungraded, and it
-    is the argument that makes ``_gate_deletable_tail``'s indexing safe.
+    is the argument that makes ``gate_unlocked_tail``'s indexing safe.
     """
 
     def test_it_classifies_the_whole_schedule_exactly_once(

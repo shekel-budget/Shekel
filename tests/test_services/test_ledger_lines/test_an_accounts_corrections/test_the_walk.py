@@ -19,7 +19,7 @@ from app.extensions import db as _db
 # exist only for a test.
 from app.utils.dates import display_today, to_display_date
 from app.services import entry_service
-from tests._events import reopened
+from tests._events import bought, payment_of, reopened
 from tests._ledger_reads import records_corrections
 from tests._test_helpers import (
     create_envelope_txn,
@@ -181,7 +181,7 @@ class TestTheAccountWalk:
             # events.  Without it this grades a different partition entirely,
             # which is the defect being repaired here.
             assert to_display_date(pinned) == _PINNED_OPENING_DAY
-            assert settle.settled_on == _PINNED_OPENING_DAY
+            assert payment_of(settle).happened_on == _PINNED_OPENING_DAY
 
             corrections = records_corrections(account.id, seed_user["scenario"].id)
             assert len(corrections) == 2
@@ -246,7 +246,7 @@ class TestTheAccountWalk:
                 seed_user, _db.session, seed_user["bootstrap_period"],
                 "Repairs", Decimal("300.00"),
             )
-            purchase = purchase_row(
+            purchase = bought(
                 envelope, Decimal("200.00"), posted_on,
                 account=account, bank_day=posted_on, description="Hardware store",
             )
@@ -256,7 +256,9 @@ class TestTheAccountWalk:
                 "CONTROL: dated, the movement is inside the assertion"
             )
 
-            entry_service.update_entry(purchase.id, purchase.user_id, settle_day=None)
+            entry_service.update_entry(
+                purchase.ref, seed_user["user"].id, settle_day=None,
+            )
             _db.session.commit()
 
             dayless = records_corrections(account.id, scenario_id)
@@ -556,7 +558,7 @@ class TestTheAccountWalk:
             # about their dates.  The ORIGINATION is included now: leaving it
             # out is what let the premise go false unnoticed.
             assert _origin_day(account) == day
-            assert settle.settled_on == day
+            assert payment_of(settle).happened_on == day
             assert to_display_date(trueup_at) == day
 
             corrections = records_corrections(account.id, seed_user["scenario"].id)

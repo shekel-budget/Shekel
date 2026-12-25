@@ -15,7 +15,7 @@ from app.exceptions import ValidationError
 from app.extensions import db as _db
 from app.models.transfer import Transfer
 from app.services import pay_period_admin, transfer_service
-from tests._events import bought, shown
+from tests._events import bought, events_of, shown
 from tests._test_helpers import (
     add_txn,
     create_loan_account,
@@ -26,7 +26,6 @@ from tests._test_helpers import (
     on_both_sides,
     open_books_before_the_first_assertion,
     reassert_balance_on,
-    transfer_side_record,
     typed,
 )
 
@@ -198,10 +197,7 @@ class TestMoneyDatedInsideTheHead:
             # different reason.
             assert _db.session.get(Transfer, xfer.id).due_date == self.DAY
             assert _db.session.get(Transfer, xfer.id).status.is_settled
-            assert [
-                transfer_side_record(db.session, xfer.id, account_id)
-                for account_id in (xfer.from_account_id, xfer.to_account_id)
-            ] == [None, None]
+            assert not events_of(xfer)
 
             assert pay_period_admin.remove_earlier_pay_periods(
                 user_id, seed_periods[0].id,

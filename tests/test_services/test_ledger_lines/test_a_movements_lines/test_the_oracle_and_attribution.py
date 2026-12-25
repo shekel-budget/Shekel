@@ -14,7 +14,7 @@ from app.services import transfer_service
 from app.services.ledger_lines import category_key, linked_key
 from app.utils.dates import display_today
 from tests._cards import add_card
-from tests._events import paid, reopened
+from tests._events import paid, payment_of, reopened
 from tests._ledger_reads import account_net, budgeted_nets_by_period
 from tests._records_oracle import posted_purchase_effect
 from tests._test_helpers import (
@@ -191,7 +191,7 @@ class TestPeriodAttribution:
             # clears the settle day with the payment.
             txn.pay_period_id = moved_to.id
             reopened(txn)
-            assert txn.settled_on is None
+            assert payment_of(txn) is None
 
             # Neither paycheck holds a line.
             assert budgeted_nets_by_period(_db.session, seed_user["scenario"].id) == {}
@@ -200,7 +200,7 @@ class TestPeriodAttribution:
             # stamp.
             paid(txn)
             _db.session.commit()
-            assert txn.settled_on == display_today()
+            assert payment_of(txn).happened_on == display_today()
             assert budgeted_nets_by_period(_db.session, seed_user["scenario"].id) == {
                 moved_to.id: {
                     linked_key(seed_user["account"]): Decimal("-100.00"),

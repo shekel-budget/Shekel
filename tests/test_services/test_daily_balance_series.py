@@ -51,13 +51,13 @@ from app.enums import StatusEnum
 from app.services import balance_at
 from app.services.scenario_resolver import get_baseline_scenario
 from app.services.balance_at import BalanceContext
+from tests._events import bought
 from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
     freeze_today,
     last_covered_day,
     mark_purchase_settled,
-    purchase_row,
     settle_instant_on,
 )
 
@@ -286,7 +286,7 @@ class TestDailySeriesEdges:
                 db.session, seed_user, seed_periods[6], "Groceries", "500.00",
                 due_date=date(2026, 4, 5), is_envelope=True,
             )
-            entry = purchase_row(
+            purchase = bought(
                 txn, Decimal("300.00"), date(2026, 3, 19), description="Confirmed purchase",
             )
             # The user read their bank balance on Mar 19 and it still showed
@@ -296,7 +296,7 @@ class TestDailySeriesEdges:
                 db.session, account, Decimal("1000.00"),
                 settle_instant_on(date(2026, 3, 19)),
             )
-            mark_purchase_settled(db.session, account, entry)
+            mark_purchase_settled(db.session, account, purchase)
             db.session.commit()
             scenario = get_baseline_scenario(seed_user["user"].id)
             bctx = BalanceContext.build(seed_user["user"].id)

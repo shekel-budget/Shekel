@@ -29,15 +29,14 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import SettledDayBasisEnum
 from app.extensions import db as _db
 from app.models.account import AccountAnchorHistory
 from app.services import cash_anchor_service, transaction_service
 from app.services.anchor_service import AnchorTrueUpOutcome
-from app.services.settle_day import SettleDay
 from tests._cards import tick_the_purchases
 from tests._ledger_reads import account_net
 from tests._test_helpers import (
+    an_entered_day,
     create_account_of_type,
     freeze_today,
     generate_row_of,
@@ -81,7 +80,7 @@ def _settled_bill_paid_from(seed_user, period, tender, day, *, account=None):
     _db.session.commit()
     transaction_service.settle_transaction(
         row,
-        settle_day=SettleDay(day=day, basis=SettledDayBasisEnum.ENTERED),
+        settle_day=an_entered_day(day),
         tender_account_id=tender.id,
     )
     _db.session.commit()
@@ -155,9 +154,7 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
             _db.session.commit()
             transaction_service.settle_transaction(
                 row,
-                settle_day=SettleDay(
-                    day=_opening_day(card), basis=SettledDayBasisEnum.ENTERED,
-                ),
+                settle_day=an_entered_day(_opening_day(card)),
                 tender_account_id=checking.id,
             )
             _db.session.commit()

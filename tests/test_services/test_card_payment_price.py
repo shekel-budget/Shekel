@@ -24,7 +24,6 @@ import pytest
 from app import ref_cache
 from app.enums import (
     CardPaymentModeEnum,
-    SettledDayBasisEnum,
     StatusEnum,
 )
 from app.exceptions import AmountUnresolvable
@@ -52,10 +51,10 @@ from app.services.generation_schedule import GenerationSchedule
 from app.services.obligations_aggregator import template_monthly_or_none, todays_price
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import author_rule
-from app.services.settle_day import SettleDay
 from app.services.transfer_legs import side_legs
 from tests._test_helpers import (
     add_txn,
+    an_entered_day,
     create_account_of_type,
     make_every_period_rule,
     on_both_sides,
@@ -221,7 +220,7 @@ def _settle(row, on):
         row.id, row.user_id,
         side_days=on_both_sides(
             row.from_account_id, row.to_account_id,
-            SettleDay(day=on, basis=SettledDayBasisEnum.ENTERED),
+            an_entered_day(on),
         ),
     )
     db.session.commit()

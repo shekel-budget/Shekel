@@ -30,7 +30,6 @@ import pytest
 from app import ref_cache
 from app.enums import (
     AcctCategoryEnum,
-    SettledDayBasisEnum,
     StatusEnum,
     TxnTypeEnum,
 )
@@ -42,11 +41,11 @@ from app.models.transaction_template import TransactionTemplate
 from app.services import template_amount_service, transaction_service
 from app.services.card_item import NO_PRICE
 from app.services.one_off import OneOffToPlace, place_one_off, place_row_of
-from app.services.settle_day import SettleDay
 from app.utils.dates import display_today
 from tests._card_items import cash_back_item_for
 from tests._test_helpers import (
     add_entry,
+    an_entered_day,
     create_account_of_type,
     derived_span,
     leftover_answer_for,
@@ -284,7 +283,7 @@ def _paid_rows(seed_user, periods):
     )
     add_entry(db.session, seed_user, kindle, Decimal("12.34"), today)
     transaction_service.settle_from_entries(
-        kindle, settle_day=SettleDay(day=today, basis=SettledDayBasisEnum.ENTERED),
+        kindle, settle_day=an_entered_day(today),
     )
     db.session.commit()
     return entry.transaction, kindle

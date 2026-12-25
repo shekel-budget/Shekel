@@ -33,7 +33,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.transfer import Transfer
@@ -61,8 +61,8 @@ from app.services.loan_ledger import (
     with_contract_charges,
 )
 from app.services.recurrence import compute_due_date
-from app.services.settle_day import SettleDay
 from tests._test_helpers import (
+    an_entered_day,
     bind_rule_to_loan,
     capture_sql_statements,
     create_loan_account,
@@ -580,7 +580,7 @@ class TestTheChargeCalendarIsTheContracts:
                 status_id=ref_cache.status_id(StatusEnum.DONE),
                 side_days=on_both_sides(
                     row.from_account_id, row.to_account_id,
-                    SettleDay(day=occurrence, basis=SettledDayBasisEnum.ENTERED),
+                    an_entered_day(occurrence),
                 ),
             )
         may = (
@@ -845,9 +845,7 @@ class TestTheLatestAssertionIsTheBoundary:
                 status_id=ref_cache.status_id(StatusEnum.DONE),
                 side_days=on_both_sides(
                     row.from_account_id, row.to_account_id,
-                    SettleDay(
-                        day=date(2026, 4, 15), basis=SettledDayBasisEnum.ENTERED,
-                    ),
+                    an_entered_day(date(2026, 4, 15)),
                 ),
             )
         db.session.commit()

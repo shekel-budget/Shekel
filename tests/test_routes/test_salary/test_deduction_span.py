@@ -8,6 +8,8 @@ from datetime import date
 import re
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.salary_profile import SalaryProfile
 from app.models.paycheck_line import PaycheckLine
@@ -32,11 +34,12 @@ from ._helpers import (
 )
 
 
+@pytest.mark.usefixtures("seed_periods")
 class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
     """Start, stop, refusals, regeneration; members on _TestDeductionCadenceFormMembers."""
 
     def test_a_stated_start_and_bound_reach_the_rule(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """``starts_on`` and a closing bound are the owner's and are authored.
 
@@ -86,9 +89,12 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             assert 'data-line-end-date="2026-06-30"' in html
 
     def test_a_blank_start_is_the_opening_and_a_line_with_no_rule_prefills_blank(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
-        """Blank start: the unit's zero at the opening (R-SAL36) as before; a rule-less line's edit button carries no date."""
+        """Blank start: the unit's zero at the opening (R-SAL36) as before.
+
+        A rule-less line's edit button carries no date.
+        """
         with app.app_context():
             profile = _create_profile(seed_user)
             auth_client.post(
@@ -123,9 +129,11 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             assert "from Jan 01, 2026" not in html
 
     def test_an_every_paycheck_line_with_a_span_keeps_a_rule(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
-        """Every paycheck FROM a date, or UNTIL one, is a rule (R-SAL29's canonicalisation needs no span).
+        """Every paycheck FROM a date, or UNTIL one, is a rule.
+
+        R-SAL29's canonicalisation needs no span.
 
         The developer's ended `$100` allowance is this shape: taken on every
         paycheck between two dates.  The engine then admits exactly the
@@ -172,9 +180,9 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             assert "Every paycheck, from Jan 30, 2026, until Mar 01, 2026" in html
 
     def test_a_stop_before_the_derived_opening_is_refused_and_no_line_is_written(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
-        """A blank start with a stop before the opening payday is the write door's refusal, not a 500.
+        """A blank start with a stop before the opening payday is refused, not a 500.
 
         The schema grades an inverted window only when the submission states
         BOTH dates; a blank start states none, so the pair meets the write
@@ -206,9 +214,9 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             ).count() == 0
 
     def test_a_nominal_day_posted_beside_a_blank_start_is_dropped_with_the_derivation(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
-        """A crafted nominal day beside a blank start does not reach the spec beside the derived 1st.
+        """A crafted nominal day beside a blank start never reaches the spec.
 
         The schema's nominal-day rule is skipped when no start is stated, so
         ``repeats_on=31`` beside a blank start passes it; the derived
@@ -240,9 +248,9 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             )
 
     def test_an_edit_that_clears_the_start_box_is_back_to_the_derived_default(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
-        """A stated start cleared on an edit re-derives the unit's zero at the opening, in place."""
+        """A stated start cleared on an edit re-derives the unit's zero at the opening."""
         with app.app_context():
             profile = _create_profile(seed_user)
             monthly = _cadence_payload(
@@ -270,9 +278,9 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             )
 
     def test_an_every_paycheck_line_gaining_an_end_on_edit_gains_a_rule(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
-        """A rule-less every-paycheck line given a stop on its edit form is a rule from the opening."""
+        """A rule-less every-paycheck line given a stop is a rule from the opening."""
         with app.app_context():
             profile = _create_profile(seed_user)
             every = _cadence_payload(
@@ -314,7 +322,7 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             assert "Every paycheck, until Mar 01, 2026" in response.data.decode()
 
     def test_a_stated_start_on_the_opening_payday_is_a_span_and_keeps_a_rule(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """Typing the opening payday into "Starts on" is a stated start, so the line keeps a rule.
 
@@ -346,7 +354,7 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             )
 
     def test_an_edit_with_no_bound_keys_keeps_a_bounded_lines_stop(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """A payload with no bound keys leaves the stored stop standing, so the rule is kept.
 
@@ -392,9 +400,9 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             )
 
     def test_a_refused_cadence_is_heard_in_its_own_words(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
-        """A unit with no interval is refused with the schema's sentence, not the generic prompt."""
+        """A unit with no interval is refused with the schema's own sentence."""
         with app.app_context():
             profile = _create_profile(seed_user)
             response = auth_client.post(
@@ -415,7 +423,7 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             ).count() == 0
 
     def test_a_ceiling_beside_a_monthly_cadence_is_refused_not_stored(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """The pair the write door refuses is a field error here, and nothing is written."""
         with app.app_context():
@@ -434,14 +442,17 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
                 follow_redirects=True,
             )
             assert response.status_code == 200
-            assert b"a per-month limit has nothing to limit" in response.data
+            assert (
+                b"A limit of so many a month goes with an item that repeats by paycheck."
+                in response.data
+            )
             db.session.expire_all()
             assert _authored_columns(
                 db.session.get(PaycheckLine, line.id).recurrence_rule,
             ) == before
 
     def test_a_line_added_by_the_form_prices_into_todays_paycheck(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """The line AND its rule are saved, so today's paycheck carries the line.
 
@@ -482,7 +493,7 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             assert priced.earnings.net_pay < net_without
 
     def test_every_twelve_months_survives_an_amount_only_edit_unmoved(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """A whole number of years spelled in months is stored as YEAR, and re-saves agree.
 

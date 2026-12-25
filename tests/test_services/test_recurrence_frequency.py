@@ -509,15 +509,6 @@ class TestThePlacementIsReallyInertForPaychecks:
         pairs are equal or the unit's placement is not inert and the offer set
         is withholding a real choice.
         """
-        # Pylint: ``import-outside-toplevel`` -- the shared calendar builder
-        # lives in a sibling test module and importing it at module scope would
-        # make this file's collection depend on that one's.
-        # pylint: disable=import-outside-toplevel
-        from app.services.recurrence import place
-        from tests.test_services.test_recurrence_resolution import (
-            build_calendar,
-        )
-
         with app.app_context():
             calendar = build_calendar()
             assert calendar.periods, "the shared schedule must hold periods"

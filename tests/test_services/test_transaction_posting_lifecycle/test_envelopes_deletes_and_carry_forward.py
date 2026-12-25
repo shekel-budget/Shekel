@@ -287,9 +287,7 @@ class TestEnvelopePostingLifecycle:
         already moved its leftover into a later period and re-pricing it from a
         partial record hands spent money back to the projection.  So the day is
         recorded while the row is still PROJECTED -- which is the order the
-        reconcile panel produces anyway, its purchase arm admitting only
-        projected parents (``reconcile_service._purchases._outstanding_scope``)
-        -- and the close follows.  Every figure below is the one the old
+        reconcile panel produces anyway -- and the close follows.  Every figure below is the one the old
         ordering produced.
         """
         with app.app_context():

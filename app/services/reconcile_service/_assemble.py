@@ -482,7 +482,7 @@ def record_reconciliation(
     2026-08-17).  It held because the purchase arm's scope required a PROJECTED
     parent and settling an envelope's close took that parent out of it, so the
     reversed order silently skipped every purchase ticked on a block whose close
-    was also ticked.  :func:`app.services.reconcile_service._purchases._outstanding_scope`
+    was also ticked.  :func:`app.services.reconcile_service._purchases._waiting`
     no longer requires a projected parent, so that cannot happen: a settled
     parent's purchases stay in scope, which is the whole point of the widening.
 
@@ -491,12 +491,11 @@ def record_reconciliation(
     envelope's settled figure is the sum of ALL its entries whatever their
     posting days, and the worked-out ledger reads the records the act leaves,
     not the order it wrote them in.  The ledger reconcile each arm ran until
-    task#3097 was idempotent and order-free too (the purchase arm's,
-    in what is now ``_refresh_stamped_purchases``, reconciled the whole family,
-    so both orders converged on the same legs).  A rule whose reason has been deleted
-    must not go on presenting itself as an invariant: the next reader would
-    defend it for a cause that no longer exists, which is the shape this arc's
-    own stale citations are made of.  If a later step finds a real dependency,
+    task#3097 was idempotent and order-free too (the purchase arm's reconciled
+    the whole family, so both orders converged on the same legs).  A rule whose
+    reason has been deleted must not go on presenting itself as an invariant: the
+    next reader would defend it for a cause that no longer exists, which is the
+    shape this arc's own stale citations are made of.  If a later step finds a real dependency,
     it belongs here with its measurement.
 
     It was two statements in a route handler until an adversarial review named

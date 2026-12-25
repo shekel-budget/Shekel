@@ -38,7 +38,7 @@ class TestTheOutstandingSet:
     """``outstanding_set`` / ``record_settled_days`` -- ONE definition.
 
     The reconcile step's reader and its writer share
-    ``reconcile_service._purchases._outstanding_scope``, and that sharing is the security
+    ``reconcile_service._purchases._waiting``, and that sharing is the security
     property, not a tidiness one: a purchase the panel does not OFFER can never
     be stamped by a forged id, because the writer re-applies the same
     clauses to whatever ids arrive from the form.  So each clause is graded
@@ -495,7 +495,7 @@ class TestARefundIsAnOutstandingPurchaseAndTheTallyNETS:
 
     Ruling **bank_import:R-II**, plan step ``bank_import:X-gj-2b-3``.  A refund
     IS a negative purchase, so one with no recorded posting day satisfies every
-    clause of ``_outstanding_scope`` -- debit, unsettled, made on or before the
+    clause of ``_waiting`` -- debit, unsettled, made on or before the
     statement day, under a projected parent on this account -- and the panel
     offers it.  ``OutstandingPurchase.amount`` claimed to be POSITIVE and was
     not.

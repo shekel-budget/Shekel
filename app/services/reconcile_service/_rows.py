@@ -13,9 +13,9 @@ they are loaded, and what a tick MEANS for one.
 X-f2-c2's own adversarial design review, which measured the package's stated
 cut: :mod:`app.services.reconcile_service` says it has "three row kinds whose
 settle verbs are genuinely different", and only ONE of the three is different
-in shape.  A PURCHASE settles by stamping one column, so its arm's scope is
-over :class:`~app.models.transaction_entry.TransactionEntry` and its writer is
-a bulk ``UPDATE`` (:mod:`._purchases`).  The other two are both "load what is
+in shape.  A PURCHASE has already happened, so its arm reads what is recorded
+and its writer is a bulk ``UPDATE`` (:mod:`._purchases`).
+The other two are both "load what is
 in scope, narrow in Python by attribution date, loop dispatching to a per-item
 service verb" -- so building the transfer arm by copying the transaction arm
 would have put ~250 lines of one scope into two files that can then drift
@@ -61,17 +61,16 @@ from datetime import date
 from decimal import Decimal
 from functools import cached_property
 
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import joinedload
 
 from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services.balance_at import card_books_open_on, tick_day_on_a_card
 from app.services.cash_ledger import AnchorPoint
-from app.services.money_moved import share_of
+from app.services.money_moved import Share, purchases_of, recorded_load
 from app.services.stated_figure import StatedFigure
 from app.services.pay_calendar import DerivedPeriod, FiledRow, PayCalendar
 from app.services.reconcile_service._zero_payment import (
@@ -88,7 +87,7 @@ from app.utils.log_events import BUSINESS, log_event
 
 logger = logging.getLogger(__name__)
 
-_Ticked = Transaction | TransactionEntry | TransferLeg  # what a tick can date
+_Ticked = Transaction | Share | TransferLeg  # what a tick can date
 
 
 @dataclass(frozen=True)
@@ -240,7 +239,7 @@ class Statement:
         starts after the statement can hold nothing they may offer -- but a
         card's row or payment dated before its paycheck (:meth:`own_day`), which
         this set leaves out until that paycheck starts (finding#3042).  The
-        purchase arm bounds the ENTRY's ``purchased_on`` instead and its
+        purchase arm bounds the day each was MADE instead and its
         parent's period is unbounded -- a purchase made today against next
         period's envelope is a state the app can express, and it is the
         purchase-date warning ``pay_calendar:C4-a-3`` owns -- so that arm takes
@@ -346,26 +345,23 @@ class Statement:
         one it carries, as every other row's is (ruling#4823).  A row
         dated before a paycheck that has not started is not offered yet
         (:attr:`offerable_period_ids`, finding#3042).
-        ``None`` off a card, for a row planned on another account (the "Paid
-        from this account" list), for an item with no date of its own (an
+        ``None`` off a card, for an item with no date of its own (an
         envelope's unspent budget, an undated transfer), which the card holds forward
         by ruling R-G, and for a row or a payment dated by the card's books'
         opening, which already holds it.  A purchase dated by then has the day
         after, the first the card counts it from (ruling#5060).
 
         Args:
-            item: A row, a purchase, or a leg on this account.
+            item: A row, a purchase, or a leg, on this account as all this list
+                offers is.
 
         Returns:
             That day, or ``None``.
         """
         opened_on = self.card_books_open_on
-        if opened_on is None or item.account_id != self.account_id:
+        if opened_on is None:
             return None
-        return tick_day_on_a_card(
-            share_of(item) if isinstance(item, TransactionEntry) else item,
-            opened_on=opened_on,
-        )
+        return tick_day_on_a_card(item, opened_on=opened_on)
 
     def settle_day_of(self, item: "_Ticked") -> SettleDay:
         """Return the day a tick records for *item*: its own on a card, else :attr:`settle_day`.
@@ -660,8 +656,8 @@ def wholly_spent_by(statement: Statement, txn: Transaction) -> bool:
     row is not correctable (ruling **R-FF**).
 
     **This is the bound the purchase arm has always had, applied to the
-    aggregate.**  ``_purchases._outstanding_scope`` refuses an entry with
-    ``purchased_on > observed_on`` and says why: a statement cannot show a
+    aggregate.**  ``_purchases._waiting`` leaves out a purchase
+    made after ``observed_on`` and says why: a statement cannot show a
     purchase made after the day it covers.  Without this the two arms disagree
     about the same dollars -- the sibling arm refuses a purchase and this one
     re-admits it inside its parent's total.
@@ -703,13 +699,15 @@ def wholly_spent_by(statement: Statement, txn: Transaction) -> bool:
     Args:
         statement: The statement being reconciled -- its ``observed_on`` is the
             bound.
-        txn: A row from the SQL superset, with ``entries`` loaded.
+        txn: A row from the SQL superset, what was recorded for it loaded
+            (``money_moved.recorded_load``).
 
     Returns:
         True when no purchase against *txn* postdates the statement.
     """
     return all(
-        entry.purchased_on <= statement.observed_on for entry in txn.purchases
+        purchase.happened.day <= statement.observed_on
+        for purchase in purchases_of(txn)
     )
 
 
@@ -780,7 +778,7 @@ def outstanding_rows(
         db.session.query(Transaction)
         .options(
             joinedload(Transaction.pay_period),
-            selectinload(Transaction.entries),
+            recorded_load(),
             *load_options,
         )
         .filter(*outstanding_scope(statement))

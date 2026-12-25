@@ -135,6 +135,15 @@ _BEFORE_THE_STATEMENT = date(2026, 1, 5)
 _AFTER_THE_STATEMENT = date(2026, 1, 12)
 
 
+def _offered_purchase_ids(statement):
+    """Return the ids of the purchases *statement*'s list offers a tick for."""
+    return [
+        purchase.entry_id
+        for group in outstanding_set_of(statement).groups
+        for purchase in group.purchases
+    ]
+
+
 def _outstanding_debit(txn, amount="50.00", purchased_on=_BEFORE_THE_STATEMENT):
     """Record one debit purchase with NO recorded posting day."""
     return _make_entry(txn, amount=amount, purchased_on=purchased_on)

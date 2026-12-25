@@ -19,11 +19,11 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import statement_match, transfer_service
-from app.services.settle_day import SettleDay, recorded_settle_day
+from app.services.settle_day import recorded_settle_day
 from app.services.statement_match import (
     Consent,
     ReviewedBatch,
@@ -31,7 +31,13 @@ from app.services.statement_match import (
     apply_reviewed,
     as_reviewed,
 )
-from tests._test_helpers import create_transfer, undo_payment, transfer_amount
+from tests._test_helpers import (
+    an_entered_day,
+    an_observed_day,
+    create_transfer,
+    undo_payment,
+    transfer_amount,
+)
 
 from .._builders import a_scope, a_submission, a_transaction
 from ._helpers import (
@@ -68,10 +74,7 @@ def _settle(seed_user, transfer, offset=5):
         side_days=(
             transfer_service.SideDay(
                 transfer.from_account_id,
-                SettleDay(
-                    day=a_day(seed_user, offset),
-                    basis=SettledDayBasisEnum.ENTERED,
-                ),
+                an_entered_day(a_day(seed_user, offset)),
             ),
         ),
     )
@@ -132,9 +135,7 @@ class TestYesIsAMatchAtTheBanksAmount:
         assert transfer.settled_figure_source_id == _observed_id()
         assert recorded_settle_day(
             side_record(transfer, seed_user["account"]),
-        ) == SettleDay(
-            day=line.posted_on, basis=SettledDayBasisEnum.OBSERVED,
-        )
+        ) == an_observed_day(line.posted_on)
         assert balance_of(seed_user, card, line.posted_on) == Decimal("0.00")
         assert len(transfers_of(seed_user)) == 1
 
@@ -154,9 +155,7 @@ class TestYesIsAMatchAtTheBanksAmount:
         assert transfer.settled_figure_source_id == _observed_id()
         assert recorded_settle_day(
             side_record(transfer, seed_user["account"]),
-        ) == SettleDay(
-            day=line.posted_on, basis=SettledDayBasisEnum.OBSERVED,
-        )
+        ) == an_observed_day(line.posted_on)
         # -500.00 owed + 500.00 paid = 0.00, where $450.00 left it -50.00.
         assert balance_of(seed_user, card, line.posted_on) == Decimal("0.00")
 
@@ -455,9 +454,7 @@ class TestWhichTransfersAreNotAskedAbout:
             side_days=(
                 transfer_service.SideDay(
                     seed_user["account"].id,
-                    SettleDay(
-                        day=settled_on, basis=SettledDayBasisEnum.ENTERED,
-                    ),
+                    an_entered_day(settled_on),
                 ),
             ),
         )

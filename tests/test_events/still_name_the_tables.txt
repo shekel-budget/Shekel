@@ -10,7 +10,6 @@ tests/_events/_acts.py: the package itself, whose one bare writer this is
 tests/_events/_read.py: the package itself, whose one reader this is
 tests/_ledger_reads.py
 tests/_legacy_credit.py
-tests/_matched_payment.py
 tests/_money_moved.py
 tests/_records_oracle.py
 tests/_test_helpers/__init__.py
@@ -69,7 +68,7 @@ tests/test_models/test_a_transfer_holds_its_settled_figure.py
 tests/test_models/test_a_transfer_is_one_row/test_a_transfer_written_since.py
 tests/test_models/test_a_transfer_is_one_row/test_the_downgrade.py
 tests/test_models/test_a_transfer_is_one_row/test_the_upgrade.py
-tests/test_models/test_a_transfer_side_knows_its_own_day_migration.py
+tests/test_models/test_a_transfer_side_knows_its_own_day_migration.py: tests the migration that changed how each side's day is known
 tests/test_models/test_a_transfer_side_s_payment_hangs_off_the_transfer.py
 tests/test_models/test_a_transfer_side_s_record_follows_its_status.py
 tests/test_models/test_amount_ownership/_helpers.py
@@ -85,10 +84,10 @@ tests/test_models/test_computed_properties.py
 tests/test_models/test_deleted_row_arms.py
 tests/test_models/test_entry_and_companion_schema.py
 tests/test_models/test_filed_at_import_migration.py
-tests/test_models/test_movement_figure_source.py
+tests/test_models/test_movement_figure_source.py: tests the migration that told who stated a figure by how its day is known
 tests/test_models/test_one_definition_cutover.py
-tests/test_models/test_posting_ref_seed_parity.py
-tests/test_models/test_settle_day_basis.py
+tests/test_models/test_posting_ref_seed_parity.py: holds the kinds of settle day, among other enums, to the lists their table is filled from
+tests/test_models/test_settle_day_basis.py: tests the kinds of settle day, their table, and the columns that hold a day and its kind
 tests/test_models/test_settlement_record.py
 tests/test_models/test_statement_import_schema.py
 tests/test_models/test_statement_match_schema/_helpers.py
@@ -136,7 +135,6 @@ tests/test_routes/test_carry_forward_preview.py
 tests/test_routes/test_cash_back_item_doors.py
 tests/test_routes/test_cc5_2_purchase_picker.py
 tests/test_routes/test_cc5_3_tender_picker.py
-tests/test_routes/test_cc5_4a1_tender_caption.py
 tests/test_routes/test_cc5_4a3_captions.py
 tests/test_routes/test_cc5_4a4_hidden_row_doors/_helpers.py
 tests/test_routes/test_cc5_4a4_hidden_row_doors/test_a_deleted_row_holds_no_money.py
@@ -191,7 +189,6 @@ tests/test_routes/test_statement_reconcile/test_the_scriptless_pane.py
 tests/test_routes/test_statement_reconcile/test_the_settled_tabs.py
 tests/test_routes/test_statement_reconcile/test_the_skipped_tab.py
 tests/test_routes/test_statement_reconcile/test_the_standing_rules.py
-tests/test_routes/test_statement_reconcile/test_what_the_page_says.py
 tests/test_routes/test_statement_reconcile/test_where_a_difference_goes.py
 tests/test_routes/test_statements/test_the_days_lines.py
 tests/test_routes/test_statements/test_the_delete_post.py
@@ -227,7 +224,6 @@ tests/test_services/test_anchor_settle_partition.py
 tests/test_services/test_archiving_a_salary_profile.py
 tests/test_services/test_bank_agreement/_helpers.py
 tests/test_services/test_bank_agreement/test_the_drill_down.py
-tests/test_services/test_books_boundary/_helpers.py
 tests/test_services/test_books_boundary/test_a_loan_opens_on_its_origination.py
 tests/test_services/test_books_boundary/test_the_boundary_and_its_writers.py
 tests/test_services/test_books_boundary/test_the_database_trigger.py
@@ -235,7 +231,6 @@ tests/test_services/test_books_boundary/test_the_governing_row.py
 tests/test_services/test_books_boundary/test_the_service_judges_a_loan_by_its_start.py
 tests/test_services/test_calendar_service/_helpers.py
 tests/test_services/test_card_page_figures.py
-tests/test_services/test_card_payment_dates.py
 tests/test_services/test_card_payment_follows_what_is_owed.py
 tests/test_services/test_card_payment_marked_from_checking_keeps_its_date.py
 tests/test_services/test_card_payment_price.py
@@ -305,10 +300,8 @@ tests/test_services/test_ledger_lines/test_an_accounts_corrections/test_the_walk
 tests/test_services/test_ledger_lines/test_the_target_rules.py
 tests/test_services/test_ledger_lines/test_the_worked_out_read/test_its_lines.py
 tests/test_services/test_ledger_lines/test_the_worked_out_read/test_what_its_findings_require.py
-tests/test_services/test_loan_plan_sums_definitions.py
 tests/test_services/test_loan_settled_legs/test_the_two_halves.py
 tests/test_services/test_loan_settled_legs/test_the_typed_days_date_each_side.py: reads one side of a transfer as the app works it out, which carries a settled_on
-tests/test_services/test_loan_timeline.py
 tests/test_services/test_opening_restatement/_helpers.py
 tests/test_services/test_opening_restatement/test_the_two_tiers.py
 tests/test_services/test_opening_restatement/test_the_writer.py
@@ -363,7 +356,7 @@ tests/test_services/test_statement_match/test_create/test_recording_adds_the_mov
 tests/test_services/test_statement_match/test_create/test_the_new_envelope_arm.py
 tests/test_services/test_statement_match/test_create/test_what_the_door_refuses.py
 tests/test_services/test_statement_match/test_create/test_what_the_screen_offers.py
-tests/test_services/test_statement_match/test_dating.py
+tests/test_services/test_statement_match/test_dating.py: gives the match page's own rule a day of three kinds, and stores no row
 tests/test_services/test_statement_match/test_directory/_helpers.py: reads the match page's list of merchants, whose field is also called entries
 tests/test_services/test_statement_match/test_directory/test_what_a_row_says.py: reads the match page's list of merchants, whose field is also called entries
 tests/test_services/test_statement_match/test_directory/test_what_the_directory_reads.py: reads the match page's list of merchants, whose field is also called entries
@@ -380,9 +373,9 @@ tests/test_services/test_statement_match/test_leg_candidates.py
 tests/test_services/test_statement_match/test_locked_read_refresh.py
 tests/test_services/test_statement_match/test_money_in_on_a_card.py
 tests/test_services/test_statement_match/test_money_written_down_on_another_account.py
-tests/test_services/test_statement_match/test_near.py
+tests/test_services/test_statement_match/test_near.py: gives the match page's own rule a day taken from a balance, and stores no row
 tests/test_services/test_statement_match/test_placing.py
-tests/test_services/test_statement_match/test_propose/test_windows.py
+tests/test_services/test_statement_match/test_propose/test_windows.py: gives the match page's own rule a day taken from a balance, and stores no row
 tests/test_services/test_statement_match/test_reads_lineless.py
 tests/test_services/test_statement_match/test_release/test_the_screen_and_the_register.py
 tests/test_services/test_statement_match/test_release/test_what_the_undo_refuses.py
@@ -428,7 +421,7 @@ tests/test_services/test_transfer_service/test_the_due_date_and_settle_day.py
 tests/test_services/test_transfer_service/test_the_edit_door.py
 tests/test_services/test_transfer_service/test_the_figure_correction.py
 tests/test_services/test_transfer_service/test_the_settled_figure.py
-tests/test_services/test_transfer_side_days.py
+tests/test_services/test_transfer_side_days.py: gives the rule for a transfer's two days a day of each kind, and stores no row
 tests/test_services/test_undo_payment_says_what_the_card_keeps.py
 tests/test_services/test_undo_payment_takes_the_row_off_the_card.py
 tests/test_services/test_user_write_lock.py

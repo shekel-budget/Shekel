@@ -27,6 +27,7 @@ from app.services.transaction_service import settle_transaction
 from app.services.ledger_lines import linked_key
 from tests._ledger_reads import ledger_net
 from tests._test_helpers import (
+    an_entered_day,
     state_template_price,
     typed,
     undo_payment,
@@ -46,7 +47,6 @@ from ._helpers import (
     _hotel_bill,
     _movement,
     _on_the_card,
-    _entered,
     _first_day,
     _offered_for,
     _per_day,
@@ -255,7 +255,7 @@ class TestThePaymentIsTheCardScreensCandidate:
             )
             bank_day = _first_day(seed_user)
             settle_transaction(
-                txn, settle_day=_entered(bank_day), tender_account_id=checking.id,
+                txn, settle_day=an_entered_day(bank_day), tender_account_id=checking.id,
             )
             db.session.commit()
             line = a_bank_line(
@@ -293,7 +293,7 @@ class TestARowIsOfferedOnce:
             txn = _hotel_bill(seed_user, seed_user["bootstrap_period"], account=savings)
             settle_transaction(
                 txn, submitted=typed(Decimal("130.00")),
-                settle_day=_entered(_first_day(seed_user)),
+                settle_day=an_entered_day(_first_day(seed_user)),
                 tender_account_id=checking.id,
             )
             db.session.commit()
@@ -322,7 +322,7 @@ class TestARowIsOfferedOnce:
                 seed_user, seed_user["bootstrap_period"], account=_savings(seed_user),
             )
             settle_transaction(
-                txn, settle_day=_entered(bank_day), tender_account_id=checking.id,
+                txn, settle_day=an_entered_day(bank_day), tender_account_id=checking.id,
             )
             db.session.commit()
             line = a_bank_line(
@@ -353,7 +353,7 @@ class TestARowIsOfferedOnce:
         with app.app_context():
             checking = seed_user["account"]
             txn = _hotel_bill(seed_user, seed_user["bootstrap_period"])
-            settle_transaction(txn, settle_day=_entered(_first_day(seed_user)))
+            settle_transaction(txn, settle_day=an_entered_day(_first_day(seed_user)))
             db.session.commit()
 
             (offered,) = _offered_for(seed_user, checking, txn)

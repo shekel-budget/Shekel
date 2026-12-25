@@ -7,13 +7,12 @@ from decimal import Decimal
 
 import sqlalchemy as sa
 
-from app.enums import AccountOpeningSourceEnum, SettledDayBasisEnum
+from app.enums import AccountOpeningSourceEnum
 
 from app.extensions import db as _db
 from app.models.account_opening import AccountOpening
 from app import ref_cache
 from app.services.cash_ledger import account_opening_fact
-from app.services.settle_day import SettleDay
 from tests._test_helpers import account_never_asserted, match_two_lines
 
 
@@ -23,11 +22,6 @@ _ONE_DAY = timedelta(days=1)
 def _books_open_on(account):
     """Return the civil day *account*'s books open, through the app's loader."""
     return account_opening_fact(account.id).opened_on
-
-
-def _entered(day):
-    """Return the ``entered``-basis :class:`SettleDay` for *day*."""
-    return SettleDay(day=day, basis=SettledDayBasisEnum.ENTERED)
 
 
 #: Removing an opening row is not an ORM act -- ``AccountOpening._block_delete``

@@ -723,35 +723,44 @@ def _refuse_unanswered(
         AnswerRefused: It marks Paid one that only its new date or paycheck asks about,
             or types another amount.
     """
+    types_an_amount = bool(_TYPES_AN_AMOUNT & updates.keys())
     if enters_settled_band(transfer, updates.get("status_id", transfer.status_id)):
-        balance = _paid_must_ask_about(transfer, dated)
-        if balance is not None and question is None:
+        balance = _paid_must_ask_about(transfer, dated, types_an_amount=types_an_amount)
+        if balance is None:
+            return
+        if question is None:
             raise AnswerRefused(_save_the_date_first(balance))
-        if balance is not None:
+        if question.decides:
             raise AskedBeforePaid
     if question is None or question.already_in is not None:
         return
-    if _TYPES_AN_AMOUNT & updates.keys():
+    if types_an_amount:
         raise AnswerRefused(question.unanswered)
 
 
-def _paid_must_ask_about(transfer: Transfer, dated: date) -> CashAnchorFact | None:
+def _paid_must_ask_about(
+    transfer: Transfer, dated: date, *, types_an_amount: bool,
+) -> CashAnchorFact | None:
     """Return the balance a Paid of *transfer* must ask about, or ``None``.
 
     Args:
-        transfer: The unpaid transfer, before any write.
+        transfer: The transfer, before any write.
         dated: The day it is planned for once the save is written.
+        types_an_amount: Whether the save types an amount, which is then the owner's and
+            not the card's.
 
     Returns:
         The card's last typed balance where it could hold a payment planned for *dated*,
-        nobody has said it does not, and the card does not work the amount out.
+        nobody has said it does not, and the card does not work the amount out.  ``None``
+        for a cancelled payment, which cannot be marked Paid and is refused for that.
     """
     balance = _balance_asked_about(transfer)
     if (
         balance is None
+        or not is_projected(transfer)
         or dated > balance.observed_on.civil
         or transfer.after_balance_id == balance.anchor_id
-        or not has_an_amount_of_its_own(transfer)
+        or not (types_an_amount or has_an_amount_of_its_own(transfer))
     ):
         return None
     return balance

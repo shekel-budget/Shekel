@@ -24,6 +24,7 @@ from app.extensions import db
 from app.services import template_amount_service
 from app.services.row_valuation import settled_figure
 from app.utils.balance_predicates import is_projected
+from tests._test_helpers import create_transfer
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _answer,
     _said,
@@ -165,6 +166,46 @@ class TestAChangeTheBalanceCannotHold:
         assert (row.due_date, row.occurs_on) == (_JAN_18, _JAN_18)
         assert _ends_at(seed_user, card) == _NOT_IN_IT
 
+    def test_a_transfer_with_no_definition_is_judged_by_its_new_paycheck(
+        self, client, seed_user, seed_periods, card,
+    ):
+        """No day of its own, so Jan 30's paycheck dates it: moved there and Paid.
+
+        No page adds one and production holds none (2026-12-25).
+        """
+        row = create_transfer(
+            seed_user, seed_user["account"], card, seed_periods[1], Decimal("200.00"),
+        )
+        _typed(card, "800.00")
+        assert row.due_date is None
+
+        response = _save(client, row, pay_period_id=str(seed_periods[2].id), **_paid())
+
+        assert response.status_code == 200, response.data[:400]
+        assert _ends_at(seed_user, card) == _NOT_IN_IT
+
+    @pytest.mark.parametrize("amount, reads", [
+        (None, _NOT_IN_IT), ("250.00", (Decimal("750.00"), Decimal("550.00"))),
+    ], ids=["its own amount", "$250.00 typed"])
+    def test_the_popups_question_needs_no_answer(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self, client, seed_user, seed_periods, card, amount, reads,
+    ):
+        """Due Jan 16, so the popup asks; made Jan 18 and Paid with nothing chosen.
+
+        Sent after Jan 17's balance, so there is nothing to ask, as when the date is saved
+        first.  At $250.00, 1,000 - 250 = $750.00 and 800 - 250 = $550.00.
+
+        Pylint: ``too-many-arguments``, ``too-many-positional-arguments`` (6/5) -- the
+        scenario's fixtures, and the amount with what it leaves.
+        """
+        row, _balance = _sent(client, seed_user, card, seed_periods[1], _JAN_16)
+        typed = {} if amount is None else {"amount": amount}
+
+        response = _save(client, row, due_date=_JAN_18.isoformat(), **typed, **_paid())
+
+        assert response.status_code == 200, response.data[:400]
+        assert _ends_at(seed_user, card) == reads
+
     @pytest.mark.parametrize("already_in, reads", [(True, _IN_IT), (False, _NOT_IN_IT)])
     def test_an_answer_the_page_asked_for_is_heard(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self, client, seed_user, seed_periods, card, already_in, reads,
@@ -188,6 +229,22 @@ class TestAChangeTheBalanceCannotHold:
         assert not is_projected(row)
         assert row.due_date == _JAN_20
         assert _ends_at(seed_user, card) == reads
+
+
+class TestACancelledPayment:
+    """Paid on one is refused for being cancelled, and never for a date nobody changed."""
+
+    def test_it_is_told_it_is_cancelled(self, client, seed_user, seed_periods, card):
+        """Cancelled in another tab, then Paid from a page drawn before that."""
+        row, _balance = _sent(client, seed_user, card, seed_periods[1], _JAN_16)
+        cancelled = str(ref_cache.status_id(StatusEnum.CANCELLED))
+        assert _save(client, row, status_id=cancelled).status_code == 200
+
+        response = client.post(f"/transfers/instance/{row.id}/mark-done")
+
+        assert response.status_code == 400
+        assert "Invalid transfer status transition from Cancelled" in _words(response)
+        assert "Dated as you changed it" not in _words(response)
 
 
 class TestThePriceOnTheNewDate:

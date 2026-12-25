@@ -22,12 +22,13 @@ Jan 16 payoff marked paid that same day, read as already in the $800, and Jan 30
 asked for the $800 a second time.  The plan knows the answer until the payment is
 marked, so :func:`balance_it_came_after` writes it down in that act: the card's last
 balance by the day the money left, where the plan had the payment outside it and its
-dates alone would put it inside.  That is a payoff sent at the figure the card worked
-out from the balance (ruling#4906's exception: "A payoff row you didn't type
+dates alone would put it inside.  That is a payment he sends at the figure the card
+worked out from the balance (ruling#4906's exception: "A payoff row you didn't type
 over, when you trued up after its date: it still comes off the card on the day you
-mark it"), and any payment dated after the balance and sent early, on its day.  Any
-other payment dated by the balance could be either, so the person marking it paid is
-asked and the key keeps the answer (ruling#5127, ruling#6698,
+mark it"; one on the card's due dates that he moved is sent as a payoff is,
+:func:`taken_on_its_due_date`), and any payment dated after the balance and sent early,
+on its day.  Any other payment dated by the balance could be either, so the person
+marking it paid is asked and the key keeps the answer (ruling#5127, ruling#6698,
 :mod:`._balance_question`); where nobody is asked, as for a bank line, its dates place
 it.  *Until then the exception was decided again at every save, from who had written the
 figure*, so correcting the amount put the payment back in.  **The card's own line**,
@@ -46,6 +47,7 @@ from app.enums import SettledDayBasisEnum
 from app.models.account import Account
 from app.models.transfer import Transfer
 from app.services.balance_at import card_books_open_on, tick_day_on_a_card
+from app.services.card_today import date_left_by_a_move
 from app.services.cash_ledger import (
     AmountRule,
     CashAnchorFact,
@@ -54,7 +56,7 @@ from app.services.cash_ledger import (
     transfer_amount_rule,
 )
 from app.services.money_moved import share_of
-from app.services.payoff_row import is_payoff_row
+from app.services.pay_calendar import calendar_for
 from app.services.recurrence import cadence_of, follows_card_due_dates
 from app.services.status_seam import Settlement
 from app.services.transfer_legs import TransferLeg, transfer_sides
@@ -146,7 +148,7 @@ def dated_from(transfer: Transfer) -> date:
     Returns:
         The day.
     """
-    return planned_day(transfer.due_date, transfer.pay_period.start_date)
+    return planned_day(transfer.due_date, transfer.payday)
 
 
 def planned_day(due: date | None, payday: date) -> date:
@@ -332,36 +334,42 @@ def _planned_after(
 ) -> bool:
     """Return whether the plan had *transfer*'s money still to leave after *balance*.
 
-    True for one dated after it (:func:`dated_from`), and for a payoff sent by hand
-    each payday (:func:`~app.services.payoff_row.is_payoff_row`) at the figure the
-    card worked out from its last balance: not typed over on the row, which then owns
-    its amount, and neither typed nor read off a bank line as it was marked
+    True for one dated after it (:func:`dated_from`), and for one the owner sends himself
+    (not :func:`taken_on_its_due_date`: a payoff each payday, or one he moved) at the
+    figure the card worked out from its last balance: not typed over on the row, which
+    then owns its amount, and neither typed nor read off a bank line as it was marked
     (:attr:`~app.services.status_seam.Settlement.stated`).
     """
     if dated_from(transfer) > balance.observed_on.civil:
         return True
     return (
         transfer_amount_rule(transfer) is AmountRule.CARD_PAYMENT
-        and is_payoff_row(transfer)
         and settlement is not None
         and not settlement.stated
+        and not taken_on_its_due_date(transfer)
     )
 
 
-def repeats_on_due_dates(transfer: Transfer) -> bool:
-    """Return whether *transfer*'s definition repeats on each statement's due date.
+def taken_on_its_due_date(transfer: Transfer) -> bool:
+    """Return whether the card company takes *transfer* by itself, on its due date.
 
-    Asked of the stored rule's unit through the one statement of which unit
-    a card's terms date (``recurrence.follows_card_due_dates``).  A transfer
-    with no rule -- a one-time transfer, or a cleared cadence's survivor --
-    answers ``False``.
+    True for one repeating on each statement's due date (**ruling#2889**), left where its
+    repeat put it.  **One the owner moved is one he sends** (step#6885), like any other
+    payment into a card: $800.00 due Jan 27, moved on Jan 14 to pay early, is not taken on
+    either day.  Read as taken, it was recorded inside the $800.00 typed for the card that
+    day, and the next due date asked for it again.
+
+    Asked of the stored rule's unit through the one statement of which unit a card's terms
+    date (``recurrence.follows_card_due_dates``), and of the row through the one of which
+    was moved (:func:`~app.services.card_today.date_left_by_a_move`).
 
     Args:
-        transfer: The transfer being written, its definition loaded or
-            loadable.
+        transfer: The transfer being written, holding the paycheck and the dates the act
+            leaves it with, its definition loaded or loadable.
 
     Returns:
-        ``True`` for a transfer repeating on its card's due dates.
+        ``True`` for such a payment.  ``False`` for a transfer with no rule: a one-time
+        transfer, or a cleared cadence's survivor.
 
     Raises:
         RecurrenceResolutionError: When the stored rule names a unit this
@@ -371,4 +379,4 @@ def repeats_on_due_dates(transfer: Transfer) -> bool:
         return False
     return follows_card_due_dates(
         cadence_of(transfer.template.recurrence_rule).unit,
-    )
+    ) and not date_left_by_a_move(transfer, calendar_for(transfer.user_id))

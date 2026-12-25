@@ -12,7 +12,7 @@ from app.extensions import db
 from app.models.salary_profile import SalaryProfile
 from app.models.ref import Status, TransactionType
 import pytest
-from tests._test_helpers import one_off_row_of, start_test_pay_list
+from tests._test_helpers import one_off_row_of, start_test_pay_list, leftover_answer_for
 
 
 def _get_audit_rows(table_name=None, operation=None):
@@ -409,6 +409,7 @@ class TestAuditUserIdCapture:
                 "name": "Middleware Test",
                 "estimated_amount": "50.00",
                 "transaction_type_id": str(expense.id),
+                "leftover_answer_id": leftover_answer_for(),
                 "status_id": str(projected.id),
                 "scenario_id": str(seed_user["scenario"].id),
                 "pay_period_id": str(seed_periods[0].id),

@@ -210,7 +210,7 @@ def _opening_ceilings(
     if first_planned_row is not None:
         ceilings.append(OpeningCeiling(
             # MINUS a day: the row's compared day ON the opening is inside it.
-            day=first_planned_row.books_day - timedelta(days=1),
+            day=first_planned_row.compared.day - timedelta(days=1),
             said=(
                 f"The recurring {first_planned_row.described()}, so the "
                 "books have to open before that day.  "

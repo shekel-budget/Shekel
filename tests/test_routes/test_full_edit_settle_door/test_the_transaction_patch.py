@@ -12,9 +12,15 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import status_seam
 from app.services.row_valuation import settled_figure
-from app.services.settle_day import record_settle_day, recorded_settle_day
+from app.services.settle_day import recorded_settle_day
+from app.services.settle_day_writer import record_settle_day
 from tests._ledger_reads import net_booked_by_day
-from tests._test_helpers import an_asserted_day, an_entered_day, create_envelope_txn
+from tests._test_helpers import (
+    an_asserted_day,
+    an_entered_day,
+    create_envelope_txn,
+    leftover_answer_for,
+)
 
 from ._helpers import _gas_envelope, _full_edit_save
 
@@ -50,7 +56,7 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
                 seed_user, db.session, seed_periods_today[3],
                 "Electricity", Decimal("500.00"),
             )
-            txn.template.is_envelope = False
+            txn.template.leftover_answer_id = leftover_answer_for()
             db.session.commit()
             txn_id = txn.id
 
@@ -104,7 +110,7 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
                 seed_user, db.session, seed_periods_today[3],
                 "Electricity", Decimal("500.00"),
             )
-            txn.template.is_envelope = False
+            txn.template.leftover_answer_id = leftover_answer_for()
             db.session.commit()
             txn_id = txn.id
             assert auth_client.post(
@@ -153,7 +159,7 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
                 seed_user, db.session, seed_periods_today[3],
                 "Electricity", Decimal("500.00"),
             )
-            txn.template.is_envelope = False
+            txn.template.leftover_answer_id = leftover_answer_for()
             db.session.commit()
             txn_id = txn.id
             assert auth_client.post(
@@ -202,7 +208,7 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
                 seed_user, db.session, seed_periods_today[3],
                 "Electricity", Decimal("200.00"),
             )
-            txn.template.is_envelope = False
+            txn.template.leftover_answer_id = leftover_answer_for()
             db.session.commit()
             txn_id = txn.id
             assert auth_client.post(
@@ -262,7 +268,7 @@ class TestAChangedFigureBesideARevert:
         txn = create_envelope_txn(
             seed_user, session, period, "Electricity", Decimal("500.00"),
         )
-        txn.template.is_envelope = False
+        txn.template.leftover_answer_id = leftover_answer_for()
         session.commit()
         txn_id = txn.id
         assert auth_client.post(

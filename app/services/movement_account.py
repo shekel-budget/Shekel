@@ -101,7 +101,7 @@ what the purchase list draws its tick from, beside the "Paid from" accounts
 
 The books boundary on the card's OPENING is not asked by the gate, and by
 construction: the day a movement takes is written by
-``settle_day.record_settle_day``, which reads the MOVEMENT's ``account_id``
+``settle_day_writer.record_settle_day``, which reads the MOVEMENT's ``account_id``
 -- so a movement dated on or before its account's opening is refused there,
 whatever account its row names.  A movement MOVED to another account keeping
 its day writes none, so :func:`re_point_movement` asks it itself.
@@ -395,7 +395,7 @@ def re_point_movement(
     * **the day the movement will END with is graded against the new
       account's books boundary FIRST** (``cash_ledger.
       reject_movement_before_books_open``, the producer
-      ``settle_day.record_settle_day`` asks), so a refused move writes
+      ``settle_day_writer.record_settle_day`` asks), so a refused move writes
       nothing here.  The caller names the day, because each knows what the
       act leaves: the row's day, which the seam wrote before it reached the
       payment and mirrors onto it next (a settle-day move and a tender arrive
@@ -589,7 +589,7 @@ def on_a_card(entry: TransactionEntry) -> bool:
     **What it does not decide: the posted indicator.**  That says whether a
     purchase's posting day is recorded, which the balance and the reconcile
     panel of the account it is on read for every purchase.  A purchase on a
-    card is in flight on the card until then (``cash_ledger._movement_scope``),
+    card is in flight on the card until then (``money_moved.on_its_way``),
     so the list draws the indicator for every purchase.
 
     No money reader asks this: each cash leg is its own account's

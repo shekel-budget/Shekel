@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from sqlalchemy import ColumnElement, and_, case, or_
+from sqlalchemy.orm import joinedload
 
 from app import ref_cache
 from app.extensions import db
@@ -158,7 +159,7 @@ def _outstanding_scope(
 
     **The parent's STATE is not asked at all** (step#6230): a purchase the
     balance counts is one the bank has still to be seen to take, whatever
-    became of its plan (``cash_ledger._movement_scope._movements_of``), so
+    became of its plan (``money_moved.moved_on``), so
     leaving out a Cancelled parent's would hold money back with no tick to
     release it.  A Cancelled or soft-deleted parent's were left out until then.
 
@@ -443,9 +444,9 @@ def _stamp(
         return _Stamp(entry_ids, day.day, day.basis_id)
     days = {
         entry.id: statement.settle_day_of(entry)
-        for entry in db.session.query(TransactionEntry).filter(
-            TransactionEntry.id.in_(entry_ids), *scope,
-        )
+        for entry in db.session.query(TransactionEntry)
+        .options(joinedload(TransactionEntry.transaction))
+        .filter(TransactionEntry.id.in_(entry_ids), *scope)
     }
     if not days:
         return None
@@ -530,7 +531,7 @@ def record_settled_days(
     observed_on = statement.observed_on
     # **The boundary the bulk UPDATE below cannot inherit** (plan step
     # X-f3c-2b, finding **N-378**).  Every other writer of ``settled_on``
-    # reaches the column through ``settle_day.record_settle_day``, which asks
+    # reaches the column through ``settle_day_writer.record_settle_day``, which asks
     # this same function; this arm writes by ``query.update()`` and has no ORM
     # instance to hand it, so it asks for itself.  Reachable rather than
     # theoretical: an assertion's ``observed_on`` is bounded below only by
@@ -579,7 +580,7 @@ def record_settled_days(
     # ``$3,590.00`` before ``f633d46a``.
     #
     # The pair is written HERE rather than through
-    # ``settle_day.record_settle_day`` because this arm's writer is a bulk
+    # ``settle_day_writer.record_settle_day`` because this arm's writer is a bulk
     # ``UPDATE`` by design (see the module docstring): there is no ORM instance
     # to hand that function.  ``ck_transaction_entries_settle_day_basis_pairing``
     # is what makes a statement that wrote one column and not the other fail

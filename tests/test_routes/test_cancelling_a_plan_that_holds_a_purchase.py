@@ -24,6 +24,7 @@ from tests._popups import bills_popup
 from tests._test_helpers import (
     cancelled_by_hand,
     create_envelope_txn,
+    leftover_answer_for,
     one_off_row_of,
 )
 
@@ -199,14 +200,15 @@ class TestWhatTheWordsSayToDo:
         assert _checking(seed_user) == Decimal("960.00")
 
 
-    def test_mark_it_paid_with_the_tracking_box_unticked(
+    def test_mark_it_paid_where_its_item_takes_no_purchases(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """What it holds is what it closes at, whatever its box says since (R-BAL78).
+        """What it holds is what it closes at, whatever its item says since (R-BAL78).
 
-        A one-time Groceries, whose box its own popup draws: $40.00 bought, then "Track
-        individual purchases" un-ticked and saved.  Cancelling is refused as before, and
-        Paid, which the refusal names, closes it at the $40.00.
+        A one-time Groceries with $40.00 bought, its item made "Unpaid until paid" behind
+        the doors, which refuse it while the row holds a purchase (step#6530).
+        Cancelling is refused as before, and Paid, which the refusal names, closes it at
+        the $40.00.
         """
         groceries = one_off_row_of(
             seed_periods_today[_NOW], name="Groceries", amount="100.00",
@@ -219,12 +221,10 @@ class TestWhatTheWordsSayToDo:
         db.session.commit()
         _spent(groceries, "40.00")
         held = purchases_of(groceries)
-        unticked = press(
-            bills_popup(auth_client, groceries), "Save", is_envelope="false",
-        ).send(auth_client)
-        assert unticked.status_code == 200
+        groceries.template.leftover_answer_id = leftover_answer_for()
+        db.session.commit()
         db.session.expire_all()
-        assert not groceries.tracks_purchases, "precondition: the box is off"
+        assert not groceries.tracks_purchases, "precondition: a bill holding a purchase"
 
         refused = _by_the_button(auth_client, groceries)
         paid = press(bills_popup(auth_client, groceries), "Paid").send(auth_client)

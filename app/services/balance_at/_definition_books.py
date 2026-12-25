@@ -59,6 +59,7 @@ from app.services.recurrence import (
     ResolvedRecurrence,
     resolved_spec,
 )
+from app.utils.leftover import EnvelopePaychecks, leftover_setting_of
 
 #: The attributes naming an account a recurring definition moves money in,
 #: read off the definition by name.  A ``TransactionTemplate`` carries
@@ -86,14 +87,15 @@ class DefinitionBooks:
         opened_on: The latest books start among the accounts the
             definition moves money in (:func:`definition_books_opened_on`),
             or ``None`` for no floor.
-        is_envelope: The definition's ``is_envelope`` (ruling **R-PC89**):
-            ``True`` compares a row's paycheck's LAST day with the books.
-            ``False`` for anything without the attribute -- a transfer
-            template, which is never an envelope, and a payroll line's rule.
+        envelopes: For each paycheck, whether the row there is an envelope, by
+            what the definition says happens to money left over (step#6530): one
+            is compared on its paycheck's LAST day (ruling **R-PC89**).  Never
+            for anything that says nothing of it, a transfer template or a
+            payroll line's rule.
     """
 
     opened_on: date | None
-    is_envelope: bool
+    envelopes: EnvelopePaychecks
 
 
 def resolved_with_books(
@@ -105,7 +107,7 @@ def resolved_with_books(
     **The ONE composition of a recurrence with what its DEFINITION decides**
     (plan step ``pay_calendar:C18-a``): the pure resolution
     (:func:`~app.services.recurrence.resolved_spec`) with the books floor and
-    the envelope flag laid on it, and since plan step ``credit_card:CC-6``
+    the envelope paychecks laid on it, and since plan step ``credit_card:CC-6``
     (task#2787) the card's due dates a repeat on each statement's due date
     walks (:func:`~._definition_due_dates.definition_due_dates`), and since
     its task#4849 the days its rows came onto their card, which the
@@ -137,7 +139,7 @@ def resolved_with_books(
             over *books*).
 
     Returns:
-        The resolved value with ``books_opened_on``, ``is_envelope``,
+        The resolved value with ``books_opened_on``, ``envelopes``,
         ``due_dates`` and ``card_days`` set, or ``None`` when the owner has no
         pay periods.
 
@@ -150,7 +152,7 @@ def resolved_with_books(
         return None
     return replace(
         resolved, books_opened_on=books.opened_on,
-        is_envelope=books.is_envelope, due_dates=due_dates, card_days=card_days,
+        envelopes=books.envelopes, due_dates=due_dates, card_days=card_days,
     )
 
 
@@ -165,16 +167,15 @@ def definition_books(
         memo: The pass's ``account_id -> opened_on`` memo.
 
     Returns:
-        The floor and the envelope flag.  ``is_envelope`` is read by name,
-        as the accounts are, and through ``bool``: a template built and not
-        yet flushed holds ``None`` until the column default applies, which
-        means ``False``.
+        The floor and the envelope paychecks, whose setting is read by name as
+        the accounts are
+        (:func:`~app.utils.leftover.leftover_setting_of`).
     """
     return DefinitionBooks(
         opened_on=definition_books_opened_on(
             definition_money_accounts(definition), memo,
         ),
-        is_envelope=bool(getattr(definition, "is_envelope", False)),
+        envelopes=leftover_setting_of(definition).envelope_paychecks(),
     )
 
 

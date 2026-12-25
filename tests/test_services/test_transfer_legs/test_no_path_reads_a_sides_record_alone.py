@@ -58,7 +58,7 @@ from app.services import (
     statement_match,
     transfer_service,
 )
-from app.services.cash_ledger import settled_cash_facts
+from app.services.money_moved import moved_on
 from app.services.statement_match import RowKind, accepted_register
 from app.services.statement_match._valuation import repriced
 from app.services.transfer_legs import preload_side_records, transfer_side_leg
@@ -403,9 +403,9 @@ class TestNoPageReadsASideAlone:
         """The loan page reads each settled payment's record, loaded in one statement.
 
         Three payments into the loan, each Paid on its period's first day.
-        The page's settled payments are ``loan_loaders.settled_income_legs``,
-        which pre-loads their records; without that pre-load the page reads
-        the loan side of each alone.  Two later payments are still planned,
+        The page's settled payments are ``loan_loaders.settled_payments``,
+        whose one statement of the money that arrived holds each record;
+        without it the page would read the loan side of each alone.  Two later payments are still planned,
         whose lists nothing fills, so a read of a planned side's record is
         seen too (finding M2).
         """
@@ -441,7 +441,7 @@ class TestNoReaderReadsASideAlone:
         """The cash fold's settled half fills each side's list with the record it was built from.
 
         Two transfers Paid out of Checking: the fold over Checking
-        (``cash_ledger.settled_cash_facts``) reads each side's record off the
+        (``money_moved.moved_on``) reads each side's record off the
         list ``recorded_transfer_legs`` filled; without the fill it reads
         both alone.
         """
@@ -454,7 +454,7 @@ class TestNoReaderReadsASideAlone:
             db.session.expire_all()
 
             with _sides_read_alone() as alone:
-                facts = settled_cash_facts(checking.id, seed_user["scenario"].id)
+                facts = moved_on(checking.id, seed_user["scenario"].id)
 
             assert facts
             assert alone == []

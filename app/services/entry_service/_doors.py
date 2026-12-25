@@ -23,11 +23,13 @@ from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.models.user import User
 from app import ref_cache
+from app.enums import LeftoverAnswerEnum
 from app.exceptions import NotFoundError, ValidationError
 from app.services import match_press, match_withdrawal, movement_removal
 from app.services.movement_account import re_point_movement
 from app.services.owned_transaction import load_owned_transaction
-from app.services.settle_day import record_settle_day, recorded_settle_day
+from app.services.settle_day import recorded_settle_day
+from app.services.settle_day_writer import record_settle_day
 from app.services.entry_service._details import (
     EntryDetails,
     purchase_account_id,
@@ -190,21 +192,24 @@ def create_entry(
         # add-purchase route also shows for a row that is gone.
         raise ValidationError(deleted_row_purchase_refusal(HiddenRow.of(txn)))
 
+    # Expense-only guard.  Before the one below it, whose advice an income row
+    # cannot take: income is only ever unpaid until paid
+    # (``ref.leftover_answers_by_type``, step#6530).
+    if txn.is_income:
+        raise ValidationError(
+            "Cannot add purchase entries to income transactions."
+        )
+
     # Entry-capable: purchase tracking must be enabled on the row's
-    # DEFINITION (its ``is_envelope``), which every row names.  Resolved by
-    # Transaction.tracks_purchases (ruling **R-BAL73**,
+    # DEFINITION (what happens to its leftover money), which every row names.
+    # Resolved by Transaction.tracks_purchases (ruling **R-BAL73**,
     # plan step ``balance:X-bi-7d-2``).
     if not txn.tracks_purchases:
         raise ValidationError(
             "This transaction does not support individual purchase tracking. "
-            "Enable 'Track individual purchases' on the transaction "
-            "or its template first."
-        )
-
-    # Expense-only guard.
-    if txn.is_income:
-        raise ValidationError(
-            "Cannot add purchase entries to income transactions."
+            "Set what happens to its leftover money to '"
+            f"{LeftoverAnswerEnum.BACK_TO_CHECKING.value}' or "
+            f"'{LeftoverAnswerEnum.CARRIES_OVER.value}' first."
         )
 
     # Status guard: a CANCELLED transaction cannot accept entries -- it
@@ -392,7 +397,7 @@ def update_entry(
     **``settle_day`` is the PAIR, not the column** (plan step **X-az**): a
     :class:`app.services.settle_day.SettleDay` carrying the day AND how that day
     is known, written to ``settled_on`` and ``settled_day_basis_id`` together by
-    :func:`app.services.settle_day.record_settle_day`.  The key is not a column
+    :func:`app.services.settle_day_writer.record_settle_day`.  The key is not a column
     name because the value is not one column, and the three callers each state a
     different basis -- the entry PATCH ``entered``, the statement matcher
     ``observed``, and the reconcile panel writes its own ``asserted`` days
@@ -547,7 +552,7 @@ def update_entry(
         # Two keys are VALUES rather than columns, and each is written through
         # the one writer of its pair.  ``settle_day`` is the day AND the basis
         # that says how the day is known, and
-        # :func:`app.services.settle_day.record_settle_day` writes both (plan
+        # :func:`app.services.settle_day_writer.record_settle_day` writes both (plan
         # step **X-az**).  A ``setattr`` here would put a
         # :class:`~app.services.settle_day.SettleDay` into ``settled_on`` and
         # leave the basis unwritten, which the table's own

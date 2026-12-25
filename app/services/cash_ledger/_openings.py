@@ -20,8 +20,7 @@ LEVEL is still the record: a configured loan is never folded as cash.
 They were :mod:`._events`' own until task#2648 gave the loads a
 scope, which took that module to one line under the 1,000-line ceiling: the
 opening is the one fact kind there that is no event in the stream but the
-level the stream starts from, and so the seam the ceiling was measuring, as
-WHOSE movements was for :mod:`._movement_scope`.
+level the stream starts from, and so the seam the ceiling was measuring.
 
 Reads only: no write of its own.  Each query autoflushes what the caller's
 session holds pending, as every query in the session does.
@@ -165,7 +164,7 @@ def _governing_openings(
 
     The ONE load of the opening table, over one account's ids or every
     account one owner holds (**ruling#2623**: each loader of a fact kind
-    takes one scope, as :mod:`._movement_scope` does for movements), so the
+    takes one scope, as :mod:`app.services.money_moved` does for movements), so the
     per-account doors above and below and the owner's walks
     (:func:`~._walk.owner_cash_records`) read one statement of which row
     governs.  The rows arrive ``id`` DESC and the first per account is

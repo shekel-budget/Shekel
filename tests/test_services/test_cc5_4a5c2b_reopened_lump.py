@@ -26,7 +26,7 @@ from app.extensions import db
 from app.models.statement_match import StatementMatch
 from app.services import balance_at, entry_service
 from app.services.balance_at import BalanceContext
-from app.services.cash_ledger import settled_cash_facts
+from app.services.money_moved import moved_on
 from app.services.statement_match import AddPass, accept_match
 from app.services.transaction_service import settle_transaction
 from app.utils.dates import display_today
@@ -92,7 +92,7 @@ def _settled_cash(seed_user, account):
     """Return what *account*'s dated movements sum to: its actual cash, less its opening."""
     return sum(
         (
-            fact.delta for fact in settled_cash_facts(
+            share.amount for share in moved_on(
                 account.id, seed_user["scenario"].id,
             )
         ),

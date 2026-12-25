@@ -196,7 +196,7 @@ def settled_figure(parent: PlanParent) -> "Decimal | None":
     the close that books it (and ``posting_reads.settled_figure_clause``
     performed in SQL until task#3133 deleted it), over the same
     rows the fold books one by one on their
-    own days (``cash_ledger._events.settled_cash_facts`` reads the movements
+    own days (``money_moved.moved_on`` reads the movements
     and nothing of the row, ruling **R-BAL80**; a card purchase is a row of
     the record that moves no cash of its own, :func:`purchases_total` says
     why) -- so the figure a screen shows and the money the balance counts
@@ -449,10 +449,8 @@ def settled_contribution(parent: PlanParent) -> Decimal:
     invisibly, because nobody re-checks a premise.  Neither draft could be wrong
     now: the refusal states the precondition instead of a docstring asserting it.
 
-    **A leg has SETTLED when its parent has** (**ruling#1983**): the
-    loan and contribution readers read the settled half of
-    :func:`app.services.loan_loaders.income_legs`, the Spending report
-    narrows to settled transfers in SQL and the savings metric to DATED
+    **A leg has SETTLED when its parent has** (**ruling#1983**): the Spending
+    report narrows to settled transfers in SQL and the savings metric to DATED
     records (plan step ``balance:X-bi-6-4d-2``, finding **BAL-534**: equal,
     since a side's record is dated exactly while its transfer is settled),
     and each asks this of the leg's

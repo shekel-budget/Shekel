@@ -243,11 +243,9 @@ def build_entry_lists_dict(
     over-limit cards stuck on the loading spinner.  Server-side
     rendering eliminates the fan-out entirely.
 
-    Only purchase-tracking rows (``txn.tracks_purchases`` -- a row whose
-    definition has ``is_envelope`` set) get an entry, matching the macro's
-    guard for
-    whether to render the inline entries section.  Non-tracking
-    transactions are silently skipped.
+    Only purchase-tracking rows (``txn.tracks_purchases``) get an entry,
+    matching the macro's guard for whether to render the inline entries
+    section.  Non-tracking transactions are silently skipped.
 
     **The filter comes FIRST, before any other question is asked of an item**
     (finding#2050), so a caller hands this every item it draws, rows and
@@ -378,8 +376,8 @@ def entry_list_view(
     mapping rather than naming its keys.
 
     **The indicator asks the PURCHASE since plan step X-f3b, not the account**
-    (ruling **R-FM**).  It asked
-    :meth:`~app.services.cash_ledger.StatementCoverage.is_cleared`, so the
+    (ruling **R-FM**).  It asked whether a typed balance held it
+    (:class:`~app.services.cash_ledger.StatementCoverage`), so the
     tooltip had a THIRD state -- a purchase whose posting day is recorded but
     which no assertion covers yet -- captioned *"the budget is still held
     back"*.  That sentence is now false.  The screen therefore asks the question

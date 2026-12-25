@@ -481,7 +481,7 @@ def reject_loan_start_stranding_planned_rows(
     raise ValidationError(
         f"{refused}: the recurring {stranded.described()}.  "
         f"{stranded.consequence()}  {clears}, or enter an origination date "
-        f"before {stranded.books_day.isoformat()}."
+        f"before {stranded.compared.day.isoformat()}."
     )
 
 

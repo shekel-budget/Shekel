@@ -14,7 +14,7 @@ from app.models.ref import TransactionType
 from app.models.transaction_template import TransactionTemplate
 from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today
-from tests._test_helpers import cadence_payload
+from tests._test_helpers import cadence_payload, leftover_answer_for
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, EVERY_N_PERIODS, MONTHLY
 
 
@@ -571,6 +571,7 @@ class TestPreviewRecurrence:
                 "amount": "1500.00",
                 "category_id": category.id,
                 "transaction_type_id": txn_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": seed_user["account"].id,
                 **cadence_payload(starts_on=stated_start),
                 # Second user's period, on a field this schema does not have.

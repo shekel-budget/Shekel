@@ -22,7 +22,8 @@ from app.services import (
     transfer_service,
 )
 from app.services.entry_service import EntryDetails
-from app.services.settle_day import SettleDay, record_settle_day, recorded_settle_day
+from app.services.settle_day import SettleDay, recorded_settle_day
+from app.services.settle_day_writer import record_settle_day
 from app.services.statement_match import PurchaseCreation
 from app.services.transfer_legs import parent_of
 from tests._events import (
@@ -39,6 +40,7 @@ from tests._test_helpers import (
     priced_alone,
     settle_day_columns,
     typed,
+    leftover_answer_for,
 )
 # Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank line and a
 # balance, and presses Add on a line (``tests/_matched_payment.py`` imports them so too).
@@ -466,9 +468,9 @@ class TestTheRecordIsMarkedAndTheSeamsAlone:
             _settle(envelope)
             db.session.flush()
             assert envelope.covering_movements == []
-            # The popover's untick: the one way a plan that tracks no purchases
-            # comes to hold one.
-            envelope.template.is_envelope = False
+            # Put there past the doors: a save that would make a bill of a paycheck
+            # holding purchases is refused (step#6530).
+            envelope.template.leftover_answer_id = leftover_answer_for()
             db.session.flush()
             assert envelope.tracks_purchases is False
             # The DOOR refuses first: a row holding purchases takes its figure

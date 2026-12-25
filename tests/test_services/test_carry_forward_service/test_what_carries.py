@@ -22,6 +22,7 @@ from tests._test_helpers import (
     one_off_row_of,
     resolved_amount,
     settled_day_basis_id,
+    leftover_answer_for,
 )
 
 from ._helpers import _create_transaction, _create_template
@@ -49,6 +50,7 @@ def _place_kindle(seed_user, period, *, due_date=None, amount="162.25"):
             user_id=seed_user["user"].id,
             account_id=seed_user["account"].id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+            leftover_answer_id=leftover_answer_for(),
             name="Kayla's Kindle",
             amount=Decimal(amount),
             category_id=seed_user["categories"]["Groceries"].id,

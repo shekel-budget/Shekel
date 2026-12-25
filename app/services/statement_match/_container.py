@@ -35,7 +35,7 @@ from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import TxnTypeEnum
+from app.enums import LeftoverAnswerEnum, TxnTypeEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
@@ -433,8 +433,8 @@ def _create_envelope(
     becomes structural); nothing because the spending was unplanned, and a
     budget equal to the spend would make it look planned.
 
-    **It is an ENVELOPE (``is_envelope=True``), and that is the whole point of
-    the arm.**  A plain row would be a budget line that is also its own single
+    **It is an ENVELOPE (its leftover money carries over), and that is the whole
+    point of the arm.**  A plain row would be a budget line that is also its own single
     payment, so the next statement line for the same merchant would have
     nowhere to go; an envelope can hold that one too, and the row's cost stays
     the sum of what the bank actually showed.
@@ -468,7 +468,10 @@ def _create_envelope(
             name=creation.new_envelope.name,
             amount=_NO_BUDGET,
             category_id=category.id,
-            is_envelope=True,
+            # What every envelope but two starts as (ruling#6448).
+            leftover_answer_id=ref_cache.leftover_answer_id(
+                LeftoverAnswerEnum.CARRIES_OVER,
+            ),
         ),
         period,
         # **The BASELINE scenario, unconditionally.**  A what-if scenario is a
@@ -554,13 +557,19 @@ def _placed_or_held(
         ``(row, created)`` -- the row, and whether this act placed it.
 
     Raises:
-        ValidationError: When the paycheck already holds a row of the
-            definition, a row of it answers the day the placed row would, or
-            the definition's account's books open after the line posted.
+        ValidationError: When the definition is a bill in that paycheck, the
+            paycheck already holds a row of it, a row of it answers the day the
+            placed row would, or its account's books open after the line posted.
     """
     already = act.minted.row_for(definition.id, period.period_id)
     if already is not None:
         return db.session.get(Transaction, already), False
+    if not definition.leftover_setting.is_envelope_on(period.start_date):
+        raise ValidationError(
+            f"{definition.name} takes no purchases in this pay period: its "
+            f"money left over is unpaid until paid.  Reload the page and pick "
+            f"another place.  Nothing was changed."
+        )
     scenario_id = require_baseline_scenario(act.scope.owner_id).id
     if holds_a_row_in(
         definition.id, scenario_id, period.period_id,

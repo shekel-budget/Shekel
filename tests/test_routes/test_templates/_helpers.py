@@ -20,6 +20,7 @@ from tests._test_helpers import (
     make_cadence_rule,
     repriced_by_the_owner,
     state_template_price,
+    leftover_answer_for,
 )
 
 
@@ -58,6 +59,7 @@ def _create_template(seed_user, name="Rent", amount="1200.00",
         account_id=seed_user["account"].id,
         category_id=category.id,
         transaction_type_id=txn_type_obj.id,
+        leftover_answer_id=leftover_answer_for(),
         name=name,
     )
     db.session.add(template)
@@ -155,6 +157,7 @@ def _create_other_user_with_template():
         account_id=account.id,
         category_id=category.id,
         transaction_type_id=txn_type.id,
+        leftover_answer_id=leftover_answer_for(),
         name="Other Rent",
     )
     db.session.add(template)

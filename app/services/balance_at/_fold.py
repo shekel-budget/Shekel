@@ -294,7 +294,7 @@ def fold_loan_balances(
     ruling R-E), not a live gap.**  A raw settled transaction typed directly onto a
     loan account would book onto the loan's own ledger line where the ledger
     counts it, while the fold -- whose payment set is transfer legs
-    only (:func:`~app.services.loan_loaders.settled_income_legs`) -- would not
+    only (:func:`~app.services.loan_loaders.settled_payments`) -- would not
     see it, so the two would disagree by that transaction's amount ($300.00
     measured).  Ruling R-E FORBIDS that write at every source (the two
     transaction-create routes, the recurrence-template form, and the salary-profile

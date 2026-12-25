@@ -260,7 +260,7 @@ def utc_instant(instant: datetime) -> datetime:
     on a single day and ``$40,554.34`` gross across four months, and the day
     rule books a SMALLER correction at that very assertion ($39.27 against
     $68.88).  The question is now answered by comparing two civil days --
-    ``CashSourceFact.settled_on`` against ``CashAnchorFact.observed_on``, both
+    a side's bank day (``money_moved.Side``) against ``CashAnchorFact.observed_on``, both
     stored or resolved once -- and the instants this helper normalizes only
     break a tie between two assertions about the SAME day.  Leaving the old
     argument here is how the old rule gets reintroduced, which is why the
@@ -799,6 +799,24 @@ def day_label(value: date) -> str:
         ``MM/DD``, zero-padded.
     """
     return value.strftime("%m/%d")
+
+
+def day_with_year_if_not_this(value: date) -> str:
+    """Return *value* in words, its year only where it is not this year (``"Dec 17"``).
+
+    How a sentence or a list of paychecks names one: ``Dec 17``, and
+    ``Jan 14, 2027`` while it is still 2026.
+
+    Args:
+        value: Any date.
+
+    Returns:
+        ``Mon D``, or ``Mon D, YYYY``.
+    """
+    in_words = f"{value:%b} {value.day}"
+    if value.year == display_today().year:
+        return in_words
+    return f"{in_words}, {value.year}"
 
 
 def day_pair_labels(first: date, second: date) -> tuple[str, str]:

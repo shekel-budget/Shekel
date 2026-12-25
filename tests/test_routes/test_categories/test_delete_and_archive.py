@@ -12,6 +12,7 @@ from tests._test_helpers import (
     make_expense_template,
     one_off_row_of,
     select_option_values,
+    leftover_answer_for,
 )
 
 from ._helpers import _create_other_user_category
@@ -56,6 +57,7 @@ class TestCategoryDelete:
                 account_id=seed_user["account"].id,
                 category_id=category.id,
                 transaction_type_id=txn_type.id,
+                leftover_answer_id=leftover_answer_for(),
                 name="Rent Template",
             )
             db.session.add(template)
@@ -151,6 +153,7 @@ class TestCategoryDelete:
                 account_id=seed_second_user["account"].id,
                 category_id=seed_second_user["categories"]["Rent"].id,
                 transaction_type_id=txn_type.id,
+                leftover_answer_id=leftover_answer_for(),
                 name="B Rent Template",
             )
             db.session.add(tpl_b)
@@ -321,6 +324,7 @@ class TestCategoryArchiveDelete:
                 account_id=seed_user["account"].id,
                 category_id=cat_id,
                 transaction_type_id=txn_type.id,
+                leftover_answer_id=leftover_answer_for(),
                 name="Blocks Delete",
             )
             db.session.add(template)
@@ -482,6 +486,7 @@ class TestCategoryArchiveDelete:
                 account_id=seed_user["account"].id,
                 category_id=cat_id,
                 transaction_type_id=txn_type.id,
+                leftover_answer_id=leftover_answer_for(),
                 name="In-Use Template",
             )
             db.session.add(template)

@@ -23,6 +23,7 @@ from tests._test_helpers import (
     loan_params_for,
     make_every_period_rule,
     one_off_row_of,
+    leftover_answer_for,
 )
 from tests._definition_price import newest_price
 
@@ -102,6 +103,7 @@ def _derived_income_row(db, seed_user, account, period, amount):
         account_id=account.id,
         category_id=next(iter(seed_user["categories"].values())).id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+        leftover_answer_id=leftover_answer_for(),
         name="Priced income",
     )
     db.session.add(template)

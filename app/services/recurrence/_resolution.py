@@ -112,7 +112,7 @@ anything else.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import TYPE_CHECKING
 
@@ -122,7 +122,7 @@ from app.enums import (
     RecurrenceUnitEnum,
 )
 from app.services.card_statement import DueDateSchedule
-from app.services.pay_calendar import PayCalendar
+from app.services.pay_calendar import PayCalendar, payday_covering
 from app.services.recurrence._closing import Closing
 from app.services.recurrence._frequency import (
     Cadence,
@@ -238,6 +238,8 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             occurrence is the first due date on or after it, which the card's
             terms decide and can move, so it is worked out on every walk
             rather than stored.  Nothing is generated before it there either.
+            **For an envelope it is the payday** whatever day the rule stores
+            (:meth:`as_envelopes_in`).
         starts_at_place: The place in the schedule's line that the walk's
             first occurrence holds (step#5216, ruling#5682): the line is the
             schedule's occurrences in order, 1st, 2nd, 3rd..., and the walk
@@ -559,6 +561,32 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             self.row_date(placement), placement.period.end_date,
             is_envelope=self.envelopes.on(placement.period.start_date),
         )
+
+    def as_envelopes_in(
+        self, envelopes: EnvelopePaychecks, calendar: PayCalendar,
+    ) -> ResolvedRecurrence:
+        """Return this recurrence for a definition that is an envelope in *envelopes*' paychecks.
+
+        **An envelope that repeats by paycheck is due on its payday** (**ruling#6630**), so
+        where the first is one it starts there, whatever day its owner typed: $100.00 due
+        Feb 11, in Feb 6's paycheck, is due Feb 6 as an envelope.  The rule goes on storing
+        Feb 11, which is due again if the item is made a bill.  Worked out here, beside the
+        setting it follows from, so no door that changes the setting or the paydays has a
+        date to put right.
+
+        Args:
+            envelopes: See :attr:`envelopes`.
+            calendar: The calendar this was resolved on.
+
+        Returns:
+            The recurrence, :attr:`envelopes` set.
+        """
+        starts_on = self.starts_on
+        if self.unit is RecurrenceUnitEnum.PERIOD:
+            payday = payday_covering(calendar, starts_on)
+            if envelopes.on(payday):
+                starts_on = payday
+        return replace(self, envelopes=envelopes, starts_on=starts_on)
 
 
 def _require_owner(spec: RecurrenceSpec, calendar: PayCalendar) -> None:

@@ -139,7 +139,7 @@ def restated(
         payment of all, which has none for a new date to be about.
     """
     nearby: deque = deque(maxlen=_PLACES_BACK + 1)
-    for occurrence in without_its_end(spec, calendar, move.before):
+    for occurrence in without_its_end(spec, calendar, due_dates=move.before):
         nearby.append(occurrence)
         if occurrence.day >= today:
             break
@@ -154,13 +154,13 @@ def restated(
     end = spec.end_bound.end_date
     if end is None:
         return new
-    last = last_admitted(without_its_end(spec, calendar, move.before), end)
+    last = last_admitted(without_its_end(spec, calendar, due_dates=move.before), end)
     # The last place within the end, or the one before the paired where that is later.
     last_place = max(
         paired.place_in_line - 1, 0 if last is None else last.place_in_line,
     )
     end = end_that_follows(
-        end, last_place, without_its_end(new, calendar, move.after),
+        end, last_place, without_its_end(new, calendar, due_dates=move.after),
     )
     if ends_before_its_first(
         end, starts_on=new.stated_day, starts_at_place=new.starts_at_place,
@@ -188,7 +188,7 @@ def _dates_from(
     skipped = first - spec.starts_at_place
     return {
         occurrence.place_in_line: occurrence.day for occurrence in islice(
-            without_its_end(spec, calendar, due_dates), skipped, skipped + count,
+            without_its_end(spec, calendar, due_dates=due_dates), skipped, skipped + count,
         )
     }
 

@@ -523,11 +523,8 @@ def _dates_kept(
     **A changed end is asked of the day each bill is due**: where one kept its old day and the
     end parts that day from the schedule's, or stops both, the start stated is the first date
     after it (:meth:`~app.services.line_places.DefinitionLine.dates_begin`, task#6585).  No date
-    still to come moves.
-
-    **One made an envelope starts on its payday again** (**ruling#6630**): a bill first due
-    Feb 10, in Feb 6's paycheck, is Feb 6's envelope.  One made an envelope from a later
-    paycheck on is a bill in Feb 6's still, and keeps the day.
+    still to come moves.  **So is one an end typed before the stored day still admits**: an
+    envelope typed as due Feb 11 is due Feb 6, and ended Feb 8 it starts Feb 6.
 
     **An end typed before every bill the line has is refused**: the line's older ones are its
     rows, which nothing stored on the rule says.
@@ -545,9 +542,6 @@ def _dates_kept(
         can be renamed, whatever became of its bills since.
     """
     kept = replace(submission, starts_on=UNSET, reading=UNSET, taken_by=UNSET)
-    starts = line.comes_at(rule.starts_on)
-    if definition.leftover_setting.is_envelope_on(starts) and starts != rule.starts_on:
-        kept = replace(kept, starts_on=starts, starts_at_place=rule.starts_at_place)
     end = submission.end_bound_over(line.authored)
     if end == line.authored:
         return SettledNextDue(kept, notice=notice)
@@ -567,7 +561,9 @@ def _dates_kept(
                 f"{end_bound_before_start_message(end.end_date, first)} {_TO_STOP_IT_NOW}"
             ),
         )
-    if begins.place_in_line != rule.starts_at_place:
+    if begins.place_in_line != rule.starts_at_place or (
+        end.end_date is not None and begins.day <= end.end_date < rule.starts_on
+    ):
         kept = replace(
             kept, starts_on=begins.day, reading=reading_on(unended, begins.day),
             starts_at_place=begins.place_in_line,

@@ -508,12 +508,7 @@ class NewRhythm:
         spec = self.spec if place.day == self.spec.stated_day else replace(
             self.spec, nominal_day=None, weekday_reading=None,
         )
-        is_envelope = self.resolved.envelopes.on(
-            payday_covering(self.line.ctx.calendar(), place.day),
-        )
-        repeat = self._resolved(replace(
-            spec, starts_on=place.day if is_envelope else DueOn(place.day),
-        ))
+        repeat = self._resolved(replace(spec, starts_on=DueOn(place.day)))
         day = next(self._days(repeat))
         return day, reading_on(repeat, day)
 

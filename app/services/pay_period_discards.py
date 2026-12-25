@@ -24,6 +24,7 @@ from app.services.balance_at import definition_due_dates
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import occurrences, recurrence_spec, resolve
 from app.utils.balance_predicates import is_projected
+from app.utils.leftover import leftover_setting_of
 
 #: What :func:`regenerable` reads off a row of each table, loaded with it.
 _REGENERABLE_READS = {
@@ -185,7 +186,10 @@ class _GivenDates:
         if rule.id not in self._by_rule:
             spec = recurrence_spec(rule)
             resolved = replace(
-                resolve(spec, self.calendar),
+                resolve(spec, self.calendar).as_envelopes_in(
+                    leftover_setting_of(row.template).envelope_paychecks(),
+                    self.calendar,
+                ),
                 due_dates=definition_due_dates(spec, row.template, {}),
             )
             self._by_rule[rule.id] = {

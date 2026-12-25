@@ -19,6 +19,7 @@ from app.services.pay_calendar import PayCalendar
 from app.services.pay_period_lines import PaydayMove, restated
 from app.services.pay_rhythm import Era, FixedDays, Monthly, Rhythm, SemiMonthly
 from app.services.recurrence import NEVER_ENDS, DueOn, EndsOnDate, recurrence_spec
+from app.utils.leftover import EnvelopePaychecks
 from tests._test_helpers import (
     freeze_today,
     make_cadence_rule,
@@ -234,20 +235,43 @@ class TestADayItsOwnerTyped:
     place covers it, and is that paycheck's payday where it does not.
     """
 
-    def _moved(self, spec, rebuilt, *, kept=2, typed=date(2026, 2, 4), end=None):
+    @pytest.fixture(name="due")
+    def _due(self, every_paycheck):
+        """The bill at place 3, first due Feb 4 unless told, through an end when given one."""
+        def made(typed=date(2026, 2, 4), end=None):
+            return _starting(every_paycheck, typed, 3, end=end)
+        return made
+
+    def _moved(self, spec, rebuilt, *, kept=2, is_envelope=False):
         """``(start, place, end)`` with the paydays after the first *kept* now *rebuilt*."""
         paydays = [date(2026, 1, 2), date(2026, 1, 16), date(2026, 1, 30), date(2026, 2, 13)]
         first = (paydays[0], FixedDays(14), _NONE)
-        new = restated(_starting(spec, typed, 3, end=end), PaydayMove(
+        new = restated(spec, PaydayMove(
             before=_calendar(spec, paydays, first),
             after=_calendar(
                 spec, [*paydays[:kept], *rebuilt], first, (rebuilt[0], FixedDays(14), _NONE),
             ),
             kept=frozenset(paydays[:kept]),
-        ))
+        ), EnvelopePaychecks(first=is_envelope))
         return new.stated_day, new.starts_at_place, new.end_bound.end_date
 
-    @pytest.mark.parametrize("rebuilt, due", [
+    @pytest.mark.parametrize("is_envelope, end", [
+        (True, date(2026, 2, 5)), (False, date(2026, 2, 3)),
+    ])
+    def test_an_end_between_the_payday_and_it(self, due, is_envelope, end):
+        """Ended Feb 3: an envelope is due Jan 30 and goes on to Feb 5, a bill is stopped."""
+        assert self._moved(
+            due(end=date(2026, 2, 3)), [date(2026, 2, 5), date(2026, 2, 19)],
+            is_envelope=is_envelope,
+        ) == (date(2026, 2, 5), 3, end)
+
+    def test_an_envelopes_is_still_the_rules(self, due):
+        """Due Jan 30, then Feb 2, and Feb 4 again should it be made a bill."""
+        assert self._moved(
+            due(), [date(2026, 2, 2), date(2026, 2, 16)], is_envelope=True,
+        ) == (date(2026, 2, 4), 3, None)
+
+    @pytest.mark.parametrize("rebuilt, now_due", [
         # Feb 2 to Feb 15 covers Feb 4, and so does Jan 27 to Feb 9.
         ([date(2026, 2, 2), date(2026, 2, 16)], date(2026, 2, 4)),
         ([date(2026, 1, 27), date(2026, 2, 10)], date(2026, 2, 4)),
@@ -255,37 +279,36 @@ class TestADayItsOwnerTyped:
         ([date(2026, 2, 6), date(2026, 2, 20)], date(2026, 2, 6)),
         ([date(2026, 1, 20), date(2026, 2, 3)], date(2026, 1, 20)),
     ])
-    def test_its_paycheck_is_rebuilt(self, every_paycheck, rebuilt, due):
+    def test_its_paycheck_is_rebuilt(self, due, rebuilt, now_due):
         """The payday Jan 30 became, or Feb 4 where that paycheck covers it."""
-        assert self._moved(every_paycheck, rebuilt) == (due, 3, None)
+        assert self._moved(due(), rebuilt) == (now_due, 3, None)
 
-    def test_its_paycheck_is_kept_and_cut_short(self, every_paycheck):
+    def test_its_paycheck_is_kept_and_cut_short(self, due):
         """Feb 13 rebuilt as Feb 3: Jan 30's paycheck ends Feb 2, so it is due Jan 30."""
         assert self._moved(
-            every_paycheck, [date(2026, 2, 3)], kept=3,
+            due(), [date(2026, 2, 3)], kept=3,
         ) == (date(2026, 1, 30), 3, None)
 
-    def test_a_later_paycheck_is_rebuilt(self, every_paycheck):
+    def test_a_later_paycheck_is_rebuilt(self, due):
         """Due Jan 20, paid by Jan 16's paycheck, which is kept with the one after it."""
         jan_20 = date(2026, 1, 20)
         assert self._moved(
-            every_paycheck, [date(2026, 2, 16)], kept=3, typed=jan_20,
+            due(jan_20), [date(2026, 2, 16)], kept=3,
         ) == (jan_20, 3, None)
 
-    def test_its_end_follows_it(self, every_paycheck):
+    def test_its_end_follows_it(self, due):
         """Due Feb 4 and ending that day: due Feb 6, it ends Feb 6 and is still owed once."""
         assert self._moved(
-            every_paycheck, [date(2026, 2, 6), date(2026, 2, 20)], end=date(2026, 2, 4),
+            due(end=date(2026, 2, 4)), [date(2026, 2, 6), date(2026, 2, 20)],
         ) == (date(2026, 2, 6), 3, date(2026, 2, 6))
 
-    def test_its_end_brings_no_later_bill_in(self, every_paycheck):
+    def test_its_end_brings_no_later_bill_in(self, due):
         """Due Feb 4, ending Feb 10 with Feb 13 next: Feb 13 is Feb 3 now, so it ends Feb 2.
 
         Feb 4's is due Jan 30, its paycheck cut short, and is still the last one owed.
         """
         assert self._moved(
-            every_paycheck, [date(2026, 2, 3), date(2026, 2, 17)], kept=3,
-            end=date(2026, 2, 10),
+            due(end=date(2026, 2, 10)), [date(2026, 2, 3), date(2026, 2, 17)], kept=3,
         ) == (date(2026, 1, 30), 3, date(2026, 2, 2))
 
     def test_a_reset_reads_no_old_paycheck(self, every_paycheck):

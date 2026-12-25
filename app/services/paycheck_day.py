@@ -9,7 +9,8 @@ how often it repeats (:mod:`app.services.new_rhythm`), so both read one date ali
 
 **The next payday takes the date where the paycheck it falls in cannot**: it has paid its own
 already, and would pay for two, or a monthly limit skips it.  An envelope covers its paycheck
-from its payday, so it is never due in the middle of one.
+from its payday, so it is never due in the middle of one
+(:meth:`~app.services.recurrence.ResolvedRecurrence.as_envelopes_in`).
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): a line and a spec in, a day out; no
 Flask symbol, no write, and today is the line's.
@@ -64,10 +65,8 @@ def day_first_due(
         is_owed = any(place.is_unpaid for place in its_own)
         if its_own and not is_owed and all(place.due != typed for place in its_own):
             continue
-        if not repeat.envelopes.on(payday):
+        if is_owed or occurrence.day >= line.today:
             return occurrence.day
-        if is_owed or payday >= line.today:
-            return payday
     return typed
 
 

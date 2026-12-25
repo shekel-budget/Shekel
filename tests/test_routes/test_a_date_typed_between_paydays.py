@@ -23,6 +23,7 @@ import pytest
 
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
+from app.models.pay_period import PayPeriod
 from tests._test_helpers import leftover_answer_for, rebuild_calendar
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from tests.test_routes._coming_dates_list import listed_by
@@ -33,6 +34,7 @@ from tests.test_routes.test_a_date_typed_after_a_new_rhythm import (
     _typed,
 )
 from tests.test_routes.test_a_line_re_dated import _pay
+from tests.test_routes.test_a_pay_rebuild_keeps_each_bill import _answer
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 from tests.test_routes.test_an_end_before_the_current_dates import _ends
@@ -56,7 +58,9 @@ _FEB_3 = date(2026, 2, 3)
 _FEB_4 = date(2026, 2, 4)
 _FEB_5 = date(2026, 2, 5)
 _FEB_6 = date(2026, 2, 6)
+_FEB_8 = date(2026, 2, 8)
 _FEB_11 = date(2026, 2, 11)
+_FEB_12 = date(2026, 2, 12)
 _FEB_19 = date(2026, 2, 19)
 _FEB_20 = date(2026, 2, 20)
 _MAR_6 = date(2026, 3, 6)
@@ -417,6 +421,16 @@ def _an_envelope():
 class TestAnEnvelope:
     """It covers its paycheck from its payday, whatever day of it is typed."""
 
+    @pytest.fixture(name="due_feb_11")
+    def _due_feb_11(self, auth_client, seed_user):
+        """A $100.00 bill every 2 paychecks, typed on Jan 30 as due Feb 11, Jan 23's paid."""
+        bill = _made(seed_user, "bill", _EVERY_2, _JAN_23, "100.00")
+        with _later(auth_client, _JAN_30):
+            _pay(auth_client, _row_of(bill, _JAN_23))
+            _typed(auth_client, bill, _JAN_30, starts_on="2026-02-11")
+            assert _starts(bill) == (_FEB_11, 2)
+        return bill
+
     @pytest.fixture(name="groceries")
     def _groceries(self, auth_client, seed_user):
         """Make a $100.00 envelope at a cadence from Jan 23, unpaid or paid; while signed in."""
@@ -496,7 +510,63 @@ class TestAnEnvelope:
             left = _typed(auth_client, bill, _JAN_30, **_an_envelope())
 
             assert left[:2] == _each([_FEB_6, _MAR_6], _HUNDRED)
-            assert _starts(bill)[0] == _FEB_6
+
+    def test_a_bill_made_one_on_the_recurring_page(self, auth_client, due_feb_11):
+        """By the words under its name on that page: Feb 6's, on its payday."""
+        with _later(auth_client, _JAN_30):
+            _answer(auth_client, due_feb_11, is_envelope=True)
+
+            assert _to_pay(due_feb_11, _JAN_30)[:2] == _each([_FEB_6, _MAR_6], _HUNDRED)
+
+    def test_one_made_a_bill_again_is_due_the_day_typed(self, auth_client, due_feb_11):
+        """Feb 11 was typed for it as a bill, and is what it is due as one."""
+        with _later(auth_client, _JAN_30):
+            _answer(auth_client, due_feb_11, is_envelope=True)
+            _answer(auth_client, due_feb_11, is_envelope=False)
+
+            assert _to_pay(due_feb_11, _JAN_30)[:2] == _each([_FEB_11, _MAR_6], _HUNDRED)
+
+    def test_one_from_a_later_paycheck_is_a_bill_till_then(self, auth_client, due_feb_11):
+        """An envelope from Mar 6's paycheck on: Feb 6's is a bill still, due Feb 11."""
+        with _later(auth_client, _JAN_30):
+            march = db.session.query(PayPeriod).filter_by(
+                user_id=due_feb_11.user_id, start_date=_MAR_6,
+            ).one()
+
+            assert _typed(
+                auth_client, due_feb_11, _JAN_30, **_an_envelope(),
+                leftover_start_period_id=str(march.id),
+            )[:2] == _each([_FEB_11, _MAR_6], _HUNDRED)
+            assert due_feb_11.leftover_setting.is_envelope_on(_MAR_6)
+
+    @pytest.mark.parametrize(("ends", "owed"), [
+        (_FEB_5, []), (_FEB_8, [_FEB_6]), (_FEB_12, [_FEB_6]),
+    ])
+    def test_an_end_is_asked_of_its_payday(self, auth_client, due_feb_11, ends, owed):
+        """Due Feb 6: an end of Feb 8 keeps it, before the Feb 11 typed; Feb 5 does not."""
+        with _later(auth_client, _JAN_30):
+            _answer(auth_client, due_feb_11, is_envelope=True)
+
+            _saved(auth_client, due_feb_11, **_ends(ends))
+
+            assert _to_pay(due_feb_11, _JAN_30) == _each(owed, _HUNDRED)
+
+    def test_so_is_one_with_no_bill_before_it(self, auth_client, seed_user):
+        """Jan 23's own, unpaid, typed as due Feb 11: Feb 8 ends it after Feb 6, not Feb 5."""
+        bill = _made(seed_user, "bill", _EVERY_2, _JAN_23, "100.00")
+        with _later(auth_client, _JAN_30):
+            _typed(auth_client, bill, _JAN_30, starts_on="2026-02-11")
+            assert _starts(bill) == (_FEB_11, 1)
+            _answer(auth_client, bill, is_envelope=True)
+            _refused_with(
+                auth_client, bill,
+                "This stops repeating on Feb 5, 2026, before it first happens on Feb 6, 2026",
+                **_ends(_FEB_5),
+            )
+
+            assert _typed(
+                auth_client, bill, _JAN_30, **_ends(_FEB_8),
+            ) == [(_FEB_6, _HUNDRED)]
 
 
 def test_a_card_counts_it_from_that_day(auth_client, seed_user):

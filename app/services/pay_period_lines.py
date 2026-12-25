@@ -77,6 +77,7 @@ from app.services.recurrence import (
     resolve,
     stored_cadence,
 )
+from app.utils.leftover import EnvelopePaychecks, leftover_setting_of
 
 
 @dataclass(frozen=True)
@@ -276,7 +277,10 @@ def planned(
     rules = []
     for rule in _rules_by_paycheck(user_id):
         spec = recurrence_spec(rule)
-        new = restated(spec, move)
+        new = restated(
+            spec, move,
+            leftover_setting_of(rule.transaction_template).envelope_paychecks(),
+        )
         rules.append((rule, spec, new))
     return LinesPlan(
         rules=tuple((rule, new) for rule, spec, new in rules if new != spec),
@@ -287,7 +291,10 @@ def planned(
     )
 
 
-def restated(spec: RecurrenceSpec, move: PaydayMove) -> RecurrenceSpec:
+def restated(
+    spec: RecurrenceSpec, move: PaydayMove,
+    envelopes: EnvelopePaychecks = EnvelopePaychecks(),
+) -> RecurrenceSpec:
     """Return *spec*, which repeats by paycheck, with its start and end on the new paydays.
 
     **The start** is the first occurrence of the line whose paycheck is kept or comes after
@@ -295,7 +302,8 @@ def restated(spec: RecurrenceSpec, move: PaydayMove) -> RecurrenceSpec:
     removal of the first paychecks, where the line goes on from the first one left.  With
     no payday kept, a start before the first new one is the owner's date and stands: the
     line opens on that first payday either way.  The day it is due is
-    :func:`_day_after`'s.
+    :func:`_day_after`'s, of the day its owner typed for the first where the start stands:
+    an envelope is due on its payday, and the typed day is still the rule's.
 
     **An end date follows the last bill it admits**, where the paydays only moved: to that
     bill's new payday when that is later, and to the day before the next one's when that
@@ -310,6 +318,7 @@ def restated(spec: RecurrenceSpec, move: PaydayMove) -> RecurrenceSpec:
     Args:
         spec: The rule as stored.
         move: The change.
+        envelopes: The paychecks its definition is an envelope in.
 
     Returns:
         The spec to store; *spec* itself where the end would come before the line's first
@@ -321,17 +330,24 @@ def restated(spec: RecurrenceSpec, move: PaydayMove) -> RecurrenceSpec:
         day, place = spec.stated_day, spec.starts_at_place
     else:
         first = next((
-            occurrence for occurrence in without_its_end(spec, move.before)
+            occurrence for occurrence in without_its_end(
+                spec, move.before, envelopes=envelopes,
+            )
             if payday_covering(move.before, occurrence.day) in move.kept
             or occurrence.day > move.last_kept
         ), None)
         if first is None:
             return spec
-        day, place = first.day, first.place_in_line
+        place = first.place_in_line
+        # The day the rule stores, which an envelope's first is not due on.
+        day = (
+            resolve(spec, move.before).starts_on if place == spec.starts_at_place
+            else first.day
+        )
     new = replace(spec, starts_on=DueOn(_day_after(day, move)), starts_at_place=place)
     if spec.end_bound.end_date is None:
         return new
-    end = _end_date(spec, new, move)
+    end = _end_date(spec, new, move, envelopes)
     if ends_before_its_first(
         end, starts_on=new.stated_day, starts_at_place=new.starts_at_place,
     ):
@@ -388,6 +404,7 @@ def _step_to(calendar: PayCalendar, payday: date) -> object:
 
 def _end_date(
     spec: RecurrenceSpec, new: RecurrenceSpec, move: PaydayMove,
+    envelopes: EnvelopePaychecks,
 ) -> date:
     """Return the end date *new* stores (:func:`restated`).
 
@@ -395,6 +412,7 @@ def _end_date(
         spec: The rule as stored, with an end date.
         new: The same with its new start.
         move: The change.
+        envelopes: The paychecks its definition is an envelope in.
 
     Returns:
         The date.  With no old calendar to read it stands: a reset moves no payday earlier.
@@ -402,17 +420,16 @@ def _end_date(
     end = spec.end_bound.end_date
     if move.before is None:
         return end
-    last = last_admitted(without_its_end(spec, move.before), end)
+    last = last_admitted(
+        without_its_end(spec, move.before, envelopes=envelopes), end,
+    )
+    after = without_its_end(new, move.after, envelopes=envelopes)
     if last is None or last.place_in_line < new.starts_at_place:
         # None of the line's dates from its new start on was within the end, and none is now.
-        return end_that_follows(
-            end, new.starts_at_place - 1, without_its_end(new, move.after),
-        )
+        return end_that_follows(end, new.starts_at_place - 1, after)
     if not move.keeps_its_rhythm(payday_covering(move.before, last.day)):
         return max(end, new.stated_day)
-    return end_that_follows(
-        end, last.place_in_line, without_its_end(new, move.after),
-    )
+    return end_that_follows(end, last.place_in_line, after)
 
 
 def _rules_by_paycheck(user_id: int) -> list[RecurrenceRule]:
@@ -555,9 +572,10 @@ def _kept_bill(
     if rule in specs:
         if rule not in dates:
             old, new = specs[rule]
+            envelopes = leftover_setting_of(row.template).envelope_paychecks()
             dates[rule] = _MovedDates(
-                before=_dates_through_the_horizon(old, move.before),
-                after=_dates_through_the_horizon(new, move.after),
+                before=_dates_through_the_horizon(old, move.before, envelopes),
+                after=_dates_through_the_horizon(new, move.after, envelopes),
             )
         due = dates[rule].of(row)
     if due is None:
@@ -582,12 +600,13 @@ def _in_a_saved_paycheck(
 
 
 def _dates_through_the_horizon(
-    spec: RecurrenceSpec, calendar: PayCalendar,
+    spec: RecurrenceSpec, calendar: PayCalendar, envelopes: EnvelopePaychecks,
 ) -> dict[int, date]:
     """Return ``{place: day}`` for *spec*'s places in *calendar*'s saved paychecks."""
     return {
         occurrence.place_in_line: occurrence.day for occurrence in occurrences(
-            resolve(spec, calendar), calendar, through=calendar.horizon(),
+            resolve(spec, calendar).as_envelopes_in(envelopes, calendar),
+            calendar, through=calendar.horizon(),
         )
     }
 

@@ -26,6 +26,7 @@ from app.models.transaction import Transaction
 from app.services.recurrence import EndsOnDate
 from tests._test_helpers import (
     add_txn,
+    leftover_answer_for,
     record_paydays_across_a_hole,
     rhythm_of,
     shift_form_value,
@@ -51,6 +52,9 @@ _MAR_13 = date(2026, 3, 13)
 _MAR_16 = date(2026, 3, 16)
 _MAR_30 = date(2026, 3, 30)
 _APR_13 = date(2026, 4, 13)
+
+
+pytestmark = pytest.mark.usefixtures("seed_periods")
 
 
 @pytest.fixture(name="on_jan_20", autouse=True)
@@ -119,6 +123,15 @@ def _on_its_payday(*places):
     return [(place, day, day) for place, day in places]
 
 
+def _answer(client, bill, *, is_envelope):
+    """Say what happens to *bill*'s money left over by the words under its name on Recurring."""
+    assert client.post(
+        f"/templates/{bill.id}/leftover-answer",
+        data={"leftover_answer_id": str(leftover_answer_for(is_envelope=is_envelope))},
+        headers={"HX-Request": "true"},
+    ).status_code == 200
+
+
 def _starts(definition):
     """``(date, place)`` where *definition*'s line starts, read back."""
     db.session.expire_all()
@@ -160,7 +173,7 @@ class TestAPaydayMoves:
         ]
 
     def test_each_bill_keeps_what_its_owner_did_to_it(
-        self, auth_client, seed_user, seed_periods, kind,
+        self, auth_client, seed_user, kind,
     ):
         """Feb 13's note, Feb 27's $75.00 and Mar 13's deletion, each on its new payday."""
         bill = _by_paycheck(seed_user, kind, _JAN_16)
@@ -198,7 +211,7 @@ class TestAPaydayMoves:
         assert [place for place, _day, _payday in _line(bill)] == [1, 2, 3, 4, 5, 6, 7]
 
     def test_a_monthly_bill_goes_where_its_date_falls(
-        self, auth_client, seed_user, seed_periods, kind,
+        self, auth_client, seed_user, kind,
     ):
         """The 31st's was in Jan 30's paycheck, and Jan 16's runs through Feb 1 now."""
         bill = _monthly(seed_user, kind, _JAN_31)
@@ -230,7 +243,7 @@ class TestAPaydayMoves:
         assert _line(bill)[0] == (1, date(2026, 2, 5), _JAN_30)
 
     def test_an_archived_bill_that_starts_there_comes_back_on_the_new_payday(
-        self, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user,
     ):
         """Its rows are away while the paydays move, so only its start can say."""
         bill = _by_paycheck(seed_user, "bill", _JAN_30)
@@ -243,7 +256,6 @@ class TestAPaydayMoves:
         assert _line(bill)[:2] == _on_its_payday((1, _FEB_2), (2, _FEB_16))
 
 
-@pytest.mark.usefixtures("seed_periods")
 class TestADayItsOwnerTyped:
     """A bill every paycheck with "Feb 4" typed as next due: Jan 30's paycheck pays it."""
 
@@ -269,6 +281,40 @@ class TestADayItsOwnerTyped:
         assert _line(bill)[:3] == [
             (1, _JAN_16, _JAN_16), (2, due, start), (3, following, following),
         ]
+
+    @pytest.fixture(name="envelope")
+    def _envelope(self, auth_client, seed_user):
+        """The bill, made an envelope since: due Jan 30, its paycheck's payday."""
+        bill = _by_paycheck(seed_user, "bill", _JAN_16)
+        _saved(auth_client, bill, starts_on="2026-02-04")
+        _answer(auth_client, bill, is_envelope=True)
+        assert _line(bill)[:3] == _on_its_payday((1, _JAN_16), (2, _JAN_30), (3, _FEB_13))
+        return bill
+
+    @pytest.mark.parametrize("start", [_FEB_2, date(2026, 2, 5)])
+    def test_an_envelope_goes_to_its_new_payday(self, auth_client, envelope, start):
+        """Whether or not the new paycheck covers Feb 4, which it is due again as a bill."""
+        _rebuild(auth_client, start)
+
+        assert _line(envelope)[:2] == _on_its_payday((1, _JAN_16), (2, start))
+        _answer(auth_client, envelope, is_envelope=False)
+        assert _line(envelope)[1] == (2, max(start, date(2026, 2, 4)), start)
+
+    def test_an_envelope_deleted_goes_with_its_paycheck(self, auth_client, envelope):
+        """Jan 30's was not wanted: it stays deleted, in Feb 2's paycheck now."""
+        _delete(auth_client, _row_of(envelope, _JAN_30))
+
+        _rebuild(auth_client, _FEB_2)
+
+        assert _line(envelope, deleted=True) == [(2, _JAN_30, _FEB_2)]
+        assert _line(envelope)[:2] == _on_its_payday((1, _JAN_16), (3, _FEB_16))
+
+    def test_an_envelope_is_written_back(self, auth_client, envelope, seed_periods):
+        """Its paychecks removed, nothing of it is lost: the page asks nothing first."""
+        assert auth_client.post("/pay-periods/truncate", data={
+            "keep_through_period_id": str(seed_periods[1].id),
+        }).status_code == 302
+        assert _line(envelope) == _on_its_payday((1, _JAN_16))
 
     def test_paid_early_it_is_not_owed_again(
         self, auth_client, seed_user, seed_periods, kind,
@@ -316,7 +362,7 @@ class TestTheRhythmChanges:
     """Every seven days from Jan 30: Jan 30, Feb 6, Feb 13, Feb 20, Feb 27, Mar 6."""
 
     def test_the_bills_keep_their_order_and_their_amounts(
-        self, auth_client, seed_user, seed_periods, kind,
+        self, auth_client, seed_user, kind,
     ):
         """Places 2 to 7 are the six new paydays; Feb 27's $75.00 was place 4's, now Feb 20."""
         bill = _by_paycheck(seed_user, kind, _JAN_16)
@@ -334,7 +380,7 @@ class TestTheRhythmChanges:
         assert (row.place_in_line, row.occurs_on) == (4, _FEB_13)
 
     def test_a_start_still_to_come_is_the_first_payday_on_or_after_it(
-        self, auth_client, seed_user, seed_periods, kind,
+        self, auth_client, seed_user, kind,
     ):
         """From Feb 27, paid every 21 days from Jan 30: Feb 20 is before it, Mar 13 is not."""
         bill = _by_paycheck(seed_user, kind, _FEB_27)
@@ -360,7 +406,7 @@ class TestAnEndDate:
         return bill
 
     def test_it_follows_the_last_bill_to_a_later_payday(
-        self, auth_client, seed_user, seed_periods, kind,
+        self, auth_client, seed_user, kind,
     ):
         """Through Feb 13 is three bills; the third is Feb 16's now, so it ends that day."""
         bill = self._ending(seed_user, kind, _FEB_13)
@@ -372,7 +418,7 @@ class TestAnEndDate:
         assert _line(bill) == _on_its_payday((1, _JAN_16), (2, _FEB_2), (3, _FEB_16))
 
     def test_a_payday_moving_inside_it_brings_no_bill_in(
-        self, auth_client, seed_user, seed_periods, kind,
+        self, auth_client, seed_user, kind,
     ):
         """Through June 18, the day before the 12th payday; paid early that is June 18 itself.
 
@@ -393,7 +439,7 @@ class TestAnEndDate:
         assert _line(bill)[-1] == (11, date(2026, 6, 5), date(2026, 6, 5))
 
     def test_it_stands_where_the_rhythm_changes(
-        self, auth_client, seed_user, seed_periods, kind,
+        self, auth_client, seed_user, kind,
     ):
         """Through Feb 27, then every 28 days from Jan 30: Jan 30 and Feb 27, no later."""
         bill = self._ending(seed_user, kind, _FEB_27)
@@ -445,7 +491,7 @@ class TestWhatIsLost:
         assert _line(bill) == [one for one in before if one[1] <= _APR_13]
 
     def test_a_typed_bill_past_the_last_new_paycheck_is_counted(
-        self, auth_client, seed_user, seed_periods, kind,
+        self, auth_client, seed_user, kind,
     ):
         """Three paychecks from Feb 2 end Mar 15: of the bills past it one was typed over."""
         bill = _by_paycheck(seed_user, kind, _JAN_16)

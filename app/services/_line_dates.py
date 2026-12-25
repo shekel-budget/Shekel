@@ -54,6 +54,7 @@ from app.services.recurrence import (
     resolve,
 )
 from app.utils.dates import CALENDAR_DATE_MAX
+from app.utils.leftover import EnvelopePaychecks
 
 
 @dataclass(frozen=True)
@@ -389,8 +390,9 @@ def endless(resolved: ResolvedRecurrence) -> ResolvedRecurrence:
 
 
 def without_its_end(
-    spec: RecurrenceSpec, calendar: PayCalendar,
+    spec: RecurrenceSpec, calendar: PayCalendar, *,
     due_dates: DueDateSchedule | None = None,
+    envelopes: EnvelopePaychecks = EnvelopePaychecks(),
 ) -> Iterator[Occurrence]:
     """Yield *spec*'s occurrences as if it had no end, through the calendar's last day.
 
@@ -399,13 +401,15 @@ def without_its_end(
         calendar: The calendar to walk it on.
         due_dates: The card's due dates, for a repeat on each statement's due date; a
             repeat of any other kind reads none.
+        envelopes: The paychecks its definition is an envelope in, where it can be one.
 
     Returns:
         Its occurrences in order: which of them its end admits is the caller's question.
     """
+    resolved = resolve(spec, calendar).as_envelopes_in(envelopes, calendar)
     return occurrences(
-        endless(replace(resolve(spec, calendar), due_dates=due_dates)),
-        calendar, through=CALENDAR_DATE_MAX,
+        endless(replace(resolved, due_dates=due_dates)), calendar,
+        through=CALENDAR_DATE_MAX,
     )
 
 

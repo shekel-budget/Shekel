@@ -39,9 +39,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 
-from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.services.cash_ledger import movement_figure_for
+from app.services.money_moved import shares_of
 from app.utils.money import round_money
 
 from ._subjects import CandidateRow, RowKind
@@ -401,8 +400,8 @@ def corrected_figure(
     if bank_cash is None or bank_cash == row.cash_amount:
         return None
     if row.kind is RowKind.PURCHASE:
-        entry = db.session.get(TransactionEntry, row.row_id)
-        return round_money(movement_figure_for(entry.transaction, bank_cash))
+        plan = shares_of((row.row_id,))[row.row_id].plan
+        return round_money(movement_figure_for(plan, bank_cash))
     # **The row's arm keeps ``abs()`` and that is not an oversight.**  A
     # transaction -- and a SETTLEMENT, which is a row's record written through
     # the row's door (plan step ``credit_card:CC-5-4a-1``) -- states a GROSS,

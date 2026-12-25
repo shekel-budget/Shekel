@@ -25,10 +25,8 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.account import Account
 from app.models.statement_import import BankStatementLine
-from app.models.statement_match import StatementMatchMember
-from app.models.transaction_entry import TransactionEntry
 from app.services import balance_at
-from app.services.money_moved import explained
+from app.services.money_moved import explained, lines_explaining_money_on
 
 #: What a row the owner gave no name reads as in the drill-down.
 _UNNAMED = "(unnamed)"
@@ -172,25 +170,15 @@ def _lines_on(
     it last here.  Recording order is a defensible, stable choice; the claim
     was the defect.  Found by adversarial review 2026-08-24.
     """
-    claimed = {
-        row[0]
-        for row in db.session.query(
-            StatementMatchMember.bank_statement_line_id,
-        ).filter(
-            StatementMatchMember.account_id == account_id,
-            StatementMatchMember.bank_statement_line_id.isnot(None),
-        )
-    }
     lines = (
-        db.session.query(BankStatementLine)
+        db.session.query(BankStatementLine, lines_explaining_money_on(account_id))
         .filter(
             BankStatementLine.account_id == account_id,
             BankStatementLine.posted_on == day,
         )
         .order_by(BankStatementLine.id)
-        .all()
     )
-    return [(line, line.id in claimed) for line in lines]
+    return [tuple(found) for found in lines]
 
 
 def _rows_on(
@@ -232,53 +220,15 @@ def _rows_on(
     movement_ids = {
         line.movement_id for line in lines if line.movement_id is not None
     }
-    names = _movement_names(movement_ids)
     matched = explained(movement_ids)
     rows = [
         DayRow(
             entry_id=line.movement_id,
             amount=line.amount,
-            description=_name_of(line, names),
+            description=_UNNAMED if line.name is None else line.name,
             matched=line.movement_id in matched,
             waiting=line.waiting,
         )
         for line in lines
     ]
     return sorted(rows, key=lambda row: abs(row.amount), reverse=True)
-
-
-def _name_of(line: "balance_at.BooksLine", names: "dict[int, str]") -> str:
-    """Return what the drill-down calls one line.
-
-    Args:
-        line: The line.
-        names: Each movement's own description (:func:`_movement_names`).
-
-    Returns:
-        The line's own name where the books carry one (a card's item on its
-        date), else its movement's description, else :data:`_UNNAMED`: a
-        transfer's side, which has no name of its own and no movement.
-    """
-    if line.name is not None:
-        return line.name
-    if line.movement_id is None:
-        return _UNNAMED
-    return names[line.movement_id]
-
-
-def _movement_names(movement_ids: "set[int]") -> "dict[int, str]":
-    """Return each movement's own description.
-
-    Args:
-        movement_ids: ``budget.transaction_entries`` ids.
-
-    Returns:
-        ``{entry_id: description}``, in one query -- none when nothing is on the
-        day.
-    """
-    if not movement_ids:
-        return {}
-    return dict(
-        db.session.query(TransactionEntry.id, TransactionEntry.description)
-        .filter(TransactionEntry.id.in_(movement_ids))
-    )

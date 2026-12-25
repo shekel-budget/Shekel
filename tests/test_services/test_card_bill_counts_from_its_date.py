@@ -940,7 +940,7 @@ class TestBooksVersusBank:
 
         _settle(extra, _JAN_5)
         assert _named_lines(card, _pass(seed_user, _JAN_11), _JAN_5) == [
-            (Decimal("200.00"), None),
+            (Decimal("200.00"), "Transfer from Checking"),
         ]
 
     def test_a_row_worth_nothing_is_not_listed(self, seed_user, seed_periods):

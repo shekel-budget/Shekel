@@ -61,11 +61,11 @@ from __future__ import annotations
 from collections.abc import Collection
 from typing import TYPE_CHECKING
 
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import joinedload
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services.money_moved import recorded_on
+from app.services.money_moved import recorded_load, recorded_on
 from app.utils.balance_predicates import (
     balance_contributing_clause,
     is_projected_clause,
@@ -148,7 +148,7 @@ def planned_rows(
     rows = (
         db.session.query(Transaction)
         .options(
-            selectinload(Transaction.entries),
+            recorded_load(),
             joinedload(Transaction.template),
         )
         .filter(

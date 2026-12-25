@@ -25,12 +25,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import joinedload
 
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import entry_service
 from app.services.card_item import not_a_card_item
+from app.services.money_moved import recorded_load
 from app.utils.balance_predicates import balance_contributing_clause
 
 from ._creations import PurchaseDestination
@@ -106,9 +107,9 @@ def destinations_for(
       that already carries the close (ruling **R-BAL80**) -- measured on a
       production clone through ``X-bi-3e``, when the row's own leg subtracted
       it from a gross that never held it: `-163.95` became `+203.67` while the
-      anchor true-up moved `$0.00`.  The rows' ``entries`` travel with the scan
-      for it (``selectinload``), as
-      :func:`~._candidates.planned_rows` loads them: a predicate in
+      anchor true-up moved `$0.00`.  What was recorded for each row travels
+      with the scan for it (``money_moved.recorded_load``), as
+      :func:`~._candidates.planned_rows` loads it: a predicate in
       the comprehension must not cost a query per row.
 
     **A SIXTH clause stood here until plan step balance:X-am** (ruling
@@ -186,9 +187,9 @@ def destinations_for(
             # pay-calendar plan step C4-a-4: the relationship was here to read
             # the period's stored span, and the span now comes off ``spans``.
             joinedload(Transaction.template),
-            # The money clause reads ``covering_movements`` off every settled
-            # row (plan step balance:X-bi-4b-1), for the same reason.
-            selectinload(Transaction.entries),
+            # The money clause asks what was recorded for every settled row
+            # (plan step balance:X-bi-4b-1), for the same reason.
+            recorded_load(),
         )
         .filter(
             Transaction.account_id.in_(account_ids),
@@ -271,7 +272,7 @@ def current_destinations(
         db.session.query(Transaction)
         .options(
             joinedload(Transaction.template),
-            selectinload(Transaction.entries),
+            recorded_load(),
         )
         .filter(
             Transaction.id.in_(

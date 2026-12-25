@@ -368,8 +368,9 @@ class TestAReConfirm:
 
         assert response.headers["Location"] == "/settings"
 
-    def test_an_unsafe_next_is_not(self, auth_client, owner):
-        """Posted straight to the door with an absolute ``next``: the dashboard instead.
+    @pytest.mark.parametrize("unsafe", ["https%3A%2F%2Fevil.com", "%2F%2F%2F%2Fevil.com"])
+    def test_an_unsafe_next_is_not(self, auth_client, owner, unsafe):
+        """Posted straight to the door with another site's ``next``: the dashboard instead.
 
         The page's form drops an unsafe ``next`` already, so the post here
         names it itself: the route's own check is what is graded.
@@ -379,7 +380,7 @@ class TestAReConfirm:
 
         response = post_answer(
             auth_client, page, form, answer,
-            action="/reauth/passkey?next=https%3A%2F%2Fevil.com",
+            action=f"/reauth/passkey?next={unsafe}",
         )
 
         assert "evil.com" not in response.headers["Location"]

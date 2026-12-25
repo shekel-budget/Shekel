@@ -37,9 +37,7 @@ it is still registered, and nothing else.
 
 The landing page is the password form's.  ``/login``'s form posts without
 the query, so no sign-in honours a ``next`` today, and this one passes none:
-step#2174 records that, and that ``_is_safe_redirect`` lets a ``next`` of
-``/\\evil.com`` leave the site, so the step that revives ``/login``'s
-``next`` revives this one's with it.
+a step that revives ``/login``'s ``next`` revives this one's with it.
 
 **Re-confirming** (``/reauth``'s passkey door, beside its password and code,
 ruling#3541) is the same two requests for the signed-in account, behind
@@ -78,13 +76,13 @@ from app.routes.auth._helpers import (
     _SIGN_IN_TRIES_PER_ADDRESS,
     _complete_re_confirm,
     _complete_sign_in,
-    _is_safe_redirect,
     _known_device,
     _landing_page,
     _spend_a_try,
 )
 from app.services import passkey_service
 from app.services.passkey_service import PasskeyRefusal, PasskeyRefused
+from app.utils.auth_helpers import own_page
 from app.utils.log_events import (
     AUTH,
     EVT_PASSKEY_SIGN_IN,
@@ -251,8 +249,7 @@ def passkey_re_confirm():
     # Out of the session whatever happens next, so a second submit of the
     # same answer meets no ceremony in flight.
     state = flask_session.pop(_RE_CONFIRM_STATE_KEY, None)
-    next_url = request.args.get("next")
-    safe_next = next_url if _is_safe_redirect(next_url) else None
+    safe_next = own_page(request.args.get("next"))
     device = _known_device(current_user)
     # Past the limit this raises, and the 429 handler answers before the
     # answer is checked.

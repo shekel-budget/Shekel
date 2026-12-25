@@ -9,6 +9,9 @@ too, and a test types the current step's (:func:`_reauth_form`).
 """
 
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
+
+import pytest
 
 from app.extensions import db
 from app.models.account import Account
@@ -349,29 +352,40 @@ class TestReauthRoute:
             assert resp.status_code == 302
             assert resp.headers.get("Location", "").endswith("/dashboard")
 
+    @pytest.mark.parametrize("unsafe", [
+        "https://evil.com",
+        # step#2174: Firefox left the site on this one, right after the
+        # password was typed on the genuine page.
+        "////evil.com",
+        "/\\evil.com",
+        "/\\/evil.com",
+        # Raised in the check that stood here before.
+        "http://[evil",
+    ])
     def test_post_rejects_unsafe_next(
-        self, app, auth_client, seed_user,
+        self, app, auth_client, seed_user, unsafe,
     ):
-        """An unsafe ``next`` param redirects to dashboard, not the
-        attacker URL.
+        """An unsafe ``next`` is on neither the page's form nor the redirect.
 
-        Open-redirect defence -- the same ``_is_safe_redirect``
-        helper that gates /login also gates /reauth.  Otherwise an
-        attacker could craft /reauth?next=https://evil and ride a
-        legitimate re-auth into a phishing page.
+        Open-redirect defence: an attacker could otherwise craft a
+        /reauth?next= link and ride a legitimate re-auth into a phishing page.
+        The page the owner opens from the link posts back with no ``next``, and
+        a POST that carries it all the same lands on the dashboard.
         """
         with app.app_context():
+            address = f"/reauth?{urlencode({'next': unsafe})}"
+            page = auth_client.get(address)
+            assert page.status_code == 200
+            assert b'action="/reauth"' in page.data
+            assert b"evil" not in page.data
+
             resp = auth_client.post(
-                "/reauth?next=https%3A%2F%2Fevil.com",
+                address,
                 data=_reauth_form(seed_user["user"].id),
                 follow_redirects=False,
             )
             assert resp.status_code == 302
-            location = resp.headers.get("Location", "")
-            assert "evil.com" not in location, (
-                f"Open-redirect: /reauth followed an unsafe next; "
-                f"got Location={location!r}."
-            )
+            assert resp.headers["Location"] == "/dashboard"
 
     def test_post_with_mfa_requires_totp(
         self, app, auth_client, seed_user, monkeypatch,

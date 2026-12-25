@@ -48,9 +48,9 @@ from app.routes.auth._helpers import (
     _browser_standing,
     _complete_sign_in,
     _first_validation_message,
-    _is_safe_redirect,
     _users_knowing_this_browser,
 )
+from app.utils.auth_helpers import own_page
 from app.utils.log_events import (
     AUTH,
     EVT_LOGIN_FAILED,
@@ -230,10 +230,10 @@ def login():
                     return response
                 # Store pending auth state in session (user is NOT logged in yet).
                 flask_session[_MFA_PENDING_USER_ID_KEY] = user.id
-                # Validate the next parameter at storage time (defense in depth).
-                pending_next = request.args.get("next")
-                flask_session[_MFA_PENDING_NEXT_KEY] = (
-                    pending_next if _is_safe_redirect(pending_next) else None
+                # Only a page of Shekel's own is stored (defense in depth: the
+                # completion looks it up again).
+                flask_session[_MFA_PENDING_NEXT_KEY] = own_page(
+                    request.args.get("next"),
                 )
                 # Stamp the pending state with a timestamp so /mfa/verify
                 # can reject cookies older than _MFA_PENDING_MAX_AGE.

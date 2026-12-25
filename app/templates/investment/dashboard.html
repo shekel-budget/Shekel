@@ -230,8 +230,12 @@
           <span class="invd-lever-cap" id="horizon-year-caption"
                 {% if retirement_year is not none %}data-retirement-year="{{ retirement_year }}"{% endif %}></span>
         </div>
+        {# The chart is drawn for the committed plan, so after Back the
+           browser refills none of these three (``autocomplete="off"``): a
+           what-if put back would sit beside a chart that never read it
+           (step#4991). #}
         <input type="range" class="form-range mt-2" id="horizon_slider"
-               min="1" max="40" step="1" value="{{ default_horizon }}"
+               min="1" max="40" step="1" value="{{ default_horizon }}" autocomplete="off"
                data-slider-group="horizon"
                data-slider-target="growth-chart-container"
                data-slider-debounce="300"
@@ -240,7 +244,7 @@
           <small class="text-muted">1 yr</small>
           <input type="number" class="form-control form-control-sm invd-horizon-input"
                  id="horizon_years" name="horizon_years" min="1" max="40" step="1"
-                 value="{{ default_horizon }}"
+                 value="{{ default_horizon }}" autocomplete="off"
                  data-slider-group="horizon"
                  aria-label="Projection horizon in years">
           <small class="text-muted">40 yr</small>
@@ -258,7 +262,7 @@
         <div class="input-group invd-whatif-input">
           <span class="input-group-text">$</span>
           <input type="number" class="form-control" id="what_if_contribution"
-                 name="what_if_contribution" min="0" step="0.01"
+                 name="what_if_contribution" min="0" step="0.01" autocomplete="off"
                  placeholder="{{ "{:.2f}".format(contribution.amount_set) }}">
         </div>
         <div class="invd-lever-cap mt-2">

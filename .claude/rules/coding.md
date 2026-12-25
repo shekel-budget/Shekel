@@ -92,9 +92,14 @@ templates (prefixed `_`) with an explicit `hx-target`. Extend `base.html`.
 
 No inline scripts (CSP); all JS in `app/static/js/` via `<script src>`. Pass data
 via `data-*`, read with `element.dataset`. HTMX + vanilla JS only -- no frameworks.
-JS never computes monetary values. Bootstrap 5 utility classes before custom CSS
-(under `app/static/css/`, in the file matching the concern -- layout and load order
-in `docs/design/css_architecture_audit.md`); no `!important`.
+JS never computes monetary values. **A script that sets a page from its controls (a label, a field
+shown or turned off, a preview) does it on their events and at `pageshow`, never as it runs**: after
+the browser's Back, Chromium puts back what the owner had typed between the two, with no event
+(step#4991). It puts nothing back into a control that is disabled or read-only when it looks, so a
+template draws `disabled` only on a control the server locks, never on one that is off because of
+another's choice. What a swap brings in is set at once: no `pageshow` follows one. Bootstrap 5
+utility classes before custom CSS (under `app/static/css/`, in the file matching the concern --
+layout and load order in `docs/design/css_architecture_audit.md`); no `!important`.
 
 ## Shell (scripts/)
 

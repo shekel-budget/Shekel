@@ -12,18 +12,18 @@
  * HTMX swap (the create_category route returns a fresh
  * ``_category_row.html`` partial under HX-Request).
  *
- * Behaviour matches the original inline handlers exactly -- this is
- * a wiring change, not a feature change.  Each ``data-action`` value
- * names one of four discrete behaviours:
+ * Each ``data-action`` value names one of three discrete behaviours:
  *
  *   data-action="cat-edit-show"     -- "Edit" button: show the edit
  *                                      drawer, hide the display row.
  *   data-action="cat-edit-cancel"   -- "Cancel" button: hide the edit
  *                                      drawer, show the display row.
- *   data-action="cat-group-change"  -- group <select>: switch the
- *                                      "create new" UX on / off.
- *   data-action="cat-group-name-input" -- new-group text input:
- *                                      mirror value to hidden field.
+ *   data-action="cat-group-change"  -- group <select>: show the box for
+ *                                      a new group's name, or hide it.
+ *
+ * The list and the box each post what they hold (``group_name``,
+ * ``new_group_name``) and the schema reads the two as one group, so this
+ * script copies nothing (step#4991).
  *
  * The edit drawer (``data-edit-id``) is a wrapper <div>, not the edit
  * <form> itself: the labeled Archive / Delete actions moved into the
@@ -90,44 +90,23 @@
     }
   });
 
-  // --- Change handler (delegated) ----------------------------------------
+  // --- The new-group box ---------------------------------------------------
+  // Shown while its list is on "+ Add new group", the one line with a blank value.
+  function syncNewGroupBox(select) {
+    getPeer(select, "customId").classList.toggle("d-none", select.value !== "");
+  }
+
   document.body.addEventListener("change", function(event) {
     var target = event.target;
     if (!target.matches || !target.matches("[data-action='cat-group-change']")) {
       return;
     }
-    // Group <select> changed.  When "__new__" is chosen, surface a
-    // text input for the new group name and clear the hidden field
-    // (the hidden field is the one that submits with the form);
-    // otherwise hide the text input and copy the chosen group into
-    // the hidden field.
-    var customDiv = getPeer(target, "customId");
-    var hiddenInput = getPeer(target, "hiddenId");
-    if (target.value === "__new__") {
-      customDiv.classList.remove("d-none");
-      hiddenInput.value = "";
-      const customInput = customDiv.querySelector("input");
-      if (customInput) {
-        customInput.focus();
-      }
-    } else {
-      customDiv.classList.add("d-none");
-      hiddenInput.value = target.value;
-    }
+    syncNewGroupBox(target);
+    if (target.value === "") getPeer(target, "customId").querySelector("input").focus();
   });
 
-  // --- Input handler (delegated) -----------------------------------------
-  document.body.addEventListener("input", function(event) {
-    var target = event.target;
-    if (
-      !target.matches ||
-      !target.matches("[data-action='cat-group-name-input']")
-    ) {
-      return;
-    }
-    // Custom group-name input.  Mirror its value into the hidden
-    // input that actually submits with the form.
-    var hiddenInput = getPeer(target, "hiddenId");
-    hiddenInput.value = target.value;
+  // Not as the script runs: the browser's Back puts the group picked back later.
+  window.addEventListener("pageshow", function() {
+    document.querySelectorAll("[data-action='cat-group-change']").forEach(syncNewGroupBox);
   });
 })();

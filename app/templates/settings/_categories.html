@@ -31,26 +31,18 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div class="mb-3">
             <label for="add-group-select" class="form-label">Group</label>
-            <select id="add-group-select" class="form-select"
+            <select id="add-group-select" name="group_name" class="form-select"
                     data-action="cat-group-change"
-                    data-custom-id="add-group-custom"
-                    data-hidden-id="add-group-name">
-              {# The box below posts the group this opens on, so it is
-                 taken from the line drawn first. #}
-              {% set shown = namespace(group='') %}
+                    data-custom-id="add-group-custom">
               {% for g in group_names|sort %}
-              {% if loop.first %}{% set shown.group = g %}{% endif %}
               <option value="{{ g }}">{{ g }}</option>
               {% endfor %}
-              <option value="__new__">+ Add new group</option>
+              <option value="">+ Add new group</option>
             </select>
             <div id="add-group-custom" class="mt-2 {% if group_names %}d-none{% endif %}">
-              <input type="text" class="form-control" placeholder="New group name"
-                     data-action="cat-group-name-input"
-                     data-hidden-id="add-group-name">
+              <input type="text" name="new_group_name" class="form-control"
+                     placeholder="New group name">
             </div>
-            <input type="hidden" id="add-group-name" name="group_name"
-                   value="{{ shown.group }}">
           </div>
           <div class="mb-3">
             <label for="item_name" class="form-label">Item Name</label>

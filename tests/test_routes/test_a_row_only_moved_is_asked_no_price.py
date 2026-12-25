@@ -176,10 +176,10 @@ class TestItsPriceIsNoQuestion:
 class TestOffTheSchedule:
     """The schedule ends before May 3's, moved to May 15's paycheck: kept, or removed."""
 
-    @pytest.mark.parametrize("amount, comes_to", [(None, "100.00"), ("250.00", "250.00")])
+    @pytest.mark.parametrize("amount", [None, "250.00"])
     @pytest.mark.parametrize("answer", ["keep", "use"])
     def test_it_is_kept_or_removed_with_no_amount_offered(
-        self, auth_client, item, paydays, amount, comes_to, answer,
+        self, auth_client, item, paydays, amount, answer,
     ):
         """"Keep it", with what it comes to beside it: $250.00 where the save says so.
 
@@ -187,6 +187,7 @@ class TestOffTheSchedule:
         """
         moved = _move(auth_client, _row_of(item, _MAY_3), paydays[_MAY_15])
         typed = {**_ENDS_APR_10, **({} if amount is None else {"amount": amount})}
+        comes_to = "100.00" if amount is None else "250.00"
 
         page = _page(auth_client, item, **typed)
         _answered(auth_client, item, {f"conflict_decision_{moved.id}": answer}, **typed)
@@ -224,9 +225,9 @@ class TestWhatIsStillAsked:
     """A row of an amount of its own, and a deleted one, are asked as they were."""
 
     @pytest.mark.parametrize("typed_first", [True, False])
-    @pytest.mark.parametrize("answer, costs", [("keep", "80.00"), ("use", "250.00")])
+    @pytest.mark.parametrize("answer", ["keep", "use"])
     def test_one_moved_and_typed_over(
-        self, auth_client, item, paydays, typed_first, answer, costs,
+        self, auth_client, item, paydays, typed_first, answer,
     ):
         """$80.00 on April's, before or after it is moved: "Keep $80.00", or $250.00."""
         april = _row_of(item, _APR_3)
@@ -243,6 +244,7 @@ class TestWhatIsStillAsked:
 
         assert _buttons(page) == ["Keep $80.00", "Follow the template"]
         assert "edited to a different amount" in page
+        costs = "80.00" if answer == "keep" else "250.00"
         assert _owed(item) == sorted([
             *_at("250.00", _MAR_3, _MAY_3, _JUN_3, _JUL_3, _AUG_3), *_at(costs, _APR_3),
         ])
@@ -338,9 +340,10 @@ class TestABillsAccount:
 
     @pytest.mark.parametrize("answer", ["keep", "use"])
     def test_the_account_is_the_one_question(
-        self, auth_client, seed_user, item, paydays, holiday, answer,
+        self, auth_client, item, paydays, holiday, answer,
     ):
         """$250.00 out of Holiday: April's is asked where it is paid from, and no amount."""
+        checking = item.account_id
         april = _move(auth_client, _row_of(item, _APR_3), paydays[_APR_17])
         typed = {"amount": "250.00", "account_id": str(holiday.id)}
 
@@ -351,7 +354,7 @@ class TestABillsAccount:
         assert "keep its amount" not in page
         assert "Move each one to Holiday or keep it where it is" in page
         assert _owed(item) == _at("250.00", _MAR_3, _APR_3, _MAY_3, _JUN_3, _JUL_3, _AUG_3)
-        paid_from = holiday.id if answer == "use" else seed_user["account"].id
+        paid_from = holiday.id if answer == "use" else checking
         assert [
             (row.pay_period_id, row.account_id) for row in _live(item) if row.id == april.id
         ] == [(paydays[_APR_17].id, paid_from)]

@@ -306,7 +306,7 @@ class TestAStoredOpeningCanBeStrandedByAReset:
                 calendar, date(2025, 1, 31),
             ) == (date(2025, 1, 1), date(2025, 1, 15), date(2025, 1, 29))
             # And nothing is projected below it, because the floor is above.
-            assert paydays_in_month_through(calendar, date(2024, 12, 31)) == ()
+            assert not paydays_in_month_through(calendar, date(2024, 12, 31))
 
     def test_the_stranded_value_can_no_longer_be_re_saved(
         self, app, db, bare_user,

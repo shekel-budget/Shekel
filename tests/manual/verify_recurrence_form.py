@@ -135,7 +135,7 @@ from _recurrence_form_cadence import (
     _drive_opening_bound,
     _drive_visibility,
 )
-from _recurrence_form_coming_dates import _drive_coming_dates
+from _recurrence_form_coming_dates import _drive_coming_dates, _is_made_to_fail
 from _recurrence_form_due_date_drive import _drive_card_destination
 from _recurrence_form_kit import (
     DEV_BASE_URL,
@@ -311,8 +311,8 @@ def main() -> int:
         page = context.new_page()
         console: list[str] = []
         page.on("pageerror", lambda e: console.append(str(e)))
-        page.on("console",
-                lambda m: console.append(m.text) if m.type == "error" else None)
+        page.on("console", lambda m: console.append(m.text)
+                if m.type == "error" and not _is_made_to_fail(m) else None)
 
         page.goto(f"{DEV_BASE_URL}/templates/new", wait_until="domcontentloaded")
         if "/login" in page.url:

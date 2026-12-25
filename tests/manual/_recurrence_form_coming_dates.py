@@ -207,6 +207,15 @@ def _check_the_day_accounts_change(page, label: str) -> None:
     _settle(page)
 
 
+def _is_made_to_fail(message) -> bool:
+    """Whether a console *message* is the browser's line for the answer the check below fails.
+
+    The run ends by checking the console is empty, and Chromium writes one for every answer
+    of 400 or more.
+    """
+    return "503" in message.text and "/coming-dates" in message.location["url"]
+
+
 def _check_a_list_that_fails(page, label: str) -> None:
     """Check a dot pressed stays, and is what the form would post, when its list fails to load.
 

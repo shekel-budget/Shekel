@@ -48,7 +48,7 @@ _JUN_1 = date(2026, 6, 1)
 
 @pytest.fixture(name="planned")
 def _planned(app, seed_user, seed_periods):
-    """One bill and one standing transfer with a price change each, a row of each, one ad-hoc transfer.
+    """A bill and a standing transfer, a price change and a row of each, and an ad-hoc transfer.
 
     Returns:
         ``(bill, standing, ad_hoc transfer's id)``, committed.

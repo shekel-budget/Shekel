@@ -20,8 +20,11 @@ from app.services.balance_at import BalanceContext
 from app.services.cash_ledger._amounts import _entry_aware_amount
 from app.services.dashboard_service._bills import _entry_progress_fields
 from app.services.dashboard_service._pulse import _row_still_due
-from app.services.entry_service import EntryDetails
-from app.services.entry_service._sums import build_entry_lists_dict, build_entry_sums_dict
+from app.services.entry_service import (
+    EntryDetails,
+    build_entry_lists_dict,
+    build_entry_sums_dict,
+)
 from app.services.pay_calendar import FiledRow, calendar_for
 from tests._paid_on import paid_on
 from tests._test_helpers import (
@@ -127,7 +130,9 @@ class TestAnUndoneCloseReadsAsNeverPaid:
         with app.app_context():
             envelope = _undone_manual_close(seed_user, seed_periods[0])
             budgets = {envelope.id: Decimal("100.00")}
-            assert build_entry_sums_dict([envelope], budgets) == {}
+            assert build_entry_sums_dict(
+                [envelope], budgets, owner_accounts(envelope.user_id),
+            ) == {}
             periods = {
                 envelope.pay_period_id: calendar_for(
                     seed_user["user"].id,
@@ -138,7 +143,7 @@ class TestAnUndoneCloseReadsAsNeverPaid:
                 owner_accounts(envelope.user_id),
                 envelope.user_id,
             )
-            assert listed[envelope.id]["entries"] == []
+            assert listed[envelope.id].lines == []
             assert entry_service.get_entries_for_transaction(
                 envelope.id, seed_user["user"].id,
             ) == []
@@ -150,7 +155,6 @@ class TestAnUndoneCloseReadsAsNeverPaid:
             envelope = _undone_manual_close(seed_user, seed_periods[0])
             progress = _entry_progress_fields(envelope, Decimal("100.00"))
             assert progress["is_tracked"] is True
-            assert progress["entry_count"] == 0
             assert progress["entry_total"] is None
 
     def test_a_re_settle_after_one_real_purchase_offers_and_books_the_purchase(
@@ -200,8 +204,10 @@ class TestAnUndoneCloseReadsAsNeverPaid:
             close = _only_movement(envelope)
             assert close.amount == Decimal("100.00")
             budgets = {envelope.id: Decimal("100.00")}
-            assert build_entry_sums_dict([envelope], budgets) == {}
-            assert _entry_progress_fields(envelope, Decimal("100.00"))["entry_count"] == 0
+            assert build_entry_sums_dict(
+                [envelope], budgets, owner_accounts(envelope.user_id),
+            ) == {}
+            assert _entry_progress_fields(envelope, Decimal("100.00"))["entry_total"] is None
             assert entry_service.get_entries_for_transaction(
                 envelope.id, seed_user["user"].id,
             ) == []

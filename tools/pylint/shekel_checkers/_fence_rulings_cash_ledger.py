@@ -165,12 +165,6 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # row, for the delete dialog that names it.  Non-producer on the same
     # ground: one row's part of one other row's amount, never a balance.
     "carried_on",
-    # ``_carry`` (the same step): an envelope's UNSPENT BUDGET, its budget less
-    # what it spent floored at zero, one row's figure from its own two inputs.
-    # Which entries are spend is the caller's: a projected envelope's
-    # purchases, everything a settled one recorded.  It reads no anchor, date
-    # or account: what a row's plan holds, never what a balance is.
-    "unspent_budget",
     # The estimate's price, as a SET door (plan step R16-b-2, ruling R-R67;
     # a set since step#4093, ruling#4162), and the classifier it
     # dispatches on: what each row a definition has NOT written yet would

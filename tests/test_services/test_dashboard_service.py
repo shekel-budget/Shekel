@@ -124,9 +124,8 @@ class TestBillRowSingleBase:
         Overspent case: estimated=$100, entries sum $130.
             amount         = $100.00
             entry_total    = $130.00
-            entry_remaining = $100.00 - $130.00 = -$30.00
             entry_over_budget = ($130 > $100) = True
-        amount/remaining/over-budget all reference the same $100 base.
+        The amount and over-budget reference the same $100 base.
         """
         with app.app_context():
             overspent = self._make_entry_tracked_txn(
@@ -147,10 +146,8 @@ class TestBillRowSingleBase:
 
             assert over_bill["amount"] == Decimal("100.00")
             assert over_bill["entry_total"] == Decimal("130.00")
-            assert over_bill["entry_remaining"] == Decimal("-30.00")
             assert over_bill["entry_over_budget"] is True
-            # Same base across the three fields: total > amount iff
-            # over-budget, and amount - total = remaining.
+            # Same base across the three fields: total > amount iff over-budget.
             assert (
                 over_bill["entry_over_budget"]
                 is (over_bill["entry_total"] > over_bill["amount"])
@@ -158,7 +155,6 @@ class TestBillRowSingleBase:
 
             assert under_bill["amount"] == Decimal("100.00")
             assert under_bill["entry_total"] == Decimal("40.00")
-            assert under_bill["entry_remaining"] == Decimal("60.00")
             assert under_bill["entry_over_budget"] is False
             assert (
                 under_bill["entry_over_budget"]

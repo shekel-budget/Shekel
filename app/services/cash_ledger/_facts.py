@@ -395,7 +395,7 @@ def planned_cash_rows(
     un-dated half of the ONE movement stream the settled twin reads the dated half
     of.  It is worth its own figure and lands no earlier than the day it happened;
     the Projected envelope it sits under reserves only its UNSPENT budget
-    (:func:`~._carry.unspent_budget`), so the two never hold the same dollars back
+    (:func:`~._amounts._open_envelope`), so the two never hold the same dollars back
     twice.
 
     **A still-projected transfer's leg is DERIVED from the parent row, not read

@@ -15,8 +15,8 @@ from app.exceptions import AmountUnresolvable
 from app.services.cash_flow_set import (
     CashFlowSet,
     Paychecks,
+    PlanBand,
     PlanScope,
-    StatusBand,
     leg_accounts_shown,
     load_plan_items,
     own_rows_clause,
@@ -495,21 +495,20 @@ class TestALegIsValuedAsItsParent:
             ) == {leg.cell_key: Decimal("0")}
 
 
-class TestALegsSettleDayAndTimeliness:
-    """``settled_on`` and ``days_paid_before_due`` read the leg's MOVEMENT."""
+class TestALegsSettleDay:
+    """``settled_on`` reads the leg's MOVEMENT."""
 
-    def test_a_settled_leg_reads_its_movements_day_and_agrees_with_the_row(
+    def test_a_settled_leg_reads_its_movements_day(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """The leg's day is the movement's, and the arithmetic is the row's.
+        """The leg's day is the movement's.
 
         Parity with the shadow row was a real check rather than one producer
         read twice: the row's ``settled_on`` was its own column and the leg's
         the covering movement's, two stored days the seam wrote together.
         Since plan step ``balance:X-bi-6-4d-2`` no writer keeps a twin's day
         (ruling **R-BAL88**), so the parity is with the side's RECORD, read
-        by its own SQL, and the row's arithmetic -- the due date less the
-        settle day -- is spelled here (ruling **R-BAL167** class 1).
+        by its own SQL (ruling **R-BAL167** class 1).
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -525,12 +524,10 @@ class TestALegsSettleDayAndTimeliness:
                 db.session, settled.id, checking.id,
             ).day
 
-            assert leg.settled_on == date(2026, 2, 3)
-            assert leg.days_paid_before_due == 3
-            assert leg.days_paid_before_due == (settled.due_date - side_day).days
+            assert leg.record.settled_on == side_day == date(2026, 2, 3)
             assert leg.tracks_purchases is False
 
-    def test_a_planned_and_an_undated_leg_answer_none(
+    def test_a_planned_leg_answers_none_and_one_with_no_due_date_its_day(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         with app.app_context():
@@ -548,10 +545,8 @@ class TestALegsSettleDayAndTimeliness:
             planned_leg = leg_of(planned, checking.id)
             undated_leg = leg_of(undated, checking.id)
 
-            assert planned_leg.settled_on is None
-            assert planned_leg.days_paid_before_due is None
-            assert undated_leg.settled_on == date(2026, 2, 17)
-            assert undated_leg.days_paid_before_due is None
+            assert planned_leg.record is None
+            assert undated_leg.record.settled_on == date(2026, 2, 17)
 
 
 class TestTheSetsTransferHalf:
@@ -736,13 +731,13 @@ class TestTheSetsTransferHalf:
                 )
 
             window = (seed_periods[2].id,)
-            every = load_plan_items(scope(window, StatusBand.EVERY), (), ())
+            every = load_plan_items(scope(window, PlanBand.EVERY), (), ())
             assert [cell_key(item) for item in every] == [
                 (transfer_id, checking.id)
                 for transfer_id in sorted([in_window.id, cancelled.id])
             ]
-            projected = load_plan_items(scope(window, StatusBand.PROJECTED), (), ())
+            projected = load_plan_items(scope(window, PlanBand.PROJECTED), (), ())
             assert [cell_key(item) for item in projected] == [
                 (in_window.id, checking.id),
             ]
-            assert load_plan_items(scope((), StatusBand.EVERY), (), ()) == []
+            assert load_plan_items(scope((), PlanBand.EVERY), (), ()) == []

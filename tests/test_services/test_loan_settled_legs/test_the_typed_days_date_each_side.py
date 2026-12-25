@@ -79,7 +79,7 @@ class TestTheLoanReadsTheDaysTypedIntoThePopover:
         source = transfer_side_leg(
             db.session.get(Transfer, transfer_id), is_income=False,
         )
-        return outcome.visible_on, source.settled_on
+        return outcome.visible_on, source.record.settled_on
 
     def test_a_day_typed_into_the_loan_box_dates_the_payment(
         self, app, auth_client, seed_user, seed_periods,

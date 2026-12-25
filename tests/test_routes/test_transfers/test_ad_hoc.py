@@ -241,8 +241,7 @@ class TestAdHoc:
 
         F-048 / C-22: parity with ``transactions.mark_done``.
         Settling a transfer must record when it was settled so
-        ``Transaction.days_paid_before_due`` analytics, the
-        dashboard's "paid on time" indicator, and any downstream
+        the Spending page's "Bills on time" and any other
         report that reads the settle day work.  Both sides are
         checked because the parent transfer has no ``settled_on``
         column of its own: each side's day is on its payment RECORD,

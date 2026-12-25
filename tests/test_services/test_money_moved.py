@@ -28,36 +28,48 @@ from app.extensions import db
 from app.models.scenario import Scenario
 from app.models.statement_import import BankStatementLine
 from app.models.transaction import Transaction
-from app.services.entry_service import update_entry
+from app.models.transfer import Transfer
+from app.services import entry_service
 from app.services.money_moved import (
     DayKnown,
     HappenedDay,
     by_account,
     explained,
+    holds_money,
     lines_explaining_money_on,
     moved_for_owner,
     moved_on,
     on_its_way,
     other_sides_explained,
+    payment_of,
+    purchases_of,
+    recorded_for,
+    recorded_load,
     recorded_on,
     rows_moving_money_on,
     share_of,
     shares_of,
+    spent_on,
 )
 from app.services.settle_day import SettleDay
 from app.services.transfer_legs import transfer_sides
 from app.utils.dates import display_today
 from tests._cards import add_card
+from tests import _events as events
 from tests._events import (
     bought,
     in_balance,
     matched,
     paid,
-    purchases_of,
     reopened,
     transferred,
 )
-from tests._test_helpers import an_entered_day, create_transfer, one_off_row_of
+from tests._test_helpers import (
+    an_entered_day,
+    capture_sql_statements,
+    create_transfer,
+    one_off_row_of,
+)
 
 # Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank line and a
 # balance, and the plans the event package's own tests are made on.
@@ -314,11 +326,161 @@ class TestOneMovementInHand:
         assert in_hand == [listed[share.side.id] for share in in_hand]
 
 
+class TestWhatAPlanHolds:
+    """``spent_on``, ``purchases_of`` and ``payment_of`` start from a plan, whatever its state."""
+
+    def test_an_open_envelope(self, world, seed_user):
+        """$40.25 + $30.00 - $7.10 = $63.15: the bank's day and the Visa change nothing.
+
+        By the day each was bought and then the order recorded, a purchase's money going out.
+        """
+        del seed_user
+
+        assert spent_on(world.groceries) == Decimal("63.15")
+        assert _read(purchases_of(world.groceries)) == [
+            ("Kroger", Decimal("-40.25")), ("Target", Decimal("-30.00")),
+            ("Kroger refund", Decimal("7.10")),
+        ]
+        assert payment_of(world.groceries) is None
+        assert recorded_for(world.groceries) == purchases_of(world.groceries)
+
+    def test_a_closed_envelope(self, world):
+        """Paid, it still holds its three purchases and no payment: $63.15."""
+        paid(world.groceries)
+
+        assert spent_on(world.groceries) == Decimal("63.15")
+        assert len(purchases_of(world.groceries)) == 3
+        assert payment_of(world.groceries) is None
+
+    def test_a_bill_and_a_paycheck(self, world, seed_user):
+        """Each holds one payment, and what was spent is above zero for both.
+
+        The money's own sign is not: a bill's leaves the account.
+        """
+        electric, paycheck = payment_of(world.electric), payment_of(world.paycheck)
+
+        assert (spent_on(world.electric), electric.amount) == (
+            Decimal("120.00"), Decimal("-120.00"),
+        )
+        assert (spent_on(world.paycheck), paycheck.amount) == (
+            Decimal("2572.78"), Decimal("2572.78"),
+        )
+        assert electric.side.bank_day.civil == day_of(seed_user, 3)
+        assert electric == _one(moved_on(world.checking.id, seed_user["scenario"].id), "Electric")
+        assert purchases_of(world.electric) == []
+        assert recorded_for(world.electric) == [electric]
+
+    def test_an_envelope_closed_on_one_payment(self, seed_user):
+        """Closed at a typed $100.00 with nothing bought, it holds that payment."""
+        gift = a_plan(seed_user, "Mother's Day", "100.00", is_envelope=True)
+        paid(gift, amount=Decimal("100.00"))
+
+        assert spent_on(gift) == Decimal("100.00")
+        assert payment_of(gift).amount == Decimal("-100.00")
+        assert purchases_of(gift) == []
+
+    def test_a_transfer(self, world, seed_user):
+        """One figure, $500.00, and a payment on each account on that account's own day."""
+        out, into = (payment_of(leg) for leg in transfer_sides(world.transfer))
+
+        assert spent_on(world.transfer) == Decimal("500.00")
+        assert (out.amount, out.side.account_id, out.side.bank_day.civil) == (
+            Decimal("-500.00"), world.checking.id, day_of(seed_user, 4),
+        )
+        assert (into.amount, into.side.account_id, into.side.bank_day.civil) == (
+            Decimal("500.00"), world.savings.id, day_of(seed_user, 5),
+        )
+        assert purchases_of(world.transfer) == []
+
+    def test_nothing_recorded(self, world, seed_user):
+        """An unpaid bill, a bill closed at $0.00, an unpaid transfer: nothing, no payment."""
+        unpaid = a_plan(seed_user, "Internet", "60.00")
+        closed = a_plan(seed_user, "Gym", "50.00")
+        paid(closed, amount=Decimal("0.00"))
+        planned = create_transfer(
+            seed_user, world.checking, world.savings, seed_user["bootstrap_period"],
+            amount=Decimal("25.00"),
+        )
+
+        assert [spent_on(plan) for plan in (unpaid, closed, planned)] == [Decimal("0")] * 3
+        assert [
+            payment_of(plan) for plan in (unpaid, closed, *transfer_sides(planned))
+        ] == [None] * 4
+
+    def test_which_plans_hold_money(self, world, seed_user):
+        """Money recorded, not money spent: $10.00 bought and refunded is held, $0.00 paid is not.
+
+        Each clause and its opposite split the plans of its table between them.
+        """
+        a_plan(seed_user, "Internet", "60.00")
+        paid(a_plan(seed_user, "Gym", "50.00"), amount=Decimal("0.00"))
+        shoes = a_plan(seed_user, "Shoes", "80.00", is_envelope=True)
+        for amount in ("10.00", "-10.00"):
+            bought(shoes, Decimal(amount), day_of(seed_user, 1))
+        planned, nothing_sent = (
+            create_transfer(
+                seed_user, world.checking, world.savings, seed_user["bootstrap_period"],
+                amount=Decimal(amount),
+            ) for amount in ("25.00", "30.00")
+        )
+        transferred(nothing_sent, amount=Decimal("0.00"))
+        db.session.commit()
+
+        def which(plan, said_by, clause):
+            return {getattr(row, said_by) for row in db.session.query(plan).filter(clause)}
+
+        held, sent = holds_money(Transaction), holds_money(Transfer)
+        assert which(Transaction, "name", held) == {
+            "Groceries", "Electric", "Paycheck", "Shoes",
+        }
+        assert which(Transaction, "name", ~held) == {"Internet", "Gym"}
+        assert which(Transfer, "id", sent) == {world.transfer.id}
+        assert which(Transfer, "id", ~sent) == {planned.id, nothing_sent.id}
+
+    def test_a_share_carries_its_version(self, world, seed_user):
+        """The count a form posts back: 1 for Target, untouched, and 2 once it is saved again."""
+        target = _one(purchases_of(world.groceries), "Target")
+        assert target.version == 1
+
+        entry_service.update_entry(
+            target.side.id, seed_user["user"].id, description="Target run",
+        )
+        db.session.commit()
+
+        assert _one(purchases_of(world.groceries), "Target run").version == 2
+
+    def test_the_loads(self, world):
+        """``recorded_load`` brings every plan's record in one statement.
+
+        A transfer needs none.
+        """
+        ids = [world.groceries.id, world.electric.id, world.paycheck.id]
+        transfer_id = world.transfer.id
+        db.session.expire_all()
+        db.session.expunge_all()
+
+        def spent():
+            rows = (
+                db.session.query(Transaction).options(recorded_load())
+                .filter(Transaction.id.in_(ids)).order_by(Transaction.id)
+            )
+            return [spent_on(row) for row in rows]
+
+        figures, statements = capture_sql_statements(spent)
+        assert figures == [Decimal("63.15"), Decimal("120.00"), Decimal("2572.78")]
+        # The three plans, and then all that was recorded for them.
+        assert len(statements) == 2
+
+        transfer = db.session.get(Transfer, transfer_id)
+        figure, statements = capture_sql_statements(lambda: spent_on(transfer))
+        assert (figure, statements) == (Decimal("500.00"), [])
+
+
 def test_the_balance_it_was_ticked_in(world, seed_user):
     """Target, ticked in today's balance of the Visa, names it and keeps the day it was bought."""
     scenario_id = seed_user["scenario"].id
     (target,) = [
-        moved for moved in purchases_of(world.groceries)
+        moved for moved in events.purchases_of(world.groceries)
         if moved.side.account_id == world.card.id
     ]
     balance = an_assertion(seed_user, observed_on=display_today(), account=world.card)
@@ -383,7 +545,7 @@ class TestReadAgain:
         listed = recorded_on((world.checking.id,), seed_user["scenario"].id)
         kroger, electric = _one(listed, "Kroger"), _one(listed, "Electric")
 
-        update_entry(kroger.side.id, seed_user["user"].id, description="Kroger fuel")
+        entry_service.update_entry(kroger.side.id, seed_user["user"].id, description="Kroger fuel")
         reopened(world.electric)
         again = shares_of((kroger.side.id, electric.side.id))
 
@@ -413,7 +575,7 @@ class TestWhatABankLineExplains:
         matched(
             _line(seed_user, world.checking, "-40.25", day_of(seed_user, 3)),
             *[
-                bought_ for bought_ in purchases_of(world.groceries)
+                bought_ for bought_ in events.purchases_of(world.groceries)
                 if bought_.amount == Decimal("40.25")
             ],
         )

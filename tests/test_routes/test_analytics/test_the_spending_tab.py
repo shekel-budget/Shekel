@@ -2,8 +2,10 @@
 
 from decimal import Decimal
 
+from tests._events import bought
 from tests._test_helpers import (
     create_account_of_type,
+    create_envelope_txn,
     create_spent_envelope,
     set_default_grid_account,
 )
@@ -166,7 +168,7 @@ class TestSpendingTab:
             assert chart["nav"][11] == {"year": 2026, "month": 2}
             # 6-mo avg: Jan is the only trailing month that exists -> 1000.
             assert chart["avg"] == 1000.0
-            assert chart["history_note"] == "settled history begins Jan 2026"
+            assert chart["history_note"] == "spending history begins Jan 2026"
 
             # Lens pill; singleton Family collapses with Groceries as kin.
             assert "By size" in html
@@ -182,7 +184,7 @@ class TestSpendingTab:
 
     def test_spending_tab_empty_month(self, app, auth_client, seed_user,
                                       seed_periods):
-        """A window with no settled spend renders the zeroed empty breakdown."""
+        """A window with no spending renders the zeroed empty breakdown."""
         with app.app_context():
             resp = auth_client.get(
                 "/analytics/spending?year=2026&month=1",
@@ -191,7 +193,8 @@ class TestSpendingTab:
             assert resp.status_code == 200
             html = resp.data.decode()
             assert "$0.00" in html
-            assert "No settled spending in January 2026" in html
+            assert "No spending in January 2026" in html
+            assert "settled" not in html.lower()
 
     def test_spending_tab_empty_state_no_account(self, app, auth_client,
                                                  seed_user):
@@ -210,6 +213,7 @@ class TestSpendingTab:
             html = resp.data.decode()
             assert "No active checking account" in html
             assert "Set up an account" in html
+            assert "settled" not in html.lower()
 
     def test_spending_tab_scope_is_the_saved_default_grid_account(
         self, app, auth_client, seed_user, seed_periods, db,
@@ -234,9 +238,40 @@ class TestSpendingTab:
                 headers={"HX-Request": "true"},
             )
             assert resp.status_code == 200
-            assert "Settled spending from your Rainy Day account." in (
+            assert "Spending from your Rainy Day account." in (
                 resp.data.decode()
             )
+
+    def test_an_open_envelope_counts_and_nothing_says_settled(
+        self, app, auth_client, seed_user, seed_periods, db,
+    ):
+        """An envelope still open, $40.00 bought of its $200.00 (**ruling#6876**).
+
+        January's hero, its bar and its one category say $40.00.  Estimate Surprises has
+        nothing to say until the envelope is closed, and the page never says "settled".
+        """
+        with app.app_context():
+            groceries = create_envelope_txn(
+                seed_user, db.session, seed_periods[0], "Weekly Shop", Decimal("200.00"),
+            )
+            bought(groceries, Decimal("40.00"), seed_periods[0].start_date)
+            db.session.commit()
+
+            html = auth_client.get(
+                "/analytics/spending?year=2026&month=1",
+                headers={"HX-Request": "true"},
+            ).data.decode()
+            said = " ".join(html.split())
+
+            assert '<div class="nw-hero__num font-mono">$40.00</div>' in said
+            assert "January 2026 &middot; measured</div>" in said
+            assert _chart_payload(html)["values"][11] == 40.0
+            assert "Groceries" in said and "100%" in said
+            assert (
+                "No estimate surprises this window; everything paid or closed "
+                "matched its estimate."
+            ) in said
+            assert "settled" not in html.lower()
 
     def test_spending_tab_default_is_prior_month(self, app, auth_client,
                                                  seed_user, seed_periods):
@@ -477,7 +512,7 @@ class TestTheHeroStatesBOTHBasesWhenTheyDiffer:
 
 
 class TestTheHistoryNoteAgreesWithTheBarsBesideIt:
-    """The chart's *settled history begins* caption asks *did money MOVE*.
+    """The chart's *spending history begins* caption asks *did money MOVE*.
 
     Plan step ``bank_import:X-gj-2b-3``.  The note exists to explain a LEADING
     RUN OF EMPTY BARS, and it found the first bar by ``point.total > 0`` on the
@@ -487,7 +522,7 @@ class TestTheHistoryNoteAgreesWithTheBarsBesideIt:
     got a caption saying history began a month after the chart's own first bar
     -- the sentence contradicting the picture it sits under.
 
-    A window with pay periods but no settled spend is ``Decimal("0")`` and is
+    A window with pay periods but no spending is ``Decimal("0")`` and is
     genuinely an empty bar; one before the owner's periods is ``None``.  Both
     still count as no history, which is what the cases below pin.
     """
@@ -505,7 +540,7 @@ class TestTheHistoryNoteAgreesWithTheBarsBesideIt:
     def test_a_leading_REFUNDED_month_is_where_history_begins(self):
         """A negative first bar is history, so there is no note to make.
 
-        Under ``total > 0`` this returned *settled history begins Feb 2026*
+        Under ``total > 0`` this returned a note that history begins Feb 2026
         while January's bar was drawn at ``-50.00`` right beside it.
         """
         assert _history_note([
@@ -522,14 +557,14 @@ class TestTheHistoryNoteAgreesWithTheBarsBesideIt:
         assert _history_note([
             self._point(2026, 1, "0.00"),
             self._point(2026, 2, "100.00"),
-        ]) == "settled history begins Feb 2026"
+        ]) == "spending history begins Feb 2026"
 
     def test_a_leading_PRE_HISTORY_month_still_makes_the_note(self):
         """``None`` is a window before the owner's pay periods, not a zero."""
         assert _history_note([
             self._point(2025, 12, None),
             self._point(2026, 2, "100.00"),
-        ]) == "settled history begins Feb 2026"
+        ]) == "spending history begins Feb 2026"
 
     def test_a_series_that_moved_nothing_makes_no_note(self):
         """Nothing to date, so nothing is said."""
@@ -548,4 +583,4 @@ class TestTheHistoryNoteAgreesWithTheBarsBesideIt:
         assert _history_note([
             self._point(2026, 1, "0.00"),
             self._point(2026, 2, "-50.00"),
-        ]) == "settled history begins Feb 2026"
+        ]) == "spending history begins Feb 2026"

@@ -1,6 +1,6 @@
 """The hero band: what this window spent, against its own history.
 
-The window's settled spend total, versus the prior window and versus the
+What was spent in the window, versus the prior window and versus the
 trailing-window average -- both baselines read off the SERIES
 (:mod:`._window`) rather than recomputed, so the chart the user sees and the
 chips beside it are two readings of one set.
@@ -42,8 +42,8 @@ def _build_hero(
     comparison when no baseline exists.
 
     Args:
-        txns: The chosen window's settled expense items -- rows and transfer
-            legs (leaf ``balance:X-bi-6-1b``) -- the spent-total and
+        txns: The chosen window's expense items, those holding money -- rows and
+            transfer legs (leaf ``balance:X-bi-6-1b``) -- the spent-total and
             payment-timing source, reused so the hero and the breakdown
             agree by construction.
         series: The trailing window series (chosen window last).

@@ -224,10 +224,9 @@ class TestATransferIsCoveredOnBothLegs:
                     MovementFigureSourceEnum.RESOLVED,
                 )
                 assert movement.description == leg.name
-                # The leg's day IS its record's (plan step balance:X-bi-6-4d-2,
-                # ruling R-BAL167 class 1): dated, its purchase day that day.
+                # Dated, its purchase day that day (ruling R-BAL167 class 1).
                 assert movement.settled_on is not None
-                assert movement.purchased_on == leg.settled_on
+                assert movement.purchased_on == movement.settled_on
                 assert movement.account_id == leg.account_id
                 # The leg is worth what its movement moves (R-BAL81).
                 assert paid_on(leg, leg.account_id) == (
@@ -260,8 +259,8 @@ class TestATransferIsCoveredOnBothLegs:
             for leg, figure in expected.items():
                 account_id, scenario_id = leg.account_id, leg.scenario_id
                 with_movement = _per_day(moved_on(account_id, scenario_id))
-                assert with_movement[leg.settled_on] == figure
                 movement = _only_movement(leg)
+                assert with_movement[movement.settled_on] == figure
                 side_records = _side_records_of(leg)
                 # Deleted, THEN out of the list: the list no longer deletes (R-CC64;
                 # rule-5 re-expression, developer-confirmed 2026-09-23).  The list
@@ -383,7 +382,7 @@ class TestATransferIsCoveredOnBothLegs:
     ):
         with app.app_context():
             xfer, expense, _ = _settled_pair(seed_user, seed_periods[0])
-            corrected = expense.settled_on - timedelta(days=3)
+            corrected = expense.record.settled_on - timedelta(days=3)
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id,
                 side_days=on_both_sides(
@@ -395,7 +394,6 @@ class TestATransferIsCoveredOnBothLegs:
             # Each leg's day is its record's (R-BAL167 class 1, plan step
             # balance:X-bi-6-4d-2), where it was its shadow's.
             for leg in _legs_of(xfer):
-                assert leg.settled_on == corrected
                 movement = _only_movement(leg)
                 assert movement.settled_on == corrected
                 assert movement.purchased_on == corrected
@@ -511,7 +509,7 @@ class TestATransfersMovementsFollowItsLifecycle:
             db.session.expire_all()
             assert db.session.get(TransactionEntry, movement.id).account_id == other.id
             assert _per_day(moved_on(other.id, income.scenario_id)) == {
-                income.settled_on: Decimal("500.00"),
+                income.record.settled_on: Decimal("500.00"),
             }
             assert moved_on(savings.id, income.scenario_id) == []
             assert _only_movement(expense).account_id == seed_user["account"].id
@@ -566,7 +564,7 @@ class TestALoanPaymentReStatedAtZeroMovesTheLoansPosition:
             )
             db.session.commit()
             user_id, scenario_id = seed_user["user"].id, seed_user["scenario"].id
-            as_of = income.settled_on
+            as_of = income.record.settled_on
             movement = _only_movement(income)
             assert movement.account_id == loan.id
 

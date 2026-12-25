@@ -153,8 +153,7 @@ task#3075 deleted the transfer doors'.  Money is
 **One READ lives here too** (task#3114):
 :func:`pending_payment_withdrawal`, what the re-point and the withdrawal
 below would take out of the matches, for the screens that say so before the
-press.  It sits beside the two writes it twins rather than in
-:mod:`._covering_reads`, whose readers ask no session.
+press.  It sits beside the two writes it twins.
 """
 
 from __future__ import annotations

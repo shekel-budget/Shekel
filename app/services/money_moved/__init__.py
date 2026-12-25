@@ -19,9 +19,10 @@ which table answered and step#6237 changes the tables behind it alone.
   :func:`recorded_on` both of those, :func:`transferred_on` its transfers' part
   of them, :func:`shares_of` a few read again by id,
   and :func:`shares_in_hand` movements already in hand, :func:`share_of` one.
-* :mod:`._plan` -- what was recorded for a plan already in hand:
-  :func:`purchases_of`, :func:`payment_of` and :func:`recorded_for` both, with
-  :func:`recorded_load` the option that loads them.
+* :mod:`._plan` -- the same money asked of a PLAN already in hand:
+  :func:`spent_on` how much, :func:`purchases_of` and :func:`payment_of` which
+  events, :func:`recorded_for` both kinds, :func:`holds_money` the plans that
+  hold any, and :func:`recorded_load` the one option that loads them (step#6232).
 * :mod:`._explained` -- whether a bank line already explains it: :func:`explained`
   asks it of sides, :func:`other_sides_explained` of the other side of a transfer,
   and :func:`lines_explaining_money_on` which lines are taken.
@@ -48,7 +49,15 @@ from ._explained import (
     other_sides_explained,
 )
 from ._figure import movement_cash_leg, movement_figure_for, signed_by_type
-from ._plan import payment_of, purchases_of, recorded_for, recorded_load
+from ._plan import (
+    RECORDED_KEY,
+    holds_money,
+    payment_of,
+    purchases_of,
+    recorded_for,
+    recorded_load,
+    spent_on,
+)
 from ._read import (
     by_account,
     moved_for_owner,
@@ -67,10 +76,12 @@ from ._share import DayKnown, HappenedDay, Share, Side
 __all__ = [
     "DayKnown",
     "HappenedDay",
+    "RECORDED_KEY",
     "Share",
     "Side",
     "by_account",
     "explained",
+    "holds_money",
     "lines_explaining_money_on",
     "moved_for_owner",
     "moved_on",
@@ -89,5 +100,6 @@ __all__ = [
     "shares_in_hand",
     "shares_of",
     "signed_by_type",
+    "spent_on",
     "transferred_on",
 ]

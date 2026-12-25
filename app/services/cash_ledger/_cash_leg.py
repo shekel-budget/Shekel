@@ -68,7 +68,7 @@ from app.models.transaction import Transaction
 from app.services.money_moved import (
     Share,
     movement_figure_for,
-    share_of,
+    purchases_of,
     signed_by_type,
 )
 from app.utils.balance_predicates import is_balance_contributing
@@ -130,7 +130,7 @@ def posted_purchase_sum(txn: Transaction) -> Decimal:
         taken come to, as a ``Decimal`` (``Decimal("0")`` when there are none).
     """
     return _come_to(txn, [
-        share for share in _bought_for(txn)
+        share for share in purchases_of(txn)
         if not _moves_elsewhere(txn, share) and share.side.bank_day is not None
     ])
 
@@ -161,13 +161,8 @@ def elsewhere_purchase_sum(txn: Transaction) -> Decimal:
         a ``Decimal`` (``Decimal("0")`` when there are none).
     """
     return _come_to(txn, [
-        share for share in _bought_for(txn) if _moves_elsewhere(txn, share)
+        share for share in purchases_of(txn) if _moves_elsewhere(txn, share)
     ])
-
-
-def _bought_for(txn: Transaction) -> list[Share]:
-    """Return the purchases recorded against *txn* as money that moved."""
-    return [share_of(entry) for entry in txn.purchases]
 
 
 def _come_to(txn: Transaction, shares: list[Share]) -> Decimal:

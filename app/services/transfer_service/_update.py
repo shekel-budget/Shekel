@@ -2,10 +2,9 @@
 Shekel Budget App -- Transfer Service: the UPDATE verb
 
 The path that EDITS an existing transfer, and its two sides' payment records
-with it (on a status move through the one writer,
-``_status.apply_status_to_all_three``; an endpoint move carries them,
-:mod:`._endpoints`); a delete takes the records off, through
-:mod:`._delete`.  It
+with it (on a status move, through the one writer,
+``_status.apply_status_to_all_three``); a delete takes the records off,
+through :mod:`._delete`.  It
 also mirrored the transfer's period, category, due date and override flag
 onto two shadow :class:`~app.models.transaction.Transaction` rows, in this
 module and nowhere else, until plan step ``balance:X-bi-6-4d-2`` deleted the
@@ -597,7 +596,7 @@ def _apply_transfer_updates(
     # moved OFF a loan owes that loan nothing: the loan's walk reads its
     # payment set as the transfers INTO it, as they stand.  (Its stored ledger
     # was re-synced after the move until task#3075 deleted that.)
-    _apply_endpoint_move(transfer, endpoints, press)
+    _apply_endpoint_move(transfer, endpoints)
 
     # ── WHO OWNS the transfer's figure ─────────────────────────────
     # Asked exactly when the caller STATED an ownership.  It used to fire on
@@ -767,8 +766,7 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
     """Update a transfer and its sides' records.
 
     A side's record is written by the one writer
-    (``_status.apply_status_to_all_three``) on a status move, and carried by
-    an endpoint move (:func:`_apply_endpoint_move`).  Each side's leg reads the
+    (``_status.apply_status_to_all_three``) on a status move.  Each side's leg reads the
     transfer's period, category and due date (``transfer_legs``), so no copy
     of them is kept to hold equal: the twin rows that carried one went at
     plan step ``balance:X-bi-6-4d-2``, and their mirrors at its leaf 3b.  A
@@ -786,7 +784,7 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
     the pair's day and the correction rule.  A door that means ONLY that should
     call :func:`settle_transfer`, which says so.
 
-    **A change that moves the transfer between ACCOUNTS moves both legs**, and
+    **A change that moves an unpaid transfer between ACCOUNTS moves both legs**, and
     that arm is plan step R10-b's: a transfer's endpoints are two of the six
     columns a recurring definition states, and until that step this door could
     write only four of them -- so a definition's account change reached its

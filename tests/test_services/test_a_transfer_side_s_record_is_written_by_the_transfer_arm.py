@@ -16,10 +16,10 @@ by its due date (ruling **R-BAL169**); the transfer's counter moves
 when a side's record or day does (developer ruling 2026-08-18, the
 ``$214.37`` two-tab lost update); a statement link reaches one side's record
 (ruling **R-FL**);
-the removal act's list is the side's collection; the occurrence delete takes
-the records off (finding **BAL-532**, ruling **R-CC75**); and an endpoint move
-carries a side's record (ruling **R-BAL168**) under the page check (ruling
-**R-BAL229**).
+the removal act's list is the side's collection; and the occurrence delete takes
+the records off (finding **BAL-532**, ruling **R-CC75**).  A paid transfer's
+accounts are not changed (step#6235's Decision):
+``test_transfer_service/test_the_endpoint_move.py`` grades that refusal.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ from app import ref_cache
 from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.account import Account, AccountAnchorHistory
+from app.models.account import AccountAnchorHistory
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import (
@@ -48,19 +48,16 @@ from app.utils.dates import display_today
 from tests._events import (
     BankDay,
     HowKnown,
-    Side,
     event_of,
     events_of,
     in_balance,
     matched,
     matches,
-    shown,
 )
 from tests._test_helpers import (
     an_asserted_day,
     an_entered_day,
     create_account_of_type,
-    create_account_via_service,
     create_transfer,
     typed,
 )
@@ -506,91 +503,3 @@ class TestTheOccurrenceDeleteTakesTheRecordsOff:
             assert event_of(xfer) == before
             assert matches() == (match,)
             assert db.session.get(Transfer, xfer.id).is_deleted is False
-
-
-class TestAnEndpointMoveCarriesTheSidesRecord:
-    """Rulings R-BAL168 and R-BAL229: the record moves with its side, under the page check."""
-
-    def test_an_unmatched_record_moves_and_its_day_becomes_a_guess(
-        self, app, seed_user,
-    ):
-        """The to-side record lands on the new account, same id, borrowed, its link released."""
-        with app.app_context():
-            xfer = _transfer(seed_user)
-            owner = _owner(seed_user)
-            elsewhere = _savings(seed_user, "Arm Elsewhere")
-            db.session.commit()
-            day = _day(seed_user)
-            savings = db.session.get(Account, xfer.to_account_id)
-            balance = an_assertion(seed_user, observed_on=day, account=savings)
-            anchor_id = balance.id
-            in_balance(balance, xfer)
-            db.session.commit()
-            assert event_of(xfer).sides[1] == Side(
-                savings.id, anchor_id, BankDay(day, HowKnown.BALANCE),
-            )
-            income_id = _records(xfer.id)[1].id
-
-            transfer_service.update_transfer(
-                xfer.id, owner, to_account_id=elsewhere.id,
-            )
-            db.session.commit()
-
-            assert _records(xfer.id)[1].id == income_id
-            assert event_of(xfer).sides[1] == Side(
-                elsewhere.id, None, BankDay(day, HowKnown.WORKED_OUT),
-            )
-            assert db.session.get(Transfer, xfer.id).to_account_id == elsewhere.id
-
-    def test_a_matched_record_with_no_page_refuses_and_nothing_saves(
-        self, app, seed_user,
-    ):
-        """The checking record is matched and no page named its line: the move is refused."""
-        with app.app_context():
-            xfer = _transfer(seed_user)
-            match = _matched(seed_user, xfer)
-            elsewhere = create_account_of_type(
-                seed_user, db.session, "Checking", "Arm Second Checking",
-                anchor_balance=Decimal("2000.00"),
-                observed_on=seed_user["bootstrap_period"].start_date,
-            )
-            db.session.commit()
-            checking_id = event_of(xfer).sides[0].account_id
-
-            with pytest.raises(ValidationError, match="out of date"):
-                transfer_service.update_transfer(
-                    xfer.id, _owner(seed_user), from_account_id=elsewhere.id,
-                )
-            db.session.rollback()
-
-            assert event_of(xfer).sides[0].account_id == checking_id
-            assert matches() == (match,)
-            assert db.session.get(Transfer, xfer.id).from_account_id == checking_id
-
-    def test_a_day_the_new_books_do_not_reach_is_refused_by_name(
-        self, app, seed_user,
-    ):
-        """The moved side borrows the new account's opening day: refused, naming the day."""
-        with app.app_context():
-            xfer = _transfer(seed_user)
-            owner = _owner(seed_user)
-            day = _day(seed_user)
-            # The factory's own books: they open ON the observed day, so a
-            # movement dated that day is inside the opening and refused.
-            late = create_account_via_service(
-                seed_user, db.session, "Savings", "Arm Late Savings",
-                anchor_balance=Decimal("0.00"), observed_on=day,
-            )
-            db.session.commit()
-            shown(xfer, -_AMOUNT, day, account=seed_user["account"])
-            db.session.commit()
-            savings_id = event_of(xfer).sides[1].account_id
-
-            with pytest.raises(ValidationError, match=day.isoformat()):
-                transfer_service.update_transfer(
-                    xfer.id, owner, to_account_id=late.id,
-                )
-            db.session.rollback()
-
-            assert event_of(xfer).sides[1].account_id == savings_id
-            assert db.session.get(Transfer, xfer.id).to_account_id == savings_id

@@ -92,6 +92,11 @@ def _transfer_drift(field, request, seed_user, seed_periods, van):
     return {column: value}
 
 
+#: A Paid transfer's to-side moved to another account, its record carried by the
+#: side key.  No door writes it since step#6235, which refuses it; until then
+#: the transfer service did, though no page asked it to.
+_MOVE_SQL = "UPDATE budget.transfers SET to_account_id = :a WHERE id = :t"
+
 #: A ``$0.00`` close of transfer ``:t`` at status ``:p``, by SQL: the close
 #: states its figure on the transfer, ``0.00`` and who typed it, as the band's
 #: figure arm requires of a settled transfer.
@@ -762,7 +767,9 @@ def test_the_revision_below_takes_what_this_downgrade_writes(
            "gone": gone.id, "zero": zero.id}
     _downgrade()
     _upgrade()
-    transfer_service.update_transfer(ids["moved"], user_id, to_account_id=van.id)
+    _db.session.execute(
+        text(_MOVE_SQL), {"a": van.id, "t": ids["moved"]},
+    )
     _db.session.commit()
     transfer_service.delete_transfer(ids["hidden"], user_id, soft=True)
     _db.session.commit()

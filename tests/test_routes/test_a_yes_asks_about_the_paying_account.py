@@ -29,7 +29,6 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.transfer import Transfer
 from app.services import cash_ledger, transfer_service
 from app.services.transfer_legs import leg_of
 from app.services.transfer_service import BalanceAnswer, PaymentsUnanswered, SideDay
@@ -514,18 +513,6 @@ class TestWhatEndsANo:
         db.session.commit()
 
         assert _holds(seed_user, card, _JAN_13)[0] == _TAKEN
-
-    def test_paid_from_another_account(self, seed_user, card, sent):
-        """The balance was checking's, so a move to savings lets it go and leaves checking alone."""
-        savings = create_account_via_service(
-            seed_user, db.session, "Savings", "Spare", anchor_balance=Decimal("500.00"),
-            observed_on=_JAN_3,
-        )
-        transfer_service.update_transfer(sent.id, sent.user_id, from_account_id=savings.id)
-        db.session.commit()
-
-        assert db.session.get(Transfer, sent.id).from_account_id == savings.id
-        assert _holds(seed_user, card, _JAN_13) == (_TAKEN, Decimal("800.00"))
 
 
 @pytest.mark.usefixtures("checking")

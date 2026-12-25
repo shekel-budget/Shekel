@@ -98,7 +98,7 @@ Architecture:
     -- the caller owns the session boundary; it flushes explicitly only in
     the covering movement's own teardown and re-point
     (:func:`apply_status_change`'s docstring says which) and in a side
-    record's own teardown and endpoint move (:mod:`._side`).
+    record's own teardown (:mod:`._side`).
 """
 
 from app.services.status_seam._record import (
@@ -128,8 +128,6 @@ from app.services.status_seam._covering import (
     record_clearing,
 )
 from app.services.status_seam._side import (
-    free_moving_side_record,
-    land_moved_side_record,
     record_side_clearing,
     record_side_left_out,
     release_side_clearing,
@@ -156,8 +154,6 @@ __all__ = [
     "apply_status_change",
     "pending_payment_withdrawal",
     "record_clearing",
-    "free_moving_side_record",
-    "land_moved_side_record",
     "record_side_clearing",
     "record_side_left_out",
     "release_side_clearing",

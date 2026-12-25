@@ -67,16 +67,12 @@ from app.services.transfer_service._side_days import (
 
 
 def pair_card_dates(
-    legs: "tuple[TransferLeg, TransferLeg]",
-    accounts: "tuple[Account, Account]",
-    after: CashAnchorFact | None,
+    legs: "tuple[TransferLeg, TransferLeg]", after: CashAnchorFact | None,
 ) -> PairCardDates:
     """Return the date each side's card keeps this payment on, where the side is a card.
 
     Args:
         legs: The transfer's ``(expense, income)`` legs.
-        accounts: The account each side is on once the act lands.  Passed beside
-            the legs because an endpoint move asks before it assigns them.
         after: The last balance of the to-side's card the payment is not in, or
             ``None``.  A card takes payments and sends none, so the from-side has
             no such balance.
@@ -86,9 +82,12 @@ def pair_card_dates(
         other account.
     """
     expense, income = legs
+    # Off the RELATIONSHIPS: an endpoint move earlier in this act has assigned
+    # them, and the columns read the old accounts until a flush.
+    transfer = expense.transfer
     return PairCardDates(
-        expense=_card_date(expense, accounts[0], None),
-        income=_card_date(income, accounts[1], after),
+        expense=_card_date(expense, transfer.from_account, None),
+        income=_card_date(income, transfer.to_account, after),
     )
 
 

@@ -119,10 +119,9 @@ says.
 **A movement's account is its own -- where its money moved** (rulings
 **R-BAL46**, **R-BAL75**, **R-BAL76**).  The co-located key that held it to
 its parent's, ``fk_transaction_entries_parent_account``, is dropped since
-plan step ``credit_card:CC-5-1``; a transfer side's record follows its
-endpoint through its side key's ``ON UPDATE CASCADE`` when the endpoint moves
-(``transfer_service._endpoints._apply_endpoint_move``, which lands it in the
-session through ``_side.land_moved_side_record``).  **The movement this
+plan step ``credit_card:CC-5-1``; a transfer side's record is held to its
+endpoint by its side key, and a paid transfer's endpoints do not move
+(``transfer_service._endpoints._resolve_endpoints``).  **The movement this
 module writes books on the TENDER** (plan step ``credit_card:CC-5-3``,
 rulings **R-CC15** and **R-CC42**): the account the
 :class:`~app.services.status_seam._record.Settlement` names when the door

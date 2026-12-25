@@ -59,6 +59,7 @@ from app.models.anchor_release import (
 from app.models.category import Category
 from app.models.recurrence_rule import RecurrenceRule
 from app.models.recurrence_stretch import RecurrenceStretch
+from app.models.ended_accounts import BillEndedAccount, TransferEndedAccounts
 from app.models.scenario import Scenario
 from app.models.transaction_template import TransactionTemplate
 from app.models.transaction import Transaction

@@ -557,8 +557,12 @@ class TestTheStorageTierIsWhatHoldsTheArc:
                     f"again on that arm"
                 )
 
-    def test_both_arms_carry_a_partial_unique_index(self, app, db):
-        """1:1 per arm, indexed only where the arm is populated.
+    def test_each_arm_is_unique(self, app, db):
+        """1:1 per arm, the payroll line's indexed only where the arm is populated.
+
+        The bill's and the transfer's are constraints, which index every row: an item's
+        ended accounts name its schedule by that column, and a foreign key can name nothing
+        less (step#5218's Decision on the key of an ended set).
 
         Args:
             app: The application fixture.
@@ -579,10 +583,9 @@ class TestTheStorageTierIsWhatHoldsTheArc:
             }
             for name, definition in indexes.items():
                 assert "UNIQUE" in definition, f"{name} does not constrain"
-                assert "WHERE" in definition, (
-                    f"{name} is not PARTIAL, so it indexes the half of the "
-                    f"table carrying NULL in that arm for no reader"
-                )
+            assert {
+                name for name, definition in indexes.items() if "WHERE" in definition
+            } == {"uq_recurrence_rules_paycheck_line_id"}
 
     def test_neither_template_still_carries_a_rule_column(self, app, db):
         """The old direction is GONE, not merely unused.

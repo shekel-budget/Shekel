@@ -57,11 +57,6 @@ transaction_table_args = (
     ),
     db.Index("idx_transactions_template", "template_id"),
     db.Index("idx_transactions_account", "account_id"),
-    db.Index(
-        "idx_transactions_due_date",
-        "due_date",
-        postgresql_where=db.text("due_date IS NOT NULL"),
-    ),
     # WHAT A GENERATED ROW IS, stated as storage (plan step **R17**).  A
     # row answers ONE occurrence of its template's cadence; the pay period
     # is where that occurrence's money lands, which is a DERIVED placement

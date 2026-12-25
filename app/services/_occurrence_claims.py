@@ -60,18 +60,27 @@ from app.extensions import db
 def plans_nothing(row) -> bool:
     """Whether *row* only holds money carried into it, and plans none of its own.
 
-    It answers no occurrence and states `$0.00` as its own amount: the row
-    ``carry_forward_service`` makes for an envelope's money left over to wait on
-    (step#6530's Decisions).  So it stands in for no row of its definition's rule,
-    and the definition has no price to give it.
+    It is a repeating item's, answers no occurrence and states `$0.00` as its own
+    amount: the row ``carry_forward_service`` makes for an envelope's money left over to
+    wait on (step#6530's Decisions).  So it stands in for no row of its definition's
+    rule, and the definition has no price to give it.
+
+    **A one-time item's row is never one.**  It answers no occurrence whenever nobody
+    gave it a day (step#6536), and it is the item's own row in its paycheck, whatever it
+    states: an envelope placed at `$0.00` to take money left over is that paycheck's
+    envelope.
 
     Args:
         row: The Transaction or Transfer.
 
     Returns:
-        ``True`` when both hold.
+        ``True`` when all three hold.
     """
-    return row.occurs_on is None and row.amount_ownership.figure == Decimal("0")
+    return (
+        row.occurs_on is None
+        and row.recurs
+        and row.amount_ownership.figure == Decimal("0")
+    )
 
 
 class OccurrenceClaims(NamedTuple):

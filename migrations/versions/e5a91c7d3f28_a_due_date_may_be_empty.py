@@ -5,12 +5,13 @@ Revises: d4b7e1a90c36
 Create Date: 2026-12-24
 Review: Josh, 2026-12-24 (ruling#6883: the release clears the due dates the app
 filled in and drops the rule that every item has one, keeping any the change log
-shows typed; destructive: one NOT NULL and one CHECK dropped, two indexes remade,
-and two dates cleared on each row it names)
+shows typed; destructive: one NOT NULL, one CHECK and one index dropped, two indexes
+remade, and two dates cleared on each row it names)
 
 step#6536, task#6886::
 
     budget.transactions   due_date NULL allowed
+                          - idx_transactions_due_date
     budget.transfers      - ck_transfers_template_row_needs_due_date
     both                  idx_<table>_template_scenario_undated covers every live
                           row with no due date and no occurrence
@@ -19,6 +20,10 @@ step#6536, task#6886::
 **Why.**  A one-time item given no due date was saved with its paycheck's first day,
 and nothing said whether that day was the owner's.  Empty now says nobody gave one,
 and ``app/models/_due_date.py`` works out the day the row shows.
+
+**Why an index goes.**  ``idx_transactions_due_date`` served a search by a range of days,
+and the app's searches ask for the day a row SHOWS, which an empty date leaves to the
+row's paycheck.  No search can use it (a Decision on step#6536).
 
 **What is cleared.**  A row of a definition with no repeat, deleted ones included, due on
 its paycheck's first day, unless somebody gave that day.  ``system.audit_log`` says who:
@@ -228,6 +233,9 @@ def upgrade():
         "ck_transfers_template_row_needs_due_date", "transfers",
         schema="budget", type_="check",
     )
+    op.drop_index(
+        "idx_transactions_due_date", table_name="transactions", schema="budget",
+    )
     cleared = []
     for table, definition in _TABLES:
         _remake_the_undated_index(
@@ -255,6 +263,10 @@ def downgrade():
     bind.execute(sa.text("SET CONSTRAINTS ALL IMMEDIATE"))
     for table, definition in _TABLES:
         _remake_the_undated_index(table, definition, "is_override = FALSE")
+    op.create_index(
+        "idx_transactions_due_date", "transactions", ["due_date"], schema="budget",
+        postgresql_where=sa.text("due_date IS NOT NULL"),
+    )
     op.create_check_constraint(
         "ck_transfers_template_row_needs_due_date", "transfers",
         "transfer_template_id IS NULL OR due_date IS NOT NULL", schema="budget",

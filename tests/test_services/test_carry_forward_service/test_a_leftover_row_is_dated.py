@@ -263,6 +263,46 @@ class TestACarriedForwardLeftoverRowIsDated:
             _assert_rolled_into(sibling, "170.00", rows[0])
             assert rows[0].status.is_settled is True
 
+    @pytest.mark.parametrize("given", [0, 2], ids=["its payday", "two days on"])
+    def test_of_two_rows_there_the_earlier_day_shown_takes_the_money(
+        self, app, db, seed_user, seed_periods, given,
+    ):
+        """One of the two was given no day, so the day it shows is compared (step#6536).
+
+        The target holds two rows of the item: one given no day, due on its payday, and
+        one given *given* days after it.  Two days on, the undated one is earlier and
+        takes the $70.00.  On the payday the two are due together, and which one the
+        money is for is a guess, so it is refused as it always was.
+        """
+        with app.app_context():
+            template = _create_envelope_template(seed_user, name="Father's Day")
+            source, undated, dated = (
+                generate_row_of(template, period) for period in seed_periods[:3]
+            )
+            template.recurrence_rule = None
+            undated.stated_due_date = undated.occurs_on = None
+            day = undated.payday + timedelta(days=given)
+            dated.pay_period_id = undated.pay_period_id
+            dated.stated_due_date = dated.occurs_on = day
+            _add_entry(source, seed_user, "30.00")
+            db.session.commit()
+            asked = (
+                seed_periods[0].id, seed_periods[1].id, seed_user["scenario"].id,
+            )
+            ctx = BalanceContext.build(seed_user["user"].id)
+
+            if given:
+                carry_forward_service.carry_forward_unpaid(*asked, balance_ctx=ctx)
+                db.session.commit()
+                assert source.rolled_into is undated
+            else:
+                (plan,) = carry_forward_service.preview_carry_forward(
+                    *asked, balance_ctx=ctx,
+                ).plans
+                assert plan.block_reason_code == (
+                    carry_forward_service.BLOCK_AMBIGUOUS_TARGETS
+                )
+
     def test_a_rule_less_envelope_whose_sibling_has_closed_is_refused(
         self, app, db, seed_user, seed_periods,
     ):

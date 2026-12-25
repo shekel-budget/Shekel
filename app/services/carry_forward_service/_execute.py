@@ -764,12 +764,8 @@ def _create_target_override_row(
     this constructor still leaves it unset; the due date is the day the money
     is owed, and amount rule 3 resolves the definition's price series on it.
     Both partial unique generation indexes are keyed on ``occurs_on``, and the
-    undated one excludes ``is_override`` rows besides, so no UNIQUE index
-    reads ``due_date`` and dating the row can collide with nothing.  The
-    column's NOT NULL is why an undated leftover cannot be written, not a
-    collision.  It is not true that the column is in
-    no index at all -- these rows now enter ``idx_transactions_due_date``,
-    which is non-unique and exists to serve range reads.
+    undated one covers an ``is_override`` row only where it has no
+    ``due_date``, so dating the row can collide with nothing.
 
     No flush: the caller runs inside ``carry_forward_unpaid``'s
     ``no_autoflush`` block and an ``is_override`` row is index-safe in

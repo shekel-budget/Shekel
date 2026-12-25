@@ -187,6 +187,14 @@ def _stored(row):
     ).one())
 
 
+def _indexes_on_the_date_alone():
+    """Return the definition of every index of ``budget.transactions`` keyed on its date."""
+    return _db.session.execute(_db.text(
+        "SELECT indexdef FROM pg_indexes WHERE schemaname = 'budget' "
+        "AND tablename = 'transactions' AND indexdef LIKE '%(due_date)%'"
+    )).scalars().all()
+
+
 class TestTheRevision:
     """Where the revision sits in the chain."""
 
@@ -554,6 +562,17 @@ class TestTheDowngrade:
         with pytest.raises(IntegrityError, match="due_date|needs_due_date"):
             items.act(row, {"due_date": None})
         _db.session.rollback()
+
+    def test_a_search_by_the_stored_day_has_its_index_again(self, items):
+        """The upgrade drops it, since no search asks for the stored day any more."""
+        assert items.seed_user is not None
+        _below()
+        there = _indexes_on_the_date_alone()
+        _upgrade()
+
+        assert len(there) == 1
+        assert there[0].endswith("(due_date) WHERE (due_date IS NOT NULL)")
+        assert _indexes_on_the_date_alone() == []
 
     def test_a_transfer_naming_no_definition_stays_as_it_was(self, items):
         """Its empty date is its loan's monthly day, which no paycheck answers."""

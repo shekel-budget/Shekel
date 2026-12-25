@@ -37,6 +37,7 @@ from app.services.one_off import (
     RowToMove,
     another_row_answers,
     dates_after_move,
+    day_answered,
     holds_a_row_in,
 )
 from app.services.pay_calendar import DerivedPeriod
@@ -648,12 +649,12 @@ def _leftover_recipient(mutable):
     # multi-row target, not the rarer one.
     if any(row.is_override for row in mutable):
         return None
-    occurrences = [row.occurs_on for row in mutable]
+    occurrences = [day_answered(row) for row in mutable]
     if any(day is None for day in occurrences):
         return None
     if len(set(occurrences)) != len(occurrences):
         return None
-    return min(mutable, key=lambda row: row.occurs_on)
+    return min(mutable, key=day_answered)
 
 
 def _states_and_records_nothing(row: Transaction) -> bool:
@@ -679,9 +680,9 @@ def _line_beside_the_bill(rows: "Iterable[Transaction]") -> "Transaction | None"
 
     The line an earlier carry made there: it states `$0.00` of its own, holds no
     purchase, and answers no occurrence of the schedule.  A bill typed down to
-    `$0.00` answers one, so it is not taken.  A rule-less definition's rows all
-    answer their own day, and it holds one row a paycheck, so its `$0.00` row is
-    the one.
+    `$0.00` answers one, so it is not taken.  A rule-less definition holds one
+    row a paycheck, whether or not it was given a day, so its `$0.00` row is the
+    one.
 
     Args:
         rows: The definition's open rows there.

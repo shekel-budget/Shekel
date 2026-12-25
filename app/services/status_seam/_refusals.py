@@ -50,9 +50,9 @@ from app.models.transfer import Transfer
 from app.services.cash_ledger import (
     amounts_by_key,
     derived_amount_basis,
-    unspent_budget,
 )
-from app.services.row_valuation import purchases_total
+from app.services.money_moved import purchases_of, spent_on
+from app.services.planned_and_spent import planned_and_spent
 from app.services.settle_day import SettleDay
 from app.services.status_seam._record import (
     Settlement,
@@ -451,7 +451,7 @@ def spent_carry_refusal(row: Transaction) -> Optional[str]:
     **Nor does an envelope that carried nothing** (task#4895).
     **ruling#3976** links one that was spent whole, so the link alone does not say
     money was carried; what the envelope left unspent does, and it is asked as
-    it stands now (:func:`app.services.cash_ledger.unspent_budget`).  Worked:
+    it stands now (:class:`app.services.planned_and_spent.PlannedAndSpent`).  Worked:
     `$100.00` spent of `$100.00` leaves nothing for the next envelope to have
     spent, so undoing the link counts nothing twice.  Remove a `$40.00` purchase
     from it and the next envelope is worth `$40.00` more: that carry is money,
@@ -483,7 +483,7 @@ def spent_carry_refusal(row: Transaction) -> Optional[str]:
     budget = amounts_by_key(
         [row], derived_amount_basis(row.user_id, row.scenario_id),
     )[row.id]
-    if unspent_budget(budget, row.entries) == 0:
+    if planned_and_spent(row, budget).left == 0:
         return None
     payday = target.pay_period.start_date.strftime("%b %-d, %Y")
     return (
@@ -531,13 +531,13 @@ def reject_cancelling_held_purchases(
     """
     if not enters_cancelled(row, new_status_id):
         return
-    held = row.purchases
+    held = purchases_of(row)
     if not held:
         return
     noun, them = ("purchase", "it") if len(held) == 1 else ("purchases", "them")
     raise ValidationError(
         f"{row.name} holds {len(held)} {noun} "
-        f"({money_text(purchases_total(held))}). Remove {them}, then cancel, "
+        f"({money_text(spent_on(row))}). Remove {them}, then cancel, "
         f"or mark {row.name} paid to close it at what was spent."
     )
 

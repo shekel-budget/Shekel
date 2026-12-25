@@ -2,10 +2,10 @@
  * Shekel Budget App -- Analytics Spending Month Chart
  *
  * Renders the Spending tab's trailing-12 emphasis month chart (the S14
- * "months lead" cockpit, D7): settled spending per calendar month as bars,
+ * "months lead" cockpit, D7): spending per calendar month as bars,
  * the viewed month in accent and every other month muted, a dashed 6-month
  * average reference line with a text label, baseline ticks for months with
- * no settled rows (never a $0 bar), a "settled history begins ..." note
+ * no spending (never a $0 bar), a "spending history begins ..." note
  * over a leading empty run, and value labels on only the viewed month and
  * its comparison month.  Bars double as navigation: clicking one loads
  * that month's Spending tab through htmx.
@@ -54,9 +54,9 @@
   }
 
   /**
-   * True when a month draws no bar: no settled rows (value 0) or no pay
+   * True when a month draws no bar: no spending (value 0) or no pay
    * periods at all (value null).  Both render as a baseline tick.
-   * @param {number|null} value - The month's settled total.
+   * @param {number|null} value - What was spent in the month.
    * @returns {boolean} Whether the month is empty.
    */
   function isEmptyMonth(value) {
@@ -65,7 +65,7 @@
 
   /**
    * Inline plugin: draw the chart's annotation layer -- empty-month
-   * baseline ticks, the settled-history note, the 6-mo average label, and
+   * baseline ticks, the history note, the 6-mo average label, and
    * the two selective value labels (viewed + comparison month).  Pure
    * display drawing of server-computed figures.
    *
@@ -127,7 +127,7 @@
           ctx.stroke();
         }
 
-        // "settled history begins ..." centered over the leading empty run.
+        // "spending history begins ..." centered over the leading empty run.
         if (data.history_note) {
           let runEnd = -1;
           for (let i = 0; i < data.values.length; i++) {

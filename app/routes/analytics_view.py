@@ -393,7 +393,7 @@ def serialize_spending_chart(report):
 
     - ``labels``: short month names (``"Jul"``); the tooltip carries the
       year from ``nav``.
-    - ``values``: the month's settled total as a float, or ``null`` for a
+    - ``values``: what was spent in the month as a float, or ``null`` for a
       month with no pay periods (drawn as a baseline tick, like a zero
       month).
     - ``nav``: the ``{year, month}`` click-to-navigate target per bar.
@@ -402,7 +402,7 @@ def serialize_spending_chart(report):
       only two bars that get value labels (D7).
     - ``avg``: the hero's vs-average baseline (the SAME figure as the chip,
       so the reference line and the chip cannot disagree), or ``null``.
-    - ``history_note``: ``"settled history begins Mar 2026"`` when the
+    - ``history_note``: ``"spending history begins Mar 2026"`` when the
       window's leading months are all empty, else ``null``.
 
     Args:
@@ -440,7 +440,7 @@ def serialize_spending_chart(report):
 
 
 def _history_note(series):
-    """Return the chart's settled-history note, or ``None``.
+    """Return the chart's note of where spending begins, or ``None``.
 
     The note explains a leading run of EMPTY bars: when the first point that
     moved any money is not the first bar, every earlier bar is empty, so the
@@ -450,9 +450,9 @@ def _history_note(series):
     ``bank_import:X-gj-2b-3``).  It read ``total > 0`` on the stated premise
     that totals are non-negative, which ruling **bank_import:R-II** ended: a
     month whose refunds exceeded its purchases has a negative total and DRAWS
-    A BAR, so a leading negative month got the caption *settled history begins*
+    A BAR, so a leading negative month got the caption *history begins*
     a month later than the chart's own first bar -- the note contradicting the
-    picture beside it.  A window with periods but no settled spend is
+    picture beside it.  A window with periods but no spending is
     ``Decimal("0")`` and is genuinely an empty bar, which is why zero is still
     not history and ``None`` (a window before the user's periods) still is not.
 
@@ -461,7 +461,7 @@ def _history_note(series):
             :class:`~app.services.spending_report_service.SeriesPoint` list.
 
     Returns:
-        ``"settled history begins Mar 2026"`` styled text, or ``None`` when
+        ``"spending history begins Mar 2026"`` styled text, or ``None`` when
         the first bar already moved money or no bar moved any.
     """
     for index, point in enumerate(series):
@@ -472,7 +472,7 @@ def _history_note(series):
             if window.month is None or window.year is None:
                 return None
             first = date(window.year, window.month, 1)
-            return f"settled history begins {first:%b %Y}"
+            return f"spending history begins {first:%b %Y}"
     return None
 
 

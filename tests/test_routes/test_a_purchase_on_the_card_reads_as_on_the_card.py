@@ -10,9 +10,9 @@ tick it said "includes $100.00 on CC", $50.00 short.  The purchase list drew no
 CC badge on the ticked purchase; the badge is the account's own mark since
 ruling#6691, in the credit colour with a card icon.
 
-**One predicate now** (``movement_account.on_a_card``): a purchase on a card
-other than the account its row lives on, which is what the edit form's tick
-reads a purchase as (``movement_account.purchase_card``).  The old flag was a
+**One predicate now** (``movement_account.purchase_card``): a purchase on a
+card other than the account its row lives on, which is what the edit form's tick
+reads a purchase as.  The old flag was a
 second arm until step#1034 put each flagged line on the card.  It
 is NARROWER than the money side's "not on the row's account"
 (``cash_ledger._cash_leg._moves_elsewhere``): a purchase paid from checking
@@ -249,6 +249,7 @@ class TestThePurchaseListMarksAPurchaseOnTheCard:
             aldi = _display_row(_list(auth_client, row), "Aldi")
             assert _CARD_MARK not in aldi
             assert _UNPOSTED in aldi
+            assert "On Checking" not in aldi
 
     def test_a_purchase_on_an_archived_card_is_still_marked_and_ticked(
         self, app, auth_client, seed_user,
@@ -257,7 +258,7 @@ class TestThePurchaseListMarksAPurchaseOnTheCard:
 
         With the owner's only card archived, ``tick_cards`` is empty, so the
         edit form draws its tick for this purchase only because it IS on a
-        card (``on_a_card``), drawn ticked so an untouched Save leaves it
+        card (``PurchaseLine.on_a_card``), drawn ticked so an untouched Save leaves it
         there; the display row keeps its mark.
         """
         with app.app_context():
@@ -377,7 +378,11 @@ class TestOnACardIsNarrowerThanOffItsRowsAccount:
             cell = _cell(auth_client, row)
             assert "$45.00 / $800.00 -- $755.00 remaining -- 1 entry" in cell
             assert "on CC" not in cell
-            assert _CARD_MARK not in _display_row(_list(auth_client, row), "Target")
+            target = _display_row(_list(auth_client, row), "Target")
+            assert _CARD_MARK not in target
+            assert 'title="On Checking">Checking</span>' in target, (
+                "the list must name the account that paid, which is not the row's"
+            )
 
     def test_another_card_under_a_row_on_the_card_is_on_cc(
         self, app, auth_client, seed_user,
@@ -388,7 +393,7 @@ class TestOnACardIsNarrowerThanOffItsRowsAccount:
         list marks it and the cell counts it; the Visa purchase is on its
         row's account, so neither does.
         The cell's figure is the sum of what the list marks, one predicate
-        for both (``movement_account.on_a_card``).  Arithmetic: 50.00 + 30.00
+        for both (``movement_account.purchase_card``).  Arithmetic: 50.00 + 30.00
         = 80.00 spent, 800.00 - 80.00 = 720.00 remaining, 30.00 on CC.
         """
         with app.app_context():

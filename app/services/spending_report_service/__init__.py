@@ -7,24 +7,23 @@ chosen window (pay-period / month / year) on a window-over-window change
 basis (D7 ruling 2026-07-10: month-over-month for the exposed month picker):
 
 * **Trailing series** -- the chosen window plus its eleven predecessors of
-  the same type, each with its settled spend total (``None`` for a window
+  the same type, each with what was spent in it (``None`` for a window
   before the user's pay-period history).  The route serializes it for the
   hero band's emphasis month chart, and the hero's vs-prior / vs-average
   comparisons are DERIVED from this same series, so the chart and the chips
   cannot disagree.
-* **Where It Went** -- settled expenses in the chosen window, grouped by
+* **Where It Went** -- what was spent in the chosen window, grouped by
   category group with drill-down items, each carrying its dollar amount,
   its share of the window total, and its signed window-over-window dollar
   delta (producer-computed; templates do no math).
-* **Changes** -- the flat By-change lens rows: every category with settled
-  spend in the chosen window OR its prior window, with both totals and the
+* **Changes** -- the flat By-change lens rows: every category with money
+  recorded in the chosen window OR its prior window, with both totals and the
   signed delta, sorted by delta magnitude.  Categories with prior spend but
   none in the chosen window appear as zero-current rows (the D7
   zero-month-rows rider), so a bill that STOPPED is as visible as one that
   grew.
-* **Estimate surprises** -- the settled rows whose entered actual differed
-  from the estimate (the retired Variance tab's one real signal, reused via
-  the shared :func:`spending_analysis.resolved_actual_amount` kernel), a
+* **Estimate surprises** -- the CLOSED plans that came out at another figure
+  than they were planned at (the retired Variance tab's one real signal), a
   capped ranked list plus the net.
 * **Hero band** -- window spent total, versus the prior window, versus the
   trailing-window average, and payment timing (the year-end timeliness rule
@@ -45,13 +44,19 @@ The arm is maintained rather than deleted because plan step **C4-c** dropped the
 read, and an arm that reads it owes that conversion whichever surface reaches it
 (developer ruling 2026-08-19, at plan step C2-f3d).
 
-The Spending surface is MEASURED: settled-only, scoped to the owner's
-CASH-FLOW SET -- the primary grid account and its active cards, read through
-the one clause every plan-item reader appends (ruling ``credit_card:R-CC16``,
-plan step CC-4-3; the audit's target-IA row scoped it to the first active
-checking account before that).  It carries the balance account's name / id
-and the settled-only flag so the template can label the scope on screen.
-Settled-only is why figures price through ``settled_contribution`` (X-au-c2).
+**It asks two questions of a window, and they are not about the same plans**
+(step#6232).  Where the money went is asked of every plan money is recorded for,
+whatever its state: an envelope still open counts what was bought from it so far
+(ruling#6876), and a plan closed at ``$0.00`` is not listed (ruling#6879).  Which
+plans missed their figure is asked of the closed ones alone, since a half-spent
+envelope has missed nothing yet.
+
+The surface is MEASURED, never projected, and scoped to the owner's CASH-FLOW
+SET -- the primary grid account and its active cards, read through the one
+clause every plan-item reader appends (ruling ``credit_card:R-CC16``, plan step
+CC-4-3; the audit's target-IA row scoped it to the first active checking account
+before that).  It carries the balance account's name / id so the template can
+label the scope on screen.
 
 Boundary discipline: no Flask import.  The route resolves the window from
 query params and passes a :class:`SpendingWindow`; every figure is a
@@ -72,7 +77,7 @@ DELETED):
 
 * :mod:`._types` -- every frozen result shape, plus the three private records
   the helpers pass between them.  No behaviour.
-* :mod:`._window` -- window resolution, the settled-expense load, and the
+* :mod:`._window` -- window resolution, the expense load, and the
   trailing series both the chart and the hero's baselines derive from.
 * :mod:`._breakdown` -- Where It Went and the By-change lens, both reducing
   ONE pair of per-category totals.
@@ -87,6 +92,7 @@ from app.models.user import UserSettings
 from app.services import spending_analysis
 from app.services.account_resolver import resolve_cash_flow_set
 from app.services.balance_at import BalanceContext
+from app.services.cash_flow_set import PlanBand
 from app.services.transfer_legs import PlanItem
 
 from ._breakdown import _build_breakdown, _build_changes, _totals_by_category
@@ -111,8 +117,8 @@ from ._window import (
     _load_window,
     _resolve_window,
     _series_windows,
+    _window_expenses,
     _window_total,
-    _window_transactions,
 )
 
 __all__ = [
@@ -142,7 +148,7 @@ def compute_spending_report(
     Resolves the owner's cash-flow set, reads the pass's scenario, then builds
     the trailing window series, the category breakdown with
     window-over-window deltas, the By-change rows, the estimate surprises,
-    and the hero band over the chosen window's settled expenses.  The
+    and the hero band over the chosen window's expenses.  The
     hero's vs-prior and vs-average baselines are derived from the series,
     so the chart and the chips agree by construction.
 
@@ -174,7 +180,7 @@ def compute_spending_report(
         The populated :class:`SpendingReport`, or ``None`` when the user has
         no grid-eligible account or no baseline scenario (the template
         renders an empty state).  A resolvable user whose window simply has
-        no settled spend gets a populated report with an empty breakdown and
+        no spending gets a populated report with an empty breakdown and
         a zero spent total (the documented empty shape), never ``None``.
 
     Raises:
@@ -200,7 +206,7 @@ def compute_spending_report(
         calendar=ctx.calendar(),
     )
     resolved = _resolve_window(ids, window)
-    txns = _window_transactions(ids, resolved)
+    txns = _window_expenses(ids, resolved, PlanBand.HOLDS_MONEY)
 
     # The chart's twelve windows are DERIVED once, off the calendar the
     # scope already carries (plan step C2-f3d): the prior window is the
@@ -231,25 +237,24 @@ def compute_spending_report(
         scope=SpendingScope(
             account_id=cash_flow.balance.id,
             account_name=cash_flow.balance.name,
-            settled_only=True,
             window_label=resolved.label,
         ),
         hero=_build_hero(txns, series, current_by_cat),
         series=series,
         breakdown=_build_breakdown(current_by_cat, prior_by_cat),
         changes=_build_changes(current_by_cat, prior_by_cat),
-        # ONE basis for the pass.  The surprises list needs it to price a
-        # row whose plan the amount-source cutovers declared derived;
-        # every other consumer here values through
-        # ``row_valuation.settled_contribution``, which answers a settled
-        # row from its SETTLEMENT record and never reaches the amount
-        # model, so this is the package's only basis and costs no query
-        # (its derivations are lazy).
+        # The closed plans, and ONE basis for the pass.  The surprises list
+        # needs it to price a row whose plan the amount-source cutovers
+        # declared derived; every other consumer here asks what was SPENT,
+        # which never reaches the amount model, so this is the package's only
+        # basis and costs no query (its derivations are lazy).
         #
         # It is read at the call rather than carried on ``_ScopeIds``
         # beside the calendar, which is where a SECOND consumer would want
         # it -- the calendar rides there for exactly that reason (C2-f1).
         # With one consumer there is nothing yet to keep in step; the day a
         # second appears in this package it belongs on the scope object.
-        surprises=_build_surprises(txns, ctx.amounts()),
+        surprises=_build_surprises(
+            _window_expenses(ids, resolved, PlanBand.SETTLED), ctx.amounts(),
+        ),
     )

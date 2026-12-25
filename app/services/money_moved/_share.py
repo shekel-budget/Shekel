@@ -106,6 +106,8 @@ class Share:
         happened: The day it happened, and how that is known.
         name: What it is called: what the owner called a purchase, or the plan's
             name as it read when it was paid.
+        version: How many times it has been saved, which a form posts back so a
+            change made meanwhile in another tab is not written over.
     """
 
     side: Side
@@ -114,3 +116,4 @@ class Share:
     is_purchase: bool
     happened: HappenedDay
     name: str
+    version: int

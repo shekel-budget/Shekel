@@ -22,10 +22,8 @@ and none of them is reachable from a template or a form field.
 Architecture:
   - No Flask imports.  Receives ORM objects, mutates them, and
     raises domain exceptions on precondition violation.
-  - All monetary arithmetic uses ``Decimal``.  The entry sum a settle books
-    is ``row_valuation.purchases_total`` -- it was
-    ``entry_service.compute_actual_from_entries`` until plan step X-au-c3
-    deleted that helper along with the column it was named for.
+  - All monetary arithmetic uses ``Decimal``.  What a settle books
+    from an envelope's purchases is ``money_moved.spent_on``.
   - Does NOT flush or commit -- the caller owns the transaction
     boundary so the helper can safely participate in larger atomic
     operations (e.g. the carry-forward batch in Phase 4).  The ledger
@@ -48,7 +46,7 @@ from app.services.cash_ledger import (
     load_settlement_inputs,
 )
 from app.services.movement_account import admitted_payment_account_id
-from app.services.row_valuation import purchases_total
+from app.services.money_moved import spent_on
 from app.services.settle_day import SettleDay
 from app.services.stated_figure import StatedFigure
 from app.services.status_seam import (
@@ -96,8 +94,9 @@ def fixed_settle_amount(parent: PlanParent) -> "Decimal | None":
         not.
     """
     if settles_from_entries(parent):
-        # The PURCHASES, never the family (ruling R-BAL68).
-        return purchases_total(parent.purchases)
+        # Its purchases alone: a parent holding one holds no payment (ruling
+        # R-BAL78).
+        return spent_on(parent)
     return None
 
 

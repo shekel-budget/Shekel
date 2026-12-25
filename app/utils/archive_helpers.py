@@ -52,36 +52,10 @@ from app.models.merchant_rule import MerchantRule
 from app.models.pay_period import PayPeriod
 from app.models.ref import Status
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-
-
-def holds_a_movement():
-    """Return the clause selecting a row that holds a payment or purchase.
-
-    **The ONE spelling of the FILTER "does this row hold a movement"**
-    (CC-5-4a-4's first review, L4): the archives' :func:`holds_nothing`
-    negates it, and the pay-period doors
-    (``pay_period_locks.rows_holding_a_movement``) filter their rows on it.
-    Two readers ask more than it and join the movements themselves:
-    :func:`rows_holding_movements` aggregates what they are, and
-    ``recurrence_engine._maintain``'s retire asks a wider question (an entry
-    OR a note).  The relationship's own ``EXISTS`` over ``budget.transaction_entries``, hidden
-    rows included -- a row's ``is_deleted`` does not change what it holds.  A
-    function rather than a module constant: building a relationship's clause
-    configures the mappers, which an import must not.
-
-    **A ROW's question, not a transfer's**: a side's record hangs off its
-    transfer, never a row (plan step ``balance:X-bi-6-4d-2``), and a transfer
-    holds one exactly while it is settled at a figure (step#6229), so its
-    status answers for it.
-
-    Returns:
-        An ``EXISTS`` clause correlated to ``Transaction``.
-    """
-    return Transaction.entries.any()
+from app.services.money_moved import holds_money, rows_moving_money_on
 
 
 def holds_a_carry():
@@ -103,7 +77,8 @@ def holds_nothing():
 
     The archives' (ruling **R-CC63**: "Archive hides only rows that hold
     nothing"), added to the ``Transaction`` query a bulk soft-delete runs
-    over: neither :func:`holds_a_movement` nor, since plan step
+    over: neither money moved
+    (:func:`~app.services.money_moved.holds_money`) nor, since plan step
     ``balance:X-ax``, :func:`holds_a_carry` -- archiving an item would
     otherwise take money rolled over from another paycheck out of the plan
     without naming it.
@@ -111,7 +86,7 @@ def holds_nothing():
     Returns:
         A clause over ``Transaction``, correlated to it.
     """
-    return ~or_(holds_a_movement(), holds_a_carry())
+    return ~or_(holds_money(Transaction), holds_a_carry())
 
 
 @dataclass(frozen=True)
@@ -193,10 +168,8 @@ def rows_holding_movements(*row_scope: ColumnElement) -> HeldMovements:
 
     The body of the ``*_holding_movements`` family, and the archives' own
     receipt (what :func:`holds_nothing` kept): one aggregate over every
-    matching row that holds something, each with its movements, so the three
-    facts come back together.  An OUTER join, since a row may hold carried
-    money and no movement.  ``bool_or`` over nothing is NULL, read as
-    ``False``.
+    matching row that holds something, so the three facts come back
+    together.  ``bool_or`` over nothing is NULL, read as ``False``.
 
     Args:
         *row_scope: Clauses over ``Transaction`` selecting the rows the door
@@ -208,12 +181,11 @@ def rows_holding_movements(*row_scope: ColumnElement) -> HeldMovements:
     """
     purchase, carried, live_rows = (
         db.session.query(Transaction)
-        .outerjoin(Transaction.entries)
         .filter(*row_scope, ~holds_nothing())
         .with_entities(
-            db.func.bool_or(TransactionEntry.id.isnot(None)),
+            db.func.bool_or(holds_money(Transaction)),
             db.func.bool_or(holds_a_carry()),
-            db.func.count(db.distinct(Transaction.id)).filter(
+            db.func.count(Transaction.id).filter(
                 Transaction.is_deleted.is_(False),
             ),
         )
@@ -541,11 +513,10 @@ def account_holds_other_rows_movements(account_id: int) -> bool:
         of another account's.
     """
     return db.session.query(
-        db.session.query(TransactionEntry)
-        .join(TransactionEntry.transaction)
+        db.session.query(Transaction)
         .join(Transaction.template)
         .filter(
-            TransactionEntry.account_id == account_id,
+            rows_moving_money_on(account_id),
             Transaction.account_id != account_id,
             TransactionTemplate.account_id != account_id,
         ).exists()

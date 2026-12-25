@@ -228,7 +228,7 @@ def drawn_status(item: GridItem) -> DrawnStatus | None:
 
     Raises:
         ValueError: From ``status_seam.settled_on_a_card``, on a row holding
-            two covering movements.
+            two payments.
     """
     if isinstance(item, TransferLeg):
         stored = item.status

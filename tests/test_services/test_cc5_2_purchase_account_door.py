@@ -24,7 +24,7 @@ import pytest
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
 from app.services import entry_service, money_moved
-from app.services.row_valuation import purchases_total
+from app.services.money_moved import spent_on
 from app.services.cash_ledger import account_opening_fact
 from tests._events import event, events_of
 from tests._test_helpers import (
@@ -97,7 +97,7 @@ class TestWhichAccountAPurchaseNames:
         Ticked CC, the way a purchase goes on a card since ruling#3227
         took the cards out of "Paid from".  The purchase is stored on the
         CARD; the envelope's spend counts it
-        (``row_valuation.purchases_total``, what the grid's progress reads);
+        (``money_moved.spent_on``, what the grid's progress reads);
         and the card's in-flight stream carries it at `-60.00` while
         checking's carries nothing -- the fold attributes a movement to its
         own account (**R-BAL75**, re-pointed at ``balance:X-bi-4``).
@@ -111,9 +111,7 @@ class TestWhichAccountAPurchaseNames:
             assert entry.side.account_id == card.id
             assert entry.record.owner_id == row.user_id
             assert row.account_id == seed_user["account"].id
-            assert purchases_total(entry_service.get_entries_for_transaction(
-                row.id, seed_user["user"].id,
-            )) == Decimal("60.00")
+            assert spent_on(row) == Decimal("60.00")
 
             scenario_id = seed_user["scenario"].id
             on_the_card = money_moved.on_its_way(card.id, scenario_id)

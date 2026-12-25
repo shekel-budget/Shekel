@@ -15,7 +15,8 @@ from app.exceptions import ValidationError
 from app.extensions import db as _db
 from app.models.transfer import Transfer
 from app.services import pay_period_admin, transfer_service
-from tests._events import bought, events_of, shown
+from app.services.settle_day_writer import record_settle_day
+from tests._events import bought, events_of, paid, shown, transferred
 from tests._test_helpers import (
     add_txn,
     create_loan_account,
@@ -202,6 +203,69 @@ class TestMoneyDatedInsideTheHead:
             assert pay_period_admin.remove_earlier_pay_periods(
                 user_id, seed_periods[0].id,
             ) == 2
+
+    def test_an_envelope_closed_inside_is_refused_by_the_day_it_was_closed(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """Its one purchase cleared on the first payday kept; the day it was closed is inside.
+
+        No money moved on :attr:`DAY`.  Its card would still post that day back on every
+        save, and the schedule would refuse it, so the plan's own day holds the removal.
+        """
+        with app.app_context():
+            user_id = seed_user["user"].id
+            _added_head(user_id, 2)
+            food = add_txn(
+                db.session, seed_user, seed_periods[0], "Food", "90.00",
+                is_envelope=True,
+            )
+            kept = seed_periods[0].start_date
+            bought(food, Decimal("25.00"), kept, bank_day=kept, description="Market")
+            paid(food, on=self.DAY)
+            db.session.commit()
+
+            assert _held(user_id, seed_periods[0]) == self._refusal(
+                "Food is marked paid on",
+            )
+
+    def test_a_bills_payment_inside_is_refused_whatever_day_its_row_says(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """The payment's own day is asked, not only its row's copy of it.
+
+        The two are one day on every row a door writes.  The copy is what step#6236
+        deletes, so here it alone is moved off :attr:`DAY`, which no door does.
+        """
+        with app.app_context():
+            user_id = seed_user["user"].id
+            _added_head(user_id, 2)
+            water = add_txn(db.session, seed_user, seed_periods[0], "Water", "40.00")
+            paid(water, on=self.DAY)
+            record_settle_day(water, an_entered_day(seed_periods[0].start_date))
+            db.session.commit()
+
+            assert _held(user_id, seed_periods[0]) == self._refusal(
+                "Water is marked paid on",
+            )
+
+    def test_a_payment_is_named_before_a_purchase_of_the_same_day(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """Both are inside on :attr:`DAY`; the purchase was recorded first."""
+        with app.app_context():
+            user_id = seed_user["user"].id
+            _added_head(user_id, 2)
+            food = add_txn(
+                db.session, seed_user, seed_periods[0], "Food", "90.00",
+                is_envelope=True,
+            )
+            bought(food, Decimal("25.00"), self.DAY, bank_day=self.DAY, description="Market")
+            transferred(self._transfer_to_savings(seed_user, seed_periods), on=self.DAY)
+            db.session.commit()
+
+            assert _held(user_id, seed_periods[0]) == self._refusal(
+                "Transfer to Savings is marked paid on",
+            )
 
     def test_a_balance_recorded_inside_is_refused(
         self, app, db, seed_user, seed_periods,

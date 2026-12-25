@@ -40,7 +40,7 @@ from app.extensions import db as _db
 from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import match_press, match_withdrawal, movement_removal
+from app.services import match_press, match_withdrawal, money_writer, movement_removal
 from tests._events import bought
 from tests._test_helpers import (
     create_account_of_type,
@@ -273,7 +273,7 @@ class TestTheOneActStillRemovesAMovement:
             purchase_id = purchase.id
             movement_removal.remove_movements(
                 [purchase], seed_user["user"].id,
-                because=match_withdrawal.LEFT_THE_BOOKS,
+                because=money_writer.LEFT_THE_BOOKS,
                 press=None,
             )
             assert row.entries == []
@@ -292,7 +292,7 @@ class TestTheOneActStillRemovesAMovement:
                 movement_removal.remove_movements(
                     [purchase],
                     seed_user["user"].id,
-                    because=match_withdrawal.LEFT_THE_BOOKS,
+                    because=money_writer.LEFT_THE_BOOKS,
                     press=press,
                 )
             db.session.commit()

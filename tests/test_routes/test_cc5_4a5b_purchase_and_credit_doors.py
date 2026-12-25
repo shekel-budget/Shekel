@@ -511,7 +511,7 @@ class TestOneReadAnswersManyRemovals:
         The X takes the purchase and leaves its envelope
         (``pending_for_each``); the envelope's own delete takes both
         (``pending_for_rows``, the read behind
-        ``take_out_of_matches(rows_leaving=...)``).  The creation naming the
+        ``pending_for_removal(plans_leaving=...)``).  The creation naming the
         envelope stays only while the envelope does.
         """
         with app.app_context():

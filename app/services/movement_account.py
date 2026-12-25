@@ -133,7 +133,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import match_withdrawal
+from app.services import money_writer
 from app.services.account_projection import is_revolving
 from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.match_press import Press
@@ -424,7 +424,7 @@ def re_point_movement(
       accepted match names the movement (ruling **R-CC43**) through a member
       the key ``fk_statement_match_members_entry_account`` holds to the
       movement's account, so the assertion is both false and unstorable once
-      the account changes; ``match_withdrawal.withdraw_for_moved_movement``
+      the account changes; ``money_writer.free_lines``
       takes the member as a delete would, withdraws an act left naming no app
       row, and FLUSHES before the assignment below -- the unit of work orders
       a DELETE after an UPDATE, and the key is checked at the flush.  Under
@@ -448,7 +448,7 @@ def re_point_movement(
             row's own).
         day: The day the movement ends the act with, or ``None``.
         press: The save's press, or ``None`` when its door named nothing
-            (``match_withdrawal.take_out_of_matches``).
+            (``money_writer.free_lines``).
 
     Returns:
         Whether the movement's account changed.
@@ -463,8 +463,9 @@ def re_point_movement(
         return False
     if day is not None:
         reject_movement_before_books_open(account_id, day)
-    match_withdrawal.withdraw_for_moved_movement(
-        movement.id, movement.owner_id, press=press,
+    money_writer.free_lines(
+        [movement.id], movement.owner_id,
+        because=money_writer.MOVED_ACCOUNTS, press=press,
     )
     movement.reconciled_by_id = None
     movement.account_id = account_id

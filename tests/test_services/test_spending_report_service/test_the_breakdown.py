@@ -7,7 +7,7 @@ from decimal import Decimal
 
 from app.enums import StatusEnum
 from app.models.category import Category
-from app.services import match_withdrawal, movement_removal
+from app.services import money_writer, movement_removal
 from app.services.money_moved import spent_on
 from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import SpendingWindow, compute_spending_report
@@ -158,7 +158,7 @@ class TestBreakdown:
                            "999.00", actual="999.00")
             movement_removal.remove_movements(
                 list(deleted.entries), seed_user["user"].id,
-                because=match_withdrawal.LEFT_THE_BOOKS,
+                because=money_writer.LEFT_THE_BOOKS,
                 press=None,
             )
             deleted.is_deleted = True

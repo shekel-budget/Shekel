@@ -124,6 +124,7 @@ from app.models.category import Category
 from app.models.statement_import import BankStatementLine
 from app.services.card_cash_back import Redemption, place_redemption
 from app.services.money_moved import share_of
+from app.services.money_writer import Made
 from app.services.pay_calendar import DerivedPeriod
 from app.services.scenario_resolver import require_baseline_scenario
 from app.services.settle_day import SettleDay
@@ -139,7 +140,6 @@ from ._accept import MatchContent, record_match
 from ._adding import AddPass
 from ._bars import MerchantAnswers, reject_barred_line
 from ._creations import (
-    CreatedSubject,
     FiledUnder,
     IncomeCreation,
     RecordedIncome,
@@ -289,7 +289,7 @@ class _Recorded:
     """
 
     candidate: CandidateRow
-    created: "tuple[CreatedSubject, ...]"
+    created: tuple[Made, ...]
     transaction_id: int
     cash_back_item: "str | None" = None
 
@@ -361,7 +361,7 @@ def _deposited(movement: MovementToRecord, scope: ReviewScope) -> _Recorded:
     minted = mint_uncategorized(movement, scope)
     return _Recorded(
         candidate=minted.payment, created=(minted.created,),
-        transaction_id=minted.created.row_id,
+        transaction_id=minted.created.transaction_id,
     )
 
 

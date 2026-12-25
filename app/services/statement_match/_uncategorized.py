@@ -78,13 +78,13 @@ from app.extensions import db
 from app.models.account import Account
 from app.services import transaction_service
 from app.services.account_projection import is_revolving
+from app.services.money_writer import Made
 from app.services.one_off import OneOffToPlace, place_one_off
 from app.services.pay_calendar import DerivedPeriod
 from app.services.scenario_resolver import require_baseline_scenario
 from app.services.settle_day import SettleDay
 
-from ._creations import CreatedSubject
-from ._subjects import CandidateRow, RowKind
+from ._subjects import CandidateRow
 from ._valuation import payment_row
 from ._scope import ReviewScope
 
@@ -160,12 +160,12 @@ class MintedRow:
     Attributes:
         payment: The money the row's settle recorded, which the match NAMES
             (ruling **R-CC43**).
-        created: The row itself at the revision the act left it, which is what
-            an undo TAKES BACK (ruling **R-GG**), the payment with it.
+        created: The row itself, which is what an undo TAKES BACK (ruling
+            **R-GG**), the payment with it.
     """
 
     payment: CandidateRow
-    created: CreatedSubject
+    created: Made
 
 
 def mint_uncategorized(
@@ -250,20 +250,9 @@ def mint_uncategorized(
             day=movement.posts_on, basis=SettledDayBasisEnum.OBSERVED,
         ),
     )
-    # **The settle's writes are FLUSHED before either half is read**, and the
-    # ordering is the one :func:`~._create.create_purchase_from_line` already
-    # has: the payment needs its id, ``version_id`` reaches the instance only when the statement is
-    # emitted, and the revision an undo compares against has to be the one this
-    # act LEFT.  It was established by an incidental autoflush inside the
-    # settle's ledger reconcile until an adversarial review 2026-08-27 measured
-    # that the comment claiming it was a caller's later flush was describing
-    # something that could not do it -- so a refactor that stopped the settle
-    # path querying would have broken every undo on this door, failing closed
-    # to *you have edited that row since*.
+    # FLUSHED before the payment is read: it needs its id.
     db.session.flush()
     return MintedRow(
         payment=payment_row(row, scope.calendar),
-        created=CreatedSubject(
-            kind=RowKind.TRANSACTION, row_id=row.id, version_id=row.version_id,
-        ),
+        created=Made(transaction_id=row.id),
     )

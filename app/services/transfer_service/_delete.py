@@ -32,7 +32,7 @@ from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import (
-    match_withdrawal,
+    money_writer,
     movement_removal,
     transfer_legs,
 )
@@ -125,7 +125,7 @@ def delete_transfer(transfer_id, user_id, soft=False, *, press=None):
         .all()
     )
     movement_removal.remove_movements(
-        held, user_id, because=match_withdrawal.LEFT_THE_BOOKS, press=press,
+        held, user_id, because=money_writer.LEFT_THE_BOOKS, press=press,
         # The transfer goes on either arm, a tombstone counting as gone
         # (ruling **R-CC84**'s rule for a row), so an act's record that it
         # made this transfer (task#5267) is not reported as kept.

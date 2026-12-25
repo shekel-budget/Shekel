@@ -122,7 +122,7 @@ class _Events(logging.Handler):
     def __init__(self):
         super().__init__(logging.INFO)
         self.records = []
-        self._logger = logging.getLogger("app.services.match_withdrawal")
+        self._logger = logging.getLogger("app.services.money_writer._freeing")
         self._prior_level = self._logger.level
 
     def emit(self, record):

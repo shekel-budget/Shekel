@@ -25,7 +25,7 @@ from app.models.user import User
 from app import ref_cache
 from app.enums import LeftoverAnswerEnum
 from app.exceptions import NotFoundError, ValidationError
-from app.services import match_press, match_withdrawal, movement_removal
+from app.services import match_press, money_writer, movement_removal
 from app.services.money_moved import Share, purchases_of
 from app.services.movement_account import re_point_movement
 from app.services.owned_transaction import load_owned_transaction
@@ -706,7 +706,7 @@ def delete_entry(
     # step ``credit_card:CC-5-4a-5`` (ruling **R-CC80**, closing finding
     # **CC-367**), and the act compares what it named (ruling **R-CC127**).
     movement_removal.remove_movements(
-        [entry], owner_id, because=match_withdrawal.LEFT_THE_BOOKS,
+        [entry], owner_id, because=money_writer.LEFT_THE_BOOKS,
         press=press,
     )
     db.session.flush()

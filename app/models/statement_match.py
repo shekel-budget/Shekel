@@ -125,7 +125,7 @@ class StatementMatch(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
     back.  That is the whole of what this column holds.
 
     **NOT NULL with no default.**  The writer states it or the flush refuses
-    (:func:`~app.services.statement_match._accept._record`).  A default of
+    (:func:`app.services.money_writer.attach`).  A default of
     ``false`` would be correct for every row that exists today and would still
     be wrong, because the value it supplies is *the owner agreed to this*.
 
@@ -366,7 +366,7 @@ class StatementMatchMember(db.Model):
     # ground N-353 was refused on one function away.
     #
     # ``viewonly`` because the WRITER states the id columns
-    # (:func:`~app.services.statement_match._accept._record`): these are a read
+    # (:func:`app.services.money_writer.attach`): these are a read
     # projection of a key the database already holds, and a second, writable
     # path to the same column pair is exactly the drift this arc keeps
     # removing.  It is also what keeps SQLAlchemy from trying to manage one

@@ -81,7 +81,7 @@ from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.settled_figure import SettledFigure
 from app.models.transaction_entry import TransactionEntry
-from app.services import match_withdrawal, movement_removal
+from app.services import money_writer, movement_removal
 from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.match_press import Press
 from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
@@ -218,8 +218,8 @@ def sync_side_records(
         moved = [_withdraw_sides(
             legs, press,
             because=(
-                match_withdrawal.RE_RECORDED if now_settled
-                else match_withdrawal.UNDONE
+                money_writer.RE_RECORDED if now_settled
+                else money_writer.UNDONE
             ),
         )]
     else:
@@ -472,7 +472,7 @@ def _withdraw_sides(
         legs: The ``(expense, income)`` legs with their records.
         press: The save's press, or ``None`` when its door named nothing.
         because: The withdrawal event's sentence
-            (``match_withdrawal.UNDONE`` or ``RE_RECORDED``).
+            (``money_writer.UNDONE`` or ``RE_RECORDED``).
 
     Returns:
         Whether any record was taken off.

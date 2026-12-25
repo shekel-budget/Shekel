@@ -168,7 +168,7 @@ from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import match_withdrawal, movement_removal
+from app.services import match_withdrawal, money_writer, movement_removal
 from app.services.match_press import Press
 from app.services.movement_account import re_point_movement
 from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
@@ -519,7 +519,7 @@ def _cover(
 
 def _withdraw(
     row: Transaction, press: Press | None, *,
-    because: str = match_withdrawal.RE_RECORDED,
+    because: str = money_writer.RE_RECORDED,
 ) -> None:
     """Take *row*'s covering movements off the books: the act leaves nothing for one to record.
 
@@ -561,7 +561,7 @@ def pending_payment_withdrawal(
     """Return what taking *row*'s payment out of its matches would withdraw, or ``None``.
 
     **The read twin of the two writes above**: the re-point
-    (:func:`_re_point` calls ``match_withdrawal.withdraw_for_moved_movement``)
+    (:func:`_re_point` calls ``movement_account.re_point_movement``)
     and the removal an undo and a ``$0.00`` record make (:func:`_withdraw`
     calls ``movement_removal.remove_movements``), so a caption that names the
     lines and the act under it come from one derivation, the shape the delete
@@ -623,7 +623,7 @@ def _undo_payment(
     card_account_id = (
         covering_movement_of(row).account_id if off_the_card else None
     )
-    _withdraw(row, press, because=match_withdrawal.UNDONE)
+    _withdraw(row, press, because=money_writer.UNDONE)
     if card_account_id is None:
         return
     taken_off = partial(

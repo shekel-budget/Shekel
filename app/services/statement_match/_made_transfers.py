@@ -13,8 +13,8 @@ own writes, and the first moves the transfer's ``version_id`` whenever the
 day differs from the one that side borrowed (``status_seam._side``: a
 side's record moving forces the transfer into the flush).  So the match
 RESTAMPS the transfer's revision the record holds
-(:meth:`MadeTransfers.restamp`; no match writes the definition, whose
-revision it holds too), or the undo would read the match as an edit of the
+(``money_writer.attach``, told :attr:`MadeTransfers.current`; no match writes
+the definition, whose revision it holds too), or the undo would read the match as an edit of the
 owner's.  **Only a record still current before the match wrote is
 restamped**: one the owner had already edited, the transfer or its
 definition, keeps its stale revision, so the match never launders an edit.
@@ -42,8 +42,7 @@ Where neither holds, the transfer goes with its one-time definition
 here: what it removes, what it hands on, and how many it keeps.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, a
-frozen dataclass out, no Flask import, no clock read.  Only
-:meth:`MadeTransfers.restamp` writes, and it does not commit.
+frozen dataclass out, no Flask import, no clock read, no write.
 """
 
 from __future__ import annotations
@@ -66,9 +65,17 @@ class MadeTransfers:
 
     Read by :func:`~._accept.record_match` before anything is written, for
     its two readers: :func:`~._paying_day.paying_days`, which says where each
-    transfer moves, and :meth:`restamp`, which the match calls once its
-    writes are done.  One read, so the two cannot be told of different
-    records.
+    transfer moves, and the writer, which stamps the current ones again once
+    the match's writes are done.  One read, so the two cannot be told of
+    different records.
+
+    **The definition's revision is not restamped, because no match writes the
+    definition** (task#5699): it settles the transfer's side and moves the
+    transfer's paycheck and day (:meth:`~._paying_day.PayingDay.fields`), each a
+    write of the transfer alone, and the definition's revision standing across
+    both is measured (``test_the_undo``).  A match that came to write it would
+    leave the record reading the owner's edit, so the undo would keep the
+    transfer: the side that loses no money.
 
     Attributes:
         records: Each record naming a transfer one of the rows is a side of,
@@ -114,37 +121,12 @@ class MadeTransfers:
             ),
         )
 
-    def restamp(self) -> None:
-        """Record each still-current transfer at the revision the match left it.
-
-        Called by :func:`~._accept.record_match` after its last write, so
-        every write the match made to the transfer is inside the revision
-        recorded.  **Flushed first**: the transfer's ``version_id`` moves at
-        its flush, so a revision read before one would be the one the match
-        found.
-
-        **The definition's revision is not restamped, because no match
-        writes the definition** (task#5699): it settles the transfer's side
-        and moves the transfer's paycheck and day
-        (:meth:`~._paying_day.PayingDay.fields`), each a write of the
-        transfer alone, and the definition's revision standing across both
-        is measured (``test_the_undo``).  A match that came to write it would
-        leave the record reading the owner's edit, so the undo would keep the
-        transfer: the side that loses no money.
-        """
-        if not self.current:
-            return
-        db.session.flush()
-        for record in self.records:
-            if record.id in self.current:
-                record.created_version_id = record.transfer.version_id
-
 
 def _unedited(creation: StatementMatchCreation) -> bool:
     """Whether the transfer *creation* records, and its definition, stand as the record has them.
 
     The one statement of "no write since the act" (or since the last match
-    restamped it, :meth:`MadeTransfers.restamp`), read by both the match and
+    restamped it, ``money_writer.attach``), read by both the match and
     the undo.  Two revisions, because the owner edits a one-time transfer in
     two places (task#5699): the grid's card writes the transfer, and the
     Transfers page writes its DEFINITION, which a settled transfer never
@@ -209,7 +191,7 @@ def _is_theirs(creation: StatementMatchCreation) -> bool:
     (:func:`_unedited`): a rename, a category, a figure, a move to another
     paycheck or account, a revert to Projected, whether made on the grid's
     card or on the Transfers page.  Matching its other side is not one
-    (:meth:`MadeTransfers.restamp`).  Or a cadence given to its definition,
+    (``money_writer.attach``).  Or a cadence given to its definition,
     which makes the transfer a recurring definition's occurrence rather than
     the one-time transfer the act made (``Transfer.is_placed``).
 

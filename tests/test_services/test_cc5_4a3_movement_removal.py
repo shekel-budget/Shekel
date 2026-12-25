@@ -40,6 +40,7 @@ from app.services import (
     entry_service,
     match_press,
     match_withdrawal,
+    money_writer,
     movement_removal,
     status_seam,
     transaction_service,
@@ -158,7 +159,7 @@ class _Events(logging.Handler):
     def __init__(self):
         super().__init__(logging.INFO)
         self.records = []
-        self._logger = logging.getLogger("app.services.match_withdrawal")
+        self._logger = logging.getLogger("app.services.money_writer._freeing")
         self._prior_level = self._logger.level
 
     def emit(self, record):
@@ -225,7 +226,7 @@ class TestAZeroFigureTakesThePaymentOutOfItsMatch:
                 _record_zero(hotel)
 
             (record,) = events.withdrawn()
-            assert record.getMessage() == match_withdrawal.RE_RECORDED
+            assert record.getMessage() == money_writer.RE_RECORDED
             assert record.match_count == 1
             assert record.freed_line_count == 1
             assert record.transaction_ids == [hotel.id], (
@@ -296,7 +297,7 @@ class TestAnUndoTakesThePaymentOutOfItsMatch:
             assert not matches()
             assert line.id not in _claimed_lines(seed_user)
             (record,) = events.withdrawn()
-            assert record.getMessage() == match_withdrawal.UNDONE
+            assert record.getMessage() == money_writer.UNDONE
             assert record.transaction_ids == [hotel.id]
             assert record.transaction_entry_ids == [payment_ref]
             assert record.freed_line_ids == [line.id]
@@ -405,7 +406,7 @@ class TestTheActWithdrawsWhatItsReadPrinted:
     ):
         """The session and the table agree with no re-read in between.
 
-        ``take_out_of_matches`` takes a surviving act's member out of the
+        ``money_writer.release`` takes a surviving act's member out of the
         collection the act was loaded with, so a reader later in the SAME
         request -- nothing is committed or expired here -- does not see a
         member the table no longer holds.  The re-point spelled this as a
@@ -423,7 +424,7 @@ class TestTheActWithdrawsWhatItsReadPrinted:
 
             movement_removal.remove_movements(
                 [payment], seed_user["user"].id,
-                because=match_withdrawal.RE_RECORDED,
+                because=money_writer.RE_RECORDED,
                 press=None,
             )
 
@@ -446,7 +447,7 @@ class TestTheActWithdrawsWhatItsReadPrinted:
             with match_press.Press(match_press.Shown(pending.line_ids)) as press:
                 done = movement_removal.remove_movements(
                     [payment], seed_user["user"].id,
-                    because=match_withdrawal.RE_RECORDED,
+                    because=money_writer.RE_RECORDED,
                     press=press,
                 )
 
@@ -583,7 +584,7 @@ class TestTheEventFilesATransfersPaymentUnderItsTransfer:
                 db.session.commit()
 
             (record,) = events.withdrawn()
-            assert record.getMessage() == match_withdrawal.RE_RECORDED
+            assert record.getMessage() == money_writer.RE_RECORDED
             assert record.transfer_ids == [xfer.id]
             assert record.transaction_ids == [], (
                 "a transfer's payment is filed under its transfer, and no row "
@@ -613,7 +614,7 @@ class TestTheEventFilesATransfersPaymentUnderItsTransfer:
                 db.session.commit()
 
             (record,) = events.withdrawn()
-            assert record.getMessage() == match_withdrawal.LEFT_THE_BOOKS
+            assert record.getMessage() == money_writer.LEFT_THE_BOOKS
             assert record.transfer_ids == [xfer.id]
             assert record.transaction_ids == []
 
@@ -643,7 +644,7 @@ class TestTheRemovedMovementLeavesItsParentsLoadedList:
 
             movement_removal.remove_movements(
                 [payment], seed_user["user"].id,
-                because=match_withdrawal.RE_RECORDED,
+                because=money_writer.RE_RECORDED,
                 press=None,
             )
 
@@ -684,7 +685,7 @@ class TestTheRemovedMovementLeavesItsParentsLoadedList:
 
             movement_removal.remove_movements(
                 [payment], seed_user["user"].id,
-                because=match_withdrawal.RE_RECORDED,
+                because=money_writer.RE_RECORDED,
                 press=None,
             )
 

@@ -38,7 +38,7 @@ from app.models.account import AccountAnchorHistory
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import (
-    match_withdrawal,
+    money_writer,
     movement_removal,
     transfer_legs,
     transfer_service,
@@ -439,7 +439,7 @@ class TestTheRemovalActsListIsTheSidesCollection:
             try:
                 movement_removal.remove_movements(
                     [payment], _owner(seed_user),
-                    because=match_withdrawal.RE_RECORDED, press=None,
+                    because=money_writer.RE_RECORDED, press=None,
                 )
                 assert payment not in transfer.expense_movements
                 assert transfer.expense_movements is family

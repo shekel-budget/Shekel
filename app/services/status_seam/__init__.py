@@ -65,10 +65,10 @@ Architecture:
     (``settle_day``, ``cash_ledger``, ``pay_period_service``,
     ``transfer_legs``), the books grade (``planned_rows_books``), whether a
     row is one of a card's own items (``card_item``), the figure
-    and press values (``stated_figure``, ``match_press``), the match
-    withdrawal (``match_withdrawal``) and the one act that takes a movement
-    off the books (``movement_removal``, which reaches
-    ``match_withdrawal``) -- never on the higher-level services
+    and press values (``stated_figure``, ``match_press``), what would come
+    free (``match_withdrawal``), the writer of money that moved
+    (``money_writer``) and the one act that takes a movement off the books
+    (``movement_removal``) -- never on the higher-level services
     that call it (``transaction_service``, ``transfer_service``, the route
     layer, and the loan / paycheck settle paths).  Living below its callers is
     what keeps it free of an import cycle: were the seam in

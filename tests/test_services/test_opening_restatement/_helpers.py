@@ -8,7 +8,7 @@ from decimal import Decimal
 import sqlalchemy as sa
 
 from app.extensions import db as _db
-from app.services import match_withdrawal, movement_removal
+from app.services import money_writer, movement_removal
 from app.services.ledger_lines import linked_key
 from tests._events import events_of
 from tests._ledger_reads import lines_net, unbudgeted_lines
@@ -105,7 +105,7 @@ def _deleted_as_the_door_leaves_it(seed_user, db, period, account, name):
     )
     movement_removal.remove_movements(
         list(txn.entries), seed_user["user"].id,
-        because=match_withdrawal.LEFT_THE_BOOKS,
+        because=money_writer.LEFT_THE_BOOKS,
         press=None,
     )
     txn.is_deleted = True

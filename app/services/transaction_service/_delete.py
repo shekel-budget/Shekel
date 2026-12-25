@@ -126,6 +126,7 @@ from app.services import (
     carry_link,
     definition_delete,
     match_withdrawal,
+    money_writer,
     movement_removal,
 )
 from app.services.match_press import Press
@@ -421,7 +422,7 @@ def delete_transaction(
     # On both arms (rulings R-CC75, R-CC84): a tombstone keeps its place in
     # the table and nothing it held, and counts as gone.
     withdrawn = movement_removal.remove_movements(
-        list(txn.entries), owner_id, because=match_withdrawal.LEFT_THE_BOOKS,
+        list(txn.entries), owner_id, because=money_writer.LEFT_THE_BOOKS,
         press=press, rows_leaving=[txn],
     )
 

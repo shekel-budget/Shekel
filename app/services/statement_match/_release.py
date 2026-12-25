@@ -126,6 +126,7 @@ from app.models.statement_match import (
 from app.models.transaction import Transaction
 from app.services import entry_service, transaction_service
 from app.services.money_moved import Share, payment_of, purchases_of, share_of
+from app.services.money_writer import release
 from app.services.one_time_transfer import remove_one_time_transfer
 from app.utils.log_events import (
     BUSINESS,
@@ -483,7 +484,7 @@ def _remove(row: PlannedRemoval, owner_id: int) -> None:
     purchase now takes that purchase alone off the books
     (``entry_service._doors.delete_entry``).  Neither arm passes a press, so each
     removal is a press of one call naming nothing, which refuses any line it
-    would free (``match_withdrawal.take_out_of_matches``, ruling
+    would free (``money_writer.free_lines``, ruling
     **R-CC127**): a fence the arguments above keep from firing.
 
     **It removes the row it was HANDED, and does not look one up** (finding
@@ -589,36 +590,19 @@ def release_match(
     # BEFORE anything is deleted, so a refusal leaves the act standing -- the
     # discipline :mod:`._accept` states for its own door, kept here without
     # depending on the caller's rollback.
-    planned = planned_removals(match, shares_named((match,))[match.id])
+    named = shares_named((match,))[match.id]
+    planned = planned_removals(match, named)
     if planned.refusal is not None:
         raise ValidationError(planned.refusal)
 
     released = len(match.members)
-    # **A record passes on BEFORE its act goes** (ruling#5259): an act's
-    # records cascade with it, and the ORM deletes every record still in the
-    # act's LOADED list (``passive_deletes`` spares only an unloaded one).
-    # Assigning the record's act alone left it in that list, and the delete
-    # took it (measured 2026-12-21).  So it joins the other act's list, which
-    # sets both columns of its key, the act and its account, and only then
-    # leaves this one's: left first, it is an orphan when joining loads the
-    # other list, and that load's autoflush deletes it (measured too).
-    # Flushed, so the delete below meets a record already moved.  **It says
-    # it was handed** (task#5650): the act taking it over only matched the
-    # transfer, and its card, its Undo and this door's receipt say so.
-    for hand in planned.handed_on:
-        hand.record.inherited = True
-        hand.to.creations.append(hand.record)
-        match.creations.remove(hand.record)
-    if planned.handed_on:
-        db.session.flush()
-    db.session.delete(match)
-    # FLUSHED before the removals, so the act and its members are really gone
-    # before :func:`_remove` reaches the shared transaction delete verb -- whose
-    # own match withdrawal would otherwise depend on autoflush ordering to find
-    # nothing.  A subject belongs to at most one act, so there is nothing else
-    # for it to find; this makes that a property of the code rather than of
-    # SQLAlchemy's flush policy.
-    db.session.flush()
+    # Every record it names leaves at once, so the act goes, and before the
+    # removals: :func:`_remove` reaches the delete verbs, whose own freeing
+    # then finds nothing left to free.
+    release(
+        [share.side.id for share in named],
+        hand_on={hand.record.id: hand.to.id for hand in planned.handed_on},
+    )
     for row in planned.rows:
         _remove(row, owner_id)
     db.session.flush()

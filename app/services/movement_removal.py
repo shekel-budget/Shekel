@@ -31,7 +31,7 @@ and the transfer delete hand this act every movement
 their rows hold, and the worked-out ledger reads the records, so a movement
 deleted here is gone from it with nothing to reverse.
 
-1. **Out of every match** (:func:`app.services.match_withdrawal.take_out_of_matches`),
+1. **Out of every match** (:func:`app.services.money_writer.free_lines`),
    while the movements still exist for their members to be read: an act left
    naming no app row is withdrawn with its freed lines logged, and one keeping
    another row loses this member and turns amber on the register.
@@ -74,8 +74,7 @@ deleted here is gone from it with nothing to reverse.
 as a tombstone or re-derives its figure is the door's;
 this act only takes movements off.  The re-point of a payment onto another
 account is not a removal either -- the movement stays on the books -- so it
-takes only step 1 (``match_withdrawal.withdraw_for_moved_movement``, ruling
-**R-CC46**).
+takes only step 1 (``money_writer.free_lines``, ruling **R-CC46**).
 
 **The doors that are NOT row deletes do not reach a movement at all** (plan
 step ``credit_card:CC-5-4a-4``, rulings **R-CC54**, **R-CC63**..**R-CC65**,
@@ -97,7 +96,7 @@ caller owns the unit of work; it flushes only as step 1's match writes need.
 from __future__ import annotations
 
 from app.extensions import db
-from app.services import match_withdrawal, transfer_legs
+from app.services import money_writer, transfer_legs
 from app.services.match_press import Press
 from app.services.match_withdrawal import MatchWithdrawal
 
@@ -112,7 +111,7 @@ def remove_movements(
     *press* is REQUIRED, a keyword with no default (ruling **R-CC81**): a
     door taking a payment or purchase off the books says what its page named
     before the press, ``None`` for nothing, and step 1 refuses at once
-    a line that page did not name (``match_withdrawal.take_out_of_matches``,
+    a line that page did not name (``money_writer.free_lines``,
     rulings **R-CC127**, **R-CC135**); the press's close compares the save.
     It is the door's rollback that undoes whatever the save wrote before the
     refusal -- as for every refusal raised inside the status seam.
@@ -128,7 +127,7 @@ def remove_movements(
             necessarily the requester, so a companion's delete is filed under
             the books it changed.
         because: The withdrawal event's sentence
-            (``match_withdrawal.LEFT_THE_BOOKS`` / ``RE_RECORDED`` /
+            (``money_writer.LEFT_THE_BOOKS`` / ``RE_RECORDED`` /
             ``UNDONE``).
         press: The save's :class:`~app.services.match_press.Press` (ruling **R-CC135**), over
             what the door's page named; ``None``
@@ -150,10 +149,10 @@ def remove_movements(
             name.
     """
     movements = list(movements)
-    withdrawn = match_withdrawal.take_out_of_matches(
+    withdrawn = money_writer.free_lines(
         [movement.id for movement in movements], owner_id,
         because=because, press=press,
-        rows_leaving=rows_leaving,
+        plans_leaving=rows_leaving,
     )
     for movement in movements:
         # The collection is read FIRST: deleted before the collection is

@@ -39,7 +39,7 @@ from tests._cards import (
     add_card,
     move_definition_to_checking,
 )
-from tests._events import event_of, events_of
+from tests._events import events_of, payment_of
 from tests._test_helpers import add_txn, generate_row_of, make_expense_template
 from tests.test_services.test_card_payment_follows_what_is_owed import _scheduled
 from tests.test_services.test_card_payment_price import _card, _price
@@ -78,7 +78,7 @@ def _paid(row, **kwargs):
 
 def _payment(row):
     """The one payment on *row*, as ``(account id, amount, the day it happened)``."""
-    payment = event_of(row)
+    payment = payment_of(row)
     return (payment.side.account_id, payment.amount, payment.happened_on)
 
 
@@ -131,7 +131,7 @@ class TestPaidWithItsCardPicked:
         ahead = display_today() + timedelta(days=10)
         row = _paid(_groceries(seed_user, seed_periods[0], account=card, due_date=ahead))
 
-        assert event_of(row).happened_on == display_today()
+        assert payment_of(row).happened_on == display_today()
 
     def test_a_bill_inside_the_cards_opening_is_refused(self, seed_user, seed_periods):
         """Dated the day the Visa's books open: inside its opening already, so refused.

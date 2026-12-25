@@ -95,7 +95,7 @@ def _press_as_the_c_key_does(auth_client, row_id):
 
 
 def _payment(row_id):
-    """The row read fresh, and its payment."""
+    """The row read fresh, and its one payment."""
     db.session.expire_all()
     row = db.session.get(Transaction, row_id)
     return row, payment_of(row)
@@ -123,8 +123,8 @@ class TestTheCellSaysPressOrOpen:
         response = _press_as_the_c_key_does(auth_client, row.id)
 
         assert response.status_code == 200
-        _row, movement = _payment(row.id)
-        assert (movement.side.account_id, movement.amount, movement.happened_on) == (
+        _row, payment = _payment(row.id)
+        assert (payment.side.account_id, payment.amount, payment.happened_on) == (
             visa.id, _EIGHT_HUNDRED, display_today(),
         )
 
@@ -233,8 +233,8 @@ class TestTheCellSaysPressOrOpen:
         assert "Groceries is $0.00, so there is nothing to put on the card" in (
             response.get_data(as_text=True)
         )
-        row, movement = _payment(row.id)
-        assert movement is None
+        row, payment = _payment(row.id)
+        assert payment is None
         assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
 
 class TestNoCreditWhereNoneIsOffered:

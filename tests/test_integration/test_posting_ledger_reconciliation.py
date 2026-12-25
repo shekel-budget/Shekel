@@ -36,8 +36,8 @@ independent ways that must all agree:
     either producer or either service helper;
   * **independent cross-table reconciliation** -- the ledger side is the worked-out
     read (``tests/_ledger_reads.py``, step#2913), and the transaction
-    side (``_independent_txn_effect``) reads the ``transfers`` and
-    ``transaction_entries`` tables;
+    side (``paid_transfers_effect``) starts from the ``transfers`` that are Paid
+    and reads what each one moved;
     asserting the two equal reconciles what the read BOOKS against the
     transaction source of truth.  (The transaction side necessarily restates the
     one correct definition of the settled-shadow effect, so it mirrors
@@ -45,8 +45,8 @@ independent ways that must all agree:
     query, are what make the oracle non-tautological -- this layer adds the
     cross-table, whole-DB sweep the literals cannot.)
   * **the records oracle** -- ``tests/_records_oracle.py``'s
-    ``settled_transfer_effect`` must match the hand-computed literals too
-    (``posting_service``'s until task#3132).
+    ``settled_transfer_effect``, which starts from the money, must match the
+    hand-computed literals too (``posting_service``'s until task#3132).
 
 Adversarial cases prove the oracle is not vacuous: a read that loses lines makes
 the per-account reconciliation and the trial balance FAIL -- driven through the real
@@ -63,7 +63,6 @@ from __future__ import annotations
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import case
 
 from app import ref_cache
 from app.enums import StatusEnum
@@ -71,19 +70,19 @@ from app.extensions import db as _db
 from app.models.account import Account
 from app.models.ref import AccountType
 from app.models.scenario import Scenario
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.ledger_lines import linked_key
 from app.utils.balance_predicates import settled_status_ids
 from tests import _ledger_reads
+from tests._events import event_of
 from tests._ledger_reads import (
     account_net,
     budgeted_lines,
     linked_key_of,
     trial_balance,
 )
-from tests._records_oracle import settled_transfer_effect
+from tests._records_oracle import paid_transfers_effect, settled_transfer_effect
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
@@ -97,9 +96,9 @@ from app.models.amount_ownership import AmountOwnership
 # ---------------------------------------------------------------------------
 #
 # The ledger side of this oracle is the worked-out read (``tests/_ledger_reads.py``,
-# step#2913).  The transaction side below reads ``transfers`` and their
-# side records with independently-written SQL, and both are also pinned to
-# hand-computed literals.
+# step#2913).  The transaction side reads the Paid ``transfers`` and what each one
+# moved (``tests/_records_oracle.py``'s ``paid_transfers_effect``), and both are
+# also pinned to hand-computed literals.
 
 
 def _opening_anchor(account_id: int) -> Decimal:
@@ -117,57 +116,6 @@ def _opening_anchor(account_id: int) -> Decimal:
     return cash_ledger.resolve_anchor(
         _db.session.get(Account, account_id),
     ).balance
-
-
-def _independent_txn_effect(account_id: int, scenario_id: int) -> Decimal:
-    """Sum an account's settled transfer-side effect (independent query).
-
-    The balance-side truth the ledger must equal: over the RECORDS on the
-    account filed under a side of a settled (``status.is_settled``),
-    non-deleted transfer in *scenario_id*, add the TRANSFER's settled figure
-    (``budget.transfers.settled_figure``) as ``+figure`` for a to-side record
-    (``income_transfer_id``, money in) and ``-figure`` for a from-side record
-    (``expense_transfer_id``, money out).  The figure is stored once on the
-    transfer since plan step ``balance:X-bi-6-4d-2`` (its 4d-4 half); each
-    side's record carried it until then and states no figure now.  A settled
-    transfer holding no record is a ``$0.00`` close and adds nothing
-    (R-BAL82).  It summed the settled transfer SHADOWS' figures by each
-    shadow's status and type until plan step ``balance:X-bi-6-4d-2`` stopped
-    keeping a shadow's status and moved the record onto the transfer; it
-    reads the transfer's status, figure and the side links by its own SQL
-    now, never through ``transfer_legs``, the producer
-    ``settled_transfer_effect`` joins (ruling R-BAL167 class 4, plan step
-    balance:X-bi-6-4d-2).  Reads the row tables, so asserting it equal to the
-    worked-out net reconciles what the read books against the transaction source
-    of truth.
-    """
-    signed = case(
-        (
-            TransactionEntry.income_transfer_id.isnot(None),
-            Transfer.settled_figure,
-        ),
-        else_=-Transfer.settled_figure,
-    )
-    return (
-        _db.session.query(
-            _db.func.coalesce(_db.func.sum(signed), Decimal("0"))
-        )
-        .select_from(Transfer)
-        .join(
-            TransactionEntry,
-            _db.or_(
-                TransactionEntry.income_transfer_id == Transfer.id,
-                TransactionEntry.expense_transfer_id == Transfer.id,
-            ),
-        )
-        .filter(
-            TransactionEntry.account_id == account_id,
-            Transfer.scenario_id == scenario_id,
-            Transfer.is_deleted.is_(False),
-            Transfer.status_id.in_(settled_status_ids()),
-        )
-        .scalar()
-    )
 
 
 def _assert_full_reconciliation(scenario_id: int) -> None:
@@ -209,7 +157,7 @@ def _assert_full_reconciliation(scenario_id: int) -> None:
     )
     for account_id in account_ids:
         ledger = account_net(_db.session, account_id, scenario_id)
-        effect = _independent_txn_effect(account_id, scenario_id)
+        effect = paid_transfers_effect(account_id, scenario_id)
         opening = _opening_anchor(account_id)
         assert ledger == opening + effect, (
             f"account {account_id}: ledger {ledger} != "
@@ -314,7 +262,7 @@ class TestPerAccountReconciliation:
                 # (b) independent txn-table query == the hand-computed effect
                 #     (the read reconciles to the transaction source of truth
                 #     through the absolute sweep below).
-                assert _independent_txn_effect(
+                assert paid_transfers_effect(
                     account_id, scenario_id,
                 ) == want_effect
                 # (c) the records oracle agrees too.
@@ -359,7 +307,7 @@ class TestPerAccountReconciliation:
                 assert account_net(
                     _db.session, account_id, scenario_id,
                 ) == opening
-                assert _independent_txn_effect(
+                assert paid_transfers_effect(
                     account_id, scenario_id,
                 ) == Decimal("0.00")
             _assert_full_reconciliation(scenario_id)
@@ -415,7 +363,7 @@ class TestPerAccountReconciliation:
                 assert account_net(
                     _db.session, account_id, scenario_id,
                 ) == want_ledger
-                assert _independent_txn_effect(
+                assert paid_transfers_effect(
                     account_id, scenario_id,
                 ) == want_effect
                 assert settled_transfer_effect(
@@ -461,13 +409,14 @@ class TestEverySettledTransferPosts:
             assert len(settled) == 2
             # $100.00 and $250.00, into two accounts: a line of the transfer's own
             # figure on the account it paid, in its paycheck, is its own.
-            assert len({xfer.settled_figure for xfer in settled}) == 2
+            moved = {xfer: event_of(xfer).amount for xfer in settled}
+            assert len(set(moved.values())) == 2
             for xfer in settled:
                 booked = [
                     line for line in budgeted_lines(_db.session, xfer.scenario_id)
                     if line.key == linked_key_of(_db.session, xfer.to_account_id)
                     and line.budgeted_period_id == xfer.pay_period_id
-                    and line.amount == xfer.settled_figure
+                    and line.amount == moved[xfer]
                 ]
                 assert booked, f"settled transfer {xfer.id} books no line"
 

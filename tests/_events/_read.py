@@ -71,6 +71,7 @@ _COLUMNS = (
     "id", "version_id", "description", "owner_id", "user_id", "account_id", "transaction_id",
     "expense_transfer_id", "income_transfer_id", "covers_settlement", "amount", "purchased_on",
     "settled_on", "settled_day_basis_id", "figure_source_id", "reconciled_by_id",
+    "after_balance_id",
 )
 
 
@@ -142,14 +143,18 @@ def _of_a_transfer(transfer_id: int, rows: list[Row]) -> Event:
     """The transfer *rows* store, one row a side.
 
     The amount is the transfer's own column (rulings R-BAL365, R-BAL366): its sides' rows
-    state none.
+    state none.  So is the balance the money had not reached; the one it had not left is on
+    the row of the side it left (step#6528).
     """
     rows = sorted(rows, key=lambda row: row.expense_transfer_id is None)
     assert [row.expense_transfer_id for row in rows] == [transfer_id, None], (
         f"transfer {transfer_id} is stored with the sides {rows}, not one on each account"
     )
-    figure = db.session.execute(
-        select(_TRANSFERS.settled_figure, MovementFigureSource.name)
+    stored = db.session.execute(
+        select(
+            _TRANSFERS.settled_figure, _TRANSFERS.after_balance_id,
+            MovementFigureSource.name.label("source"),
+        )
         .select_from(Transfer.__table__)
         .outerjoin(
             MovementFigureSource,
@@ -157,7 +162,10 @@ def _of_a_transfer(transfer_id: int, rows: list[Row]) -> Event:
         )
         .where(_TRANSFERS.id == transfer_id)
     ).one()
-    sides = tuple(Side(row.account_id, row.reconciled_by_id, _bank_day(row)) for row in rows)
+    sides = tuple(
+        Side(row.account_id, row.reconciled_by_id, _bank_day(row), after_balance_id=not_in)
+        for row, not_in in zip(rows, (rows[0].after_balance_id, stored.after_balance_id))
+    )
     if all(side.held_bank_day.known is HowKnown.WORKED_OUT for side in sides):
         # The day the money left, and not a day the two share: a card counts a payment
         # sent late from its due date (ruling#4906).
@@ -169,7 +177,9 @@ def _of_a_transfer(transfer_id: int, rows: list[Row]) -> Event:
         kind=Kind.TRANSFER,
         description=rows[0].description,
         sides=sides,
-        shares=(Share(Plan(transfer_id, is_transfer=True), figure[0], _SAID[figure[1]]),),
+        shares=(Share(
+            Plan(transfer_id, is_transfer=True), stored.settled_figure, _SAID[stored.source],
+        ),),
         held_happened_on=happened_on,
     )
 

@@ -96,6 +96,7 @@ from app.services import (
 )
 from app.services.pay_calendar import calendar_for
 from app.services.pay_period_change import PaydayBatch
+from app.services.pay_period_lines import LinesPlan
 from app.services.pay_period_locks import classify_schedule_locks
 from app.utils.dates import display_today
 
@@ -517,7 +518,9 @@ def regenerate_pay_periods(
             ``confirm_discard`` is False.
         ValidationError: ``new_start_date`` falls before the forward-only
             floor or at or past the plan's second projected payday
-            (``record_paydays``' two bounds).
+            (``record_paydays``' two bounds), or an item holding money carried
+            into it would become a bill
+            (:func:`~app.services.pay_period_gates.gate_envelopes_made_bills`).
     """
     # The whole rebuild -- boundary computation through the truncate +
     # regenerate -- runs under the owner's write lock, which this door's one
@@ -544,15 +547,22 @@ def regenerate_pay_periods(
     kept = pay_period_gates.regenerate_keep_through_period(saved, locks, as_of)
     # ONE write (plan step C3-b): the gate decides WHICH periods may go, and the writer
     # carries the delete out beside the create, so every refusal is asked of the payday
-    # set the operation leaves behind.  What would be LOST is asked of the finished plan,
-    # after those refusals, since only the plan knows which bills it keeps.
+    # set the operation leaves behind.  What the bills it keeps become, and what would be
+    # LOST, are asked of the finished plan after those refusals, since only the plan knows
+    # them.  The one no owner can agree to comes first, so nobody confirms a loss and is
+    # then refused.
     doomed = pay_period_gates.gate_unlocked_tail(saved, kept, locks)
+
+    def _approve(lines: LinesPlan) -> None:
+        """Refuse *lines*, or raise to ask the owner."""
+        pay_period_gates.gate_envelopes_made_bills(lines)
+        pay_period_gates.gate_lost_items(
+            calendar, doomed, confirm_discard, lines.kept_ids,
+        )
+
     return pay_period_write.rebuild_paydays(
         user_id, PaydayBatch(new_start_date, num_periods, rhythm),
-        {period.period_id for period in doomed},
-        lambda lines: pay_period_gates.gate_lost_items(
-            calendar, doomed, confirm_discard, lines.kept_ids,
-        ),
+        {period.period_id for period in doomed}, _approve,
     )
 
 
@@ -604,7 +614,7 @@ def reset_pay_periods(user_id, new_start_date, num_periods, rhythm):
          triggers still fire.  Anchor history does not go (ruling R-EO), and
          neither do the recurrence rules: one that repeats by paycheck starts on
          the payday that took its old start's place
-         (``pay_period_lines.PaydayMove``), or keeps a
+         (``payday_move.PaydayMove``), or keeps a
          start before them all.  Every era goes too, by the
          writer's own rule rather than a cascade (plan step C17-a).
       4. Generate the fresh schedule from ``new_start_date``, minting its

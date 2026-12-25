@@ -12,11 +12,11 @@ from app.models.salary_profile import SalaryProfile
 from app.models.salary_raise import SalaryRaise
 from app.models.savings_goal import SavingsGoal
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import transaction_service
+from tests._events import event as moved_event
 
 from ._helpers import (
     _bump_version_outside_session,
@@ -650,8 +650,8 @@ class TestTransactionEntryStaleFormPrevention:
                 seed_user, seed_periods[0],
             )
             entry = _make_entry(txn.id)
-            entry_id = entry.id
-            v0 = entry.version_id
+            entry_id = entry.ref
+            v0 = entry.record.version
 
             response = auth_client.patch(
                 f"/transactions/{txn.id}/entries/{entry_id}",
@@ -666,17 +666,17 @@ class TestTransactionEntryStaleFormPrevention:
                     # produce would make it about something else.
                     "direction": "charge",
                     "description": "Walmart",
-                    "purchased_on": entry.purchased_on.isoformat(),
+                    "purchased_on": entry.happened_on.isoformat(),
                     "version_id": str(v0),
                 },
             )
 
             assert response.status_code == 200, response.data
             db.session.expire_all()
-            persisted = db.session.get(TransactionEntry, entry_id)
+            persisted = moved_event(entry_id)
             assert persisted.amount == Decimal("30.00")
             assert persisted.description == "Walmart"
-            assert persisted.version_id == v0 + 1
+            assert persisted.record.version == v0 + 1
 
     def test_returns_409_on_stale_version(
         self, app, auth_client, seed_user, seed_periods,
@@ -687,16 +687,14 @@ class TestTransactionEntryStaleFormPrevention:
                 seed_user, seed_periods[0],
             )
             entry = _make_entry(txn.id)
-            entry_id = entry.id
-            stale = entry.version_id
+            entry_id = entry.ref
+            stale = entry.record.version
 
             _bump_version_outside_session(
                 "budget", "transaction_entries", entry_id,
             )
             db.session.expire_all()
-            amount_before = db.session.get(
-                TransactionEntry, entry_id,
-            ).amount
+            amount_before = moved_event(entry_id).amount
 
             response = auth_client.patch(
                 f"/transactions/{txn.id}/entries/{entry_id}",
@@ -704,7 +702,7 @@ class TestTransactionEntryStaleFormPrevention:
                     "amount": "9999.99",
                     "amount_as_rendered": "250.00",
                     "description": "Should Not Apply",
-                    "purchased_on": entry.purchased_on.isoformat(),
+                    "purchased_on": entry.happened_on.isoformat(),
                     "version_id": str(stale),
                 },
             )
@@ -714,5 +712,5 @@ class TestTransactionEntryStaleFormPrevention:
             assert "changed by another action" in body.lower()
 
             db.session.expire_all()
-            persisted = db.session.get(TransactionEntry, entry_id)
+            persisted = moved_event(entry_id)
             assert persisted.amount == amount_before

@@ -17,7 +17,7 @@ from app.models.account import AccountAnchorHistory
 from app.services import transaction_service
 from app.services.ledger_lines import category_key, linked_key
 from app.utils.balance_predicates import balance_excluded_status_ids
-from tests._events import bought, reopened
+from tests._events import bought, events_of, purchases_of, reopened
 from tests._ledger_reads import (
     account_net,
     budgeted_nets_by_period,
@@ -249,7 +249,7 @@ class TestRevertedTransactionReconcilesAtZero:
             assert ledger_net(
                 _db.session, groceries_counter, scenario_id,
             ) == Decimal("0.00")
-            assert txn.covering_movements == []
+            assert not events_of(txn)
             _assert_full_reconciliation(scenario_id)
 
 
@@ -370,8 +370,8 @@ class TestACancelledEnvelopesDatedPurchaseStillCounts:
             assert _signed_cash_effect(txn) == Decimal("-40.00")
 
             txn = cancelled_by_hand(db.session, txn)
-            (purchase,) = txn.purchases
-            assert purchase.settled_on == posted_on  # still dated
+            (purchase,) = purchases_of(txn)
+            assert purchase.side.bank_day.day == posted_on  # still dated
             assert txn.status_id in balance_excluded_status_ids()
 
             assert _signed_cash_effect(txn) == Decimal("-40.00")
@@ -437,8 +437,8 @@ class TestASettledEnvelopesUndatedPurchasePostsNothing:
             db.session.commit()
             assert txn.status.is_settled
             assert txn.covering_movements == []
-            (purchase,) = txn.purchases
-            assert purchase.settled_on is None
+            (purchase,) = purchases_of(txn)
+            assert purchase.side.bank_day is None
 
             _assert_full_reconciliation(scenario_id)
             assert _independent_movement_effect(

@@ -88,8 +88,12 @@ Gas from "back to checking" to "carries over" would bring back what every past p
 left.
 
 **A change of the setting is kept by its date, not by a paycheck.** A paycheck reads the latest
-change dated on or before its own first day, so a schedule change that re-creates future paychecks
-drops none of them.
+change dated on or before its own first day, so re-creating future paychecks drops none of them. The
+date is the first day of the paycheck it starts with, so when that paycheck is paid on another day
+the change's date moves with it (step#6852, `PaydayMove.day_taking`): Jun 19's, paid Jun 18 before
+the holiday, starts Jun 18. When how often they are paid changes, no new paycheck is the old one,
+and the date stays. A later schedule change can then bring one change to the next one's day or past
+it, and that one alone is dropped: the next is the owner's last word.
 
 **The choice names a paycheck, so it goes with it.** A schedule change that would drop one asks
 first, as it does for a row the owner moved (`app/services/pay_period_gates.py`,

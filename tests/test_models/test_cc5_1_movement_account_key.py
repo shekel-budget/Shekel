@@ -47,7 +47,7 @@ from tests._card_items import (
     down_past_the_card_items,
     up_past_the_card_items,
 )
-from tests._events import bought
+from tests._events import bought, events_of, payment_of
 from tests._test_helpers import (
     create_savings_account,
     generate_row_of,
@@ -207,8 +207,8 @@ class TestTheRevisionRoundTrips:
             bought(row, Decimal(amount), row.pay_period.start_date)
         db.session.commit()
         ids_by_row = {
-            mine.id: [e.id for e in mine.entries],
-            theirs.id: [e.id for e in theirs.entries],
+            mine.id: [one.ref for one in events_of(mine)],
+            theirs.id: [one.ref for one in events_of(theirs)],
         }
         my_owner, their_owner = seed_user["user"].id, seed_second_user["user"].id
         assert my_owner != their_owner, (
@@ -343,8 +343,7 @@ class TestTheDoorsStateTheOwner:
             transaction_service.settle_transaction(row)
             db.session.flush()
 
-            movements = row.covering_movements
-            assert len(movements) == 1
-            assert movements[0].owner_id == row.user_id
-            assert movements[0].account_id == row.account_id
+            payment = payment_of(row)
+            assert payment.record.owner_id == row.user_id
+            assert payment.side.account_id == row.account_id
             db.session.rollback()

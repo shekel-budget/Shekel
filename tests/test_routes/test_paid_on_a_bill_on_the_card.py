@@ -26,7 +26,7 @@ from app.models.transaction import Transaction
 from app.services.grid_view_service import drawn_status
 from app.utils.dates import display_today
 from tests._cards import DRAWN_CREDIT, DRAWN_PAID, add_card
-from tests._events import payment_of
+from tests._events import events_of, payment_of
 from tests._form_controls import press
 from tests._test_helpers import add_txn, generate_row_of, make_expense_template
 from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import _popover, _the_save
@@ -48,11 +48,11 @@ def _bill(seed_user, period, account):
 
 
 def _payment(row_id):
-    """The row read fresh, and its covering movement as ``(account id, settled on)``."""
+    """The row read fresh, and its payment as ``(account id, day)``."""
     db.session.expire_all()
     row = db.session.get(Transaction, row_id)
-    movement = payment_of(row)
-    return row, (movement.side.account_id, movement.happened_on)
+    payment = payment_of(row)
+    return row, (payment.side.account_id, payment.happened_on)
 
 
 class TestEveryPaidDoor:
@@ -192,4 +192,4 @@ class TestCreditOffersAnotherCard:
         db.session.expire_all()
         row = db.session.get(Transaction, row.id)
         assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-        assert not row.entries
+        assert not events_of(row)

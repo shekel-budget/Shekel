@@ -319,8 +319,7 @@ class TestTheSave:
         """No status posted: 200, the same $800.00 movement on the Visa, drawn CC."""
         card, row = _on_the_card(seed_user, seed_periods_today)
         before = _fresh(row.id)
-        movement = payment_of(before)
-        snapshot = (before.version_id, movement.ref, movement.amount, before.settled_on)
+        snapshot = (before.version_id, payment_of(before), before.settled_on)
         payload = _the_save(_popover(auth_client, row.id))
         assert "status_id" not in payload
         assert payload["tender_account_id"] == str(card.id)
@@ -329,10 +328,10 @@ class TestTheSave:
 
         assert response.status_code == 200
         after = _fresh(row.id)
-        movement = payment_of(after)
+        payment = payment_of(after)
         assert after.status_id == _status(StatusEnum.DONE)
-        assert movement.side.account_id == card.id
-        assert (after.version_id, movement.ref, movement.amount, after.settled_on) == snapshot
+        assert payment.side.account_id == card.id
+        assert (after.version_id, payment, after.settled_on) == snapshot
         assert "st-credit" in response.get_data(as_text=True)
 
     @pytest.mark.parametrize("names", ["checking", "savings"])
@@ -348,7 +347,9 @@ class TestTheSave:
         savings = add_savings(seed_user)
         db.session.commit()
         account = seed_user["account"] if names == "checking" else savings
-        moved_on = _fresh(row.id).settled_on
+        before = _fresh(row.id)
+        moved_on = payment_of(before).happened_on
+        assert before.settled_on == moved_on
         payload = _the_save(_popover(auth_client, row.id))
         payload["tender_account_id"] = str(account.id)
 
@@ -356,9 +357,10 @@ class TestTheSave:
 
         assert response.status_code == 200
         after = _fresh(row.id)
-        movement = payment_of(after)
-        assert (after.status_id, after.settled_on) == (_status(StatusEnum.DONE), moved_on)
-        assert (movement.side.account_id, movement.amount) == (account.id, _EIGHT_HUNDRED)
+        payment = payment_of(after)
+        assert after.status_id == _status(StatusEnum.DONE)
+        assert after.settled_on == payment.happened_on == moved_on
+        assert (payment.side.account_id, payment.amount) == (account.id, _EIGHT_HUNDRED)
         assert drawn_status(after) == DRAWN_PAID
         assert "st-credit" not in response.get_data(as_text=True)
 
@@ -375,10 +377,10 @@ class TestTheSave:
 
         assert response.status_code == 200
         after = _fresh(row.id)
-        movement = payment_of(after)
+        payment = payment_of(after)
         assert after.notes == "Visa statement"
         assert after.status_id == _status(StatusEnum.DONE)
-        assert (movement.side.account_id, movement.amount) == (card.id, Decimal("805.00"))
+        assert (payment.side.account_id, payment.amount) == (card.id, Decimal("805.00"))
 
 
     def test_a_corrected_day_saves_on_the_card(
@@ -399,10 +401,10 @@ class TestTheSave:
 
         assert response.status_code == 200
         after = _fresh(row.id)
-        movement = payment_of(after)
-        assert after.settled_on == day_before
+        payment = payment_of(after)
+        assert after.settled_on == payment.happened_on == day_before
         assert after.status_id == _status(StatusEnum.DONE)
-        assert (movement.side.account_id, movement.amount) == (card.id, _EIGHT_HUNDRED)
+        assert (payment.side.account_id, payment.amount) == (card.id, _EIGHT_HUNDRED)
 
 
 class TestTheMobileCardAndThePlanRow:

@@ -46,6 +46,7 @@ from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _chosen,
     _List,
+    _not_yet_in,
     _said,
     _typed,
 )
@@ -265,7 +266,7 @@ class TestTheCardsBalance:
         assert drawn.status_code == 200
         db.session.refresh(owner.payment)
         assert owner.payment.notes == "From the savings"
-        assert owner.payment.after_balance_id is None and balance is not None
+        assert _not_yet_in(owner.payment, owner.card) is None and balance is not None
 
         owner.matches(owner.card, owner.line(owner.card))
 
@@ -304,7 +305,7 @@ class TestADayHeTypes:
         assert (
             "A payment sent Jan 19 cannot be in the balance you typed for Jan 17"
         ) in response.get_data(as_text=True)
-        assert owner.payment.after_balance_id == balance
+        assert _not_yet_in(owner.payment, owner.card) == balance
 
     @pytest.mark.parametrize("dated", [True, False])
     def test_nor_a_later_day_the_card_takes_from_checking(self, owner, dated):
@@ -325,7 +326,7 @@ class TestADayHeTypes:
         assert (
             "A payment sent Jan 20 cannot be in the balance you typed for Jan 17"
         ) in response.get_data(as_text=True)
-        assert owner.payment.after_balance_id == balance
+        assert _not_yet_in(owner.payment, owner.card) == balance
 
         owner.presses("Save", settled_on_to="2026-01-17", **says)
         assert owner.owes(17, 22) == ["800.00", "800.00"]

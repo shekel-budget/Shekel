@@ -52,6 +52,7 @@ from app.exceptions import (
     PayPeriodDiscardRequired,
     PayPeriodLocked,
     PayPeriodRemovalRefused,
+    ValidationError,
 )
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
@@ -63,9 +64,14 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import pay_period_discards, pay_period_locks, pay_period_service
 from app.services._recurrence_common import log_resource_access_denied
+from app.services.leftover_setting_service import (
+    rebuild_refusal,
+    what_only_an_envelope_holds,
+)
 from app.services.loan_loaders import load_standing_loan_assertions
 from app.services.money_moved import moved_for_owner
 from app.services.pay_calendar import DerivedPeriod, PayCalendar, PeriodWindow
+from app.services.pay_period_lines import LinesPlan
 from app.services.pay_period_locks import PeriodLockReason
 from app.services.scenario_resolver import get_baseline_scenario
 from app.utils.log_events import ACCESS, EVT_RESOURCE_NOT_FOUND, log_event
@@ -260,6 +266,26 @@ def gate_lost_items(
     )
     if lost > 0:
         raise PayPeriodDiscardRequired(lost)
+
+
+def gate_envelopes_made_bills(lines: LinesPlan) -> None:
+    """Refuse a rebuild that would make a bill of a row only an envelope can be.
+
+    **The third door of one rule** (a Decision on step#6852): saving an item's answer and
+    moving its row by hand refuse this too.  Paid on the bill would record the money carried
+    into it as part of what the bill cost: $147.90 for one of $100.00.  No owner can agree to
+    a wrong amount, so it is refused, where a lost item is asked about.
+
+    Args:
+        lines: What the rebuild does to the owner's recurring definitions.
+
+    Raises:
+        ValidationError: Naming the first such row by its new paycheck, and the way out.
+    """
+    for bill in sorted(lines.made_bills(), key=lambda bill: (bill.payday, bill.row.id)):
+        held = what_only_an_envelope_holds(bill.row)
+        if held is not None:
+            raise ValidationError(rebuild_refusal(bill.row, held, bill.payday))
 
 
 def gate_removable_head(

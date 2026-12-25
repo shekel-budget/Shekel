@@ -71,7 +71,7 @@ def _credit_button(html):
 
 
 def _read(row_id):
-    """The row read fresh, and its payment."""
+    """The row read fresh, and its payment, or ``None``."""
     db.session.expire_all()
     row = db.session.get(Transaction, row_id)
     return row, payment_of(row)
@@ -90,9 +90,9 @@ class TestWhatThePressPosts:
         ).send(auth_client)
 
         assert response.status_code == 200
-        row, movement = _read(row.id)
+        row, payment = _read(row.id)
         assert row.settled_on == _JAN_5
-        assert (movement.side.account_id, movement.happened_on, movement.amount) == (
+        assert (payment.side.account_id, payment.happened_on, payment.amount) == (
             visa.id, _JAN_5, _EIGHT_HUNDRED,
         )
 
@@ -106,7 +106,8 @@ class TestWhatThePressPosts:
         ).send(auth_client)
 
         assert response.status_code == 200
-        assert _read(row.id)[0].settled_on == _JAN_3
+        row, payment = _read(row.id)
+        assert row.settled_on == payment.happened_on == _JAN_3
 
     def test_the_card_picked_is_the_card(self, auth_client, seed_user, seed_periods):
         """The Visa and the Amex, the Amex picked: the $800.00 is on the Amex."""
@@ -138,8 +139,8 @@ class TestWhatThePressPosts:
 
         assert response.status_code == 422
         assert "Not a valid date" in response.get_data(as_text=True)
-        row, movement = _read(row.id)
-        assert movement is None
+        row, payment = _read(row.id)
+        assert payment is None
         assert row.settled_on is None
 
     def test_another_owner_s_card_is_not_found(
@@ -163,8 +164,8 @@ class TestWhatThePressPosts:
         assert _read(row.id)[1] is None
         asked.posted["credit_card_account_id"] = [str(visa.id)]
         assert asked.send(auth_client).status_code == 200
-        movement = _read(row.id)[1]
-        assert (movement.side.account_id, movement.amount) == (visa.id, Decimal("64.12"))
+        payment = _read(row.id)[1]
+        assert (payment.side.account_id, payment.amount) == (visa.id, Decimal("64.12"))
 
 
 class TestThePopoverSaysItsDayAndCard:
@@ -240,8 +241,8 @@ class TestThePopoverSaysItsDayAndCard:
 
         assert response.status_code == 400
         assert "nothing to put on the card" in response.get_data(as_text=True)
-        row, movement = _read(row.id)
-        assert movement is None
+        row, payment = _read(row.id)
+        assert payment is None
         assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
 
     def test_a_settled_row_draws_no_credit_press(self, auth_client, seed_user, seed_periods):
@@ -270,8 +271,9 @@ class TestCreditsOwnDoorReadsNoBox:
         )
 
         assert response.status_code == 200
-        row, movement = _read(row.id)
-        assert (movement.side.account_id, row.settled_on) == (visa.id, _JAN_3)
+        row, payment = _read(row.id)
+        assert row.settled_on == _JAN_3
+        assert (payment.side.account_id, payment.happened_on) == (visa.id, _JAN_3)
 
     def test_a_card_sent_is_not_read(self, auth_client, seed_user, seed_periods):
         """Two cards, the Amex named: refused as a press that names none, nothing written."""
@@ -291,8 +293,8 @@ class TestCreditsOwnDoorReadsNoBox:
         assert "You have 2 credit cards: pick the one Groceries went on." in (
             response.get_data(as_text=True)
         )
-        row, movement = _read(row.id)
-        assert movement is None
+        row, payment = _read(row.id)
+        assert payment is None
         assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
 
 
@@ -311,6 +313,6 @@ class TestThePressMadeTwice:
         for _ in range(2):
             assert auth_client.post(f"/transactions/{row.id}/mark-credit").status_code == 200
 
-        row, movement = _read(row.id)
-        assert row.settled_on == _JAN_3
-        assert (movement.side.account_id, movement.amount) == (visa.id, _EIGHT_HUNDRED)
+        row, payment = _read(row.id)
+        assert row.settled_on == payment.happened_on == _JAN_3
+        assert (payment.side.account_id, payment.amount) == (visa.id, _EIGHT_HUNDRED)

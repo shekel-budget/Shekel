@@ -544,8 +544,7 @@ def open_books_before_the_first_assertion(
     from app.extensions import db
     from app.models.account import Account, AccountAnchorHistory
     from app.models.pay_period import PayPeriod
-    from app.models.transaction import Transaction
-    from app.models.transaction_entry import TransactionEntry
+    from app.services.cash_ledger import earliest_recorded_movement_day
 
     db_session.flush()
     earliest_assertion = (
@@ -563,10 +562,7 @@ def open_books_before_the_first_assertion(
         also_before,
         db_session.query(db.func.min(PayPeriod.start_date))
         .filter(PayPeriod.user_id == owner_id).scalar(),
-        db_session.query(db.func.min(Transaction.settled_on))
-        .filter(Transaction.account_id == account.id).scalar(),
-        db_session.query(db.func.min(TransactionEntry.settled_on))
-        .filter(TransactionEntry.account_id == account.id).scalar(),
+        earliest_recorded_movement_day(account.id),
     ):
         if value is not None:
             candidates.append(value)

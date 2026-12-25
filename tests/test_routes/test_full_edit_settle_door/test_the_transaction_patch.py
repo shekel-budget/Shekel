@@ -15,7 +15,7 @@ from app.services.row_valuation import settled_figure
 from app.services.settle_day import recorded_settle_day
 from app.utils.dates import display_today
 from tests._ledger_reads import net_booked_by_day
-from tests._events import in_balance
+from tests._events import events_of, in_balance, payment_of
 from tests._test_helpers import (
     an_asserted_day,
     an_entered_day,
@@ -69,7 +69,8 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
             db.session.expire_all()
             settled = db.session.get(Transaction, txn_id)
             assert settled_figure(settled) == Decimal("500.00")
-            day = settled.settled_on
+            day = payment_of(settled).happened_on
+            assert settled.settled_on == day
 
             response = auth_client.patch(
                 f"/transactions/{txn_id}",
@@ -90,7 +91,7 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
                 MovementFigureSourceEnum.TYPED
             )
             assert reloaded.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert reloaded.settled_on == day, (
+            assert reloaded.settled_on == payment_of(reloaded).happened_on == day, (
                 "a figure correction moved the day the money moved"
             )
             assert net_booked_by_day(
@@ -124,7 +125,7 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
             db.session.expire_all()
             first = db.session.get(Transaction, txn_id)
             assert settled_figure(first) == Decimal("245.32")
-            day = first.settled_on
+            day = payment_of(first).happened_on
 
             assert auth_client.patch(
                 f"/transactions/{txn_id}",
@@ -351,7 +352,7 @@ class TestAChangedFigureBesideARevert:
             assert after.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             # The echoed figure asserted nothing: the payment went (step#6229).
             assert after.settled_on is None
-            assert after.entries == []
+            assert not events_of(after)
             assert status_seam.recorded_settlement(after) is None
 
 

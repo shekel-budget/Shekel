@@ -13,11 +13,11 @@ from app.models.user import User, UserSettings
 from app.services.auth_service import hash_password
 from app.services import account_service
 
+from tests._events import bought
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
     one_off_row_of,
-    purchase_row,
     record_paydays_across_a_hole,
     rhythm_of,
 )
@@ -37,7 +37,7 @@ _POSTED_AFTER_THE_STATEMENT = date(2026, 1, 12)
 
 
 def _add_entry(txn, amount, description, purchased_on=date(2026, 1, 5), bank_day=None):
-    """Record a purchase, commit it and return its stored row.
+    """Record a purchase, commit it and return it.
 
     Args:
         txn: Parent Transaction object.
@@ -47,9 +47,9 @@ def _add_entry(txn, amount, description, purchased_on=date(2026, 1, 5), bank_day
         bank_day: The day the bank took it; ``None`` where that is not known yet.
 
     Returns:
-        Committed TransactionEntry object.
+        The purchase, as an :class:`~tests._events.Event`.
     """
-    entry = purchase_row(
+    entry = bought(
         txn, Decimal(amount), purchased_on, bank_day=bank_day, description=description,
     )
     db.session.commit()

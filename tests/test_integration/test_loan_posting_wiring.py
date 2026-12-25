@@ -44,6 +44,7 @@ from app.services import (
 )
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.ledger_lines import loan_key
+from tests._events import events_of
 from tests._ledger_reads import (
     account_net,
     budgeted_lines,
@@ -56,7 +57,6 @@ from tests._test_helpers import (
     create_settled_transfer,
     freeze_today,
     SPLIT_LOAN,
-    transfer_side_record,
 )
 
 # The shared synthetic split-loan fixture ($250,000 @ 6%, trued up to $100,000 --
@@ -370,10 +370,7 @@ class TestRestore:
             db.session.commit()
             assert xfer.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             assert xfer.is_deleted is False
-            for account_id in (xfer.from_account_id, xfer.to_account_id):
-                assert transfer_side_record(
-                    _db.session, xfer.id, account_id,
-                ) is None, "a restored plan holds no payment record"
+            assert not events_of(xfer), "a restored plan has moved nothing"
             assert account_net(
                 _db.session, loan.id, scenario_id,
             ) == Decimal("-100000.00")

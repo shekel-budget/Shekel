@@ -11,7 +11,7 @@ from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
 
-from tests._events import paid, reopened
+from tests._events import events_of, paid, payment_of, reopened
 from tests._ledger_reads import (
     account_net,
     budgeted_nets_by_day,
@@ -22,6 +22,18 @@ from tests._test_helpers import (
     field_is_disabled,
     one_off_row_of,
 )
+
+
+def _paid_on(txn):
+    """The day the paid bill *txn* was paid, which its own row and its payment both keep."""
+    day = payment_of(txn).happened_on
+    assert txn.settled_on == day, f"the bill says {txn.settled_on} and its payment {day}"
+    return day
+
+
+def _has_no_day(txn):
+    """Whether *txn* holds no payment and its own row keeps no day."""
+    return not events_of(txn) and txn.settled_on is None
 
 
 class TestSettleDayLifecycle:
@@ -73,25 +85,25 @@ class TestSettleDayLifecycle:
         """POST /transactions/<id>/mark-done records the settle day for expenses."""
         with app.app_context():
             txn = self._create_test_txn(seed_user, seed_periods_today)
-            assert txn.settled_on is None
+            assert _has_no_day(txn)
 
             response = auth_client.post(f"/transactions/{txn.id}/mark-done")
             assert response.status_code == 200
 
             db.session.refresh(txn)
-            assert txn.settled_on == display_today()
+            assert _paid_on(txn) == display_today()
 
     def test_settle_day_set_on_mark_received(self, app, auth_client, seed_user, seed_periods_today):
         """POST /transactions/<id>/mark-done records the settle day for income."""
         with app.app_context():
             txn = self._create_income_txn(seed_user, seed_periods_today)
-            assert txn.settled_on is None
+            assert _has_no_day(txn)
 
             response = auth_client.post(f"/transactions/{txn.id}/mark-done")
             assert response.status_code == 200
 
             db.session.refresh(txn)
-            assert txn.settled_on == display_today()
+            assert _paid_on(txn) == display_today()
 
     def test_settle_day_cleared_on_status_revert(self, app, auth_client, seed_user, seed_periods_today):
         """PATCH /transactions/<id> reverting to Projected clears the settle day."""
@@ -104,7 +116,7 @@ class TestSettleDayLifecycle:
             # Mark done to record the settle day.
             auth_client.post(f"/transactions/{txn.id}/mark-done")
             db.session.refresh(txn)
-            assert txn.settled_on is not None
+            assert _paid_on(txn) == display_today()
 
             # Revert to projected via PATCH.
             projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
@@ -115,7 +127,7 @@ class TestSettleDayLifecycle:
             assert response.status_code == 200
 
             db.session.refresh(txn)
-            assert txn.settled_on is None
+            assert _has_no_day(txn)
 
     def test_re_mark_after_a_revert_sets_a_fresh_settle_day(self, app, auth_client, seed_user, seed_periods_today):
         """Mark done, revert to projected, mark done again -- the day is set both times.
@@ -136,7 +148,7 @@ class TestSettleDayLifecycle:
             # First mark done.
             auth_client.post(f"/transactions/{txn.id}/mark-done")
             db.session.refresh(txn)
-            assert txn.settled_on == display_today()
+            assert _paid_on(txn) == display_today()
 
             # Revert to projected.
             projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
@@ -145,13 +157,13 @@ class TestSettleDayLifecycle:
                 data={"status_id": str(projected_id)},
             )
             db.session.refresh(txn)
-            assert txn.settled_on is None
+            assert _has_no_day(txn)
 
             # Mark done again -- a FIRST entry into the settled band, because
             # the revert cleared the day, so the seam stamps today afresh.
             auth_client.post(f"/transactions/{txn.id}/mark-done")
             db.session.refresh(txn)
-            assert txn.settled_on == display_today()
+            assert _paid_on(txn) == display_today()
 
     def test_settle_day_not_set_on_non_settling_status_change(
         self, app, auth_client, seed_user, seed_periods_today
@@ -159,13 +171,13 @@ class TestSettleDayLifecycle:
         """POST /transactions/<id>/cancel records no settle day."""
         with app.app_context():
             txn = self._create_test_txn(seed_user, seed_periods_today)
-            assert txn.settled_on is None
+            assert _has_no_day(txn)
 
             response = auth_client.post(f"/transactions/{txn.id}/cancel")
             assert response.status_code == 200
 
             db.session.refresh(txn)
-            assert txn.settled_on is None
+            assert _has_no_day(txn)
 
     def test_settle_day_preserved_on_non_status_update(
         self, app, auth_client, seed_user, seed_periods_today
@@ -200,7 +212,7 @@ class TestSettleDayLifecycle:
             # Mark done to record the settle day.
             auth_client.post(f"/transactions/{txn.id}/mark-done")
             db.session.refresh(txn)
-            assert txn.settled_on == display_today()
+            assert _paid_on(txn) == display_today()
 
             # Undone and paid again a week back, so the assertions below start
             # from the state a genuinely week-old settle is really in.
@@ -225,9 +237,9 @@ class TestSettleDayLifecycle:
             db.session.expire_all()
             txn = db.session.get(Transaction, txn.id)
             assert txn.notes == "Reconciled against statement"
-            assert txn.settled_on == settled_a_week_ago, (
+            assert _paid_on(txn) == settled_a_week_ago, (
                 "A notes-only edit re-dated the settle: "
-                f"{settled_a_week_ago} -> {txn.settled_on} (finding N-146)."
+                f"{settled_a_week_ago} -> {_paid_on(txn)} (finding N-146)."
             )
             assert _ledger_days() == days_before, (
                 "A notes-only edit moved the posted ledger: "
@@ -267,7 +279,7 @@ class TestSettleDayLifecycle:
             resp1 = auth_client.post(f"/transactions/{txn.id}/mark-done")
             assert resp1.status_code == 200
             db.session.refresh(txn)
-            assert txn.settled_on == display_today()
+            assert _paid_on(txn) == display_today()
 
             # Undone and paid again a week back.  Writing the row's day directly
             # would leave the movement dated today and the ledger assertion below
@@ -289,9 +301,9 @@ class TestSettleDayLifecycle:
             db.session.expire_all()
             txn = db.session.get(Transaction, txn.id)
 
-            assert txn.settled_on == settled_a_week_ago, (
+            assert _paid_on(txn) == settled_a_week_ago, (
                 "A replayed mark-done re-dated the settle: "
-                f"{settled_a_week_ago} -> {txn.settled_on} (finding N-146)."
+                f"{settled_a_week_ago} -> {_paid_on(txn)} (finding N-146)."
             )
             assert _ledger_days() == days_before, (
                 "The replayed mark-done moved the posted ledger: "
@@ -321,7 +333,7 @@ class TestSettleDayLifecycle:
         txn = self._create_test_txn(seed_user, seed_periods_today)
         paid(txn, on=day)
         db.session.commit()
-        assert txn.settled_on == day
+        assert _paid_on(txn) == day
         assert self._net_by_day(txn.id) == {day: Decimal("100.00")}, (
             "fixture did not book its expense at the settle day"
         )
@@ -354,7 +366,7 @@ class TestSettleDayLifecycle:
 
             db.session.expire_all()
             txn = db.session.get(Transaction, txn.id)
-            assert txn.settled_on == corrected_day
+            assert _paid_on(txn) == corrected_day
 
             # The WHOLE effect must now sit at the corrected day and nothing at
             # the original.
@@ -425,7 +437,7 @@ class TestSettleDayLifecycle:
             db.session.expire_all()
             txn = db.session.get(Transaction, txn.id)
             assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert txn.settled_on is None, (
+            assert _has_no_day(txn), (
                 "the revert kept the settle day, breaking the settled-iff-dated "
                 "invariant"
             )
@@ -456,7 +468,7 @@ class TestSettleDayLifecycle:
         """
         with app.app_context():
             txn = self._create_test_txn(seed_user, seed_periods_today)
-            assert txn.settled_on is None
+            assert _has_no_day(txn)
 
             response = auth_client.patch(
                 f"/transactions/{txn.id}",
@@ -466,7 +478,7 @@ class TestSettleDayLifecycle:
 
             db.session.expire_all()
             txn = db.session.get(Transaction, txn.id)
-            assert txn.settled_on is None, (
+            assert _has_no_day(txn), (
                 "a Projected row was given a settle day -- the PATCH setattr "
                 "loop is writing the column the seam owns (finding N-185)"
             )
@@ -522,7 +534,7 @@ class TestSettleDayLifecycle:
 
             db.session.expire_all()
             txn = db.session.get(Transaction, txn.id)
-            assert txn.settled_on == settled_day, (
+            assert _paid_on(txn) == settled_day, (
                 "the refused day was written anyway"
             )
             ctx = BalanceContext.build(seed_user["user"].id)
@@ -578,7 +590,7 @@ class TestSettleDayLifecycle:
 
             db.session.expire_all()
             txn = db.session.get(Transaction, txn.id)
-            assert txn.settled_on == settled_day, (
+            assert _paid_on(txn) == settled_day, (
                 "the refused day was written anyway"
             )
             ctx = BalanceContext.build(seed_user["user"].id)
@@ -613,7 +625,7 @@ class TestSettleDayLifecycle:
             assert response.status_code == 200, response.get_data(as_text=True)[:300]
 
             db.session.expire_all()
-            assert db.session.get(Transaction, txn.id).settled_on == display_today()
+            assert _paid_on(db.session.get(Transaction, txn.id)) == display_today()
 
     def test_full_edit_offers_the_settle_day_only_on_a_settled_row(
         self, app, auth_client, seed_user, seed_periods_today
@@ -653,7 +665,7 @@ class TestSettleDayLifecycle:
             )
             db.session.expire_all()
             txn = db.session.get(Transaction, txn.id)
-            assert txn.settled_on == corrected
+            assert _paid_on(txn) == corrected
 
             settled_response = auth_client.get(
                 f"/transactions/{txn.id}/full-edit",
@@ -695,7 +707,7 @@ class TestSettleDayLifecycle:
             from app.enums import StatusEnum
 
             txn = self._create_test_txn(seed_user, seed_periods_today)
-            assert txn.settled_on is None
+            assert _has_no_day(txn)
 
             done_id = ref_cache.status_id(StatusEnum.DONE)
             response = auth_client.patch(
@@ -706,4 +718,4 @@ class TestSettleDayLifecycle:
 
             db.session.refresh(txn)
             assert txn.status_id == done_id
-            assert txn.settled_on is not None
+            assert _paid_on(txn) == display_today()

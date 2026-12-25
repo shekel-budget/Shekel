@@ -14,11 +14,18 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
-from app.models.statement_match import StatementMatch, StatementMatchCreation
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, match_press, transaction_service
 from app.utils.dates import display_today
+from tests._events import (
+    Kind,
+    Plan,
+    all_made,
+    events_of,
+    made_by,
+    matches,
+    payment_of,
+)
 from tests._test_helpers import make_every_period_rule, typed
 from tests.test_services.test_statement_match._builders import a_purchase_in_a_minted_envelope
 from tests._cards import add_card
@@ -107,7 +114,7 @@ class TestADeletedRowTakesNoPurchase:
             _holds_nothing_and_locks_nothing(row_id, period, user_id)
 
     def test_the_live_occurrence_still_takes_one(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The control: the same post on the row before its delete lands."""
         with app.app_context():
@@ -121,9 +128,7 @@ class TestADeletedRowTakesNoPurchase:
                       "purchased_on": display_today().isoformat()},
             )
             assert response.status_code == 200
-            assert db.session.query(TransactionEntry).filter_by(
-                transaction_id=row.id,
-            ).count() == 1
+            assert len(events_of(row)) == 1
 
 
 class TestADeletedRowIsNotFound:
@@ -173,7 +178,7 @@ class TestADeletedRowIsNotFound:
             _holds_nothing_and_locks_nothing(row_id, period, user_id)
 
     def test_the_live_rows_correction_still_saves(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The control: the same form on the live Paid Hotel records $125.00."""
         with app.app_context():
@@ -189,11 +194,7 @@ class TestADeletedRowIsNotFound:
             saved = auth_client.patch(f"/transactions/{row.id}", data=payload)
 
             assert saved.status_code == 200
-            db.session.expire_all()
-            assert [
-                entry.amount for entry in db.session.query(TransactionEntry)
-                .filter_by(transaction_id=row.id)
-            ] == [Decimal("125.00")]
+            assert [one.amount for one in events_of(row)] == [Decimal("125.00")]
 
     def test_a_stale_mark_credit_is_not_found(
         self, app, db, auth_client, seed_user, seed_periods_today,
@@ -221,12 +222,10 @@ class TestADeletedRowIsNotFound:
             assert response.status_code == 404
             db.session.expire_all()
             assert db.session.get(Transaction, row_id).status_id == projected
-            assert db.session.query(TransactionEntry).filter_by(
-                transaction_id=row_id,
-            ).count() == 0
+            assert not events_of(Plan(row_id))
 
     def test_the_live_rows_mark_credit_puts_it_on_the_card(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The control: the same press on the live $80.00 row puts it on the card.
 
@@ -243,10 +242,8 @@ class TestADeletedRowIsNotFound:
             response = auth_client.post(f"/transactions/{row.id}/mark-credit")
 
             assert response.status_code == 200
-            db.session.expire_all()
-            row = db.session.get(Transaction, row.id)
-            movement = payment_of(row)
-            assert (movement.side.account_id, movement.amount) == (card.id, Decimal("80.00"))
+            payment = payment_of(row)
+            assert (payment.side.account_id, payment.amount) == (card.id, Decimal("80.00"))
 
 
 class TestTheSeamRefusesADeletedRow:
@@ -304,11 +301,7 @@ class TestTheSeamRefusesADeletedRow:
             )
             db.session.commit()
 
-            db.session.expire_all()
-            assert [
-                entry.amount for entry in db.session.query(TransactionEntry)
-                .filter_by(transaction_id=row.id)
-            ] == [Decimal("125.00")]
+            assert [one.amount for one in events_of(row)] == [Decimal("125.00")]
 
 
 class TestTheDialogSaysWhatUnarchiveDoes:
@@ -383,7 +376,7 @@ class TestTheDialogCountsPurchasesOnly:
                 is_envelope=False,
             )
             _settle(row, period.start_date)
-            assert len(row.entries) == 1 and row.entries[0].covers_settlement
+            assert [one.kind for one in events_of(row)] == [Kind.PAYMENT]
 
             question = _delete_question(auth_client, row.id)
 
@@ -405,12 +398,10 @@ class TestATombstoneCountsAsLeaving:
         the receipt agree on 0, and the act and both creation records go.
         """
         with app.app_context():
-            _line, created = a_purchase_in_a_minted_envelope(seed_user)
+            line, created = a_purchase_in_a_minted_envelope(seed_user)
             db.session.commit()
             envelope = db.session.get(Transaction, created.transaction_id)
-            assert db.session.query(StatementMatchCreation).filter_by(
-                transaction_id=envelope.id,
-            ).count() == 1
+            assert [made.what for made in made_by(line.id)].count(Plan(envelope.id)) == 1
             make_every_period_rule(db.session, envelope.template)
             db.session.commit()
             db.session.expire_all()
@@ -433,5 +424,5 @@ class TestATombstoneCountsAsLeaving:
             assert preview.withdrawn == outcome.withdrawn
             assert outcome.withdrawn.kept_rows == 0
             assert db.session.get(Transaction, created.transaction_id).is_deleted
-            assert db.session.get(StatementMatch, created.match_id) is None
-            assert db.session.query(StatementMatchCreation).count() == 0
+            assert not matches()
+            assert not all_made()

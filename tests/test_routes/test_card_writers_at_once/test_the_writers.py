@@ -12,9 +12,9 @@ from unittest.mock import patch
 
 from sqlalchemy.exc import IntegrityError
 
-from app.models.transaction_entry import TransactionEntry
 from app.utils.dates import display_today
 from tests._cards import add_card
+from tests._events import Plan, events_of, purchases_of
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
@@ -107,14 +107,9 @@ class TestMarkAsCreditTOCTOUPrevention:
         )
 
         # Final-state invariant: one movement, on the card.
-        db.session.expire_all()
-        movements = (
-            db.session.query(TransactionEntry)
-            .filter_by(transaction_id=source_id)
-            .all()
-        )
-        assert [m.account_id for m in movements] == [card_id], (
-            f"Expected one movement on the card, found {movements!r}"
+        moved = events_of(Plan(source_id))
+        assert [one.side.account_id for one in moved] == [card_id], (
+            f"Expected one movement on the card, found {moved!r}"
         )
 
 
@@ -204,14 +199,8 @@ class TestConcurrentCCTicks:
             f"Thread B status {resp_b.status_code}: {resp_b.data[:200]!r}"
         )
 
-        db.session.expire_all()
-        entries = (
-            db.session.query(TransactionEntry)
-            .filter_by(transaction_id=txn_id)
-            .all()
-        )
         assert sorted(
-            (entry.account_id, entry.amount) for entry in entries
+            (one.side.account_id, one.amount) for one in events_of(Plan(txn_id))
         ) == [
             (card_id, Decimal("50.00")),
             (card_id, Decimal("75.00")),
@@ -258,11 +247,7 @@ class TestConcurrentCCTicks:
                     "purchased_on": today_iso,
                 },
             ).status_code == 200
-        first, second = sorted(
-            entry.id for entry in db.session.query(TransactionEntry).filter_by(
-                transaction_id=txn_id,
-            )
-        )
+        first, second = sorted(one.ref for one in purchases_of(Plan(txn_id)))
 
         def _tick(entry_id):
             return client.patch(
@@ -277,11 +262,8 @@ class TestConcurrentCCTicks:
         assert err_a is None, f"Thread A errored: {err_a!r}"
         assert err_b is None, f"Thread B errored: {err_b!r}"
         assert (resp_a.status_code, resp_b.status_code) == (200, 200)
-        db.session.expire_all()
         assert sorted(
-            (entry.account_id, entry.amount)
-            for entry in db.session.query(TransactionEntry)
-            .filter_by(transaction_id=txn_id)
+            (one.side.account_id, one.amount) for one in events_of(Plan(txn_id))
         ) == [
             (card_id, Decimal("50.00")),
             (card_id, Decimal("75.00")),

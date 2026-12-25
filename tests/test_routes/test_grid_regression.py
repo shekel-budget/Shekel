@@ -45,7 +45,7 @@ from app.services import cash_ledger
 from app.services.balance_at import BalanceContext
 from app.services.grid_view_service import drawn_status
 
-from tests._events import paid, payment_of
+from tests._events import events_of, paid, payment_of
 from tests._test_helpers import (
     current_pay_period,
     derived_span,
@@ -329,8 +329,8 @@ class TestPaydayWorkflowRegression:
 
             db.session.refresh(txn)
             assert txn.status.name == "Paid"
-            movement = payment_of(txn)
-            assert (movement.side.account_id, movement.amount) == (
+            payment = payment_of(txn)
+            assert (payment.side.account_id, payment.amount) == (
                 card.id, Decimal("75.00"),
             )
 
@@ -610,9 +610,9 @@ class TestPaydayWorkflowRegression:
             assert expense_done.status.name == "Paid"
             # Drawn as Credit, its $300.00 moved on the card.
             assert drawn_status(expense_credit) == DRAWN_CREDIT
-            assert [(m.account_id, m.amount) for m in expense_credit.entries] == [
-                (card.id, Decimal("300.00")),
-            ]
+            assert [
+                (moved.side.account_id, moved.amount) for moved in events_of(expense_credit)
+            ] == [(card.id, Decimal("300.00"))]
 
             # Verify the card's payoff row pays it in the future period.
             template = db.session.query(TransferTemplate).filter_by(

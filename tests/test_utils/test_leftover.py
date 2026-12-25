@@ -205,3 +205,44 @@ class TestCorrectingTheAnswerAPaycheckReads:
 
         assert by_mistake == replace(setting, first=back)
         assert by_mistake.correcting(over, _DEC_17) == setting
+
+
+class TestTheDaysOnceThePaydaysMove:
+    """step#6852: each change is dated the day its paycheck is paid now, whatever it says."""
+
+    def test_each_goes_to_its_paychecks_new_day(self, ids):
+        """Dec 17 is paid Dec 16 and Dec 31 as before: the answers and the first stand."""
+        back, over, unpaid = ids
+        setting = LeftoverSetting(first=over, changes=(
+            LeftoverChange(_DEC_17, back), LeftoverChange(_DEC_31, unpaid),
+        ))
+        now = {_DEC_17: date(2026, 12, 16), _DEC_31: _DEC_31}
+
+        assert setting.redated(now.__getitem__) == LeftoverSetting(first=over, changes=(
+            LeftoverChange(date(2026, 12, 16), back), LeftoverChange(_DEC_31, unpaid),
+        ))
+
+    def test_one_that_repeats_the_one_before_it_stays(self, ids):
+        """What taking an earlier change back rests on, so moving the days never tidies it."""
+        back, over, _unpaid = ids
+        setting = LeftoverSetting(first=back, changes=(
+            LeftoverChange(_DEC_17, back), LeftoverChange(_DEC_31, over),
+        ))
+
+        assert setting.redated(lambda day: day) == setting
+
+    @pytest.mark.parametrize("first_lands_on", [
+        # On the later one's own day, and past it.
+        _DEC_31, date(2027, 1, 5),
+    ])
+    def test_one_that_would_land_on_or_after_the_next_goes(self, ids, first_lands_on):
+        """Its paychecks are gone: from Dec 31 on, "carries over" is the last thing said."""
+        back, over, unpaid = ids
+        setting = LeftoverSetting(first=unpaid, changes=(
+            LeftoverChange(_DEC_17, back), LeftoverChange(_DEC_31, over),
+        ))
+        now = {_DEC_17: first_lands_on, _DEC_31: _DEC_31}
+
+        assert setting.redated(now.__getitem__) == LeftoverSetting(
+            first=unpaid, changes=(LeftoverChange(_DEC_31, over),),
+        )

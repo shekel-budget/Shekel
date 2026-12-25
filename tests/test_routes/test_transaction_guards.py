@@ -18,6 +18,7 @@ from app.models.transfer import Transfer
 from app.models.ref import AccountType, Status, TransactionType
 from app.services import transfer_service
 from app.services import account_service
+from tests._events import events_of, payment_of
 from tests._test_helpers import (
     rendered_due_date,
     create_account_of_type,
@@ -154,6 +155,7 @@ class TestASoftDeletedRowCannotBeSettled:
             reloaded = db.session.get(Transaction, txn_id)
             assert reloaded.status.name == "Projected"
             assert reloaded.settled_on is None
+            assert not events_of(reloaded)
 
 
 class TestRegularTransactionUnaffected:

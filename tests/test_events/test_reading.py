@@ -479,6 +479,30 @@ class TestATransfer:
             Plan(transfer.id, is_transfer=True), Decimal("480.15"), WhoSaid.OWNER,
         )
 
+    @pytest.mark.parametrize("which", [0, 1], ids=["the side it left", "the side it reached"])
+    def test_a_balance_the_money_was_not_in_is_one_sides(self, app, seed_user, which):
+        """What checking's balance had not let go of is on that side's record, and what the
+        balance of the other account had not received is on the transfer: each moves its own
+        side alone."""
+        del app
+        transfer = _transfer(seed_user)
+        account = (transfer.from_account, transfer.to_account)[which]
+        balance = an_assertion(seed_user, observed_on=day_of(seed_user, 5), account=account)
+        before = event_of(transfer)
+        assert [side.after_balance_id for side in before.sides] == [None, None]
+
+        if which == 0:
+            _change(transfer.id, by="expense_transfer_id", after_balance_id=balance.id)
+        else:
+            db.session.execute(
+                text("UPDATE budget.transfers SET after_balance_id = :balance WHERE id = :id"),
+                {"balance": balance.id, "id": transfer.id},
+            )
+
+        sides = list(before.sides)
+        sides[which] = replace(sides[which], after_balance_id=balance.id)
+        assert event_of(transfer) == replace(before, sides=tuple(sides))
+
     def test_a_transfer_not_paid_has_no_event(self, app, seed_user):
         """A plan alone moves nothing, and asking for its one event says so."""
         del app

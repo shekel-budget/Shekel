@@ -20,6 +20,8 @@ from datetime import date
 
 from app.enums import CardItemKindEnum, SettledDayBasisEnum
 from app.exceptions import ValidationError
+from app.extensions import db
+from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services.card_item import item_kind_of_row
@@ -277,7 +279,7 @@ def tick_edit(
         NotFoundError: The picked card is not an account of the row's owner.
         ValidationError: On the refusals above.
     """
-    card = purchase_card(entry)
+    card = purchase_card(entry.transaction, db.session.get(Account, entry.account_id))
     # The pick is drawn with the purchase's own card selected, so a Save that
     # changed only the tick posts that card back: the box untouched, not a
     # pick (``settle_day.submitted_settle_day``'s echo rule, one control over).

@@ -236,8 +236,8 @@ def check_data_consistency(session):
     # row (ruling **R-BAL80**), and the settled stream admits a movement by
     # ITS OWN ``settled_on``.  So a row in the settled band with NO settle
     # day is money the balance may silently omit: the state the cash walk
-    # REFUSED loudly through ``X-bi-3e`` (``balance_predicates.settled_day``
-    # raised on a dateless settled row the fold read) and can no longer meet.
+    # REFUSED loudly through ``X-bi-3e`` (it raised on a dateless settled row
+    # the fold read) and can no longer meet.
     # It is no door's: the seam writes the status, the day and the movement in
     # one act and dates the movement on the row's day, and the cutover migration
     # ``ad573b07bede`` refused a dateless row and covered every other.  (A

@@ -104,6 +104,22 @@ class TestAnEnvelopeThatGoesBack:
             assert settled_figure(row) == Decimal(spent or "0.00")
             assert row.rolled_into_id is None
 
+    def test_a_purchase_and_its_whole_refund_are_not_nothing(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """$20.00 bought and $20.00 back closes at $0.00, and something was spent."""
+        with app.app_context():
+            row = _envelope(seed_user, seed_periods_today[_LAST])
+            _spend(row, "20.00")
+            _spend(row, "-20.00")
+
+            html = _window(auth_client, seed_periods_today[_LAST])
+
+            assert _of_row(html, "Gas") == (
+                "Envelope Back to checking Close it at the $0.00 you spent. "
+                "The other $80.00 stays in checking. Nothing is carried."
+            )
+
 
 class TestTheTag:
     """What the paycheck does with its money left over, and whether it was chosen for it."""

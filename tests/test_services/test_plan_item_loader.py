@@ -33,14 +33,16 @@ from app.services.cash_flow_set import (
     AttributionSpan,
     CashFlowSet,
     Paychecks,
+    PlanBand,
     PlanScope,
-    StatusBand,
     load_plan_items,
 )
 from app.services.transfer_legs import cell_key
 from app.utils.amount_relationships import transfer_period_load_option
+from tests._events import bought, paid, transferred
 from tests._test_helpers import (
     capture_sql_statements,
+    create_envelope_txn,
     create_savings_account,
     create_settled_cash_transaction,
     create_settled_transfer,
@@ -207,17 +209,17 @@ class TestEveryScopePartOnBothTables:
         ("band", "expenses_only", "row_names", "side_names"),
         [
             (
-                StatusBand.EVERY, False,
+                PlanBand.EVERY, False,
                 ["projected", "paid", "cancelled", "income"],
                 ["out", "in", "paid", "cancelled"],
             ),
             (
-                StatusBand.BALANCE_CONTRIBUTING, False,
+                PlanBand.BALANCE_CONTRIBUTING, False,
                 ["projected", "paid", "income"], ["out", "in", "paid"],
             ),
-            (StatusBand.PROJECTED, False, ["projected", "income"], ["out", "in"]),
-            (StatusBand.PROJECTED, True, ["projected"], ["out"]),
-            (StatusBand.SETTLED, True, ["paid"], ["paid"]),
+            (PlanBand.PROJECTED, False, ["projected", "income"], ["out", "in"]),
+            (PlanBand.PROJECTED, True, ["projected"], ["out"]),
+            (PlanBand.SETTLED, True, ["paid"], ["paid"]),
         ],
     )
     def test_the_band_and_expenses_select_alike_on_rows_and_sides(
@@ -245,6 +247,41 @@ class TestEveryScopePartOnBothTables:
             expected_sides = sorted(state["sides"][name] for name in side_names)
             assert _keys(items) == [*expected_rows, *expected_sides]
 
+    def test_holding_money_is_not_a_state(self, app, db, seed_user, seed_periods):
+        """Open, paid and closed at $0.00, a row of each and a transfer of each (step#6232).
+
+        An open envelope holds the $5.00 bought from it and is not closed; what was closed at
+        nothing is closed and holds none; what was paid is both.  An open transfer is neither.
+        """
+        with app.app_context():
+            checking, here = seed_user["account"], seed_periods[0]
+            savings = create_savings_account(seed_user, db.session, "Savings", Decimal("0.00"))
+            envelope = create_envelope_txn(
+                seed_user, db.session, here, "Groceries", Decimal("50.00"),
+            )
+            bought(envelope, Decimal("5.00"), here.start_date)
+            bill, nothing_paid = _row(seed_user, here, "Water"), _row(seed_user, here, "Gym")
+            paid(bill)
+            paid(nothing_paid, amount=Decimal("0.00"))
+            sent, nothing_sent, _planned = (
+                create_transfer(seed_user, checking, savings, here, amount=Decimal(amount))
+                for amount in ("101.00", "102.00", "103.00")
+            )
+            transferred(sent)
+            transferred(nothing_sent, amount=Decimal("0.00"))
+            db.session.commit()
+
+            holding_money, closed = (
+                _keys(load_plan_items(
+                    _scope(seed_user, Paychecks((here.id,)), band, expenses_only=True), (), (),
+                ))
+                for band in (PlanBand.HOLDS_MONEY, PlanBand.SETTLED)
+            )
+            assert holding_money == [envelope.id, bill.id, (sent.id, checking.id)]
+            assert closed == [
+                bill.id, nothing_paid.id, (sent.id, checking.id), (nothing_sent.id, checking.id),
+            ]
+
     def test_money_on_the_balance_account_brings_in_the_row_it_belongs_to(
         self, app, seed_user, seed_periods,
     ):
@@ -271,7 +308,7 @@ class TestEveryScopePartOnBothTables:
             db.session.flush()
             scope = _scope(
                 seed_user, Paychecks((seed_periods[0].id,)),
-                StatusBand.BALANCE_CONTRIBUTING,
+                PlanBand.BALANCE_CONTRIBUTING,
             )
 
             assert _keys(load_plan_items(scope, (), ())) == []
@@ -322,7 +359,7 @@ class TestTheAttributionSpan:
                 _scope(
                     seed_user,
                     AttributionSpan(late.start_date, last_covered_day(late)),
-                    StatusBand.EVERY,
+                    PlanBand.EVERY,
                 ),
                 (),
                 (),
@@ -370,7 +407,7 @@ class TestTheAttributionSpan:
                 _scope(
                     seed_user,
                     AttributionSpan(late.start_date, last_covered_day(late)),
-                    StatusBand.EVERY,
+                    PlanBand.EVERY,
                 ),
                 (),
                 (),
@@ -403,7 +440,7 @@ class TestTheListsOrder:
             window = Paychecks((seed_periods[0].id, seed_periods[1].id))
 
             items = load_plan_items(
-                _scope(seed_user, window, StatusBand.EVERY), (), (),
+                _scope(seed_user, window, PlanBand.EVERY), (), (),
             )
 
             assert _keys(items) == [first.id, second.id]
@@ -443,7 +480,7 @@ class TestTheListsOrder:
             window = Paychecks((seed_periods[0].id, seed_periods[1].id))
 
             items = load_plan_items(
-                _scope(seed_user, window, StatusBand.EVERY), (), (),
+                _scope(seed_user, window, PlanBand.EVERY), (), (),
             )
 
             assert _keys(items) == [
@@ -457,7 +494,7 @@ class TestWhatTheLoaderIssues:
     def test_an_empty_paycheck_window_issues_nothing(self, app, seed_user):
         """``Paychecks(())`` answers ``[]`` before any statement."""
         with app.app_context():
-            scope = _scope(seed_user, Paychecks(()), StatusBand.EVERY)
+            scope = _scope(seed_user, Paychecks(()), PlanBand.EVERY)
             items, statements = capture_sql_statements(
                 lambda: load_plan_items(scope, (), ()),
             )
@@ -490,7 +527,7 @@ class TestWhatTheLoaderIssues:
                 amount=Decimal("250.00"),
             )
             db.session.commit()
-            scope = _scope(seed_user, Paychecks((period.id,)), StatusBand.EVERY)
+            scope = _scope(seed_user, Paychecks((period.id,)), PlanBand.EVERY)
 
             db.session.expunge_all()
             [row, side] = load_plan_items(scope, (), ())
@@ -533,7 +570,7 @@ class TestWhatTheLoaderIssues:
             )
             db.session.commit()
             settled_id = settled.id
-            scope = _scope(seed_user, Paychecks((period.id,)), StatusBand.SETTLED)
+            scope = _scope(seed_user, Paychecks((period.id,)), PlanBand.SETTLED)
 
             db.session.expunge_all()
             [plain], plain_load = capture_sql_statements(

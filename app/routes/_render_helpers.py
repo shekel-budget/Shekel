@@ -715,18 +715,17 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
     """
     read_pass = fragment_pass(item)
     amounts = amounts_against(item, read_pass.amounts())
+    owner = owner_accounts(item.user_id)
     return render_template(
         "grid/_transaction_cell.html",
         txn=item,
         # What the C key and the palette's Credit do on this cell, from the
         # producer the grid page asks (task#3114): read off the
         # OWNER's accounts, the ones ``credit_cards`` takes.
-        credit_opens_popover=credit_opens_the_popover_by_key(
-            [item], owner_accounts(item.user_id),
-        ),
+        credit_opens_popover=credit_opens_the_popover_by_key([item], owner),
         budgets=amounts.budgets,
         settled=amounts.settled,
-        entry_sums=build_entry_sums_dict([item], amounts.budgets),
+        entry_sums=build_entry_sums_dict([item], amounts.budgets, owner),
         due_captions=due_captions_by_key(
             [item], {item.pay_period_id: item.pay_period.start_date},
         ),

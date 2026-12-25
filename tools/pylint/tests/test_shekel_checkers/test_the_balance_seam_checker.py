@@ -12,6 +12,7 @@ from shekel_checkers import (
     _KIND_CLASSIFIER_MODULES,
     _RECURRING_DEFINITION_MODULES,
     _MONEY_MOVED_MODULES,
+    _PLANNED_AND_SPENT_MODULES,
     _ROW_VALUATION_MODULES,
     _LOAN_LEDGER_DEFINING_MODULES,
     _LOAN_RESOLVER_ENGINE_MODULES,
@@ -318,6 +319,8 @@ class TestShekelBalanceSeamChecker(CheckerTestCase):
           ``owned_contribution``)
         * ``_MONEY_MOVED_MODULES`` (``money_moved``, step#6231 -- the loads
           of money that moved, taken BELOW ``cash_ledger`` for the same reason)
+        * ``_PLANNED_AND_SPENT_MODULES`` (``planned_and_spent``, step#6232 --
+          what one plan has left, taken out of ``cash_ledger``)
         * ``_KIND_CLASSIFIER_MODULES`` (``account_projection``, D1b)
         * ``_LOAN_RESOLVER_ENGINE_MODULES`` (``loan_resolver``, D3 -- B-12's
           "wholly unfenced tier", closed)
@@ -351,6 +354,7 @@ class TestShekelBalanceSeamChecker(CheckerTestCase):
             "app.services.account_projection",
             "app.services.cash_ledger",
             "app.services.money_moved",
+            "app.services.planned_and_spent",
             "app.services.row_valuation",
             "app.services.loan_ledger",
             "app.services.loan_walk_reads",
@@ -451,6 +455,7 @@ class TestShekelBalanceSeamChecker(CheckerTestCase):
             | _KIND_CLASSIFIER_MODULES
             | _ROW_VALUATION_MODULES
             | _MONEY_MOVED_MODULES
+            | _PLANNED_AND_SPENT_MODULES
             | _RECURRING_DEFINITION_MODULES
             | _LEDGER_LINES_MODULES
         )

@@ -129,9 +129,9 @@ def render_mobile_card(
     implementation of the rule this arc exists to state once.
 
     **And that owner's accounts, since plan step ``credit_card:CC-5-2``**,
-    for the envelope's add-purchase account picker and CC tick -- the
-    owner's, whatever page the card is on, the purchase door's own predicate
-    (``movement_account.owner_accounts``, task#3232).
+    for the envelope's add-purchase account picker and CC tick, and for what is
+    on a card -- the owner's, whatever page the card is on, the purchase door's
+    own predicate (``movement_account.owner_accounts``, task#3232).
 
     Args:
         item: The row or transfer side just acted on, with a row's
@@ -230,17 +230,17 @@ def render_mobile_card(
     # transaction.  *Until plan step ``balance:X-bn`` this said such a door
     # could land between the two reads under ``READ COMMITTED`` (balance
     # finding **N-358**), a render-after-commit path with no snapshot.*
+    #
+    # The accounts (plan step credit_card:CC-5-2; task#3232) are the OWNER's too,
+    # because the purchase door admits the row's own account plus every account
+    # of the owner's that holds cash whatever page the card is on (ruling#3227).
+    accounts = owner_accounts(owner_id)
     entry_lists = {}
     if item.tracks_purchases:
         period = calendar_for(owner_id).require_period(FiledRow.for_row(item))
         entry_lists = build_entry_lists_dict(
             [item], budgets, {period.period_id: period},
-            # The add-purchase picker's accounts (plan step
-            # credit_card:CC-5-2; task#3232): the OWNER's, because the
-            # purchase door admits the row's own account plus every account
-            # of the owner's that holds cash whatever page the card is on
-            # (ruling#3227).
-            owner_accounts(owner_id),
+            accounts,
             # The SESSION's user decides whether the card's purchase list may
             # name the owner's bank lines, never ``can_edit`` below, which the
             # browser posts back (plan step ``credit_card:CC-5-4a-5``).
@@ -253,7 +253,7 @@ def render_mobile_card(
         budgets=budgets,
         settled=amounts.settled,
         payment_notes=payment_notes_by_key([item], read_pass),
-        entry_sums=build_entry_sums_dict([item], budgets),
+        entry_sums=build_entry_sums_dict([item], budgets, accounts),
         entry_lists=entry_lists,
         can_edit=can_edit,
         id_prefix=card_prefix,

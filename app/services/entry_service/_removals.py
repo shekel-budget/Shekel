@@ -19,7 +19,7 @@ they freed too.
 :mod:`._doors` writes and :mod:`._sums`' reductions read no table; this asks
 the statement matches ONCE per screen however many purchase lists the screen
 draws (the grid draws every envelope's, through
-:func:`~app.services.entry_service._sums.build_entry_lists_dict`), by
+:func:`~app.services.entry_service._lines.build_entry_lists_dict`), by
 :func:`app.services.match_withdrawal.pending_for_each`.
 
 **The same derivation the press makes.**  Each removal is the one movement
@@ -88,7 +88,7 @@ def purchase_controls(
 
     The one place the purchase lists learn both what each control frees and
     who is looking -- for the grid's every envelope
-    (:func:`~app.services.entry_service._sums.build_entry_lists_dict`) and
+    (:func:`~app.services.entry_service._lines.build_entry_lists_dict`) and
     the fragment's one (``routes.entries._render_entry_list``) alike.
 
     Args:

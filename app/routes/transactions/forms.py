@@ -41,6 +41,7 @@ from app.services.cash_ledger import (
     carries_by_key,
     own_amounts_by_key,
 )
+from app.services.money_moved import purchases_of
 from app.services.pay_calendar import FiledRow
 from app.services.paycheck_leftover_service import paycheck_answer
 from app.services.scenario_resolver import get_baseline_scenario
@@ -218,6 +219,8 @@ def render_full_edit(txn, *, page_refusal):
         "grid/_transaction_full_edit.html",
         card_id=full_edit_dom_id(txn.id),
         card_item=item_controls.card_item,
+        # A cancelled envelope draws its purchase list only where it holds one.
+        holds_purchases=bool(purchases_of(txn)),
         # What this envelope's paycheck does with money left over, for the card's
         # two buttons; ``None`` where it offers none (step#6530).
         paycheck_answer=paycheck_answer(txn),
@@ -360,7 +363,7 @@ def render_full_edit(txn, *, page_refusal):
         ),
         # Money on a card did not leave "your account": the dialog says it
         # was spent (task#5095).
-        has_money_on_a_card=movement_account.has_money_on_a_card(txn),
+        has_money_on_a_card=movement_account.has_money_on_a_card(txn, owner),
         # **What the delete takes out of a LATER paycheck** (plan step
         # ``balance:X-ax``, **ruling#3979**): the unspent budget Carry
         # Forward Unpaid rolled on from this envelope goes with it, off a row

@@ -33,6 +33,7 @@ from app.services.card_today import today_on_a_card
 from app.services.cash_ledger import AmountBasis, amount_basis
 from app.services.generation_schedule import GenerationSchedule
 from app.services.loan_ledger import LoanCalendars
+from app.services.money_moved import purchases_of
 from app.services.one_off import (
     RowToMove,
     another_row_answers,
@@ -631,13 +632,14 @@ def _states_and_records_nothing(row: Transaction) -> bool:
     that price becomes, so it is not one.
 
     Args:
-        row: A still-projected envelope row.
+        row: A still-projected envelope row, so what it can hold is purchases:
+            an unpaid row has no payment (step#6229).
 
     Returns:
         ``True`` when both hold.
     """
     return (
-        row.amount_ownership.figure == Decimal("0") and not row.entries
+        row.amount_ownership.figure == Decimal("0") and not purchases_of(row)
     )
 
 

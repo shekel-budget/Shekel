@@ -60,19 +60,14 @@ from app.models.pay_period import PayPeriod
 from app.models.pay_stub import PayStub
 from app.models.salary_profile import SalaryProfile
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
-from app.services import (
-    pay_period_discards,
-    pay_period_locks,
-    pay_period_service,
-    status_seam,
-    transfer_legs,
-)
+from app.services import pay_period_discards, pay_period_locks, pay_period_service
 from app.services._recurrence_common import log_resource_access_denied
 from app.services.loan_loaders import load_standing_loan_assertions
+from app.services.money_moved import moved_for_owner
 from app.services.pay_calendar import DerivedPeriod, PayCalendar, PeriodWindow
 from app.services.pay_period_locks import PeriodLockReason
+from app.services.scenario_resolver import get_baseline_scenario
 from app.utils.log_events import ACCESS, EVT_RESOURCE_NOT_FOUND, log_event
 
 logger = logging.getLogger(__name__)
@@ -547,82 +542,56 @@ def _earliest(query, describe) -> "tuple[date, str] | None":
     return None if row is None else (row[0], describe(row[1]))
 
 
-def _settled_transaction(user_id, low, high):
-    """The earliest settle day in ``[low, high)`` on a live row of the owner's.
+def _closed_row(user_id, low, high):
+    """The earliest day in ``[low, high)`` a live row of the owner's was closed on.
 
-    Plain rows only: a transfer's sides are :func:`_settled_transfer_side`'s.
+    Asked beside :func:`_moved_money` because the two days part: an envelope is closed on
+    the day it is marked paid, whatever days its purchases cleared, and its card posts that
+    day back on every save, which the schedule's floor would refuse.
     """
     return _earliest(
-        db.session.query(Transaction.settled_on, Transaction.name)
+        db.session.query(Transaction.closed_on, Transaction.name)
         .filter(
             Transaction.user_id == user_id,
             Transaction.is_deleted.is_(False),
-            Transaction.settled_on >= low,
-            Transaction.settled_on < high,
+            Transaction.closed_on >= low,
+            Transaction.closed_on < high,
         )
-        .order_by(Transaction.settled_on),
+        .order_by(Transaction.closed_on),
         lambda name: f"{name} is marked paid on",
     )
 
 
-def _settled_transfer_side(user_id, low, high):
-    """The earliest day in ``[low, high)`` a live transfer's side RECORDS.
+def _moved_money(user_id, low, high):
+    """The earliest day in ``[low, high)`` the bank took money of the owner's.
 
-    Read off each side's own record -- its covering movement, through
-    ``transfer_legs``' one loader -- since plan step ``balance:X-bi-6-4c-3``
-    (ledger row **BAL-568**), where the two sides' days part (ruling
-    **R-BAL142**).  It read the shadow rows until then.  The one difference
-    on door-written data is a transfer closed at ``$0.00``: it records no
-    movement and so no day (ruling **R-BAL90**), and it no longer holds a
-    removal back (R-PC109 names money dated inside the span).  The loader's
-    own ``ORDER BY`` (the movement's id) is cleared first, since SQLAlchemy
-    APPENDS a second, and restated as the tiebreak: a transfer's two sides
-    usually share their day, and the refusal must name the same side every
-    time -- the gate's own rule for a tie between its arms.
+    Every purchase and every payment, a bill's and each side of a transfer, by its own bank
+    day (:func:`app.services.money_moved.moved_for_owner`): a transfer's two sides may part
+    (ruling **R-BAL142**), so the side whose day is inside is the one named.  The owner's,
+    whoever recorded it, a companion's purchase included.  A transfer closed at ``$0.00``
+    moved nothing, so it holds no removal back (ruling **R-BAL90**).
+
+    On one day a payment is named before a purchase, and the first recorded before a later
+    one, so the refusal names the same item every time.
     """
-    row = (
-        transfer_legs.transfer_movement_rows(
-            Transfer.user_id == user_id,
-            Transfer.is_deleted.is_(False),
-            TransactionEntry.settled_on >= low,
-            TransactionEntry.settled_on < high,
-        )
-        .order_by(None)
-        .order_by(TransactionEntry.settled_on, TransactionEntry.id)
-        .first()
-    )
-    if row is None:
+    scenario = get_baseline_scenario(user_id)
+    if scenario is None:
+        # An owner with no budget has recorded nothing against one.
         return None
-    movement, transfer, is_income = row
-    name = transfer_legs.leg_label(transfer.from_account, transfer.to_account)[
-        1 if is_income else 0
-    ]
-    return movement.settled_on, f"{name} is marked paid on"
-
-
-def _settled_purchase(user_id, low, high):
-    """The earliest settle day in ``[low, high)`` on a purchase under a live row.
-
-    Purchases only (``status_seam.covering_clause``, negated): a settled
-    plain row's covering movement carries its row's settle day, which
-    :func:`_settled_transaction` already asks, and a transfer side's is
-    :func:`_settled_transfer_side`'s own read.  Scoped by the purchase's
-    OWNER, never ``user_id`` -- that is its AUTHOR, a companion's id when a
-    companion recorded it (review 1 of C21 measured one slipping through).
-    """
-    return _earliest(
-        db.session.query(TransactionEntry.settled_on, TransactionEntry.description)
-        .join(Transaction, TransactionEntry.transaction_id == Transaction.id)
-        .filter(
-            TransactionEntry.owner_id == user_id,
-            ~status_seam.covering_clause(),
-            Transaction.is_deleted.is_(False),
-            TransactionEntry.settled_on >= low,
-            TransactionEntry.settled_on < high,
-        )
-        .order_by(TransactionEntry.settled_on),
-        lambda description: f"The purchase {description} is marked paid on",
+    first = min(
+        (
+            share for share in moved_for_owner(user_id, scenario.id)
+            if low <= share.side.bank_day.civil < high
+        ),
+        key=lambda share: (
+            share.side.bank_day.civil, share.is_purchase, share.side.id,
+        ),
+        default=None,
     )
+    if first is None:
+        return None
+    what = f"The purchase {first.name}" if first.is_purchase else first.plan.name
+    return first.side.bank_day.civil, f"{what} is marked paid on"
 
 
 def _recorded_balance(user_id, low, high):
@@ -672,14 +641,11 @@ def _recorded_loan_balance(user_id, low, high):
 #: included, the conservative side: whether a withdrawn level may sit below
 #: the floor is the bank-import arc's question, and its one narrowing
 #: (``statement_import._balance.standing_bank_levels``) is not exported.  A
-#: transfer is here through each side's own record, which carries that side's
-#: day (plan step ``balance:X-bi-6-4c-3``; it was the shadow rows, ledger row
-#: BAL-568).  A loan's ORIGINATION is not here: it is the loan's opening,
-#: legal before any schedule, as an account's books opening is.
+#: loan's ORIGINATION is not here: it is the loan's opening, legal before any
+#: schedule, as an account's books opening is.
 _DATED_MONEY = (
-    _settled_transaction,
-    _settled_transfer_side,
-    _settled_purchase,
+    _closed_row,
+    _moved_money,
     _recorded_balance,
     _recorded_loan_balance,
 )

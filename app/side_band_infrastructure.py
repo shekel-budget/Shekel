@@ -27,8 +27,8 @@ every state a door writes is one of three:
 Two states no door writes are what this rule refuses: a DATED record under a
 transfer that is not settled (ruling **R-BAL79**'s "counted once" case, and
 ruling **R-BAL140**'s reverse), and a settled transfer with an UN-dated
-record, or a record on one side only (ruling **R-BAL147**'s
-``UndatedSettleError``).  Until this rule the readers carried branches for
+record, or a record on one side only (ruling **R-BAL147**, which had the
+readers refuse it).  Until this rule the readers carried branches for
 both, and the transfer service carried their repairs (``drifted_sides_only``
 with ledger row **BAL-578**, the restore's status repair); the repairs went
 with this rule, and the readers' branches with plan step ``X-bi-6-5``'s

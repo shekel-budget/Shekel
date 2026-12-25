@@ -22,7 +22,6 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-from types import SimpleNamespace
 
 from app.exceptions import RecurrenceConflict
 from app.models.transaction import Transaction
@@ -32,7 +31,6 @@ from app.services.cash_ledger import (
     carries_by_key,
     derived_amount_basis,
     own_amounts_by_key,
-    unspent_budget,
 )
 from tests._events import bought
 from tests._test_helpers import (
@@ -97,24 +95,6 @@ def _priced(db_session, row_id: int) -> "tuple[Decimal, Decimal]":
         priced_alone(amounts_by_key, row, basis),
         priced_alone(own_amounts_by_key, row, basis),
     )
-
-
-class TestTheUnspentBudget:
-    """The one producer, at its edges: the refund rule and the overspend floor."""
-
-    def test_a_refund_carries_more_than_the_budget(self):
-        """`$100.00` budget, one `-$50.00` refund: `100 - (-50) = $150.00` (R-IK)."""
-        refund = SimpleNamespace(amount=Decimal("-50.00"))
-        assert unspent_budget(Decimal("100.00"), [refund]) == Decimal("150.00")
-
-    def test_an_overspent_envelope_carries_nothing(self):
-        """`$100.00` budget, `$130.00` spent: `max(100 - 130, 0) = $0.00`."""
-        spent = SimpleNamespace(amount=Decimal("130.00"))
-        assert unspent_budget(Decimal("100.00"), [spent]) == Decimal("0")
-
-    def test_an_envelope_with_no_purchase_carries_its_whole_budget(self):
-        """`$100.00` budget, nothing spent: `$100.00`."""
-        assert unspent_budget(Decimal("100.00"), []) == Decimal("100.00")
 
 
 class TestARowWithNoCarryIsItsOwnAmount:

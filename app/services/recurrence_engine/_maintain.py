@@ -36,8 +36,8 @@ from sqlalchemy import select, union
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services._recurrence_common import holds_a_note
+from app.services.money_moved import holds_money
 from app.services.recurrence_engine._amounts import (
     _derive_row_fields,
     _derive_unruled_fields,
@@ -240,8 +240,8 @@ def rows_holding_owner_records(existing) -> set[int]:
     if not ids:
         return set()
     holding = set(db.session.scalars(union(
-        select(TransactionEntry.transaction_id).where(
-            TransactionEntry.transaction_id.in_(ids),
+        select(Transaction.id).where(
+            Transaction.id.in_(ids), holds_money(Transaction),
         ),
         select(Transaction.rolled_into_id).where(
             Transaction.rolled_into_id.in_(ids),

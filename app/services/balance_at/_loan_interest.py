@@ -181,7 +181,7 @@ def _settled_sum_in_year(
     disagree on WHICH payments a year contains.
 
     **It re-read that day off the payment's SHADOW** (``_paid_year``, the
-    shadow's ``settled_on`` through ``settled_day``) **until plan step
+    shadow's ``settled_on``) **until plan step
     balance:X-bi-6-4b**, a second read of the fact the outcome already
     carried; the two agree on every recorded payment.  A ``$0.00`` close,
     which moved no money, is attributed to the year of the installment it

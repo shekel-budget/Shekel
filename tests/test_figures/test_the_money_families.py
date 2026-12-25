@@ -422,7 +422,7 @@ class TestSpending:
         report, _ = spent
         assert _under(report, "scope") == {
             "account_id": str(world.checking), "account_name": "Checking",
-            "settled_only": "True", "window_label": _paycheck_called(world.paydays[1]),
+            "window_label": _paycheck_called(world.paydays[1]),
         }
 
     def test_an_owner_with_no_account_for_it_has_no_report(self, read, world, db):

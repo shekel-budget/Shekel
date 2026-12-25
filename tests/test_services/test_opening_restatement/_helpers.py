@@ -10,6 +10,7 @@ import sqlalchemy as sa
 from app.extensions import db as _db
 from app.services import match_withdrawal, movement_removal
 from app.services.ledger_lines import linked_key
+from tests._events import events_of
 from tests._ledger_reads import lines_net, unbudgeted_lines
 from tests._test_helpers import create_account_of_type, create_settled_cash_transaction
 
@@ -109,5 +110,5 @@ def _deleted_as_the_door_leaves_it(seed_user, db, period, account, name):
     )
     txn.is_deleted = True
     db.session.flush()
-    assert not txn.entries and txn.settled_on is not None
+    assert not events_of(txn) and txn.settled_on is not None
     return txn

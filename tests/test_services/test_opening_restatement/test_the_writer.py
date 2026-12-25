@@ -21,6 +21,7 @@ from app.services.opening_service import (
     apply_opening_restatement,
 )
 from app.utils.dates import display_today
+from tests._events import payment_of
 from tests._test_helpers import (
     account_never_asserted,
     create_account_of_type,
@@ -367,7 +368,9 @@ class TestTheDaysItRefuses:
             with pytest.raises(ValidationError, match=r"already records money"):
                 apply_opening_restatement(
                     account=account,
-                    opening=BooksOpening(txn.settled_on, Decimal("1.00"), rewards=None),
+                    opening=BooksOpening(
+                        payment_of(txn).happened_on, Decimal("1.00"), rewards=None,
+                    ),
                 )
 
     def test_the_day_BEFORE_the_earliest_movement_is_accepted(
@@ -385,7 +388,7 @@ class TestTheDaysItRefuses:
             outcome = apply_opening_restatement(
                 account=account,
                 opening=BooksOpening(
-                    txn.settled_on - _ONE_DAY, Decimal("1.00"),
+                    payment_of(txn).happened_on - _ONE_DAY, Decimal("1.00"),
                     rewards=None,
                 ),
             )

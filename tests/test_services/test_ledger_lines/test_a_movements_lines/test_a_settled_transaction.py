@@ -115,7 +115,8 @@ class TestTransactionSettleBooksTwoLines:
 
             for purchase in (sixty, fifty):
                 entry_service.update_entry(
-                    purchase.id, purchase.user_id, settle_day=an_entered_day(display_today()),
+                    purchase.ref, seed_user["user"].id,
+                    settle_day=an_entered_day(display_today()),
                 )
             _db.session.commit()
             assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {
@@ -175,7 +176,8 @@ class TestEnvelopeRefundDominatesBooksAnInflow:
             assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {}
             for purchase in (one, refund):
                 entry_service.update_entry(
-                    purchase.id, purchase.user_id, settle_day=an_entered_day(display_today()),
+                    purchase.ref, seed_user["user"].id,
+                    settle_day=an_entered_day(display_today()),
                 )
             _db.session.commit()
 

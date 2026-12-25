@@ -9,6 +9,7 @@ from app.extensions import db as _db
 from app.models.loan_features import RateHistory
 from app.models.loan_params import LoanParams
 from app.services.ledger_lines import linked_key, loan_key
+from tests._events import event_of, side_on
 from tests._ledger_reads import (
     ledger_net,
     loan_correction_lines,
@@ -18,7 +19,6 @@ from tests._test_helpers import (
     SPLIT_LOAN,
     create_loan_with_trueup,
     create_settled_transfer,
-    transfer_side_record,
 )
 
 # The shared synthetic split-loan fixture ($250,000 @ 6%, trued up to $100,000 --
@@ -97,20 +97,9 @@ def _settle_payment(seed_user, loan, period, cash, actual=None, settled_on=None)
     )
 
 
-def _loan_side_movement(xfer, loan):
-    """Return the loan side's covering movement (its record).
-
-    The movement filed under *xfer*'s to-side on *loan*, read by its own SQL
-    (:func:`~tests._test_helpers.transfer_side_record`).  It hung off the
-    income shadow (``shadow.covering_movements``) until plan step
-    ``balance:X-bi-6-4d-2`` moved it onto the transfer (ruling R-BAL167
-    class 4).
-    """
-    movement = transfer_side_record(_db.session, xfer.id, loan.id)
-    assert movement is not None, (
-        f"transfer {xfer.id}'s side on account {loan.id} holds no record"
-    )
-    return movement
+def _loan_side_day(xfer, loan):
+    """Return the day a paid *xfer*'s money moved on its side on *loan*."""
+    return side_on(event_of(xfer), loan).bank_day.day
 
 
 def _ledger_net(kind, loan, scenario_id):

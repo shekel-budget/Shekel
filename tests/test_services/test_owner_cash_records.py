@@ -37,6 +37,7 @@ from app.services.cash_ledger import (
     owner_cash_records,
     walk_cash_ledger,
 )
+from tests._events import Kind, all_events
 from tests._test_helpers import (
     account_never_asserted,
     create_account_of_type,
@@ -234,10 +235,10 @@ class TestEachWalkIsItsAccountsOwn:
                 share.side.account_id for share in records.moved
             }
             assert set(records.walks) == {checking.id, savings.id}
-            assert _db.session.query(TransactionEntry).filter(
-                TransactionEntry.owner_id == seed_second_user["user"].id,
-                TransactionEntry.settled_on.isnot(None),
-            ).count() == 1
+            assert [
+                one.kind for one in all_events()
+                if one.record.owner_id == seed_second_user["user"].id
+            ] == [Kind.PAYMENT]
             assert elsewhere.moved == []
 
 

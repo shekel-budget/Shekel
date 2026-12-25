@@ -46,6 +46,7 @@ from app.services.transfer_service import (
     settle_transfer,
 )
 from app.services.account_resolver import resolve_cash_flow_set
+from tests._events import event_of, side_on
 from tests._test_helpers import (
     basis_for,
     capture_sql_statements,
@@ -54,7 +55,6 @@ from tests._test_helpers import (
     create_transfer,
     one_off_row_of,
     side_records_by_key,
-    transfer_side_settle_day,
     typed as typed_figure,
 )
 
@@ -520,9 +520,7 @@ class TestALegsSettleDay:
             )
             db.session.commit()
             leg = leg_of(settled, checking.id)
-            side_day = transfer_side_settle_day(
-                db.session, settled.id, checking.id,
-            ).day
+            side_day = side_on(event_of(settled), checking).bank_day.day
 
             assert leg.settled_on == side_day == date(2026, 2, 3)
             assert leg.tracks_purchases is False

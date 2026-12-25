@@ -17,7 +17,7 @@ from ._helpers import (
     _P3,
     _a_split,
     _interest_net,
-    _loan_side_movement,
+    _loan_side_day,
     _make_loan,
     _settle_payment,
     _split_lines,
@@ -61,7 +61,7 @@ class TestARevertedOrDeletedPayment:
             )
             db.session.commit()
             original_period_id = seed_periods[_P1].id
-            original_day = _loan_side_movement(xfer, loan).settled_on
+            original_day = _loan_side_day(xfer, loan)
             moved_to = seed_periods[_P3]
             assert _split_lines(xfer, loan) == _a_split(
                 loan, Decimal("-500.00"), Decimal("500.00"),
@@ -105,7 +105,7 @@ class TestARevertedOrDeletedPayment:
             # The day is the loan side's record's (ruling R-BAL167 class 1,
             # plan step balance:X-bi-6-4d-2; the shadow's own until then).
             period_id = xfer.pay_period_id
-            day = _loan_side_movement(xfer, loan).settled_on
+            day = _loan_side_day(xfer, loan)
             assert _split_lines_at(
                 loan, scenario_id, period_id, day,
             ) == _a_split(loan, Decimal("-500.00"), Decimal("500.00")), (

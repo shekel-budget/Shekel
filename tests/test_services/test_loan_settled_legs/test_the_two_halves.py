@@ -18,6 +18,7 @@ from app.services import transfer_service
 from app.services.balance_at._recorded_transfers import recorded_transfers_in
 from app.services.loan_ledger import walk_loan_ledger
 from app.services.ledger_lines import linked_key
+from tests._events import Plan, event_of, events_of, side_on
 from tests._ledger_reads import budgeted_lines
 from tests._test_helpers import (
     basis_for,
@@ -26,7 +27,6 @@ from tests._test_helpers import (
     create_transfer,
     refused_by_database_rule,
     settle_day_columns,
-    transfer_side_record,
 )
 
 from ._helpers import (
@@ -180,10 +180,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
                 status_id=ref_cache.status_id(StatusEnum.PROJECTED),
             )
             db.session.commit()
-            assert [
-                transfer_side_record(db.session, reverted.id, account.id)
-                for account in (checking, loan)
-            ] == [None, None], "the member: Projected, its two records gone"
+            assert not events_of(reverted), "the member: Projected, its two records gone"
             cancelled = projected("1006.00")
             db.session.get(Transfer, cancelled.id).status_id = (
                 ref_cache.status_id(StatusEnum.CANCELLED)
@@ -208,10 +205,9 @@ class TestTheSettledHalfComplementsThePlanHalf:
                     status_id=ref_cache.status_id(status),
                 )
             db.session.commit()
-            assert [
-                transfer_side_record(db.session, cancelled_moved.id, account.id)
-                for account in (checking, loan)
-            ] == [None, None], "the member: Cancelled, its two records gone"
+            assert not events_of(cancelled_moved), (
+                "the member: Cancelled, its two records gone"
+            )
 
             settled, planned = map(
                 sorted, _halves(loan, seed_user["scenario"].id),
@@ -291,10 +287,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
             )
             db.session.commit()
             transfer_id = close.id
-            assert [
-                transfer_side_record(db.session, transfer_id, account.id)
-                for account in (checking, loan)
-            ] == [None, None], "the guard: a $0.00 close holds no side record"
+            assert not events_of(close), "the guard: a $0.00 close holds no side record"
             assert _halves(loan, scenario_id) == ([transfer_id], [])
             assert [
                 outcome.due_date
@@ -354,9 +347,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
             db.session.rollback()
 
             assert f"transfer {transfer_id} " in str(caught.value)
-            assert transfer_side_record(
-                db.session, transfer_id, loan.id,
-            ) is None
+            assert not events_of(Plan(transfer_id, is_transfer=True))
 
 
 class TestTheContributionFeedCountsADriftOnce:
@@ -434,9 +425,7 @@ class TestTheContributionFeedCountsADriftOnce:
             db.session.rollback()
 
             assert f"transfer {transfer_id} " in str(caught.value)
-            assert transfer_side_record(
-                db.session, transfer_id, savings.id,
-            ) is None
+            assert not events_of(Plan(transfer_id, is_transfer=True))
 
 
 class TestTheLoanSidesMovementIsItsRecord:
@@ -486,9 +475,7 @@ class TestTheLoanSidesMovementIsItsRecord:
                 settled_on=_CLOSED_ON, due_date=_DUE,
             )
             db.session.commit()
-            assert transfer_side_record(
-                db.session, transfer.id, loan.id,
-            ).settled_on == _CLOSED_ON
+            assert side_on(event_of(transfer), loan).bank_day.day == _CLOSED_ON
             # The cash arrives as a debit; the payment's split books its
             # interest off the same line as a credit, and is not this case's.
             assert [

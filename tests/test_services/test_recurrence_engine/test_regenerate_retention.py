@@ -5,13 +5,13 @@ import pytest
 from decimal import Decimal
 
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.ref import AccountType, TransactionType
 from app.services import recurrence_engine
 from app.exceptions import RecurrenceConflict
 from app.services import account_service
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests._events import Plan, event, purchases_of, share_for
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, MONTHLY_FIRST
 from tests._test_helpers import (
     make_cadence_rule,
@@ -55,7 +55,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
 
             spent_on = created[0]
             txn_id = spent_on.id
-            entry_id = self._record_purchase(spent_on, seed_user).id
+            purchase_ref = self._record_purchase(spent_on, seed_user).ref
 
             # Through the app's one write door: since plan step
             # balance:X-au-e the SERIES is what prices the rows, so moving
@@ -72,10 +72,9 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             )
             db.session.flush()
 
-            entry = db.session.get(TransactionEntry, entry_id)
-            assert entry is not None, "the purchase was destroyed"
-            assert entry.transaction_id == txn_id
-            assert entry.amount == Decimal("12.79")
+            purchase = event(purchase_ref)
+            assert purchase is not None, "the purchase was destroyed"
+            assert share_for(purchase, Plan(txn_id)).amount == Decimal("12.79")
 
             txn = db.session.get(Transaction, txn_id)
             assert txn is not None, "the row the purchase hangs off was destroyed"
@@ -199,7 +198,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
 
             spent_on, untouched = created[0], created[1]
             spent_id, empty_id = spent_on.id, untouched.id
-            entry_id = self._record_purchase(spent_on, seed_user).id
+            purchase_ref = self._record_purchase(spent_on, seed_user).ref
 
             # "Does not repeat" -- the rule is gone, so the rule names nothing.
             template.recurrence_rule = None
@@ -212,7 +211,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             db.session.flush()
 
             assert raised.value.retained == [spent_id]
-            assert db.session.get(TransactionEntry, entry_id) is not None
+            assert event(purchase_ref) is not None
             assert db.session.get(Transaction, spent_id) is not None
             # The CONTROL: an orphan with nothing on it is still removed, so
             # the retention above is the purchase's doing and not a blanket
@@ -249,8 +248,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             spent_on, untouched = created[0], created[1]
             spent_id, empty_id = spent_on.id, untouched.id
             original_account_id = spent_on.account_id
-            purchase = self._record_purchase(spent_on, seed_user)
-            purchase_id = purchase.id
+            purchase_ref = self._record_purchase(spent_on, seed_user).ref
 
             moved_to = account_service.create_account(
                 account_service.AccountSpec(
@@ -282,14 +280,12 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
 
             # The row moved; its purchase did not.
             assert db.session.get(Transaction, spent_id).account_id == moved_to.id
-            assert db.session.get(TransactionEntry, purchase_id).account_id == (
-                original_account_id
-            )
+            assert event(purchase_ref).side.account_id == original_account_id
             # The row still holds the purchase -- nothing was dropped or
             # re-created on the way.
-            assert [e.id for e in db.session.get(Transaction, spent_id).purchases] == [
-                purchase_id,
-            ]
+            assert [
+                one.ref for one in purchases_of(db.session.get(Transaction, spent_id))
+            ] == [purchase_ref]
             # And a row with no purchases follows exactly as it always did.
             assert db.session.get(Transaction, empty_id).account_id == moved_to.id
 
@@ -436,7 +432,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             )
             db.session.flush()
             holding, empty = sorted(created, key=lambda row: row.pay_period_id)
-            self._record_purchase(holding, seed_user, amount="12.79")
+            purchase_ref = self._record_purchase(holding, seed_user, amount="12.79").ref
             template.recurrence_rule = None
             db.session.flush()
             old_account = template.account_id
@@ -454,7 +450,6 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
 
             template.account_id = other.id
             db.session.flush()
-            purchase_id = holding.purchases[0].id
             retained = recurrence_engine.propagate_to_unruled_definition(
                 template, [holding, empty],
             )
@@ -463,6 +458,4 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             assert retained == []
             assert holding.account_id == other.id
             assert empty.account_id == other.id
-            assert db.session.get(TransactionEntry, purchase_id).account_id == (
-                old_account
-            )
+            assert event(purchase_ref).side.account_id == old_account

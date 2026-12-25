@@ -10,6 +10,7 @@ line is matched.
 from datetime import date
 
 from app.extensions import db
+from tests._events import matched
 from tests._test_helpers import freeze_today
 from tests.test_services.test_books_vs_bank_names_what_waits import (
     _JAN_18,
@@ -18,7 +19,6 @@ from tests.test_services.test_books_vs_bank_names_what_waits import (
     _JAN_28,
     _example,
     _line_on,
-    _match,
 )
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
@@ -78,7 +78,8 @@ class TestTheBooksVersusBankPage:
             file_name="jan2.ofx",
         )
         db.session.commit()
-        _match(seed_user, card, _line_on(card, _JAN_23), entries=[movement])
+        matched(_line_on(card, _JAN_23), movement)
+        db.session.commit()
         freeze_today(monkeypatch, date(2026, 1, 24))
 
         said = _said(auth_client, f"/accounts/{card.id}/statements/agreement")
@@ -94,7 +95,8 @@ class TestTheReconcileHero:
     ):
         """The bill's line matched: the hero names the purchase waiting and says Done."""
         card, _movement, bill = _example("cc_tick", seed_user, seed_periods)
-        _match(seed_user, card, _line_on(card, date(2026, 1, 17)), transactions=[bill])
+        matched(_line_on(card, date(2026, 1, 17)), bill)
+        db.session.commit()
         freeze_today(monkeypatch, _JAN_22)
 
         said = _said(auth_client, f"/accounts/{card.id}/statements/reconcile")

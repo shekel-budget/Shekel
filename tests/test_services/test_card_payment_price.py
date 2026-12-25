@@ -52,6 +52,7 @@ from app.services.obligations_aggregator import template_monthly_or_none, todays
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import author_rule
 from app.services.transfer_legs import side_legs
+from tests._events import event_of
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -610,7 +611,7 @@ class TestARowOutsideThePlanStillAnswers:
         row = _row(template, date(2026, 1, 16))
         _settle(row, date(2026, 1, 10))
         assert transfer_amount_rule(row) is AmountRule.CARD_PAYMENT
-        assert row.settled_figure == Decimal("500.00")
+        assert event_of(row).amount == Decimal("500.00")
 
         assert _price(template, date(2026, 1, 16), date(2026, 1, 12)) == (
             Decimal("500.00")

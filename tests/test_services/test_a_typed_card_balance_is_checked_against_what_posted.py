@@ -112,7 +112,7 @@ class TestTheFormChecksWhatTheSaveWill:
         """
         card, purchase = _posted_250_and_a_pending_55(seed_user, seed_periods)
         _true_up(card, "305.00", _JAN_22)
-        assert _tick(_statement(seed_user, card), purchases={purchase.id}) == 1
+        assert _tick(_statement(seed_user, card), purchases={purchase.ref}) == 1
         assert _checked_against(seed_user, card, _JAN_22) == (Decimal("-305.00"), _ZERO)
         before = _checked_against(seed_user, card, _JAN_20)
 
@@ -240,7 +240,7 @@ class TestTheOutstandingDifferenceLeavesItOut:
         """$305.00 typed Jan 22 and ticked: books 250 + 55 = $305.00, nothing left out."""
         card, purchase = _posted_250_and_a_pending_55(seed_user, seed_periods)
         _true_up(card, "305.00", _JAN_22)
-        _tick(_statement(seed_user, card), purchases={purchase.id})
+        _tick(_statement(seed_user, card), purchases={purchase.ref})
 
         read = cash_outstanding_difference(card, _pass(seed_user))
 

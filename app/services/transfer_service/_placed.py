@@ -18,7 +18,9 @@ reused as they are:
   :func:`one_off.dates_after_move`.  **Into a card it follows its paycheck
   whoever dated it** (**ruling#2976**): an extra
   payment is not sent until marked, so its date always moves, unless a new
-  date is typed in the same save (:func:`transfer_dates_after_move`).  **A
+  date is typed in the same save (:func:`transfer_dates_after_move`).  **One whose
+  day is taken back follows its paycheck too**, moved or not (step#6885,
+  :func:`one_off.takes_the_day_back`).  **A
   standing transfer into a card moves the same way** (**ruling#2991**), its
   occurrence staying (``repeating_row_move``), and so does the card's
   worked-out payment on its due dates (**ruling#4823**).  The payment a
@@ -80,6 +82,7 @@ caller runs this before the first write.  **The owner's day is read here**
 so that no door, present or future, can move a transfer into a card without it.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 
@@ -94,7 +97,12 @@ from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service
 from app.services.amount_ownership import derived_ownership
 from app.services.card_today import today_on_a_card
-from app.services.one_off import PlacedDates, RowToMove, dates_after_move
+from app.services.one_off import (
+    PlacedDates,
+    RowToMove,
+    dates_after_move,
+    takes_the_day_back,
+)
 from app.services.pay_calendar import DerivedPeriod
 from app.services.repeating_row_move import repeating_date_after_move
 
@@ -118,9 +126,9 @@ class DayLeft:
 
 def transfer_dates_after_move(
     xfer: Transfer, target: DerivedPeriod, to_account: Account,
-    *, typed: date | None = None,
+    *, updates: Mapping[str, object],
 ) -> PlacedDates:
-    """Return the dates placed *xfer* holds once moved to *target*.
+    """Return the dates placed *xfer* holds once moved to *target*, or its day taken back.
 
     The one assembly of what ``one_off.dates_after_move`` reads for a placed
     transfer (a standing one's is ``repeating_row_move``), for this door and for
@@ -131,16 +139,17 @@ def transfer_dates_after_move(
 
     Args:
         xfer: The placed transfer, before any write.
-        target: The paycheck it moves to.
+        target: The paycheck the update leaves it in.
         to_account: The account the update leaves it paying into.
-        typed: The day the update gives it, or ``None``.
+        updates: The update kwargs, read for a ``due_date`` given or taken back;
+            empty for a move that states none, as Carry Forward's does.
 
     Returns:
         Its :class:`~app.services.one_off.PlacedDates`.
     """
     return dates_after_move(RowToMove(
-        typed=typed,
-        given=xfer.stated_due_date,
+        typed=updates.get("due_date"),
+        given=updates.get("due_date", xfer.stated_due_date),
         shown=xfer.due_date,
         on_card_from=xfer.on_card_from,
         card_today=today_on_a_card(to_account),
@@ -164,10 +173,12 @@ def re_place_and_grade_the_day(
       a no-op unless *updates* moves *xfer* to ANOTHER paycheck -- the popover
       posts its period select on every save.  A ``due_date`` beside the move is
       the owner's, so **a door that posts back the date it was drawn with drops
-      it first**;
-    * whether the day it is DUE changes, given or not, is the one predicate
-      under which that day is graded against the definition's siblings
-      (:func:`reject_a_day_another_row_answers`);
+      it first**.  A day taken back states them too, in the paycheck the update
+      leaves it in;
+    * whether the day it is DUE changes, or the day it was GIVEN, is the one
+      predicate under which that day is graded against the definition's siblings
+      (:func:`reject_a_day_another_row_answers`): a payday typed over a transfer
+      already due that day becomes the occurrence it answers;
     * whether the OCCURRENCE follows is asked of the day it STATES: a new one is
       the occurrence it answers, and one nobody gave a day answers none once it
       moves.  A save that states neither re-keys nothing, so a cleared cadence's
@@ -179,7 +190,7 @@ def re_place_and_grade_the_day(
             and ``on_card_from``.
         target: The paycheck the update leaves the transfer in, resolved off
             the owner's calendar by the caller; ``None`` when the update
-            names none of the period-bearing fields.
+            names none of the period-bearing fields, ``due_date`` among them.
         placed: Whether *xfer* is a rule-less definition's, read by the
             caller before any write.  A transfer that is not keeps the
             occurrence it answers, its cadence's, and only a standing transfer
@@ -192,8 +203,8 @@ def re_place_and_grade_the_day(
         The :class:`DayLeft`.
 
     Raises:
-        ValidationError: A move leaves it no day of its own beside a sibling that has
-            none (:func:`meets_an_undated_sibling`), or from
+        ValidationError: The update leaves it no day of its own beside a sibling that
+            has none (:func:`meets_an_undated_sibling`), or from
             :func:`reject_a_day_another_row_answers`.
     """
     moves = target is not None and target.period_id != xfer.pay_period_id
@@ -204,10 +215,9 @@ def re_place_and_grade_the_day(
         if re_dated is not None:
             updates["due_date"] = re_dated
         return DayLeft(updates.get("due_date", xfer.due_date), re_keys=False)
-    if moves:
-        dates = transfer_dates_after_move(
-            xfer, target, to_account, typed=updates.get("due_date"),
-        )
+    re_placed = moves or takes_the_day_back(xfer, updates)
+    if re_placed:
+        dates = transfer_dates_after_move(xfer, target, to_account, updates=updates)
         updates["due_date"] = dates.stated
         updates["on_card_from"] = dates.on_card_from
     else:
@@ -216,13 +226,12 @@ def re_place_and_grade_the_day(
             updates.get("on_card_from", xfer.on_card_from),
         )
     shown = dates.shown_in(target.start_date if moves else xfer.payday)
-    if shown != xfer.due_date:
+    if (shown, dates.stated) != (xfer.due_date, xfer.stated_due_date):
         reject_a_day_another_row_answers(xfer, shown)
-    if moves and meets_an_undated_sibling(xfer, dates, target):
+    if re_placed and meets_an_undated_sibling(xfer, dates, target):
         raise ValidationError(
             "That paycheck already holds another transfer of this item with no due "
-            "date, so this one needs a date of its own. Type one and save the move "
-            "again."
+            "date, so this one needs a date of its own. Type one and save again."
         )
     return DayLeft(shown, re_keys=_re_keys(xfer, dates, shown))
 
@@ -278,7 +287,7 @@ def another_transfer_answers(xfer: Transfer, day: date) -> bool:
 def meets_an_undated_sibling(
     xfer: Transfer, dates: PlacedDates, target: DerivedPeriod,
 ) -> bool:
-    """Whether moving *xfer* puts two of its item that answer no day in one paycheck.
+    """Whether an update puts two of *xfer*'s item that answer no day in one paycheck.
 
     One answering no occurrence is known by its item and its paycheck (step#6536), so a
     paycheck holds one of them: ``idx_transfers_template_scenario_undated``.  Into a card
@@ -288,8 +297,8 @@ def meets_an_undated_sibling(
 
     Args:
         xfer: The placed transfer, before any write.
-        dates: What the move leaves it with (:func:`transfer_dates_after_move`).
-        target: The paycheck it moves to.
+        dates: What the update leaves it with (:func:`transfer_dates_after_move`).
+        target: The paycheck the update leaves it in.
 
     Returns:
         ``True`` when the write would collide.
@@ -305,6 +314,10 @@ def meets_an_undated_sibling(
             Transfer.scenario_id == xfer.scenario_id,
             Transfer.pay_period_id == target.period_id,
             Transfer.occurs_on.is_(None),
+            or_(
+                Transfer.is_override.is_(False),
+                Transfer.stated_due_date.is_(None),
+            ),
             Transfer.is_deleted.is_(False),
             Transfer.id != xfer.id,
         )
@@ -315,8 +328,8 @@ def meets_an_undated_sibling(
 def reject_a_day_another_row_answers(xfer: Transfer, day: date) -> None:
     """Refuse *day* for placed *xfer* when a sibling of its definition already takes it.
 
-    Asked by :func:`re_place_and_grade_the_day` for a placed transfer whose due
-    date this update CHANGES; a save that leaves the date alone collides with
+    Asked by :func:`re_place_and_grade_the_day` for a placed transfer whose dates
+    this update CHANGES; a save that leaves them alone collides with
     nothing and is not asked.
 
     Args:

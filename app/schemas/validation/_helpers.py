@@ -662,7 +662,7 @@ def reject_figure_without_its_rendered_companion(data, field):
     Args:
         data: The deserialized schema payload.
         field: The field's name (``"amount"``, ``"estimated_amount"``,
-            ``"credit_on"``, ``"paycheck_leftover_answer_id"``).  The
+            ``"credit_on"``, ``"due_date"``, ``"paycheck_leftover_answer_id"``).  The
             companion's name is derived from it, so a caller cannot pair the
             wrong two keys.
 

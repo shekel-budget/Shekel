@@ -323,6 +323,16 @@ class TransferUpdateSchema(BaseSchema):
         in either direction.
         """
         reject_figure_without_its_rendered_companion(data, "amount")
+
+    @validates_schema
+    def reject_a_due_date_that_does_not_say_what_was_rendered(self, data, **kwargs):
+        """Refuse a ``due_date`` with no rendered companion, by the same rule (step#6885).
+
+        Alone it cannot be told from the day the box was drawn with.  A page drawn before
+        step#6885 held the day the item shows, which nobody need have given.
+        """
+        reject_figure_without_its_rendered_companion(data, "due_date")
+
     # Whether the card's typed balance already includes this payment (ruling#5127),
     # and for one not paid yet the day a Yes says it was sent (ruling#6698), which
     # :meth:`complete_the_answer` puts on the answer.  Absent where the popup did not ask
@@ -348,6 +358,10 @@ class TransferUpdateSchema(BaseSchema):
     category_id = RowId(allow_none=True)
     notes = fields.String(allow_none=True, validate=validate.Length(max=500))
     due_date = fields.Date(allow_none=True)
+    # The day given that the box was drawn with, empty where nobody gave one
+    # (step#6885).  ``allow_none`` because "no day" is an answer: dropped, a save of an
+    # item with none would read as a form that says nothing of what it drew.
+    due_date_as_rendered = fields.Date(allow_none=True)
     # The civil day the money moved, ONE BOX PER SIDE (ruling R-BAL108; plan
     # step balance:X-bi-6-4c-3, where it was one ``settled_on`` for both
     # shadows, ruling R-ED / plan step X-f1c).  ``settled_on_from`` is the

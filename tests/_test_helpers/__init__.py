@@ -270,6 +270,7 @@ from ._calendar import (
 )
 from ._amount_bases_and_stubs import (
     rendered_transfer_amount,
+    rendered_due_date,
     amount_basis_for,
     count_amount_bases,
     _A_MATCHED_GROUP,

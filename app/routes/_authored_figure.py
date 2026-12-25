@@ -73,7 +73,7 @@ because a rendered baseline is a fact about a FORM, and no service should
 learn that forms exist.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, MutableMapping
 
 from app.utils.rendered_figure import as_rendered_field
 
@@ -119,3 +119,20 @@ def figure_was_authored(data: Mapping[str, object], field: str) -> bool:
         # where the old True silently took ownership.
         return False
     return data[field] != data[rendered_key]
+
+
+def keep_only_a_typed_due_date(data: MutableMapping[str, object]) -> None:
+    """Drop a save's ``due_date`` unless somebody changed it, and its companion always.
+
+    The Due Date box of a bill's card and a transfer's posts on every save (step#6885).
+    What it was drawn with is no day typed; a day typed over it is, a payday too, and so
+    is a box emptied, which leaves ``due_date`` in *data* as ``None``.  **Compared with
+    what the form drew, never with the day the item is due**: that one the app may have
+    worked out, and a payday the owner typed read as untouched and was lost (step#6536).
+
+    Args:
+        data: The schema-loaded PATCH payload.  Changed in place: the companion is no
+            field of the row or of ``update_transfer``.
+    """
+    if data.get("due_date") == data.pop(as_rendered_field("due_date"), None):
+        data.pop("due_date", None)

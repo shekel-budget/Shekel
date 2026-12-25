@@ -113,14 +113,15 @@ class TestAChangeTheBalanceCouldHold:
     @pytest.mark.parametrize("filed, due, change", [
         (1, _JAN_20, {"due_date": _JAN_16.isoformat()}),
         (2, None, {"pay_period_id": 1}),
-    ], ids=["a new date", "another paycheck"])
+        (1, _JAN_20, {"due_date": ""}),
+    ], ids=["a new date", "another paycheck", "its date taken back"])
     def test_it_is_saved_first(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self, client, seed_user, seed_periods, card, filed, due, change,
     ):
         """Refused whole beside Paid; saved alone the question stands, and No is $600.00.
 
         With no date, the payment filed in Jan 30's paycheck is due Jan 17 in Jan 16's:
-        the day it came onto the card.
+        the day it came onto the card.  So is one whose Jan 20 is taken back (step#6885).
 
         Pylint: ``too-many-arguments``, ``too-many-positional-arguments`` (7/5) -- the
         scenario's fixtures, and the change with what it is made to.

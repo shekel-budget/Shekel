@@ -530,7 +530,8 @@ class TestTheCardsOwnPayment:
         scheduled = _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
         xfer = _row_of(scheduled, _JAN_27)
         refused = auth_client.patch(
-            f"/transfers/instance/{xfer.id}", data={"due_date": _FEB_3.isoformat()},
+            f"/transfers/instance/{xfer.id}",
+            data={"due_date": _FEB_3.isoformat(), "due_date_as_rendered": ""},
         )
         assert refused.status_code == 400
         _move(auth_client, xfer, seed_periods[3])
@@ -593,7 +594,8 @@ class TestTheDateBox:
 
         assert _date_box(auth_client, row) is False
         response = auth_client.patch(
-            f"/transactions/{row.id}", data={"due_date": _FEB_3.isoformat()},
+            f"/transactions/{row.id}",
+            data={"due_date": _FEB_3.isoformat(), "due_date_as_rendered": ""},
         )
 
         assert response.status_code == 400
@@ -658,7 +660,8 @@ class TestTheDateBox:
         xfer = _row_of(standing, _JAN_16)
         assert _date_box(auth_client, xfer) is False
         refused = auth_client.patch(
-            f"/transfers/instance/{xfer.id}", data={"due_date": _FEB_3.isoformat()},
+            f"/transfers/instance/{xfer.id}",
+            data={"due_date": _FEB_3.isoformat(), "due_date_as_rendered": ""},
         )
         assert refused.status_code == 400
 
@@ -714,7 +717,10 @@ class TestAMoveBackToItsOwnPaycheck:
         card = _card(seed_user)
         bill = _bill(seed_user, card, _FEB_5)
         row = _row_of(bill, _FEB_5)
-        _move(auth_client, row, seed_periods[3], due_date=_FEB_13.isoformat())
+        _move(
+            auth_client, row, seed_periods[3],
+            due_date=_FEB_13.isoformat(), due_date_as_rendered=_FEB_5.isoformat(),
+        )
         assert _dates(row) == (_FEB_13, _FEB_5)
 
         _move(auth_client, row, seed_periods[2])

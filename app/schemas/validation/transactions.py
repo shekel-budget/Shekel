@@ -116,6 +116,15 @@ class TransactionUpdateSchema(BaseSchema):
         reject_figure_without_its_rendered_companion(data, "credit_on")
 
     @validates_schema
+    def reject_a_due_date_that_does_not_say_what_was_rendered(self, data, **kwargs):
+        """Refuse a ``due_date`` with no rendered companion, by the same rule (step#6885).
+
+        Alone it cannot be told from the day the box was drawn with.  A page drawn before
+        step#6885 held the day the item shows, which nobody need have given.
+        """
+        reject_figure_without_its_rendered_companion(data, "due_date")
+
+    @validates_schema
     def reject_an_answer_that_does_not_say_what_was_rendered(self, data, **kwargs):
         """Refuse a paycheck's own answer with no rendered companion, by the same rule.
 
@@ -155,6 +164,10 @@ class TransactionUpdateSchema(BaseSchema):
     category_id = RowId()
     notes = fields.String(allow_none=True, validate=validate.Length(max=500))
     due_date = fields.Date(allow_none=True)
+    # The day given that the box was drawn with, empty where nobody gave one
+    # (step#6885).  ``allow_none`` because "no day" is an answer: dropped, a save of an
+    # item with none would read as a form that says nothing of what it drew.
+    due_date_as_rendered = fields.Date(allow_none=True)
     # The civil day the money moved (ruling R-ED, plan step X-f1c).  Editable on
     # a FINALISED row, unlike every other money field: the locked set protects
     # BUDGET DECISIONS the user made (amount, period, category, due date) from

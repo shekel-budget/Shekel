@@ -1,0 +1,423 @@
+"""
+Shekel Budget App -- the Due Date box holds the day somebody gave, and emptying it takes it back
+
+**step#6885** (ruling#6884).  The box on a one-time item's card held the day the item is due
+whether or not anybody gave it, so a payday typed read as untouched and was lost, and an
+empty box could not say *no date*.  It holds the day given now, empty where there is none.
+Each save posts what the box was drawn with beside what came back, so a day typed, a box
+emptied and a box left alone are three things (ruling **R-JR**).
+
+**Emptied, an item follows its paycheck again**, by the rule a move takes
+(``one_off.dates_after_move``): its payday, or on a card today once that paycheck has begun
+(**ruling#2965**).  **A bill the card already counts from its day keeps it**
+(**ruling#2976**), so emptying that one is refused.
+
+Paydays are Jan 2, Jan 16, Jan 30 and Feb 13, checking opens at $1,000.00, and a case's
+clock is its fixture's, asked for ahead of ``auth_client``.  Every save posts what the card
+renders with what a person typed over it, as a browser does, but for the pages drawn before
+this step, which are written by hand.
+"""
+
+import re
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from app import ref_cache
+from app.enums import StatusEnum
+from app.extensions import db
+from app.services.row_valuation import settled_figure
+from app.utils.balance_predicates import is_projected
+from tests._seed_owner_fixtures import log_in_seed_user
+from tests._test_helpers import (
+    generate_row_of,
+    generate_transfer_of,
+    leftover_answer_for,
+    make_expense_template,
+    make_transfer_template,
+)
+from tests.test_routes.test_a_due_date_nobody_gave import _held, _savings
+from tests.test_routes.test_card_repeating_row_moved import _move, _rendered, _save
+from tests.test_routes.test_card_row_with_no_date import (
+    _add_bill,
+    _add_extra_payment,
+    _held_at,
+    _THE_ADD_FORM,
+)
+from tests.test_services.test_card_payment_follows_what_is_owed import (
+    _balances,
+    _true_up,
+)
+from tests.test_services.test_card_payment_price import _card
+
+_JAN_5 = date(2026, 1, 5)
+_JAN_16 = date(2026, 1, 16)
+_JAN_18 = date(2026, 1, 18)
+_JAN_20 = date(2026, 1, 20)
+_JAN_22 = date(2026, 1, 22)
+_JAN_23 = date(2026, 1, 23)
+_JAN_25 = date(2026, 1, 25)
+_JAN_30 = date(2026, 1, 30)
+
+_IT_HAS_COME = (
+    b"This bill&#39;s due date has come, so your card already counts it from that day "
+    b"and the date cannot be taken away. You can type a different day."
+)
+_OUT_OF_DATE = b"This form is out of date"
+_ANOTHER_IS_DUE_THAT_DAY = b"already due that day"
+
+
+@pytest.fixture(name="on_jan_22", autouse=True)
+def _on_jan_22():
+    """Today is Jan 22, inside Jan 16's paycheck, from before the client signs in."""
+    with _held_at(_JAN_22):
+        yield
+
+
+@pytest.fixture(name="client")
+def _client(on_jan_22, request):  # pylint: disable=unused-argument
+    """The signed-in client.
+
+    Pylint: ``unused-argument`` -- *on_jan_22* orders the clock before the sign-in.
+    """
+    return request.getfixturevalue("auth_client")
+
+
+def _box(client, row):
+    """The Due Date box on *row*'s card: ``(what it holds, whether it must be filled)``."""
+    door = "transfers" if hasattr(row, "from_account_id") else "transactions"
+    page = client.get(f"/{door}/{row.id}/full-edit").data.decode()
+    box = re.search(r'<input type="date" name="due_date"[^>]*>', page).group(0)
+    return re.search(r'value="([^"]*)"', box).group(1), "required" in box
+
+
+def _saved(client, row, **typed):
+    """Save *row*'s card with *typed* over it, which lands."""
+    response = _save(client, row, **typed)
+    assert response.status_code == 200, response.data[:400]
+
+
+def _refused(client, row, says, **typed):
+    """Save *row*'s card with *typed* over it: refused saying *says*, and nothing moved."""
+    before = (*_held(row), row.pay_period_id)
+    response = _save(client, row, **typed)
+    assert response.status_code == 400, response.data[:400]
+    assert says in response.data, response.data[:600]
+    db.session.expire_all()
+    assert (*_held(row), row.pay_period_id) == before
+
+
+def _off_the_card(kind, client, seed_user, period):
+    """A bill on checking, or a transfer to savings, in *period*, given no day."""
+    if kind == "bill":
+        return _add_bill(client, seed_user, seed_user["account"], period)
+    return _add_extra_payment(client, seed_user, _savings(seed_user), period)
+
+
+@pytest.mark.parametrize("kind", ["bill", "transfer"])
+class TestAnItemOffTheCard:
+    """A bill on checking and a transfer to savings, in Jan 16's paycheck."""
+
+    def test_its_payday_typed_is_kept_through_a_move(
+        self, client, seed_user, seed_periods, kind,
+    ):
+        """The box is empty; Jan 16 typed is his, and stays when Jan 30's paycheck has it.
+
+        It was already due Jan 16, so the save dropped the day as untouched until this
+        step, and the move read Jan 30.
+        """
+        row = _off_the_card(kind, client, seed_user, seed_periods[1])
+        assert _box(client, row) == ("", False)
+        assert _held(row) == (None, None, _JAN_16)
+
+        _saved(client, row, due_date=_JAN_16.isoformat())
+        assert _held(row) == (_JAN_16, _JAN_16, _JAN_16)
+        assert _box(client, row) == ("2026-01-16", False)
+
+        _move(client, row, seed_periods[2])
+        assert _held(row) == (_JAN_16, _JAN_16, _JAN_16)
+
+    def test_emptied_it_follows_its_paycheck_again(
+        self, client, seed_user, seed_periods, kind,
+    ):
+        """Jan 20 given and taken back: due Jan 16, and Jan 30 once moved there."""
+        row = _off_the_card(kind, client, seed_user, seed_periods[1])
+        _saved(client, row, due_date=_JAN_20.isoformat())
+        assert _held(row) == (_JAN_20, _JAN_20, _JAN_20)
+
+        _saved(client, row, due_date="")
+        assert _held(row) == (None, None, _JAN_16)
+        assert _box(client, row) == ("", False)
+
+        _move(client, row, seed_periods[2])
+        assert _held(row) == (None, None, _JAN_30)
+
+    def test_emptied_beside_a_move_it_takes_the_new_payday(
+        self, client, seed_user, seed_periods, kind,
+    ):
+        """One save does what the two above do: Jan 20 taken back and moved is due Jan 30."""
+        row = _off_the_card(kind, client, seed_user, seed_periods[1])
+        _saved(client, row, due_date=_JAN_20.isoformat())
+
+        _move(client, row, seed_periods[2], due_date="")
+
+        assert _held(row) == (None, None, _JAN_30)
+
+    def test_emptied_beside_paid_it_holds_none(
+        self, client, seed_user, seed_periods, kind,
+    ):
+        """Paid, at its own price, and due on its payday: nobody gave the day it kept."""
+        row = _off_the_card(kind, client, seed_user, seed_periods[1])
+        _saved(client, row, due_date=_JAN_20.isoformat())
+
+        _saved(
+            client, row, due_date="",
+            status_id=str(ref_cache.status_id(StatusEnum.DONE)),
+        )
+
+        db.session.expire_all()
+        assert not is_projected(row)
+        assert settled_figure(row) == Decimal("100.00" if kind == "bill" else "200.00")
+        assert _held(row) == (None, None, _JAN_16)
+
+    def test_a_page_drawn_before_this_step_is_refused(
+        self, client, seed_user, seed_periods, kind,
+    ):
+        """It posts the payday its box was filled with and says nothing of what it drew.
+
+        Stored, that would be a day he never gave.  With no box of its own on the page the
+        save is as it was.
+        """
+        row = _off_the_card(kind, client, seed_user, seed_periods[1])
+        door, rendered = _rendered(client, row)
+        page = {
+            name: value for name, value in rendered if name != "due_date_as_rendered"
+        }
+
+        for filled in (_JAN_16.isoformat(), ""):
+            response = client.patch(
+                door, data=page | {"due_date": filled, "notes": "Kept open"},
+            )
+            assert response.status_code == 422
+            assert _OUT_OF_DATE in response.data
+            db.session.expire_all()
+            assert row.notes is None
+            assert _held(row) == (None, None, _JAN_16)
+
+        del page["due_date"]
+        response = client.patch(door, data=page | {"notes": "No box"})
+        assert response.status_code == 200, response.data[:400]
+        assert _held(row) == (None, None, _JAN_16)
+
+
+class TestABillOnTheCard:
+    """A card counts a bill from its day, so what taking it back leaves decides money."""
+
+    def test_dated_ahead_it_counts_from_today(self, client, seed_user, seed_periods):
+        """$100 on the card since Jan 5, given Jan 30, $500 trued up Jan 20, taken back.
+
+        It was not in the $500, being due Jan 30.  Due Jan 22 it comes on top: 500 + 100 =
+        $600.00 on Jan 22, and the same on Jan 29, counted once.  Put back as it was before
+        the day was given it would be due Jan 16, the $500 would hold it, and the card
+        would never be paid for it.
+        """
+        card = _card(seed_user)
+        row = _add_bill(client, seed_user, card, seed_periods[1])
+        row.on_card_from = _JAN_5
+        db.session.commit()
+        _saved(client, row, due_date=_JAN_30.isoformat())
+        _true_up(card, "500.00", _JAN_20)
+        assert _balances(seed_user, card, _JAN_22, _JAN_22)[1] == Decimal("-500.00")
+        assert _box(client, row) == ("2026-01-30", False)
+
+        _saved(client, row, due_date="")
+
+        assert _held(row) == (None, None, _JAN_22)
+        for day in (_JAN_22, date(2026, 1, 29)):
+            assert _balances(seed_user, card, _JAN_22, day)[1] == Decimal("-600.00")
+
+    @pytest.mark.parametrize("day", [_JAN_18, _JAN_22])
+    def test_once_its_day_has_come_it_keeps_it(
+        self, client, seed_user, seed_periods, day,
+    ):
+        """Jan 18, and today's Jan 22 too: refused moved or not, and another day may be typed.
+
+        The browser says so first, its box being one that must be filled.  A save that
+        leaves the box alone lands.
+        """
+        row = _add_bill(
+            client, seed_user, _card(seed_user), seed_periods[1],
+            door=_THE_ADD_FORM, typed=day,
+        )
+        assert _box(client, row) == (day.isoformat(), True)
+
+        _refused(client, row, _IT_HAS_COME, due_date="")
+        _refused(
+            client, row, _IT_HAS_COME,
+            due_date="", pay_period_id=str(seed_periods[2].id),
+        )
+
+        _saved(client, row, notes="Bought at the market")
+        assert _held(row) == (day, day, day)
+        _saved(client, row, due_date=_JAN_20.isoformat())
+        assert _held(row) == (_JAN_20, _JAN_20, _JAN_20)
+
+    def test_due_tomorrow_it_may_be_emptied(self, client, seed_user, seed_periods):
+        """THE CONTROL for the case above: Jan 23 has not come, so it is still a plan."""
+        row = _add_bill(
+            client, seed_user, _card(seed_user), seed_periods[1],
+            door=_THE_ADD_FORM, typed=_JAN_23,
+        )
+        assert _box(client, row) == ("2026-01-23", False)
+
+        _saved(client, row, due_date="")
+
+        assert _held(row) == (None, None, _JAN_22)
+
+    def test_one_given_no_day_saves_with_its_box_empty(
+        self, client, seed_user, seed_periods,
+    ):
+        """Its day has come, and nobody gave it: there is nothing to take back or fill in."""
+        row = _add_bill(client, seed_user, _card(seed_user), seed_periods[1])
+        assert _held(row) == (None, None, _JAN_22)
+        assert _box(client, row) == ("", False)
+
+        _saved(client, row, notes="Bought at the market")
+
+        assert _held(row) == (None, None, _JAN_22)
+
+    def test_made_an_envelope_in_the_same_save_it_lets_go_of_its_day(
+        self, client, seed_user, seed_periods,
+    ):
+        """No card counts an envelope from a day, so there is none to keep: due Jan 16."""
+        row = _add_bill(
+            client, seed_user, _card(seed_user), seed_periods[1],
+            door=_THE_ADD_FORM, typed=_JAN_18,
+        )
+
+        _saved(
+            client, row, due_date="",
+            leftover_answer_id=leftover_answer_for(is_envelope=True),
+        )
+
+        assert row.tracks_purchases is True
+        assert _held(row) == (None, None, _JAN_16)
+
+    def test_an_envelope_made_a_bill_in_the_same_save_comes_on_today(
+        self, client, seed_user, seed_periods,
+    ):
+        """Its Jan 18 was an envelope's, so it was not bought by it: due Jan 22."""
+        row = _add_bill(
+            client, seed_user, _card(seed_user), seed_periods[1],
+            door=_THE_ADD_FORM, typed=_JAN_18, envelope=True,
+        )
+        assert _box(client, row) == ("2026-01-18", False)
+
+        _saved(client, row, due_date="", leftover_answer_id=leftover_answer_for())
+
+        assert row.tracks_purchases is False
+        assert _held(row) == (None, None, _JAN_22)
+
+
+class TestAnExtraPayment:
+    """A payment into the card is not sent until marked, so its day can always go."""
+
+    def test_its_day_passed_it_comes_on_today(self, client, seed_user, seed_periods):
+        """$200 given Jan 18, $500 trued up Jan 20, taken back Jan 22: due Jan 22.
+
+        The $500 did not hold it, being unpaid, and does not now.  Not marked paid, it
+        lands tomorrow at the earliest (ruling#4823): $500.00 on Jan 22, and 500 - 200 =
+        $300.00 on Jan 23.
+        """
+        card = _card(seed_user)
+        xfer = _add_extra_payment(client, seed_user, card, seed_periods[1])
+        _saved(client, xfer, due_date=_JAN_18.isoformat())
+        _true_up(card, "500.00", _JAN_20)
+        assert _box(client, xfer) == ("2026-01-18", False)
+
+        _saved(client, xfer, due_date="")
+
+        assert _held(xfer) == (None, None, _JAN_22)
+        assert _balances(seed_user, card, _JAN_22, _JAN_22)[1] == Decimal("-500.00")
+        assert _balances(seed_user, card, _JAN_22, _JAN_23)[1] == Decimal("-300.00")
+
+
+class TestItsItemsOtherRows:
+    """A stopped repeat leaves an item several rows, and no two may answer one day."""
+
+    @pytest.fixture(name="pair", params=["bill", "transfer"])
+    def _pair(self, request, client, seed_user, seed_periods):  # pylint: disable=unused-argument
+        """Two rows of one item on the card in Jan 16's paycheck, given Jan 23 and Jan 25.
+
+        Pylint: ``unused-argument`` -- *client* orders the sign-in before the rows.
+        """
+        card = _card(seed_user)
+        if request.param == "bill":
+            template = make_expense_template(
+                db.session, seed_user, amount="100.00", name="Streaming",
+                category_key="Groceries",
+            )
+            template.account_id = card.id
+            generate = generate_row_of
+        else:
+            template = make_transfer_template(db.session, seed_user, card)
+            generate = generate_transfer_of
+        first, second = (
+            generate(template, seed_periods[1]), generate(template, seed_periods[2]),
+        )
+        template.recurrence_rule = None
+        for row, day in ((first, _JAN_23), (second, _JAN_25)):
+            row.pay_period_id = seed_periods[1].id
+            row.stated_due_date = row.occurs_on = day
+        db.session.commit()
+        assert first.is_placed and second.is_placed
+        return first, second
+
+    def test_the_first_may_be_emptied_beside_a_dated_one(self, client, pair):
+        """Due Jan 22 beside the one given Jan 25, which goes on holding its own."""
+        first, second = pair
+
+        _saved(client, first, due_date="")
+
+        assert _held(first) == (None, None, _JAN_22)
+        assert _held(second)[0] == _JAN_25
+
+    def test_the_second_may_not_answer_the_same_day(self, client, pair):
+        """Emptied the same day it would be due Jan 22 as well."""
+        first, second = pair
+        _saved(client, first, due_date="")
+
+        _refused(client, second, _ANOTHER_IS_DUE_THAT_DAY, due_date="")
+
+    def test_nor_a_day_later_with_none_of_its_own(self, app, pair):
+        """Jan 23: due that day it would meet no other day, and the paycheck holds one undated.
+
+        Nothing but its item and its paycheck tells such a row from another, so the
+        database refuses the pair; the save says so in words first.
+        """
+        first, second = pair
+        first.stated_due_date = first.occurs_on = None
+        first.on_card_from = _JAN_22
+        db.session.commit()
+        with _held_at(_JAN_23):
+            _refused(
+                log_in_seed_user(app.test_client()), second,
+                b"needs a date of its own", due_date="",
+            )
+
+    def test_a_day_typed_that_it_shows_already_is_asked_too(self, client, pair):
+        """The first is due Jan 22 with no day given; the second answers Jan 22.
+
+        Typed over the first, Jan 22 becomes the day it answers, which the second has.
+        """
+        first, second = pair
+        second.stated_due_date = second.occurs_on = _JAN_22
+        first.stated_due_date = first.occurs_on = None
+        first.on_card_from = _JAN_22
+        db.session.commit()
+        assert _held(first)[2] == _JAN_22
+
+        _refused(
+            client, first, _ANOTHER_IS_DUE_THAT_DAY, due_date=_JAN_22.isoformat(),
+        )

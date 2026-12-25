@@ -223,11 +223,8 @@ class TestDailySeriesEdges:
 
         The row is dated on its pay period's start -- period 7's 2026-04-10 --
         so the line drops ``$150`` there and stays down.  It reached that day
-        through a NULL-``paid_at`` FALLBACK until plan step X-f1, and the day is
-        the same one: the bare builder now states it rather than letting each
-        reader substitute it.  What the fixture buys is unchanged -- a day that
-        is deterministic under a frozen clock -- and what X-f1 changed is that
-        the day is a recorded fact rather than a reader's opinion.
+        through a NULL-``paid_at`` FALLBACK until plan step X-f1, which made the
+        day a recorded fact rather than a reader's opinion.
 
         The row is paid on that day, April 10, and the line is read as of March
         20, so April's unpaid rows still stand on their own dates.

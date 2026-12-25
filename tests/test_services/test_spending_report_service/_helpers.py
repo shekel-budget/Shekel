@@ -2,7 +2,6 @@
 ``tests/test_services/test_spending_report_service.py``, moved verbatim by ``tools/split``.
 """
 
-
 from app.enums import StatusEnum
 from app.services.spending_report_service import SpendingWindow
 from tests._test_helpers import add_txn

@@ -258,10 +258,10 @@ def one_off_row_of(  # pylint: disable=too-many-arguments
       transfer with no ``due_date``.
 
     The row is placed PROJECTED, which is the only state the producer
-    writes.  A fixture wanting a SETTLED row settles this one as the app
-    does (``status_seam.apply_status_change``; :func:`add_txn` lays a bare
-    settled state on for the suites that need a row that STARTS settled),
-    and one wanting it soft-deleted or annotated sets
+    writes.  A fixture wanting a SETTLED row pays this one as the app does
+    (:func:`tests._events.paid`, or :func:`add_txn` with a settled status,
+    which pays it the same way), and one wanting it soft-deleted or annotated
+    sets
     ``is_deleted`` / ``notes`` on the returned row: those are the row's own
     columns, not the definition's.
 

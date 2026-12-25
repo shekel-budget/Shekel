@@ -5,7 +5,6 @@ chain.
 from datetime import date
 from decimal import Decimal
 
-
 from app.services import calendar_service
 from tests._test_helpers import (
     add_txn,

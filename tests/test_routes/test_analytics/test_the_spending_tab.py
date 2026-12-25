@@ -2,7 +2,6 @@
 
 from decimal import Decimal
 
-
 from tests._test_helpers import (
     create_account_of_type,
     create_spent_envelope,

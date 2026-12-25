@@ -158,7 +158,7 @@ tests/test_routes/test_grid_regression.py
 tests/test_routes/test_mark_paid_entries.py
 tests/test_routes/test_optimistic_locking_c18/_helpers.py: makes another browser tab's save, past this test's own session
 tests/test_routes/test_optimistic_locking_c18/test_stale_forms_are_refused.py
-tests/test_routes/test_optimistic_locking_c18/test_the_version_column.py
+tests/test_routes/test_optimistic_locking_c18/test_the_version_column.py: changes a purchase from an old copy, to show the version column refuses it
 tests/test_routes/test_paid_on_a_bill_on_the_card.py
 tests/test_routes/test_paid_on_a_due_date_payment.py
 tests/test_routes/test_pay_periods.py
@@ -321,7 +321,7 @@ tests/test_services/test_statement_match/test_accept/test_the_banks_figure.py
 tests/test_services/test_statement_match/test_accept/test_the_purchase_day.py
 tests/test_services/test_statement_match/test_accept/test_the_settle_day.py
 tests/test_services/test_statement_match/test_accept/test_what_is_recorded.py
-tests/test_services/test_statement_match/test_accept/test_what_the_door_refuses.py
+tests/test_services/test_statement_match/test_accept/test_what_the_door_refuses.py: changes a payment's amount with its bill's version unmoved, which no door does; its checks are still to convert
 tests/test_services/test_statement_match/test_bars/test_what_the_doors_refuse.py
 tests/test_services/test_statement_match/test_bars/test_what_the_screen_shows.py
 tests/test_services/test_statement_match/test_batch/test_a_batch_books_what_its_acts_book.py

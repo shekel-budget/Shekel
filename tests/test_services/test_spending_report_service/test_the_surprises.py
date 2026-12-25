@@ -403,8 +403,7 @@ class TestASettledRowWhosePlanIsDerivedIsPriced:
 
             # The engine's row, due on the paycheck's own start (what
             # ``compute_due_date`` derives for an every-paycheck definition),
-            # then SETTLED on that day at $125.00 -- the record laid on bare,
-            # through the one door a bare-built settlement goes through.
+            # then paid on that day at $125.00.
             txn = generate_row_of(template, period)
             due = txn.due_date
             assert due == period.start_date

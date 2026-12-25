@@ -33,8 +33,8 @@ from app.services.calendar_day_flows import ItemFigures
 from app.services.cash_flow_set import (
     CashFlowSet,
     DrawnSpan,
+    PlanBand,
     PlanScope,
-    StatusBand,
     leg_accounts_shown,
     load_plan_items,
 )
@@ -330,7 +330,7 @@ def query_transactions_for_range(
     Per F-3 / HIGH-02 / W-065, the item set is constrained by
     :func:`~app.utils.balance_predicates.balance_contributing_clause`
     (``is_deleted=False AND status_id NOT IN (Cancelled)``), the
-    :attr:`~app.services.cash_flow_set.StatusBand.BALANCE_CONTRIBUTING` band
+    :attr:`~app.services.cash_flow_set.PlanBand.BALANCE_CONTRIBUTING` band
     the loader states once over ``Transaction`` for the rows and ``Transfer``
     for the legs' parents, rather than the prior inline
     ``is_deleted=False``-only gate.  This is the locked Choice-2 semantic
@@ -370,7 +370,7 @@ def query_transactions_for_range(
             window=DrawnSpan(
                 tuple(p.period_id for p in periods), first_day, last_day,
             ),
-            band=StatusBand.BALANCE_CONTRIBUTING,
+            band=PlanBand.BALANCE_CONTRIBUTING,
             expenses_only=False,
             money_on_balance=True,
         ),

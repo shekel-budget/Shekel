@@ -143,8 +143,8 @@ def settled_status_ids() -> frozenset[int]:
     sites that read ``txn.status.is_settled`` (the calendar, variance,
     savings-metric, and balance-calculator Python loops) consult the
     column directly. Both forms resolve to the same two rows by
-    construction, so a "settled spending" total computed via the ID list
-    can never disagree with one gated on the boolean column. The
+    construction, so a list drawn by the ID list can never disagree with
+    one gated on the boolean column. The
     ``TestSettledStatusIds`` parity test derives the expected set from the
     ``is_settled`` column itself, so adding or removing a settled status
     in the seed matrix without updating this accessor fails that test.

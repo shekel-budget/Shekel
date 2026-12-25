@@ -300,18 +300,18 @@ def spending_tab():
     vs-average / payment-timing chips, and the trailing-12 emphasis month
     chart with click-to-navigate bars), the merged "Where It Went" ledger
     with its By size / By change lens on a month-over-month basis, and the
-    Estimate Surprises rail.  The surface is MEASURED (settled expenses
-    across the owner's cash-flow set -- the primary grid account and its
+    Estimate Surprises rail.  The surface is MEASURED (money recorded as
+    spent across the owner's cash-flow set -- the primary grid account and its
     cards, plan step ``credit_card:CC-4-3``); the balance account's name and
-    the settled basis are labeled on screen.  A user with no grid-eligible
+    the measured basis are labeled on screen.  A user with no grid-eligible
     account or no baseline scenario gets the empty state.
 
     The producer accepts pay-period / month / year windows, but S-P2 exposes
     only the calendar-month picker (the S-P1 gate ruling).  The default is the
     most recent COMPLETED month (the prior calendar month); a partial current
     month would mislabel an incomplete total.  Forward navigation is capped at
-    the current month, since a measured surface has no settled spend in a
-    future month.
+    the current month, since a measured surface has nothing to show of a
+    future one.
 
     Query parameters:
         month: Calendar month 1-12 (default: the prior month), clamped to

@@ -23,8 +23,8 @@ from app.models.transaction import Transaction
 from app.services.cash_flow_set import (
     CashFlowSet,
     Paychecks,
+    PlanBand,
     PlanScope,
-    StatusBand,
     load_plan_items,
 )
 from app.services.money_moved import purchases_of, recorded_load
@@ -116,7 +116,7 @@ def _query_unpaid_expense_rows(
             cash_flow=cash_flow,
             scenario_id=scenario_id,
             window=Paychecks(tuple(period_ids)),
-            band=StatusBand.PROJECTED,
+            band=PlanBand.PROJECTED,
             expenses_only=True,
             money_on_balance=False,
         ),

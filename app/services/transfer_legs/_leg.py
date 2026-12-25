@@ -436,7 +436,7 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
 
 #: A plan item as the display readers hold one: a plan row, or one side of a
 #: transfer read off its parent.  The grid's window, the dashboard's bills,
-#: the calendar's day cells and the Spending report's settled spend are each a
+#: the calendar's day cells and the Spending report's expenses are each a
 #: list of these since leaves ``X-bi-6-1`` and ``X-bi-6-1b``.
 PlanItem = Transaction | TransferLeg
 

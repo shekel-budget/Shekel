@@ -359,7 +359,7 @@ design settles.
 |---|---|
 | the grid and its subtotals | the plan's pay period (`balance_at/_item_cash.py`, `_cash_periods.py`) |
 | what is still due, on the dashboard | unpaid items by the plan's pay period, the current paycheck's and the next one's (`dashboard_service/_pulse.py`) |
-| the Spending report | settled items only, so an open envelope's purchases are missing (`spending_analysis.py`) |
+| the Spending report | the plan's due date, or its paycheck's first day without one; an open envelope's purchases count since step#6232 (`spending_analysis.py`) |
 | matching a bank line | an unpaid plan is looked for near the days of its own paycheck (`statement_match/_subjects.py`) |
 | the reconcile list, the companion's page | the plan's pay period |
 

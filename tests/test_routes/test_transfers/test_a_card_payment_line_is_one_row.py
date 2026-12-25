@@ -36,6 +36,7 @@ from app.models.account import Account
 from app.models.transfer import Transfer
 from app.services import statement_match
 from app.services.statement_match import RowKind
+from tests._events import event_of
 from tests.test_routes._statement_forms import reconcile_form_fields
 from tests.test_routes.test_statement_reconcile._helpers import (
     _CARD_PAYMENT,
@@ -157,7 +158,7 @@ def _apply_all(auth_client, seed_user, statement, page, lines):
 def _settled_figure(row):
     """Return what *row* settled at, read fresh."""
     db.session.expire_all()
-    return db.session.get(Transfer, row.id).settled_figure
+    return event_of(db.session.get(Transfer, row.id)).amount
 
 
 class TestEachPaymentIsOneRow:

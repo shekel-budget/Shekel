@@ -14,8 +14,9 @@ from datetime import date
 
 from app.services import pay_era_write, pay_rhythm
 from app.services.pay_calendar import PayCalendar, PayCalendarError
-from app.services.pay_period_lines import LinesPlan, PaydayMove, planned
+from app.services.pay_period_lines import LinesPlan, planned
 from app.services.pay_schedule_service import ScheduleFacts
+from app.services.payday_move import PaydayMove
 
 
 @dataclass(frozen=True)

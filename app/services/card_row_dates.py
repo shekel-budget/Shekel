@@ -41,7 +41,7 @@ which no card counts from its date (``balance_at._cash_plan.own_day_on_a_card``)
 for the card's own worked-out payment, whose rows are placed by its repeat
 (ruling#2669, ruling#2671).  **Whether a row is an envelope is its own paycheck's answer**
 (step#6530): one item can be an envelope in Dec 3's and a bill from Dec 17's on, so each
-question here asks it for the paycheck the row is in.
+question here asks it for the paycheck the row is in, or the one the pass moves it to.
 
 It reads today's date through :func:`~app.services.card_today.today_on_a_card` and the
 definition's account by primary key; it writes nothing and imports no Flask.
@@ -276,18 +276,27 @@ class RowDating:
             leftover=left.leftover_setting,
         )
 
-    def _today_for(self, row: Transaction | Transfer) -> date | None:
+    def _today_for(
+        self, row: Transaction | Transfer, goes_to: DerivedPeriod | None = None,
+    ) -> date | None:
         """Return :attr:`today` where a card counts *row* from its date, else ``None``.
 
         Args:
-            row: A row of the definition, asked in the paycheck it is in.  A transfer is
-                never an envelope.
+            row: A row of the definition.  A transfer is never an envelope.
+            goes_to: The paycheck the pass moves it to, whose answer says what it is from
+                now on (step#6852): one going from an envelope's paycheck to a bill's comes
+                onto the card.  ``None`` for one that stays, asked in the paycheck it is in.
         """
         if self.today is None or not isinstance(row, Transaction):
             return self.today
-        # With one answer for every paycheck, which one the row is in is a load of its own
-        # that nothing needs.
-        payday = row.payday if self.leftover.changes else date.min
+        if not self.leftover.changes:
+            # One answer for every paycheck: which one the row is in is a load of its own
+            # that nothing needs.
+            payday = date.min
+        elif goes_to is not None:
+            payday = goes_to.start_date
+        else:
+            payday = row.payday
         return None if self.leftover.is_envelope_on(payday) else self.today
 
     def of_an_added_row(self, placement: OccurrencePlacement) -> RowDates:
@@ -385,7 +394,7 @@ class RowDating:
             up to come on its card on a later day comes on by its new one**: a date typed is
             the day it is due (**ruling#5860**), never held back to the date it left.
         """
-        today = self._today_for(row)
+        today = self._today_for(row, placement.period)
         day = self.repeats_on(placement)
         if today is None:
             return RowDates(day, None, day)

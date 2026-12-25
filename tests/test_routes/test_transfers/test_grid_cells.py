@@ -12,7 +12,8 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.ref import AccountType
 from app.services import account_service
-from tests._test_helpers import field_is_disabled, transfer_side_settle_day
+from tests._events import event_of, side_on
+from tests._test_helpers import field_is_disabled
 from tests._test_helpers import rendered_transfer_amount
 from tests._test_helpers import transfer_amount
 
@@ -375,9 +376,9 @@ class TestLegContextResponse:
             # Verify the transfer is done and both its sides recorded it.
             db.session.refresh(xfer)
             assert xfer.status.name == "Paid"
+            moved = event_of(xfer)
             assert all(
-                transfer_side_settle_day(db.session, xfer.id, account_id)
-                is not None
+                side_on(moved, account_id).bank_day is not None
                 for account_id in (xfer.from_account_id, xfer.to_account_id)
             )
 

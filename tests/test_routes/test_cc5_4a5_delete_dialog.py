@@ -24,6 +24,7 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import entry_service
+from tests._events import events_of, purchases_of
 from tests._test_helpers import generate_row_of, make_expense_template, typed
 from tests.test_routes.test_cc5_4a3_captions import (
     _claimed,
@@ -212,7 +213,7 @@ class TestTheDeleteDialogIsCheckedAgainstThePurchasesItNamed:
             _committed()
             row = db.session.get(Transaction, txn_id)
             assert not row.is_deleted
-            assert [entry.id for entry in row.purchases] == [kroger]
+            assert [one.ref for one in purchases_of(row)] == [kroger]
 
             fresh = _delete_vals(html, txn_id)
             assert fresh == {"shown_lines": "", "shown_purchases": str(kroger)}
@@ -224,7 +225,7 @@ class TestTheDeleteDialogIsCheckedAgainstThePurchasesItNamed:
             _committed()
             row = db.session.get(Transaction, txn_id)
             assert row.is_deleted, "a recurring row stays as a tombstone"
-            assert row.entries == [], "and its purchase went with it, named"
+            assert not events_of(row), "and its purchase went with it, named"
 
     def test_a_purchase_named_and_since_removed_is_refused(
         self, app, auth_client, seed_user,
@@ -285,7 +286,7 @@ class TestTheDeleteDialogIsCheckedAgainstThePurchasesItNamed:
             _committed()
             row = db.session.get(Transaction, txn_id)
             assert not row.is_deleted
-            assert [entry.id for entry in row.purchases] == [costco]
+            assert [one.ref for one in purchases_of(row)] == [costco]
 
     def test_a_delete_without_the_field_over_a_purchase_is_refused(
         self, app, auth_client, seed_user,
@@ -303,7 +304,7 @@ class TestTheDeleteDialogIsCheckedAgainstThePurchasesItNamed:
             _committed()
             row = db.session.get(Transaction, txn_id)
             assert not row.is_deleted
-            assert [entry.id for entry in row.purchases] == [kroger]
+            assert [one.ref for one in purchases_of(row)] == [kroger]
 
 
 class TestTheRefusalSaysWhatChanged:
@@ -369,7 +370,7 @@ class TestTheRefusalSaysWhatChanged:
                 "Groceries." in response.get_data(as_text=True)
             )
             _committed()
-            assert len(db.session.get(Transaction, txn_id).purchases) == 2
+            assert len(purchases_of(db.session.get(Transaction, txn_id))) == 2
 
 
 def _the_cards_purchase_list(client, html, txn_id):

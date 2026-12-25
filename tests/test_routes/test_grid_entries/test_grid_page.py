@@ -113,10 +113,10 @@ class TestTheEntryListContextHasOneProducer:
             db.session.commit()
 
             data = _lists([txn])[txn.id]
-            unobserved_id = unobserved.id
+            unobserved_id = unobserved.ref
             posted = {line.id for line in data.lines if line.posted_on is not None}
 
-        assert posted == {inside.id, outside.id}, (
+        assert posted == {inside.ref, outside.ref}, (
             "a purchase with a recorded posting day has left the account, "
             "whichever side of a declared balance its day falls on; one with "
             "no posting day has not"

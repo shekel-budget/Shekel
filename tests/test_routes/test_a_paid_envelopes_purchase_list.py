@@ -21,7 +21,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import (
@@ -31,11 +31,10 @@ from app.services import (
 )
 from app.services.balance_at import BalanceContext
 from app.services.row_valuation import settled_figure
-from tests._events import event, shown
+from tests._events import WhoSaid, bought, event, share_for, shown
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
-    purchase_row,
     resolved_amount,
     typed,
 )
@@ -60,7 +59,7 @@ def _envelopes(seed_user, periods, spent="57.96"):
     )
     source = generate_row_of(template, periods[0])
     target = generate_row_of(template, periods[1])
-    purchase = purchase_row(source, Decimal(spent), date(2026, 1, 5), description="Kroger")
+    purchase = bought(source, Decimal(spent), date(2026, 1, 5), description="Kroger")
     db.session.commit()
     return source, target, purchase
 
@@ -93,9 +92,9 @@ def _save(client, row, purchase, **changed):
     (``?host=`` and no prefix), and the Save goes there, as a browser's does
     (ruling#4560: a part of an address names no form).
     """
-    door = f"/transactions/{row.id}/entries/{purchase.id}?host="
+    door = f"/transactions/{row.id}/entries/{purchase.ref}?host="
     held = form_fields(
-        _list(client, row, editing=purchase.id), door, attribute="hx-patch",
+        _list(client, row, editing=purchase.ref), door, attribute="hx-patch",
     )
     names = [name for name, _value in held]
     assert set(changed) <= set(names), f"the form renders only {names}"
@@ -133,8 +132,8 @@ class TestAPaidEnvelopeIsCorrectedInPlace:
             page = _list(auth_client, source)
 
             assert f'hx-post="/transactions/{source.id}/entries' in page
-            assert f"editing={purchase.id}" in page
-            assert f'hx-delete="/transactions/{source.id}/entries/{purchase.id}' in page
+            assert f"editing={purchase.ref}" in page
+            assert f'hx-delete="/transactions/{source.id}/entries/{purchase.ref}' in page
             assert "has settled" not in page
 
     def test_marked_paid_without_a_carry_is_open_too(
@@ -155,11 +154,6 @@ class TestAPaidEnvelopeIsCorrectedInPlace:
 class TestASaveThatLeavesTheAmountAlone:
     """The form posts the amount it opened with; that is nobody typing it."""
 
-    @staticmethod
-    def _stated_by(purchase, source):
-        """Whether *purchase* says *source* stated its figure."""
-        return purchase.figure_source_id == ref_cache.movement_figure_source_id(source)
-
     def _stated_by_the_bank(self, seed_user, periods):
         """Return ``(source, purchase)``: `$57.96` as the bank's line stated it.
 
@@ -167,14 +161,14 @@ class TestASaveThatLeavesTheAmountAlone:
         """
         source, _target, purchase = _carried(seed_user, periods)
         entry_service.update_entry(
-            purchase.id, seed_user["user"].id, figure=typed(Decimal("57.90")),
+            purchase.ref, seed_user["user"].id, figure=typed(Decimal("57.90")),
         )
         shown(
-            event(purchase.id), Decimal("-57.96"), date(2026, 1, 6),
+            event(purchase.ref), Decimal("-57.96"), date(2026, 1, 6),
             difference=Decimal("-0.06"),
         )
         db.session.commit()
-        assert self._stated_by(purchase, MovementFigureSourceEnum.OBSERVED)
+        assert share_for(event(purchase.ref), source).said_by is WhoSaid.BANK
         return source, purchase
 
     def test_a_rename_keeps_the_banks_figure_the_banks(
@@ -186,9 +180,10 @@ class TestASaveThatLeavesTheAmountAlone:
 
             _save(auth_client, source, purchase, description="Kroger fuel")
 
-            assert purchase.description == "Kroger fuel"
-            assert purchase.amount == Decimal("57.96")
-            assert self._stated_by(purchase, MovementFigureSourceEnum.OBSERVED)
+            renamed = event(purchase.ref)
+            assert renamed.description == "Kroger fuel"
+            assert renamed.amount == Decimal("57.96")
+            assert share_for(renamed, source).said_by is WhoSaid.BANK
 
     def test_a_changed_amount_is_the_owners(
         self, app, auth_client, seed_user, seed_periods,
@@ -199,8 +194,9 @@ class TestASaveThatLeavesTheAmountAlone:
 
             _save(auth_client, source, purchase, amount="67.96")
 
-            assert purchase.amount == Decimal("67.96")
-            assert self._stated_by(purchase, MovementFigureSourceEnum.TYPED)
+            corrected = event(purchase.ref)
+            assert corrected.amount == Decimal("67.96")
+            assert share_for(corrected, source).said_by is WhoSaid.OWNER
 
     def test_a_charge_turned_refund_is_a_change(
         self, app, auth_client, seed_user, seed_periods,
@@ -213,7 +209,7 @@ class TestASaveThatLeavesTheAmountAlone:
                 auth_client, source, purchase, direction=entry_service.REFUND,
             )
 
-            assert purchase.amount == Decimal("-57.96")
+            assert event(purchase.ref).amount == Decimal("-57.96")
             # 500 + (500 - -57.96)
             assert resolved_amount(target) == Decimal("1057.96")
 
@@ -252,7 +248,7 @@ class TestAnEnvelopePaidAtATypedActual:
         """
         with app.app_context():
             source, target, purchase = _envelopes(seed_user, seed_periods)
-            entry_service.delete_entry(purchase.id, seed_user["user"].id)
+            entry_service.delete_entry(purchase.ref, seed_user["user"].id)
             db.session.commit()
             _carry(seed_user, seed_periods[0], seed_periods[1])
             response = auth_client.patch(
@@ -278,7 +274,7 @@ class TestAnEnvelopePaidAtATypedActual:
         """
         with app.app_context():
             source, target, purchase = _envelopes(seed_user, seed_periods)
-            entry_service.delete_entry(purchase.id, seed_user["user"].id)
+            entry_service.delete_entry(purchase.ref, seed_user["user"].id)
             db.session.commit()
             _carry(seed_user, seed_periods[0], seed_periods[1])
             auth_client.patch(

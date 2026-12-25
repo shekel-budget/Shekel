@@ -11,13 +11,12 @@ from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.services import status_seam, transaction_service, transfer_service
 from app.utils.dates import display_today
+from tests._events import event_of, events_of, side_on
 from tests._test_helpers import (
     on_both_sides,
     typed,
     amount_basis_for,
     an_entered_day,
-    transfer_side_figure,
-    transfer_side_record,
 )
 from tests.test_integration.test_loan_transfer_live_amount._helpers import _side_leg
 from app.services.row_valuation import settled_contribution
@@ -128,9 +127,8 @@ class TestTheNamedVerbItself:
             )
             db.session.commit()
             db.session.expire_all()
-            assert transfer_side_record(
-                db.session, xfer.id, xfer.from_account_id,
-            ).settled_on == first_day
+            paying = side_on(event_of(xfer), xfer.from_account_id)
+            assert paying.bank_day.day == first_day
 
             # A stale tab replays the settle, carrying a figure and a later day.
             assert transfer_service.settle_transfer(
@@ -151,16 +149,13 @@ class TestTheNamedVerbItself:
                 assert _side_settlement(xfer.id, account_id).source is (
                     MovementFigureSourceEnum.RESOLVED
                 )
-                assert transfer_side_figure(
-                    db.session, xfer.id, account_id,
-                ) == Decimal("250.00")
                 assert settled_contribution(
                     parent_of(_side_leg(xfer.id, account_id)),
                 ) == Decimal("250.00")
-                # ... and the day the money moved was not moved.
-                assert transfer_side_record(
-                    db.session, xfer.id, account_id,
-                ).settled_on == first_day
+            moved = event_of(xfer)
+            assert moved.amount == Decimal("250.00")
+            # ... and the day the money moved was not moved.
+            assert [side.bank_day.day for side in moved.sides] == [first_day] * 2
 
     # ``test_a_derived_freeze_emits_its_own_event`` lived here until plan step
     # X-au-f, and it is DELETED with the event it graded (ruling **R-BAL12**).
@@ -220,10 +215,7 @@ class TestTheNamedVerbItself:
             # its series price and not the loan's contract.  Read off each
             # side's record, not its twin row (ruling R-BAL167 class 1, plan
             # step balance:X-bi-6-4d-2).
-            for account_id in _sides(xfer.id):
-                assert transfer_side_figure(
-                    db.session, xfer.id, account_id,
-                ) == _STALE
+            assert event_of(xfer).amount == _STALE
 
     def test_an_undone_payment_settles_again_at_its_derivation(
         self, app, db, seed_user, seed_periods,
@@ -253,10 +245,7 @@ class TestTheNamedVerbItself:
             db.session.commit()
 
             db.session.expire_all()
-            for account_id in _sides(xfer.id):
-                assert transfer_side_figure(
-                    db.session, xfer.id, account_id,
-                ) == _LIVE_PITI
+            assert event_of(xfer).amount == _LIVE_PITI
 
     def test_a_settle_carrying_a_CORRECTION_books_the_humans_figure(
         self, app, db, seed_user, seed_periods, caplog,
@@ -280,10 +269,7 @@ class TestTheNamedVerbItself:
             db.session.commit()
 
             db.session.expire_all()
-            for account_id in _sides(xfer.id):
-                assert transfer_side_figure(
-                    db.session, xfer.id, account_id,
-                ) == Decimal("1512.44")
+            assert event_of(xfer).amount == Decimal("1512.44")
 
 
 class TestATransfersOfferIsWhatItsReSettleBOOKS:
@@ -343,7 +329,8 @@ class TestATransfersOfferIsWhatItsReSettleBOOKS:
             db.session.expire_all()
 
             checking = xfer.from_account_id
-            assert transfer_side_record(db.session, xfer_id, checking) is None
+            assert not xfer.status.is_settled
+            assert not events_of(xfer)
 
             # THE CLAIM: what the panel would offer is what a tick will book.
             leg = _side_leg(xfer_id, checking)
@@ -355,7 +342,7 @@ class TestATransfersOfferIsWhatItsReSettleBOOKS:
             transfer_service.settle_transfer(xfer_id, owner)
             db.session.commit()
             db.session.expire_all()
-            assert transfer_side_figure(db.session, xfer_id, checking) == offered
+            assert event_of(xfer).amount == offered
 
     def test_a_deleted_transfer_is_refused_by_the_rows_guard_in_its_words(
         self, app, db, seed_user, seed_periods,

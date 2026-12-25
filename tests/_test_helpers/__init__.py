@@ -117,7 +117,6 @@ from ._salary_and_entries import (
     make_salary_profile,
     make_recurring_raise,
     mark_purchase_settled,
-    purchase_row,
 )
 from ._settle_days_and_sides import (
     settle_instant_on,
@@ -134,12 +133,9 @@ from ._settle_days_and_sides import (
     figure_source_columns,
     transfer_side_record,
     side_records_by_key,
-    transfer_side_figure,
-    transfer_side_settle_day,
     press_undo,
     undo_payment,
     leave_a_kept_payment,
-    purchases_of,
 )
 from ._rows import (
     add_txn,

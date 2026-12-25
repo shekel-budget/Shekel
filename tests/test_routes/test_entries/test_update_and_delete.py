@@ -6,19 +6,12 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 
 from tests._cards import add_card
-from tests._events import event, in_balance
-from tests._test_helpers import (
-    an_asserted_day,
-    an_entered_day,
-    append_balance_assertion,
-    settle_instant_on,
-)
-from app.services.settle_day import recorded_settle_day
+from tests._events import BankDay, HowKnown, event, in_balance
+from tests._test_helpers import append_balance_assertion, settle_instant_on
 from app.services.pay_calendar import calendar_for
-from app.services.money_moved import share_of
+from app.services.money_moved import shares_of
 from app.services.statement_match._valuation import recorded_row
 
 from ._helpers import _PURCHASED_ON, _ASSERTED_ON, _POSTED_AFTER_THE_STATEMENT, _add_entry
@@ -37,15 +30,15 @@ class TestUpdateEntry:
             entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
                 data={"amount": "75.00", "direction": "charge"},
             )
             assert resp.status_code == 200
 
             db.session.expire_all()
-            entry = db.session.get(TransactionEntry, entry.id)
-            assert entry.amount == Decimal("75.00")
-            assert entry.description == "Kroger"
+            updated = event(entry.ref)
+            assert updated.amount == Decimal("75.00")
+            assert updated.description == "Kroger"
 
     def test_update_description(
         self, app, auth_client, seed_periods,
@@ -57,15 +50,15 @@ class TestUpdateEntry:
             entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
                 data={"description": "Walmart"},
             )
             assert resp.status_code == 200
 
             db.session.expire_all()
-            entry = db.session.get(TransactionEntry, entry.id)
-            assert entry.description == "Walmart"
-            assert entry.amount == Decimal("50.00")
+            updated = event(entry.ref)
+            assert updated.description == "Walmart"
+            assert updated.amount == Decimal("50.00")
 
     def test_update_toggle_credit_on(
         self, app, auth_client, seed_user, seed_periods,
@@ -83,14 +76,13 @@ class TestUpdateEntry:
             entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
                 data={"is_credit": "true", "tick_drawn": "true"},
             )
             assert resp.status_code == 200
 
             db.session.expire_all()
-            entry = db.session.get(TransactionEntry, entry.id)
-            assert entry.account_id == visa.id
+            assert event(entry.ref).side.account_id == visa.id
 
     def test_update_validation_error_zero_amount(
         self, app, auth_client, seed_periods,
@@ -109,12 +101,11 @@ class TestUpdateEntry:
             entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
                 data={"amount": "0", "direction": "charge"},
             )
             assert resp.status_code == 422
-            db.session.refresh(entry)
-            assert entry.amount == Decimal("50.00")
+            assert event(entry.ref).amount == Decimal("50.00")
 
     def test_hx_trigger_balance_changed(
         self, app, auth_client, seed_periods,
@@ -126,7 +117,7 @@ class TestUpdateEntry:
             entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
                 data={"amount": "75.00", "direction": "charge"},
             )
             assert resp.status_code == 200
@@ -159,15 +150,14 @@ class TestDeleteEntry:
         with app.app_context():
             txn = seed_entry_template["transaction"]
             entry = _add_entry(txn, "50.00", "Kroger")
-            entry_id = entry.id
 
             resp = auth_client.delete(
-                f"/transactions/{txn.id}/entries/{entry_id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
             )
             assert resp.status_code == 200
 
             db.session.expire_all()
-            assert db.session.get(TransactionEntry, entry_id) is None
+            assert event(entry.ref) is None
 
     def test_delete_returns_updated_list(
         self, app, auth_client, seed_periods,
@@ -180,7 +170,7 @@ class TestDeleteEntry:
             _add_entry(txn, "30.00", "Target")
 
             resp = auth_client.delete(
-                f"/transactions/{txn.id}/entries/{entry1.id}",
+                f"/transactions/{txn.id}/entries/{entry1.ref}",
             )
             assert resp.status_code == 200
             assert b"Kroger" not in resp.data
@@ -208,7 +198,7 @@ class TestDeleteEntry:
             entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.delete(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
             )
             assert resp.status_code == 200
             assert resp.headers.get("HX-Trigger") == "balanceChanged"
@@ -223,7 +213,7 @@ class TestDeleteEntry:
             entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.delete(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
             )
             assert resp.status_code == 200
             assert b"No purchases recorded yet" in resp.data
@@ -365,7 +355,7 @@ class TestTheDerivedPostedIndicator:
             entry = _add_entry(txn, "50.00", "Kroger")
 
             resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}/cleared",
+                f"/transactions/{txn.id}/entries/{entry.ref}/cleared",
             )
 
         assert resp.status_code == 404
@@ -408,7 +398,7 @@ class TestAnUntouchedSaveDoesNotLaunderTheDaysBASIS:
             db.session, seed_user["account"],
             Decimal("1000.00"), settle_instant_on(self._ASSERTED_FOR),
         )
-        in_balance(anchor, event(entry.id))
+        in_balance(anchor, entry)
         db.session.commit()
         return entry
 
@@ -422,15 +412,14 @@ class TestAnUntouchedSaveDoesNotLaunderTheDaysBASIS:
             entry = self._ticked_purchase(txn, seed_user)
 
             resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
                 data={"settled_on": self._ASSERTED_FOR.isoformat()},
             )
 
             assert resp.status_code == 200
             db.session.expire_all()
-            saved = db.session.get(TransactionEntry, entry.id)
-            assert recorded_settle_day(saved) == an_asserted_day(
-                self._ASSERTED_FOR,
+            assert event(entry.ref).side.bank_day == BankDay(
+                self._ASSERTED_FOR, HowKnown.BALANCE,
             ), "an untouched save laundered a BOUND into the owner's own day"
 
     def test_the_window_the_matcher_bounds_by_still_spans(
@@ -447,14 +436,13 @@ class TestAnUntouchedSaveDoesNotLaunderTheDaysBASIS:
             entry = self._ticked_purchase(txn, seed_user)
 
             auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
                 data={"settled_on": self._ASSERTED_FOR.isoformat()},
             )
 
             db.session.expire_all()
-            saved = db.session.get(TransactionEntry, entry.id)
             assert recorded_row(
-                share_of(saved), calendar_for(seed_user["user"].id),
+                shares_of((entry.ref,))[entry.ref], calendar_for(seed_user["user"].id),
             ).expected_window == (
                 self._MADE_ON, self._ASSERTED_FOR,
             )
@@ -475,14 +463,14 @@ class TestAnUntouchedSaveDoesNotLaunderTheDaysBASIS:
             corrected = self._ASSERTED_FOR - timedelta(days=3)
 
             resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
+                f"/transactions/{txn.id}/entries/{entry.ref}",
                 data={"settled_on": corrected.isoformat()},
             )
 
             assert resp.status_code == 200
             db.session.expire_all()
-            saved = db.session.get(TransactionEntry, entry.id)
-            assert recorded_settle_day(saved) == an_entered_day(corrected)
+            saved = event(entry.ref).side
+            assert saved.bank_day == BankDay(corrected, HowKnown.OWNER)
             # A day that MOVED still releases the observation, which is the
             # rule the echo test above must not have weakened.
-            assert saved.reconciled_by_id is None
+            assert saved.in_balance_id is None

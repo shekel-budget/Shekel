@@ -13,6 +13,10 @@ that day on can be another statement's: due the 15th, from Dec 4, the first is D
 the 1st it is Jan 1, though Dec 15's statement is now due Dec 1.  :func:`restated` pairs a
 statement either side of the change and stores its new date with the place it already had.
 
+**A payment from before the line's current dates is dated by its own row**
+(**ruling#5685**), so it is that row's day that says which statement it is for, and it moves
+with it as the others do (:func:`_older_changing`, :func:`_move_the_older`).
+
 :func:`follow_the_terms` restates every payment into the card, archived ones too, brings the
 rows of each active one into line by the pass no edit runs, and says what became of what
 their owner had changed (:class:`FollowedPayment`).  It asks nothing (step#5216's record on
@@ -33,23 +37,28 @@ from itertools import islice
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services import transfer_recurrence
+from app.services import transfer_recurrence, transfer_service
 from app.services._line_dates import (
+    LineDates,
     end_that_follows,
     last_admitted,
     put_by_hand,
     without_its_end,
 )
+from app.services._recurrence_maintain import rows_re_dated
 from app.services.amount_ownership import owns_its_amount
 from app.services.balance_at import BalanceContext
+from app.services.card_row_dates import RowDating
 from app.services.card_statement import DueDateSchedule, close_of_statement_paid_on
 from app.services.line_places import rows_by_place
 from app.services.pay_calendar import PayCalendar
 from app.services.period_population import retained_by_the_unedited_pass
 from app.services.recurrence import (
     EndsOnDate,
+    OccurrencePlacement,
     RecurrenceSpec,
     ends_before_its_first,
+    place,
     reauthor_rule,
     recurrence_spec,
 )
@@ -267,7 +276,7 @@ class FollowedPayment:
 
 @dataclass(frozen=True)
 class _RowBefore:
-    """One of a payment's rows as the change found it, and its place's new due date."""
+    """One of a payment's rows as the change found it, and its statement's new due date."""
 
     row: Transfer
     was_due: date
@@ -326,7 +335,9 @@ def _follow(
         db.session.flush()
     if ctx.scenario is None or not template.recurs:
         return None
-    changed = _rows_changing(template, move, (old, new), ctx)
+    older = _older_changing(template, move, new, ctx)
+    _move_the_older(template, older, new, ctx)
+    changed = older + _rows_changing(template, move, (old, new), ctx)
     retained = retained_by_the_unedited_pass(
         template, transfer_recurrence.regenerate_for_template, ctx, ctx.as_of,
     )
@@ -378,7 +389,7 @@ def _rows_changing(
 
     Returns:
         The rows, a place's live one ahead of its deleted ones.  None at a place before
-        the line's current dates start: no date it has now is that one's.
+        the line's current dates start, which :func:`_older_changing` answers for.
     """
     old, new = specs
     rows = rows_by_place(template, ctx)
@@ -396,6 +407,78 @@ def _rows_changing(
         _RowBefore(row=rows[place], was_due=rows[place].due_date, new_day=after[place])
         for place in places if before[place] != after[place]
     ]
+
+
+def _older_changing(
+    template: TransferTemplate, move: DueDateMove, new: RecurrenceSpec,
+    ctx: BalanceContext,
+) -> list[_RowBefore]:
+    """Return the rows from before the line's current dates whose statement's day changes.
+
+    **Its own day says which statement a row is for, where that is one of the due dates
+    being replaced** (a Decision on step#5216).  Counting places back from the start would
+    not: on Feb 10 "Apr 27" typed for March's payment leaves Feb 27's one place before it and
+    two statements.  A payment that kept its day through an earlier change, its new date
+    passed, is on no such date, and stays: due the 27th made the 8th leaves February's on
+    Feb 27, nearer to Mar 8 than to its own Feb 8.
+
+    Args:
+        template: The payment, its line restated.
+        move: The change.
+        new: Its recurrence with the change made.
+        ctx: The read pass.
+
+    Returns:
+        The rows still to be paid, and any other on a day still ahead, by place.
+    """
+    changing = []
+    for place_in_line, row in sorted(rows_by_place(template, ctx).items()):
+        day = row.occurs_on
+        if place_in_line >= new.starts_at_place or day != next(
+            iter(move.before.on_or_after(day)), None,
+        ):
+            continue
+        new_day = move.taken_by(day)
+        if new_day != day and (
+            _is_owed(row) or max(row.due_date, new_day) >= ctx.as_of
+        ):
+            changing.append(_RowBefore(row=row, was_due=row.due_date, new_day=new_day))
+    return changing
+
+
+def _move_the_older(
+    template: TransferTemplate, older: list[_RowBefore], new: RecurrenceSpec,
+    ctx: BalanceContext,
+) -> None:
+    """Move each of *older* to its statement's new date, by the rule the pass moves the rest by.
+
+    The pass dates the places the line's walk names, and no walk names these.  Which of them
+    move is :meth:`~app.services._line_dates.LineDates.moves`'s to say all the same: not one
+    paid, deleted or put elsewhere by its owner, nor one whose new date has passed or is in no
+    saved paycheck.
+
+    Args:
+        template: The payment, its line restated.
+        older: :func:`_older_changing`'s answer.
+        new: Its recurrence with the change made.
+        ctx: The read pass.
+    """
+    calendar, dating = ctx.calendar(), RowDating.of(template)
+    line = LineDates(
+        resolved=ctx.resolved_for(new, template), calendar=calendar, today=ctx.as_of,
+        dates={
+            one.row.place_in_line: OccurrencePlacement(
+                occurrence=one.new_day, place_in_line=one.row.place_in_line,
+                period=place(one.new_day, calendar, new.placement),
+            )
+            for one in older
+        },
+    )
+    for row, to in rows_re_dated([one.row for one in older], line):
+        transfer_service.re_date(
+            row, to.occurrence, to.period.period_id,
+            dating.of_a_kept_row(row, to.period, to.occurrence),
+        )
 
 
 def _is_owed(row: Transfer) -> bool:

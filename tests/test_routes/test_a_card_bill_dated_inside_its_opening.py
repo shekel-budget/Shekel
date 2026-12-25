@@ -8,8 +8,9 @@ it, checking read too high, and Paid was refused.  The balance typed already inc
 a bill (**ruling#4879**), so the save is refused and says what to do if it left the bill
 out.
 
-* **Refused**: the popover's date box, and a bill or a refund added to a card the day the
-  card is opened, by the grid's cell and by the Add Transaction form.
+* **Refused**: the popover's date box, whatever else the save does to the bill, and a bill
+  or a refund added to a card the day the card is opened, by the grid's cell and by the Add
+  Transaction form.
 * **Saved as before**: the day after the opening; a date before a later balance typed,
   which holds the bill on purpose (**ruling#2926**); an envelope, whose date no card counts
   from; a bill on checking; and an edit that leaves the date alone.
@@ -36,6 +37,7 @@ from app.utils.error_fragments import (
     RESWAP_HEADER,
     RETARGET_HEADER,
 )
+from tests._events import events_of
 from tests._test_helpers import (
     leftover_answer_for,
     resolved_amount,
@@ -185,19 +187,36 @@ class TestTheDateBox:
         assert _due(row) == _JAN_10
         assert _balances(seed_user, card, _JAN_22, _JAN_22)[1] == Decimal("-300.00")
 
-    def test_cancelled_in_the_same_save_it_takes_any_date(
-        self, auth_client, seed_user, seed_periods,
+    @pytest.mark.parametrize("beside", [
+        {"status": StatusEnum.CANCELLED},
+        {"status": StatusEnum.DONE, "settled_on": _JAN_22.isoformat()},
+    ], ids=["cancelled", "paid"])
+    def test_a_save_that_also_finishes_it_is_refused(
+        self, auth_client, seed_user, seed_periods, beside,
     ):
-        """A cancelled bill counts nowhere, so its date leaves no money out."""
-        row = _add_bill(auth_client, seed_user, _card(seed_user), seed_periods[1])
+        """Finished beside the date, one more press left it unpaid on Dec 20.
 
-        response = _save(
-            auth_client, row, due_date=_DEC_20.isoformat(),
-            status_id=str(ref_cache.status_id(StatusEnum.CANCELLED)),
+        Set back to unpaid, or its payment undone, the $100.00 was counted nowhere: Jan
+        30's payoff asked $0.00 for it and checking read $1,000.00.  Refused, it stays the
+        bill due Jan 22 that Jan 30 pays, so on Feb 13 checking holds 1,000 - 100 = $900.00.
+        """
+        card = _card(seed_user)
+        payoff = _payoff(seed_user, card)
+        row = _add_bill(auth_client, seed_user, card, seed_periods[1])
+        typed = {**beside, "status_id": str(ref_cache.status_id(beside["status"]))}
+        del typed["status"]
+
+        response = _save(auth_client, row, due_date=_DEC_20.isoformat(), **typed)
+
+        assert response.status_code == 400
+        assert "date it Jan 2, 2026 or later" in _said(response)
+        assert _due(row) == _JAN_22
+        assert db.session.get(Transaction, row.id).status_id == (
+            ref_cache.status_id(StatusEnum.PROJECTED)
         )
-
-        assert response.status_code == 200, response.data[:400]
-        assert _due(row) == _DEC_20
+        assert events_of(row) == ()
+        assert _price(payoff, _JAN_30, _JAN_22) == Decimal("100.00")
+        assert _balances(seed_user, card, _JAN_22, _FEB_13)[0] == Decimal("900.00")
 
     def test_an_envelope_takes_any_date(self, auth_client, seed_user, seed_periods):
         """No card counts an envelope's budget from its date, so none is refused."""
@@ -273,6 +292,16 @@ class TestABillTheOpeningPassedOver:
         assert response.status_code == 200, response.data[:400]
         db.session.refresh(left_behind)
         assert left_behind.status_id == cancelled
+
+    def test_cancelled_it_is_set_back(self, auth_client, left_behind):
+        """Its date is the one it had, so setting it back asks nothing of it."""
+        for status in (StatusEnum.CANCELLED, StatusEnum.PROJECTED):
+            response = _save(
+                auth_client, left_behind, status_id=str(ref_cache.status_id(status)),
+            )
+            assert response.status_code == 200, response.data[:400]
+
+        assert _due(left_behind) == _JAN_10
 
     def test_another_day_inside_the_opening_is_refused(self, auth_client, left_behind):
         """Jan 12 is no better than Jan 10, and the first day that is, is Jan 21."""

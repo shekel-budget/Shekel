@@ -19,7 +19,7 @@ the other: ``._credit`` enters the settle verb (``._settle.settle_onto_card``),
 so the verb cannot reach a day that lived in ``._credit`` (rule 14: where a
 layer puts the shared leaf out of reach, move the leaf).
 
-**And why an unpaid row can't be dated by its card's opening** (finding#3037), for the
+**And why a row can't be dated by its card's opening** (finding#3037), for the
 popover that dates one (:func:`kept_out_of_the_opening`) and the forms that add one
 (:func:`reject_a_new_row_the_opening_holds`): the card would count the row nowhere,
 and Paid would then be refused.
@@ -43,7 +43,6 @@ from app.services.account_projection import is_revolving
 from app.services.balance_at import OwnDay, card_books_open_on, own_day_on_a_card
 from app.services.settle_day import SettleDay
 from app.services.status_seam import booked_tender_id
-from app.utils.balance_predicates import is_projected
 from app.utils.books_boundary import first_movement_day
 from app.utils.dates import display_today
 
@@ -208,9 +207,13 @@ def kept_out_of_the_opening(txn: Transaction) -> Iterator[None]:
 
     **It asks about the opening and never a later typed balance**: a bill dated by one
     of those is inside it on purpose (ruling#2926).  **Only of a save that changed the
-    day**: a row an opening later passed over can still have its notes edited or be
-    cancelled.  A row the save leaves paid is graded by its payment's day
-    (``settle_day_writer.record_settle_day``).
+    day**: a row an opening later passed over can still have its notes edited, or be
+    cancelled and set back.
+
+    **Whatever the save makes of the row** (step#4601's Decision): cancelled or paid
+    beside the date, it is one press from unpaid on that day, and an undo can't be the
+    one refused, since a paid row's date is locked until then.  A payment's own day is
+    graded apart (``settle_day_writer.record_settle_day``).
 
     Args:
         txn: The row, before the save's first write to it.
@@ -224,7 +227,7 @@ def kept_out_of_the_opening(txn: Transaction) -> Iterator[None]:
     before = _day_its_card_counts(txn)
     yield
     now = _day_its_card_counts(txn)
-    if now is None or now.moves or now == before or not is_projected(txn):
+    if now is None or now.moves or now == before:
         return
     opened_on = card_books_open_on(db.session.get(Account, txn.account_id))
     raise _held_by_the_opening(

@@ -11,6 +11,7 @@ which table answered and step#6237 changes the tables behind it alone.
   one plan, holding the :class:`Side` it moved through.
 * :mod:`._days` -- the two days, each with one function: the day the bank took
   a side's money, and the day the event happened.
+* :mod:`._made` -- the day a payment into a card was sent, off its bank line.
 * :mod:`._figure` -- how much, and which way.
 * :mod:`._read` -- the loads: :func:`moved_on` one account, :func:`moved_for_owner`
   over every account of one owner, :func:`reached_by_transfer` the payments
@@ -25,8 +26,9 @@ which table answered and step#6237 changes the tables behind it alone.
 The answer lived in :mod:`app.services.cash_ledger` until step#6231, which
 imports the loan packages, so the loan loaders could not ask it and picked
 their payments by the transfer's status instead: a second rule for one fact.
-This package imports :mod:`app.services.transfer_legs` and
-:mod:`app.services.settle_day` and nothing higher.
+This package imports :mod:`app.services.transfer_legs`,
+:mod:`app.services.settle_day` and two leaves, :mod:`app.services.account_projection` and
+:mod:`app.services.bank_line_days`, and nothing higher.
 
 **It asks nothing of a plan's state** (step#6230): money the bank took moved,
 whatever became of the bill or envelope it was recorded for.  It does ask the

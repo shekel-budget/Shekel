@@ -473,10 +473,10 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # showed a line, which is the recorded fact that replaced ``covers``'
     # date comparison on the cash side.  One ruling, because
     # they are one question at three surfaces:
-    # ``clearing_anchor_id`` names the assertion that cleared ONE line,
-    # ``named_anchor_id`` names it for a card's ticked purchase, which only
+    # ``named_anchor_id`` names the assertion ONE line's own link does, the whole
+    # rule of a card's ticked purchase, which only
     # its tick puts inside one (ruling#5060),
-    # ``anchor_holding`` asks it for money that moved, a payment into a card
+    # ``anchor_holding`` names the one that holds money that moved, a payment into a card
     # known to have come after one among it (task#5093, task#5130),
     # ``planned_anchor_holding`` for money a card counts from its date with no
     # record (step#6231), ``statement_coverage`` builds the rule from an account's
@@ -495,9 +495,10 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # ``ReconciledThrough.observed_day``, which the same argument admits: a day
     # is not a balance.
     "anchor_holding",
-    "clearing_anchor_id",
     "coverage",
     "coverage_for",
+    # The day an account counts a movement from (step#6768): a day, as ``day_of`` is.
+    "counted_from",
     "day_of",
     "named_anchor_id",
     "planned_anchor_holding",

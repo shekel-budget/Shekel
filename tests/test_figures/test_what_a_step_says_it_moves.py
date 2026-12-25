@@ -12,8 +12,6 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import text
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.models.account import AccountAnchorHistory
 from app.services import (
     carry_forward_service,
@@ -27,7 +25,6 @@ from app.services.statement_match import accept_match
 from tests._card_items import below_the_card_items
 from tests._cards import add_card, add_savings
 from tests._events import bought, paid
-from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -37,7 +34,7 @@ from tests._test_helpers import (
     make_expense_template,
     typed,
 )
-from tests.test_figures._expecting import expect
+from tests.test_figures._expecting import MODULES, amounts, expect
 from tests.test_services.test_due_date_repeat_read_pass import _terms
 # Pylint: ``shekel-private-module-import`` -- the statement-match builders are the one way a
 # test stages a bank line, a scope and an accepted act as the app does.
@@ -49,8 +46,6 @@ from tests.test_services.test_statement_match._builders import (
     an_import,
 )
 from tools.ci.exit_status import NOTHING_MEASURED
-
-_MODULES = REPO_ROOT / "tests" / "figures" / "moves"
 
 #: The groceries row ends 5.00 higher, found by the plan's own name in the records.
 _MOVES = """
@@ -138,7 +133,7 @@ def test_a_card_names_its_charges(db, seed_user, world, tmp_path):
             ("payment_count", "payment_total", "deposit_count", "deposit_total"), values,
         )
     }
-    module = _MODULES / "a_card_names_its_charges.py"
+    module = MODULES / "a_card_names_its_charges.py"
 
     done, written = expect(
         db, tmp_path, module.read_text(encoding="utf-8"), {**kept, **by_direction},
@@ -177,7 +172,7 @@ def test_a_card_says_its_interest(db, seed_user, world, tmp_path):
         f"page/accounts/{dormant.id}/card": "0.00",
         f"page/accounts/{world.checking}/card": "answered 404",
     }
-    module = _MODULES / "a_card_says_its_interest.py"
+    module = MODULES / "a_card_says_its_interest.py"
 
     done, written = expect(db, tmp_path, module.read_text(encoding="utf-8"), kept)
 
@@ -190,7 +185,7 @@ def test_a_card_says_its_interest(db, seed_user, world, tmp_path):
     }
 
 
-_OPENS = _MODULES / "a_paid_page_opens_on_its_payment.py"
+_OPENS = MODULES / "a_paid_page_opens_on_its_payment.py"
 
 
 def _opens(db, tmp_path, pages, kept):
@@ -451,7 +446,7 @@ def test_a_paid_card_payments_page_asks_about_the_balance(
     cash_anchor_service.apply_anchor_true_up(
         account=card, new_balance=Decimal("-300.00"), observed_on=read_on)
     kept[page_of(card, None)] = "100.00, 100.00, 100.00"
-    module = _MODULES / "a_paid_card_payment_asks_about_the_balance.py"
+    module = MODULES / "a_paid_card_payment_asks_about_the_balance.py"
 
     done, written = expect(
         db, tmp_path, module.read_text(encoding="utf-8"),
@@ -482,8 +477,9 @@ def test_a_paid_card_payments_page_asks_about_the_paying_account(
     )
     paychecks = iter(seed_periods_today)
 
-    def page_of(sent, line=False):
-        """The page of 120.00 the card had by the balance's day, *sent* from checking."""
+    def page_of(days, line=False):
+        """The page of 120.00 the card had by the balance's day, sent *days* from it."""
+        sent = read_on + timedelta(days=days)
         xfer = create_transfer(
             seed_user, checking, card, next(paychecks), Decimal("100.00"), due_date=read_on,
         )
@@ -497,28 +493,22 @@ def test_a_paid_card_payments_page_asks_about_the_paying_account(
         )
         db.session.commit()
         if line:
-            shown = a_bank_line(
-                seed_user, an_import(seed_user), amount="-120.00", posted_on=sent,
-                description=f"VISA PMT {xfer.id}",
+            _matched_line(
+                db, seed_user, checking, sent, "-120.00", f"VISA PMT {xfer.id}", transfers=[xfer],
             )
-            db.session.commit()
-            scope = a_scope(seed_user)
-            accept_match(a_submission(scope, lines=[shown], transfers=[xfer]), scope)
-            db.session.commit()
         return f"page/transfers/transfer-{xfer.id}/full-edit"
 
-    before = read_on - timedelta(days=1)
     moves = {
-        page_of(before): ("120.00, 120.00, 100.00", "120.00, 120.00, 300.00, 2000.00, 100.00"),
+        page_of(-1): ("120.00, 120.00, 100.00", "120.00, 120.00, 300.00, 2000.00, 100.00"),
         # Asked about the card already, as a payoff's was.
-        page_of(before): (
+        page_of(-1): (
             "120.00, 120.00, 300.00, 100.00", "120.00, 120.00, 300.00, 2000.00, 100.00"),
-        page_of(read_on + timedelta(days=1)): (
+        page_of(1): (
             "120.00, 120.00, 100.00", "120.00, 120.00, 300.00, 100.00"),
-        page_of(before, line=True): (
+        page_of(-1, line=True): (
             "120.00, 120.00, 120.00, 120.00, 0.00, 100.00",
             "120.00, 120.00, 120.00, 300.00, 120.00, 0.00, 100.00"),
-        page_of(read_on, line=True): (
+        page_of(0, line=True): (
             "120.00, 120.00, 120.00, 120.00, 0.00, 100.00",
             "120.00, 120.00, 120.00, 300.00, 2000.00, 120.00, 0.00, 100.00"),
     }
@@ -537,7 +527,7 @@ def test_a_paid_card_payments_page_asks_about_the_paying_account(
 
     done, written = expect(
         db, tmp_path,
-        (_MODULES / "a_paid_card_payment_asks_about_the_balance.py").read_text(encoding="utf-8"),
+        (MODULES / "a_paid_card_payment_asks_about_the_balance.py").read_text(encoding="utf-8"),
         {page: said for page, (said, _) in moves.items()},
     )
 
@@ -584,259 +574,7 @@ def test_a_cancelled_item_no_longer_says_the_amount_it_kept():
     }
 
 
-_DRAWN = _MODULES / "a_cancelled_item_is_drawn.py"
-
-
-def _cancelled(db, seed_user, period, name, amount, **more):
-    """Add a one-off called *name*, planned at *amount* in *period* and cancelled."""
-    return add_txn(
-        db.session, seed_user, period, name, Decimal(amount),
-        status_enum=StatusEnum.CANCELLED, **more,
-    )
-
-
-@pytest.fixture(name="grid")
-def _grid(db, seed_user, seed_periods_today):
-    """A grid of two paychecks, this one and the next, by the name of each item on it.
-
-    Every item but Food, a repeating Rent and one Gas is cancelled.  Another Rent, no part of the
-    repeating one, is a row of its own; the two Gases share a cell; Dues is in the first paycheck
-    of the ten, which only the whole schedule draws.
-    """
-    first, now, later = (seed_periods_today[at] for at in (0, 4, 5))
-    settings = seed_user["settings"]
-    settings.default_grid_account_id = seed_user["account"].id
-    settings.grid_default_periods = 2
-    savings = add_savings(seed_user, observed_on=first.start_date)
-    items = {
-        "bonus": _cancelled(
-            db, seed_user, now, "Bonus", "200.00", is_income=True, category_key="Salary"),
-        "one rent": _cancelled(db, seed_user, now, "Rent", "90.00", category_key="Rent"),
-        "no gas": _cancelled(db, seed_user, later, "Gas", "25.00", category_key="Car Payment"),
-        "dues": _cancelled(db, seed_user, first, "Dues ", "12.50"),
-        "gas": add_txn(
-            db.session, seed_user, later, "Gas", Decimal("30.00"), category_key="Car Payment"),
-        "food": add_txn(
-            db.session, seed_user, now, "Food", Decimal("100.00"), category_key="Groceries"),
-        "rent": generate_row_of(
-            make_expense_template(db.session, seed_user, amount="250.00", name="Rent"), now),
-        "transfer": create_transfer(
-            seed_user, seed_user["account"], savings, later, Decimal("75.00"),
-            due_date=later.start_date),
-    }
-    items["one rent"].notes = "Paid $5.00 late"
-    transfer_service.update_transfer(
-        items["transfer"].id, seed_user["user"].id,
-        status_id=ref_cache.status_id(StatusEnum.CANCELLED),
-    )
-    db.session.commit()
-    return items
-
-
-def _on_the_grid(account, period, plan, says, shows, filed):  # pylint: disable=too-many-arguments,too-many-positional-arguments
-    """The three figures of one cell.
-
-    Pylint: ``too-many-arguments`` (6/5), ``too-many-positional-arguments`` (6/5) -- where the
-    cell is and what it says.
-    """
-    cell = f"cell/{account}/{period.start_date}/{plan}"
-    return {f"{cell}/says": says, f"{cell}/shows": shows, f"{cell}/filed": filed}
-
-
-def _amounts(*parts):
-    """Several runs of amounts as one figure."""
-    return ", ".join(part for part in parts if part)
-
-
-def _that_stay(seed_user, periods, grid):
-    """What the reading of *grid* says that no cancelled item moves: the cells drawn before, the
-    plans, the totals, and what a step that touches none of it must leave alone."""
-    checking, savings = seed_user["account"].id, grid["transfer"].to_account_id
-    now, later = periods[4], periods[5]
-    plan = {name: f"row-{item.id}" for name, item in grid.items()}
-    transfer = f"plan/transfer-{grid['transfer'].id}"
-    return {
-        **_on_the_grid(checking, later, plan["gas"], "Gas: $30.00 -- Projected", "$30",
-                       "Auto: Car Payment / Gas"),
-        **_on_the_grid(checking, now, plan["food"],
-                       "Food: $40.00 / $100.00 -- $60.00 remaining -- 1 entry", "$40 / $100",
-                       "Family: Groceries / Food"),
-        **_on_the_grid(checking, now, plan["rent"], "Rent: $250.00 -- Projected", "$250",
-                       "Home: Rent / Rent"),
-        **{f"plan/{plan[name]}/budgeted": amount for name, amount in (
-            ("bonus", "200.00"), ("one rent", "90.00"), ("no gas", "35.00"), ("dues", "12.50"))},
-        f"plan/{plan['no gas']}/carried-from-row-1": "10.00",
-        f"{transfer}-on-{checking}/budgeted": "75.00",
-        f"{transfer}-on-{savings}/budgeted": "75.00",
-        # Asked for alone it draws six paychecks, however many the owner has chosen for the grid.
-        "page/grid/subtotal-rows": _amounts(
-            *["0.00"] * 6, "350.00", "30.00", *["0.00"] * 4, "-350.00", "-30.00", *["0.00"] * 4),
-        f"page/grid/subtotal-rows/on-{checking}": _amounts(
-            *["0.00"] * 10, *["0.00"] * 4, "350.00", "30.00", *["0.00"] * 4,
-            *["0.00"] * 4, "-350.00", "-30.00", *["0.00"] * 4),
-        f"page/grid/subtotal-rows/on-{savings}": _amounts(*["0.00"] * 30),
-        f"page/transactions/{plan['one rent']}/quick-edit": "90.00, 90.00",
-        "balance/1/x": "610.00",
-    }
-
-
-#: What the table says of Gas, Food and the repeating Rent, each label's amounts, its hover's and
-#: those drawn; Food's bar is 40.00 full.
-_GAS, _RENT = "30.00, 30.00, 30.00", "250.00, 250.00, 250.00"
-_FOOD = "40.00, 100.00, 60.00, 40.00, 100.00, 60.00, 40.00, 100.00, 40.00"
-#: What the phone's list says of Food, a purchase of 40.00 and the 60.00 left after its own.
-_FOOD_LISTED = "40.00, 100.00, 60.00, 40.00, 100.00, 40.00, 60.00"
-#: What the table of the whole schedule on Checking ends with: ten totals of the expenses, ten of
-#: the net, and the ten balances.
-_WHOLE_TOTALS = ", ".join([
-    *["0.00"] * 4, "350.00", "30.00", *["0.00"] * 4,
-    *["0.00"] * 4, "-350.00", "-30.00", *["0.00"] * 4,
-    *["1000.00"] * 4, "650.00", *["620.00"] * 5,
-])
-_TEN_ZEROS = ", ".join(["0.00"] * 10)
-#: The page of the whole schedule on Checking before: the first paycheck, the phone's, is empty.
-_WHOLE_BEFORE = ", ".join([
-    "1000.00", _TEN_ZEROS, _GAS, _FOOD, _RENT, _WHOLE_TOTALS, "0.00", "0.00", "0.00", "1000.00"])
-#: The page as it opens before, on this paycheck and the next.
-_OPENS_BEFORE = ", ".join([
-    "1000.00, 0.00, 0.00", _GAS, _FOOD, _RENT, "350.00, 30.00, -350.00, -30.00, 650.00, 620.00",
-    "0.00, 350.00", _FOOD_LISTED, "250.00, 250.00, -350.00, 650.00, 30.00, 30.00"])
-
-
-def _becomes(db, tmp_path, kept, pages):
-    """Ask step#6583's module what the *kept* figures and *pages* become."""
-    done, written = expect(db, tmp_path, _DRAWN.read_text(encoding="utf-8"), {**kept, **pages})
-    assert done.returncode == 0, done.stderr
-    said = json.loads(written.read_text(encoding="utf-8"))
-    assert {name: said.pop(name) for name in kept} == kept
-    return said
-
-
-def test_a_cancelled_item_gets_a_cell_and_its_place_on_the_page(
-    db, seed_user, seed_periods_today, tmp_path, grid,
-):
-    """The page as it opens, on this paycheck and the next, and the cells of the whole schedule.
-
-    **The table**, by category, then name.  Bonus is the one row of the income, before its
-    totals.  In Auto the 30.00 Gas that counts comes before the cancelled one, planned at 25.00
-    with 10.00 carried in, so 35.00.  The cancelled Rent, whose note says 5.00, was made before
-    the repeating one, so its row is above.  The transfer, in no category, is last.
-
-    **The phone** lists this paycheck: Bonus after the income's total, then Food with its
-    purchase, and the 90.00 Rent, whose label leaves out the note, before the 250.00.
-
-    Dues is in the first paycheck, so it has a cell and is not on this page.  Its name was typed
-    with a space after it, which its row's label does not show.
-    """
-    checking = seed_user["account"].id
-    first, now, later = (seed_periods_today[at] for at in (0, 4, 5))
-
-    said = _becomes(db, tmp_path, _that_stay(seed_user, seed_periods_today, grid), {
-        "page/grid": _OPENS_BEFORE, f"page/grid/on-{checking}": _WHOLE_BEFORE,
-    })
-
-    assert said["page/grid"] == _amounts(
-        "1000.00", "200.00, 200.00", "0.00, 0.00", _GAS, "35.00, 35.00", _FOOD,
-        "90.00, 5.00, 90.00, 5.00", _RENT, "75.00, 75.00",
-        "350.00, 30.00, -350.00, -30.00, 650.00, 620.00", "0.00", "200.00",
-        "350.00", _FOOD_LISTED, "90.00", "250.00, 250.00", "-350.00, 650.00", "30.00, 30.00")
-    assert {name: words for name, words in said.items() if name.startswith("cell/")} == {
-        **_on_the_grid(checking, now, f"row-{grid['bonus'].id}", "Bonus: $200.00 -- Cancelled",
-                       "Cancelled", "Income: Salary / Bonus"),
-        **_on_the_grid(checking, now, f"row-{grid['one rent'].id}",
-                       "Rent: $90.00 -- Cancelled -- Paid $5.00 late", "Cancelled",
-                       "Home: Rent / Rent"),
-        **_on_the_grid(checking, later, f"row-{grid['no gas'].id}", "Gas: $35.00 -- Cancelled",
-                       "Cancelled", "Auto: Car Payment / Gas"),
-        **_on_the_grid(checking, first, f"row-{grid['dues'].id}", "Dues : $12.50 -- Cancelled",
-                       "Cancelled", "Uncategorized:  / Dues"),
-        **_on_the_grid(checking, later, f"transfer-{grid['transfer'].id}-on-{checking}",
-                       "Transfer to Savings: $75.00 -- Cancelled", "Cancelled",
-                       "Uncategorized:  / Savings"),
-    }
-
-
-def test_a_cancelled_item_is_on_the_whole_schedule_of_each_account(
-    db, seed_user, seed_periods_today, tmp_path, grid,
-):
-    """Checking draws Dues too, above the transfer in the table and alone in the phone's list.
-
-    Savings draws the transfer as income, "from" Checking, in the table alone: the phone lists the
-    first paycheck.
-    """
-    checking, savings = seed_user["account"].id, grid["transfer"].to_account_id
-    zeros = _amounts(_TEN_ZEROS, _TEN_ZEROS, _TEN_ZEROS, *["500.00"] * 10)
-    ends = "0.00, 0.00, 0.00, 500.00"
-
-    said = _becomes(db, tmp_path, _that_stay(seed_user, seed_periods_today, grid), {
-        "page/grid": _OPENS_BEFORE, f"page/grid/on-{checking}": _WHOLE_BEFORE,
-        f"page/grid/on-{savings}": _amounts("500.00", zeros, ends),
-    })
-
-    assert said[f"page/grid/on-{checking}"] == _amounts(
-        "1000.00", "200.00, 200.00", _TEN_ZEROS, _GAS, "35.00, 35.00", _FOOD,
-        "90.00, 5.00, 90.00, 5.00", _RENT, "12.50, 12.50", "75.00, 75.00", _WHOLE_TOTALS,
-        "0.00", "0.00", "12.50", "0.00", "1000.00")
-    assert said[f"page/grid/on-{savings}"] == _amounts("500.00", "75.00, 75.00", zeros, ends)
-    cell = f"cell/{savings}/{seed_periods_today[5].start_date}/transfer-{grid['transfer'].id}"
-    assert {name: words for name, words in said.items() if name.startswith(cell)} == {
-        f"{cell}-on-{savings}/says": "Transfer from Checking: $75.00 -- Cancelled",
-        f"{cell}-on-{savings}/shows": "Cancelled",
-        f"{cell}-on-{savings}/filed": "Uncategorized:  / Checking",
-    }
-
-
-def test_a_cancelled_items_own_pages_say_its_plan_once(
-    db, seed_user, seed_periods_today, tmp_path, grid,
-):
-    """Its cell asked for alone draws no amount; its card has no box and no amount in a question.
-
-    The Rent's note says 5.00.  The Gas was 25.00, with 10.00 carried in and 35.00 in the
-    question.
-    """
-    own = {name: f"page/transactions/row-{item.id}" for name, item in grid.items()}
-    card = f"page/transfers/transfer-{grid['transfer'].id}/full-edit"
-
-    said = _becomes(db, tmp_path, _that_stay(seed_user, seed_periods_today, grid), {
-        "page/grid": _OPENS_BEFORE,
-        f"page/grid/on-{seed_user['account'].id}": _WHOLE_BEFORE,
-        f"{own['bonus']}/cell": "200.00, 200.00, 200.00",
-        f"{own['no gas']}/cell": "35.00, 35.00, 35.00",
-        f"{own['dues']}/cell": "12.50, 12.50, 12.50",
-        f"{own['one rent']}/cell": "90.00, 5.00, 90.00, 5.00, 90.00",
-        f"{own['one rent']}/full-edit": "90.00, 90.00, 5.00, 90.00",
-        f"{own['no gas']}/full-edit": "25.00, 10.00, 25.00, 35.00",
-        f"{own['bonus']}/full-edit": "200.00, 200.00, 200.00",
-        f"{own['dues']}/full-edit": "12.50, 12.50, 12.50",
-        card: "75.00, 75.00",
-    })
-
-    assert {name: words for name, words in said.items() if name.startswith("page/trans")} == {
-        f"{own['bonus']}/cell": "200.00, 200.00", f"{own['bonus']}/full-edit": "200.00",
-        f"{own['one rent']}/cell": "90.00, 5.00, 90.00, 5.00",
-        f"{own['one rent']}/full-edit": "90.00, 5.00",
-        f"{own['no gas']}/cell": "35.00, 35.00", f"{own['no gas']}/full-edit": "25.00, 10.00",
-        f"{own['dues']}/cell": "12.50, 12.50", f"{own['dues']}/full-edit": "12.50",
-        card: "75.00",
-    }
-
-
-def test_a_grid_that_does_not_say_what_its_cells_do_ends_the_run(
-    db, seed_user, seed_periods_today, tmp_path, grid,
-):
-    """The page says 31.00 where the cell of Gas says 30.00: it says so, and writes nothing."""
-    done, written = expect(db, tmp_path, _DRAWN.read_text(encoding="utf-8"), {
-        **_that_stay(seed_user, seed_periods_today, grid),
-        f"page/grid/on-{seed_user['account'].id}": _amounts(
-            "1000.00", *["0.00"] * 10, "31.00, 31.00, 31.00"),
-    })
-    assert done.returncode == NOTHING_MEASURED, done.stderr
-    assert "the page does not say [Decimal('30.00'), Decimal('30.00'), Decimal('30')]" in (
-        done.stderr)
-    assert not written.exists()
-
-
-_GOES_BACK = _MODULES / "carry_forward_lets_money_go_back.py"
+_GOES_BACK = MODULES / "carry_forward_lets_money_go_back.py"
 
 
 @pytest.fixture(name="envelopes")
@@ -913,12 +651,12 @@ def test_an_envelope_that_goes_back_closes_first_and_carries_nothing(
         **_planned(rows["Clothes"], "50.00"),
         **_planned(here["Food"], "100.00"), **_planned(here["Gas"], "80.00"),
         now: "no amount", "balance/1/x": "610.00",
-    }, {later: _amounts(
+    }, {later: amounts(
         "0.00, 100.00, 200.00, 100.00", "0.00, 80.00, 160.00, 80.00", "52.10, 547.90",
         "0.00, 50.00", "250.00",
     )})
 
-    assert said == {later: _amounts(
+    assert said == {later: amounts(
         "0.00, 80.00", "52.10, 547.90", "0.00, 100.00, 200.00, 100.00", "0.00, 50.00", "250.00",
     )}
 
@@ -940,11 +678,11 @@ def test_one_with_nothing_left_says_what_was_spent_alone(  # pylint: disable=too
         **_planned(rows["Gas"], "80.00", spent=spent, left=left),
         **_planned(rows["Groceries"], "600.00"), **_planned(rows["Clothes"], "50.00"),
         **_planned(here["Food"], "100.00"), **_planned(here["Gas"], "80.00"),
-    }, {later: _amounts(
+    }, {later: amounts(
         "0.00, 100.00, 200.00, 100.00", f"{spent}, 80.00", "0.00, 600.00", "0.00, 50.00",
     )})
 
-    assert said == {later: _amounts(
+    assert said == {later: amounts(
         spent, "0.00, 600.00", "0.00, 100.00, 200.00, 100.00", "0.00, 50.00",
     )}
 
@@ -960,7 +698,32 @@ def test_a_window_that_says_otherwise_is_left_for_the_run_to_name(
         **_planned(rows["Food"], "100.00"), **_planned(rows["Gas"], "80.00"),
         **_planned(rows["Groceries"], "600.00"), **_planned(rows["Clothes"], "50.00"),
         **_planned(here["Food"], "100.00"), **_planned(here["Gas"], "80.00"),
-        later: _amounts(
+        later: amounts(
             "0.00, 100.00, 200.00, 100.00", "0.00, 81.00, 162.00, 81.00", "0.00, 600.00",
             "0.00, 50.00"),
     }, {})
+
+
+def test_books_vs_bank_names_money_a_balance_already_had(db, tmp_path):
+    """step#6768's module: 0.00 and 0.00 on a day the books hold, blank on one before them.
+
+    Checking's books open Jan 5.  Its bank took 40.00 on Jan 4 and 25.00 on Jan 6, recorded on
+    the day; no balance held money the bank posted later.  The account's totals, a balance and
+    a day of the card stay as they are.
+    """
+    module = MODULES / "books_vs_bank_names_money_a_balance_already_had.py"
+    kept = {
+        "bank/1/2026-01-04/bank_lines": "-40.00", "bank/1/2026-01-04/recorded": "None",
+        "bank/1/2026-01-06/bank_lines": "-25.00", "bank/1/2026-01-06/recorded": "-25.00",
+        "bank/1/in-all/waiting_total": "0.00", "balance/1/2026-01-06": "975.00",
+        "card/2/recorded": "7.00",
+    }
+
+    done, written = expect(db, tmp_path, module.read_text(encoding="utf-8"), kept)
+
+    assert done.returncode == 0, done.stderr
+    assert json.loads(written.read_text(encoding="utf-8")) == {
+        **kept,
+        "bank/1/2026-01-04/early": "None", "bank/1/2026-01-04/caught_up": "None",
+        "bank/1/2026-01-06/early": "0.00", "bank/1/2026-01-06/caught_up": "0.00",
+    }

@@ -30,10 +30,8 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy.orm import joinedload
 
-from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.transfer import Transfer
-from app.services.settle_day import SettleDay
 from app.services.transfer_service import (
     BalanceAnswer,
     LineAsks,
@@ -43,10 +41,9 @@ from app.services.transfer_service import (
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from collections.abc import Iterable, Mapping
-    from datetime import date
 
     from ._landing import DifferenceLanding
-    from ._offers import MatchProposal
+    from ._offers import MatchDays, MatchProposal
     from ._preview import DifferenceOption
     from ._scope import ReviewScope
     from ._submission import ReviewedDifference
@@ -145,7 +142,7 @@ def _payments(
 
 def _line_asks_of(
     scope: "ReviewScope", payments: "Mapping[int, Transfer]",
-    rows: "Iterable[CandidateRow]", posts_on: "date",
+    rows: "Iterable[CandidateRow]", days: "MatchDays",
 ) -> "list[tuple[CandidateRow, LineAsks]]":
     """Return each of *rows* whose payment the line leaves a question about, with it.
 
@@ -153,15 +150,12 @@ def _line_asks_of(
         scope: The pass, on the account whose statement shows the line.
         payments: What :func:`_payments` read for them.
         rows: One match's rows.
-        posts_on: The line's day.
+        days: The days the match's lines state.
 
     Returns:
         The pairs, in the rows' order.
     """
-    line = SideDay(
-        scope.account_id,
-        SettleDay(day=posts_on, basis=SettledDayBasisEnum.OBSERVED),
-    )
+    line = SideDay(scope.account_id, days.settle_day)
     found = []
     for row in rows:
         payment = payments.get(row.transfer_id)
@@ -184,7 +178,7 @@ def _waits(
 
 
 def heard_answers(
-    scope: "ReviewScope", rows: "list[CandidateRow]", posts_on: "date",
+    scope: "ReviewScope", rows: "list[CandidateRow]", days: "MatchDays",
     landing: "DifferenceLanding", answers: "Mapping[int, BalanceAnswer]",
 ) -> "dict[int, HeardAnswer]":
     """Return what the owner said of each payment this match asks about.
@@ -194,7 +188,7 @@ def heard_answers(
     Args:
         scope: The pass, on the account whose statement shows the line.
         rows: The match's rows, already priced.
-        posts_on: The day the match settles them on.
+        days: The days the match's lines state, which settle them.
         landing: Where the match's difference goes.
         answers: What the form says, by transfer id.
 
@@ -207,7 +201,7 @@ def heard_answers(
     """
     heard = {}
     for row, asks in _line_asks_of(
-        scope, _payments(scope, rows), rows, posts_on,
+        scope, _payments(scope, rows), rows, days,
     ):
         if not _waits(row, asks, landing):
             continue
@@ -220,7 +214,7 @@ def heard_answers(
 
 
 def drawn_asks(
-    scope: "ReviewScope", rows: "list[CandidateRow]", posts_on: "date",
+    scope: "ReviewScope", rows: "list[CandidateRow]", days: "MatchDays",
     options: "tuple[DifferenceOption, ...]",
     answers: "Mapping[int, BalanceAnswer]",
 ) -> "tuple[PaymentAsk, ...]":
@@ -229,7 +223,7 @@ def drawn_asks(
     Args:
         scope: The pass, on the account whose statement shows the line.
         rows: The rows ticked, already priced.
-        posts_on: The line's day.
+        days: The days the lines ticked state.
         options: What the difference can become, each act with where it lands; empty where
             the two sides agree.
         answers: What the form already says, by transfer id.
@@ -240,7 +234,7 @@ def drawn_asks(
     """
     drawn = []
     for row, asks in _line_asks_of(
-        scope, _payments(scope, rows), rows, posts_on,
+        scope, _payments(scope, rows), rows, days,
     ):
         option = None
         if not asks.is_asked(writes_another_amount=False):
@@ -275,14 +269,13 @@ def proposals_that_ask(
     )
     asking = set()
     for proposal in proposals if payments else ():
-        line = proposal.lines[0]
         # A suggested match states a difference only where it names one row, which then
         # takes the bank's amount.
         if any(
             asks.is_asked(writes_another_amount=proposal.reprices)
             for _, asks in _line_asks_of(
-                scope, payments, proposal.rows, line.posted_on,
+                scope, payments, proposal.rows, proposal.days,
             )
         ):
-            asking.add(line.line_id)
+            asking.add(proposal.lines[0].line_id)
     return frozenset(asking)

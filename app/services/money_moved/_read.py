@@ -14,6 +14,7 @@ first arm alone.
 from __future__ import annotations
 
 from collections.abc import Collection
+from datetime import date
 
 from sqlalchemy import ColumnElement
 from sqlalchemy.orm import contains_eager
@@ -24,6 +25,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services.transfer_legs import (
     PlanItem,
+    TransferLeg,
     movement_parent,
     recorded_transfer_legs,
 )
@@ -31,6 +33,7 @@ from app.utils.amount_relationships import transfer_period_load_option
 
 from ._days import _bank_day, _happened
 from ._figure import movement_cash_leg
+from ._made import days_payments_were_made
 from ._share import Share, Side
 
 
@@ -84,13 +87,17 @@ def _in_scenario(
     return plan.scenario_id == scenario_id
 
 
-def _share(entry: TransactionEntry, plan: PlanItem) -> Share:
+def _share(
+    entry: TransactionEntry, plan: PlanItem, made_on: date | None = None,
+) -> Share:
     """Return *entry* as the share it is: the one place a stored movement becomes one.
 
     Args:
         entry: The movement.
         plan: What it is for: its plan row, or the transfer leg whose record it
             is.
+        made_on: The day its bank line says it was sent, for a payment into a card
+            (:mod:`._made`); ``None`` for every other movement.
 
     Returns:
         The :class:`~._share.Share`.
@@ -105,6 +112,7 @@ def _share(entry: TransactionEntry, plan: PlanItem) -> Share:
             after_balance_id=(
                 None if isinstance(plan, Transaction) else plan.after_balance_id
             ),
+            sent_on=made_on,
         ),
         plan=plan,
         amount=movement_cash_leg(plan, entry),
@@ -125,7 +133,39 @@ def share_of(entry: TransactionEntry) -> Share:
     Returns:
         The :class:`~._share.Share`.
     """
-    return _share(entry, movement_parent(entry))
+    return _share_under(entry, movement_parent(entry))
+
+
+def _share_under(entry: TransactionEntry, plan: PlanItem) -> Share:
+    """Return one movement as its share, asking its bank line where its plan is a leg.
+
+    Args:
+        entry: The movement.
+        plan: Its plan row, or the transfer leg whose record it is.
+
+    Returns:
+        The :class:`~._share.Share`, the same for whoever asks: by the movement
+        (:func:`share_of`) or by the plan (:func:`~._plan.payment_of`).
+    """
+    if isinstance(plan, Transaction):
+        return _share(entry, plan)
+    return _leg_shares([plan])[0]
+
+
+def _leg_shares(legs: list[TransferLeg]) -> list[Share]:
+    """Return the shares recorded against transfers' SIDES, each leg with its record.
+
+    One query beyond the legs', and only where one of them is a payment into a card its
+    bank has posted (:func:`~._made.days_payments_were_made`).
+
+    Args:
+        legs: The legs, each holding its record.
+
+    Returns:
+        The shares, in the legs' order.
+    """
+    made = days_payments_were_made(legs)
+    return [_share(leg.record, leg, made.get(leg.record.id)) for leg in legs]
 
 
 def _row_shares(
@@ -165,12 +205,11 @@ def _moved(whose: ColumnElement[bool], scenario_id: int) -> list[Share]:
     Returns:
         The shares, unordered.
     """
-    return _row_shares(whose, _dated(), scenario_id) + [
-        _share(leg.record, leg)
-        for leg in recorded_transfer_legs(
+    return _row_shares(whose, _dated(), scenario_id) + _leg_shares(
+        recorded_transfer_legs(
             whose, _in_scenario(Transfer, scenario_id), _dated(),
-        )
-    ]
+        ),
+    )
 
 
 def moved_on(account_id: int, scenario_id: int) -> list[Share]:
@@ -240,15 +279,12 @@ def reached_by_transfer(
         One :class:`~._share.Share` per transfer, its ``plan`` the arriving
         :class:`~app.services.transfer_legs.TransferLeg`, ascending by side.
     """
-    return [
-        _share(leg.record, leg)
-        for leg in recorded_transfer_legs(
-            TransactionEntry.account_id.in_(account_ids),
-            TransactionEntry.income_transfer_id.isnot(None),
-            _in_scenario(Transfer, scenario_id), _dated(),
-            options=(transfer_period_load_option(),),
-        )
-    ]
+    return _leg_shares(recorded_transfer_legs(
+        TransactionEntry.account_id.in_(account_ids),
+        TransactionEntry.income_transfer_id.isnot(None),
+        _in_scenario(Transfer, scenario_id), _dated(),
+        options=(transfer_period_load_option(),),
+    ))
 
 
 def by_account(shares: list[Share]) -> dict[int, list[Share]]:

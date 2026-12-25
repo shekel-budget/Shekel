@@ -34,6 +34,12 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     # One movement already in hand as the share it is, for a caller that holds the
     # row (the card's reconcile list).
     "share_of",
+    # The day each payment into a card was sent, off its matched bank line
+    # (step#6768): days, and no figure.
+    "days_payments_were_made",
+    # The first day a typed balance has one side's money (step#6768): a day off the
+    # side's own facts, and no figure.
+    "in_balances_from",
     # The same movements asked of ONE plan already in hand (step#6232): what was
     # spent on it, its purchases, its one payment, both together, and the option that loads
     # them.

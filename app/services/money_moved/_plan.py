@@ -32,7 +32,7 @@ from app.models.transfer import Transfer
 from app.services.transfer_legs import PlanItem, PlanParent
 
 from ._figure import _moved_figure
-from ._read import _share
+from ._read import _share, _share_under
 from ._share import Share
 
 #: The relationship that holds what was recorded for a plan row, by its name on
@@ -152,4 +152,4 @@ def payment_of(plan: PlanItem) -> Share | None:
     if not payments:
         return None
     (payment,) = payments
-    return _share(payment, plan)
+    return _share_under(payment, plan)

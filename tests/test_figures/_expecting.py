@@ -1,4 +1,6 @@
-"""``tests/figures/expect.py`` run as the runner runs it: by path, as a child, on a real copy."""
+"""How a test asks one step's module what a reading becomes: ``tests/figures/expect.py`` run as
+the runner runs it, by path, as a child, on a real copy.
+"""
 
 import json
 import subprocess
@@ -6,6 +8,9 @@ import sys
 
 from tests._production_child import production_env
 from tests._repo_root import REPO_ROOT
+
+#: Where each step that moves a figure says what it moves.
+MODULES = REPO_ROOT / "tests" / "figures" / "moves"
 
 
 def expect(db, tmp_path, module, figures):
@@ -22,3 +27,8 @@ def expect(db, tmp_path, module, figures):
         cwd=REPO_ROOT, capture_output=True, text=True, timeout=25, check=False,
     )
     return done, written
+
+
+def amounts(*parts):
+    """Several runs of amounts as one figure."""
+    return ", ".join(part for part in parts if part)

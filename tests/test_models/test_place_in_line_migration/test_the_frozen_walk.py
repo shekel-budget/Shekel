@@ -181,17 +181,6 @@ class TestTheCardsDueDates:
 class TestTheCeiling:
     """A per-month ceiling drops a date before it takes a place."""
 
-    def test_a_weekly_rule_keeps_its_first_two_of_each_month(self):
-        """Weekly from Mon Jan 5, at most 2 a month: Jan 5 1st, Jan 12 2nd, Feb 2 3rd, Feb 9 4th.
-
-        Jan 19 and Jan 26 are January's 3rd and 4th: dropped, and numbered nothing.
-        """
-        rule = rule_of("week", date(2026, 1, 5), max_per_month=2)
-
-        assert _places(
-            rule, {date(2026, 1, 19), date(2026, 2, 2), date(2026, 2, 9)},
-        ) == {date(2026, 2, 2): 3, date(2026, 2, 9): 4}
-
     def test_a_paycheck_rule_counts_the_months_paydays_on_the_calendar(self):
         """Every 2nd paycheck from Jan 2, at most 2 a month: Jan 2 1st, Feb 27 2nd, Mar 27 3rd.
 

@@ -276,11 +276,9 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         max_per_month: The most occurrences any one calendar month admits,
             or ``None`` for no ceiling (plan step salary:R15-a, ruling
             **R-SAL29**, amended 2026-09-13): a month's first N paydays on
-            the owner's calendar for the paycheck unit, the rule's own first
-            N of the month for the week unit.  The occurrence walk drops the
-            rest, for every unit; it is refused at construction beside a unit
-            whose occurrences cannot repeat within a month, so a value here is
-            one the walk can act on.
+            the owner's calendar.  The paycheck walk drops the rest; it is
+            refused at construction beside any other unit (ruling#6631), so a
+            value here is one the walk can act on.
         weekday_reading: How *starts_on* is read by its WEEKDAY -- "the
             third Tuesday" from the month's start, "the last Friday" from its
             end -- or ``None`` to read it by its day of the month (plan step
@@ -382,9 +380,9 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         reachability condition was that somebody built this pair by hand.
 
         **And the ``(unit, max_per_month)`` pair, for the same reason** (plan
-        step salary:R15-a): a ceiling on a calendar-month cadence is a value
-        the walk applies and never reads, so it is unconstructible here rather
-        than filtered there.  **And the weekday reading** (plan step
+        step salary:R15-a): a ceiling on any unit but the paycheck is a value
+        no walk reads, so it is unconstructible here rather than filtered
+        there.  **And the weekday reading** (plan step
         recurrence:R8-c), whose shape the walk would otherwise land in the
         wrong month or on a day its owner did not choose.
 

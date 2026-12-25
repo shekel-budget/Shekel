@@ -29,6 +29,7 @@ from tests.test_routes.test_an_edit_keeps_a_leftover_row import (
     _url,
 )
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import (
+    _EVERY_PAYCHECK,
     _EVERY_WEEK,
     _set_up,
 )
@@ -264,18 +265,21 @@ class TestAHalfFilledForm:
         assert (listed.text, listed.dates) == (_NOTHING_TO_PREVIEW, [])
 
     def test_a_cleared_limit_a_month(self, auth_client, seed_user):
-        """Weekly, at most 2 a month: the box emptied, the save drops the limit."""
-        weekly = _set_up(
-            auth_client, seed_user, seed_user["account"], _EVERY_WEEK,
-            starts_on="2026-03-04", max_per_month="2",
+        """Every paycheck, at most 1 a month: the box emptied, the save drops the limit.
+
+        March is paid the 13th and the 27th, April the 10th and the 24th.
+        """
+        each = _set_up(
+            auth_client, seed_user, seed_user["account"], _EVERY_PAYCHECK,
+            starts_on="2026-03-13", max_per_month="1",
         )
-        assert [one.due_after.day for one in listed_by(auth_client, weekly).dates[:3]] == [
-            4, 11, 1,
+        assert [one.due_after.day for one in listed_by(auth_client, each).dates[:3]] == [
+            13, 10, 8,
         ]
 
-        listed = listed_by(auth_client, weekly, max_per_month="")
+        listed = listed_by(auth_client, each, max_per_month="")
 
-        assert [one.due_after.day for one in listed.dates[:3]] == [4, 11, 18]
+        assert [one.due_after.day for one in listed.dates[:3]] == [13, 27, 10]
 
     def test_an_emptied_date_box(self, auth_client, seed_user, kind):
         """An empty box leaves the dates alone, so the list is the one it opened on."""

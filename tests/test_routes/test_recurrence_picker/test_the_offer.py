@@ -130,7 +130,7 @@ class TestNothingOfferedIsUnauthorable:
                     "week", "weeks",
                 )
                 assert option.wire.has_day_of_month_coordinate is False
-                assert option.wire.can_repeat_within_month is True
+                assert option.wire.takes_a_monthly_limit is False
 
 
 # ── The rendered controls ────────────────────────────────────────────
@@ -171,7 +171,7 @@ class TestTheScriptCanReadWhatTheServerSerialized:
     #: authorable on every offered pair, so an offer names none and the script
     #: has no interval to filter on.
     #:
-    #: ``can_repeat_within_month`` JOINED at plan step salary:R15-a: the
+    #: ``takes_a_monthly_limit`` JOINED at plan step salary:R15-a: the
     #: per-month ceiling control shows and enables only beside a unit that
     #: can put two occurrences in a month, and that is a fact the SERVER
     #: states about the offer rather than one the script infers.
@@ -182,7 +182,7 @@ class TestTheScriptCanReadWhatTheServerSerialized:
     #: the script's to work out.
     _READ_BY_THE_SCRIPT = frozenset({
         "unit_id", "placement_id",
-        "has_day_of_month_coordinate", "can_repeat_within_month",
+        "has_day_of_month_coordinate", "takes_a_monthly_limit",
         "needs_a_card", "fixed_interval",
     })
 

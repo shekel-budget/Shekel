@@ -572,12 +572,10 @@ class RecurrenceCadenceFieldsMixin:
     # rule, for no ceiling (plan step
     # salary:R15-a, ruling **R-SAL29**).  "Every paycheck, at most 2 a month"
     # is a payroll benefit taken on a month's first two paychecks, which the
-    # two axes could not say (ledger row **D59**).  The form renders the
-    # control ONLY beside a unit whose occurrences can repeat within a month
-    # (paychecks and weeks); a calendar-month
-    # cadence fires at most once a month by construction, and
-    # :meth:`validate_ceiling_fits_the_unit` refuses the pair a hand-assembled
-    # POST could state.
+    # two axes could not say (ledger row **D59**).  The form shows the control
+    # beside paychecks alone (ruling#6631), and
+    # :meth:`validate_ceiling_fits_the_unit` refuses the pair a page opened
+    # before that, or a hand-assembled POST, could state.
     #
     # ``min=1`` mirrors ``ck_recurrence_rules_positive_max_per_month`` -- a
     # zero would be a rule that never fires spelled as a cadence -- and ``max``
@@ -614,16 +612,15 @@ class RecurrenceCadenceFieldsMixin:
 
     @validates_schema
     def validate_ceiling_fits_the_unit(self, data, **kwargs):
-        """Reject a per-month ceiling on a unit that cannot repeat within a month.
+        """Reject a per-month ceiling on any repeat but one by paycheck.
 
         **The submission's half of the ``(unit, max_per_month)`` pair** that
         :class:`~app.services.recurrence.RecurrenceSpec` refuses at
-        construction (plan step salary:R15-a): a cadence measured in whole
-        months fires at most once a month by construction, so a ceiling
-        beside it is a value the walk applies and never reads -- and the pair
-        reaching the write door would be a ``RecurrenceResolutionError``
-        turned into a flash rather than a field error naming the control.
-        Asked through :func:`~app.services.recurrence.can_repeat_within_month`,
+        construction (plan step salary:R15-a): only the paycheck walk reads a
+        ceiling (ruling#6631), and the pair reaching the write door would be a
+        ``RecurrenceResolutionError`` turned into a flash rather than a field
+        error naming the control.
+        Asked through :func:`~app.services.recurrence.takes_a_monthly_limit`,
         the same predicate the picker offers the control on, so the form, this
         door and the write door cannot disagree about which units admit one.
 
@@ -641,19 +638,18 @@ class RecurrenceCadenceFieldsMixin:
         # Pylint: ``import-outside-toplevel`` -- see
         # :meth:`RecurrenceUnitField._member_for`.
         from app.services.recurrence import (  # pylint: disable=import-outside-toplevel
-            can_repeat_within_month,
+            takes_a_monthly_limit,
         )
 
         unit = data.get("recurrence_unit")
         max_per_month = data.get("max_per_month")
         if unit is None or max_per_month is None:
             return
-        if can_repeat_within_month(unit):
+        if takes_a_monthly_limit(unit):
             return
         raise ValidationError(
-            "A monthly or yearly schedule already happens at most once a "
-            "month, so a per-month limit has nothing to limit. Clear it, or "
-            "choose a paycheck schedule.",
+            "A limit of so many a month goes with an item that repeats by "
+            "paycheck. Clear the limit, or repeat it by paycheck.",
             field_name="max_per_month",
         )
 

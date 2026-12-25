@@ -871,16 +871,12 @@ def describe(resolved: ResolvedRecurrence) -> RecurrenceDescription:
     # the other order the broader case never reaches its own message, and one
     # of the two raises would be unreachable rather than merely rare.
     stem = _stem(resolved.unit, resolved.interval_n)
-    # The axes' parenthetical first, the ceiling's note after it: the ceiling
-    # qualifies the whole cadence, so it closes the bracket (plan step
-    # salary:R15-a).  Either may be absent; both absent is the bare stem.
-    notes = [
-        note for note in (_parenthetical(resolved), _ceiling_note(resolved))
-        if note is not None
-    ]
-    cadence = stem if not notes else f"{stem} ({', '.join(notes)})"
+    # One bracket at most: a ceiling goes with paychecks alone (ruling#6631), the
+    # unit with no parenthetical of its own.
+    note = _parenthetical(resolved) or _ceiling_note(resolved)
     return RecurrenceDescription(
-        cadence=cadence, stops=_stops_phrase(resolved.closing),
+        cadence=stem if note is None else f"{stem} ({note})",
+        stops=_stops_phrase(resolved.closing),
     )
 
 

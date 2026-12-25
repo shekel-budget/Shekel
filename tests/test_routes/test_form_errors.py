@@ -170,12 +170,10 @@ _MUST_BE_HEARD_WITH_A_CADENCE = (
         },
     ),
     # The per-month ceiling's one authored refusal (plan step salary:R15-a):
-    # a ceiling beside a calendar-month unit, which fires at most once a
-    # month by construction.
+    # a ceiling beside any unit but the paycheck (ruling#6631).
     (
-        "A monthly or yearly schedule already happens at most once a month, "
-        "so a per-month limit has nothing to limit. Clear it, or choose a "
-        "paycheck schedule.",
+        "A limit of so many a month goes with an item that repeats by "
+        "paycheck. Clear the limit, or repeat it by paycheck.",
         lambda: {
             "recurrence_unit": str(
                 ref_cache.recurrence_unit_id(RecurrenceUnitEnum.MONTH),

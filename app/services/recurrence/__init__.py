@@ -92,7 +92,7 @@ What lives where
 * ``_frequency`` -- what a cadence means with NO schedule: :class:`Cadence`
   (its interval, unit and per-month ceiling), the yearly counts and the
   monthly equivalent every money conversion rests on, the unit facts
-  (:func:`has_day_of_month_coordinate`, :func:`can_repeat_within_month`),
+  (:func:`has_day_of_month_coordinate`, :func:`takes_a_monthly_limit`),
   the ``ref``-id-to-member readers and the canonical spelling.  Split out at
   plan step R7a-2b because ``obligations_aggregator`` and the calendar's
   infrequent badge ask "how often" and hold no calendar, so they could not
@@ -231,9 +231,9 @@ from app.services.recurrence._frequency import (
     CadenceReading,
     RecurrenceFrequencyError,
     RecurrenceResolutionError,
-    can_repeat_within_month,
     canonical_cadence,
     has_day_of_month_coordinate,
+    takes_a_monthly_limit,
 )
 from app.services.recurrence._offer import (
     AuthorableCadence,
@@ -405,7 +405,6 @@ __all__ = [
     "authorable_cadences",
     "build_transient_rule",
     "books_admit",
-    "can_repeat_within_month",
     "cadence_of",
     "cadence_options",
     "cadences_without_a_card",
@@ -458,6 +457,7 @@ __all__ = [
     "stop_on_closing_date",
     "stored_cadence",
     "stored_month_reading",
+    "takes_a_monthly_limit",
     "weekday_reading_choices",
     "weekday_reading_options",
 ]

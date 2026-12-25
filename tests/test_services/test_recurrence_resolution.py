@@ -56,6 +56,8 @@ from tests.oracles.recurrence_baseline import (
     QUARTERLY,
     SEMI_ANNUAL,
     ANNUAL,
+    WEEKLY,
+    WEEKLY_FIRST,
 )
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
@@ -682,21 +684,22 @@ class TestTheNominalDayPair:
 
 @pytest.mark.usefixtures("app")
 class TestTheMonthCeilingPair:
-    """``(unit, max_per_month)`` is refused where the ceiling could never bind.
+    """``(unit, max_per_month)`` is refused beside every unit but the paycheck.
 
-    The cadence's third value (plan step salary:R15-a, ruling R-SAL29).  A
-    calendar-month cadence fires at most once a month by construction, so a
-    ceiling beside it would be stored for no reader -- the closed-set shape
+    The cadence's third value (plan step salary:R15-a, ruling R-SAL29).  It
+    counts a month's paydays on the owner's calendar, so beside any other unit
+    it would be stored for no reader (ruling#6631) -- the closed-set shape
     this package removes.  Refused at CONSTRUCTION on both values, exactly as
-    the nominal-day pair is, and mirrored by no CHECK because ``unit_id`` is
-    a ``ref`` id.
+    the nominal-day pair is.
     """
 
     @pytest.mark.parametrize(
-        "cadence", [MONTHLY, MONTHLY_FIRST, QUARTERLY, SEMI_ANNUAL, ANNUAL],
+        "cadence", [
+            MONTHLY, MONTHLY_FIRST, QUARTERLY, SEMI_ANNUAL, ANNUAL, WEEKLY, WEEKLY_FIRST,
+        ],
         ids=lambda cadence: cadence.label,
     )
-    def test_a_ceiling_on_a_calendar_month_cadence_is_refused_at_construction(
+    def test_a_ceiling_on_any_other_cadence_is_refused_at_construction(
         self, cadence,
     ):
         """The spec itself refuses the pair, before ``resolve`` is reached."""

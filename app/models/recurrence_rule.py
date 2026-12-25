@@ -32,9 +32,9 @@ are dates read by their weekday, and the week number and weekday come from
 (step#2302, ruling#2748).  ``unit_has_day_of_month`` is the unit's own
 ``ref.recurrence_units.has_day_of_month`` on this row, because a PostgreSQL
 CHECK reads only the row it checks and three of the pairings here turn on which
-kind of unit the rule names: a per-month ceiling needs a unit that can repeat
-within a month, a nominal day needs a unit with a day to clamp, and a weekday
-reading needs a unit with a month to read the weekday in.
+kind of unit the rule names: a per-month ceiling has nothing to limit on a unit
+measured in months, a nominal day needs a unit with a day to clamp, and a
+weekday reading needs a unit with a month to read the weekday in.
 ``fk_recurrence_rules_unit_day_of_month`` holds the copy to the unit, so a row
 whose flag disagrees with its unit is refused rather than reconciled.
 
@@ -195,9 +195,10 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
         # could never bind.  It reads the carried flag rather than ``unit_id``
         # because a CHECK comparing that to a literal id would tie the table
         # to a seed.  ``recurrence._spec._require_month_ceiling_pair``
-        # answers first, with the sentence a person can act on; this guards a
-        # writer that never sees it -- a restore, a hand edit, a raw-SQL
-        # migration.
+        # answers first, with the sentence a person can act on, and for weeks
+        # and a card's due dates too (ruling#6631), which this flag cannot tell
+        # from paychecks; this guards a writer that never sees it -- a restore,
+        # a hand edit, a raw-SQL migration.
         db.CheckConstraint(
             "max_per_month IS NULL OR NOT unit_has_day_of_month",
             name="ck_recurrence_rules_max_per_month_unit",
@@ -610,16 +611,15 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
     # every-paycheck rule is a month's first two paychecks ON THE OWNER'S
     # CALENDAR whatever paycheck the rule started on -- the cadence eleven of
     # the developer's twelve payroll deductions carry and his Health
-    # Insurance Allowance is paid on -- and on a week cadence the rule's own
-    # first N of the month, a weekly date being no payday.  Applied by the
-    # occurrence walk for every unit (``recurrence._occurrence._unbounded``)
+    # Insurance Allowance is paid on.  Applied by the paycheck walk
+    # (``recurrence._occurrence._period_walk``)
     # and read by every count of "how often" (``recurrence.Cadence``), so a
     # ceilinged rule prices at 24 a year and not 26 everywhere it is asked.
     #
     # NULLABLE because ``NULL`` IS the ordinary rule: no ceiling, which is
-    # every rule authored before this step and every calendar-month cadence,
-    # whose occurrences cannot repeat within a month and on which a value here
-    # is refused at construction and by
+    # every rule authored before this step and every cadence but a paycheck's
+    # (ruling#6631), on which a value here is refused at construction, and on a
+    # monthly or yearly one by
     # ``ck_recurrence_rules_max_per_month_unit``.  Presence means the ceiling
     # can bind, so the absence has one meaning -- the same discipline
     # ``nominal_day`` keeps one column up.

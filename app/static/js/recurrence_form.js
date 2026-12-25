@@ -70,11 +70,11 @@ function initRecurrenceForm() {
   var intervalWrap = document.getElementById('field-interval');
   var interval = document.getElementById('interval_n');
   // The per-month CEILING, the cadence's third value (plan step salary:R15-a).
-  // Its row shows and its input is enabled only beside a unit whose
-  // occurrences can repeat within a month -- the wire's
-  // can_repeat_within_month, stated by the SERVER about the chosen offer --
-  // and disabled otherwise, because a hidden input still submits and a
-  // ceiling beside a monthly unit is the pair the write door refuses.
+  // Its row shows and its input is enabled beside paychecks alone
+  // (ruling#6631) -- the wire's takes_a_monthly_limit, stated by the SERVER
+  // about the chosen offer -- and disabled otherwise, because a hidden input
+  // still submits and a ceiling beside any other unit is the pair the write
+  // door refuses.
   var ceilingWrap = document.getElementById('field-max-per-month');
   var ceiling = document.getElementById('max_per_month');
   var placementWrap = document.getElementById('field-placement');
@@ -642,14 +642,14 @@ function initRecurrenceForm() {
     if (!startsOnLocked) repeatsOn.disabled = !any;
   }
 
-  // The value is NOT cleared with the row: switching to a monthly unit and
-  // back should not lose a typed ceiling, and the update door reads an ABSENT key (a disabled control) as
-  // "leave the stored one alone" and drops a stored ceiling itself where the
-  // saved unit cannot hold it.
-  function syncCeiling(canRepeatWithinMonth) {
+  // The value is NOT cleared with the row: switching to another unit and back
+  // should not lose a typed ceiling, and the update door reads an ABSENT key
+  // (a disabled control) as "leave the stored one alone" and drops a stored
+  // ceiling itself where the saved unit cannot hold it.
+  function syncCeiling(takesALimit) {
     if (!ceilingWrap || !ceiling) return;
-    ceilingWrap.classList.toggle('d-none', !canRepeatWithinMonth);
-    ceiling.disabled = !canRepeatWithinMonth;
+    ceilingWrap.classList.toggle('d-none', !takesALimit);
+    ceiling.disabled = !takesALimit;
   }
 
   function toggleFields() {
@@ -706,7 +706,7 @@ function initRecurrenceForm() {
     // month at all -- keyed on the unit; see syncRepeatsOn.
     var hasDayCoordinate =
       chosen !== null && chosen.has_day_of_month_coordinate;
-    syncCeiling(chosen !== null && chosen.can_repeat_within_month);
+    syncCeiling(chosen !== null && chosen.takes_a_monthly_limit);
 
     syncStartPeriod(true);
     syncStartsOn(true);
@@ -793,7 +793,7 @@ function initRecurrenceForm() {
     }
 
     // The per-month ceiling, sent exactly when the save would carry it: an
-    // enabled control with a value.  A disabled one (a monthly unit) states
+    // enabled control with a value.  A disabled one (any unit but paychecks) states
     // nothing, and an empty one is "no ceiling", which the endpoint reads
     // from the key's absence.
     if (ceiling && !ceiling.disabled && ceiling.value) {

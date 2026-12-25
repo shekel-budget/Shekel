@@ -110,16 +110,14 @@ first row's date.
 The per-month CEILING (plan step salary:R15-a, ruling R-SAL29)
 --------------------------------------------------------------
 
-A rule may admit at most N occurrences in any calendar month
-(:attr:`~app.services.recurrence.ResolvedRecurrence.max_per_month`), and the
-rest are dropped between the unit's walk and the closing bound
-(:func:`_unbounded`).  For the ``PERIOD`` unit the N are the month's first N
-paydays on the owner's calendar, which :func:`_period_walk` numbers as it goes;
-for every other unit they are the rule's own first N occurrences of the month
-(:func:`_ceilinged`).  It is how "every paycheck, at most 2 a month" says a
-payroll benefit taken on a month's first two paychecks, the cadence ledger row
-**D59** measured the two axes unable to state; that function's docstring carries
-what the alternatives on those axes were measured to get wrong.
+A repeat by paycheck may admit at most N occurrences in any calendar month
+(:attr:`~app.services.recurrence.ResolvedRecurrence.max_per_month`): the month's
+first N paydays on the owner's calendar, which :func:`_period_walk` numbers as it
+goes, dropping the rest before the closing bound.  No other unit takes one
+(ruling#6631).  It is how "every paycheck, at most 2 a month" says a payroll
+benefit taken on a month's first two paychecks, the cadence ledger row **D59**
+measured the two axes unable to state; that function's docstring carries what
+the alternatives on those axes were measured to get wrong.
 
 Bounds are OCCURRENCE bounds (ruling R-R6)
 ------------------------------------------
@@ -463,6 +461,20 @@ def _period_walk(
     in-phase paycheck only when it is also its month's first, so a month whose
     first payday is out of phase gets none.  No consumer composes the two.
 
+    **Before :func:`_numbered` and :func:`_bounded`, and the order is the
+    semantics.**  A count bound counts occurrences the cadence NAMES (ruling
+    R-R6), and an occurrence the ceiling drops is one the rule does not name
+    -- so it takes no place in the line (step#5216), and "at most 2 a month,
+    for 12 occurrences" runs six months, not five and a third.
+
+    Why a ceiling rather than a new unit or placement: the cadence a payroll
+    benefit is taken on has no spelling on the two axes (ledger row **D59**),
+    and the candidates that stayed on them were measured wrong: a semi-monthly
+    unit placed on the first paycheck on or after the 1st and the 16th agrees
+    with the developer's 2026 paydays and then skips the WRONG paycheck in a
+    month whose paydays fall on the 1st, 15th and 29th (his July 2027), and a
+    set-valued placement would make one occurrence two rows.
+
     Args:
         resolved: The recurrence's two-axis meaning.
         calendar: The owner's pay-period schedule.
@@ -550,9 +562,7 @@ def _unbounded(
     Total over :class:`~app.enums.RecurrenceUnitEnum`: every member has a
     walk, and an unrecognised value raises rather than returning an empty
     sequence that would read as "this rule never fires".  The per-month ceiling
-    is part of what a rule names, so it is applied here: by the paycheck walk
-    itself, over the calendar's paydays, and by :func:`_ceilinged` over every
-    other unit's own occurrences.
+    is part of what a rule names, and the paycheck walk applies it itself.
 
     Args:
         resolved: The recurrence's two-axis meaning.
@@ -573,7 +583,7 @@ def _unbounded(
     """
     if resolved.unit is RecurrenceUnitEnum.PERIOD:
         return _period_walk(resolved, calendar)
-    return _ceilinged(_dated_walk(resolved), resolved.max_per_month)
+    return _dated_walk(resolved)
 
 
 def _dated_walk(resolved: ResolvedRecurrence) -> Iterator[date]:
@@ -584,7 +594,7 @@ def _dated_walk(resolved: ResolvedRecurrence) -> Iterator[date]:
             ``PERIOD``.
 
     Returns:
-        The dates its cadence names, ascending, before any ceiling or bound.
+        The dates its cadence names, ascending, before any bound.
 
     Raises:
         RecurrenceGenerationError: See :func:`_unbounded`.
@@ -643,62 +653,6 @@ def _dated_walk(resolved: ResolvedRecurrence) -> Iterator[date]:
     return walk_months(
         start, coordinate.date_in, months_per_step(unit, resolved.interval_n),
     )
-
-
-def _ceilinged(raw: Iterator[date], ceiling: int | None) -> Iterator[date]:
-    """Yield from *raw*, dropping every occurrence past the Nth in its month.
-
-    The per-month ceiling (plan step salary:R15-a, ruling **R-SAL29**) for a
-    unit whose occurrences are DATES: it counts the rule's own, per calendar
-    month from the first, because a weekly date is not a payday and the
-    calendar has no position to answer for it.  The paycheck unit counts the
-    calendar's paydays instead, in :func:`_period_walk`, whose docstring says
-    why.
-
-    A unit that cannot put two occurrences in a month
-    (:func:`~app.services.recurrence.can_repeat_within_month`) never reaches
-    either drop: the value is refused at construction rather than ignored
-    here.
-
-    **Before :func:`_numbered` and :func:`_bounded`, and the order is the
-    semantics.**  A count bound counts occurrences the cadence NAMES (ruling
-    R-R6), and an occurrence the ceiling drops is one the rule does not name
-    -- so it takes no place in the line (step#5216), and "at most 2 a month,
-    for 12 occurrences" runs six months, not five and a third.  Composing
-    them the other way would spend places, and the count, on paychecks the
-    rule skips.
-
-    Why a ceiling rather than a new unit or placement: the cadence a payroll
-    benefit is taken on -- a month's first two paychecks, the third skipped --
-    has no spelling on the two axes (ledger row **D59**), and the candidates
-    that stayed on them were measured wrong: a semi-monthly unit placed on
-    the first paycheck on or after the 1st and the 16th agrees with the
-    developer's 2026 paydays and then skips the WRONG paycheck in a month
-    whose paydays fall on the 1st, 15th and 29th (his July 2027), and a
-    set-valued placement would make one occurrence two rows.
-
-    Args:
-        raw: The rule's unbounded occurrence sequence, ascending.
-        ceiling: The most occurrences one calendar month admits, or ``None``
-            to pass every occurrence through untouched.
-
-    Yields:
-        The admitted occurrence dates, ascending.
-    """
-    if ceiling is None:
-        yield from raw
-        return
-    month: tuple[int, int] | None = None
-    admitted = 0
-    for occurrence in raw:
-        key = (occurrence.year, occurrence.month)
-        if key != month:
-            month = key
-            admitted = 0
-        if admitted >= ceiling:
-            continue
-        admitted += 1
-        yield occurrence
 
 
 def _opened(

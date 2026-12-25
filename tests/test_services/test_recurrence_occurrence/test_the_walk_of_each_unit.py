@@ -687,27 +687,6 @@ class TestThePerMonthCeiling:
         assert date(2026, 7, 30) not in emitted
         assert emitted[-1] == date(2026, 9, 10)
 
-    def test_the_week_unit_takes_a_ceiling_too(self):
-        """The walk is total: weekly at most 2 a month keeps each month's first two.
-
-        Reachable through the form since plan step R8-b opened the unit, and
-        implemented before then rather than refused for the reason the WEEK
-        walk itself was: a ceiling a unit silently ignored would be a wrong
-        answer.
-        """
-        calendar = build_calendar()
-        value = resolved_value(
-            unit=RecurrenceUnitEnum.WEEK, starts_on=date(2026, 3, 26),
-            max_per_month=2,
-        )
-
-        assert dates_through(value, calendar, date(2026, 6, 30)) == [
-            date(2026, 3, 26),
-            date(2026, 4, 2), date(2026, 4, 9),
-            date(2026, 5, 7), date(2026, 5, 14),
-            date(2026, 6, 4), date(2026, 6, 11),
-        ]
-
     def test_no_ceiling_admits_every_occurrence(self):
         """``None`` is the rule every existing definition means: nothing dropped.
 

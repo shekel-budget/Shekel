@@ -18,7 +18,7 @@ from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.services.recurrence._bounds import NEVER_ENDS, EndBound
 from app.services.recurrence._frequency import (
     RecurrenceResolutionError,
-    can_repeat_within_month,
+    takes_a_monthly_limit,
 )
 from app.services.recurrence._month_coordinate import (
     WeekdayReading,
@@ -71,18 +71,18 @@ def _require_month_ceiling_pair(
 
     **The one statement of the invariant, held at CONSTRUCTION** exactly as
     :func:`_require_nominal_day_pair` holds its own (plan step salary:R15-a,
-    ruling **R-SAL29**).  A per-month ceiling caps how many of a rule's own
-    occurrences a calendar month admits, and a cadence measured in whole
-    months fires at most once a month by construction -- so a ceiling beside
-    a ``MONTH`` or ``YEAR`` unit is a value the occurrence walk applies and
-    never changes an answer with.  Storing it would be the closed-set shape
-    this package removes: a column holding a fact no reader can act on, which
-    is how a value comes to be maintained by nobody and believed by someone.
+    ruling **R-SAL29**).  A per-month ceiling admits a month's first N paydays
+    on the owner's calendar, and only the paycheck walk reads it: beside any
+    other unit it is a value no walk applies.  Storing it would be the
+    closed-set shape this package removes: a column holding a fact no reader
+    can act on, which is how a value comes to be maintained by nobody and
+    believed by someone.
 
     The actionable check in front of ``ck_recurrence_rules_max_per_month_unit``
-    (step#2302), which holds a writer that never reaches this one.
+    (step#2302), which holds a writer of a monthly or yearly rule that never
+    reaches this one.
 
-    Membership is :func:`~app.services.recurrence.can_repeat_within_month`,
+    Membership is :func:`~app.services.recurrence.takes_a_monthly_limit`,
     and not a second list of units: that predicate is what the picker offers
     the control on and what the shared schema refuses against, so the three
     surfaces cannot come to disagree about which units admit a ceiling.
@@ -94,18 +94,17 @@ def _require_month_ceiling_pair(
             the caller knows which value is being built.
 
     Raises:
-        RecurrenceResolutionError: When a ceiling is stated on a unit whose
-            occurrences cannot repeat within a month.
+        RecurrenceResolutionError: When a ceiling is stated on any unit but
+            the paycheck.
     """
-    if max_per_month is None or can_repeat_within_month(unit):
+    if max_per_month is None or takes_a_monthly_limit(unit):
         return
     raise RecurrenceResolutionError(
         f"recurrence max_per_month {max_per_month} cannot sit on a {unit!r} "
-        f"cadence for {where}: a cadence measured in whole months fires at "
-        f"most once a month by construction, so the ceiling could never bind "
-        f"and the value would be stored for no reader.  A per-month ceiling "
-        f"belongs on a cadence whose occurrences can repeat within a month "
-        f"(paychecks, weeks); state no ceiling here."
+        f"cadence for {where}: a per-month ceiling counts a month's paydays on "
+        f"the owner's calendar, so it belongs on a paycheck cadence alone and "
+        f"beside any other the value would be stored for no reader; state no "
+        f"ceiling here."
     )
 
 
@@ -190,8 +189,8 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
             benefit taken on a month's first two paychecks, the cadence eleven
             of the developer's twelve deductions carry and the one ledger row
             **D59** measured the two-axis vocabulary unable to say.  Refused
-            at construction beside a unit whose occurrences cannot repeat
-            within a month (:func:`_require_month_ceiling_pair`), and below
+            at construction beside any other unit
+            (:func:`_require_month_ceiling_pair`, ruling#6631), and below
             one by :func:`~._resolution._require_authored_domains`, mirroring the column's
             CHECK.
         weekday_reading: How *starts_on* is read by its WEEKDAY -- "the

@@ -38,12 +38,12 @@ from app.services.recurrence import (
     RecurrenceResolutionError,
     RecurrenceSpec,
     ResolvedRecurrence,
-    can_repeat_within_month,
     describe,
     has_day_of_month_coordinate,
     occurrence_placements,
     occurrences,
     resolve,
+    takes_a_monthly_limit,
 )
 from tests.test_services.test_recurrence_resolution import build_calendar
 
@@ -243,4 +243,4 @@ class TestItsWordsAndCount:
     def test_it_names_no_day_of_the_month_and_takes_no_ceiling(self):
         """Neither a nominal day nor a per-month ceiling applies."""
         assert has_day_of_month_coordinate(RecurrenceUnitEnum.DUE_DATE) is False
-        assert can_repeat_within_month(RecurrenceUnitEnum.DUE_DATE) is False
+        assert takes_a_monthly_limit(RecurrenceUnitEnum.DUE_DATE) is False

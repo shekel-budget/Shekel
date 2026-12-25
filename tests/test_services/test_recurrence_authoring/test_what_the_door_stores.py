@@ -244,7 +244,7 @@ class TestWhereTheRepeatBegan:
         {"interval_n": 2},
         {"unit": RecurrenceUnitEnum.YEAR},
         {"unit": RecurrenceUnitEnum.WEEK},
-        {"unit": RecurrenceUnitEnum.WEEK, "max_per_month": 2},
+        {"unit": RecurrenceUnitEnum.PERIOD, "max_per_month": 2},
     ])
     def test_a_change_of_how_often_moves_it_to_the_new_start(
         self, db, monthly, calendar, stated,
@@ -262,13 +262,13 @@ class TestWhereTheRepeatBegan:
         assert _began(db, monthly) == (9, 6)
 
     def test_a_ceiling_alone_is_a_change(self, db, monthly, calendar):
-        """Every week, then every week at most 2 a month: another schedule."""
-        weekly = replace(
-            recurrence_spec(monthly), unit=RecurrenceUnitEnum.WEEK, starts_at_place=3,
+        """Every paycheck, then every paycheck at most 2 a month: another schedule."""
+        each = replace(
+            recurrence_spec(monthly), unit=RecurrenceUnitEnum.PERIOD, starts_at_place=3,
         )
-        reauthor_rule(monthly, weekly, calendar)
+        reauthor_rule(monthly, each, calendar)
         reauthor_rule(
-            monthly, replace(weekly, max_per_month=2, starts_at_place=5), calendar,
+            monthly, replace(each, max_per_month=2, starts_at_place=5), calendar,
         )
 
         assert _began(db, monthly) == (5, 5)

@@ -110,10 +110,10 @@ outright, the defect ``48e2c7ee593d`` records.  Every unit is walked:
 * **a card's due dates**: each statement's due date on or after ``starts_on``,
   from the card's dated terms.
 
-A per-month ceiling admits a month's first N of the rule's own occurrences, or
-for a paycheck rule its first N paydays of the month on the owner's calendar.
+A per-month ceiling admits a month's first N paydays on the owner's calendar, and
+goes with a paycheck rule alone.
 
-**Four shapes are refused rather than guessed**, each named, with nothing
+**Five shapes are refused rather than guessed**, each named, with nothing
 changed.  The first three turn on paydays the schedule's era grid works out, which
 this module does not copy:
 
@@ -131,10 +131,13 @@ this module does not copy:
   the saved ones alone can admit a payday it drops and put every later place one
   too high (step#5216's review);
 * a due-date repeat whose card has no terms, holding a dated row: the live walk
-  refuses it too.
+  refuses it too;
+* a per-month ceiling on any repeat but one by paycheck, whether it owns a row or
+  not (ruling#6631, step#5216's task#6623): no page of this revision reads one,
+  and clearing it here would plan every week of a bill its owner limited.
 
-None on the 2026-12-22 dump, whose 13 rules with a ceiling are all payroll lines,
-which own no row.
+None on the 2026-12-22 dump, whose 13 rules with a ceiling are all payroll lines
+taken by paycheck, which own no row.
 
 Downgrade
 ---------
@@ -547,14 +550,13 @@ def _counts_unsaved_paydays(rule: _Rule, day: date, first_saved: date) -> bool:
 
 
 def _ceilinged(rule: _Rule, walk, paydays: list[date]):
-    """Drop every date past the Nth in its month (``_occurrence._ceilinged``).
+    """Drop every payday past the Nth in its month (``_occurrence._period_walk``).
 
-    A paycheck rule's date is admitted while it is among its month's first N
-    paydays on the owner's calendar; any other unit's while it is among the
-    rule's own first N dates of the month.
+    A date is admitted while it is among its month's first N paydays on the
+    owner's calendar.
 
     Args:
-        rule: The rule.
+        rule: A paycheck rule.
         walk: Its dates, ascending.
         paydays: Its owner's saved paydays, ascending.
 
@@ -562,7 +564,7 @@ def _ceilinged(rule: _Rule, walk, paydays: list[date]):
         The admitted dates, ascending.
 
     Raises:
-        _Refused: When a paycheck rule's date falls in the month of the first
+        _Refused: When a date falls in the month of the first
             saved payday and the owner's paychecks are said to have begun before
             that payday: the live walk counts that month's earlier paydays too,
             which are the era grid's, and this module does not copy it.
@@ -571,34 +573,23 @@ def _ceilinged(rule: _Rule, walk, paydays: list[date]):
     if ceiling is None:
         yield from walk
         return
-    if rule.unit == "period":
-        for day in walk:
-            if _counts_unsaved_paydays(rule, day, paydays[0]):
-                raise _Refused(
-                    f"recurrence rule {rule.rule_id} repeats every paycheck, at "
-                    f"most {ceiling} a month, and its owner's paychecks are said "
-                    f"to have begun {rule.history_opens_on}, before their first "
-                    f"saved payday {paydays[0]}.  Which paydays of that month it "
-                    f"takes depends on the ones before the first saved, which the "
-                    f"pay schedule's grid decides and this migration does not "
-                    f"copy.  {_CLEAR_THE_DAY}"
-                )
-            in_month = sum(
-                1 for payday in paydays
-                if (payday.year, payday.month) == (day.year, day.month)
-                and payday <= day
-            )
-            if in_month <= ceiling:
-                yield day
-        return
-    month = None
-    admitted = 0
     for day in walk:
-        if (day.year, day.month) != month:
-            month = (day.year, day.month)
-            admitted = 0
-        if admitted < ceiling:
-            admitted += 1
+        if _counts_unsaved_paydays(rule, day, paydays[0]):
+            raise _Refused(
+                f"recurrence rule {rule.rule_id} repeats every paycheck, at "
+                f"most {ceiling} a month, and its owner's paychecks are said "
+                f"to have begun {rule.history_opens_on}, before their first "
+                f"saved payday {paydays[0]}.  Which paydays of that month it "
+                f"takes depends on the ones before the first saved, which the "
+                f"pay schedule's grid decides and this migration does not "
+                f"copy.  {_CLEAR_THE_DAY}"
+            )
+        in_month = sum(
+            1 for payday in paydays
+            if (payday.year, payday.month) == (day.year, day.month)
+            and payday <= day
+        )
+        if in_month <= ceiling:
             yield day
 
 
@@ -620,10 +611,10 @@ def _walk(rule: _Rule, paydays: list[date], terms: list[tuple], held: set[date])
         RuntimeError: A unit this revision does not walk.
     """
     if rule.unit == "period":
-        raw = _paycheck_walk(rule, paydays, held)
-    elif rule.unit == "week":
-        raw = _week_walk(rule)
-    elif rule.unit == "due_date":
+        return _ceilinged(rule, _paycheck_walk(rule, paydays, held), paydays)
+    if rule.unit == "week":
+        return _week_walk(rule)
+    if rule.unit == "due_date":
         if not terms:
             raise _Refused(
                 f"recurrence rule {rule.rule_id} repeats on each statement's "
@@ -632,15 +623,13 @@ def _walk(rule: _Rule, paydays: list[date], terms: list[tuple], held: set[date])
                 f"out from the terms, so its occurrences cannot be numbered; "
                 f"state the card's terms and run the upgrade again."
             )
-        raw = _due_date_walk(rule, terms)
-    elif rule.months_per_unit is not None:
-        raw = _month_walk(rule)
-    else:
-        raise RuntimeError(
-            f"recurrence rule {rule.rule_id} names unit {rule.unit!r}, which "
-            f"this revision does not walk: its occurrences cannot be numbered."
-        )
-    return _ceilinged(rule, raw, paydays)
+        return _due_date_walk(rule, terms)
+    if rule.months_per_unit is not None:
+        return _month_walk(rule)
+    raise RuntimeError(
+        f"recurrence rule {rule.rule_id} names unit {rule.unit!r}, which "
+        f"this revision does not walk: its occurrences cannot be numbered."
+    )
 
 
 def places_of(rule: _Rule, paydays: list[date], terms: list[tuple],
@@ -705,6 +694,36 @@ def _read_rules(conn) -> list[_Rule]:
         "ORDER BY r.id"
     )).fetchall()
     return [_Rule(row) for row in rows]
+
+
+def _limits_beside_no_paycheck(conn) -> list[str]:
+    """Say which repeats hold a per-month ceiling this revision cannot read.
+
+    Args:
+        conn: The migration's connection.
+
+    Returns:
+        One refusal each, a payroll line's too, naming the item.
+    """
+    return [
+        f"{name!r} (recurrence rule {rule_id}) repeats by the {unit}, at most "
+        f"{ceiling} a month.  A limit goes with a repeat by paycheck alone from "
+        f"this revision on: on its page, clear \"at most\" or repeat it by "
+        f"paycheck, and run the upgrade again."
+        for rule_id, unit, ceiling, name in conn.execute(sa.text(
+            "SELECT r.id, u.name, r.max_per_month, "
+            "COALESCE(tt.name, xt.name, pl.name) "
+            "FROM budget.recurrence_rules r "
+            "JOIN ref.recurrence_units u ON u.id = r.unit_id "
+            "LEFT JOIN budget.transaction_templates tt "
+            "  ON tt.id = r.transaction_template_id "
+            "LEFT JOIN budget.transfer_templates xt "
+            "  ON xt.id = r.transfer_template_id "
+            "LEFT JOIN salary.paycheck_lines pl ON pl.id = r.paycheck_line_id "
+            "WHERE r.max_per_month IS NOT NULL AND u.name <> 'period' "
+            "ORDER BY r.id"
+        ))
+    ]
 
 
 def _held_dates(conn) -> dict[tuple[str, int], set[date]]:
@@ -778,7 +797,7 @@ def _backfill(conn) -> None:
     paydays = _paydays(conn)
     terms = _card_terms(conn)
     placed: dict[str, list[tuple[int, date, int]]] = defaultdict(list)
-    refused = []
+    refused = _limits_beside_no_paycheck(conn)
     for rule in _read_rules(conn):
         dates = held.get((rule.table, rule.template_id), set())
         try:
@@ -794,8 +813,8 @@ def _backfill(conn) -> None:
         )
     if refused:
         raise RuntimeError(
-            "budget rows whose place in their schedule's line cannot be worked "
-            "out; nothing was changed:\n" + "\n".join(refused)
+            "schedules this revision cannot carry over; nothing was "
+            "changed:\n" + "\n".join(refused)
         )
     for table, column, _templates in _TABLES:
         rows = placed[table]

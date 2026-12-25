@@ -39,13 +39,13 @@ from app.services.recurrence import (
     Cadence,
     RecurrenceFrequencyError,
     authorable_cadences,
-    can_repeat_within_month,
     canonical_cadence,
     emits_period_starts,
     fires_on_day_of_month,
     follows_card_due_dates,
     has_day_of_month_coordinate,
     is_authorable,
+    takes_a_monthly_limit,
 )
 
 #: 14 days between paydays, 26 a year.
@@ -165,17 +165,17 @@ class TestThePerMonthCeilingCountsAndPrices:
         assert cadence.occurrences_per_year(_MONTHLY_PAID) == Decimal("12")
 
     def test_a_ceiling_the_pair_never_reaches_does_not_bind(self):
-        """Weekly at most 5 a month stays 52: no month holds five weeks."""
+        """Paid weekly, every paycheck at most 5 a month stays 52: no month holds a sixth."""
         cadence = Cadence(
-            interval_n=1, unit=RecurrenceUnitEnum.WEEK, max_per_month=5,
+            interval_n=1, unit=RecurrenceUnitEnum.PERIOD, max_per_month=5,
         )
 
         # 12 x 5 x 1 = 60 is not below 52, so the pair's rate stands.
         assert not cadence.ceiling_binds(_WEEKLY)
         assert cadence.occurrences_per_year(_WEEKLY) == Decimal("52")
-        # 12 x 4 x 1 = 48 IS below 52: the first four weeks of each month.
+        # 12 x 4 x 1 = 48 IS below 52: the first four paychecks of each month.
         assert Cadence(
-            interval_n=1, unit=RecurrenceUnitEnum.WEEK, max_per_month=4,
+            interval_n=1, unit=RecurrenceUnitEnum.PERIOD, max_per_month=4,
         ).ceiling_binds(_WEEKLY)
 
     def test_no_ceiling_never_binds_and_leaves_the_rate_alone(self):
@@ -206,11 +206,11 @@ class TestThePerMonthCeilingCountsAndPrices:
         ) == Decimal("100") * Decimal("26") / Decimal("36")
 
     def test_a_non_binding_ceiling_prices_like_no_ceiling(self):
-        """Weekly at most 5 a month prices as weekly: the pair is the rate."""
+        """Paid weekly, at most 5 a month prices as every paycheck: the pair is the rate."""
         ceilinged = Cadence(
-            interval_n=1, unit=RecurrenceUnitEnum.WEEK, max_per_month=5,
+            interval_n=1, unit=RecurrenceUnitEnum.PERIOD, max_per_month=5,
         )
-        plain = Cadence(interval_n=1, unit=RecurrenceUnitEnum.WEEK)
+        plain = Cadence(interval_n=1, unit=RecurrenceUnitEnum.PERIOD)
 
         assert ceilinged.monthly_equivalent(
             Decimal("10"), _WEEKLY,
@@ -220,23 +220,16 @@ class TestThePerMonthCeilingCountsAndPrices:
         ("unit", "expected"),
         [
             (RecurrenceUnitEnum.PERIOD, True),
-            (RecurrenceUnitEnum.WEEK, True),
+            (RecurrenceUnitEnum.WEEK, False),
             (RecurrenceUnitEnum.MONTH, False),
             (RecurrenceUnitEnum.YEAR, False),
+            (RecurrenceUnitEnum.DUE_DATE, False),
         ],
         ids=lambda value: str(value),
     )
-    def test_which_units_can_repeat_within_a_month(self, unit, expected):
-        """Exactly the units WITHOUT a day-of-month coordinate: paychecks and weeks.
-
-        The EXTENSION written out beside the derivation, for the reason the
-        offer set's is: a predicate asserted only against its own source
-        agrees with any rule at all.
-        """
-        assert can_repeat_within_month(unit) is expected
-        assert can_repeat_within_month(unit) is (
-            not has_day_of_month_coordinate(unit)
-        )
+    def test_which_units_take_a_monthly_limit(self, unit, expected):
+        """Paychecks alone (ruling#6631), every unit written out."""
+        assert takes_a_monthly_limit(unit) is expected
 
     def test_canonical_cadence_carries_the_ceiling(self):
         """The rewrite that folds months into years never sees a ceiling; the rest carry it."""

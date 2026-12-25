@@ -18,7 +18,7 @@ import sqlalchemy
 from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
-from app.enums import TxnTypeEnum
+from app.enums import RecurrenceUnitEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.pay_schedule import PaySchedule
 from app.models.recurrence_rule import RecurrenceRule
@@ -245,6 +245,41 @@ class TestTheBackfill:
         db.session.rollback()
 
         assert not _has_place_column()
+
+    @pytest.mark.parametrize("with_a_row", [True, False])
+    def test_a_weekly_limit_refuses_until_it_is_cleared(
+        self, seed_user, seed_periods, with_a_row,
+    ):
+        """Every week, at most 2 a month: named, whether it has a bill or not.
+
+        With the limit cleared by hand it goes through, and its bill of Jan 2 is the 1st.
+        """
+        expense = make_expense_template(db.session, seed_user, name="Groceries")
+        rows = [generate_row_of(expense, seed_periods[0]).id] if with_a_row else []
+        rule_id = expense.recurrence_rule.id
+        week = ref_cache.recurrence_unit_id(RecurrenceUnitEnum.WEEK)
+        db.session.execute(sqlalchemy.text(
+            "UPDATE budget.recurrence_rules SET unit_id = :week, max_per_month = 2 "
+            "WHERE id = :rule"
+        ), {"week": week, "rule": rule_id})
+        db.session.commit()
+        run_migration_callable(PLACES.downgrade, db.session)
+
+        with pytest.raises(RuntimeError, match=(
+            rf"nothing was changed:\n'Groceries' \(recurrence rule {rule_id}\) repeats by "
+            rf"the week, at most 2 a month\."
+        )):
+            run_migration_callable(PLACES.upgrade, db.session)
+        db.session.rollback()
+        assert not _has_place_column()
+
+        db.session.execute(sqlalchemy.text(
+            "UPDATE budget.recurrence_rules SET max_per_month = NULL WHERE id = :rule"
+        ), {"rule": rule_id})
+        db.session.commit()
+        run_migration_callable(PLACES.upgrade, db.session)
+
+        assert _places("transactions", rows) == {row: 1 for row in rows}
 
     def test_a_limit_it_cannot_count_refuses_until_the_day_said_is_cleared(
         self, seed_user, seed_periods,

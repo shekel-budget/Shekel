@@ -171,7 +171,7 @@ class TestTheCadencePhrase:
 
 
 class TestThePerMonthCeilingNote:
-    """The ceiling closes the bracket, on every unit (plan step salary:R15-a)."""
+    """The ceiling is a paycheck repeat's bracket (plan step salary:R15-a, ruling#6631)."""
 
     def test_every_paycheck_at_most_two_a_month(self):
         """The developer's payroll benefit, worded from the rule rather than a count.
@@ -185,18 +185,6 @@ class TestThePerMonthCeilingNote:
         )
 
         assert describe(resolved).cadence == "Every paycheck (at most 2 a month)"
-
-    def test_the_note_follows_the_axes_parenthetical(self):
-        """On a unit with a coordinate the ceiling is the bracket's LAST clause."""
-        resolved = resolved_value(
-            unit=RecurrenceUnitEnum.WEEK, starts_on=date(2026, 3, 26),
-            max_per_month=2,
-        )
-
-        # 2026-03-26 is a Thursday.
-        assert describe(resolved).cadence == (
-            "Weekly (Thursdays, at most 2 a month)"
-        )
 
     def test_a_counted_stem_takes_the_note_too(self):
         """Every 2 paychecks at most 1 a month reads as the pair says."""

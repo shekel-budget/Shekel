@@ -83,8 +83,8 @@ from app.services.recurrence._frequency import (
     Cadence,
     CadenceReading,
     RecurrenceResolutionError,
-    can_repeat_within_month,
     placement_member,
+    takes_a_monthly_limit,
     unit_member,
 )
 from app.services.recurrence._row_day import cadence_scheduled_day
@@ -558,7 +558,7 @@ def recurrence_spec_with_cadence(
         # would build the pair ``RecurrenceSpec`` refuses (plan step
         # salary:R15-a).
         max_per_month=(
-            max_per_month if can_repeat_within_month(unit) else None
+            max_per_month if takes_a_monthly_limit(unit) else None
         ),
         # DROPPED where the STATED cadence cannot read the first occurrence
         # that way, as the nominal day above, for the same repair path (plan

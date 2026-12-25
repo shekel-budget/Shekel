@@ -18,9 +18,8 @@ this schedule does a surface report over".
 not**, which is the correction plan step R16-b-1 owed and did not make when it
 added the exception.  :func:`projected_paychecks` is a CONTINUATION rather than
 a slice -- an unbounded generator past the saved horizon -- and it lives here
-because :func:`axis_window` consumes it as well as :mod:`._walks` does, so it
-belongs where both can reach it.  The shape it serves is named by that module;
-this one keeps the producer.
+because :func:`axis_window` consumes it as well as :mod:`._rhythm` does, so it
+belongs where both can reach it.
 
 **The dependency runs one way and that is what the split buys.**  These are
 free functions over a period tuple, so a view producer reads only what a caller
@@ -83,8 +82,8 @@ def projected_paychecks(
 
     **The ONE loop that steps the forward continuation**, and it is a function
     because it was two (plan step **R16-b-1**).  :func:`axis_window` walked it to
-    a requested ``last_day`` and
-    :func:`~._walks.paychecks_from` walked it to the end of the
+    a requested ``last_day`` and a walk of the owner's paychecks (the paydays of
+    :func:`~._rhythm.paydays_from` since step#1084) to the end of the
     application's calendar; the two are the same recurrence with different stop
     conditions, and a second implementation of "where does the next paycheck
     land" is exactly the class ledger row **P6** counted seven of.

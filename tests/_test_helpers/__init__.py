@@ -182,6 +182,7 @@ from ._prices_and_rules import (
     transient_cadence_rule,
     _cadence_spec,
     make_cadence_rule,
+    walked_phase,
     rows_by_paycheck,
     WEEKLY_FIRST_ON_SEED_PERIODS,
 )

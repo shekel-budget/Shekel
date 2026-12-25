@@ -35,6 +35,9 @@ So a session filing a step says two things: the sub-goal it serves, and what it 
   question stands where the step it is for does.
 - **What it waits on:** `quill block step#N --by step#M`.
 
+Security work carries the `security` label too, whatever it serves (ruling#2179):
+`quill file step --label security`, or `quill label step#N --add security` later.
+
 ## Urgent
 
 A session raises a step, `quill raise step#N --test TEST --why SENTENCE`, on one of four grounds and

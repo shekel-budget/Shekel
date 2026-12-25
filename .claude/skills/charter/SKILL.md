@@ -81,10 +81,9 @@ session has not. Then hold the work to this brief:
    its next commit; CI holds only its commits made after (step#1861, items 5 and 12). A commit CI
    refuses is put right by rewording it, which rewrites the branch from it on, so its push is
    forced with a lease (CI's refusal says how). A piece that lands by a pull request of its own is
-   a leaf step instead, with its own claim. A `credit_card` card that moves money owns its pull
-   request: nothing else rides in it. A `recurrence` or `pay_calendar` step is a leaf boundary: one
-   card and its one pull request, its own tests green, independently revertible by reverting its
-   merge; a `recurrence` step states its behaviour change by measurement, not a hedge. The
+   a leaf step instead, with its own claim. A card labelled `moves-money` owns its pull
+   request: nothing else rides in it but a small fix CLAUDE.md rule 4 has made now, and it states
+   what it changes by measurement, not a hedge. The
    session goes on from each piece to the next until the card has landed (CLAUDE.md, Multi-session
    operation, which says what stops it sooner). Suggest a decomposition whenever it would help.
 5. **Adversarial review before the pull request.** Once per card (ruling#3672), a neutral fresh

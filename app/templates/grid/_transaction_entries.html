@@ -52,7 +52,7 @@
 {% set accounts = purchase_list.accounts %}
 {% set tick_cards = purchase_list.tick_cards %}
 {% set owner_viewing = purchase_list.owner_viewing %}
-{% set is_cash_back = purchase_list.is_cash_back %}
+{% set card_item = purchase_list.card_item %}
 {#- **Who is looking** (plan step credit_card:CC-5-4a-5, rulings R-CC130 /
     R-CC132): `owner_viewing`, decided by the producer from the session's
     user.  This list renders for the row's OWNER (the grid, the phone card,
@@ -365,11 +365,11 @@
   {% endif %}
   {% endfor %}
   {% else %}
-  <div class="text-muted small py-2 text-center">{{ "No redemptions recorded" if is_cash_back else "No purchases recorded yet" }}</div>
+  <div class="text-muted small py-2 text-center">{{ "No " ~ card_item.entries ~ " recorded" if card_item else "No purchases recorded yet" }}</div>
   {% endif %}
 
   {# Remaining balance #}
-  {% if not is_cash_back %}
+  {% if not card_item %}
   <div class="d-flex justify-content-between py-1 small fw-semibold">
     <span>Remaining</span>
     <span class="font-mono{% if purchase_list.remaining < 0 %} text-danger{% endif %}">

@@ -300,7 +300,7 @@
         {{ render_row_cells(rk, periods, matched_by_row_period,
                              entry_sums, budgets, settled,
                              due_captions, credit_opens_popover,
-                             redemption_notes,
+                             payment_notes,
                              TXN_TYPE_INCOME, account, today,
                              current_period_id=current_period.period_id,
                              band=ns.band % 2) }}
@@ -366,7 +366,7 @@
         {{ render_row_cells(rk, periods, matched_by_row_period,
                              entry_sums, budgets, settled,
                              due_captions, credit_opens_popover,
-                             redemption_notes,
+                             payment_notes,
                              TXN_TYPE_EXPENSE, account, today,
                              current_period_id=current_period.period_id,
                              band=ns2.band % 2) }}

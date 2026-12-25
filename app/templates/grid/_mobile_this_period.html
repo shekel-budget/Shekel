@@ -98,9 +98,9 @@
                             ships a headless row.  Companion supplies neither
                             -- and supplies no `columns` either, which is what
                             suppresses the whole summary block.
-     redemption_notes *  -- `{cell_key(item): sentence or None}`, why a card
-                            payment asks for less (ruling#5805), from
-                            `grid_view_service.redemption_notes_by_key`;
+     payment_notes *     -- `{cell_key(item): its notes}`, why a card
+                            payment asks for more or less, from
+                            `card_payment_notes.payment_notes_by_key`;
                             the companion, shown no transfer, passes `{}`.
      can_edit            -- (optional) bool, default True; forwarded
                             to `render_row_card` so companion
@@ -236,7 +236,7 @@
                 {% endif %}
               {% endif %}
             {% endif %}
-            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, redemption_notes, can_edit, 'tp', entry_lists, today) }}
+            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, payment_notes, can_edit, 'tp', entry_lists, today) }}
           {% endif %}
         {% endfor %}
       </ul>
@@ -291,7 +291,7 @@
                 {% endif %}
               {% endif %}
             {% endif %}
-            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, redemption_notes, can_edit, 'tp', entry_lists, today) }}
+            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, payment_notes, can_edit, 'tp', entry_lists, today) }}
           {% endif %}
         {% endfor %}
       </ul>

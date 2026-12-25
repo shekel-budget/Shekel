@@ -280,7 +280,7 @@ def for_placement(placement: Placement) -> "tuple[Span, ...]":
     spelled again here.
 
     **The NAME span is** :attr:`~._placement.Placement.home_name` **on every
-    arm** (plan step ``bank_import:X-f6b-2``): the third reader arrived --
+    envelope's arm** (plan step ``bank_import:X-f6b-2``): the third reader arrived --
     :class:`~._homes.EnvelopeHome` names the home the rule
     would file into -- and the three per-arm name reads that lived here
     became that property, so the sentence and the safeguard cannot name two
@@ -290,7 +290,8 @@ def for_placement(placement: Placement) -> "tuple[Span, ...]":
     Args:
         placement: The :class:`~._placement.Placement`, which must name a
             destination -- ``names_a_home``: it records in a row, creates an
-            envelope, or places a row of a one-off envelope's definition.
+            envelope, places a row of a one-off envelope's definition, or
+            records one of the card's own charges.
             An UNRESOLVED placement names none and its card takes
             :func:`choose` instead.
 
@@ -346,6 +347,15 @@ def for_placement(placement: Placement) -> "tuple[Span, ...]":
             else Span.words("placed in this paycheck", Ink.MUTED),
         )
         return tuple(spans)
+    if placement.is_card_item:
+        # *As*, where an envelope takes *to*: what the owner's rule says is
+        # what the money IS (step#1247), as :func:`for_income_placement`'s
+        # does.
+        return (
+            Span.words(Verb.ADD.word, Ink.VERB),
+            Span.words("as", Ink.PLAIN),
+            Span.words(placement.definition.label, Ink.STRONG),
+        )
     raise ValueError(
         f"A placement of kind {placement.kind.value!r} names no destination, "
         f"so no sentence can state where it files. Its card states "

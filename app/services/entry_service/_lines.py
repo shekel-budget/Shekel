@@ -25,6 +25,7 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.account import Account
 from app.services.account_projection import is_revolving
+from app.services.card_item import CardItemWords
 from app.services.match_withdrawal import MatchWithdrawal
 from app.services.money_moved import Share, movement_figure_for, purchases_of
 from app.services.movement_account import (
@@ -106,8 +107,9 @@ class PurchaseList:
             the owner's bank lines (rulings **R-CC130**, **R-CC132**).
         closed: Why the row takes no purchase added by hand, in the add door's own words,
             or ``None`` where it takes one (**ruling#4901**).
-        is_cash_back: Whether the row is one of its card's Cash back item, which budgets
-            nothing, so no Remaining is drawn (step#1038).
+        card_item: The words of the card's own item the row is of, its Cash back, Interest
+            or Fees, or ``None`` for any other row.  An item budgets nothing, so no
+            Remaining is drawn (step#1038, step#1247).
     """
 
     lines: list[PurchaseLine]
@@ -116,7 +118,7 @@ class PurchaseList:
     tick_cards: tuple[Account, ...]
     owner_viewing: bool
     closed: str | None
-    is_cash_back: bool
+    card_item: CardItemWords | None
 
 
 def build_entry_lists_dict(
@@ -214,7 +216,7 @@ def entry_list_view(
         tick_cards=choices.cards,
         owner_viewing=controls.owner_viewing,
         closed=controls.closed,
-        is_cash_back=controls.is_cash_back,
+        card_item=controls.card_item,
     )
 
 

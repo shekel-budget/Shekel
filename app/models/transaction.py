@@ -781,9 +781,10 @@ class Transaction(
         doors fork on exactly this: the popover
         edits such a row's name, category, flags and price on its
         DEFINITION (**R-BAL23**) and restates its price in place
-        (**R-BAL29**); a period move keeps the due date it was given, and one
-        given none follows its paycheck (step#6536), at both
-        doors that move a row; its due date may move but not clear; its
+        (**R-BAL29**); off a card a period move keeps the due date it was
+        given, and one given none follows its paycheck (step#6536), where a
+        card dates it by **ruling#2976**, at both doors that move a row; its
+        due date may move but not clear; its
         delete disposes of the definition it was the last row of
         (**R-BAL27**, ``definition_delete.is_last_row_of_its_definition``).
         Each spelled ``template_id is not None and not recurs`` for itself

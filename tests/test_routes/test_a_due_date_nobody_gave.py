@@ -22,7 +22,9 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
+from tests._seed_owner_fixtures import log_in_seed_user
 from tests._test_helpers import create_account_of_type, leftover_answer_for
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 from tests.test_routes.test_card_row_moved import (
     _carry,
     _move,
@@ -48,6 +50,8 @@ _JAN_10 = date(2026, 1, 10)
 _JAN_16 = date(2026, 1, 16)
 _JAN_20 = date(2026, 1, 20)
 _JAN_22 = date(2026, 1, 22)
+_JAN_24 = date(2026, 1, 24)
+_JAN_27 = date(2026, 1, 27)
 _JAN_30 = date(2026, 1, 30)
 _FEB_1 = date(2026, 2, 1)
 _FEB_13 = date(2026, 2, 13)
@@ -65,6 +69,16 @@ def _on_feb_1():
     """Today is Feb 1, inside Jan 30's paycheck, which is what Carry Forward carries to."""
     with _held_at(_FEB_1):
         yield
+
+
+def _savings(seed_user):
+    """The owner's savings account, empty since the first payday."""
+    savings = create_account_of_type(
+        seed_user, db.session, "Savings", "Rainy Day",
+        anchor_balance=_ZERO, observed_on=date(2026, 1, 2),
+    )
+    db.session.commit()
+    return savings
 
 
 def _held(row):
@@ -190,22 +204,30 @@ class TestABillOnTheCard:
         assert _balances(seed_user, card, _FEB_1, _FEB_13) == (Decimal("900.00"), _ZERO)
 
     @pytest.mark.usefixtures("on_jan_22")
-    def test_made_an_envelope_and_a_bill_again_it_keeps_the_day_it_was_added(
-        self, auth_client, seed_user, seed_periods,
+    def test_made_an_envelope_and_a_bill_again_it_is_due_the_day_it_became_one(
+        self, app, auth_client, seed_user, seed_periods,
     ):
-        """Due Jan 22 in Jan 16's paycheck throughout, and never as a day given."""
+        """Added on Jan 22, an envelope on Jan 24, a bill again on Jan 27: never a day given.
+
+        The envelope goes on showing Jan 22, the day it was added.  No card counts an
+        envelope from its date, so the bill comes onto the card on Jan 27, and is due then
+        (**ruling#2965**).
+        """
         row = _add_bill(auth_client, seed_user, _card(seed_user), seed_periods[1])
         assert _held(row) == (None, None, _JAN_22)
 
-        for is_envelope in (True, False):
-            response = _save_row(
-                auth_client, row,
-                leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
-            )
+        for day, is_envelope, due in (
+            (_JAN_24, True, _JAN_22), (_JAN_27, False, _JAN_27),
+        ):
+            with _held_at(day):
+                response = _save_row(
+                    log_in_seed_user(app.test_client()), row,
+                    leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
+                )
             assert response.status_code == 200, response.data[:400]
             db.session.refresh(row)
             assert row.tracks_purchases is is_envelope
-            assert _held(row) == (None, None, _JAN_22)
+            assert _held(row) == (None, None, due)
 
 
 class TestATransfer:
@@ -216,15 +238,31 @@ class TestATransfer:
         self, auth_client, seed_user, seed_periods,
     ):
         """To savings: due Jan 16, the same after a note, and Jan 30 once moved there."""
-        savings = create_account_of_type(
-            seed_user, db.session, "Savings", "Rainy Day",
-            anchor_balance=_ZERO, observed_on=date(2026, 1, 2),
+        xfer = _add_extra_payment(
+            auth_client, seed_user, _savings(seed_user), seed_periods[1],
         )
-        db.session.commit()
-        xfer = _add_extra_payment(auth_client, seed_user, savings, seed_periods[1])
         assert _held(xfer) == (None, None, _JAN_16)
 
         _saves_a_note(_save_transfer, auth_client, xfer)
+        assert _held(xfer) == (None, None, _JAN_16)
+
+        _move(auth_client, xfer, seed_periods[2])
+        assert _held(xfer) == (None, None, _JAN_30)
+
+    @pytest.mark.usefixtures("on_jan_22")
+    def test_renamed_on_its_items_form_it_still_holds_none(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """That form's save dates each row of the item again, and gives this one no day.
+
+        To savings: due Jan 16, the same once renamed, and Jan 30 once moved there.
+        """
+        xfer = _add_extra_payment(
+            auth_client, seed_user, _savings(seed_user), seed_periods[1],
+        )
+
+        _saved(auth_client, xfer.template, name="For the roof")
+        assert xfer.template.name == "For the roof"
         assert _held(xfer) == (None, None, _JAN_16)
 
         _move(auth_client, xfer, seed_periods[2])

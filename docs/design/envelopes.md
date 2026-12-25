@@ -65,10 +65,11 @@ paycheck is complete, which paycheck an unpaid item is in, and which paycheck a 
 
 **The day an item with no due date shows is worked out too**, by one function
 (`app/utils/due_days.py`): the first day of its paycheck, or, on a card, the day it was added where
-that is later. It answers no date of any schedule, so its paycheck holds one of it. A move leaves it
-following its paycheck, and keeps a day that was given; a bill on a card whose day has passed has
-that day written on it when it moves, or the card would count it again. Once the item repeats, the
-day it showed becomes its due date.
+that is later. It answers no date of any schedule, so its paycheck holds one of it. Off a card, a
+move leaves it following its paycheck, and keeps a day that was given. On a card a move goes by
+ruling#2976, whether or not a day was given: a bill whose day has passed keeps that day, written on
+it as it moves, or the card would count it again; a bill dated ahead, and an extra payment, take
+their new paycheck's. Once the item repeats, the day it showed becomes its due date.
 
 A month of a repeating item with no saved row (step#5221) has the paycheck its schedule gives it.
 

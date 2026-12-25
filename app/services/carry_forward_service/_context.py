@@ -611,10 +611,12 @@ def _leftover_recipient(mutable):
     next obligation, and the next obligation is the first occurrence in it.
 
     **Genuine ambiguity still refuses**, and it is the state the guard was
-    written for: two rows answering the SAME occurrence, or an undated row
-    beside any other, are states no cadence produces and no pass should guess
-    at.  Refusing there is what the old ``len(mutable) > 1`` test meant when
-    the index made every multi-row paycheck corrupt.
+    written for: two rows answering the SAME occurrence, or a repeating item's
+    row that answers none beside any other, are states no cadence produces and
+    no pass should guess at.  Refusing there is what the old
+    ``len(mutable) > 1`` test meant when the index made every multi-row
+    paycheck corrupt.  A one-time row nobody gave a day is told apart by the
+    day it is due (:func:`~app.services.one_off.day_answered`).
 
     Args:
         mutable: The target period's rows that can still receive a carry --

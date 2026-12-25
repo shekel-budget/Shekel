@@ -20,8 +20,10 @@ class DueDatedMixin:
     """The due date every reader asks for, over the one somebody gave.
 
     The two are different facts, so they have different names.  ``stated_due_date`` is
-    the column ``due_date``: the day the owner, the bank or a schedule gave the row,
-    empty where none was given, and the one a writer names.  :attr:`due_date` is what a
+    the column ``due_date``: the day the owner, the bank or a schedule gave the row, or
+    the one written on a card's bill for the card to count it from (ruling#2965,
+    ruling#2976); empty where there is none, and the one a writer names.
+    :attr:`due_date` is what a
     page shows and a price is read on, and **it cannot be assigned**: an edit that read
     it and wrote it back would turn a day the app worked out into one the owner gave.
     """

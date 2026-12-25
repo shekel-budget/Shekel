@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 
 from app.models.user import UserSettings
 from app.services import balance_at, cash_ledger
-from app.services.grid_view_service import draws_blank
+from app.services.nothing_to_pay import has_nothing_to_pay
 from app.services.planned_and_spent import planned_and_spent
 from app.services.transfer_legs import PlanItem, cell_key
 from app.utils.money import round_money
@@ -868,10 +868,10 @@ def _due_soon(
 
     Only the current period's unpaid rows are returned (the audit's
     Tier-2 scope: overdue + rest of current period; prior-period unpaid
-    rows stay out of scope, as they are for the live bills card), without a
-    card's payment that has nothing to pay (ruling#5174: a list of what
-    is due holds nothing due at ``$0.00``;
-    :func:`~app.services.grid_view_service.draws_blank`).  Rows
+    rows stay out of scope, as they are for the live bills card), without
+    those that have nothing to pay (ruling#5174, ruling#7018: a list of what
+    is due holds no card payment and no empty envelope due at ``$0.00``;
+    :func:`~app.services.nothing_to_pay.has_nothing_to_pay`).  Rows
     are sorted by ``due_date`` ascending (undated rows last, by name) so
     the list reads chronologically.
 
@@ -908,7 +908,7 @@ def _due_soon(
         if txn.pay_period_id != current_period.period_id:
             continue
         key = cell_key(txn)
-        if draws_blank(txn, contributions[key]):
+        if has_nothing_to_pay(txn, contributions[key]):
             continue
         bill = txn_to_bill_dict(
             txn, as_of, contributions[key], budgets[key],

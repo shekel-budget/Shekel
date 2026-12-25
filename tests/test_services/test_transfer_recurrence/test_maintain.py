@@ -24,6 +24,7 @@ from tests._test_helpers import (
     last_covered_day,
     make_cadence_rule,
 )
+from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._test_helpers import state_template_price
 from tests._test_helpers import transfer_amount
@@ -115,8 +116,7 @@ class TestTransferMaintain:
                 seed_user, seed_periods,
             )
 
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
             conflict = self._regenerate(template, seed_user, seed_periods)
 
             assert conflict is None, "an empty row raises nothing"
@@ -237,8 +237,7 @@ class TestTransferMaintain:
             )
             db.session.flush()
 
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
             conflict = self._regenerate(template, seed_user, seed_periods)
 
             assert conflict is not None
@@ -272,8 +271,7 @@ class TestTransferMaintain:
             )
             db.session.flush()
 
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
             conflict = self._regenerate(template, seed_user, seed_periods)
 
             assert conflict is None
@@ -306,8 +304,7 @@ class TestTransferMaintain:
             )
             db.session.commit()
 
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
             conflict = self._regenerate(template, seed_user, seed_periods)
 
             assert conflict is None

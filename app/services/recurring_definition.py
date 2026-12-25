@@ -102,6 +102,9 @@ import logging
 from dataclasses import dataclass, replace
 from datetime import date
 
+from app.extensions import db
+from app.services._line_dates import day_put_by_hand
+from app.services._template_rows import row_selector_for
 from app.services.loan_recurrence_sync import loan_payment_window
 from app.services.balance_at import BalanceContext
 from app.services.recurrence import (
@@ -111,6 +114,7 @@ from app.services.recurrence import (
     RecurrenceOwner,
     RecurrenceResolutionError,
     RecurrenceSpec,
+    RecurrenceSubmission,
     ResolvedRecurrence,
     RowsComeOn,
     RuleReading,
@@ -164,8 +168,11 @@ class UnsavedDefinition:
             owner's, by the same gate.
         from_account_id: The account a transfer form draws from, or ``None``.
             The owner's, by the same gate.
-        leftover_setting: The answer a transaction form names for money left
-            over, on every paycheck.  It says whether the rows take purchases
+        leftover_setting: What a transaction form leaves the answer for money left
+            over as: one on every paycheck for a definition not made yet, and an
+            edited one's own with the change the form states
+            (``routes._leftover_answer.setting_left``).  It says whether the rows
+            take purchases
             (ruling **R-PC89**): such a row is compared with the books on its
             paycheck's LAST day, a bill's on its due day, so the answer decides
             which dates saving would generate.  Named as the template names it,
@@ -318,6 +325,7 @@ def resolved_definition(
 
 def resolved_submission(
     spec: RecurrenceSpec, definition: UnsavedDefinition, ctx: BalanceContext,
+    comes_on: RowsComeOn | None = None,
 ) -> ResolvedRecurrence | None:
     """Return what an UNSAVED definition would mean, narrowed by its destination.
 
@@ -351,13 +359,12 @@ def resolved_submission(
     the floor is what the memo's method adds now.
 
     **It is asked as the save it previews** (task#4849): onto a card, the
-    rows come on from the start *spec* states, as a create's do
-    (ruling#4837), so a bill started on Jan 22 on a card whose books open Jan 20
-    lists Jan 16's paycheck, which saving it fills.  **What an EDIT's preview
-    cannot know**: the request names no definition, so one that leaves the
-    start alone is previewed by that stored start rather than by today, and a
-    bill it moves onto a card lists that paycheck's row only once saved
-    (finding#4884).
+    rows a CREATE adds come on from the start *spec* states (ruling#4837), so a
+    bill started on Jan 22 on a card whose books open Jan 20 lists Jan 16's
+    paycheck, which saving it fills.  An EDIT hands in what it says of its own
+    rows, because one that leaves the start alone adds them from today: its
+    stored start read here would leave out the row a bill moved onto a card
+    gets for the paycheck in progress (finding#4884).
 
     Args:
         spec: What the form states, unresolved.
@@ -367,6 +374,8 @@ def resolved_submission(
             below the route never builds one).  Its calendar is what *spec*
             resolves against; its scenario and ``as_of`` scope the loan fold
             behind the derived stop.
+        comes_on: What an edit says of the rows it adds
+            (:func:`rows_an_edit_adds`), or ``None`` for a create.
 
     Returns:
         The :class:`~app.services.recurrence.ResolvedRecurrence` with both
@@ -384,7 +393,10 @@ def resolved_submission(
             has no baseline scenario (ruling **R-R30**); see
             :func:`resolved_definition`.
     """
-    resolved = ctx.resolved_for(spec, definition, RowsComeOn(spec.starts_on))
+    resolved = ctx.resolved_for(
+        spec, definition,
+        RowsComeOn(spec.stated_day) if comes_on is None else comes_on,
+    )
     if resolved is None:
         return None
     return _narrowed(
@@ -501,16 +513,19 @@ def read_definition(
 
 
 def rows_an_edit_adds(
-    template: RecurrenceOwner, ctx: BalanceContext, day: date,
+    template: RecurrenceOwner, ctx: BalanceContext, submission: RecurrenceSubmission,
+    today: date,
 ) -> RowsComeOn:
-    """Return what an edit of *template* will say of the rows it adds, asked BEFORE it.
+    """Return what an edit of *template* will say of its rows, asked BEFORE it.
 
-    The day they come onto a card, and every occurrence the definition names as it
+    The day those it adds come onto a card, and every occurrence the definition names as it
     stands, the ones its books drop included
     (:class:`~app.services.recurrence.RowsComeOn` says why those are not the edit's to
-    date).  Each edit door asks this where it captures its other before-images, since
-    the edit overwrites the rule and the accounts it is read off, and hands the one
-    answer to both the save's refusal and its regeneration.
+    date); the place its typed date is for; whether it changes when the bill ends; and which
+    of its unpaid rows their owner put where they are.
+    Each edit door asks this where it captures its other before-images, since the edit
+    overwrites the rule and the accounts it is read off, and hands the one answer to both
+    the save's refusal and its regeneration.
 
     **Under the rule's own closing**, without a loan's derived stop: an occurrence a
     payoff had stopped is one no card charged, and it is ahead of the payoff, where a
@@ -524,8 +539,8 @@ def rows_an_edit_adds(
         template: The owner-checked transaction or transfer template, no field of the
             edit yet applied.
         ctx: The edit door's PRE-WRITE read pass.
-        day: The day the rows come on
-            (:meth:`~app.services.recurrence.RecurrenceSubmission.rows_come_on`).
+        submission: What the form states, its "Next due" date settled.
+        today: The owner's day.
 
     Returns:
         The :class:`~app.services.recurrence.RowsComeOn`.
@@ -540,11 +555,45 @@ def rows_an_edit_adds(
             type(template).__name__, template.id, exc_info=True,
         )
         walk = None
-    if walk is None:
-        return RowsComeOn(day)
-    return RowsComeOn(day, frozenset(
-        placement.occurrence for placement in (*walk.below_the_books, *walk.kept)
-    ))
+    return RowsComeOn(
+        submission.rows_come_on(template.recurrence_rule, today),
+        frozenset() if walk is None else frozenset(
+            placement.occurrence for placement in (*walk.below_the_books, *walk.kept)
+        ),
+        typed_place=submission.typed_place,
+        changes_the_end=submission.changes_the_end(template.recurrence_rule),
+        put_by_hand=None if walk is None else _rows_put_by_hand(template, ctx),
+    )
+
+
+def _rows_put_by_hand(
+    template: RecurrenceOwner, ctx: BalanceContext,
+) -> frozenset[tuple[int, date]]:
+    """Return *template*'s unpaid rows whose owner put them where they are, by id.
+
+    Args:
+        template: A definition with a schedule the walk can read, before its edit.
+        ctx: The edit door's read pass, whose scenario's rows are read.
+
+    Returns:
+        Those :func:`~app.services._line_dates.day_put_by_hand` finds, each with the day it
+        is due.
+    """
+    if ctx.scenario is None:
+        return frozenset()
+    rows = row_selector_for(template, ctx.scenario_id)
+    changed = db.session.query(rows.model).filter(
+        rows.template_fk_col == template.id,
+        rows.model.scenario_id == ctx.scenario_id,
+        rows.model.occurs_on.isnot(None),
+        rows.model.is_override.is_(True),
+        rows.model.is_deleted.is_(False),
+    )
+    return frozenset(
+        (row.id, put_on) for row in changed
+        if not row.status.is_immutable
+        and (put_on := day_put_by_hand(row, ctx.calendar())) is not None
+    )
 
 
 __all__ = [

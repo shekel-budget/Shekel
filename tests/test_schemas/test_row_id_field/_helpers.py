@@ -339,6 +339,15 @@ _NON_ROW_ID_INTEGERS = frozenset({
     "max_occurrences",
     "max_term_months",
     "months",
+    # ``next_due_place`` is a POSITION in a definition's own schedule, 1 for its
+    # first occurrence (step#5216): the edit form posts the place its "Next due"
+    # box opened on.  It selects no row: the save reads it for one thing, whether
+    # the date posted is the one the box was rendered with.
+    "next_due_place",
+    # ``next_due_taken_by`` is a POSITION in that same schedule (step#5216): the one
+    # the owner picked to be due on the date typed.  The save looks it up among the
+    # definition's own places and refuses any it did not offer.
+    "next_due_taken_by",
     "new_term_months",
     # ``nominal_day`` LEFT this set at plan step recurrence:R8-c with the
     # schema field itself: the "repeating on" control posts one token

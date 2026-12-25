@@ -4,6 +4,7 @@ generation, maintenance and moves.
 
 import pytest
 from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 
 from app.extensions import db
@@ -193,22 +194,16 @@ class TestARowRecordsItsOccurrence:
                 "instead of maintaining them"
             )
 
-    def test_a_row_whose_occurrence_the_rule_dropped_is_retired(
+    def test_a_day_change_re_dates_the_rows_still_ahead(
         self, app, db, seed_user, seed_periods
     ):
-        """The developer's ruling of 2026-08-28, as a control.
+        """The 5th moved to the 19th on Mar 20: April and May move, on the same rows.
 
-        When a rule EDIT moves the occurrence set out from under an existing
-        row, that row is NOT re-pointed at whatever occurrence is left in its
-        paycheck -- it is retired, and held back as a conflict instead when it
-        carries the owner's own records (the neighbouring retain cases).
-
-        Re-pointing was the alternative, and it is the same invalid inference
-        an adversarial review cut from the one-time ``occurs_on`` backfill
-        (ruling **recurrence:R-R49**, which is that lesson's home now that the
-        backfill script is retired, 2026-09-06): it is a deduction only if
-        every row answers some occurrence, which a NULL ``occurs_on`` denies.  A wrongly adopted row then SUPPRESSES generation of the real
-        bill, which is a payment vanishing with nothing on screen to show it.
+        A day change is the same bills on new dates (ruling#5682), and a row moves only
+        to a date of today or later (ruling#5204): the 19th has passed in January,
+        February and March, so those three rows keep the 5th.  Until step#5216 every row
+        was retired and written again (the ruling of 2026-08-28, which
+        ruling#5682 supersedes).
         """
         with app.app_context():
             template = self._make_template_with_rule(
@@ -222,11 +217,11 @@ class TestARowRecordsItsOccurrence:
                 template, schedule, seed_user["scenario"].id,
             )
             db.session.flush()
-            assert created, "no rows -- the fixture proves nothing"
-            original_ids = [row.id for row in created]
-            original_occurrences = {row.occurs_on for row in created}
+            assert sorted(row.occurs_on for row in created) == [
+                date(2026, month, 5) for month in range(1, 6)
+            ]
+            row_in = {row.occurs_on.month: row.id for row in created}
 
-            # Move the cadence's DAY: every occurrence moves with it.
             rule = template.recurrence_rule
             reauthor_rule(
                 rule,
@@ -243,16 +238,17 @@ class TestARowRecordsItsOccurrence:
             )
             db.session.flush()
 
-            # The premise: the edit really did move the occurrence set.
-            surviving = (
+            rows = (
                 db.session.query(Transaction)
                 .filter_by(template_id=template.id, is_deleted=False).all()
             )
-            assert {row.occurs_on for row in surviving} != original_occurrences
-
-            # No original row was re-pointed -- each was retired and replaced.
-            for row_id in original_ids:
-                assert db.session.get(Transaction, row_id) is None
+            assert {row.id: row.occurs_on for row in rows} == {
+                row_in[1]: date(2026, 1, 5),
+                row_in[2]: date(2026, 2, 5),
+                row_in[3]: date(2026, 3, 5),
+                row_in[4]: date(2026, 4, 19),
+                row_in[5]: date(2026, 5, 19),
+            }
 
     def test_a_moved_row_is_not_regenerated_in_the_period_it_left(
         self, app, db, seed_user, seed_periods
@@ -415,21 +411,15 @@ class TestARowRecordsItsOccurrence:
                 "rather than from the occurrence it answers"
             )
 
-    def test_a_rule_edit_that_moves_the_occurrence_inside_one_paycheck_retires(
+    def test_a_day_change_inside_one_paycheck_re_dates_the_row_there(
         self, app, db, seed_user, seed_periods
     ):
-        """The ruling of 2026-08-28, on the fixture that can actually see it.
+        """The 5th moved to the 7th: April's and May's rows take it in the same paychecks.
 
-        A neighbouring case moves the rule's day far enough to move the
-        PAY PERIOD too, so a period-keyed classifier and an occurrence-keyed
-        one agree and the case discriminates nothing -- an adversarial review
-        measured exactly that by reverting ``classify_maintain_work`` to the
-        period question and watching the whole class stay green.
-
-        Day 5 to day 7 is the fixture that bites: both fall inside the same
-        biweekly paycheck, so the PERIOD is unchanged and only the OCCURRENCE
-        moves.  The ruling says such a row is retired and replaced, never
-        re-pointed at whatever occurrence is left in its paycheck.
+        Both days fall inside one biweekly paycheck, so only the OCCURRENCE moves and the
+        period does not: a classifier keyed on the paycheck would call every row still
+        named and leave its date behind, which the neighbouring case, whose day change
+        moves the paycheck too, cannot tell apart.
         """
         with app.app_context():
             template = self._make_template_with_rule(
@@ -443,9 +433,9 @@ class TestARowRecordsItsOccurrence:
                 template, schedule, seed_user["scenario"].id,
             )
             db.session.flush()
-            assert created, "no rows -- the fixture proves nothing"
-            before = {row.id: (row.pay_period_id, row.occurs_on)
-                      for row in created}
+            before = {row.id: row.pay_period_id for row in created}
+            row_in = {row.occurs_on.month: row.id for row in created}
+            assert sorted(row_in) == [1, 2, 3, 4, 5]
 
             rule = template.recurrence_rule
             reauthor_rule(
@@ -458,31 +448,23 @@ class TestARowRecordsItsOccurrence:
             )
             db.session.flush()
 
-            after_periods = {
-                row.period.period_id
-                for row in recurrence_engine.resolve_generation_plan(
-                    template, schedule, seed_user["scenario"].id, None,
-                    block_message="test",
-                ).placements
-            }
-            # The premise that makes this case discriminating: the PERIODS did
-            # not move, so a period-keyed classifier would still call every
-            # original row named.
-            assert after_periods == {p for p, _ in before.values()}, (
-                "the edit moved the pay periods too, so this fixture cannot "
-                "tell a period-keyed classifier from an occurrence-keyed one"
-            )
-
             recurrence_engine.regenerate_for_template(
                 template, schedule, seed_user["scenario"].id,
             )
             db.session.flush()
 
-            for row_id in before:
-                assert db.session.get(Transaction, row_id) is None, (
-                    "a row whose occurrence the rule dropped was re-pointed "
-                    "instead of retired"
-                )
+            rows = (
+                db.session.query(Transaction)
+                .filter_by(template_id=template.id, is_deleted=False).all()
+            )
+            assert {row.id: row.pay_period_id for row in rows} == before
+            assert {row.id: row.occurs_on for row in rows} == {
+                row_in[1]: date(2026, 1, 5),
+                row_in[2]: date(2026, 2, 5),
+                row_in[3]: date(2026, 3, 5),
+                row_in[4]: date(2026, 4, 7),
+                row_in[5]: date(2026, 5, 7),
+            }
 
     def test_a_row_moved_OUT_OF_THE_WINDOW_still_answers_its_occurrence(
         self, app, db, seed_user, seed_periods
@@ -598,7 +580,9 @@ class TestARowRecordsItsOccurrence:
             assert len(created) >= 2
 
             live, removed = created[0], created[1]
+            live.place_in_line = None
             live.occurs_on = None
+            removed.place_in_line = None
             removed.occurs_on = None
             removed.is_deleted = True
             db.session.flush()
@@ -666,6 +650,7 @@ class TestARowRecordsItsOccurrence:
             victim = created[0]
             victim_id = victim.id
             victim_period = victim.pay_period_id
+            victim.place_in_line = None
             victim.occurs_on = None
             db.session.flush()
             assert victim.is_override is False
@@ -831,3 +816,84 @@ class TestARowRecordsItsOccurrence:
             assert refilled.occurs_on == gap_occurrence, (
                 "the maintain create arm wrote no occurrence, or the wrong one"
             )
+
+    def test_generate_writes_the_place_the_walk_numbers(
+        self, app, db, seed_user, seed_periods
+    ):
+        """A pass bounded at the 4th paycheck writes places 4 to 10, never 1 to 7.
+
+        step#5216: a row states its place in its schedule's line, the place the
+        walk gave its date (``PlannedOccurrence.place_in_line``), and never one
+        counted over the pass's own window.  Paid every 14 days, an
+        every-paycheck rule names each of the ten paydays from the 1st; bounded
+        at the 4th paycheck's start, the pass writes the 4th through the 10th,
+        each at its own place.  A loop numbering what it writes would give the
+        first row place 1, which the payday the window left out holds.
+        """
+        with app.app_context():
+            template = self._make_template_with_rule(seed_user, EVERY_PERIOD)
+            created = recurrence_engine.generate_for_template(
+                template,
+                GenerationSchedule.for_period_ids(
+                    BalanceContext.build(template.user_id),
+                    {p.id for p in seed_periods},
+                ),
+                seed_user["scenario"].id,
+                effective_from=seed_periods[3].start_date,
+            )
+            db.session.flush()
+
+            assert sorted(
+                (row.occurs_on, row.place_in_line) for row in created
+            ) == [
+                (period.start_date, place)
+                for place, period in enumerate(seed_periods[3:], start=4)
+            ]
+
+    def test_maintain_creates_a_missing_row_at_its_place(
+        self, app, db, seed_user, seed_periods
+    ):
+        """The maintain pass's create arm writes the 6th payday's row at place 6.
+
+        step#5216: the create arm states the walk's place as the generate loop
+        does (``PlacedRow.place_in_line``), and the pass's derived fields for an
+        added row are keyed by it (``DerivedRows.added``).  The row deleted is
+        the sixth of ten, so the one row the pass adds is the first it creates
+        and a count over what it creates would place it 1st.
+        """
+        with app.app_context():
+            template = self._make_template_with_rule(seed_user, EVERY_PERIOD)
+            schedule = GenerationSchedule.for_period_ids(
+                BalanceContext.build(template.user_id),
+                {p.id for p in seed_periods},
+            )
+            created = recurrence_engine.generate_for_template(
+                template, schedule, seed_user["scenario"].id,
+            )
+            db.session.flush()
+
+            gap = sorted(created, key=lambda row: row.occurs_on)[5]
+            gap_period_id, gap_occurrence = gap.pay_period_id, gap.occurs_on
+            assert gap.place_in_line == 6
+            db.session.delete(gap)
+            db.session.flush()
+
+            recurrence_engine.regenerate_for_template(
+                template, schedule, seed_user["scenario"].id,
+            )
+            db.session.flush()
+
+            refilled = (
+                db.session.query(Transaction)
+                .filter_by(template_id=template.id,
+                           pay_period_id=gap_period_id)
+                .one()
+            )
+            assert (refilled.occurs_on, refilled.place_in_line) == (
+                gap_occurrence, 6,
+            )
+            assert sorted(
+                row.place_in_line
+                for row in db.session.query(Transaction)
+                .filter_by(template_id=template.id).all()
+            ) == list(range(1, 11))

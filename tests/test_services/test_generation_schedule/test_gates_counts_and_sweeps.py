@@ -13,6 +13,7 @@ from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from tests._events import paid
 from tests._test_helpers import make_cadence_rule, populate_in_a_fresh_pass
+from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY_FIRST
 from app.services.amount_ownership import state_own_amount
 
@@ -325,9 +326,7 @@ class TestTheSweepDomainIsTheWINDOWAndNotABoundOnIt:
             # The rule is CLEARED, so every row the pass can see is an orphan
             # and the RETIRE branch is what decides.  That makes the domain
             # visible: exactly the rows it reaches are the rows that go.
-            db.session.delete(template.recurrence_rule)
-            db.session.flush()
-            db.session.refresh(template)
+            clear_the_schedule(template)
 
             holed = {seed_periods[2].id, seed_periods[6].id}
             recurrence_engine.regenerate_for_template(

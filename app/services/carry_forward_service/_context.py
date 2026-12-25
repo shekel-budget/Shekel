@@ -425,8 +425,9 @@ def _leftover_recipient(mutable):
     **One paycheck may legitimately hold more than one generated row since plan
     step R17**, so "more than one mutable row" stopped being proof of
     corruption.  A row answers an OCCURRENCE of its template's cadence and the
-    unique index is keyed on that
-    (``idx_transactions_template_scenario_occurrence``); a cadence that names
+    unique index is keyed on that (``idx_transactions_template_scenario_place``
+    on its place in its line since step#5216, ``..._occurrence`` on its date
+    for a row with no place); a cadence that names
     one paycheck twice -- a monthly bill at a pay cadence of 30 days or more, a
     weekly one since plan step R8-b made weekly rules authorable -- now stores
     both rows instead of being refused.  Measured on the developer's own
@@ -478,12 +479,16 @@ def _leftover_recipient(mutable):
     # multi-row target, not the rarer one.
     if any(row.is_override for row in mutable):
         return None
-    occurrences = [day_answered(row) for row in mutable]
-    if any(day is None for day in occurrences):
+    named = {(day_answered(row), row.place_in_line or 0): row for row in mutable}
+    if any(day is None for day, _place in named):
         return None
-    if len(set(occurrences)) != len(occurrences):
+    if len(named) != len(mutable):
         return None
-    return min(mutable, key=day_answered)
+    # The date is not a name since step#5216: a row that kept its day through a change
+    # of its schedule's dates can share one with another place, and the earlier place
+    # is the next obligation.  Two with no place on one day are refused above: each is
+    # off the schedule, and neither comes first.
+    return named[min(named)]
 
 
 def _states_and_records_nothing(row: Transaction) -> bool:

@@ -30,12 +30,6 @@ _PROBE = _MANUAL / "measure_worked_out_read.py"
 # both: the harness checked the store the deploy's cash resync had just
 # brought to target, and the resync went with the deploy's hooks.
 _READING_A_COPY = (_PROBE,)
-# ``run_deploy_rewrites_on_dump.py`` was a runner too, until
-# task#3080 deleted it with the stored ledger it diffed.
-_EVERY_MEASUREMENT = (
-    *_READING_A_COPY,
-    _MANUAL / "run_statements_on_dump.py",
-)
 # Where Python's own printing of an uncaught exception opens.
 _A_CRASH = "Traceback (most recent call last)"
 # No child reads this: each that is handed it ends before it connects.
@@ -133,20 +127,23 @@ class TestACopyThatCanBeRead:
         assert report.exists()
 
 
-class TestEveryMeasurementIsArmedBeforeItsImports:
-    """Each script exits 2 even when an import of its own is what fails."""
+class TestTheProbeIsArmedBeforeItsImports:
+    """The probe exits 2 even when an import of its own is what fails.
 
-    @pytest.mark.parametrize("script", _EVERY_MEASUREMENT, ids=_by_name)
+    The runner that compares two versions, ``tools/rehearsal/figures.py``, has this case beside
+    it (``tools/rehearsal/test_figures.py``).
+    """
+
+    @pytest.mark.parametrize("script", _READING_A_COPY, ids=_by_name)
     def test_an_import_that_fails_exits_two(self, script, tmp_path):
         """A module that will not import ends it with 2, the module's message on stderr.
 
         Argparse's own usage error is exit 2 too, so the planted message is what grades it:
-        ``time_machine`` is what the probe that reads a copy meets first, ``psycopg`` the runner.
+        ``time_machine`` is what the probe meets first.
         """
-        for module in ("time_machine", "psycopg"):
-            (tmp_path / f"{module}.py").write_text(
-                f"raise ImportError('planted in {module}')\n", encoding="utf-8",
-            )
+        (tmp_path / "time_machine.py").write_text(
+            "raise ImportError('planted in time_machine')\n", encoding="utf-8",
+        )
 
         result = _run(
             [sys.executable, str(script), "--help"],
@@ -154,9 +151,9 @@ class TestEveryMeasurementIsArmedBeforeItsImports:
         )
 
         assert result.returncode == 2, result.stdout + result.stderr
-        assert "planted in " in result.stderr
+        assert "planted in time_machine" in result.stderr
 
-    @pytest.mark.parametrize("script", _EVERY_MEASUREMENT, ids=_by_name)
+    @pytest.mark.parametrize("script", _READING_A_COPY, ids=_by_name)
     def test_with_nothing_planted_it_reaches_its_parser(self, script):
         """The negative control: the same command, nothing planted, prints usage and exits 0."""
         result = _run(

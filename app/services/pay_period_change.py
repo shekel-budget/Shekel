@@ -4,15 +4,33 @@ Shekel Budget App -- One change to an owner's payday set
 The value every door of :mod:`app.services.pay_period_write` composes and its
 ``_apply`` carries out: what is retired, what is recorded, and the one era
 write that goes with them.  It is a module of its own because the writer passed
-1,000 lines (**task#3993**); it holds no query and no write, so
-``pay_period_write`` is still the one module that constructs or deletes a pay
-period.
+1,000 lines (**task#3993**); it writes nothing, so ``pay_period_write`` is still the one
+module that constructs or deletes a pay period.  :func:`with_its_lines` adds what the
+change does to the owner's bills, worked out by :mod:`app.services.pay_period_lines`.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import date
 
 from app.services import pay_era_write, pay_rhythm
+from app.services.pay_calendar import PayCalendar, PayCalendarError
+from app.services.pay_period_lines import LinesPlan, PaydayMove, planned
+from app.services.pay_schedule_service import ScheduleFacts
+
+
+@dataclass(frozen=True)
+class PaydayBatch:
+    """The paydays a door states: where they start, how many, and the rhythm between them.
+
+    Attributes:
+        first_payday: The first of them, as a day on the owner's nominal grid.
+        num_periods: How many, those already recorded included.
+        rhythm: How often the owner is paid and what payroll does on a closed day.
+    """
+
+    first_payday: date
+    num_periods: int
+    rhythm: pay_rhythm.Rhythm
 
 
 @dataclass(frozen=True)
@@ -74,6 +92,8 @@ class PaydayChange:
             every era.  Read only when the change RECORDS: a removal retires no
             era, so :func:`~app.services.pay_period_write.retire_paydays`
             passes an empty tuple that nothing reads.
+        lines: What the change does to the owner's recurring definitions, worked out
+            from the paydays either side of it before anything is written.
     """
 
     user_id: int
@@ -81,3 +101,84 @@ class PaydayChange:
     recording: list[date]
     era: pay_rhythm.Era | pay_era_write.EarliestRephase | None
     eras_standing: tuple[date, ...]
+    lines: LinesPlan = field(default_factory=LinesPlan)
+
+    def eras_after(
+        self, stored: "tuple[pay_rhythm.Era, ...]",
+    ) -> "tuple[pay_rhythm.Era, ...]":
+        """Return the owner's eras once this change is applied.
+
+        Args:
+            stored: Their eras as they stand.
+
+        Returns:
+            The earliest re-phased where the change moves it, the ones left standing and
+            the one minted where it records paydays, and *stored* for a plain removal.
+        """
+        if isinstance(self.era, pay_era_write.EarliestRephase):
+            earliest, *later = stored
+            return (replace(earliest, effective_from=self.era.phase), *later)
+        if not self.recording:
+            return stored
+        standing = tuple(
+            era for era in stored if era.effective_from in self.eras_standing
+        )
+        return standing if self.era is None else (*standing, self.era)
+
+
+def with_its_lines(
+    change: PaydayChange, current: "list[tuple[int, date]]",
+    facts: "ScheduleFacts | None", *, keeps_bills: bool = False,
+) -> PaydayChange:
+    """Return *change* with what it does to the owner's recurring definitions.
+
+    Read-only, and asked once every refusal of the paydays themselves has passed.
+
+    Args:
+        change: The change, its paydays and era decided.
+        current: The owner's ``(id, payday)`` pairs as they stand.
+        facts: Their eras and the day their paychecks started, as they stand, or ``None`` for
+            an owner with no schedule yet.  Both calendars are of that day, which no change
+            of the paydays moves: a monthly limit counts the paydays from it on.
+        keeps_bills: Whether the bills of the retired paychecks are kept.
+
+    Returns:
+        The change to apply.  One that leaves no payday moves no line: there is no payday
+        for it to start on.
+
+    Raises:
+        PayCalendarError: A change that keeps a paycheck or its bills, of a schedule the
+            application cannot derive.
+    """
+    surviving = [pair for pair in current if pair[0] not in change.retiring]
+    if not surviving and not change.recording:
+        return change
+    # A payday not saved yet is a paycheck the bills can go to, so it answers with an id;
+    # below zero, no saved one can be mistaken for it.
+    recording = [(-n, payday) for n, payday in enumerate(change.recording, start=1)]
+    eras = () if facts is None else facts.eras
+
+    def _calendar(paydays, of_eras):
+        """Return the owner's calendar of *paydays*, planned on *of_eras*."""
+        return PayCalendar.from_paydays(
+            paydays=paydays, eras=of_eras, user_id=change.user_id,
+            history_opens_on=None if facts is None else facts.history_opens_on,
+        )
+
+    try:
+        before = _calendar(current, eras) if current else None
+    except PayCalendarError:
+        if surviving or keeps_bills:
+            raise
+        # A reset repairs a schedule the app cannot derive
+        # (``pay_period_write.owner_period_ids``), and goes on without its old paydays.
+        before = None
+    return replace(change, lines=planned(
+        change.user_id,
+        PaydayMove(
+            before=before,
+            after=_calendar([*surviving, *recording], change.eras_after(eras)),
+            kept=frozenset(payday for _period_id, payday in surviving),
+        ),
+        rebuilt=change.retiring if keeps_bills else (),
+    ))

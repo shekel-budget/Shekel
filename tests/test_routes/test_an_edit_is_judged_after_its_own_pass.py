@@ -31,13 +31,16 @@ rewritten, asking a retired row, or naming the books of the account a
 rewritten row leaves.
 
 Dates are the fixed ``seed_periods`` calendar (paychecks from 2026-01-02,
-every 14 days), so the effective date each save states picks the window:
-02-27..03-12 is the fifth paycheck, 03-13..03-26 the sixth.  Every POST
-carries what the edit form renders, the envelope box only when ticked.
+every 14 days), so the effective date each save states picks the rows that take the account:
+02-27..03-12 is the fifth paycheck, 03-13..03-26 the sixth.  A row is dated again from today
+on (step#5216's task#6722), so a case that dates one holds the clock.  Every POST
+carries what the edit form renders.
 """
 
 from datetime import date
 from decimal import Decimal
+
+import pytest
 
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.extensions import db as _db
@@ -60,6 +63,7 @@ from tests.test_routes.test_an_orphan_is_judged_by_its_own_day import (
     _open_books_directly,
 )
 from tests.test_routes.test_archived_rows_bound_the_books import _flashed
+from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_routes.test_definition_edit_strands_no_row import (
     _account_opened_on,
     _live_row_answering,
@@ -129,6 +133,7 @@ def _untick_and_move_to(template, account, periods, first_day):
     return payload
 
 
+@pytest.mark.usefixtures("seed_periods")
 class TestTheEnvelopeUntickedAndMoved:
     """The measured regression and its control: one edit, two effective dates."""
 
@@ -237,6 +242,14 @@ class TestTheEnvelopeUntickedAndMoved:
             assert saved.account_id == account.id
 
 
+@pytest.fixture(name="on_mar_2")
+def _on_mar_2():
+    """Today is Mar 2, inside the fifth paycheck and after books that open Mar 1."""
+    with _held_at(date(2026, 3, 2)):
+        yield
+
+
+@pytest.mark.usefixtures("on_mar_2", "seed_periods")
 class TestTheEnvelopeUntickedAndReFunded:
     """The rewrite's DUE DAY is judged too: the one save that still re-dates a kept row."""
 
@@ -281,41 +294,80 @@ class TestTheEnvelopeUntickedAndReFunded:
             assert is_an_envelope(_reload(TransactionTemplate, template.id)) is False
 
 
-class TestARowThePassRetires:
-    """A row the save's own regeneration deletes is asked nothing about where it sits (R-PC92)."""
+@pytest.fixture(name="on_feb_28")
+def _on_feb_28():
+    """Today is Feb 28, the day after the fifth paycheck and its books open."""
+    with _held_at(date(2026, 2, 28)):
+        yield
 
-    def test_unticking_and_moving_the_day_retires_the_old_row_and_saves(
+
+@pytest.mark.usefixtures("on_feb_28", "seed_periods")
+class TestARowThePassMovesToAnotherDay:
+    """A row the save's own regeneration re-dates is asked about where it goes (R-PC92)."""
+
+    def test_unticking_and_moving_the_day_moves_the_row_and_saves(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """The rule moves to 03-03: the pass deletes the 02-27 row and writes one due 03-03.
+        """Next due 02-28: the pass moves the 02-27 row there, outside its books.
 
-        Judged as stored, the old row was a bill due 02-27 inside the books
+        Judged as stored, the row was a bill due 02-27 inside the books
         and the save was refused on both 53d463ba and checkpoint 10, though
-        the save leaves no such row.
+        the save leaves no such row.  The pass deleted it and wrote another
+        until the same bill moved (ruling#5682); a day already past would
+        leave it where it is (ruling#5204), so the clock is held.
         """
         with app.app_context():
             _account, template = _groceries_on_books_opening_on_its_payday(seed_user)
             old_id = _live_row_answering(template, _FIFTH_PAYCHECK).id
-            payload = _transaction_update_payload(
-                template, unit=RecurrenceUnitEnum.MONTH,
-                effective_from=_FIFTH_PAYCHECK.isoformat(),
-            )
-            payload.update(cadence_payload(
-                unit=RecurrenceUnitEnum.MONTH, starts_on=date(2026, 3, 3),
-            ))
-            payload.update(_a_bill_from(seed_periods, _FIFTH_PAYCHECK))
 
             resp = auth_client.post(
-                f"/templates/{template.id}", data=payload, follow_redirects=True,
+                f"/templates/{template.id}", follow_redirects=True,
+                data=self._unticked_and_next_due(
+                    template, date(2026, 2, 28), seed_periods,
+                ),
             )
 
             assert _REFUSED.encode() not in resp.data
             saved = _reload(TransactionTemplate, template.id)
             assert is_an_envelope(saved) is False
-            assert _db.session.get(Transaction, old_id) is None
+            assert _db.session.get(Transaction, old_id).due_date == date(2026, 2, 28)
             assert sorted(row.due_date for row in _live_rows(saved)) == [
-                date(2026, 3, 3), date(2026, 4, 3), date(2026, 5, 3),
+                date(2026, 2, 28), date(2026, 3, 28), date(2026, 4, 28),
             ]
+
+    def test_a_next_due_date_for_the_month_after_leaves_it_and_is_refused(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """Next due 03-03 is March's bill, so February's stays on 02-27 (ruling#5860).
+
+        Unticked, it is a bill due the day its own books open: counted there, it
+        counts twice, so the save says so and changes nothing.
+        """
+        with app.app_context():
+            _account, template = _groceries_on_books_opening_on_its_payday(seed_user)
+
+            resp = auth_client.post(
+                f"/templates/{template.id}", follow_redirects=True,
+                data=self._unticked_and_next_due(
+                    template, date(2026, 3, 3), seed_periods,
+                ),
+            )
+
+            assert _REFUSED.encode() in resp.data
+            saved = _reload(TransactionTemplate, template.id)
+            assert is_an_envelope(saved) is True
+            assert [row.due_date for row in _live_rows(saved)][0] == _FIFTH_PAYCHECK
+
+    @staticmethod
+    def _unticked_and_next_due(template, day, periods):
+        """The edit form's payload with the envelope made a bill and *day* typed."""
+        payload = _transaction_update_payload(
+            template, unit=RecurrenceUnitEnum.MONTH,
+            effective_from=_FIFTH_PAYCHECK.isoformat(),
+        )
+        payload.update(cadence_payload(unit=RecurrenceUnitEnum.MONTH, starts_on=day))
+        payload.update(_a_bill_from(periods, _FIFTH_PAYCHECK))
+        return payload
 
 
 class TestARowTheRewriteLeavesInItsPaycheck:
@@ -323,7 +375,7 @@ class TestARowTheRewriteLeavesInItsPaycheck:
 
     def test_an_envelope_moved_into_an_early_paycheck_is_refused_on_its_new_books(
         self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    ):
         """Onto books opening 03-12, the row the owner moved into 02-27..03-12 sits inside them.
 
         The state is the one a grid move leaves once the conflict chooser's
@@ -407,12 +459,13 @@ def _sweep_inside_its_source_books(seed_user):
     return template, _account_opened_early(seed_user, name="New source")
 
 
+@pytest.mark.usefixtures("seed_periods")
 class TestTheTransferDoor:
     """The transfer edit door reads the transfer engine's preview."""
 
     def test_moving_every_row_off_the_books_is_saved(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """From the first paycheck the pass moves every sweep onto New source: saved."""
         with app.app_context():
             template, new_source = _sweep_inside_its_source_books(seed_user)
@@ -437,8 +490,8 @@ class TestTheTransferDoor:
             } == {new_source.id}
 
     def test_rows_the_pass_does_not_reach_are_refused_where_they_sit(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """From 02-27 the sweeps due 01-02 to 02-13 stay on Old source, inside its books."""
         with app.app_context():
             template, new_source = _sweep_inside_its_source_books(seed_user)

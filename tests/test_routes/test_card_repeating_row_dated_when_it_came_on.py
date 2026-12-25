@@ -318,25 +318,33 @@ class TestALaterEditKeepsTheDay:
     def test_a_row_an_edit_adds_comes_on_the_day_of_the_edit(
         self, the_card, auth_client, seed_user,
     ):
-        """Monthly from Jan 18, made weekly on Jan 28: the Jan 25 row it adds is due Jan 28.
+        """Monthly from Jan 18, made weekly from Jan 28, that day: Jan 28's row comes on then.
 
-        Jan 18's row keeps Jan 18, and Feb 1's is ahead and keeps its own day.
+        The date is stated, since left alone the new schedule starts after January
+        (**ruling#5684**).  Jan 18's row keeps Jan 18, and Feb 4's, a week on, is due its
+        own day.
         """
         card, _ = the_card
         bill = _set_up(
             auth_client, seed_user, card, _EVERY_MONTH, starts_on=_JAN_18.isoformat(),
         )
         with _later(auth_client, _JAN_28):
-            _edit(auth_client, bill, **_repeating(_EVERY_WEEK))
+            _edit(
+                auth_client, bill, starts_on=_JAN_28.isoformat(), **_repeating(_EVERY_WEEK),
+            )
 
         assert _dates(bill)[:3] == [
-            (_JAN_18, _JAN_18), (_JAN_28, _JAN_28), (date(2026, 2, 1), _JAN_28),
+            (_JAN_18, _JAN_18), (_JAN_28, _JAN_28), (date(2026, 2, 4), _JAN_28),
         ]
 
-    def test_a_row_a_retyped_start_adds_is_on_the_day_typed(
+    def test_a_past_date_typed_before_the_first_row_states_its_day_alone(
         self, the_card, auth_client, seed_user,
     ):
-        """Monthly from Feb 3, its start retyped to Jan 18 on Jan 25: due Jan 18."""
+        """Monthly from Feb 3, its next due date typed as Jan 18 on Jan 25: due Feb 18.
+
+        No bill was owed in January, an edit adds none (ruling#5682) and none moves to a day
+        already past (ruling#5204), so Jan 18 says the 18th: February's moves there.
+        """
         card, _ = the_card
         bill = _set_up(
             auth_client, seed_user, card, _EVERY_MONTH, starts_on=_FEB_3.isoformat(),
@@ -344,8 +352,45 @@ class TestALaterEditKeepsTheDay:
         with _later(auth_client, _JAN_25):
             _edit(auth_client, bill, starts_on=_JAN_18.isoformat())
 
-        assert _dates(bill)[:2] == [(_JAN_18, _JAN_18), (_FEB_18, _JAN_18)]
+        assert _dates(bill)[:2] == [(_FEB_18, _FEB_3), (date(2026, 3, 18), _FEB_3)]
 
+    def test_a_row_an_edit_to_a_past_day_adds_comes_on_the_day_of_the_edit(
+        self, the_card, auth_client, seed_user,
+    ):
+        """Monthly from Jan 22, Jan 10 typed on Jan 25: "the 10th", which adds May's.
+
+        The 22nd reached Apr 22 in the saved paychecks and the 10th reaches May 10.  A past
+        date says which day of the month (ruling#5860), not when a charge came onto the
+        card: May's comes on Jan 25, the day it was added.
+        """
+        card, _ = the_card
+        bill = _set_up(auth_client, seed_user, card, _EVERY_MONTH)
+        assert len(_dates(bill)) == 4
+        with _later(auth_client, _JAN_25):
+            _edit(auth_client, bill, starts_on="2026-01-10")
+
+        assert _dates(bill) == [
+            (_JAN_22, _JAN_22), (date(2026, 2, 10), _JAN_22), (date(2026, 3, 10), _JAN_22),
+            (date(2026, 4, 10), _JAN_22), (date(2026, 5, 10), _JAN_25),
+        ]
+
+    def test_a_next_due_date_before_the_day_it_was_to_come_on_is_kept(
+        self, the_card, auth_client, seed_user,
+    ):
+        """Set up to start Feb 3, typed Jan 28 on Jan 25: due Jan 28, on the card from then.
+
+        The day saved was Feb 3, still ahead, so the row read Feb 3 whatever earlier day
+        was typed and Jan 30's payment left it out: $0.00 where the card owes $100.00.
+        """
+        card, payoff = the_card
+        bill = _set_up(
+            auth_client, seed_user, card, _EVERY_MONTH, starts_on=_FEB_3.isoformat(),
+        )
+        with _later(auth_client, _JAN_25):
+            _edit(auth_client, bill, starts_on=_JAN_28.isoformat())
+
+        assert _dates(bill)[:2] == [(_JAN_28, _JAN_28), (date(2026, 2, 28), _FEB_3)]
+        assert _price(payoff, _JAN_30, _JAN_25) == Decimal("100.00")
 
     def test_the_day_it_came_on_is_no_move_so_a_handed_back_row_is_not_held(
         self, the_card, auth_client, seed_user,
@@ -644,10 +689,14 @@ class TestAStandingTransferIntoTheCard:
             _edit(auth_client, extra, name="Extra to the Visa")
         assert _dates(extra)[:2] == [(_JAN_18, _JAN_18), (_JAN_30, _JAN_18)]
 
-    def test_a_row_a_retyped_start_adds_is_on_the_day_typed(
+    def test_a_past_date_typed_before_the_first_row_states_its_day_alone(
         self, the_card, auth_client, seed_user,
     ):
-        """Monthly from Feb 3, its start retyped to Jan 18 on Jan 25: due Jan 18."""
+        """Monthly from Feb 3, its next due date typed as Jan 18 on Jan 25: due Feb 18.
+
+        No bill was owed in January, an edit adds none (ruling#5682) and none moves to a day
+        already past (ruling#5204), so Jan 18 says the 18th: February's moves there.
+        """
         card, _ = the_card
         extra = _send(
             auth_client, seed_user, card, _EVERY_MONTH, starts_on=_FEB_3.isoformat(),
@@ -655,7 +704,7 @@ class TestAStandingTransferIntoTheCard:
         with _later(auth_client, _JAN_25):
             _edit(auth_client, extra, starts_on=_JAN_18.isoformat())
 
-        assert _dates(extra)[:2] == [(_JAN_18, _JAN_18), (_FEB_18, _JAN_18)]
+        assert _dates(extra)[:2] == [(_FEB_18, _FEB_3), (date(2026, 3, 18), _FEB_3)]
 
     def test_sent_to_the_card_by_an_edit_it_takes_that_day_and_loses_it_after(
         self, the_card, auth_client, seed_user,

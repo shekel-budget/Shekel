@@ -14,6 +14,10 @@ purchases, and the day it is due, stay the setting's (step#6530's Decision).
 never a row that agrees, so that paycheck follows the setting again (a Decision on
 step#6530).
 
+**A rebuild of the paychecks takes a choice along with its bill**
+(:func:`choose_again`, a Decision on step#5216): the old paycheck goes, and the choice
+is about the money the bill holds, wherever the rebuild puts it.
+
 Boundary discipline (``CLAUDE.md`` Architecture): rows and plain data in, plain data
 out, no Flask import.  It MUTATES and does not commit.
 """
@@ -85,27 +89,57 @@ def choose_for_the_paycheck(row: Transaction, answer_id: int) -> None:
             f"repeats, takes purchases and is not paid yet can differ for one "
             f"paycheck. Reload the page to see what it is now."
         )
-    held = db.session.query(PaycheckLeftoverChoice).filter_by(
-        transaction_template_id=row.template_id,
-        scenario_id=row.scenario_id,
-        pay_period_id=row.pay_period_id,
-    ).one_or_none()
+    held = _held(row)
     if answer_id == offered.usual:
         if held is not None:
             db.session.delete(held)
     elif held is not None:
         held.leftover_answer_id = answer_id
     else:
-        db.session.add(PaycheckLeftoverChoice(
-            user_id=row.user_id,
-            transaction_template_id=row.template_id,
-            transaction_type_id=row.template.transaction_type_id,
-            scenario_id=row.scenario_id,
-            pay_period_id=row.pay_period_id,
-            leftover_answer_id=answer_id,
-        ))
+        _add(row, answer_id)
     row.bump_for_its_rows()
     db.session.expire(row, ["leftover_choice"])
 
 
-__all__ = ["PaycheckAnswer", "choose_for_the_paycheck", "paycheck_answer"]
+def choose_again(row: Transaction, answer_id: int) -> None:
+    """Put the choice *row*'s old paycheck held on the one a rebuild moved it to.
+
+    A choice already on that paycheck stands: another bill of the item is there, and one
+    paycheck holds one choice about an item's money.
+
+    Args:
+        row: The bill, in its new paycheck.
+        answer_id: What its owner chose for the paycheck it left.  Kept as chosen,
+            whatever the item's setting says of the new one.
+    """
+    if _held(row) is None:
+        _add(row, answer_id)
+
+
+def _held(row: Transaction) -> PaycheckLeftoverChoice | None:
+    """Return the choice stored for *row*'s item in the paycheck its column names."""
+    return db.session.query(PaycheckLeftoverChoice).filter_by(
+        transaction_template_id=row.template_id,
+        scenario_id=row.scenario_id,
+        pay_period_id=row.pay_period_id,
+    ).one_or_none()
+
+
+def _add(row: Transaction, answer_id: int) -> None:
+    """Store *answer_id* for *row*'s item in the paycheck its column names."""
+    db.session.add(PaycheckLeftoverChoice(
+        user_id=row.user_id,
+        transaction_template_id=row.template_id,
+        transaction_type_id=row.template.transaction_type_id,
+        scenario_id=row.scenario_id,
+        pay_period_id=row.pay_period_id,
+        leftover_answer_id=answer_id,
+    ))
+
+
+__all__ = [
+    "PaycheckAnswer",
+    "choose_again",
+    "choose_for_the_paycheck",
+    "paycheck_answer",
+]

@@ -217,6 +217,9 @@ def _salary_answer(txn, basis: AmountBasis) -> Decimal:
 def _template_answer(txn, _basis: AmountBasis) -> Decimal:
     """Rule 3: a recurring row is worth what its definition states on its due date.
 
+    Read off the price series the row names (``Transaction.series_number``), so a bill
+    an old schedule left due keeps that schedule's price (**ruling#4960**).
+
     Takes the basis it does not read: the price series is a STORED fact
     resolved per row, not a live recompute that has to be batched.
 
@@ -229,7 +232,10 @@ def _template_answer(txn, _basis: AmountBasis) -> Decimal:
     Raises:
         AmountUnresolvable: See :func:`_stated_amount`.
     """
-    return _stated_amount(txn.template, txn.due_date, f"Transaction {txn.id}")
+    return _stated_amount(
+        txn.template, txn.due_date, f"Transaction {txn.id}",
+        series_number=txn.series_number,
+    )
 
 
 def _transfer_own_answer(xfer, _basis: AmountBasis) -> Decimal:
@@ -276,7 +282,10 @@ def _transfer_template_answer(xfer, _basis: AmountBasis) -> Decimal:
     Raises:
         AmountUnresolvable: See :func:`_stated_amount`.
     """
-    return _stated_amount(xfer.template, xfer.due_date, f"Transfer {xfer.id}")
+    return _stated_amount(
+        xfer.template, xfer.due_date, f"Transfer {xfer.id}",
+        series_number=xfer.series_number,
+    )
 
 
 def _loan_payment_cash(xfer, basis: AmountBasis) -> Decimal:
@@ -367,6 +376,7 @@ def _loan_payment_cash(xfer, basis: AmountBasis) -> Decimal:
             due_date=xfer.due_date,
             period_start=xfer.pay_period.start_date,
             to_account_id=xfer.to_account_id,
+            series_number=xfer.series_number,
         ),
         basis, subject=f"Transfer {xfer.id}",
     )

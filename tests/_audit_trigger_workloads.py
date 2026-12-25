@@ -838,6 +838,24 @@ def audit_triggers_off():
 #   update    137.5 - 145.8 %      base  5.7-6.1 ms   (260 rows)
 #   delete     26.3 -  33.1 %      base  5.2-5.5 ms   (52 rows)
 #
+# 2026-12-22, FIVE runs on a BUSY machine (load average 20.0 falling to 12.8
+# over the minute before each run, from peers' work; another session's pytest
+# was live as runs 1 and 4 began), PostgreSQL 18.6 (the test image, the same
+# digest as the blocks above), after task#5687 added
+# ``budget.transactions.place_in_line`` (migration ``6b51949c2c1b``), an integer
+# that is NULL on every row these workloads write.  Against the 2026-12-21
+# block, generate starts 2.7 points below it and ends inside it, regenerate
+# starts 2.2 below and ends 1.6 above, insert tops out 4.2 above (the run whose
+# base was 31.9 ms), delete 0.4, and update sits wholly above it, 1.0 to 19.5
+# points, and against the busy 2026-09-25 block's starts 5.4 below it and
+# tops out 3.9 above:
+#
+#   generate    0.7 -   8.9 %      base 20.4-28.4 ms  (25 rows)
+#   regenerate  6.5 -  16.1 %      base 22.7-35.9 ms  (25 rows)
+#   insert      8.1 -  17.2 %      base 25.0-35.3 ms  (52 rows)
+#   update    146.8 - 165.3 %      base  5.3-6.4 ms   (260 rows)
+#   delete     29.9 -  33.5 %      base  5.2-6.3 ms   (52 rows)
+#
 # 2026-12-22, FIVE runs (load average 19.8-22.0 over the minute before each
 # run, two other lanes' suites live throughout, so the ORM workloads' bases
 # read 1.5 to 2 times the block above's), PostgreSQL 18.6 (the test image),
@@ -854,11 +872,44 @@ def audit_triggers_off():
 #   insert      7.8 -  11.8 %      base 41.3-50.6 ms  (52 rows)
 #   update    150.3 - 167.6 %      base  6.6-7.8 ms   (260 rows)
 #   delete     25.8 -  40.2 %      base  6.3-6.6 ms   (52 rows)
+#
+# 2026-12-23, FIVE runs (load average 22.4-27.8 over the minute before each
+# run, falling, from other lanes' work and this lane's own suite just ended),
+# PostgreSQL 18.6 (the test image), after step#5216 took dev in: the two
+# columns' changes above together, ``place_in_line`` added and
+# ``credit_payback_for_id`` gone.  Without the ``place_in_line`` line this
+# surface is the block above's, fingerprint for fingerprint.  Against that
+# block, generate and regenerate stay inside it, insert starts 1.3 points below
+# it and ends inside it, delete starts 1.7 below and tops out 9.6 above, and
+# update starts 16.4 below and tops out 20.2 above; it was measured under load
+# as heavy, and a quieter re-measure is again the comparison to trust:
+#
+#   generate   -1.0 -   6.4 %      base 29.7-41.3 ms  (25 rows)
+#   regenerate  9.3 -  17.8 %      base 34.3-47.2 ms  (25 rows)
+#   insert      6.5 -  10.4 %      base 39.4-58.1 ms  (52 rows)
+#   update    133.9 - 187.8 %      base  6.5-8.2 ms   (260 rows)
+#   delete     24.1 -  49.8 %      base  5.7-7.6 ms   (52 rows)
+#
+# 2026-12-23, later the same day, FIVE runs (load average 8.3-11.5 over the
+# minute before each run, falling from this lane's own suite just ended; another
+# session's pytest was live as run 1 began), PostgreSQL 18.6 (the test image),
+# after task#6205 added ``budget.transactions.series_number`` (migration
+# ``9d4e6a2b7c31``), an integer that is 1 on every row these workloads write.
+# Without that column's line this surface is the block above's, fingerprint for
+# fingerprint.  Against that block, generate and delete stay inside it,
+# regenerate and update start 2.9 and 10.6 points below it and end inside it, and
+# insert starts 2.1 below and tops out 3.1 above:
+#
+#   generate    0.4 -   5.4 %      base 22.8-26.7 ms  (25 rows)
+#   regenerate  6.4 -  12.4 %      base 23.7-28.3 ms  (25 rows)
+#   insert      4.4 -  13.5 %      base 32.1-36.9 ms  (52 rows)
+#   update    123.3 - 148.0 %      base  5.9-7.3 ms   (260 rows)
+#   delete     29.7 -  37.1 %      base  5.2-5.7 ms   (52 rows)
 
-#: :func:`fingerprint_of` the :func:`cost_surface` of the database the
-#: 2026-12-22 block above was measured on, the test image (PostgreSQL 18.6).
+#: :func:`fingerprint_of` the :func:`cost_surface` of the database the later
+#: 2026-12-23 block above was measured on, the test image (PostgreSQL 18.6).
 #: Of what the surface reads, the column that block names changes only the
 #: audited table's column list, by one line.  A PostgreSQL upgrade that
 #: re-renders the catalogue's text moves the fingerprint too, and a re-measure
 #: is the right answer then as well.
-PINNED_COST_FINGERPRINT = "0c3e94ff4c22e3fc3cfbb31c43a6ddab6abcd224927db6e8b2f22858c8598bec"
+PINNED_COST_FINGERPRINT = "30a3cdb31e9c03fa77a656b7ac15b412c34745309fde052a7687ab646aebf9f9"

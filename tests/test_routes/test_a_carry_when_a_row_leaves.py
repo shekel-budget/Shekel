@@ -47,6 +47,7 @@ from tests._test_helpers import (
     rhythm_of,
     leftover_answer_for,
 )
+from tests._test_helpers import clear_the_schedule
 
 
 def _carry(seed_user, source_period, target_period):
@@ -165,7 +166,7 @@ class TestTheNextRowLeaves:
         """
         with app.app_context():
             source, target = _carried(seed_user, seed_periods)
-            target.template.recurrence_rule = None
+            clear_the_schedule(target.template)
             db.session.commit()
             source_id, target_id = source.id, target.id
 
@@ -324,11 +325,13 @@ class TestAScheduleEditKeepsARowHoldingACarry:
     def test_the_rule_stops_naming_its_paycheck(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Every other paycheck from the NEXT one: the carried-into row is kept whole.
+        """Stopped the day before this paycheck: the carried-into row is kept whole.
 
         The current paycheck's row holds `$60.00` and the edit's rule no longer
         names it.  An empty row would retire, a hard delete the link's key
-        refuses, so the edit answered with a server error.
+        refuses, so the edit answered with a server error.  The edit made the
+        repeat every other paycheck from the NEXT one until a next due date typed
+        for a later paycheck left the ones before it alone (ruling#5860).
         """
         with app.app_context():
             user_id = seed_user["user"].id
@@ -346,9 +349,9 @@ class TestAScheduleEditKeepsARowHoldingACarry:
                 "amount": "100.00",
                 "leftover_answer_id": leftover_answer_for(is_envelope=True),
                 "account_id": str(seed_user["account"].id),
-                **cadence_payload(
-                    interval_n=2, starts_on=today.end_date + timedelta(days=1),
-                ),
+                **cadence_payload(states_a_start=False),
+                "recurrence_end_mode": "on_date",
+                "end_date": (today.start_date - timedelta(days=1)).isoformat(),
             })
 
             assert response.status_code == 302, response.data.decode()

@@ -337,11 +337,16 @@ def another_row_answers(
     (``idx_transactions_template_scenario_occurrence``: unique on ``(template_id,
     scenario_id, occurs_on)`` over live rows, no status term, ``is_override`` NOT excluded
     since ``X-au-h``), and a row nobody gave a day that is due on *day*, which no index
-    can see.  Every writer that dates or places a one-time row asks it before writing, so
-    a collision is a designed refusal and never an ``IntegrityError`` a route renders as
-    *Invalid reference* or a batch dies on: the popover's date and period moves, the bank
-    door placing a row, carry-forward's moves and its leftover placement.  Found by
-    7b-3's adversarial reviews at four of those writers.
+    can see.  Since step#5216 that index holds only the rows with no place in a schedule's
+    line and no ``first_due_on``, which every row of a rule-less definition is: a one-off's
+    row is written with neither, only a repeat writes them, and a transaction definition
+    never loses its schedule (its update schema refuses "Does not repeat", ruling
+    **R-BAL23**), so none leaves one behind.  Every writer that dates or places a one-time
+    row asks it before writing, so a collision is a designed refusal and never an
+    ``IntegrityError`` a route renders as *Invalid reference* or a batch dies on: the
+    popover's date and period moves, the bank door placing a row, carry-forward's moves
+    and its leftover placement.  Found by 7b-3's adversarial reviews at four of those
+    writers.
 
     Args:
         definition_id: The rule-less definition.
@@ -442,8 +447,8 @@ def state_the_days_shown(rows: Iterable[Transaction | Transfer]) -> None:
     **Every row, whatever its state**: a paid, cancelled, deleted or hand-edited row
     answers a date of the schedule as a planned one does.  What a row already states or
     answers stands.  **A live row never takes a day another live row of the item
-    answers**, which the occurrence index holds one of: it states its day, answers none,
-    and so goes on claiming its paycheck.
+    answers**, which the transactions' occurrence index holds one of: it states its day,
+    answers none, and so goes on claiming its paycheck.
 
     Args:
         rows: Every row of one definition, in the order they take their days.
@@ -502,7 +507,7 @@ def restate_price(row: Transaction, amount: Decimal) -> None:
         amount: The figure the owner typed.
     """
     template_amount_service.restate_in_effect(
-        row.template, amount, on=row.due_date,
+        row.template, amount, on=row.due_date, series_number=row.series_number,
     )
     declare_derived(row, AmountSourceEnum.TEMPLATE)
     row.is_override = False
@@ -557,6 +562,7 @@ def place_row_of(
         template_id=definition.id,
         pay_period_id=period.period_id,
         occurs_on=due_date,
+        series_number=template_amount_service.current_series(definition),
         scenario_id=scenario_id,
         status_id=ref_cache.status_id(StatusEnum.PROJECTED),
         is_override=False,

@@ -74,6 +74,10 @@ forms: which readings each date offers and in which words, a choice kept or
 reset as the date moves, the units that show the control, and the preview's
 request and paychecks (:func:`_drive_weekday_reading`).
 
+**Plan step step#5216 gave the edit form a list of what is due next**, with a dot on the
+one a typed date goes to, and ``_recurrence_form_coming_dates.py`` grades it on a bill's
+form and a transfer's, on a desktop window and a phone (:func:`_drive_coming_dates`).
+
 **step#4991 set the page from its controls at ``pageshow``**, so the browser's Back
 brings a form back as it was left; ``_recurrence_form_back.py`` types a repeat on
 each form, leaves, presses Back and compares (:func:`_drive_back`).
@@ -131,6 +135,7 @@ from _recurrence_form_cadence import (
     _drive_opening_bound,
     _drive_visibility,
 )
+from _recurrence_form_coming_dates import _drive_coming_dates, _is_made_to_fail
 from _recurrence_form_due_date_drive import _drive_card_destination
 from _recurrence_form_kit import (
     DEV_BASE_URL,
@@ -306,8 +311,8 @@ def main() -> int:
         page = context.new_page()
         console: list[str] = []
         page.on("pageerror", lambda e: console.append(str(e)))
-        page.on("console",
-                lambda m: console.append(m.text) if m.type == "error" else None)
+        page.on("console", lambda m: console.append(m.text)
+                if m.type == "error" and not _is_made_to_fail(m) else None)
 
         page.goto(f"{DEV_BASE_URL}/templates/new", wait_until="domcontentloaded")
         if "/login" in page.url:
@@ -333,6 +338,7 @@ def main() -> int:
         _drive_loan_destination_lock(page)
         _drive_edit_form_locks(page)
         _drive_card_destination(context, page)
+        _drive_coming_dates(page)
         _drive_refusals(context, page)
         # After the refusals: their pass counts every recurrence rule, and
         # this one makes rules (and deletes them).

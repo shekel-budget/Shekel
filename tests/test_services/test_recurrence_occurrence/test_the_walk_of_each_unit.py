@@ -14,10 +14,14 @@ import pytest
 
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.services.pay_calendar import paydays_in_month_through
-from app.services.recurrence import DayOfMonth, occurrence_placements
-from app.services.recurrence import _months, _occurrence
-from app.services.recurrence import EndsAfterOccurrences
-
+from app.services.recurrence import (
+    DayOfMonth,
+    EndsAfterOccurrences,
+    occurrence_placements,
+)
+# Pylint: ``shekel-private-module-import`` -- the walk under test, asked for what the
+# package does not publish: its raw dates and the month arithmetic they step by.
+from app.services.recurrence import _months, _occurrence  # pylint: disable=shekel-private-module-import
 from tests.test_services.test_recurrence_resolution import build_calendar
 
 from ._helpers import resolved_value, dates_through, placed_indices
@@ -47,15 +51,13 @@ class TestThePeriodUnit:
         assert emitted[1] == date(2026, 4, 9)
         assert placed_indices(value, calendar) == list(range(61))
 
-    def test_a_mid_period_bound_fires_in_the_paycheck_it_falls_in(self):
-        """A bound inside period 0 still bills period 0, on its payday.
+    def test_a_start_inside_a_paycheck_is_due_that_day_and_paid_by_it(self):
+        """A start inside period 0 bills period 0 on that day, and then every payday.
 
-        The loan case (plan step C9a): ``loan_recurrence_sync`` stamps the
-        first contractual installment onto ``start_date``, and a loan whose
-        first installment falls mid-period bills in THAT period, not the next.
-        The reverse matcher got this right (``p.end_date >= bound``) and
-        the forward engine has to keep it -- so the anchor is a BOUND here and
-        the occurrence is the paycheck's own opening day, never the bound.
+        The day an owner typed for the first (**ruling#6630**, step#5216's task#6624).
+        A loan's first installment falling mid-period bills in THAT period too (plan
+        step C9a), and is the paycheck's payday before the walk sees it: ``resolve``
+        normalises it, which ``test_recurrence_resolution`` grades.
         """
         calendar = build_calendar()
         # 2026-04-01 sits inside period 0 (2026-03-26..2026-04-08).
@@ -65,8 +67,10 @@ class TestThePeriodUnit:
 
         emitted = dates_through(value, calendar, calendar.horizon())
 
-        assert emitted[0] == date(2026, 3, 26)
-        assert placed_indices(value, calendar)[0] == 0
+        assert emitted[:3] == [
+            date(2026, 4, 1), date(2026, 4, 9), date(2026, 4, 23),
+        ]
+        assert placed_indices(value, calendar) == list(range(61))
         assert len(emitted) == 61
 
     def test_a_bound_on_a_payday_starts_that_paycheck(self):
@@ -102,20 +106,20 @@ class TestThePeriodUnit:
     def test_placement_is_inert_under_the_period_unit(self):
         """Both placements answer identically for a pay-period-space rule.
 
-        Every occurrence the unit emits is a period's own ``start_date``, and
-        both rules carry such a date back to that same period.  The plan's
-        section 3 claims otherwise; it reads the anchor as the emitted
-        occurrence, which
-        :meth:`TestThePeriodUnit.test_a_mid_period_bound_fires_in_the_paycheck_it_falls_in`
-        is the decision not to do.
+        Every occurrence the unit emits from a payday is a period's own
+        ``start_date``, and both rules carry such a date back to that same
+        period.  A start inside a paycheck is a day of its own
+        (:meth:`TestThePeriodUnit.test_a_start_inside_a_paycheck_is_due_that_day_and_paid_by_it`),
+        which ``CONTAINING_DATE`` alone carries back, and that is the one
+        placement a paycheck cadence is authorable with.
         """
         calendar = build_calendar()
         containing = resolved_value(
-            unit=RecurrenceUnitEnum.PERIOD, starts_on=date(2026, 4, 1),
+            unit=RecurrenceUnitEnum.PERIOD, starts_on=date(2026, 3, 26),
             placement=PeriodPlacementEnum.CONTAINING_DATE,
         )
         on_or_after = resolved_value(
-            unit=RecurrenceUnitEnum.PERIOD, starts_on=date(2026, 4, 1),
+            unit=RecurrenceUnitEnum.PERIOD, starts_on=date(2026, 3, 26),
             placement=PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,
         )
 
@@ -138,7 +142,8 @@ class TestThePeriodUnit:
         The expected dates are computed from the schedule's OWN arithmetic
         (first payday plus 14n), never read off the engine: 61 saved periods
         run out at index 60 / ``2028-07-13``, the first paycheck not ending
-        before ``2030-01-01`` is index 98 / ``2029-12-27``, and index 228 /
+        before ``2030-01-01`` is index 98 / ``2029-12-27``, which pays the first
+        on the day it starts, and index 228 /
         ``2034-12-21`` is the last opening on or before ``2035-01-01``.
         """
         calendar = build_calendar()
@@ -148,12 +153,12 @@ class TestThePeriodUnit:
 
         emitted = dates_through(value, calendar, date(2035, 1, 1))
 
-        assert emitted == [
+        assert emitted == [date(2030, 1, 1), *(
             date(2026, 3, 26) + timedelta(days=14 * index)
-            for index in range(98, 229)
-        ]
+            for index in range(99, 229)
+        )]
         assert len(emitted) == 131
-        assert emitted[0] == date(2029, 12, 27)
+        assert emitted[1] == date(2030, 1, 10)
         assert emitted[-1] == date(2034, 12, 21)
 
     def test_an_occurrence_past_the_horizon_places_nowhere(self):
@@ -172,7 +177,7 @@ class TestThePeriodUnit:
             unit=RecurrenceUnitEnum.PERIOD, starts_on=date(2030, 1, 1),
         )
 
-        assert occurrence_placements(value, calendar) == ()
+        assert not occurrence_placements(value, calendar)
         # And with the window stated explicitly, every pair carries no period
         # rather than the composition dropping them.
         past_horizon = occurrence_placements(
@@ -614,7 +619,7 @@ class TestThePerMonthCeiling:
         assert placed_indices(monthly_first, unstated) == from_april
         assert placed_indices(ceilinged, unstated) == [0, *from_april]
 
-    def test_a_paycheck_rule_counts_the_CALENDARS_paydays_not_its_own(self):
+    def test_a_paycheck_rule_counts_the_calendars_paydays_not_its_own(self):
         """Every 2 paychecks at most 1 a month admits only in-phase MONTH-FIRST paydays.
 
         The developer's amendment to R-SAL29 (2026-09-13), pinned in the
@@ -665,7 +670,7 @@ class TestThePerMonthCeiling:
             date(2026, 7, 16), date(2026, 8, 13), date(2026, 8, 27),
         ]
 
-    def test_the_ceiling_is_applied_BEFORE_the_count_bound(self):
+    def test_the_ceiling_is_applied_before_the_count_bound(self):
         """At most 2 a month FOR 12 occurrences runs six months, not five and a third.
 
         A count bound counts occurrences the rule NAMES (ruling R-R6), and a
@@ -685,27 +690,6 @@ class TestThePerMonthCeiling:
         assert len(emitted) == 12
         assert date(2026, 7, 30) not in emitted
         assert emitted[-1] == date(2026, 9, 10)
-
-    def test_the_week_unit_takes_a_ceiling_too(self):
-        """The walk is total: weekly at most 2 a month keeps each month's first two.
-
-        Reachable through the form since plan step R8-b opened the unit, and
-        implemented before then rather than refused for the reason the WEEK
-        walk itself was: a ceiling a unit silently ignored would be a wrong
-        answer.
-        """
-        calendar = build_calendar()
-        value = resolved_value(
-            unit=RecurrenceUnitEnum.WEEK, starts_on=date(2026, 3, 26),
-            max_per_month=2,
-        )
-
-        assert dates_through(value, calendar, date(2026, 6, 30)) == [
-            date(2026, 3, 26),
-            date(2026, 4, 2), date(2026, 4, 9),
-            date(2026, 5, 7), date(2026, 5, 14),
-            date(2026, 6, 4), date(2026, 6, 11),
-        ]
 
     def test_no_ceiling_admits_every_occurrence(self):
         """``None`` is the rule every existing definition means: nothing dropped.

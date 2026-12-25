@@ -61,7 +61,7 @@ Boundary discipline: no Flask import; the caller owns the transaction.
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app import ref_cache
 from app.enums import CardPaymentModeEnum, RecurrenceUnitEnum
@@ -74,6 +74,9 @@ from app.services import transfer_recurrence, transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.card_terms import is_configured_card
 from app.services.generation_schedule import GenerationSchedule
+from app.services.line_places import DefinitionLine
+from app.services.line_start import begin_the_line
+from app.services.new_rhythm import NewRhythm, end_the_old_line
 from app.services.recurrence import (
     RecurrenceSpec,
     author_rule,
@@ -178,15 +181,19 @@ PAYMENT_CHOICES: dict[str, PaymentShape] = {
 
 @dataclass(frozen=True)
 class RepeatChange:
-    """A switch that rewrote the payment's repeat, as the repeats either side.
+    """A switch that rewrote the payment's repeat.
 
     Attributes:
-        before: The repeat the payment had, or ``None`` when it had none.
         after: The repeat it has now, as stored.
+        left: The ids of the payments the switch took out of the old repeat's line
+            (:func:`~app.services.new_rhythm.end_the_old_line`) that the new one's did not
+            take in (:func:`~app.services.line_start.begin_the_line`): each is on a day the
+            new repeat has nothing for, or beside the one it has.  Empty where it had no
+            repeat.
     """
 
-    before: RecurrenceSpec | None
     after: RecurrenceSpec
+    left: frozenset[int]
 
 
 @dataclass(frozen=True)
@@ -436,12 +443,17 @@ def switch_payment(
     first.  A change of amount alone moves no row, because no row stores a
     worked-out figure (ruling#2667), so it needs no pass.
 
-    The repeat is re-authored in place (``recurrence.reauthor_rule``), so the
-    rule keeps its id and every row its lineage.  *ctx* may be the pass the
-    door goes on to regenerate with: it memoizes a rule's resolution by what
-    the rule says, never by its id
-    (``balance_at._recurrence_memos.resolved_recurrence_of``), so a pass built
-    before this write reads the rewritten repeat.
+    The repeat is re-authored in place (``recurrence.reauthor_rule``), so the rule keeps
+    its id and every row its lineage.  **It is a change of how often the payment repeats**
+    (step#5216, ruling#5684): the new dates start in the current paycheck, at the place
+    :meth:`~app.services.new_rhythm.NewRhythm.place_of_a_cards_payment` answers, and the
+    rows from there on leave the old line
+    (:func:`~app.services.new_rhythm.end_the_old_line`).  The new line takes in the one
+    that answers each of its dates (:func:`~app.services.line_start.begin_the_line`), and
+    the pass retires the rest or the door asks about them.  *ctx* may be the pass the door
+    goes on to regenerate with: it memoizes a rule's resolution by what the rule says,
+    never by its id (``balance_at._recurrence_memos.resolved_recurrence_of``), so a pass
+    built before this write reads the rewritten repeat.
 
     Args:
         settings: The card's payment settings, its definition loaded.
@@ -456,13 +468,27 @@ def switch_payment(
     settings.mode_id = ref_cache.card_payment_mode_id(shape.mode)
     template = settings.template
     rule = template.recurrence_rule
-    before = None if rule is None else recurrence_spec(rule)
-    if before is not None and before.unit is shape.unit:
+    if rule is not None and recurrence_spec(rule).unit is shape.unit:
         return None
     spec = _repeat_from_this_paycheck(template.user_id, shape.unit, ctx)
     if rule is None:
         rule = author_rule(spec, ctx.calendar(), template)
         transfer_service.date_transfers_of_a_new_repeat(template)
-    else:
-        reauthor_rule(rule, spec, ctx.calendar())
-    return RepeatChange(before=before, after=recurrence_spec(rule))
+        begin_the_line(
+            template, ctx, pays_into=template.to_account_id, typed_place=None,
+        )
+        return RepeatChange(after=recurrence_spec(rule), left=frozenset())
+    line = DefinitionLine.of(template, ctx, ctx.as_of)
+    if line is not None:
+        rhythm = NewRhythm(
+            line=line, spec=spec, definition=template, phase_is_stated=False,
+        )
+        spec = replace(spec, starts_at_place=rhythm.place_of_a_cards_payment())
+    reauthor_rule(rule, spec, ctx.calendar())
+    if line is None:
+        return RepeatChange(after=recurrence_spec(rule), left=frozenset())
+    left = end_the_old_line(template)
+    taken = begin_the_line(
+        template, ctx, pays_into=template.to_account_id, typed_place=None, left=left,
+    )
+    return RepeatChange(after=recurrence_spec(rule), left=left - taken)

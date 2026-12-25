@@ -411,6 +411,7 @@ class TestCreateTransferValidation:
                         AmountSourceEnum.TEMPLATE,
                     ),
                     "transfer_template_id": td["transfer_template"].id,
+                    "series_number": 1,
                     "due_date": start,
                     "occurs_on": start,
                 }

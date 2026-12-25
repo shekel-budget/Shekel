@@ -50,21 +50,16 @@ reused as they are:
   pre-restate price on both legs, `$50.00` wrong on each account in the
   worked case: the settle is the door's, so the restate had to be too.
 
-* **Two placed transfers of one definition never answer one day**
-  (:func:`reject_a_day_another_row_answers`, over
-  :func:`another_transfer_answers`): the occurrence index
-  ``idx_transfers_template_scenario_occurrence`` is unique on ``(template,
-  scenario, occurs_on)`` over live rows, and a date write that would collide
-  is refused as a designed :class:`~app.exceptions.ValidationError` -- a
-  sentence the popover renders -- rather than met as an ``IntegrityError``
-  the route answers with *Invalid reference*.  A cleared cadence's survivors
-  are the rows this can happen to: several transfers, one definition, each
-  answering the occurrence the cadence named.  It is the TRANSFER table's
-  statement of the predicate ``one_off.another_row_answers`` states for the
-  transaction table -- two indexes over two tables whose definition columns
-  differ by name (``template_id`` / ``transfer_template_id``), so one body
-  parameterised on the model would need the column registry plan step
-  X-au-k deleted; two twins, one per index, is the honest shape.
+* **Two placed transfers of one definition may fall on one day**
+  (ruling#5996).  A schedule cleared leaves several transfers under one
+  definition, and a change of its dates, a move or a date typed can put two of
+  them on one day, each a real payment (:func:`take_the_places_away`).  Nothing
+  generates for a definition with no schedule, so its date guards no double
+  write, and no door asks whether another transfer already holds a day.  Until
+  task#5915 a date index held one live transfer per day and three guards kept
+  each door off it; the TRANSACTION table keeps its own
+  (:func:`~app.services.one_off.another_row_answers`), because a definition
+  there places several one-off rows and no door clears a bill's schedule.
 * **A paycheck holds one transfer of a definition that answers no
   occurrence** (:func:`meets_an_undated_sibling`, step#6536), refused before
   ``idx_transfers_template_scenario_undated`` can: nothing but its item and
@@ -80,10 +75,9 @@ caller runs this before the first write.  **The owner's day is read here**
 so that no door, present or future, can move a transfer into a card without it.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
-
-from sqlalchemy import and_, or_
 
 from app.enums import AmountSourceEnum
 from app.exceptions import ValidationError
@@ -93,6 +87,7 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service
 from app.services.amount_ownership import derived_ownership
+from app.services.card_row_dates import RowDates
 from app.services.card_today import today_on_a_card
 from app.services.one_off import PlacedDates, RowToMove, dates_after_move
 from app.services.pay_calendar import DerivedPeriod
@@ -148,11 +143,11 @@ def transfer_dates_after_move(
     ), target.start_date)
 
 
-def re_place_and_grade_the_day(
+def re_place_the_date(
     xfer: Transfer, updates: dict[str, object], target: DerivedPeriod | None,
     *, placed: bool, to_account: Account,
 ) -> DayLeft:
-    """Re-place a transfer's dates on a move and grade the day it is left due.
+    """Re-place a transfer's dates on a move and say when it is left due.
 
     The pre-write half of an update that dates or moves a transfer, asked by
     ``._update._apply_transfer_updates`` right after the endpoints and the
@@ -165,9 +160,6 @@ def re_place_and_grade_the_day(
       posts its period select on every save.  A ``due_date`` beside the move is
       the owner's, so **a door that posts back the date it was drawn with drops
       it first**;
-    * whether the day it is DUE changes, given or not, is the one predicate
-      under which that day is graded against the definition's siblings
-      (:func:`reject_a_day_another_row_answers`);
     * whether the OCCURRENCE follows is asked of the day it STATES: a new one is
       the occurrence it answers, and one nobody gave a day answers none once it
       moves.  A save that states neither re-keys nothing, so a cleared cadence's
@@ -192,9 +184,8 @@ def re_place_and_grade_the_day(
         The :class:`DayLeft`.
 
     Raises:
-        ValidationError: A move leaves it no day of its own beside a sibling that has
-            none (:func:`meets_an_undated_sibling`), or from
-            :func:`reject_a_day_another_row_answers`.
+        ValidationError: A move leaves it answering no day beside a sibling that
+            answers none (:func:`meets_an_undated_sibling`).
     """
     moves = target is not None and target.period_id != xfer.pay_period_id
     if not placed:
@@ -215,64 +206,49 @@ def re_place_and_grade_the_day(
             updates.get("due_date", xfer.stated_due_date),
             updates.get("on_card_from", xfer.on_card_from),
         )
-    shown = dates.shown_in(target.start_date if moves else xfer.payday)
-    if shown != xfer.due_date:
-        reject_a_day_another_row_answers(xfer, shown)
     if moves and meets_an_undated_sibling(xfer, dates, target):
         raise ValidationError(
             "That paycheck already holds another transfer of this item with no due "
             "date, so this one needs a date of its own. Type one and save the move "
             "again."
         )
-    return DayLeft(shown, re_keys=_re_keys(xfer, dates, shown))
+    return DayLeft(
+        dates.shown_in(target.start_date if moves else xfer.payday),
+        re_keys=_re_keys(xfer, dates, target if moves else None),
+    )
 
 
-def _re_keys(xfer: Transfer, dates: PlacedDates, shown: date) -> bool:
+def _re_keys(
+    xfer: Transfer, dates: PlacedDates, target: DerivedPeriod | None,
+) -> bool:
     """Whether *xfer*'s occurrence becomes what *dates* state (:attr:`DayLeft.re_keys`).
 
     Args:
         xfer: The placed transfer, before any write.
         dates: What the update leaves it with.
-        shown: The day it is due with them.
+        target: The paycheck it moves to, or ``None`` where it stays in its own.
     """
+    shown = dates.shown_in(xfer.payday if target is None else target.start_date)
     return dates.stated != xfer.stated_due_date or (
         dates.stated is None and shown != xfer.due_date
     )
 
 
-def another_transfer_answers(xfer: Transfer, day: date) -> bool:
-    """Whether a live transfer of *xfer*'s definition other than *xfer* takes *day*.
-
-    The transfer occurrence index's own predicate, and a transfer nobody gave a day
-    that is due on *day*, which no index can see: the twin of
-    :func:`one_off.another_row_answers` over the transaction table (the
-    module docstring says why they are two).
+def answers_none_once_moved(
+    xfer: Transfer, dates: PlacedDates, target: DerivedPeriod,
+) -> bool:
+    """Whether moving *xfer* leaves it answering no occurrence.
 
     Args:
         xfer: The placed transfer, before any write.
-        day: The day it would be due.
+        dates: What the move leaves it with (:func:`transfer_dates_after_move`).
+        target: The paycheck it moves to.
 
     Returns:
-        ``True`` when the write would collide.
+        ``False`` for one given a day, and for one whose occurrence the move leaves alone.
     """
-    return (
-        db.session.query(Transfer.id)
-        .filter(
-            Transfer.transfer_template_id == xfer.transfer_template_id,
-            Transfer.scenario_id == xfer.scenario_id,
-            or_(
-                Transfer.occurs_on == day,
-                and_(
-                    Transfer.occurs_on.is_(None),
-                    Transfer.stated_due_date.is_(None),
-                    Transfer.due_date == day,
-                ),
-            ),
-            Transfer.is_deleted.is_(False),
-            Transfer.id != xfer.id,
-        )
-        .first()
-    ) is not None
+    answers = dates.stated if _re_keys(xfer, dates, target) else xfer.occurs_on
+    return answers is None
 
 
 def meets_an_undated_sibling(
@@ -281,10 +257,8 @@ def meets_an_undated_sibling(
     """Whether moving *xfer* puts two of its item that answer no day in one paycheck.
 
     One answering no occurrence is known by its item and its paycheck (step#6536), so a
-    paycheck holds one of them: ``idx_transfers_template_scenario_undated``.  Into a card
-    two of them can be due on different days, each the day it came onto the card, so
-    :func:`another_transfer_answers` does not see the pair.  A bill's twin is
-    ``one_off.holds_a_row_in``, which counts a dated row too (**R-BAL24**).
+    paycheck holds one of them: ``idx_transfers_template_scenario_undated``.  A bill's
+    twin is ``one_off.holds_a_row_in``, which counts a dated row too (**R-BAL24**).
 
     Args:
         xfer: The placed transfer, before any write.
@@ -294,9 +268,7 @@ def meets_an_undated_sibling(
     Returns:
         ``True`` when the write would collide.
     """
-    shown = dates.shown_in(target.start_date)
-    answers = dates.stated if _re_keys(xfer, dates, shown) else xfer.occurs_on
-    if answers is not None:
+    if not answers_none_once_moved(xfer, dates, target):
         return False
     return (
         db.session.query(Transfer.id)
@@ -312,26 +284,141 @@ def meets_an_undated_sibling(
     ) is not None
 
 
-def reject_a_day_another_row_answers(xfer: Transfer, day: date) -> None:
-    """Refuse *day* for placed *xfer* when a sibling of its definition already takes it.
+def take_the_places_away(template: TransferTemplate) -> None:
+    """Take every one of *template*'s transfers out of the line its schedule kept.
 
-    Asked by :func:`re_place_and_grade_the_day` for a placed transfer whose due
-    date this update CHANGES; a save that leaves the date alone collides with
-    nothing and is not asked.
+    **A definition with no schedule holds no place** (step#5216, decided on its
+    card in "What a row with no place answers, and a cleared schedule's rows"):
+    the act of clearing a schedule, beside the rule's own delete
+    (``routes._recurrence_form_helpers._clear_recurrence_rule``), and of the
+    template's hard delete, whose settled transfers outlive it
+    (``routes._transfer_lifecycle.remove_transfer_definition``).  Each transfer
+    is then a one-time transfer's shape, answering its date (**R-BAL94**, until a
+    move: :func:`~app.services.transfer_service.undate_transfers_of_a_stopped_repeat`),
+    and a schedule added again later starts a line of its own at its first place,
+    which a cleared line's place would otherwise hold: the claims read would
+    count the old transfer as answering the new line's place, dropping that
+    payment with no word, and the place index would refuse one written there.
+    The new line takes in the transfer that answers each of its dates
+    (:func:`take_into_the_line`).  Every transfer loses its place, whatever its
+    state -- a paid or a deleted one too, since a deleted transfer's place
+    blocks a write as a live one's does -- and in every scenario.  A transfer
+    template is the one definition whose schedule a door clears: a transaction
+    definition's update schema refuses "Does not repeat" (ruling **R-BAL23**).
+
+    **Two of them may be left on one date** (ruling#5996): a transfer paid
+    early, or one its owner put elsewhere, keeps its day while a change of the
+    schedule's dates moves another place onto it, and both are real payments.
+    The place told them apart while the schedule stood; without one, each is
+    simply its own transfer.  A schedule added again takes one of the two into
+    its line (:mod:`app.services.line_start`), and the pass that follows deletes
+    the other where it is unpaid and nobody touched it.  One paid, changed by
+    hand or holding its owner's records stays on its date.
+
+    **A change of how often it repeats ends the line part way**
+    (:func:`app.services.new_rhythm.end_the_old_line`, **ruling#5684**), which says which
+    transfers leave it and hands them to :func:`take_out_of_the_line`.
 
     Args:
-        xfer: The placed transfer, before any write.
-        day: The day the update leaves it due, given or not.
-
-    Raises:
-        ValidationError: Another live transfer of the same definition, in the
-            same scenario, already takes *day*.
+        template: The transfer template whose schedule is being cleared.
     """
-    if another_transfer_answers(xfer, day):
-        raise ValidationError(
-            "Another transfer of this item is already due that day, so this "
-            "one cannot be. Pick a different day."
-        )
+    take_out_of_the_line(db.session.query(Transfer).filter(
+        Transfer.transfer_template_id == template.id,
+        Transfer.user_id == template.user_id,
+        Transfer.place_in_line.isnot(None),
+    ))
+
+
+def take_out_of_the_line(xfers: Iterable[Transfer]) -> None:
+    """Take *xfers* out of the line their schedule kept, each then answering its date alone.
+
+    Args:
+        xfers: Transfers of one definition, owner-checked by the caller, in any state
+            (:func:`take_the_places_away`).  Written through the ORM, each its own UPDATE
+            under its version counter; nothing is flushed here.
+    """
+    for xfer in xfers:
+        xfer.place_in_line = None
+
+
+def take_into_the_line(
+    xfer: Transfer, place_in_line: int, series_number: int,
+) -> None:
+    """Write *place_in_line* onto *xfer*, the transfer its schedule's line takes in there.
+
+    **The other half of** :func:`take_the_places_away`: a line that begins takes in
+    the transfer that answers each of its dates, so a later re-dating carries it
+    with its place.  :func:`app.services.line_start.begin_the_line` calls it, which
+    settles which transfer that is, and
+    :func:`~app.services.line_start.price_those_taken_from` calls it again with the
+    place the transfer has, where the save's amount reaches back to it.
+
+    **It writes the columns itself rather than through**
+    :func:`~app.services.transfer_service.update_transfer`, for the reason
+    :func:`take_the_places_away` does: the act reaches every state, and that
+    door refuses a deleted transfer (a deleted transfer takes no money, ruling
+    **R-CC89**).  The place moves no money and no date.  The price series says which
+    schedule's amount an unpaid one costs from now on (task#6205).  A transfer no
+    repeat wrote takes the day it is due as its first, which has stood for it until now
+    (``ck_transfers_place_has_a_first_day``).
+
+    Args:
+        xfer: A dated transfer of a definition with a schedule, in any state.  Written
+            through the ORM under its version counter; nothing is flushed here.
+        place_in_line: The place the schedule's walk gives the transfer's date.
+        series_number: The price series it reads.
+    """
+    xfer.place_in_line = place_in_line
+    xfer.series_number = series_number
+    if xfer.first_due_on is None:
+        xfer.first_due_on = xfer.due_date
+
+
+def re_date(
+    xfer: Transfer, occurs_on: date, pay_period_id: int, dates: RowDates,
+) -> None:
+    """Move unpaid *xfer* to the date its place in its schedule's line now has.
+
+    **The schedule speaking, never the owner** (step#5216, **ruling#5682**: a change of
+    when a transfer falls due re-dates the same transfer).  The maintain pass's writer
+    calls it (``transfer_recurrence._apply_maintain_work``), and the pass that fills a new
+    paycheck (``recurrence_engine.fill_the_line``), for the rows
+    :meth:`~app.services._line_dates.LineDates.moves` decided, which holds the refusals:
+    only an unpaid, live transfer its owner has not put elsewhere, to a date of today or
+    later in a saved paycheck.
+
+    **It writes the columns itself rather than through**
+    :func:`~app.services.transfer_service.update_transfer`, whose paycheck is an owner's
+    move: that raises the row's hold, dates it on a card by the day of the move and
+    cancels a payoff row it takes to a later paycheck (**ruling#4909**), none of which a
+    schedule's change of date does.  A Projected transfer has moved no money, so there is
+    no record or posting to carry.
+
+    Args:
+        xfer: The transfer.  Written through the ORM under its version counter; nothing
+            is flushed here.
+        occurs_on: The date it answers from now on.
+        pay_period_id: The saved paycheck that funds that date.
+        dates: Its :class:`~app.services.card_row_dates.RowDates` there.
+    """
+    dates.put_on(xfer, occurs_on, pay_period_id)
+
+
+def follow_its_paycheck(xfer: Transfer, pay_period_id: int) -> None:
+    """Put *xfer* in the paycheck that took its own one's place, and change nothing else.
+
+    A rebuild of the pay calendar deletes the paycheck a transfer sits in and records
+    another in its place (:mod:`app.services.pay_period_lines`).  Like :func:`re_date` it
+    is no move of the owner's, so none of what
+    :func:`~app.services.transfer_service.update_transfer` does for one follows.
+
+    Args:
+        xfer: The transfer, in any state: one its owner put in this paycheck by hand, or
+            one credited, cancelled or deleted, keeps its own date.  A paycheck holding
+            one that moved money is never rebuilt.  Nothing is flushed here.
+        pay_period_id: The paycheck.
+    """
+    xfer.pay_period_id = pay_period_id
 
 
 def restate_definition_price(
@@ -398,6 +485,7 @@ def restate_definition_price(
     template_amount_service.restate_in_effect(
         xfer.template, updates["definition_price"],
         on=due,
+        series_number=xfer.series_number,
     )
     updates["amount_ownership"] = derived_ownership(AmountSourceEnum.TEMPLATE)
     updates["is_override"] = False

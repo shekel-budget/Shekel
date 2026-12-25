@@ -354,9 +354,7 @@ class TestTheCashDayIsCompared:
         placements = occurrence_placements(bounded, calendar)
 
         assert placements[0].occurrence == date(2026, 3, 24)
-        assert bounded.row_date(
-            placements[0].occurrence, placements[0].period,
-        ) == date(2026, 3, 26)
+        assert bounded.row_date(placements[0]) == date(2026, 3, 26)
 
     def test_the_same_bill_funded_by_its_containing_paycheck_is_dropped(self):
         """Funded by the paycheck CONTAINING it, its money lands on 03-25, inside the opening."""
@@ -431,16 +429,16 @@ class TestTheRowDateIsOneDerivation:
                 assert placed, name
                 if row_day_is_occurrence:
                     assert all(
-                        resolved.row_date(p.occurrence, p.period) == p.occurrence
+                        resolved.row_date(p) == p.occurrence
                         for p in placed
                     ), name
                 else:
                     assert any(
-                        resolved.row_date(p.occurrence, p.period) != p.occurrence
+                        resolved.row_date(p) != p.occurrence
                         for p in placed
                     ), "precondition: some row day differs from its occurrence"
                 for p in placed:
-                    assert resolved.row_date(p.occurrence, p.period) == (
+                    assert resolved.row_date(p) == (
                         compute_due_date(rule, p.occurrence, p.period)
                     ), name
 

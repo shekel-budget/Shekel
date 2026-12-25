@@ -11,7 +11,8 @@ from app import ref_cache
 from app.enums import AmountSourceEnum, StatusEnum
 from app.exceptions import AmountUnresolvable
 from app.models.amount_ownership import AmountOwnership
-from tests._test_helpers import cover_bare_settled_row, make_every_period_rule, priced_alone
+from tests._events import paid
+from tests._test_helpers import make_every_period_rule, priced_alone
 from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from app.services.row_valuation import settled_contribution
 from app.models.transfer_template import TransferTemplate
@@ -179,21 +180,17 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
         (no ``estimated_amount``) and whose record states ``$412.55``.
         """
         with app.app_context():
-            settled_on = seed_periods[0].start_date
             txn = _make_transaction(
                 seed_user, seed_periods,
-                status_id=ref_cache.status_id(StatusEnum.DONE),
                 amount_ownership=AmountOwnership.derived(
                     ref_cache.amount_source_id(AmountSourceEnum.TEMPLATE),
                 ),
-                settled_on=settled_on,
             )
             db.session.add(txn)
             db.session.flush()
-            # The record is the covering movement (X-bi-4b-1; the one home
-            # since X-bi-4b-2): the stated $412.55, under a plan the row
-            # cannot price itself.
-            cover_bare_settled_row(db.session, txn, "0", submitted="412.55")
+            # The record is the payment: the stated $412.55, under a plan the
+            # row cannot price itself.
+            paid(txn, on=seed_periods[0].start_date, amount=Decimal("412.55"))
 
             assert settled_contribution(txn) == Decimal("412.55")
 

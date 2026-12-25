@@ -7,15 +7,10 @@ import re
 from decimal import Decimal
 from html import unescape
 
-from app import ref_cache
-from app.enums import StatusEnum, TxnTypeEnum
+from app.enums import StatusEnum
 
-from tests._test_helpers import (
-    cover_bare_settled_row,
-    one_off_row_of,
-    settle_day_columns,
-    start_test_pay_list,
-)
+from app.extensions import db as _db
+from tests._test_helpers import add_txn, start_test_pay_list
 
 
 def _shell_autoload_target(html):
@@ -80,7 +75,6 @@ def _seed_taxes_profile(seed_user, db):
     exactly (no rounding residue), no deductions, no pay stub -- so every
     figure ``test_the_taxes_tab.py`` asserts on it is hand-computable from the 2026 law.
     """
-    from app.extensions import db as _db
     from app.models.ref import FilingStatus
     from app.models.salary_profile import SalaryProfile
 
@@ -102,12 +96,11 @@ def _seed_taxes_profile(seed_user, db):
     return profile
 
 
-def _settled_spending_txn(db, seed_user, period, name, category_key,
+def _settled_spending_txn(seed_user, period, name, category_key,
                           estimated, *, actual=None, due_date=None):
     """Create one settled (DONE) expense for the Spending route tests.
 
     Args:
-        db: Database session fixture.
         seed_user: User fixture dict.
         period: The owning pay period.
         name: Transaction name.
@@ -119,27 +112,8 @@ def _settled_spending_txn(db, seed_user, period, name, category_key,
     Returns:
         The flushed :class:`Transaction`.
     """
-    cat = seed_user["categories"].get(category_key)
-    txn = one_off_row_of(
-        period,
-        name=name,
-        amount=Decimal(estimated),
-        user_id=period.user_id,
-        account_id=seed_user["account"].id,
-        scenario_id=seed_user["scenario"].id,
-        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-        category_id=cat.id if cat else None,
-        due_date=due_date,
+    return add_txn(
+        _db.session, seed_user, period, name, estimated, status_enum=StatusEnum.DONE,
+        settled_amount=actual, category_key=category_key, due_date=due_date,
+        settled_on=due_date or period.start_date,
     )
-    txn.status_id = ref_cache.status_id(StatusEnum.DONE)
-    # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-    # record is the covering movement written after the flush (X-bi-4b-2).
-    for _column, _value in settle_day_columns(due_date or period.start_date).items():
-        setattr(txn, _column, _value)
-    db.session.flush()
-    # The record's home is the covering movement (X-bi-4b-1).
-    cover_bare_settled_row(
-        db.session, txn, Decimal(estimated),
-        Decimal(actual) if actual is not None else None,
-    )
-    return txn

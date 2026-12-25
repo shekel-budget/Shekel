@@ -11,9 +11,9 @@ import pytest
 from app.services import pay_period_write
 from app.services.balance_at._cash_fold import assembled_fold
 from app.services.pay_calendar import calendar_for
+from tests._events import bought
 from tests._test_helpers import (
     rhythm_of,
-    add_entry,
     add_txn,
     append_balance_assertion,
     create_envelope_txn,
@@ -240,9 +240,7 @@ class TestThePlannedTier:
             Decimal("200.00"),
         )
         txn.due_date = date(2026, 4, 5)
-        add_entry(
-            db.session, seed_user, txn, Decimal("120.00"), date(2026, 3, 19),
-        )
+        bought(txn, Decimal("120.00"), date(2026, 3, 19))
         mark_purchase_settled(db.session, account, txn.entries[0])
         db.session.commit()
 
@@ -305,9 +303,7 @@ class TestThePlannedTier:
             Decimal("200.00"),
         )
         txn.due_date = date(2026, 4, 5)
-        add_entry(
-            db.session, seed_user, txn, Decimal("120.00"), date(2026, 3, 19),
-        )
+        bought(txn, Decimal("120.00"), date(2026, 3, 19))
         mark_purchase_settled(db.session, account, txn.entries[0])
         db.session.commit()
 

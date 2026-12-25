@@ -12,7 +12,6 @@ from app.models.paycheck_line import PaycheckLine
 from app.models.ref import AccountType, FilingStatus
 from app.models.salary_pay_entry import SalaryPayEntry
 from app.models.salary_profile import SalaryProfile
-from app.models.transaction_entry import TransactionEntry
 from app.models.user import UserSettings
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import PayCadence
@@ -28,13 +27,13 @@ from app.services.retirement_plan import load_retirement_inputs, picture_at
 from app.services.salary_raises import terms_of
 from tests._tax_configs import own_year_rules
 from tests._test_helpers import (
-    figure_source_columns,
     derived_calendar,
     generate_row_of,
     make_expense_template,
     make_investment_account,
     make_salary_profile,
     mark_purchase_settled,
+    purchase_row,
     start_test_pay_list,
 )
 
@@ -245,16 +244,7 @@ def _add_envelope_expense_with_settled_entries_ret(
 
     observed_on = cash_ledger.reconciled_through(account.id).observed_day
     for amt in settled_amounts:
-        entry = TransactionEntry(
-            **figure_source_columns(),
-            transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-            user_id=seed_user["user"].id,
-            amount=amt,
-            description="Confirmed purchase",
-            purchased_on=observed_on,
-        )
-        db_session.add(entry)
-        db_session.flush()
+        entry = purchase_row(txn, amt, observed_on, description="Confirmed purchase")
         mark_purchase_settled(db_session, account, entry)
     return txn
 

@@ -12,6 +12,7 @@ import pytest
 
 from app.services import calendar_service
 from tests._test_helpers import (
+    add_txn,
     create_account_of_type,
     create_savings_account,
     create_transfer,
@@ -20,8 +21,6 @@ from tests._test_helpers import (
     set_default_grid_account,
 )
 from app.services.calendar_service import CalendarAccountNotResolvableError
-
-from ._helpers import _add_transaction
 
 
 class TestTheCalendarReadsTheCashFlowSet:
@@ -336,22 +335,16 @@ class TestMonthEndBalance:
             p6 = seed_periods[6]
             p7 = seed_periods[7]
 
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, p6, "Pay 1", "2000.00",
                 is_income=True, due_date=date(2026, 4, 1),
             )
-            _add_transaction(
-                db.session, seed_user, p6, "Rent", "500.00",
-                due_date=date(2026, 4, 5),
-            )
-            _add_transaction(
+            add_txn(db.session, seed_user, p6, "Rent", "500.00", due_date=date(2026, 4, 5))
+            add_txn(
                 db.session, seed_user, p7, "Pay 2", "2000.00",
                 is_income=True, due_date=date(2026, 4, 13),
             )
-            _add_transaction(
-                db.session, seed_user, p7, "Util", "500.00",
-                due_date=date(2026, 4, 20),
-            )
+            add_txn(db.session, seed_user, p7, "Util", "500.00", due_date=date(2026, 4, 20))
             db.session.commit()
 
             result = calendar_service.get_month_detail(
@@ -404,19 +397,19 @@ class TestMonthEndBalance:
             assert p8.start_date == date(2026, 4, 24)
             assert last_covered_day(p8) == date(2026, 5, 7)
 
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, p7, "Mid-Apr Pay", "1500.00",
                 is_income=True, due_date=date(2026, 4, 13),
             )
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, p7, "Mid-Apr Bill", "200.00",
                 due_date=date(2026, 4, 17),
             )
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, p8, "Late-Apr Pay", "1500.00",
                 is_income=True, due_date=date(2026, 4, 24),
             )
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, p8, "Late-Apr Bill", "200.00",
                 due_date=date(2026, 4, 24),
             )

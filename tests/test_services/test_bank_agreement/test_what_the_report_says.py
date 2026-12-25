@@ -66,10 +66,10 @@ class TestWhichSideRestsOnAnAssumption:
                 lines=[(first, "-40.00"), (second, "-10.00")],
             )
             _settled(
-                db, seed_user, seed_periods[0], "Groceries", "40.00", first,
+                seed_user, seed_periods[0], "Groceries", "40.00", first,
             )
             _settled(
-                db, seed_user, seed_periods[0], "Coffee", "10.00", second,
+                seed_user, seed_periods[0], "Coffee", "10.00", second,
             )
             db.session.commit()
 
@@ -104,7 +104,7 @@ class TestWhichSideRestsOnAnAssumption:
                 lines=[(only, "-40.00")],
             )
             _settled(
-                db, seed_user, seed_periods[0], "Groceries", "40.00", only,
+                seed_user, seed_periods[0], "Groceries", "40.00", only,
             )
             db.session.commit()
 

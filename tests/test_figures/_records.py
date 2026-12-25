@@ -13,8 +13,8 @@ from app.services import carry_forward_service
 from app.services.balance_at import BalanceContext
 from app.utils.dates import add_months
 from tests._cards import add_card
+from tests._events import bought
 from tests._test_helpers import (
-    add_entry,
     add_escrow_line,
     create_account_via_service,
     create_loan_account,
@@ -124,11 +124,11 @@ def _carry_an_envelope(db, seed_user, periods, bills) -> "tuple[int, int]":
         is_envelope=True, account=bills,
     )
     closed, still_open = (generate_row_of(definition, periods[index]) for index in (3, 4))
-    add_entry(db.session, seed_user, closed, Decimal("60.00"), periods[3].start_date)
+    bought(closed, Decimal("60.00"), periods[3].start_date)
     db.session.commit()
     carry_forward_service.carry_forward_unpaid(
         periods[3].id, periods[4].id, seed_user["scenario"].id,
         balance_ctx=BalanceContext.build(seed_user["user"].id),
     )
-    add_entry(db.session, seed_user, still_open, Decimal("50.00"), periods[4].start_date)
+    bought(still_open, Decimal("50.00"), periods[4].start_date)
     return closed.id, still_open.id

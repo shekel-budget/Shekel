@@ -29,7 +29,6 @@ Resolution of the underlying properties is unit-tested in
 tests/test_models/test_transaction_flag_resolution.py.
 """
 import re
-from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -40,9 +39,10 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services.row_valuation import settled_figure
+from app.utils.dates import display_today
 from app.utils.leftover import CHOOSE_WHAT_HAPPENS, ONLY_AN_EXPENSE_HAS_LEFTOVERS
+from tests._events import bought
 from tests._test_helpers import (
-    figure_source_columns,
     leftover_answer_for,
     one_off_row_of,
     resolved_amount,
@@ -73,19 +73,10 @@ def _make_one_off(seed_user, period, *, is_envelope=False, companion_visible=Fal
     return txn
 
 
-def _add_entry(txn, seed_user, amount, description, purchased_on=None):
-    """Attach a debit entry to a transaction directly via ORM."""
-    entry = TransactionEntry(
-        **figure_source_columns(),
-        transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-        user_id=seed_user["user"].id,
-        amount=Decimal(str(amount)),
-        description=description,
-        purchased_on=purchased_on or date.today(),
-    )
-    db.session.add(entry)
+def _add_entry(txn, amount, description):
+    """Record a purchase made today on a transaction, and commit it."""
+    bought(txn, Decimal(amount), display_today(), description=description)
     db.session.commit()
-    return entry
 
 
 # ── F3: purchase tracking on one-offs ────────────────────────────────
@@ -155,8 +146,8 @@ class TestOneOffPurchaseTracking:
                 seed_user, seed_periods_today[0], is_envelope=True,
                 amount="500.00",
             )
-            _add_entry(txn, seed_user, "30.00", "Store A")
-            _add_entry(txn, seed_user, "20.00", "Store B")
+            _add_entry(txn, "30.00", "Store A")
+            _add_entry(txn, "20.00", "Store B")
 
             resp = auth_client.post(f"/transactions/{txn.id}/mark-done")
             assert resp.status_code == 200
@@ -633,7 +624,7 @@ class TestOneOffCompanionVisibility:
                 seed_user, seed_periods_today[0],
                 is_envelope=True, companion_visible=True,
             )
-            _add_entry(txn, seed_user, "25.00", "Lunch")
+            _add_entry(txn, "25.00", "Lunch")
             resp = companion_client.get(f"/transactions/{txn.id}/entries")
             assert resp.status_code == 200
             assert b"Lunch" in resp.data
@@ -648,6 +639,6 @@ class TestOneOffCompanionVisibility:
                 seed_user, seed_periods_today[0],
                 is_envelope=True, companion_visible=False,
             )
-            _add_entry(txn, seed_user, "25.00", "Lunch")
+            _add_entry(txn, "25.00", "Lunch")
             resp = companion_client.get(f"/transactions/{txn.id}/entries")
             assert resp.status_code == 404

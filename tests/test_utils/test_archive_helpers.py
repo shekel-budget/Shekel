@@ -23,7 +23,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum
+from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.models.ref import Status
 from app.models.settled_figure import SettledFigure
 from app.services import transfer_service
@@ -31,6 +31,7 @@ from app.utils.archive_helpers import (
     template_has_paid_history,
     transfer_template_has_paid_history,
 )
+from tests._events import paid
 from tests._test_helpers import (
     create_savings_account,
     generate_row_of,
@@ -50,10 +51,9 @@ def _make_template_with_status_txn(app, db_, seed_user, period, status_name):
     predicate's boolean output without restating account/category/
     scenario plumbing.  The row is the definition's own, written by the
     engine (:func:`generate_row_of`, plan step balance:X-cf) -- which only
-    ever writes Projected -- and the status under test is then laid on it
-    bare, the way the row's readers here meet it.  Resolves Status by name
-    (test scaffolding only -- production code uses cached IDs per
-    CLAUDE.md rule 4 / E-15).
+    ever writes Projected.  Paid is then pressed on it, and any other status
+    laid on it.  Resolves Status by name (test scaffolding only -- production
+    code uses cached IDs per CLAUDE.md rule 4 / E-15).
     """
     status = db_.session.query(Status).filter_by(name=status_name).one()
     template = make_expense_template(
@@ -61,13 +61,16 @@ def _make_template_with_status_txn(app, db_, seed_user, period, status_name):
         name=f"Template-{status_name}",
     )
     txn = generate_row_of(template, period)
-    txn.status_id = status.id
+    if status_name == "Paid":
+        paid(txn)
+    else:
+        txn.status_id = status.id
     db_.session.commit()
     return template, txn
 
 
-def _make_income_template_with_status_txn(app, db_, seed_user, period, status_name):
-    """Create an income template plus its engine-generated row at a status.
+def _make_received_income_template(app, db_, seed_user, period):
+    """Create an income template plus its engine-generated row, Received.
 
     Income templates are the specific case CRIT-05 documents: mark-done
     on an income transaction assigns ``RECEIVED``, the pre-fix
@@ -75,13 +78,11 @@ def _make_income_template_with_status_txn(app, db_, seed_user, period, status_na
     unconditional bulk delete.  Built as the expense pair above is, through
     :func:`make_income_template` and the engine.
     """
-    status = db_.session.query(Status).filter_by(name=status_name).one()
     template = make_income_template(
-        db_.session, seed_user, amount="2000.00",
-        name=f"IncomeTemplate-{status_name}",
+        db_.session, seed_user, amount="2000.00", name="IncomeTemplate-Received",
     )
     txn = generate_row_of(template, period)
-    txn.status_id = status.id
+    paid(txn)
     db_.session.commit()
     return template, txn
 
@@ -136,8 +137,8 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
         predicate must say so.
         """
         with app.app_context():
-            template, _ = _make_income_template_with_status_txn(
-                app, db, seed_user, seed_periods_today[0], "Received",
+            template, _ = _make_received_income_template(
+                app, db, seed_user, seed_periods_today[0],
             )
             assert template_has_paid_history(template.id) is True
 
@@ -165,6 +166,9 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
         archive -- until plan step **balance:X-am** deleted that status, which
         is the second time the settled SET has moved under this predicate
         without it needing an edit: it reads ``Status.is_settled``.
+
+        The status is laid on an EXPENSE by hand: the app settles one to Paid,
+        never Received, and the case above grades the row the app makes.
         """
         with app.app_context():
             template, _ = _make_template_with_status_txn(
@@ -230,8 +234,11 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             template, txn = _make_template_with_status_txn(
-                app, db, seed_user, seed_periods_today[0], "Paid",
+                app, db, seed_user, seed_periods_today[0], "Projected",
             )
+            # Written here: the database lets no hidden row hold a payment, so no
+            # door makes a hidden Paid one.
+            txn.status_id = ref_cache.status_id(StatusEnum.DONE)
             txn.is_deleted = True
             db.session.commit()
             assert template_has_paid_history(template.id) is True

@@ -26,8 +26,8 @@ from app.services.statement_import import last_import_page
 from app.services.statement_match import Tab
 from app.utils.dates import days_in_range, display_today
 from tests._cards import add_card
+from tests._events import bought
 from tests._test_helpers import (
-    add_entry,
     append_balance_assertion,
     create_account_via_service,
     create_settled_cash_transaction,
@@ -96,7 +96,7 @@ class _Errands:
             is_envelope=True, account=self.account,
         ), self.paychecks[paycheck])
         for spent, day in purchases:
-            add_entry(db.session, self.owner, row, Decimal(spent), day)
+            bought(row, Decimal(spent), day)
         return row
 
 

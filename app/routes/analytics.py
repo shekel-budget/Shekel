@@ -310,8 +310,8 @@ def spending_tab():
     only the calendar-month picker (the S-P1 gate ruling).  The default is the
     most recent COMPLETED month (the prior calendar month); a partial current
     month would mislabel an incomplete total.  Forward navigation is capped at
-    the current month, since a measured surface has nothing to show of a
-    future one.
+    the current month: what is already recorded for a later month's plans is
+    shown when that month comes.
 
     Query parameters:
         month: Calendar month 1-12 (default: the prior month), clamped to

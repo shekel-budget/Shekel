@@ -85,9 +85,9 @@ def spent_on(plan: PlanParent) -> Decimal:
 def holds_money(plan: type[Transaction] | type[Transfer]) -> ColumnElement[bool]:
     """Return the clause selecting the plans that money is recorded for.
 
-    A purchase or a payment, dated by the bank or not, whatever became of the plan: hidden ones
-    included, since hiding a plan changes nothing it holds.  One closed at ``$0.00`` holds none
-    (ruling **R-BAL82**).
+    A purchase or a payment, dated by the bank or not, whatever became of the plan.  One closed
+    at ``$0.00`` holds none (ruling **R-BAL82**), and nor does a hidden one, which the database
+    refuses to let hold any (:mod:`app.deleted_row_infrastructure`).
 
     **A transfer answers from its stored figure**, as :func:`spent_on` does: it holds its two
     payments exactly while that figure is above zero.  Written so an open transfer, which

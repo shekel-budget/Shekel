@@ -262,11 +262,11 @@ class ChangeRow:
         current: What was spent in the chosen window (``0`` when nothing).
         prior: What was spent in the prior window (``0`` when nothing).
         delta: ``current - prior`` (signed).
-        is_new: ``True`` when the prior window held NO row for this category
-            -- absence and not a zero total, for the reason
+        is_new: ``True`` when no money was recorded for this category in the
+            prior window -- none, and not a total of zero, for the reason
             :attr:`SpendingItemRow.is_new` states.  A row exists here only
-            because one of the two windows held the category, so the prior
-            window's absence is the whole test.
+            because one of the two windows recorded some, so none in the prior
+            one is the whole test.
     """
 
     category_id: int

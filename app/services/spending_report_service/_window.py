@@ -51,7 +51,7 @@ def _resolve_window(ids: _ScopeIds, window: SpendingWindow) -> _ResolvedWindow:
     A ``"pay_period"`` window resolves to its single period with no date
     span (the period is the window).  A ``"month"`` / ``"year"`` window
     resolves to its calendar span -- the attribution fetch runs on the span
-    itself (:func:`_window_transactions`) -- plus the overlapping periods
+    itself (:func:`_window_expenses`) -- plus the overlapping periods
     as the tracked-window signal.
 
     **The pay-period arm reads the scope's CALENDAR, not the table** (plan

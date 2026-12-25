@@ -26,7 +26,12 @@ from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import SpendingWindow, compute_spending_report
 from tests._cards import add_card
 from tests._events import bought, paid, transferred
-from tests._test_helpers import create_savings_account, create_transfer, one_off_row_of
+from tests._test_helpers import (
+    capture_sql_statements,
+    create_savings_account,
+    create_transfer,
+    one_off_row_of,
+)
 
 from ._helpers import _pp_window
 
@@ -284,3 +289,21 @@ def test_bills_on_time_counts_what_holds_a_payment(seed_user, seed_periods, plan
         "total_bills_paid": 5, "paid_on_time": 4, "paid_late": 1,
         "avg_days_before_due": Decimal("1.20"),
     }
+
+
+def test_the_report_asks_no_more_for_eight_plans_than_for_two(seed_user, seed_periods, plan):
+    """What was recorded for each plan is read for the whole page at once, never plan by plan."""
+    period = seed_periods[0]
+    asked = []
+    for names in (("Groceries", "Dining"), ("Fuel", "Gifts", "Books", "Pets", "Garden", "Toys")):
+        for name in names:
+            bought(plan(period, name, "100.00"), Decimal("10.00"), period.start_date)
+        db.session.commit()
+        report, statements = capture_sql_statements(
+            lambda: _report(seed_user, _pp_window(period)),
+        )
+        asked.append((len(_listed(report)), len(statements)))
+
+    (two, for_two), (eight, for_eight) = asked
+    assert (two, eight) == (2, 8)
+    assert for_eight == for_two

@@ -335,8 +335,6 @@ tests/test_services/test_statement_import/test_remove_line.py
 tests/test_services/test_statement_import/test_undo.py
 tests/test_services/test_statement_match/_builders/_ledger_rows.py
 tests/test_services/test_statement_match/test_a_cards_statement.py
-tests/test_services/test_statement_match/test_a_match_that_moves_a_date.py
-tests/test_services/test_statement_match/test_a_payment_planned_elsewhere_is_named_by_its_bill.py
 tests/test_services/test_statement_match/test_a_transfer_the_act_made.py
 tests/test_services/test_statement_match/test_accept/test_the_purchase_day.py: reads the purchase day the review page offers, the app's own value
 tests/test_services/test_statement_match/test_accept/test_the_settle_day.py
@@ -344,9 +342,7 @@ tests/test_services/test_statement_match/test_accept/test_what_the_door_refuses.
 tests/test_services/test_statement_match/test_bars/test_what_the_screen_shows.py: reads the merchants page's list, whose entries are merchants
 tests/test_services/test_statement_match/test_batch/test_one_envelope_per_answer.py: reads the day a closed envelope keeps, which is no event's
 tests/test_services/test_statement_match/test_candidates.py
-tests/test_services/test_statement_match/test_cash_back_is_matched_to_a_redemption.py
 tests/test_services/test_statement_match/test_cash_back_redemptions.py
-tests/test_services/test_statement_match/test_cash_back_taken_back.py
 tests/test_services/test_statement_match/test_create/test_recording_adds_the_movement.py
 tests/test_services/test_statement_match/test_create/test_the_new_envelope_arm.py
 tests/test_services/test_statement_match/test_create/test_what_the_door_refuses.py
@@ -365,17 +361,14 @@ tests/test_services/test_statement_match/test_filing/test_which_swipes_a_rule_fi
 tests/test_services/test_statement_match/test_income/test_the_deposit_it_records.py
 tests/test_services/test_statement_match/test_income/test_what_it_refuses.py
 tests/test_services/test_statement_match/test_leg_candidates.py
-tests/test_services/test_statement_match/test_locked_read_refresh.py
 tests/test_services/test_statement_match/test_money_in_on_a_card.py
 tests/test_services/test_statement_match/test_money_written_down_on_another_account.py
 tests/test_services/test_statement_match/test_near.py: gives the match page's own rule a day taken from a balance, and stores no row
-tests/test_services/test_statement_match/test_placing.py
 tests/test_services/test_statement_match/test_propose/test_windows.py: gives the match page's own rule a day taken from a balance, and stores no row
 tests/test_services/test_statement_match/test_reads_lineless.py
 tests/test_services/test_statement_match/test_release/test_the_screen_and_the_register.py
 tests/test_services/test_statement_match/test_release/test_what_the_undo_refuses.py
 tests/test_services/test_statement_match/test_release/test_what_the_undo_takes_back.py
-tests/test_services/test_statement_match/test_rows_on_other_accounts.py
 tests/test_services/test_statement_match/test_rules/test_the_merchant_section.py: reads the match page's list of merchants, whose field is also called entries
 tests/test_services/test_statement_match/test_rules/test_the_write_door.py
 tests/test_services/test_statement_match/test_skipping/_helpers.py
@@ -387,7 +380,6 @@ tests/test_services/test_statement_match/test_transfer/test_a_transfer_you_may_a
 tests/test_services/test_statement_match/test_transfer/test_the_paying_day.py
 tests/test_services/test_statement_match/test_transfer/test_the_undo.py
 tests/test_services/test_statement_match/test_transfer/test_what_it_makes.py
-tests/test_services/test_statement_match/test_what_add_refuses.py
 tests/test_services/test_statement_match/test_withdrawal.py
 tests/test_services/test_status_seam.py
 tests/test_services/test_the_entry_doors_ask_the_movement.py

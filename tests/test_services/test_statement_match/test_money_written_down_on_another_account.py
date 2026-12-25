@@ -17,7 +17,7 @@ The seeded bootstrap paycheck runs 2024-01-05 to 2024-01-18.  The figures and
 the names are made up.
 """
 
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -25,7 +25,6 @@ import pytest
 from app.enums import StatementSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from app.services.statement_match import (
     IncomeCreation,
@@ -40,6 +39,7 @@ from app.services.statement_match._pairing import (  # pylint: disable=protected
 from app.services.statement_match._reconcile import (  # pylint: disable=protected-access
     _unexamined,
 )
+from tests._events import events_of, payment_of
 from tests._cards import add_card, add_savings
 from tests._test_helpers import typed
 
@@ -109,10 +109,7 @@ def _spent_in(envelope):
     db.session.flush()
     db.session.expire_all()
     return sorted(
-        (entry.amount, entry.account_id)
-        for entry in db.session.query(TransactionEntry).filter_by(
-            transaction_id=envelope.id,
-        )
+        (one.amount, one.side.account_id) for one in events_of(envelope)
     )
 
 
@@ -141,7 +138,7 @@ class TestOneShopOnTwoAccounts:
         held = held_as(seed_user, own, line)
         reason = refusal_of(press(seed_user, own, into(groceries, line)))
 
-        assert _found(held) == [(logged.id, Decimal("-50.00"), other.name)]
+        assert _found(held) == [(logged.ref, Decimal("-50.00"), other.name)]
         assert held.named_for_merchant == held.inside_destination == ()
         assert (len(held.rows), held.total) == (1, Decimal("-50.00"))
         assert "your records already hold $50.00 leaving" in reason
@@ -214,7 +211,7 @@ class TestOneShopOnTwoAccounts:
 
         held = held_as(seed_user, card, line)
 
-        assert [row.row_id for row in held.rows] == [here.id, there.id]
+        assert [row.row_id for row in held.rows] == [here.ref, there.ref]
         assert held.total == Decimal("-62.00")
         own_row, other_row = (as_reviewed(row) for row in held.rows)
         assert not held.is_answered_by(frozenset({own_row}))
@@ -236,7 +233,7 @@ class TestOneShopOnTwoAccounts:
         line = a_line(seed_user, card)
         db.session.commit()
         [sent] = answered(a_scope(seed_user, card), into(groceries, line))
-        entry_service.update_entry(logged.id, seed_user["user"].id, **edit)
+        entry_service.update_entry(logged.ref, seed_user["user"].id, **edit)
         db.session.commit()
         before = _spent_in(groceries)
 
@@ -277,7 +274,7 @@ class TestASharedEnvelopeIsNoEvidence:
         held = held_as(seed_user, card, line)
 
         if on_the_card:
-            assert [row.row_id for row in held.inside_destination] == [shop.id]
+            assert [row.row_id for row in held.inside_destination] == [shop.ref]
             assert held.on_other_accounts == ()
         else:
             assert held is None
@@ -300,7 +297,7 @@ class TestASharedEnvelopeIsNoEvidence:
         )
 
         if on_the_card:
-            assert [row.row_id for row in held.rows] == [shop.id]
+            assert [row.row_id for row in held.rows] == [shop.ref]
         else:
             assert held is None
 
@@ -352,21 +349,21 @@ class TestWhatCountsForACharge:
     ):
         """To the cent, and a cent either way is not it: recorded or only planned."""
         if kind == "purchase":
-            row = a_purchase(
+            found = a_purchase(
                 seed_user, an_envelope(seed_user, name="Pets"), amount=written,
                 description="weekly shop", purchased_on=DAY,
-            )
+            ).ref
         elif kind == "paid bill":
-            [row] = a_transaction(
+            found = payment_of(a_transaction(
                 seed_user, name="Club dues", amount=written,
                 status=StatusEnum.DONE, settled_on=DAY,
-            ).covering_movements
+            )).ref
         else:
-            row = a_transaction(seed_user, name="Club dues", amount=written)
+            found = a_transaction(seed_user, name="Club dues", amount=written).id
         line = a_line(seed_user, card)
 
         assert _found(held_as(seed_user, card, line)) == ([
-            (row.id, -Decimal(written), seed_user["account"].name),
+            (found, -Decimal(written), seed_user["account"].name),
         ] if asked else [])
 
     def test_a_planned_BILL_named_for_the_merchant_counts_at_any_figure(
@@ -393,7 +390,7 @@ class TestWhatCountsForACharge:
         held = held_as(seed_user, card, line)
 
         assert _found(held) == [
-            (refund.id, Decimal("18.06"), seed_user["account"].name),
+            (refund.ref, Decimal("18.06"), seed_user["account"].name),
         ]
         assert held.total == Decimal("18.06")
 

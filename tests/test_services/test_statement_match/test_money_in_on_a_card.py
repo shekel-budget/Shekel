@@ -22,7 +22,6 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import balance_at, statement_match
 from app.services.balance_at import BalanceContext
 from app.services.entry_service import compute_remaining
@@ -45,6 +44,7 @@ from app.services.statement_match._verbs import (
     TRANSFER_SHUT_PAYMENT_RETURNED,
     Verb,
 )
+from tests._events import all_events, event
 from tests._test_helpers import create_account_of_type, create_transfer
 from tests.test_services.test_statement_match._builders import (
     add_purchase,
@@ -329,7 +329,7 @@ class TestAPaymentIsItsTransfer:
                 )
 
         assert _income_rows() == []
-        assert db.session.query(TransactionEntry).count() == 0
+        assert not all_events()
 
     @pytest.mark.parametrize("answer", ("income", "envelope"))
     def test_a_STORED_rule_files_nothing_for_one(
@@ -357,7 +357,7 @@ class TestAPaymentIsItsTransfer:
 
         assert filing.filed_count == 0
         assert _income_rows() == []
-        assert db.session.query(TransactionEntry).count() == 0
+        assert not all_events()
 
     def test_NEVER_is_the_only_answer_one_takes(
         self, app, db, seed_user, card,
@@ -492,7 +492,7 @@ class TestMoneyOutUnderThePaymentsNameIsAPaymentReturned:
                 )
 
         assert _income_rows() == []
-        assert db.session.query(TransactionEntry).count() == 0
+        assert not all_events()
 
 
 class TestTheTransferTabOfAnOrdinaryLine:
@@ -575,9 +575,9 @@ class TestARefundGoesBackToAnEnvelope:
         db.session.commit()
 
         db.session.expire_all()
-        entry = db.session.get(TransactionEntry, created.entry_id)
-        assert entry.amount == Decimal("-35.00")
-        assert entry.account_id == card.id
+        refund = event(created.entry_id)
+        assert refund.amount == Decimal("-35.00")
+        assert refund.side.account_id == card.id
         assert compute_remaining(
             _BUDGET, db.session.get(Transaction, envelope.id).purchases,
         ) == Decimal("235.00")
@@ -664,7 +664,7 @@ class TestCashBackIsACreditOnTheCard:
                 seed_user, card, line, transaction_id=envelope.id,
             )
 
-        assert db.session.query(TransactionEntry).count() == 0
+        assert not all_events()
 
 
 class TestABankAccountIsUnchanged:

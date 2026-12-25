@@ -89,7 +89,7 @@ class TestTheSettledParentRuleIsTheArithmetic:
         assert status_seam.covered_cash_leg(envelope, envelope.account_id) == Decimal("0.00")
         assert _posted_total(seed_user) == Decimal("822.04")
 
-        entry_service.delete_entry(doomed.id, seed_user["user"].id)
+        entry_service.delete_entry(doomed.ref, seed_user["user"].id)
         db.session.flush()
         db.session.expire(envelope)
 
@@ -119,12 +119,12 @@ class TestTheSettledParentRuleIsTheArithmetic:
         assert [
             (flight.side.id, flight.amount)
             for flight in on_its_way(account_id, scenario_id)
-        ] == [(doomed.id, Decimal("-57.96"))]
+        ] == [(doomed.ref, Decimal("-57.96"))]
 
-        entry_service.delete_entry(doomed.id, seed_user["user"].id)
+        entry_service.delete_entry(doomed.ref, seed_user["user"].id)
         db.session.flush()
 
-        assert db.session.get(TransactionEntry, doomed.id) is None
+        assert db.session.get(TransactionEntry, doomed.ref) is None
         db.session.expire(envelope)
         assert status_seam.covered_cash_leg(envelope, envelope.account_id) == Decimal("0.00")
         assert on_its_way(account_id, scenario_id) == []
@@ -163,9 +163,9 @@ class TestTheSettledParentRuleIsTheArithmetic:
         )
 
         with pytest.raises(ValidationError, match="records a fixed figure"):
-            entry_service.delete_entry(doomed.id, seed_user["user"].id)
+            entry_service.delete_entry(doomed.ref, seed_user["user"].id)
 
-        assert db.session.get(TransactionEntry, doomed.id) is not None
+        assert db.session.get(TransactionEntry, doomed.ref) is not None
 
     def test_a_PROJECTED_parent_is_unaffected(self, app, db, seed_user):
         """The rule speaks only about a settled row; an open one is untouched."""
@@ -175,10 +175,10 @@ class TestTheSettledParentRuleIsTheArithmetic:
         doomed = a_purchase(seed_user, envelope, amount="57.96")
         db.session.flush()
 
-        entry_service.delete_entry(doomed.id, seed_user["user"].id)
+        entry_service.delete_entry(doomed.ref, seed_user["user"].id)
         db.session.flush()
 
-        assert db.session.get(TransactionEntry, doomed.id) is None
+        assert db.session.get(TransactionEntry, doomed.ref) is None
 
 
 class TestTheDeleteRemovesTheRowItWasHANDED:

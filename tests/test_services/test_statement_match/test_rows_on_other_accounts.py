@@ -21,6 +21,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.services.statement_match import RowKind, accept_match, review_set
 from app.services.transaction_service import settle_transaction
+from tests._events import payment_of
 from tests._cards import add_card, add_savings
 from tests._test_helpers import (
     capture_sql_statements,
@@ -94,12 +95,6 @@ def _held(scope):
     }
 
 
-def _payment_of(txn):
-    """Return the one movement holding *txn*'s money."""
-    (payment,) = txn.covering_movements
-    return payment
-
-
 class TestEachKindOfRowIsRead:
     """Purchases, payments, received money and plans, whichever account holds them."""
 
@@ -148,11 +143,11 @@ class TestEachKindOfRowIsRead:
             db.session.commit()
 
             assert _held(a_scope(seed_user, own)) == {
-                (RowKind.PURCHASE, shop.id): (Decimal("-50.00"), other.name),
-                (RowKind.PURCHASE, refund.id): (Decimal("12.00"), other.name),
-                (RowKind.SETTLEMENT, _payment_of(paid).id):
+                (RowKind.PURCHASE, shop.ref): (Decimal("-50.00"), other.name),
+                (RowKind.PURCHASE, refund.ref): (Decimal("12.00"), other.name),
+                (RowKind.SETTLEMENT, payment_of(paid).ref):
                     (Decimal("-80.00"), other.name),
-                (RowKind.SETTLEMENT, _payment_of(received).id):
+                (RowKind.SETTLEMENT, payment_of(received).ref):
                     (Decimal("300.00"), other.name),
                 (RowKind.TRANSACTION, planned.id):
                     (Decimal("-95.00"), other.name),
@@ -194,7 +189,7 @@ class TestEachKindOfRowIsRead:
             scope = a_scope(seed_user)
 
             assert _held(scope) == {}
-            assert (RowKind.SETTLEMENT, _payment_of(hotel).id) in {
+            assert (RowKind.SETTLEMENT, payment_of(hotel).ref) in {
                 (row.kind, row.row_id) for row in scope.candidates.rows
             }
 
@@ -288,7 +283,7 @@ class TestAnAcceptedMatchTakesARowOut:
             )
             db.session.commit()
 
-            assert suggested.id in {
+            assert suggested.ref in {
                 row.row_id for proposal in review_set(a_scope(seed_user)).proposals
                 for row in proposal.rows
             }, "precondition: Checking's page suggests the second shop"
@@ -296,7 +291,7 @@ class TestAnAcceptedMatchTakesARowOut:
                 row_id for kind, row_id in _held(a_scope(seed_user, card))
                 if kind is RowKind.PURCHASE
             }
-            assert purchases == {suggested.id}
+            assert purchases == {suggested.ref}
 
     def test_a_matched_bill_is_out(self, app, db, seed_user):
         """Water, paid from Checking and matched to Checking's line."""
@@ -312,7 +307,7 @@ class TestAnAcceptedMatchTakesARowOut:
                 posted_on=_INSIDE, description="WATER",
             )
             db.session.commit()
-            assert (RowKind.SETTLEMENT, _payment_of(water).id) in _held(
+            assert (RowKind.SETTLEMENT, payment_of(water).ref) in _held(
                 a_scope(seed_user, card),
             )
             scope = a_scope(seed_user)
@@ -422,8 +417,8 @@ class TestThePlansAreTheOnesTheStatementCovers:
             db.session.commit()
 
             assert set(_held(a_scope(seed_user, card))) == {
-                (RowKind.PURCHASE, shop.id),
-                (RowKind.SETTLEMENT, _payment_of(water).id),
+                (RowKind.PURCHASE, shop.ref),
+                (RowKind.SETTLEMENT, payment_of(water).ref),
             }
 
     def test_with_no_line_recorded_no_plan_is_read(self, app, db, seed_user):
@@ -438,7 +433,7 @@ class TestThePlansAreTheOnesTheStatementCovers:
             db.session.commit()
 
             assert set(_held(a_scope(seed_user, card))) == {
-                (RowKind.PURCHASE, shop.id),
+                (RowKind.PURCHASE, shop.ref),
             }
 
     def test_a_plan_nothing_can_price_is_counted_inside_the_span_alone(
@@ -595,14 +590,14 @@ class TestNothingALineMayMatchHoldsOne:
             scope = a_scope(seed_user, card)
             review = review_set(scope)
 
-            assert (RowKind.PURCHASE, shop.id) in _held(scope)
+            assert (RowKind.PURCHASE, shop.ref) in _held(scope)
             assert scope.candidates.rows == []
             assert review.proposals == ()
             assert [one.line_id for one in review.unmatched] == [line.id]
             assert review.held_rows.rows == ()
             (suggested,) = review_set(a_scope(seed_user)).proposals
             assert suggested.lines[0].line_id == on_checking.id
-            assert [row.row_id for row in suggested.rows] == [shop.id]
+            assert [row.row_id for row in suggested.rows] == [shop.ref]
 
     def test_the_accept_door_refuses_one(self, app, db, seed_user):
         """A crafted match of the card's line to Checking's shop changes nothing."""
@@ -612,7 +607,7 @@ class TestNothingALineMayMatchHoldsOne:
             line = _its_line(seed_user, card)
             db.session.commit()
             scope = a_scope(seed_user, card)
-            assert (RowKind.PURCHASE, shop.id) in _held(scope)
+            assert (RowKind.PURCHASE, shop.ref) in _held(scope)
 
             with pytest.raises(ValidationError, match="no longer available to match"):
                 accept_match(

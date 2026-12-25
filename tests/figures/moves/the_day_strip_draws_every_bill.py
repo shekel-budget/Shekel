@@ -6,12 +6,14 @@ No balance or forecast moves, and no report's amount.  What moves:
    paycheck drew the first three bills due on a day, by name, and counted the rest.  It draws them
    all, each with its amount, or with what was spent of it and its amount.  The bills stand in the
    order they did, so on a day with more than three the rest are new, after the third.
-2. **Spending** (ruling#7061, and the Decision on it): each window's report names the cards it is
-   of beside checking, in the order the owner keeps them, or ``none``.
+2. **Spending** (ruling#7061, ruling#7096 and the Decisions on them): each window's report names
+   the cards it is of beside checking, in the order the owner keeps them, or ``none``, and any
+   other account that paid for something in it, which is ``none``.
 
 Not stated here, so a run on a dump holding one fails: an item of a card's dated by the last
 balance typed for that card while its paycheck has not started, which the card's list now offers
-(ruling#7062).
+(ruling#7062); and a bill paid from an account that is not its own, which that account's grid now
+draws and Spending now names (ruling#7096).
 """
 
 from collections import defaultdict
@@ -74,6 +76,7 @@ def expected(figures, records):
     days = _bills_by_day(figures, records, int(checking), [card for card, _ in cards])
     return {
         **figures,
+        **{f"{report}beside_names": "none" for report in reports},
         **{f"{report}card_names": named for report in reports},
         **{page: _redrawn(figures[page], days) for page in _PAGES},
     }

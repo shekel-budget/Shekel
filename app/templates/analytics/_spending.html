@@ -73,9 +73,12 @@
 </div>
 <p class="text-muted small mb-3">
   {#- Checking's cards are named beside it (ruling#7061): checking's name alone
-      stood over a month that was a quarter card spending. -#}
+      stood over a month that was a quarter card spending.  So is any other
+      account that paid one of these bills (ruling#7096). -#}
   {% set cards = report.scope.card_names %}
+  {% set beside = report.scope.beside_names %}
   Spending from {{ report.scope.account_name }}
+  {%- if beside %} and {{ beside | join(" and ") }}{% if cards %},{% endif %}{% endif %}
   {%- if cards %} and on {{ cards | join(" and ") }}{% endif %}, by the month each bill was due.
   {%- if cards %} Paying {{ "the" if cards | length == 1 else "a" }} card isn't counted again.{% endif %}
   {%- if is_current_month %} <span class="fst-italic">{{ month_name }} is still in progress.</span>{% endif %}

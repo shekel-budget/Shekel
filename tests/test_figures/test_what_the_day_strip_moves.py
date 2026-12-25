@@ -96,8 +96,8 @@ def test_the_bills_after_the_third_are_drawn_and_the_cards_are_named(db, figures
         **dict.fromkeys(_PAGES, (
             "752.62, 85.00, 300.00, 50.00, 120.00, 60.00, 900.00, 75.00, 40.00, 402.62"
         )),
-        f"{_JANUARY}/scope/card_names": "Store; Visa",
-        f"{_YEAR}/scope/card_names": "Store; Visa",
+        f"{_JANUARY}/scope/beside_names": "none", f"{_JANUARY}/scope/card_names": "Store; Visa",
+        f"{_YEAR}/scope/beside_names": "none", f"{_YEAR}/scope/card_names": "Store; Visa",
     }
 
 
@@ -112,7 +112,8 @@ def test_with_no_card_and_no_crowded_day_the_dashboard_stays(db, seed_user, tmp_
 
     assert done.returncode == 0, done.stderr
     assert json.loads(written.read_text(encoding="utf-8")) == {
-        **figures, f"{_JANUARY}/scope/card_names": "none",
+        **figures, f"{_JANUARY}/scope/beside_names": "none",
+        f"{_JANUARY}/scope/card_names": "none",
     }
 
 

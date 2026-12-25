@@ -332,13 +332,18 @@ class SpendingScope:
             member whose balance every other cash-flow surface renders.
         account_name: That account's display name (the on-screen scope
             label the audit's cross-cutting fix requires).
-        card_names: What the owner calls each card the report reads beside it, so
-            the page names every account its figures are of (**ruling#7061**).
+        beside_names: What the owner calls each account, no card, that paid for
+            something in the window beside the set's own: Savings, where it paid a
+            checking bill (**ruling#7096**).  Usually none.
+        card_names: What the owner calls each card the report reads beside checking
+            (**ruling#7061**), and after them an archived one the window holds a
+            purchase on.
         window_label: The human window label (e.g. ``"January 2026"``).
     """
 
     account_id: int
     account_name: str
+    beside_names: tuple[str, ...]
     card_names: tuple[str, ...]
     window_label: str
 

@@ -422,7 +422,7 @@ class TestSpending:
         report, _ = spent
         assert _under(report, "scope") == {
             "account_id": str(world.checking), "account_name": "Checking",
-            "card_names": "none",
+            "beside_names": "none", "card_names": "none",
             "window_label": _paycheck_called(world.paydays[1]),
         }
 

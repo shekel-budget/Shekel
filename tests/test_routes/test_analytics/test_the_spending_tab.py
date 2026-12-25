@@ -3,7 +3,8 @@
 import html as html_lib
 from decimal import Decimal
 
-from tests._events import bought
+from tests._cards import add_card, add_savings
+from tests._events import bought, paid
 from tests._test_helpers import (
     add_txn,
     create_account_of_type,
@@ -303,6 +304,74 @@ class TestSpendingTab:
                 "Spending from Checking and on Amex and Capital One, by the month each "
                 "bill was due. Paying a card isn't counted again."
             )
+
+    def test_spending_tab_scope_names_savings_in_the_month_it_paid(
+        self, app, auth_client, seed_user, seed_periods, db,
+    ):
+        """A $920.00 checking bill Savings paid in January (**ruling#7096**).
+
+        January names Savings beside Checking, whose money it was not; February, which
+        Savings paid nothing of, reads as it did.  With a card the sentence names all three.
+        """
+        with app.app_context():
+            savings = add_savings(seed_user, observed_on=seed_periods[0].start_date)
+            tires = add_txn(
+                db.session, seed_user, seed_periods[0], "Tires", "920.00",
+                category_key="Car Payment", due_date=seed_periods[1].start_date,
+            )
+            paid(tires, on=seed_periods[1].start_date, account=savings)
+            db.session.commit()
+
+            january, february = (
+                auth_client.get(
+                    f"/analytics/spending?year=2026&month={month}",
+                    headers={"HX-Request": "true"},
+                ) for month in (1, 2)
+            )
+
+            assert "$920.00" in january.get_data(as_text=True)
+            assert _scope_line(january) == (
+                "Spending from Checking and Savings, by the month each bill was due."
+            )
+            assert _scope_line(february) == (
+                "Spending from Checking, by the month each bill was due."
+            )
+
+            add_card(seed_user, "Capital One")
+            db.session.commit()
+
+            assert _scope_line(auth_client.get(
+                "/analytics/spending?year=2026&month=1", headers={"HX-Request": "true"},
+            )) == (
+                "Spending from Checking and Savings, and on Capital One, by the month each "
+                "bill was due. Paying the card isn't counted again."
+            )
+
+    def test_spending_tab_scope_names_an_archived_card_in_the_month_it_was_used(
+        self, app, auth_client, seed_user, seed_periods, db,
+    ):
+        """$40.00 of a checking envelope bought on the Visa in January, the Visa archived since."""
+        with app.app_context():
+            visa = add_card(seed_user)
+            groceries = create_envelope_txn(
+                seed_user, db.session, seed_periods[0], "Weekly Shop", Decimal("200.00"),
+            )
+            bought(groceries, Decimal("40.00"), seed_periods[0].start_date, account=visa)
+            visa.is_active = False
+            db.session.commit()
+
+            january, february = (
+                _scope_line(auth_client.get(
+                    f"/analytics/spending?year=2026&month={month}",
+                    headers={"HX-Request": "true"},
+                )) for month in (1, 2)
+            )
+
+            assert january == (
+                "Spending from Checking and on Visa, by the month each bill was due. "
+                "Paying the card isn't counted again."
+            )
+            assert february == "Spending from Checking, by the month each bill was due."
 
     def test_an_open_envelope_counts_and_nothing_says_settled(
         self, app, auth_client, seed_user, seed_periods, db,

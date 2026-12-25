@@ -130,6 +130,7 @@ from app.services import (
 )
 from app.services.match_press import Press
 from app.services.match_withdrawal import MatchWithdrawal
+from app.services.money_moved import purchases_of, recorded_for
 from app.services.transaction_service._row_rules import deletion_refusal
 from app.utils.balance_predicates import is_projected
 
@@ -270,9 +271,9 @@ def _purchase_ids(txn: Transaction) -> "frozenset[int]":
         txn: The row being deleted, or offered for it.
 
     Returns:
-        ``Transaction.purchases``' ids.
+        The ids the purchase list names them by.
     """
-    return frozenset(entry.id for entry in txn.purchases)
+    return frozenset(purchase.side.id for purchase in purchases_of(txn))
 
 
 def _refuse_unnamed_purchases(
@@ -315,13 +316,14 @@ def _refuse_unnamed_purchases(
         return purchase_ids
     facts = "Nothing was saved: this page was out of date."
     unnamed = [
-        entry for entry in txn.purchases if entry.id not in purchases_named
+        purchase for purchase in purchases_of(txn)
+        if purchase.side.id not in purchases_named
     ]
     if unnamed:
         listed = "; ".join(
-            f"{entry.description}, {entry.purchased_on.month}/"
-            f"{entry.purchased_on.day}"
-            for entry in unnamed
+            f"{purchase.name}, {purchase.happened.day.month}/"
+            f"{purchase.happened.day.day}"
+            for purchase in unnamed
         )
         facts += (
             f" {txn.name} now holds {len(unnamed)} purchase"
@@ -421,7 +423,7 @@ def delete_transaction(
     # On both arms (rulings R-CC75, R-CC84): a tombstone keeps its place in
     # the table and nothing it held, and counts as gone.
     withdrawn = money_writer.remove(
-        [entry.id for entry in txn.entries], owner_id,
+        [share.side.id for share in recorded_for(txn)], owner_id,
         because=money_writer.LEFT_THE_BOOKS, press=press, plans_leaving=[txn],
     )
 

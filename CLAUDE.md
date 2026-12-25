@@ -203,7 +203,7 @@ flask run                                  # fallback: a host process, outside t
 ./scripts/test.sh tests/path/test_file.py::test_name -v
 
 # Lint: the gate CI runs
-pylint app/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-unclassified-fenced-export,shekel-private-module-import
+pylint app/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import
 
 # Migrations
 flask db migrate -m "description"

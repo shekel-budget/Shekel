@@ -41,6 +41,7 @@ from app.services.card_item import (
 )
 from app.services.entry_service._refusals import hand_purchase_refusal
 from app.services.match_withdrawal import MatchWithdrawal
+from app.services.money_moved import purchases_of
 
 
 @dataclass(frozen=True)
@@ -135,5 +136,8 @@ def purchase_removals(
         in *rows*.
     """
     return match_withdrawal.pending_for_each(
-        {entry.id: [entry.id] for row in rows for entry in row.purchases},
+        {
+            purchase.side.id: [purchase.side.id]
+            for row in rows for purchase in purchases_of(row)
+        },
     )

@@ -20,6 +20,7 @@ from sqlalchemy.orm import selectinload
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.services._recurrence_common import holds_a_note
 from app.services.balance_at import definition_due_dates
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import occurrences, recurrence_spec, resolve
@@ -72,8 +73,9 @@ def count_lost_items(
 
     A row needs the owner's confirmation before its paycheck goes when no rule would
     write it back as it stands: a hand-entered row or one of a definition with no cadence
-    (``recurs`` is ``False``), a manual override, one an envelope of another paycheck was
-    carried into (plan step ``balance:X-ax``), one with a deliberate non-Projected status
+    (``recurs`` is ``False``), a manual override, one the owner wrote a note on, one an
+    envelope of another paycheck was carried into (plan step ``balance:X-ax``), one with a
+    deliberate non-Projected status
     (Cancelled: settled rows, and any holding a payment or purchase, are already
     hard-locked upstream), or one on a date its schedule does not give it
     (:class:`_GivenDates`).
@@ -81,6 +83,10 @@ def count_lost_items(
     **Both tables LOAD their rows and ask each one** rather than restating "no rule would
     write it back" as a ``WHERE`` (finding **BAL-492**: the SQL said ``template_id IS
     NULL`` and counted a rule-less definition's row regenerable).  A transfer counts once.
+
+    **A bill the owner deleted is not counted** (a Decision on step#5216): the count is of
+    items they would lose, and that one comes back instead, wherever paychecks added later
+    reach it.  Step#5217 stores the deletion with the schedule (finding#6270).
 
     Args:
         calendar: The owner's calendar as it stands, before anything goes.
@@ -104,9 +110,9 @@ def count_lost_items(
 
 
 def regenerable(row: Transaction | Transfer) -> bool:
-    """Return whether regeneration would write *row* back at the price it has.
+    """Return whether regeneration would write *row* back as it stands.
 
-    A Projected row of a repeating definition that is not an override and that no envelope
+    A Projected row of a repeating definition its owner never changed and that no envelope
     was carried into: the rule both destructive gates ask, stated once.  **A carry is not
     regenerable** (plan step ``balance:X-ax``, **ruling#3979**): a rule writes the row back
     at its own price, so the money rolled over from another paycheck would leave the plan
@@ -142,15 +148,19 @@ def as_its_rule_wrote_it(row: Transaction | Transfer) -> bool:
     gone from the paycheck is not asked about: nothing is left there for it to speak of,
     and no screen shows it to be taken back (a Decision on step#6530).
 
+    **So is a row they wrote a note on** (a Decision on step#5216): the note is on the row
+    alone, so the one written back comes without it.
+
     Args:
         row: A live ``Transaction`` or ``Transfer``.
 
     Returns:
-        ``True`` for a Projected row of a repeating definition that is no override and has
-        no choice of its own for money left over.
+        ``True`` for a Projected row of a repeating definition that is no override, holds
+        no note and has no choice of its own for money left over.
     """
     chosen = isinstance(row, Transaction) and row.leftover_choice_in_force is not None
-    return row.recurs and not row.is_override and is_projected(row) and not chosen
+    changed = row.is_override or chosen or holds_a_note(row)
+    return row.recurs and is_projected(row) and not changed
 
 
 @dataclass(frozen=True)

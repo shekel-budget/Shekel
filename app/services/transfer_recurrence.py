@@ -53,7 +53,7 @@ from app.models.amount_ownership import AmountOwnership
 from app.models.transfer import Transfer
 from app.services.amount_ownership import derived_ownership
 from app.services.balance_at import BalanceContext
-from app.services._recurrence_common import log_resource_access_denied
+from app.services._recurrence_common import holds_a_note, log_resource_access_denied
 from app.services._recurrence_maintain import PlacedRow, classify_unruled_work
 from app.services._template_rows import row_selector_for
 from app.services.card_row_dates import RowDates, RowDating
@@ -559,11 +559,7 @@ def rows_holding_owner_records(existing) -> "set[int]":
     Returns:
         The subset of their ids that hold a note.
     """
-    # A whitespace-only note is not a record worth blocking an edit over.
-    return {
-        xfer.id for xfer in existing
-        if xfer.notes is not None and xfer.notes.strip()
-    }
+    return {xfer.id for xfer in existing if holds_a_note(xfer)}
 
 
 def _rows_the_definition_reattributes(existing, template) -> "set[int]":

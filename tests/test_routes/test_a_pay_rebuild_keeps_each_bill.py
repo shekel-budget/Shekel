@@ -34,7 +34,7 @@ from tests._test_helpers import (
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests.test_routes.test_a_change_of_rhythm import _made
 from tests.test_routes.test_a_line_re_dated import _monthly, _pay, _re_date, _rows
-from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete, _type_over
+from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete, _save, _type_over
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 from tests.test_routes.test_card_repeating_row_moved import _move, _row_of
 from tests.test_routes.test_card_row_with_no_date import _held_at
@@ -52,6 +52,7 @@ _MAR_2 = date(2026, 3, 2)
 _MAR_13 = date(2026, 3, 13)
 _MAR_16 = date(2026, 3, 16)
 _MAR_30 = date(2026, 3, 30)
+_APR_10 = date(2026, 4, 10)
 _APR_13 = date(2026, 4, 13)
 
 
@@ -489,6 +490,23 @@ class TestAnEndDate:
         assert _line(bill) == _on_its_payday((1, _JAN_16), (2, _JAN_30), (3, _FEB_27))
 
 
+def _write_a_note(client, row, note):
+    """Type *note* in *row*'s popover, changing nothing else."""
+    response = _save(client, row, notes=note)
+    assert response.status_code == 200, response.data[:400]
+    db.session.refresh(row)
+    assert (row.notes, row.is_override) == (note, False)
+
+
+def _drop_april(client, paychecks, change, **typed):
+    """Post *change*, either of the two that leave no paycheck reaching April."""
+    if change == "a rebuild":
+        return _post_rebuild(client, _FEB_2, num_periods="3", **typed)
+    return client.post("/pay-periods/truncate", data={
+        "keep_through_period_id": str(paychecks[4].id), **typed,
+    })
+
+
 class TestWhatIsLost:
     """The page counts only what a change really loses (ruling#6242)."""
 
@@ -533,9 +551,39 @@ class TestWhatIsLost:
     ):
         """Three paychecks from Feb 2 end Mar 15: of the bills past it one was typed over."""
         bill = _by_paycheck(seed_user, kind, _JAN_16)
-        _type_over(auth_client, _row_of(bill, date(2026, 4, 10)), "75.00")
+        _type_over(auth_client, _row_of(bill, _APR_10), "75.00")
 
         assert _asked_about(_post_rebuild(auth_client, _FEB_2, num_periods="3")) == 1
+
+    @pytest.mark.parametrize("change", ["a rebuild", "removing later paychecks"])
+    def test_a_bill_with_a_note_is_counted_where_it_goes(
+        self, auth_client, seed_user, seed_periods, kind, change,
+    ):
+        """Three paychecks from Feb 2 end Mar 15, and so does keeping up to Feb 27's.
+
+        Apr 10's goes with its note, once the owner agrees.  Before, nothing was asked.
+        """
+        bill = _by_paycheck(seed_user, kind, _JAN_16)
+        _write_a_note(auth_client, _row_of(bill, _APR_10), "Ask about the refund")
+        before = _line(bill)
+
+        assert _asked_about(_drop_april(auth_client, seed_periods, change)) == 1
+        assert _line(bill) == before
+
+        agreed = _drop_april(auth_client, seed_periods, change, confirm_discard="true")
+        assert agreed.status_code == 302
+        assert _APR_10 not in [day for _place, day, _payday in _line(bill)]
+
+    @pytest.mark.parametrize("change", ["a rebuild", "removing later paychecks"])
+    def test_a_note_of_spaces_is_no_note(
+        self, auth_client, seed_user, seed_periods, kind, change,
+    ):
+        """Nothing is asked, as an edit of the bill asks nothing over one."""
+        bill = _by_paycheck(seed_user, kind, _JAN_16)
+        _row_of(bill, _APR_10).notes = "  "
+        db.session.commit()
+
+        assert _drop_april(auth_client, seed_periods, change).status_code == 302
 
     def test_removing_later_paychecks_counts_a_bill_only_its_row_holds(
         self, auth_client, seed_user, seed_periods, kind,
@@ -558,7 +606,26 @@ class TestWhatIsLost:
 
 
 class TestTheOtherDoors:
-    """A line starts where it does through every change of the paydays."""
+    """What changing the first paychecks does to the bills in them and after them."""
+
+    @pytest.mark.parametrize("note, goes", [("Ask about the refund", False), ("  ", True)])
+    def test_the_first_paychecks_stay_while_one_holds_a_bill_with_a_note(
+        self, auth_client, seed_user, seed_periods, note, goes,
+    ):
+        """A note is something the owner entered, so the bill holding one is named (ruling#544)."""
+        bill = _by_paycheck(seed_user, "bill", _JAN_2)
+        noted = _row_of(bill, _JAN_2)
+        noted.notes = note
+        db.session.commit()
+        named = bill.name
+
+        said = auth_client.post("/pay-periods/remove-earlier", data={
+            "start_from_period_id": str(seed_periods[1].id),
+        }, follow_redirects=True).get_data(as_text=True)
+
+        refusal = f"The 2026-01-02 paycheck holds 1 item you entered or changed ({named})."
+        assert (refusal in said) is not goes
+        assert (_JAN_2 not in _paydays().values()) is goes
 
     def test_removing_the_first_paychecks_leaves_the_later_bills_their_places(
         self, auth_client, seed_user, seed_periods,

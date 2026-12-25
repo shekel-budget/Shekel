@@ -37,6 +37,7 @@ from sqlalchemy import select, union
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
+from app.services._recurrence_common import holds_a_note
 from app.services.recurrence_engine._amounts import (
     _derive_row_fields,
     _derive_unruled_fields,
@@ -246,12 +247,7 @@ def rows_holding_owner_records(existing) -> set[int]:
             Transaction.rolled_into_id.in_(ids),
         ),
     )))
-    for row in existing:
-        # ``notes`` is free text the owner typed and no writer derives; a
-        # whitespace-only note is not a record worth blocking an edit over.
-        if row.notes is not None and row.notes.strip():
-            holding.add(row.id)
-    return holding
+    return holding | {row.id for row in existing if holds_a_note(row)}
 
 
 

@@ -22,11 +22,10 @@ from app.services import (
     transaction_service,
 )
 from app.services.cash_ledger import account_opening_fact
-from app.services.settle_day import SettleDay
 from app.services.transaction_service import settle_transaction
 from tests._cards import add_savings
 from tests._events import event_of, in_balance, shown
-from tests._test_helpers import typed
+from tests._test_helpers import an_entered_day, typed
 from tests.test_services.test_reconcile_service._helpers import _statement
 # Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
 # line and a bill as the statement-match suites do.
@@ -67,7 +66,7 @@ class TestTheBooksBoundaryIsTheTendersAccounts:
             savings = add_savings(seed_user)
             savings_opening = account_opening_fact(savings.id).opened_on
             assert savings_opening > account_opening_fact(seed_user["account"].id).opened_on
-            that_day = SettleDay(day=savings_opening, basis=SettledDayBasisEnum.ENTERED)
+            that_day = an_entered_day(savings_opening)
 
             on_checking = _hotel_bill(seed_user, seed_periods[0])
             settle_transaction(on_checking, settle_day=that_day)
@@ -95,9 +94,7 @@ class TestTheBooksBoundaryIsTheTendersAccounts:
             savings_opening = account_opening_fact(savings.id).opened_on
             txn = _hotel_bill(seed_user, seed_periods[0])
             settle_transaction(
-                txn, settle_day=SettleDay(
-                    day=savings_opening, basis=SettledDayBasisEnum.ENTERED,
-                ),
+                txn, settle_day=an_entered_day(savings_opening),
             )
             status_seam.record_clearing(txn, _latest_anchor(checking.id).id)
             db.session.commit()
@@ -132,10 +129,8 @@ class TestTheBooksBoundaryIsTheTendersAccounts:
         with app.app_context():
             savings = add_savings(seed_user)
             savings_opening = account_opening_fact(savings.id).opened_on
-            on_the_opening = SettleDay(day=savings_opening, basis=SettledDayBasisEnum.ENTERED)
-            the_day_after = SettleDay(
-                day=savings_opening + _ONE_DAY, basis=SettledDayBasisEnum.ENTERED,
-            )
+            on_the_opening = an_entered_day(savings_opening)
+            the_day_after = an_entered_day(savings_opening + _ONE_DAY)
 
             txn = _hotel_bill(seed_user, seed_periods[0])
             settle_transaction(txn, settle_day=on_the_opening)
@@ -219,9 +214,7 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
 
             transaction_service.apply_requested_status(
                 txn, txn.status_id,
-                settle_day=SettleDay(
-                    day=moved_to, basis=SettledDayBasisEnum.ENTERED,
-                ),
+                settle_day=an_entered_day(moved_to),
             )
             db.session.commit()
 

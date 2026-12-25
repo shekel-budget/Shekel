@@ -12,13 +12,11 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.services import transaction_service
-from app.services.settle_day import SettleDay
 from app.services.statement_match import accept_match, matched_subjects
 from tests._cards import add_card
-from tests._test_helpers import leave_a_kept_payment
+from tests._test_helpers import an_entered_day, leave_a_kept_payment
 
 # Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
 # line, a scope and an accepted act as the app does (``test_statement_reconcile``'s).
@@ -52,7 +50,7 @@ def matched_and_reverted(seed_user, *, card=True):
     txn = a_transaction(seed_user, name="Hotel", amount="120.00")
     db.session.commit()
     transaction_service.settle_transaction(
-        txn, settle_day=SettleDay(day=bank_day, basis=SettledDayBasisEnum.ENTERED),
+        txn, settle_day=an_entered_day(bank_day),
     )
     db.session.commit()
     line = a_bank_line(

@@ -114,9 +114,8 @@ def card_payments_through(
     it takes in after, which pays it.  Its rows are the Recurring page's
     (:func:`next_card_payment`), each split by the fold's own day the card
     takes it in, the day its running total steps by it
-    (:class:`~._statements_due.PaymentsThrough`), and only then read a day at
-    a time: two rows dated one day can part there, and each side states its
-    own.
+    (:class:`~._statements_due.PaymentsThrough`), and then read a day at a
+    time.
 
     Args:
         template: The definition, carrying card-payment settings.

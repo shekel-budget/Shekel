@@ -9,8 +9,8 @@ day the owner types moves it.
 **The one example**, the ruling's: $800 on the card Jan 3, on a card whose books
 open Jan 1, closing on the 5th and falling due on the 27th.  $200 is sent to it
 dated Jan 5.  On Jan 6 the card's website says $600 and the card is trued up to it.
-Then the $200 is marked.  The card owes 800 - 200 = $600.00 from Jan 5 whether the
-$200 is marked or not (ruling#2963), and the Jan 27 payment asks $600.00.
+Then the $200 is marked.  The card owes 800 - 200 = $600.00 from Jan 5, and the Jan 27
+payment asks $600.00.  Until it is marked the $200 is still to come (ruling#6503).
 **Paydays are Jan 2, Jan 16, Jan 30, Feb 13 and Feb 27.**  Checking opens at
 $1,000.00.
 
@@ -91,9 +91,15 @@ def _settle(transfer):
     db.session.commit()
 
 
-def _match_line_on_checking(seed_user, transfer, day, *, amount="200.00"):
-    """Match *transfer* to the line of *amount* leaving checking that its bank posted on *day*."""
-    shown(transfer, -Decimal(amount), day, account=seed_user["account"])
+def _match_line_on_checking(seed_user, transfer, day, *, amount="200.00", already_in=None):
+    """Match *transfer* to the line of *amount* leaving checking that its bank posted on *day*.
+
+    *already_in* is what the page asks of a line from the card balance's day or later:
+    whether that balance had the payment (ruling#6760).
+    """
+    shown(
+        transfer, -Decimal(amount), day, account=seed_user["account"], already_in=already_in,
+    )
     db.session.commit()
 
 
@@ -132,7 +138,7 @@ def _mark(door, monkeypatch, seed_user, transfer):
         assert _tick(_statement(seed_user, checking), transfers={transfer.id}) == 1
         return _JAN_20, ASSERTED
     if door == "matched to checking's Jan 7 bank line":
-        _match_line_on_checking(seed_user, transfer, _JAN_7)
+        _match_line_on_checking(seed_user, transfer, _JAN_7, already_in=True)
         return _JAN_7, OBSERVED
     freeze_today(monkeypatch, _JAN_8)
     _settle(transfer)
@@ -157,14 +163,13 @@ class TestHoweverItIsMarked:
         $400.00 from the day checking was marked, and $400.00 on Jan 27.
         """
         card, template, transfer = _example(seed_user, seed_periods)
-        days = (_JAN_4, _JAN_5, _JAN_6, _JAN_8, _JAN_19, _JAN_21)
-        expected = [Decimal("-800.00")] + [Decimal("-600.00")] * 5
-        assert [_card_at(seed_user, card, day) for day in days] == expected
-        assert _price(template, _JAN_27, _JAN_21) == Decimal("600.00")
 
         _mark(door, monkeypatch, seed_user, transfer)
 
-        assert [_card_at(seed_user, card, day) for day in days] == expected
+        days = (_JAN_4, _JAN_5, _JAN_6, _JAN_8, _JAN_19, _JAN_21)
+        assert [_card_at(seed_user, card, day) for day in days] == (
+            [Decimal("-800.00")] + [Decimal("-600.00")] * 5
+        )
         assert _price(template, _JAN_27, _JAN_21) == Decimal("600.00")
 
     def test_each_side_records_its_own_day(
@@ -213,7 +218,7 @@ class TestWhatStillMovesIt:
     def test_a_day_typed_for_the_card_is_the_cards(self, seed_user, seed_periods):
         """Jan 7 typed in the card's box after checking's bank line: the card's own day."""
         card, _, transfer = _example(seed_user, seed_periods)
-        _match_line_on_checking(seed_user, transfer, _JAN_8)
+        _match_line_on_checking(seed_user, transfer, _JAN_8, already_in=True)
 
         _type_its_day(transfer, card.id, _JAN_7)
 

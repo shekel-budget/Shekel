@@ -16,7 +16,6 @@ from app.services import entry_service, row_valuation, status_seam, transaction_
 from app.services.money_moved import DayKnown, HappenedDay, moved_on, share_of
 from app.services.cash_ledger._amounts import _entry_aware_amount
 from app.services.entry_service import EntryDetails
-from app.services.settle_day import SettleDay
 from app.services.transaction_service._row_rules import settles_from_entries
 from app.services.transaction_service import settle_from_entries
 from tests._events import in_balance
@@ -25,6 +24,7 @@ from tests._ledger_reads import (
     linked_key_of,
 )
 from tests._test_helpers import (
+    an_entered_day,
     capture_sql_statements,
     create_savings_account,
     planted_basis,
@@ -80,7 +80,7 @@ class TestASettleWritesTheMovementItRecords:
             opened = seed_periods[0].start_date
             bank_day = opened + timedelta(days=5)
             txn = _bill(seed_user, seed_periods[0])
-            _settle(txn, settle_day=SettleDay(bank_day, SettledDayBasisEnum.ENTERED))
+            _settle(txn, settle_day=an_entered_day(bank_day))
             movement = _only_movement(txn)
             movement.purchased_on = opened + timedelta(days=2)
             db.session.commit()
@@ -374,18 +374,14 @@ class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             first_day = seed_periods[0].start_date
-            _settle(txn, settle_day=SettleDay(
-                day=first_day, basis=SettledDayBasisEnum.ENTERED,
-            ))
+            _settle(txn, settle_day=an_entered_day(first_day))
             db.session.flush()
             assert _only_movement(txn).purchased_on == first_day
             _revert(txn)
             db.session.flush()
 
             later = first_day + timedelta(days=3)
-            _settle(txn, settle_day=SettleDay(
-                day=later, basis=SettledDayBasisEnum.ENTERED,
-            ))
+            _settle(txn, settle_day=an_entered_day(later))
             db.session.flush()
 
             movement = _only_movement(txn)

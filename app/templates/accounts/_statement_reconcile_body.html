@@ -524,14 +524,18 @@
      answer with the pane collapsed, taking the owner out of the card they
      were working in -- and with scripting off, re-opening it is a second
      navigation.  `url_for` drops a None argument, so the ordinary render
-     posts the plain URL. #}
-  {% set open_line = page.opened.line.line_id if page.opened else none %}
+     posts the plain URL.
+
+     THE BROWSER REFILLS NOTHING HERE (step#4991).  Each pick on a card asks
+     the server what goes with it, so after Back a card opens as it is drawn:
+     a pick put back alone would sit beside the answers for another one. #}
+  {% set open_line = page.opened.asked %}
   <form method="post"
         action="{{ url_for('accounts.apply_statement_reconcile', account_id=account.id, open=open_line) }}"
         hx-post="{{ url_for('accounts.apply_statement_reconcile', account_id=account.id, open=open_line) }}"
         hx-target="#statement-reconcile-body"
         hx-swap="outerHTML show:top"
-        hx-disabled-elt="find button[type=submit]"
+        hx-disabled-elt="find button[type=submit]" autocomplete="off"
         data-rec-form>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     {# ONE reader for both methods (``_requested_tab``): the GET carries the
@@ -547,7 +551,7 @@
     </div>
     {% endif %}
     {% for card in section.cards %}
-    {{ line_card(account, card, categories, page.tab, page.opened) }}
+    {{ line_card(account, card, categories, page.tab, page.opened.of(card.line.line_id)) }}
     {% endfor %}
     {% if section.withheld %}
     <p class="small text-body-secondary">

@@ -19,7 +19,7 @@ from app.services import statement_match
 from app.services.amount_ownership import derived_ownership
 from app.services.settle_day import SettleDay, recorded_settle_day
 from app.services.template_amount_service import amount_versions
-from tests._test_helpers import transfer_amount
+from tests._test_helpers import an_observed_day, transfer_amount
 
 from .._builders import a_scope, a_submission, an_assertion
 from ._helpers import (
@@ -187,7 +187,7 @@ class TestItsTwoSides:
         (transfer,) = transfers_of(seed_user)
         assert recorded_settle_day(
             side_record(transfer, seed_user["account"]),
-        ) == SettleDay(day=line.posted_on, basis=SettledDayBasisEnum.OBSERVED)
+        ) == an_observed_day(line.posted_on)
 
     def test_the_other_side_BORROWS_it(self, app, db, seed_user):
         """Nobody has read Savings' statement, so its side borrows Checking's day."""
@@ -331,9 +331,7 @@ class TestTheOtherAccountsLine:
 
         assert transfers_of(seed_user) == [transfer]
         assert len(definitions_of(seed_user)) == 1
-        assert recorded_settle_day(side_record(transfer, savings)) == SettleDay(
-            day=arrived, basis=SettledDayBasisEnum.OBSERVED,
-        )
+        assert recorded_settle_day(side_record(transfer, savings)) == an_observed_day(arrived)
         # Checking's side keeps its own bank day.
         assert side_record(transfer, seed_user["account"]).settled_on == (
             a_day(seed_user)

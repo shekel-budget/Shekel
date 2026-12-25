@@ -233,7 +233,7 @@ def test_an_edit_form_opens_on_what_is_stored(auth_client, db, seed_user, seed_p
 
 
 def test_a_new_category_is_filed_under_the_group_shown(auth_client, db, seed_user):
-    """The dropdown posts nothing: a hidden box does, and it holds the group the dropdown shows."""
+    """The dropdown opens on its first group and posts that one."""
     db.session.add_all(
         Category(user_id=seed_user["user"].id, group_name=group, item_name="Anything")
         for group in ("Zoo", "aardvarks", "Boats")

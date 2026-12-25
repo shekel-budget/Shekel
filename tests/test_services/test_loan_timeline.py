@@ -29,13 +29,13 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.models.amount_ownership import AmountOwnership
 from app.services import balance_at, loan_ledger, transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.liability_sign import owed
-from app.services.settle_day import SettleDay
 from tests._test_helpers import (
+    an_entered_day,
     create_loan_account,
     create_settled_transfer,
     freeze_today,
@@ -427,9 +427,7 @@ class TestAPaymentTheReadHasNotSeenIsPlanned:
                     status_id=ref_cache.status_id(StatusEnum.DONE),
                     side_days=on_both_sides(
                         row.from_account_id, row.to_account_id,
-                        SettleDay(
-                            day=settled_on, basis=SettledDayBasisEnum.ENTERED,
-                        ),
+                        an_entered_day(settled_on),
                     ),
                 )
             db.session.commit()

@@ -95,8 +95,13 @@
    nothing it did not ask for.
    The form's own PATCH is unaffected; disinheritance applies only to
    descendants.  Save, Cancel, Escape from either box, and the preview were all
-   re-measured in a browser after this landed. #}
-<form hx-patch="{{ true_up_url }}"
+   re-measured in a browser after this landed.
+
+   The ``id`` is what the window that asks about a card's unpaid payments swaps its
+   save's answer into (accounts/_payment_questions.html): it opens over this form, which
+   it leaves as it was typed. #}
+<form id="anchor-editor-{{ account.id }}"
+      hx-patch="{{ true_up_url }}"
       hx-target="this"
       hx-swap="outerHTML"
       hx-disabled-elt="find button[type=submit]"

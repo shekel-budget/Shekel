@@ -1,13 +1,17 @@
 // What happens to money left over in an expense (step#6530): the three things
 // its controls do in the page.  The markup is templates/_leftover_macros.html.
 //
-// Listeners are on the document, so a form swapped in by HTMX needs no setup.
+// Listeners are on the document, so a form swapped in by HTMX needs no setup:
+// the server draws it as its own choices say.  A page's forms are set at
+// `pageshow`, once the browser's Back has put back what was picked (step#4991).
 (function() {
   "use strict";
 
   // Income has no money left over, so its Type turns the control off: a
-  // disabled fieldset posts nothing and is never asked for.  A form with no
-  // Type to change (an empty cell's, an item's card) is left as it was drawn.
+  // disabled fieldset posts nothing and is never asked for.  An expense must
+  // answer, and a form that opened on income was drawn asking for nothing.  A
+  // form with no Type to change (an empty cell's, an item's card) is left as it
+  // was drawn.
   function syncType(form) {
     var type = form.elements.namedItem("transaction_type_id");
     if (!type || type.tagName !== "SELECT") return;
@@ -15,6 +19,9 @@
       var isExpense = type.value === set.dataset.expenseTypeId;
       set.disabled = !isExpense;
       set.classList.toggle("d-none", !isExpense);
+      set.querySelectorAll('[name="leftover_answer_id"]').forEach(function(box) {
+        box.required = isExpense;
+      });
     });
   }
 
@@ -61,8 +68,11 @@
     setTimeout(function() { sync(form); }, 0);
   });
 
-  // A browser may put a Type picked earlier back into a reloaded page.
-  document.querySelectorAll("[data-leftover-setting]").forEach(function(set) {
-    if (set.form) sync(set.form);
+  // Before recurrence_form.js's own, which base.html loads later and whose
+  // preview reads the answer.
+  window.addEventListener("pageshow", function() {
+    document.querySelectorAll("[data-leftover-setting]").forEach(function(set) {
+      if (set.form) sync(set.form);
+    });
   });
 })();

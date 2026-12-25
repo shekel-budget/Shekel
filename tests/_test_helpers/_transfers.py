@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from app.models.amount_ownership import AmountOwnership
 
-from ._settle_days_and_sides import typed, settlement_if_settling
+from ._settle_days_and_sides import an_entered_day, typed, settlement_if_settling
 from ._rows import one_off_row_of
 
 
@@ -530,10 +530,9 @@ def settle_cash_row(
     """
     # pylint: disable=import-outside-toplevel  -- the module convention.
     from app import ref_cache
-    from app.enums import SettledDayBasisEnum, StatusEnum
+    from app.enums import StatusEnum
     from app.extensions import db
     from app.services import status_seam
-    from app.services.settle_day import SettleDay
 
     # Settle through the real go-forward path: the seam flips the status and
     # stamps settled_on, and the optional manual actual is applied AFTER (as the
@@ -554,9 +553,7 @@ def settle_cash_row(
     # suites that settled a day or three ahead of the server's clock.
     status_seam.apply_status_change(
         txn, ref_cache.status_id(settled_status),
-        settle_day=None if settled_on is None else SettleDay(
-            day=settled_on, basis=SettledDayBasisEnum.ENTERED,
-        ),
+        settle_day=None if settled_on is None else an_entered_day(settled_on),
         settlement=settlement_if_settling(
             txn, ref_cache.status_id(settled_status), settled_amount,
         ),

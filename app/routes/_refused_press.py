@@ -6,7 +6,10 @@ delete a purchase -- the transaction popover's Save, Delete and Undo
 (``routes/transactions``) and the transfer popover's Save and Undo
 (``routes/transfers``): whether a refusal REDRAWS the popover or is the
 surface's ordinary error.  Their Paid and Received free nothing (step#6229),
-so a refusal of one is always the ordinary error.
+so a refusal of one is the ordinary error, but for a payment into a card nobody
+has been asked about (**ruling#6698**): Paid in its popover redraws it on the
+question, and the one-click Paid opens it there
+(:func:`~app.routes.transfers.forms.open_the_question`).
 
 **The redraw is ruling R-CC128's** (developer 2026-10-04, "Redraw all"): a
 press refused because its page named other things than the press would take

@@ -45,11 +45,9 @@ transaction takes before it reads any of the owner's data
 (:mod:`app.db_transaction`; plan step ``balance:X-bn``, rulings **R-CC106** and
 **R-CC114**), so the second reads what the first planned.
 
-**A statement due on a day whose balance is already stated takes no payment.**
-A payment dated by the card's last true-up is inside that figure
-(**ruling#2963**), so one planned for that day pays none of the statement: checking
-would send it while the card went on owing what was stated, which its next
-payment would then pay again.
+**A statement due on a day whose balance is already typed takes a payment too**
+(**ruling#6699**): a payment not marked paid is inside no typed balance, so one
+planned for that day still comes off what the card owes.
 
 Boundary discipline (``CLAUDE.md``): no Flask import; the caller owns the
 transaction.
@@ -139,13 +137,6 @@ NOTHING_LEFT_OF_IT = (
 #: The refusal for a typed amount that is missing or not above $0.00.
 TYPE_AN_AMOUNT = "Type an amount above $0.00 to pay by {due}."
 
-#: The refusal for a statement due on a day whose balance is already stated.
-DUE_DATE_STATED = (
-    "The balance you entered for {due} already counts any payment made that "
-    "day, so a payment dated {due} cannot be planned. After you pay, enter "
-    "the card's new balance."
-)
-
 
 @dataclass(frozen=True)
 class StatementPaymentAsk:
@@ -178,9 +169,8 @@ def amount_to_plan(
     """Return what the owner's choice plans toward the statement, or refuse.
 
     Asked before any write, in the order a stale or forged page can differ
-    from the plan: the card, the statement, its shortfall, whether a payment
-    can be planned toward it at all, the figures the page drew, then the
-    choice.
+    from the plan: the card, the statement, its shortfall, the figures the page
+    drew, then the choice.
 
     Args:
         card: The card, owner-checked and revolving.
@@ -193,9 +183,8 @@ def amount_to_plan(
 
     Raises:
         ValidationError: With the sentence the owner reads, for an archived
-            card, a due date not listed, a statement now paid in full, a due
-            date whose balance is already stated, figures that changed since
-            the page drew them, a worked-out choice with nothing left to pay,
+            card, a due date not listed, a statement now paid in full, figures
+            that changed since the page drew them, a worked-out choice with nothing left to pay,
             or a typed amount missing or not above $0.00.
     """
     due = ask.due_in_words
@@ -212,10 +201,7 @@ def amount_to_plan(
         raise ValidationError(NO_SUCH_STATEMENT.format(card=card.name, due=due))
     if statement.shortfall is None:
         raise ValidationError(PAID_IN_FULL_NOW.format(due=due))
-    choices = statement_choices(card, ctx, statement)
-    if choices.due_date_stated:
-        raise ValidationError(DUE_DATE_STATED.format(due=due))
-    figures = choices.figures
+    figures = statement_choices(card, ctx, statement).figures
     if figures != ask.shown:
         raise ValidationError(FIGURES_MOVED.format(due=due))
     mode = CHOICES[ask.choice]

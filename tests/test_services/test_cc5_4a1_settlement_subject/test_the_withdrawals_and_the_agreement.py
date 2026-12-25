@@ -16,7 +16,7 @@ from app.services import bank_agreement, match_press, match_withdrawal, transact
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import RowKind, matched_subjects
 from app.services.transaction_service import settle_transaction
-from tests._test_helpers import generate_row_of, make_expense_template
+from tests._test_helpers import an_entered_day, generate_row_of, make_expense_template
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_transaction,
@@ -32,7 +32,6 @@ from ._helpers import (
     _movement,
     _on_the_card,
     _correct_tender,
-    _entered,
     _first_day,
     _offered_for,
     _accept,
@@ -52,7 +51,7 @@ class TestARePointWithdrawsTheMatchNamingThePayment:
             savings = _savings(seed_user)
             bank_day = _first_day(seed_user)
             txn = _hotel_bill(seed_user, seed_user["bootstrap_period"])
-            settle_transaction(txn, settle_day=_entered(bank_day))
+            settle_transaction(txn, settle_day=an_entered_day(bank_day))
             db.session.commit()
             line = a_bank_line(
                 seed_user, an_import(seed_user), amount="-120.00",
@@ -98,7 +97,7 @@ class TestARePointWithdrawsTheMatchNamingThePayment:
             )
             db.session.commit()
             for row in (hotel, other):
-                settle_transaction(row, settle_day=_entered(bank_day))
+                settle_transaction(row, settle_day=an_entered_day(bank_day))
             db.session.commit()
             line = a_bank_line(
                 seed_user, an_import(seed_user), amount="-200.00", posted_on=bank_day,
@@ -128,7 +127,7 @@ class TestARePointWithdrawsTheMatchNamingThePayment:
         with app.app_context():
             savings = _savings(seed_user)
             txn = _hotel_bill(seed_user, seed_user["bootstrap_period"])
-            settle_transaction(txn, settle_day=_entered(_first_day(seed_user)))
+            settle_transaction(txn, settle_day=an_entered_day(_first_day(seed_user)))
             db.session.commit()
 
             pending = match_withdrawal.pending_for_movements([_movement(txn)])

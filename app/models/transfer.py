@@ -486,8 +486,8 @@ class Transfer(
     # Written as a payment into a card is marked paid
     # (``transfer_service._card_dates``), or as its owner says so
     # (``transfer_service._balance_question``), and kept across a correction and a
-    # revert.  NULL is every other transfer, and a
-    # payment whose dates alone say which balance holds it.
+    # revert.  NULL is every other transfer, a payment whose dates say which balance
+    # holds it, and one nobody has been asked about: unpaid, it is in none.
     after_balance_id = db.Column(db.Integer, nullable=True)
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 

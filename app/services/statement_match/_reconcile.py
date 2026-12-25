@@ -82,7 +82,7 @@ performs takes the owner and account the route proved, exactly as
 from __future__ import annotations
 
 import enum
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -96,15 +96,10 @@ from ._came_back import FormEcho
 from ._cards import CardKind, CardSection, LineCard, parked_card
 from ._hero import hero
 from ._last_import import last_import
-from ._opened import (
-    MatchAsk,
-    MatchReach,
-    opened_match,
-    proposed_submission,
-)
+from ._opened_panes import OpenedPanes, opened_panes
+from ._payment_asks import proposals_that_ask
 from ._reads import review_set
 from ._skipping import skipped_acts, skipped_count
-from ._submission import as_reviewed_line
 from ._transfer import transfers_came_back
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
@@ -116,7 +111,6 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
 
     from ._hero import Hero
     from ._last_import import LastImport
-    from ._opened import OpenedAsk, OpenedMatch
     from ._reads import ReviewSet
     from ._scope import ReviewScope
 
@@ -342,21 +336,10 @@ class ReconcilePage:  # pylint: disable=too-many-instance-attributes
             this one ends in an ACT, and the template has to render that act
             as a link -- which is the one fact a service may not build
             (:attr:`~._bars.BarredLine.answer_door`).
-        opened: The MATCH pane of the ONE card ``?open=<line_id>`` named
-            (:class:`~._opened.OpenedMatch`), or ``None`` -- which is every
-            render whose URL carries no ``open``, and every render that holds
-            no card for the line it names.  **NOT "every render but a
-            scriptless one"**, which is what this said until adversarial review
-            2026-09-05: a scripted browser reaches ``?open=`` through a shared
-            or bookmarked URL, and every Apply POST from an opened card carries
-            it in the form's action.  Ruling
-            **bank_import:R-KA**: the pane is a fragment htmx fetches, so with
-            scripting off it never arrives at all, and this is what puts the
-            rows in the document instead.  **Derived for ONE card and never
-            for the tab**, which is the whole of the ruling's cost argument:
-            :class:`~._panel.VerbPanel` carried a ``MatchTab`` holding every
-            card's rows until plan step ``bank_import:X-gj-1b`` deleted it for
-            deriving 248 cards' worth of a value nobody read.
+        opened: The MATCH panes drawn in the document
+            (:class:`~._opened_panes.OpenedPanes`): the card
+            ``?open=<line_id>`` named, and each match just refused for want of
+            an answer.  Every other card's pane is a fragment htmx fetches.
     """
 
     tab: Tab
@@ -369,7 +352,7 @@ class ReconcilePage:  # pylint: disable=too-many-instance-attributes
     sweeps: "tuple[Sweep, ...]"
     unexamined: "tuple[str, ...]"
     books_bound: "BooksBound | None"
-    opened: "OpenedMatch | None"
+    opened: OpenedPanes
 
     @property
     def is_done(self) -> bool:
@@ -548,92 +531,6 @@ def _unexamined(review: "ReviewSet") -> "tuple[str, ...]":
     return tuple(said)
 
 
-def _opened_pane(
-    scope: "ReviewScope",
-    review: "ReviewSet",
-    sections: "tuple[CardSection, ...]",
-    opened: "OpenedAsk | None",
-) -> "OpenedMatch | None":
-    """Return the MATCH pane of the one card ``?open=`` named, or ``None``.
-
-    Plan step ``bank_import:X-gi-1``, ruling **bank_import:R-KA**.  **Priced
-    from what the request's form holds for the card** since plan step
-    ``bank_import:X-gi-2a`` (finding **BI-478**): it took the line id alone
-    and priced every render from the proposal, so a refused Apply came back
-    with the owner's ticks gone.
-
-    **It reaches EVERY unexplained row and not the line's own pay period**
-    (developer, 2026-09-05).  The period is what the live fragment opens on,
-    because the SEARCH widens it and 67 rows a keystroke is what finding
-    **N-374** is about; this render has no search at all, so the period would
-    be a bound the owner cannot widen -- which is the cap **N-374** refused --
-    and :mod:`._panel` measured the class it would strand (2026-08-30): a line
-    whose rows its own period does NOT hold.
-
-    **Nothing is derived unless THIS RENDER holds that card**, and the test is
-    membership of the sections actually built rather than the tab's KIND
-    (adversarial review 2026-09-05).  ``card_subject`` searches the whole pass,
-    so asking it alone answered a live pane for
-    ``?tab=to_explain&open=<a parked card payment>`` -- two database reads and
-    a full ``preview_hand_build`` for a value the template then rendered
-    nowhere, because the card is on Transfers.  A settled tab, a bounded-out
-    act and a card on another tab are now one answer and one absence.
-
-    Args:
-        scope: The pass's scope, which prices the pane.
-        review: The pass, which resolves the line to its card.
-        sections: The cards this render actually holds
-            (:class:`~._cards.CardSection`).
-        opened: Which card was asked for and what the form holds for it
-            (:class:`~._opened.OpenedAsk`), or ``None``.
-
-    Returns:
-        The :class:`~._opened.OpenedMatch`, or ``None`` where nothing was
-        asked for, or where this render holds no card for the line named --
-        which is a stale ``?open=`` rather than an error.
-    """
-    if opened is None:
-        return None
-    if not any(
-        getattr(card, "line", None) is not None
-        and card.line.line_id == opened.line_id
-        for section in sections for card in section.cards
-    ):
-        return None
-    subject = review.card_subject(opened.line_id)
-    if subject is None:
-        return None
-    return opened_match(
-        scope, review,
-        MatchAsk(
-            subject=subject,
-            # **The form's own rows where the request carried a form, else
-            # the proposal the card already offers** -- which is what the
-            # unopened card's hidden fields carry: a first render priced at
-            # `$0.00` over a proposal stating a correction would report a
-            # different act from the one the card is offering.
-            #
-            # **THE LINE IS THIS PAGE'S AND NEVER THE FORM'S** (task#5106):
-            # the header drawn with this pane prints the day the pass holds
-            # and submits it with the next press, so the pane is priced on
-            # that day.  The form states the day the page it was pressed on
-            # had shown, and a press refused because the bank moved it came
-            # back telling the owner to reload the page over the header that
-            # already showed the new day.  The live fragment does not redraw
-            # the header, so it keeps the form's day (task#5055).
-            submitted=(
-                proposed_submission(subject) if opened.submitted is None
-                else replace(
-                    opened.submitted,
-                    lines=frozenset({as_reviewed_line(subject.line)}),
-                )
-            ),
-            query="",
-            reach=MatchReach.EVERY_ROW,
-        ),
-    )
-
-
 def reconcile_page(
     scope: "ReviewScope",
     agreement: "BankAgreement | None",
@@ -691,7 +588,9 @@ def reconcile_page(
         echo: What the request's form holds for the cards this draws
             (:class:`~._came_back.FormEcho`).  Its refused ADDs and TRANSFERs
             are drawn again as they were left, a TRANSFER with what its account
-            asks, which this asks of the pass (task#5524).  Its ``opened`` is
+            asks, which this asks of the pass (task#5524).  Each MATCH it
+            refused is drawn again where it still needs an answer
+            (:mod:`._opened_panes`).  Its ``opened`` is
             the bank line whose MATCH pane renders IN the document
             rather than behind a fetch, with what the request's form holds
             for it (:class:`~._opened.OpenedAsk`), or ``None``.  Ruling
@@ -815,7 +714,9 @@ def reconcile_page(
     # that was a REPORT rather than a caption over cards; it went with the
     # queue at ``bank_import:X-gi-3``, and the premise is recorded here
     # because THIS figure still turns on it.
-    inbox = to_explain_sections(review, echo, came_back)
+    inbox = to_explain_sections(
+        review, echo, came_back, proposals_that_ask(scope, review.proposals),
+    )
     to_explain = sum(len(section.cards) for section in inbox)
 
     kind, sections = _tab_sections(scope, tab, transfers, inbox, limit)
@@ -839,7 +740,7 @@ def reconcile_page(
         # deleted (**R-HU**), whose count is the union of two tabs.
         chips=_chips(review, transfers),
         books_bound=review.bounds.books,
-        opened=_opened_pane(scope, review, sections, echo.opened),
+        opened=opened_panes(scope, review, sections, echo),
         counts=(
             TabCount(tab=Tab.TO_EXPLAIN, count=to_explain),
             TabCount(tab=Tab.EXPLAINED, count=counts.by_hand),

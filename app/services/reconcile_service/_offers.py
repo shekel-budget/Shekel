@@ -676,6 +676,25 @@ class OutstandingGroup:
 
 
 @dataclass(frozen=True)
+class NotInIt:
+    """An unpaid payment into a card its owner said is not in the balance typed.
+
+    The card's list leaves it out and says so (**ruling#6697**): offered, a tick would
+    mark it Paid and put it in the balance he has just said does not hold it.  The next
+    balance asks about it again.
+
+    Attributes:
+        amount: What marking it Paid would record.
+        paid_from: The name of the account it is still to leave.
+        dated: The day it is planned for, as the question named it.
+    """
+
+    amount: Decimal
+    paid_from: str
+    dated: date
+
+
+@dataclass(frozen=True)
 class Tally:
     """How many offers of one kind a set holds, and what they come to.
 

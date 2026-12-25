@@ -10,7 +10,7 @@ the grid editor below, so only that family remains.
 
 ``true_up`` routes the actual mutation, history-row append,
 conditional entries reconcile, and commit through
-:func:`app.services.anchor_service.apply_anchor_true_up`, so the duplicate rule
+:func:`app.services.cash_anchor_service.apply_anchor_true_up`, so the duplicate rule
 (ruling **R-EQ**: an assertion is refused only when it changes nothing) and the
 concurrency contract live in exactly one place.  This module is
 therefore deliberately thin: it owns the HTTP-shaped concerns (form
@@ -60,9 +60,13 @@ from app.routes.accounts._door_meaning import (
     LOAN_ANCHOR_REFUSAL,
     door_meaning_refusal,
 )
+from app.routes.accounts._payment_questions import (
+    payment_questions_response,
+    submitted_answers,
+)
 from app.routes.accounts.reconcile import prompt_fragment
 from app.services import (
-    anchor_service,
+    cash_anchor_service,
     cash_ledger,
     liability_sign,
     pay_period_service,
@@ -71,10 +75,9 @@ from app.services.account_projection import (
     AccountProjectionKind,
     classify_account,
 )
-from app.services.anchor_service import (
-    AnchorTrueUpOutcome,
-    AnchorTrueUpReport,
-)
+from app.services.anchor_service import AnchorTrueUpOutcome
+from app.services.cash_anchor_service import AnchorTrueUpReport
+from app.services.transfer_service import PaymentAnswer, PaymentsUnanswered
 from app.utils.account_validation import _anchor_schema
 from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.dates import display_today
@@ -154,8 +157,8 @@ def _submission_is_the_coverage_boundary(
 class _AnchorSubmission:
     """One validated balance assertion, as the true-up form submitted it.
 
-    Two values that are ONE fact -- "this account held $B on day D" -- so the
-    gate hands them back together rather than as a widening tuple, and so the
+    A balance and its day are ONE fact -- "this account held $B on day D" -- so
+    the gate hands them back together rather than as a widening tuple, and so the
     success response can acknowledge BOTH halves of what was recorded rather
     than being handed the day alone.  Frozen: a submission is a record of what
     arrived, not a working value.
@@ -175,10 +178,14 @@ class _AnchorSubmission:
             NOT defaulted here: a route that invented the day would be a second
             answer to "when is an assertion dated", and both anchor write doors
             already share one.
+        answers: What the window that asks about a card's unpaid payments sent,
+            by transfer id, or ``None`` where the form itself sent this
+            (ruling#6697).
     """
 
     balance: Decimal
     observed_on: date | None
+    answers: dict[int, PaymentAnswer] | None
 
 
 def _submitted_or_resolved_day(
@@ -209,7 +216,7 @@ def _submitted_or_resolved_day(
     Args:
         submission: What the form asserted.
         anchor: The assertion governing AFTER the write -- the write door's
-            :attr:`~app.services.anchor_service.AnchorTrueUpReport.governing_after`.
+            :attr:`~app.services.cash_anchor_service.AnchorTrueUpReport.governing_after`.
 
     Returns:
         The civil day the acknowledgement should name.
@@ -610,6 +617,9 @@ def _true_up_request_gates(
             account.account_type, Decimal(str(data["anchor_balance"])),
         ),
         observed_on=data.get("observed_on"),
+        answers=(
+            submitted_answers(request.form) if data["payments_shown"] else None
+        ),
     ), None
 
 
@@ -624,6 +634,11 @@ def true_up(account_id):
     Refuses an AMORTIZING account with 422 (ruling D4 / step A1,
     finding B-15): a loan's balance is ledger-derived and is asserted
     through the loan page's own true-up, never as a cash anchor.
+
+    A card's balance that could already hold an unpaid payment stores nothing
+    until that is answered: the save answers with the window that asks, which
+    sends the balance here again with the answers
+    (:mod:`app.routes.accounts._payment_questions`, ruling#6697).
 
     **It carries no optimistic lock, and that is ruling R-EN** (plan step
     X-f1c3c).  The form used to submit ``version_id`` and a mismatch answered
@@ -662,7 +677,7 @@ def true_up(account_id):
 
     # Canonical anchor true-up path: route the assertion append, the posting
     # re-base and the commit through the single authoritative helper
-    # (``anchor_service.apply_anchor_true_up``) so ruling R-EQ's duplicate
+    # (``cash_anchor_service.apply_anchor_true_up``) so ruling R-EQ's duplicate
     # rule cannot drift.  The route pre-gates
     # the amortizing kind, so the service's
     # ``AmortizingAccountAnchorError`` backstop is unreachable here (a
@@ -686,10 +701,16 @@ def true_up(account_id):
     # step ``balance:X-bn``) but has written nothing, and teardown ends it.  It
     # is a 400, not a 500, because the date box makes it ordinary user input.
     try:
-        report = anchor_service.apply_anchor_true_up(
+        report = cash_anchor_service.apply_anchor_true_up(
             account=account,
             new_balance=submission.balance,
             observed_on=submission.observed_on,
+            answers=submission.answers or {},
+        )
+    except PaymentsUnanswered as refused:
+        return payment_questions_response(
+            account, revert_context, submission.balance, refused,
+            submission.answers,
         )
     except ValidationError as exc:
         return _anchor_editor_error(account, revert_context, str(exc))

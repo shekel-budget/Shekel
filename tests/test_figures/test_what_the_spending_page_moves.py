@@ -305,6 +305,32 @@ def test_remaining_takes_off_a_payment(db, tmp_path, plans):
     }
 
 
+def test_remaining_on_a_companions_page_takes_off_a_payment(db, seed_user, seed_periods, tmp_path):
+    """A 60.00 envelope closed on one payment of 41.60 has 18.40 left, on its paycheck's page.
+
+    The page says 41.60 paid, 42.00 in whole dollars, then Remaining, which was the 60.00.  The
+    60.00 of another item on it stays, and so does the page of the paycheck after, and one of the
+    same paycheck by a companion who may not see it.
+    """
+    gifts = one_off_row_of(
+        seed_periods[0], name="Gifts", amount="60.00", user_id=seed_user["user"].id,
+        account_id=seed_user["account"].id, scenario_id=seed_user["scenario"].id,
+        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE), category_id=None,
+        is_envelope=True, due_date=date(2026, 1, 5),
+    )
+    paid(gifts, on=date(2026, 1, 5), amount=Decimal("41.60"))
+    db.session.commit()
+    page = "page/companion/period/2026-01-02"
+    kept = {
+        f"plan/row-{gifts.id}/budgeted": "60.00", f"{page}/as-8": "60.00, 60.00, 5.00",
+        "page/companion/period/2026-01-16/as-7": "41.60, 42.00, 60.00",
+    }
+
+    assert _asked(db, tmp_path, {**kept, f"{page}/as-7": "60.00, 41.60, 42.00, 60.00, 60.00"}) == {
+        **kept, f"{page}/as-7": "60.00, 41.60, 42.00, 18.40, 60.00",
+    }
+
+
 def _part(figures, name):
     """The figures under *name*, by the rest of their names."""
     return {

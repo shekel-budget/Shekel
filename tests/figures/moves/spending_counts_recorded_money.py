@@ -14,7 +14,8 @@ to change on 2026-12-24 do:
    envelope closed from its purchases is not timed.
 4. **Remaining, under a plan's purchases, is what was planned less all that is recorded**
    (**ruling#6878**).  It moves for a plan that holds a payment, which it did not take off: an
-   envelope closed on one, and a bill, whose list no screen draws but its address answers.
+   envelope closed on one, in its own list and on a companion's page of its paycheck, and a bill,
+   whose list no screen draws but its address answers.
 
 The report's word that it reads settled money alone, ``scope/settled_only``, is gone.
 
@@ -23,7 +24,8 @@ earlier version said of it.  What is spending is as it was: an expense of the ac
 of, or of an active card, and a transfer out of either that pays no card (ruling#2926).
 
 Not stated here, so a run on a dump holding one fails on that page: an envelope closed on one
-payment that the phone's list of the grid's first paycheck, or a companion's page, draws.
+payment in the first paycheck the grid is read from, whose phone list draws it, or in the paycheck
+a companion's page opens on.
 """
 
 from collections import defaultdict
@@ -66,10 +68,14 @@ JOIN budget.scenarios s ON s.id = item.scenario_id AND s.is_baseline
 JOIN budget.pay_periods p ON p.id = item.pay_period_id
 LEFT JOIN budget.categories c ON c.id = item.category_id
 """
-#: Each plan that holds a payment, and so no purchase, and what was paid.
+#: Each plan that holds a payment, and so no purchase: what was paid, its payday, and whether it is
+#: an envelope.
 _PAID = """
-SELECT t.id, e.amount FROM budget.transactions t
+SELECT t.id, e.amount, p.start_date, a.is_pooled FROM budget.transactions t
 JOIN budget.transaction_entries e ON e.transaction_id = t.id AND e.covers_settlement
+JOIN budget.pay_periods p ON p.id = t.pay_period_id
+JOIN budget.transaction_templates d ON d.id = t.template_id
+JOIN ref.leftover_answers a ON a.id = d.leftover_answer_id
 WHERE NOT t.is_deleted
 """
 _ZERO, _CENT = Decimal(0), Decimal("0.01")
@@ -204,18 +210,40 @@ def _is_worked_out(name):
 
 
 def _remaining(figures, records):
-    """Return what the purchase list of each plan that holds a payment says is left of it.
+    """Return what each list of purchases of a plan that holds a payment says is left of it.
 
-    It holds no purchase, so what is left is the first amount the list says.
+    It holds no purchase, so what is left is the first amount the list says.  A companion's page
+    draws an envelope's list in place, after what was paid, to the cent and in whole dollars.
     """
     becomes = {}
-    for row, paid in records.execute(_PAID):
+    for row, paid, payday, is_envelope in records.execute(_PAID):
+        planned = figures.get(f"plan/{plan_name(row)}/budgeted")
+        if planned is None:
+            continue
+        left = figure_text(Decimal(planned) - paid)
         name = f"page/transactions/{plan_name(row)}/entries"
         if name in figures:
-            _, *after = figures[name].split(", ")
-            left = Decimal(figures[f"plan/{plan_name(row)}/budgeted"]) - paid
-            becomes[name] = ", ".join([figure_text(left), *after])
+            becomes[name] = _replaced(figures[name], [planned], [left])
+        if is_envelope:
+            card = [figure_text(paid), figure_text(Decimal(f"{paid:.0f}"))]
+            pages = f"page/companion/period/{payday}/"
+            becomes |= {
+                name: _replaced(becomes.get(name, said), [*card, planned], [*card, left])
+                for name, said in figures.items() if name.startswith(pages)
+            }
     return becomes
+
+
+def _replaced(said, before, after):
+    """Return the page *said* with the amounts *before*, where they first come in it, *after*.
+
+    A page that does not say them, one no companion may see the envelope on, is left as it was.
+    """
+    amounts = said.split(", ")
+    for at in range(len(amounts)):
+        if amounts[at:at + len(before)] == before:
+            return ", ".join([*amounts[:at], *after, *amounts[at + len(before):]])
+    return said
 
 
 # ── The report ──────────────────────────────────────────────────────

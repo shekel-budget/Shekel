@@ -204,7 +204,7 @@ class TestThePayoffStaysPaid:
         db.session.expire_all()
         ctx = BalanceContext.build(seed_user["user"].id, as_of=_JAN_17)
         books = card_books(card, ctx)
-        walk = cash_ledger.walk_cash_ledger(card.id, seed_user["scenario"].id)
+        walk = cash_ledger.walk_cash_ledger(card, seed_user["scenario"].id)
 
         steps = [
             *((item.day, item.net) for item in books.on_their_dates),

@@ -30,8 +30,13 @@ from app.models.transfer import Transfer
 from app.services import cash_ledger
 from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import is_projected
-from tests._events import BankDay, HowKnown, event_of, events_of, matches, side_on
-from tests._test_helpers import add_txn, append_balance_assertion
+from tests._events import BankDay, HowKnown, entered_at, event_of, events_of, matches, side_on
+from tests._test_helpers import (
+    add_txn,
+    append_balance_assertion,
+    left_unexplained,
+    restate_opening_equity,
+)
 from tests.test_routes._statement_forms import (
     controls_inside_the_trigger,
     reconcile_form_fields,
@@ -488,15 +493,28 @@ class TestWhichLinesAsk:
 
 
 class TestUnderAYes:
-    """What checking's own last balance leaves to say (ruling#6763)."""
+    """What checking's own last balance leaves to say (ruling#6763).
+
+    Checking's records hold $2,000.00 and the same is typed for it, so it holds
+    2,000 - 200 = $1,800.00 once the payment is matched, whatever is answered: a balance
+    typed for it is a check (step#1226).  The answer decides what the $2,000.00 is
+    compared with: already out of it, the $1,800.00, so $200.00 is unexplained; not yet,
+    the $2,000.00, so nothing is.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _checking_holds_2000(self, seed_user):
+        """Checking's books open with the $2,000.00 every case types."""
+        restate_opening_equity(db.session, seed_user["account"], Decimal("2000.00"))
+        db.session.commit()
 
     @pytest.mark.parametrize(
-        ("already_out", "holds"), [(True, "2000.00"), (False, "1800.00")],
+        ("already_out", "unexplained"), [(True, "200.00"), (False, "0.00")],
     )
     def test_a_line_of_that_balances_day(  # pylint: disable=too-many-arguments
-        self, client, seed_user, card, balance, payment, already_out, holds,
+        self, client, seed_user, card, balance, payment, already_out, unexplained,
     ):
-        """$2,000.00 typed for checking on Jan 20, the line's day: out of it, or 2,000 - 200.
+        """$2,000.00 typed for checking on Jan 20, the line's day: out of it, or not yet.
 
         Pylint: ``too-many-arguments`` -- the fixtures, and the answer with what it leaves.
         """
@@ -515,18 +533,19 @@ class TestUnderAYes:
 
         said = page.applies(line, **_on_checking(line, payment, checking, already_out))
         assert "1 applied" in said
-        assert _holds(seed_user, card) == (Decimal(holds), Decimal("800.00"))
+        assert _holds(seed_user, card) == (Decimal("1800.00"), Decimal("800.00"))
+        assert left_unexplained(seed_user["account"]) == Decimal(unexplained)
 
     @pytest.mark.parametrize(
-        ("typed_on", "holds"), [(_JAN_18, "1800.00"), (_JAN_21, "2000.00")],
+        ("typed_on", "unexplained"), [(_JAN_18, "0.00"), (_JAN_21, "200.00")],
         ids=["typed before the line", "typed after it"],
     )
     def test_a_line_of_another_day(  # pylint: disable=too-many-arguments
-        self, client, seed_user, card, balance, payment, typed_on, holds,
+        self, client, seed_user, card, balance, payment, typed_on, unexplained,
     ):
         """The bank took it on Jan 20: after Jan 18's $2,000.00, and inside Jan 21's.
 
-        Pylint: ``too-many-arguments`` -- the fixtures, and the balance's day with what it holds.
+        Pylint: ``too-many-arguments`` -- the fixtures, and the balance's day with what it leaves.
         """
         _balance_of_checking(seed_user, typed_on)
         line = _line(seed_user)
@@ -535,7 +554,8 @@ class TestUnderAYes:
         said = page.applies(line, **_on_card(line, payment, balance, True))
 
         assert "1 applied" in said
-        assert _holds(seed_user, card) == (Decimal(holds), Decimal("800.00"))
+        assert _holds(seed_user, card) == (Decimal("1800.00"), Decimal("800.00"))
+        assert left_unexplained(seed_user["account"]) == Decimal(unexplained)
 
     def test_under_a_no_it_is_not_asked(self, client, seed_user, card, balance, payment):
         """Sent after the card's balance: checking's is not asked about, and it is $600.00."""
@@ -552,8 +572,10 @@ class TestUnderAYes:
     ):
         """With no script a Yes changed to No still posts what it had said of checking.
 
-        The No alone counts: on Jan 20 checking holds its $2,000.00, which the bank had
-        taken the payment from, and the card owes 800 - 200 = $600.00.
+        The No alone counts, so the card owes 800 - 200 = $600.00 and nothing is kept of
+        checking's $2,000.00 of Jan 20.  Recorded after it had matched, the payment is new
+        spending (step#1226's Decision).  Recorded before it, it was out of it, and $200.00
+        is unexplained, where the No about checking, had it been kept, would still say $0.00.
 
         Pylint: ``too-many-arguments`` -- the fixtures the payment stands on.
         """
@@ -567,7 +589,11 @@ class TestUnderAYes:
         )
 
         assert "1 applied" in said
-        assert _holds(seed_user, card) == (Decimal("2000.00"), Decimal("600.00"))
+        assert _holds(seed_user, card) == (Decimal("1800.00"), Decimal("600.00"))
+        assert left_unexplained(seed_user["account"]) == Decimal("0.00")
+        entered_at(event_of(payment), datetime(2026, 1, 20, 5, 30, tzinfo=timezone.utc))
+        db.session.commit()
+        assert left_unexplained(seed_user["account"]) == Decimal("200.00")
 
     def test_another_balance_typed_for_checking_since(
         self, client, seed_user, balance, payment,
@@ -604,6 +630,7 @@ class TestUnderAYes:
         )
 
         assert _holds(seed_user, card, _JAN_20) == (Decimal("1800.00"), Decimal("800.00"))
+        assert left_unexplained(seed_user["account"]) == Decimal("0.00")
 
 
 class TestAnAutomaticPayment:

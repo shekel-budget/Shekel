@@ -12,6 +12,7 @@ from tests._test_helpers import (
     create_settled_cash_transaction,
     create_settled_transfer,
     freeze_today,
+    make_its_typed_balance_set_it,
 )
 
 from ._helpers import _instant, _fold, _opened_at
@@ -67,6 +68,7 @@ class TestSettledMoneyRidesOnTheAssertionItFollowed:
             seed_user, db.session, "Money Market", Decimal("1000.00"),
             observed_on=seed_periods[0].start_date,
         )
+        make_its_typed_balance_set_it(money_market)
         append_balance_assertion(
             db.session, money_market, Decimal("5644.27"),
             _instant(2026, 3, 1, 12, 20, 20),
@@ -101,7 +103,8 @@ class TestSettledMoneyRidesOnTheAssertionItFollowed:
         $2,882.41.  A fold that counted every settled row unconditionally --
         the naive inverse of the shipping defect -- would fail here.
         """
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         _opened_at(account, _instant(2026, 1, 1))
         create_settled_cash_transaction(
             seed_user, seed_periods[4], Decimal("50.00"),
@@ -135,7 +138,8 @@ class TestSettledMoneyRidesOnTheAssertionItFollowed:
         it (2026-07-31) -- see ``anchor_settle_partition.md`` for the
         ``-$4,021.37`` the instant partition rendered on production.
         """
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         _opened_at(account, _instant(2026, 1, 1))
         create_settled_cash_transaction(
             seed_user, seed_periods[4], Decimal("40.00"),
@@ -177,7 +181,8 @@ class TestEveryAssertionIsReplayed:
         """
         # The day of the last event, May's assertion.
         freeze_today(monkeypatch, date(2026, 5, 1))
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         _opened_at(account, _instant(2026, 1, 1))
         create_settled_cash_transaction(
             seed_user, seed_periods[2], Decimal("200.00"),

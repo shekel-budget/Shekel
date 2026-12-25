@@ -15,12 +15,13 @@ from tests._test_helpers import (
     one_off_row_of,
     open_books_before_the_first_assertion,
     record_paydays_across_a_hole,
+    restate_opening_equity,
     rhythm_of,
 )
 from app.models.ref import AccountType, Status, TransactionType
 from app.services import account_service, cash_ledger
 
-from ._helpers import _override_account_anchor, _CLEARED_PURCHASE_DAY, _add_cleared_debit_entry
+from ._helpers import _CLEARED_PURCHASE_DAY, _add_cleared_debit_entry
 
 
 # ── Checking Detail ──────────────────────────────────────────────
@@ -376,7 +377,8 @@ class TestCheckingDetailCanonicalProducer:
         Reproduction of symptom #5 / F-009 worked example
         (``05_symptoms.md``):
 
-          - Real checking anchor 614.29 on the current pay period.
+          - Checking holds 614.29: it opened with 660.00, and the cleared
+            purchases below took 45.71 of it.
           - One Projected envelope expense ``estimated_amount = 500.00``
             in the same period (so the entries-aware reservation applies).
           - Three CLEARED debit entries 20.00 + 15.71 + 10.00 = 45.71.
@@ -388,18 +390,15 @@ class TestCheckingDetailCanonicalProducer:
           uncleared_debit = 0
           sum_credit      = 0
           checking_impact = max(500.00 - 45.71 - 0, 0) = 454.29
-          anchor_period_balance = 614.29 + 0 - 454.29 = 160.00
+          current period's balance = 614.29 + 0 - 454.29 = 160.00
 
         Both the grid and the /accounts checking detail page MUST return
         Decimal("160.00") -- one seam entry, ``balance_at.cash_balance_map``,
         read twice.  Pre-Commit-7 the checking detail page reported the
         silent-degrade value Decimal("114.29") via the unloaded-entries seam.
 
-        The $160.00 survives the basis change at plan step X-c2b2 for a reason
-        this fixture makes plain: the account holds ONE asserted balance and the
-        only row is still PROJECTED, so the fold has the same assertion to
-        replay and the same entries-aware reservation to hold back.  The two
-        bases diverge only where money has SETTLED, and nothing here has.
+        *The 614.29 was a balance typed for the period until step#1226, where a
+        balance typed for checking stopped setting it (ruling#5020).*
         """
         # Pylint: import-outside-toplevel -- module-scoped imports in this file
         # are the route-test convention; the seam read is local to this case.
@@ -412,9 +411,7 @@ class TestCheckingDetailCanonicalProducer:
             )
             assert current_period is not None
             account = seed_user["account"]
-            _override_account_anchor(
-                db.session, account, current_period, Decimal("614.29"),
-            )
+            restate_opening_equity(db.session, account, Decimal("660.00"))
 
             txn = make_projected_envelope_expense(
                 db.session,
@@ -526,8 +523,10 @@ class TestCheckingDetailCanonicalProducer:
         estimate, account B has cleared entries totaling $100.00
         against a $300 estimate, both on the current period.
 
-          Account A: 614.29 + 0 - max(500 - 45.71, 0) = 160.00
-          Account B: 1000.00 + 0 - max(300 - 100,    0) = 800.00
+          Account A: opened with 660.00, holds 660.00 - 45.71 = 614.29
+                     614.29 + 0 - max(500 - 45.71, 0) = 160.00
+          Account B: opened with 1100.00, holds 1100.00 - 100.00 = 1000.00
+                     1000.00 + 0 - max(300 - 100,   0) = 800.00
 
         Pre-Commit-7 both pages would have silently degraded to the
         non-entries-aware projection ($114.29 and $700.00).
@@ -538,13 +537,11 @@ class TestCheckingDetailCanonicalProducer:
             )
             assert current_period is not None
 
-            # Account A: the seed_user account, anchored at 614.29.
+            # Account A: the seed_user account.
             account_a = seed_user["account"]
-            _override_account_anchor(
-                db.session, account_a, current_period, Decimal("614.29"),
-            )
+            restate_opening_equity(db.session, account_a, Decimal("660.00"))
 
-            # Account B: a second checking account anchored at 1000.00.
+            # Account B: a second checking account.
             checking_type = db.session.query(AccountType).filter_by(
                 name="Checking",
             ).one()
@@ -553,7 +550,7 @@ class TestCheckingDetailCanonicalProducer:
                     user_id=seed_user["user"].id,
                     account_type_id=checking_type.id,
                     name="Second Checking",
-                    anchor_balance=Decimal("1000.00"),
+                    anchor_balance=Decimal("1100.00"),
                 ),
             )
             db.session.flush()
@@ -587,8 +584,8 @@ class TestCheckingDetailCanonicalProducer:
             _add_cleared_debit_entry(txn_b, Decimal("100.00"))
             db.session.commit()
 
-            # F-009 / CRIT-01: each account projects from its own
-            # anchor minus the entries-aware reservation on its own
+            # F-009 / CRIT-01: each account projects from what it
+            # holds minus the entries-aware reservation on its own
             # transactions.  Pre-Commit-7 both pages showed the
             # non-entries-aware value ($114.29 and $700.00).
             resp_a = auth_client.get(f"/accounts/{account_a.id}/details")

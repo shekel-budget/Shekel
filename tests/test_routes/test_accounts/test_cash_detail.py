@@ -12,6 +12,7 @@ from app.extensions import db
 from app.utils.dates import display_today
 from tests._test_helpers import (
     all_periods,
+    create_account_of_type,
     current_pay_period,
     derived_span,
     one_off_row_of,
@@ -429,23 +430,25 @@ class TestCashDetailContext:
         until that field was deleted (finding N-133 / F12): it had no
         production reader, and its own docstring justified the UTC choice by an
         index that now keys on the stored ``observed_on`` instead.
+
+        On savings whose interest is estimated, where the balance typed is the
+        balance.  An account it only checks names the day of its last check
+        instead (ruling#7032, ``test_a_check_against_the_bank.py``).
         """
         # Pylint: import-outside-toplevel -- deferred import is the file-wide
         # test convention.
         from app.utils.dates import to_display_date  # pylint: disable=import-outside-toplevel
         with app.app_context():
-            checking_type = db.session.query(AccountType).filter_by(
-                name="Checking",
-            ).one()
-            acct = account_service.create_account(
-                account_service.AccountSpec(
-                    user_id=seed_user["user"].id,
-                    account_type_id=checking_type.id,
-                    name="Anchor Date Checking",
-                    anchor_balance=Decimal("1000.00"),
-                ),
+            acct = create_account_of_type(
+                seed_user, db.session, "HYSA", "Anchor Date Savings",
+                anchor_balance=Decimal("1000.00"),
             )
-            db.session.add(acct)
+            db.session.add(InterestParams(
+                account_id=acct.id, apy=Decimal("0.00000"),
+                compounding_frequency_id=ref_cache.compounding_frequency_id(
+                    CompoundingFrequencyEnum.DAILY,
+                ),
+            ))
             db.session.commit()
 
             anchor = cash_ledger.resolve_anchor(acct)

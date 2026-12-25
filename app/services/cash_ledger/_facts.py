@@ -118,14 +118,13 @@ def _governing_row(
     implementation: two queries that "agree by reading" is the defect this
     package's own history is made of.
 
-    **Over the OWNER's levels only, until the flip** (plan step
-    ``balance:X-bj-1``, ruling **R-JN**).  The level relation holds the bank's
-    statement placements too since that step, and what this answers is
-    "which assertion RESETS the fold" -- the grid header, the reconcile panel
-    and the write door's did-this-change compare all mean that -- so it
-    composes :func:`~app.utils.balance_predicates.owner_declared_clause`,
-    the one spelling of that narrowing, which ``X-f3c-5`` deletes with the
-    reset.
+    **Over the OWNER's levels only** (plan step ``balance:X-bj-1``, ruling
+    **R-JN**).  The level relation holds the bank's statement placements too
+    since that step, and what this answers is "which balance did he type last"
+    -- the grid header, the reconcile panel and the write door's
+    did-this-change compare all mean that -- so it composes
+    :func:`~app.utils.balance_predicates.owner_declared_clause`, the one
+    spelling of that narrowing.
 
     Args:
         account_id: The account whose assertions to search.

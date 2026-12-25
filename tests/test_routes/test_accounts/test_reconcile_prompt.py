@@ -15,6 +15,7 @@ from app.models.account import AccountAnchorHistory
 from app.utils.dates import display_today
 from tests._events import WhoSaid, event_of, events_of, share_for, side_on
 from tests._test_helpers import (
+    create_hysa_account,
     create_transfer,
     open_books_before_the_first_assertion,
 )
@@ -24,6 +25,18 @@ from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import leg_of, parent_of
 
 from ._helpers import _ACK_SWAP, _TestTheReconcileRouteMembers
+
+
+@pytest.fixture(name="balance_it_sets")
+def _balance_it_sets(seed_user, seed_periods_today):
+    """Savings whose interest is estimated, holding $1,000.00: a typed balance is its balance.
+
+    What a save says of an account it only CHECKS is ``test_a_check_against_the_bank.py``'s
+    (ruling#7032): there the balance never moves, so whether it moved decides nothing.
+    """
+    return create_hysa_account(
+        seed_user, db.session, seed_periods_today[0], Decimal("1000.00"),
+    )
 
 
 class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
@@ -36,7 +49,8 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
     )
     def test_a_back_dated_true_up_does_not_prompt_to_reconcile(
         self, app, auth_client, seed_user, seed_periods_today, revert,
-    ):
+        balance_it_sets,
+    ):  # pylint: disable=too-many-arguments
         """The prompt follows the COVERAGE BOUNDARY, not the click.
 
         **This is the money defect a neutral adversarial review of plan step
@@ -66,13 +80,14 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         statement from, and the one that already carries the reconcile section.
         """
         with app.app_context():
-            acct_id = seed_user["account"].id
+            acct_id = balance_it_sets.id
             today = display_today()
             statement_day = today - timedelta(days=20)
             # An outstanding purchase the modal WOULD offer.
             self._make_grocery_txn_with_entries(
                 seed_user, seed_periods_today,
                 [("120.00", today - timedelta(days=2), False, None)],
+                account=balance_it_sets,
             )
             # Establish a recent coverage boundary, so the back-dated
             # submission below is genuinely not the account's latest day.
@@ -171,7 +186,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             )
 
     def test_re_recording_the_same_balance_later_is_acknowledged(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today, balance_it_sets,
     ):
         """A real write that changes no figure says so (finding **N-204**).
 
@@ -189,7 +204,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         assertions.
         """
         with app.app_context():
-            acct_id = seed_user["account"].id
+            acct_id = balance_it_sets.id
             statement_day = display_today() - timedelta(days=6)
 
             self._true_up(
@@ -216,7 +231,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             assert "$1,500.00" in ack
 
     def test_a_write_that_moves_the_figure_is_not_acknowledged(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today, balance_it_sets,
     ):
         """The non-vacuity control for the case above.
 
@@ -227,7 +242,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         redundant confirmation.
         """
         with app.app_context():
-            acct_id = seed_user["account"].id
+            acct_id = balance_it_sets.id
             statement_day = display_today() - timedelta(days=6)
 
             self._true_up(
@@ -277,7 +292,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             )
 
     def test_a_blank_date_box_is_acknowledged_for_TODAY(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today, balance_it_sets,
     ):
         """The acknowledgement names the resolved day, not a guess.
 
@@ -291,7 +306,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         it did not.
         """
         with app.app_context():
-            acct_id = seed_user["account"].id
+            acct_id = balance_it_sets.id
             today = display_today()
 
             self._true_up(
@@ -310,7 +325,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             ), "a blank date box means TODAY, not the day that governed before"
 
     def test_an_idempotent_re_assert_does_not_claim_to_have_recorded(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today, balance_it_sets,
     ):
         """Ruling R-EQ's UNCHANGED outcome gets its own copy.
 
@@ -322,7 +337,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         same class of untruth the acknowledgement exists to remove.
         """
         with app.app_context():
-            acct_id = seed_user["account"].id
+            acct_id = balance_it_sets.id
             today = display_today()
 
             self._true_up(auth_client, acct_id, "1500.00", observed_on=today)

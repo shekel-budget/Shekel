@@ -11,6 +11,7 @@ from tests._test_helpers import (
     add_txn,
     create_settled_cash_transaction,
     last_covered_day,
+    make_its_typed_balance_set_it,
     override_anchor,
     period_window,
     read_pass,
@@ -282,6 +283,9 @@ def _build_drift_shape(db_session, seed_user, periods):
             ),
         )
 
+    # The re-assertion below resets the total, which it does not on Checking
+    # (step#1226): a typed balance is a check there.
+    make_its_typed_balance_set_it(seed_user["account"])
     override_anchor(
         db_session, seed_user["account"], periods[_DRIFT_REASSERTION_INDEX],
         _DRIFT_REASSERTION,

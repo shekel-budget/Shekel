@@ -191,6 +191,39 @@ def is_revolving_type(acct_type) -> bool:
     return acct_type.has_revolving_credit
 
 
+def typed_balance_sets_it(account) -> bool:
+    """Return True iff the balance its owner types for *account* becomes its balance.
+
+    The ONE answer to what a typed balance does (step#1226, ruling#5020), read once
+    for each account, where its walk is assembled
+    (:attr:`app.services.cash_ledger.CashLedgerWalk.typed_balance_sets_it`).
+
+    **False for an account whose records are its balance**: checking, and savings
+    whose interest is not estimated.  What is typed there is the bank's AVAILABLE
+    balance, which leaves out what is pending, so it is what the records are checked
+    against and moves nothing.  $1,000.00 opened, a $120.00 bill recorded and $875.00
+    typed: the account holds $880.00, and $5.00 is unexplained.
+
+    **True for every other kind.**  An account whose value the app estimates has no
+    record of a price moving, so the typed balance is the only fact there is
+    (ruling#100).  A card classifies :data:`AccountProjectionKind.PLAIN` and is one of
+    these too: which statement was paid, what the automatic payment asks and which
+    purchases count on top are each ruled on its typed balance setting it
+    (ruling#5060, ruling#6503).
+
+    Args:
+        account: An :class:`~app.models.account.Account` with its ``account_type``
+            loaded (:func:`classify_account`'s contract).
+
+    Returns:
+        Whether the typed balance sets the account's balance.
+    """
+    return (
+        classify_account(account) is not AccountProjectionKind.PLAIN
+        or is_revolving(account)
+    )
+
+
 def pays_a_card(transfer: Transfer | TransferTemplate) -> bool:
     """Return True iff *transfer*'s money goes INTO a credit card.
 

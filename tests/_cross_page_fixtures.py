@@ -23,6 +23,7 @@ from tests._test_helpers import (
     make_investment_account,
     open_books_before_the_first_assertion,
     rebuild_calendar_on,
+    restate_opening_equity,
 )
 
 
@@ -91,18 +92,17 @@ def _build_cross_page_calendar_periods(db, user):
 
 
 def _neutralize_seed_checking(db, seed_user, anchor_period):
-    """Re-anchor the ``seed_user`` Checking account to $0 at *anchor_period*.
+    """Have the ``seed_user`` Checking account hold $0, and say so at *anchor_period*.
 
     The per-kind cross-page fixtures isolate a single non-cash account so
     the AGGREGATE surfaces (year-end net worth, the savings net-worth
     trend) reflect ONLY that account.  ``seed_user`` always provisions one
-    Checking account at a $1,000 anchor, so this neutralises it: it appends
-    a $0 ``AccountAnchorHistory`` row dated on *anchor_period*'s first day, and
-    that day is later than the origination assertion's, so ``resolve_anchor``
-    -- which orders on ``(observed_on, created_at, id)`` -- returns $0.  A $0
-    asset anchored at the current period contributes 0 to every net-worth sum
-    from the current period forward and gates the trend at the current
-    period, so the per-kind account's value stands alone.
+    Checking account opened at $1,000, so this neutralises it: its books are
+    restated to open with $0, which is what it then holds, a balance typed for
+    Checking being a check that moves nothing (step#1226), and a $0 balance is
+    typed for *anchor_period*'s first day beside it.  A $0
+    asset contributes 0 to every net-worth sum, so the per-kind account's value
+    stands alone.
 
     The account is re-fetched by primary key because the period-build
     commit expires every object loaded upstream in ``seed_user``; setting
@@ -125,6 +125,7 @@ def _neutralize_seed_checking(db, seed_user, anchor_period):
 
     account = db.session.get(Account, seed_user["account"].id)
     open_books_before_the_first_assertion(db.session, account)
+    restate_opening_equity(db.session, account, Decimal("0.00"))
     override_anchor(
         db.session, account, anchor_period, Decimal("0.00"),
     )
@@ -161,10 +162,12 @@ def seed_cross_page_account(app, db, seed_user):
         two named ``get_current_period`` and ``get_periods_in_range`` until
         pay-calendar plan steps C2-f2b and C2-f3a deleted them; the
         alignment is what matters and it is unchanged.
-      * The account anchor is overridden -- via a fresh
-        ``AccountAnchorHistory`` row, the governing one per E-19 (no cache
-        beside it since ruling R-EH) -- to the case's ``anchor_balance``.
-        ``seed_user``'s factory-default $1,000 anchor is irrelevant here.
+      * The account holds the case's ``anchor_balance`` at the close of the
+        anchor period's first day: its books open with that plus the purchases
+        settled on the day, which the day takes out again.  The same figure is
+        typed for that day, a check that agrees (step#1226), so a surface that
+        printed the typed balance and one that folded the records read alike.
+        ``seed_user``'s factory-default $1,000 opening is irrelevant here.
       * A single Projected envelope expense in the anchor period, the
         engine's own row of a definition whose stated price is
         ``expense_amount`` (plan step balance:X-cf), and the supplied entries
@@ -243,6 +246,11 @@ def seed_cross_page_account(app, db, seed_user):
         # changes nothing.
         account = db.session.get(Account, seed_user["account"].id)
         open_books_before_the_first_assertion(db.session, account)
+        restate_opening_equity(db.session, account, anchor_balance + sum(
+            (amount for amount, on_card, is_settled in entries
+             if is_settled and not on_card),
+            Decimal("0.00"),
+        ))
         override_anchor(
             db.session, account, anchor_period, anchor_balance,
         )

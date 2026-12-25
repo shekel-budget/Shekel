@@ -23,7 +23,7 @@ from typing import NamedTuple
 
 import pytest
 
-from app.enums import CardPaymentModeEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import CardPaymentModeEnum, StatusEnum
 from app.extensions import db
 from app.services import entry_service
 from app.services.balance_at import (
@@ -39,8 +39,13 @@ from app.services.card_figures import CardNextPayment, CardPaymentLines, CreditU
 from app.services.card_page import card_page_figures
 from app.services.card_statement import CycleWindow
 from app.services.card_terms import load_card_term_versions, set_terms
-from app.services.settle_day import SettleDay
-from tests._test_helpers import add_txn, generate_row_of, make_expense_template, typed
+from tests._test_helpers import (
+    add_txn,
+    an_entered_day,
+    generate_row_of,
+    make_expense_template,
+    typed,
+)
 from tests.test_services.test_balance_at.test_a_card_payment_past_the_horizon import (
     _bill_on_the_10th,
 )
@@ -615,7 +620,7 @@ def _swipe(seed_user, envelope, card, item, posted_on=None):
             purchased_on=item.on, on_card=True, card_account_id=card.id,
             settle_day=(
                 None if posted_on is None
-                else SettleDay(day=posted_on, basis=SettledDayBasisEnum.ENTERED)
+                else an_entered_day(posted_on)
             ),
         ),
     )

@@ -28,16 +28,15 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, transaction_service
 from app.services.balance_at import BalanceContext, balance_at, records_balance_at
-from app.services.settle_day import SettleDay
 from app.services.statement_match import accept_match
 from tests._events import BankDay, HowKnown, event, matched
 from tests._lock_waits import act_past_a_held_row
+from tests._test_helpers import an_entered_day
 from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought, _owed
 from tests.test_services.test_a_credit_row_waits_for_its_tick import (
     _offers,
@@ -124,7 +123,7 @@ def _type_its_day(seed_user, movement, kind, day):
     A purchase's posting day is on its own edit form; a Credit row's is the row's "Money
     moved on".
     """
-    typed = SettleDay(day=day, basis=SettledDayBasisEnum.ENTERED)
+    typed = an_entered_day(day)
     if kind == _PURCHASE:
         entry_service.update_entry(
             movement.id, seed_user["user"].id, settle_day=typed,

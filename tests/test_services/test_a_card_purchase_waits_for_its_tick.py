@@ -38,9 +38,9 @@ from app.services.balance_at import (
     records_balance_at,
 )
 from app.services.card_terms import set_terms
-from app.services.settle_day import SettleDay, recorded_settle_day
+from app.services.settle_day import recorded_settle_day
 from tests._events import bought
-from tests._test_helpers import create_account_via_service
+from tests._test_helpers import an_entered_day, create_account_via_service
 from tests.test_services.test_card_bill_counts_from_its_date import _envelope, _swipe
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _payoff,
@@ -90,7 +90,7 @@ def _posted(seed_user, purchase, on):
     """Type *on* as the day the bank took *purchase*, as the purchase's edit form does."""
     entry_service.update_entry(
         purchase.id, seed_user["user"].id,
-        settle_day=SettleDay(day=on, basis=SettledDayBasisEnum.ENTERED),
+        settle_day=an_entered_day(on),
     )
     db.session.commit()
 

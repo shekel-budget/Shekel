@@ -11,7 +11,7 @@ from app.services.balance_at import BalanceContext
 from app.services.statement_match import release_match
 
 from tests._events import event, in_balance
-from tests._test_helpers import create_settled_cash_transaction
+from tests._test_helpers import an_observed_day, create_settled_cash_transaction
 
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -20,7 +20,7 @@ from tests.test_services.test_statement_match._builders import (
     an_assertion,
     an_import,
 )
-from app.services.settle_day import SettleDay, recorded_settle_day
+from app.services.settle_day import recorded_settle_day
 
 from ._helpers import _posted_cash_by_day, _submit
 
@@ -201,9 +201,7 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
             accepted = _submit(seed_user, lines=[line], entries=[purchase])
             db.session.flush()
 
-            assert recorded_settle_day(purchase) == SettleDay(
-                day=asserted_for, basis=SettledDayBasisEnum.OBSERVED,
-            )
+            assert recorded_settle_day(purchase) == an_observed_day(asserted_for)
             # The DAY did not move, so neither tally counts it.
             assert accepted.settled_count == 0
             assert accepted.corrected_count == 0
@@ -268,9 +266,7 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
                 first.match_id, seed_user["user"].id, seed_user["account"].id,
             )
             db.session.flush()
-            assert recorded_settle_day(purchase) == SettleDay(
-                day=bank_day, basis=SettledDayBasisEnum.OBSERVED,
-            )
+            assert recorded_settle_day(purchase) == an_observed_day(bank_day)
             before = purchase.version_id
 
             _submit(seed_user, lines=[line], entries=[purchase])

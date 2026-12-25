@@ -191,7 +191,7 @@ class TestPeriodAttribution:
             # clears the settle day with the payment.
             txn.pay_period_id = moved_to.id
             reopened(txn)
-            assert payment_of(txn) is None
+            assert not txn.status.is_settled and payment_of(txn) is None
 
             # Neither paycheck holds a line.
             assert budgeted_nets_by_period(_db.session, seed_user["scenario"].id) == {}

@@ -254,7 +254,7 @@ class TestABillOnTheCard:
 
         assert _offered_rows(statement) == {}
         assert _tick(statement, rows={row.id}) == 0
-        assert payment_of(_the_row(card)) is None
+        assert not _the_row(card).status.is_settled
 
     def test_an_envelope_keeps_the_statements_day(self, seed_user, seed_periods):
         """An $800 envelope on the card holding nothing, ticked: marked Jan 20, reconciled.

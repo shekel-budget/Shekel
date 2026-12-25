@@ -198,7 +198,7 @@ class TestThePaymentIsTheCardScreensCandidate:
             sharing = db.session.get(type(txn), payment.ref)
             assert sharing.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             assert payment_of(sharing) is None
-            assert all(payment_of(decoy) is None for decoy in decoys)
+            assert not any(decoy.status.is_settled for decoy in decoys)
             assert _offered_for(seed_user, checking, txn) == []
 
     def test_the_member_names_the_movement_on_the_cards_account(

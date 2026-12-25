@@ -81,6 +81,7 @@ class TestTheBooksBoundaryIsTheTendersAccounts:
             db.session.rollback()
             db.session.expire_all()
             fresh = db.session.get(Transaction, on_savings.id)
+            assert not fresh.status.is_settled
             assert not events_of(fresh)
 
     def test_a_correction_cannot_move_a_dated_payment_inside_the_tenders_opening(

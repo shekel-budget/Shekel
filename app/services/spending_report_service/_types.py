@@ -143,8 +143,8 @@ class HeroFigures:
         vs_average: Comparison against the trailing same-type window average.
         payment_timing: The window's timeliness dict
             (``total_bills_paid`` / ``paid_on_time`` / ``paid_late`` /
-            ``avg_days_before_due``), or ``None`` when no bill in the window
-            has both a paid date and a due date.
+            ``avg_days_before_due``), or ``None`` when no item in the window
+            holds a payment and a due date.
     """
 
     spent_total: Decimal

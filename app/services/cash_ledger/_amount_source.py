@@ -312,8 +312,8 @@ def _resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
             -- ``amount_rule`` can still raise ``KeyError`` for a ref member
             added without a rule beside it, which is documented at that
             dispatch -- **and a second clause here said otherwise until plan
-            step X-au-g-2c-1 re-took it.**  That clause named
-            ``UndatedSettleError``, "propagated from the DERIVE-mode loan arm,
+            step X-au-g-2c-1 re-took it.**  That clause named a refusal of a
+            missing settle day, "propagated from the DERIVE-mode loan arm,
             whose producer loads the loan's payment history" -- true when it was
             written and false since plan step **X-au-g-1** deleted that load.
             The derive arm reaches ``_loan_installment._installment_cash``,

@@ -14,7 +14,7 @@ from app.services import spending_analysis, transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_flow_set import AttributionSpan, CashFlowSet, Paychecks, PlanBand
 from app.services.cash_ledger import amounts_by_key, derived_amount_basis
-from app.services.money_moved import spent_on
+from app.services.money_moved import payment_of, spent_on
 from app.services.planned_and_spent import planned_and_spent
 from app.services.transfer_legs import cell_key, leg_of, parent_of
 from app.services.spending_report_service import SpendingWindow, compute_spending_report
@@ -506,8 +506,7 @@ class TestATransferIsALegOfItsParent:
     ):
         """A transfer settled at $0.00 (ruling R-BAL82: a close with no
         movement) is $0.00 of spend and in no category (ruling#6879), it is a
-        surprise by the whole $250.00 it was planned at, and its leg has no settle DAY --
-        ``TransferLeg.settled_on`` is its movement's and it has none -- so it
+        surprise by the whole $250.00 it was planned at, and it holds no payment, so it
         is not a timed bill.  The STANDING answer since ruling R-BAL90 (finding
         BAL-528, leaf X-bi-6-4a), which ruled the interval control this was
         (the review of leaf X-bi-6-1b, finding M1) permanent and renamed it;
@@ -538,7 +537,7 @@ class TestATransferIsALegOfItsParent:
             assert holding_money == []
             assert leg.transfer.id == zero.id and leg.record is None
             assert spent_on(parent_of(leg)) == Decimal("0")
-            assert leg.settled_on is None and leg.days_paid_before_due is None
+            assert payment_of(leg) is None
             report = compute_spending_report(
                 BalanceContext.build(seed_user["user"].id), _pp_window(period), user_settings=None,
             )
@@ -551,10 +550,10 @@ class TestATransferIsALegOfItsParent:
         self, app, seed_user, seed_periods, db,
     ):
         """R-BAL90's row half (finding BAL-528, leaf X-bi-6-4a): a ROW closed
-        at $0.00 holds no entry (ruling R-BAL82) and is not a timed bill,
-        though it keeps its own ``settled_on`` -- the metric reads the RECORD
-        of a row as of a leg.  The same row with a record is timed, which
-        is what shows the gate is the record and not the day.  Through leaf
+        at $0.00 holds no payment (ruling R-BAL82) and is not a timed bill,
+        though the row keeps the day it was closed.  The same row with a
+        payment is timed, which
+        is what shows the gate is the payment and not the day.  Through leaf
         X-bi-6-1b the $0.00 row counted, one day early."""
         with app.app_context():
             period = seed_periods[0]
@@ -598,9 +597,7 @@ class TestATransferIsALegOfItsParent:
         the total, the on-time count it fell in, and the average, which it
         moves here (its +2 days against the rest's -2).  ``paid_late`` stays
         1.  What this pins is HOW MUCH the declared change moves the
-        hero on a window holding a late bill; the gate itself is killed by
-        the row twin above as well (``_holds_a_record`` forced ``True`` fails
-        both).
+        hero on a window holding a late bill.
         """
         with app.app_context():
             period = seed_periods[0]

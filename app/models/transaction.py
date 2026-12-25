@@ -27,7 +27,6 @@ from app.models.mixins import (
 from app.models.pay_period import PayPeriod
 from app.models.paycheck_leftover_choice import PaycheckLeftoverChoice
 from app.models.transaction_entry import TransactionEntry
-from app.utils.dates import days_paid_before_due
 
 
 class Transaction(
@@ -924,47 +923,6 @@ class Transaction(
         if self.status is not None and self.status.is_settled:
             return None
         return (self.due_date - date.today()).days
-
-    @property
-    def days_paid_before_due(self):
-        """Days between due date and payment, or None.
-
-        Positive means paid early, negative means paid late, zero means
-        paid on the due date.  Returns None while the row is not settled
-        (:attr:`settled_on` is ``None``), when its timeliness is not yet a
-        question.  The arithmetic is
-        :func:`app.utils.dates.days_paid_before_due` since plan step
-        ``balance:X-bi-6-1b``, where a transfer leg answers the same question
-        off its covering movement's day.
-
-        **Both operands are civil dates, and no timezone enters this.**  It
-        subtracted ``to_display_date(paid_at)`` until plan step X-f1: an instant
-        converted to a day and subtracted from a ``DATE`` column, which was one
-        of the eleven statements of the same "which civil day did this settle
-        on" derivation the seam now makes once at the write door.  The
-        arithmetic is now exact rather than zone-dependent.
-
-        **The behaviour is unchanged for every row that recorded an instant, and
-        CHANGED for eight rows that did not** (finding **N-181**, found by a
-        neutral review).  This gate used to be "was a settle instant recorded";
-        it is now "is the row settled", because the migration backfilled a day
-        onto every settled row -- including 8 legacy transfer shadows whose
-        ``paid_at`` was NULL and which took their pay period's ``start_date``.
-        Those 8 were EXCLUDED from
-        ``spending_analysis.payment_timeliness_from_txns`` and were included
-        from then, dated by a day nothing observed: measured on production, the
-        four expense legs reported 8 days early, on time, on time and 1 day
-        late.  The balance was always computed from that same fallback day, so
-        no balance moved; what moved is a timeliness metric that used the NULL
-        as its "unknown" signal.  Narrowing the backfill instead was REJECTED --
-        it would have left 8 settled rows undated, which the balance walk then
-        refused, trading a soft metric for a 500 on the grid.  The resolution
-        named then was plan step X-f1c's edit door, which let those 8 legacy
-        days be corrected; the 8 rows themselves went at plan step
-        ``balance:X-bi-6-4d-2``, which deleted every shadow (ruling
-        **R-BAL166**).
-        """
-        return days_paid_before_due(self.due_date, self.settled_on)
 
     def __repr__(self):
         return f"<Transaction '{self.name}' ${self.estimated_amount} ({self.id})>"

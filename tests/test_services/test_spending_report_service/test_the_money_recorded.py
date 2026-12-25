@@ -6,12 +6,14 @@ Josh's rulings of 2026-12-24 (step#6232):
   the envelope is filed in.  Estimate Surprises waits for the envelope to be closed.
 * **ruling#6879**: a category is listed only where money was recorded, and "new" means money
   now and none the window before.  A purchase and its full refund are recorded money.
+* **ruling#6877**: "Bills on time" counts only items holding a payment.  An envelope closed from
+  its purchases is not timed.
 
-Until then the page read closed plans alone, for all of it.  Each figure below is worked by hand
-from those rulings.
+Until then the page read closed plans alone, for all of it, and timed an envelope by the day it
+was closed.  Each figure below is worked by hand from those rulings.
 """
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -23,7 +25,7 @@ from app.models.category import Category
 from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import SpendingWindow, compute_spending_report
 from tests._cards import add_card
-from tests._events import bought, paid
+from tests._events import bought, paid, transferred
 from tests._test_helpers import create_savings_account, create_transfer, one_off_row_of
 
 from ._helpers import _pp_window
@@ -35,7 +37,7 @@ def _plan(app, seed_user):
     del app
     categories = {}
 
-    def _make(period, name, amount, *, is_envelope=True):
+    def _make(period, name, amount, *, is_envelope=True, due_date=None):
         if name not in categories:
             categories[name] = Category(
                 user_id=seed_user["user"].id, group_name=f"All {name}", item_name=name,
@@ -46,7 +48,7 @@ def _plan(app, seed_user):
             period, name=name, amount=amount, user_id=seed_user["user"].id,
             account_id=seed_user["account"].id, scenario_id=seed_user["scenario"].id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-            category_id=categories[name].id, is_envelope=is_envelope,
+            category_id=categories[name].id, is_envelope=is_envelope, due_date=due_date,
         )
     return _make
 
@@ -227,3 +229,58 @@ def test_the_comparisons_count_open_envelopes_of_earlier_windows(seed_user, seed
     assert (report.hero.vs_average.baseline, report.hero.vs_average.delta) == (
         Decimal("80.00"), Decimal("10.00"),
     )
+
+
+def test_bills_on_time_counts_what_holds_a_payment(seed_user, seed_periods, plan):
+    """Nine items, all due January 10 but one, and the five that hold a payment.
+
+    =================================  ===========  ==========
+    item                               paid         days early
+    =================================  ===========  ==========
+    Rent, a bill                       January 7    3
+    Power, a bill                      January 12   -2
+    Water, a bill                      January 10   0
+    Haircut, an envelope paid at once  January 9    1
+    a transfer to savings              January 6    4
+    Groceries, closed from a purchase  not timed    (closed the 14th)
+    Dining, open with a purchase       not timed
+    Gym, closed at $0.00               not timed
+    a transfer with no due date        not timed
+    =================================  ===========  ==========
+
+    Four of five on time, (3 - 2 + 0 + 1 + 4) / 5 = 1.20 days early.  Timed by the day it was
+    closed, Groceries made it 4 of 6 and (6 - 4) / 6 = 0.33.
+    """
+    period, due = seed_periods[0], date(2026, 1, 10)
+    for name, day in (("Rent", 7), ("Power", 12), ("Water", 10)):
+        paid(
+            plan(period, name, "60.00", is_envelope=False, due_date=due),
+            on=date(2026, 1, day),
+        )
+    paid(plan(period, "Haircut", "30.00", due_date=due), on=date(2026, 1, 9))
+    groceries, dining = (
+        plan(period, name, "100.00", due_date=due) for name in ("Groceries", "Dining")
+    )
+    for envelope in (groceries, dining):
+        bought(envelope, Decimal("40.00"), date(2026, 1, 5))
+    paid(groceries, on=date(2026, 1, 14))
+    paid(
+        plan(period, "Gym", "50.00", is_envelope=False, due_date=due),
+        on=date(2026, 1, 8), amount=Decimal("0.00"),
+    )
+    savings = create_savings_account(seed_user, db.session, "Savings", Decimal("0.00"))
+    for amount, due_date in (("70.00", due), ("80.00", None)):
+        transferred(
+            create_transfer(
+                seed_user, seed_user["account"], savings, period,
+                amount=Decimal(amount), due_date=due_date,
+            ),
+            on=date(2026, 1, 6),
+        )
+
+    report = _report(seed_user, _pp_window(period))
+
+    assert report.hero.payment_timing == {
+        "total_bills_paid": 5, "paid_on_time": 4, "paid_late": 1,
+        "avg_days_before_due": Decimal("1.20"),
+    }

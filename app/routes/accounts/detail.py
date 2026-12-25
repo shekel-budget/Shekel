@@ -499,7 +499,7 @@ def _cash_detail_context(account: Account, ctx: BalanceContext) -> dict:
         # page already reported (pay-calendar plan step C4-a-2).
         **reconcile_context(
             account, panel=panel_id(account.id),
-            statement=reconcile_statement(account, calendar),
+            statement=reconcile_statement(account, ctx),
             ctx=ctx,
         ),
     }

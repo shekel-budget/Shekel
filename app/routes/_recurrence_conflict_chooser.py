@@ -122,9 +122,8 @@ class ConflictChoice:
     Attributes:
         row_id: The Transaction / Transfer id the decision applies to.
         due_date: The instance's due date, used to order and label the row
-            chronologically.  Never ``None``: a transaction is always dated,
-            and a transfer listed here names a definition
-            (``ck_transfers_template_row_needs_due_date``).
+            chronologically.  Never ``None``: a row or transfer of a
+            definition always shows a day, and only those are listed here.
         period_label: The owning pay period's DERIVED label (e.g.
             ``"02/21 - 03/06"``) -- ``DerivedPeriod.label``, off the pass's own
             calendar, since pay-calendar plan step C4-a-5.  It was

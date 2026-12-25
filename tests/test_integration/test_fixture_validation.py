@@ -576,13 +576,13 @@ class TestOneOffRowOf:
 
     It hands back what ``one_off.place_one_off`` wrote, so these grade that
     the row has the producer's shape -- a rule-less definition of its own,
-    derived, dated on the paycheck's start, answering that day -- that it is
-    priced by its definition, that a stated day is the row's, and that the
+    derived, given no day and so due on its paycheck's start (step#6536) -- that
+    it is priced by its definition, that a stated day is the row's, and that the
     builder's one refusal fires: another owner's paycheck, before any write.
     """
 
     def test_the_row_is_the_producers(self, app, db, seed_user, seed_periods):
-        """A rule-less definition, TEMPLATE-priced, dated, answering its day."""
+        """A rule-less definition, TEMPLATE-priced, given no day and due on its payday."""
         with app.app_context():
             row = one_off_row_of(
                 seed_periods[1], name="Kayla's Kindle", amount="162.25",
@@ -601,7 +601,7 @@ class TestOneOffRowOf:
             assert row.pay_period_id == seed_periods[1].id
             assert row.scenario_id == seed_user["scenario"].id
             assert row.due_date == seed_periods[1].start_date
-            assert row.occurs_on == row.due_date
+            assert row.stated_due_date is None and row.occurs_on is None
             assert row.is_override is False
             assert row.is_deleted is False
             assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)

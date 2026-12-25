@@ -21,9 +21,11 @@ from app.services import (
 )
 from app.services.money_moved import on_its_way
 from app.models.statement_match import StatementMatch, StatementMatchCreation
+from app.services.statement_match._acts import shares_named
 from app.services.statement_match._release import planned_removals
 
 from tests._events import event, planted, reopened
+from tests._paid_on import paid_on
 from tests.test_services.test_statement_match._builders import (
     a_purchase,
     a_transaction,
@@ -85,14 +87,14 @@ class TestTheSettledParentRuleIsTheArithmetic:
         pass created in error had no door at all.
         """
         envelope, doomed = self._closed_holding(seed_user)
-        assert status_seam.covered_cash_leg(envelope, envelope.account_id) == Decimal("0.00")
+        assert paid_on(envelope, envelope.account_id) == Decimal("0.00")
         assert _posted_total(seed_user) == Decimal("822.04")
 
         entry_service.delete_entry(doomed.ref, seed_user["user"].id)
         db.session.flush()
         db.session.expire(envelope)
 
-        assert status_seam.covered_cash_leg(envelope, envelope.account_id) == Decimal("0.00")
+        assert paid_on(envelope, envelope.account_id) == Decimal("0.00")
         assert _posted_total(seed_user) == Decimal("880.00")
 
     def test_an_UNPOSTED_purchase_is_admitted_since_the_row_books_nothing(
@@ -114,7 +116,7 @@ class TestTheSettledParentRuleIsTheArithmetic:
         """
         envelope, doomed = self._closed_holding(seed_user, posted=False)
         account_id, scenario_id = envelope.account_id, envelope.scenario_id
-        assert status_seam.covered_cash_leg(envelope, envelope.account_id) == Decimal("0.00")
+        assert paid_on(envelope, envelope.account_id) == Decimal("0.00")
         assert [
             (flight.side.id, flight.amount)
             for flight in on_its_way(account_id, scenario_id)
@@ -125,7 +127,7 @@ class TestTheSettledParentRuleIsTheArithmetic:
 
         assert event(doomed.ref) is None
         db.session.expire(envelope)
-        assert status_seam.covered_cash_leg(envelope, envelope.account_id) == Decimal("0.00")
+        assert paid_on(envelope, envelope.account_id) == Decimal("0.00")
         assert on_its_way(account_id, scenario_id) == []
 
     def test_a_STORED_figure_settlement_is_still_refused(
@@ -234,7 +236,7 @@ class TestTheDeleteRemovesTheRowItWasHANDED:
         match_id = self._an_act_that_created_an_envelope(seed_user)
         match = db.session.get(StatementMatch, match_id)
 
-        planned = planned_removals(match)
+        planned = planned_removals(match, shares_named((match,))[match.id])
 
         container = next(
             row for row in planned.rows if row.is_container
@@ -351,7 +353,7 @@ class TestARevertedSubjectIsRefusedAsAnEdit:
     **Since ruling R-BAL81 (plan step balance:X-bi-4a) nothing here can fail
     to price.**  A row is worth what its covering movement moves, a stored
     figure: a REVERTED subject holds no movement (step#6229), so it is worth
-    ``0.00`` (``status_seam.covered_cash_leg``), and the version test refuses
+    ``0.00`` (it holds no payment), and the version test refuses
     the undo as the edit it is -- the same row and the same sentence the
     catching arm produced.  The catches and the second sentence ("the app
     can no longer work out what that row is worth", for a refusal with no
@@ -377,7 +379,7 @@ class TestARevertedSubjectIsRefusedAsAnEdit:
         repair, which was false here -- the row was reverted, and the edit
         sentence names that and tells them what to do about it.
 
-        ``_subject_removal`` priced BEFORE it compared revisions, so once the
+        The undo priced BEFORE it compared revisions, so once the
         price started refusing, the price sentence won a race the edit
         sentence used to win; the fix stated the revision test in the refusal
         path too.  Under ruling **R-BAL81** the price cannot refuse -- the
@@ -403,10 +405,10 @@ class TestARevertedSubjectIsRefusedAsAnEdit:
         # The precondition the case rests on: the reverted row is worth
         # nothing (the revert took its movement away), and nothing refuses to
         # say so.
-        assert status_seam.covered_cash_leg(subject, subject.account_id) == Decimal("0.00")
+        assert paid_on(subject, subject.account_id) == Decimal("0.00")
 
-        row, refusal = statement_match._release._subject_removal(  # pylint: disable=protected-access
-            creation, subject, subject.account_id,
+        row, refusal = statement_match._release._row_removal(  # pylint: disable=protected-access
+            creation, subject,
         )
 
         assert refusal is not None

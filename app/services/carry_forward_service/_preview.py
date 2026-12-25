@@ -25,17 +25,15 @@ from app.services.pay_calendar import DerivedPeriod
 from app.services.planned_and_spent import planned_and_spent
 from app.services.transfer_legs import PlanItem, TransferLeg, cell_key, leg_of
 
+from ._carried_dates import _CarriedDate, _discrete_dates, _transfer_dates
 from ._context import (
     _build_carry_forward_context,
-    _CarriedDate,
     _CarryForwardContext,
     _classify_leftover_target,
-    _discrete_dates,
     _empty_rows,
     _is_finalised,
     _TargetKind,
     _TargetResolution,
-    _transfer_dates,
 )
 
 
@@ -68,9 +66,9 @@ BLOCK_AMBIGUOUS_TARGETS = "ambiguous_targets"
 # and none may be placed (ruling **R-BAL44**; ``_context._TargetKind.CLOSED``
 # carries the argument).
 BLOCK_CLOSED_TARGET = "closed_target"
-# A placed row that moves whole has nowhere to land: the target holds a row of its
-# definition, or another row answers the day the move would date it
-# (``_context._CarriedDate``).
+# A placed row or transfer that moves whole has nowhere to land: the target holds a
+# row of its definition, another row answers the day the move would date a row, or two
+# transfers of it would have no date there (``_carried_dates._CarriedDate``).
 BLOCK_NOWHERE_TO_LAND = "nowhere_to_land"
 # A card's payoff row carried to an earlier paycheck than its own, which no
 # payoff row may move to (**ruling#4910**).
@@ -112,10 +110,9 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
             other), and a payoff row is one of its transfers, which the
             transfer door cancels where it would move any other.
         blocked: True if ``carry_forward_unpaid`` would refuse this
-            row (raising ``ValidationError`` and aborting the batch).  Two
-            things a transfer's move can meet are said only at the Confirm:
-            ruling R-C's refusal on a loan payment, and the undated index on a
-            transfer answering no occurrence, which finding#2992 owns.
+            row (raising ``ValidationError`` and aborting the batch).  One
+            thing a transfer's move can meet is said only at the Confirm:
+            ruling R-C's refusal on a loan payment.
         block_reason_code: Stable identifier for the block category
             when ``blocked`` is True; ``None`` otherwise.  See the
             ``BLOCK_*`` module constants.
@@ -150,9 +147,8 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
         beside_a_bill: Envelope-only.  True where the item is a bill in the
             target, so what rolls waits there on a line of its own
             (step#6530's Decision).
-        due_after: The date a PLACED row or transfer, or a repeating one on a card, is
-            left with (rulings **R-BAL33**, **R-BAL93**, **ruling#2976**,
-            **ruling#2991**), so the modal says which
+        due_after: The date a PLACED row or transfer, or a repeating one on a card,
+            shows once moved (**ruling#2976**, **ruling#2991**), so the modal says which
             rows keep their dates and which take new ones.  ``None`` for every
             other row, whose date the move does not write.
         payoff_says: Payoff-only.  Which payoff rows the batch cancels and which
@@ -758,7 +754,7 @@ def _build_discrete_plan(
     A row of a recurring definition never blocks: the relaxed partial unique
     index allows the moved row to coexist with any rule-generated sibling in
     the target period.  A placed row is re-placed, and can have nowhere to land
-    (:func:`._context._discrete_dates`).
+    (:func:`._carried_dates._discrete_dates`).
 
     Args:
         source_txn: The row that would move whole.
@@ -776,14 +772,15 @@ def _build_discrete_plan(
 
 
 def _build_transfer_plan(
-    item: TransferLeg, budget: Decimal, due_after: Optional[date],
+    item: TransferLeg, budget: Decimal, carried: _CarriedDate | None,
 ) -> CarryForwardPlan:
     """Plan for a transfer: move whole.
 
     The mutating path delegates to ``transfer_service.update_transfer``
-    which moves the parent and both legs together.  A placed transfer is
-    re-placed there (:func:`._context._transfer_dates`); the target period's
-    ownership and ``is_override`` are both already validated upstream.
+    which moves the parent and both legs together.  What a placed transfer is
+    due once moved is decided there, and it can have nowhere to land
+    (:func:`._carried_dates._transfer_dates`); the target period's ownership and
+    ``is_override`` are both already validated upstream.
 
     **The subject is the TRANSFER since plan step balance:X-bi-6-4c-2**, and
     two things follow.  Its figure is the parent's amount (the set door
@@ -808,14 +805,13 @@ def _build_transfer_plan(
             what would move.
         budget: What the transfer's amount resolves to, the figure the modal
             names, priced with the batch's other figures.
-        due_after: Its date after the move, or ``None`` for a transfer whose date the
-            move leaves.
+        carried: Its carried date, or ``None`` for a transfer whose date the move leaves.
     """
     return CarryForwardPlan(
         item=item,
         kind=PLAN_KIND_TRANSFER,
         budget=budget,
-        due_after=due_after,
+        **_date_fields(carried),
     )
 
 

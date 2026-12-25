@@ -13,39 +13,30 @@ without re-placing it, and none can date one without its occurrence following.
 The two rules themselves are the transaction twin's, stated once there and
 reused as they are:
 
-* **A period move RE-PLACES the transfer** (ruling **R-BAL93**, the twin of
-  **R-BAL33**): moved to another paycheck it is due on that paycheck's start
-  unless its date was not its old paycheck's start -- an owner-stated day,
-  read by position -- which is :func:`one_off.due_date_after_move`, taking
-  plain dates and the target :class:`~app.services.pay_calendar.DerivedPeriod`.
-  **Into a card it follows its paycheck** (**ruling#2976**): an extra
+* **A period move keeps the day somebody gave the transfer, and one nobody
+  gave a day follows its paycheck** (step#6536), which is
+  :func:`one_off.dates_after_move`.  **Into a card it follows its paycheck
+  whoever dated it** (**ruling#2976**): an extra
   payment is not sent until marked, so its date always moves, unless a new
-  date is typed in the same save (:func:`date_after_move`).  **A standing
-  transfer into a card moves the same way** (**ruling#2991**), its
+  date is typed in the same save (:func:`transfer_dates_after_move`).  **A
+  standing transfer into a card moves the same way** (**ruling#2991**), its
   occurrence staying (``repeating_row_move``), and so does the card's
   worked-out payment on its due dates (**ruling#4823**).  The payment a
   card sends each payday does not move at all (:mod:`._payoff_move`).
   For a one-time payment INTO A LOAN the due date is the installment it
-  satisfies, so the re-placed date is graded by the loan-installment guard
-  exactly as a hand-typed one is (it reads ``updates["due_date"]``, which
-  :func:`re_place_the_date` has written by then).
-* **The transfer records its own due date as the occurrence it answers**
-  (ruling **R-BAL94**, the twin of **R-BAL25**): ``occurs_on = due_date``,
-  written at birth (``one_time_transfer.place_one_time_transfer``) and by
-  :func:`~._update._apply_remaining_fields`' one due-date arm whenever the
-  date MOVES, so a date moved since this leaf leaves the two columns equal.
-  A placed transfer can hold them apart until an edit next moves its date:
-  a cleared cadence's survivor answers the occurrence its cadence named and
-  keeps the due date its cadence last gave it, which need not be that day (a
-  Monthly First rule's occurrence is the 1st, and its row is dated from the
-  paycheck it defers onto); a cleared cadence's pre-R17 legacy row answers
-  none (R-BAL94); and a one-time transfer born before this leaf answers
-  none, even one whose date moved before it (that move wrote no
-  ``occurs_on``), until an edit moves its date or ``X-ci-3`` backfills it.
-  A one-time transfer answered NO occurrence until this leaf -- the
-  undated, definition-linked shape finding **REC-516** names, whose last
-  writer on this table the one-time branch was -- which is what
-  ``recurrence:R19-b`` waited on for this table.
+  satisfies, so the day the move leaves it due is graded by the
+  loan-installment guard exactly as a hand-typed one is
+  (:attr:`DayLeft.shown`).
+* **The transfer records the day given as the occurrence it answers**
+  (ruling **R-BAL94**, the twin of **R-BAL25**), written at birth
+  (``one_time_transfer.place_one_time_transfer``) and by
+  :func:`~._update._apply_remaining_fields`' one due-date arm whenever this
+  module says the occurrence follows (:attr:`DayLeft.re_keys`).  One nobody
+  gave a day answers none.  A placed transfer can hold the two apart until
+  an edit next moves its date: a cleared cadence's survivor answers the
+  occurrence its cadence named and keeps the due date its cadence last gave
+  it, which need not be that day (a Monthly First rule's occurrence is the
+  1st, and its row is dated from the paycheck it defers onto).
 * **A typed figure RESTATES the definition's price in place, inside the
   door** (ruling **R-BAL92**; **R-BAL96** as amended 2026-09-21 after this
   leaf's adversarial review): the popover sends the figure a human typed as
@@ -61,20 +52,20 @@ reused as they are:
 
 * **Two placed transfers of one definition may fall on one day**
   (ruling#5996).  A schedule cleared leaves several transfers under one
-  definition, and a change of its dates can have put two of them on one day,
-  each a real payment (:func:`take_the_places_away`).  Nothing generates for a
-  definition with no schedule, so its date guards no double write, and no door
-  asks whether another transfer already holds a day.  Until task#5915 a date
-  index held one live transfer per day and three guards kept each door off it;
-  the TRANSACTION table keeps its own
+  definition, and a change of its dates, a move or a date typed can put two of
+  them on one day, each a real payment (:func:`take_the_places_away`).  Nothing
+  generates for a definition with no schedule, so its date guards no double
+  write, and no door asks whether another transfer already holds a day.  Until
+  task#5915 a date index held one live transfer per day and three guards kept
+  each door off it; the TRANSACTION table keeps its own
   (:func:`~app.services.one_off.another_row_answers`), because a definition
   there places several one-off rows and no door clears a bill's schedule.
-  **No per-paycheck refusal is twinned** either: ``one_off.holds_a_row_in``
-  states **R-BAL24**'s one-row-per-paycheck rule for a bank-born envelope's
-  definition, which no transfer definition is; the paycheck-keyed indexes on
-  this table cover rows answering no occurrence (``..._undated``), which a
-  placed transfer is only until ``X-ci-3`` backfills it (finding#2992), and
-  template-less rows (``uq_transfers_adhoc_dedupe``), which it never is.
+* **A paycheck holds one transfer of a definition that answers no
+  occurrence** (:func:`meets_an_undated_sibling`, step#6536), refused before
+  ``idx_transfers_template_scenario_undated`` can: nothing but its item and
+  its paycheck tells such a transfer from another.  A dated one beside it is
+  allowed, where ``one_off.holds_a_row_in`` states **R-BAL24**'s
+  one-row-per-paycheck rule for a bill's rule-less definition.
 
 Flask-isolated like the rest of the package: ORM rows and plain data in,
 ``updates`` mutated in place, no flush or commit of its own.  Reading the
@@ -85,9 +76,11 @@ so that no door, present or future, can move a transfer into a card without it.
 """
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import date
 
 from app.enums import AmountSourceEnum
+from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.models.transfer import Transfer
@@ -96,17 +89,35 @@ from app.services import template_amount_service
 from app.services.amount_ownership import derived_ownership
 from app.services.card_row_dates import RowDates
 from app.services.card_today import today_on_a_card
-from app.services.one_off import RowToMove, due_date_after_move
+from app.services.one_off import PlacedDates, RowToMove, dates_after_move
 from app.services.pay_calendar import DerivedPeriod
 from app.services.repeating_row_move import repeating_date_after_move
 
 
-def date_after_move(
-    xfer: Transfer, stated: date, target: DerivedPeriod, to_account: Account,
-) -> date:
-    """Return the day placed *xfer* is due once moved to *target*.
+@dataclass(frozen=True)
+class DayLeft:
+    """When an update leaves a transfer due.
 
-    The one assembly of what ``one_off.due_date_after_move`` reads for a placed
+    Attributes:
+        shown: The day it is due once updated, given or worked out: the one its
+            price and its loan's installment are read on.  ``None`` only for a
+            transfer naming no definition, whose loan reads that as its own monthly
+            day.
+        re_keys: Whether the occurrence it answers becomes the day it states
+            (**R-BAL94**), ``None`` where it states none.
+    """
+
+    shown: date | None
+    re_keys: bool
+
+
+def transfer_dates_after_move(
+    xfer: Transfer, target: DerivedPeriod, to_account: Account,
+    *, typed: date | None = None,
+) -> PlacedDates:
+    """Return the dates placed *xfer* holds once moved to *target*.
+
+    The one assembly of what ``one_off.dates_after_move`` reads for a placed
     transfer (a standing one's is ``repeating_row_move``), for this door and for
     the preview that says what the door will do.  Into a card
     the row is an extra payment (**ruling#2976**), asked of the account the
@@ -115,84 +126,162 @@ def date_after_move(
 
     Args:
         xfer: The placed transfer, before any write.
-        stated: The date the update leaves on it.
         target: The paycheck it moves to.
         to_account: The account the update leaves it paying into.
+        typed: The day the update gives it, or ``None``.
 
     Returns:
-        The date it is due after the move.
+        Its :class:`~app.services.one_off.PlacedDates`.
     """
-    return due_date_after_move(
-        RowToMove(
-            stated=stated,
-            held=xfer.due_date,
-            source_start=xfer.pay_period.start_date,
-            card_today=today_on_a_card(to_account),
-            is_extra_payment=True,
-        ),
-        target,
-    )
+    return dates_after_move(RowToMove(
+        typed=typed,
+        given=xfer.stated_due_date,
+        shown=xfer.due_date,
+        on_card_from=xfer.on_card_from,
+        card_today=today_on_a_card(to_account),
+        is_extra_payment=True,
+    ), target.start_date)
 
 
 def re_place_the_date(
     xfer: Transfer, updates: dict[str, object], target: DerivedPeriod | None,
     *, placed: bool, to_account: Account,
-) -> bool:
-    """Re-place a placed transfer's date on a move, and say whether its date moves.
+) -> DayLeft:
+    """Re-place a transfer's dates on a move and say when it is left due.
 
-    The pre-write half of a placed transfer's update, asked by
+    The pre-write half of an update that dates or moves a transfer, asked by
     ``._update._apply_transfer_updates`` right after the endpoints and the
     target paycheck are resolved and BEFORE the loan-installment guard, so a
     one-time payment into a loan is graded on the installment the move
-    leaves it with.  Two acts and one answer:
+    leaves it with:
 
-    * a period move RE-PLACES the due date (**R-BAL93**, and into a card
-      **ruling#2976**): a no-op unless *updates* moves *xfer* to ANOTHER paycheck
-      -- the popover posts its period select on every save -- and the date
-      re-placed is the owner's typed one when the same edit carries a
-      ``due_date`` (a day typed beside the move is the owner's, the twin's
-      rule), else the transfer's own; the source paycheck's start is read off
-      the row's ``pay_period`` while the foreign key still names it
-      (:func:`date_after_move`);
-    * whether the DATE MOVES -- the update leaves the transfer on a different
-      day than it has -- is decided HERE, before any write, and returned:
-      the due-date arm has the occurrence follow the date (**R-BAL94**) only
-      then, so a moved date leaves the two equal.  A save that re-posts the
-      day the transfer already has (the form posts every control it renders)
-      moves nothing and re-keys nothing -- the twin's guard, which this
-      leaf's adversarial review found missing from a first cut.
+    * a period move states the dates it leaves (:func:`transfer_dates_after_move`):
+      a no-op unless *updates* moves *xfer* to ANOTHER paycheck -- the popover
+      posts its period select on every save.  A ``due_date`` beside the move is
+      the owner's, so **a door that posts back the date it was drawn with drops
+      it first**;
+    * whether the OCCURRENCE follows is asked of the day it STATES: a new one is
+      the occurrence it answers, and one nobody gave a day answers none once it
+      moves.  A save that states neither re-keys nothing, so a cleared cadence's
+      survivor keeps the occurrence its cadence named.
 
     Args:
         xfer: The transfer being updated, before any write.
-        updates: The update kwargs, mutated in place: ``due_date`` is set (or
-            replaced) with the re-placed date when the transfer moves.
+        updates: The update kwargs, mutated in place: a move sets ``due_date``
+            and ``on_card_from``.
         target: The paycheck the update leaves the transfer in, resolved off
             the owner's calendar by the caller; ``None`` when the update
             names none of the period-bearing fields.
         placed: Whether *xfer* is a rule-less definition's, read by the
-            caller before any write.  A transfer that is not answers
-            ``False``: its occurrence is its cadence's, so a date this writes
-            leaves the occurrence where it is, and only a standing transfer into a
-            card moved to another paycheck gets one (**ruling#2991**).
+            caller before any write.  A transfer that is not keeps the
+            occurrence it answers, its cadence's, and only a standing transfer
+            into a card moved to another paycheck gets a date here
+            (**ruling#2991**).
         to_account: The account the update leaves it paying into, resolved by
             the caller: an endpoint move in the same update changes it.
 
     Returns:
-        Whether this update moves the placed transfer's date.
+        The :class:`DayLeft`.
+
+    Raises:
+        ValidationError: A move leaves it answering no day beside a sibling that
+            answers none (:func:`meets_an_undated_sibling`).
     """
     moves = target is not None and target.period_id != xfer.pay_period_id
     if not placed:
         re_dated = None if not moves else repeating_date_after_move(
-            xfer, updates.get("due_date", xfer.due_date), target, account=to_account,
+            xfer, updates.get("due_date"), target, account=to_account,
         )
         if re_dated is not None:
             updates["due_date"] = re_dated
-        return False
+        return DayLeft(updates.get("due_date", xfer.due_date), re_keys=False)
     if moves:
-        updates["due_date"] = date_after_move(
-            xfer, updates.get("due_date", xfer.due_date), target, to_account,
+        dates = transfer_dates_after_move(
+            xfer, target, to_account, typed=updates.get("due_date"),
         )
-    return "due_date" in updates and updates["due_date"] != xfer.due_date
+        updates["due_date"] = dates.stated
+        updates["on_card_from"] = dates.on_card_from
+    else:
+        dates = PlacedDates(
+            updates.get("due_date", xfer.stated_due_date),
+            updates.get("on_card_from", xfer.on_card_from),
+        )
+    if moves and meets_an_undated_sibling(xfer, dates, target):
+        raise ValidationError(
+            "That paycheck already holds another transfer of this item with no due "
+            "date, so this one needs a date of its own. Type one and save the move "
+            "again."
+        )
+    return DayLeft(
+        dates.shown_in(target.start_date if moves else xfer.payday),
+        re_keys=_re_keys(xfer, dates, target if moves else None),
+    )
+
+
+def _re_keys(
+    xfer: Transfer, dates: PlacedDates, target: DerivedPeriod | None,
+) -> bool:
+    """Whether *xfer*'s occurrence becomes what *dates* state (:attr:`DayLeft.re_keys`).
+
+    Args:
+        xfer: The placed transfer, before any write.
+        dates: What the update leaves it with.
+        target: The paycheck it moves to, or ``None`` where it stays in its own.
+    """
+    shown = dates.shown_in(xfer.payday if target is None else target.start_date)
+    return dates.stated != xfer.stated_due_date or (
+        dates.stated is None and shown != xfer.due_date
+    )
+
+
+def answers_none_once_moved(
+    xfer: Transfer, dates: PlacedDates, target: DerivedPeriod,
+) -> bool:
+    """Whether moving *xfer* leaves it answering no occurrence.
+
+    Args:
+        xfer: The placed transfer, before any write.
+        dates: What the move leaves it with (:func:`transfer_dates_after_move`).
+        target: The paycheck it moves to.
+
+    Returns:
+        ``False`` for one given a day, and for one whose occurrence the move leaves alone.
+    """
+    answers = dates.stated if _re_keys(xfer, dates, target) else xfer.occurs_on
+    return answers is None
+
+
+def meets_an_undated_sibling(
+    xfer: Transfer, dates: PlacedDates, target: DerivedPeriod,
+) -> bool:
+    """Whether moving *xfer* puts two of its item that answer no day in one paycheck.
+
+    One answering no occurrence is known by its item and its paycheck (step#6536), so a
+    paycheck holds one of them: ``idx_transfers_template_scenario_undated``.  A bill's
+    twin is ``one_off.holds_a_row_in``, which counts a dated row too (**R-BAL24**).
+
+    Args:
+        xfer: The placed transfer, before any write.
+        dates: What the move leaves it with (:func:`transfer_dates_after_move`).
+        target: The paycheck it moves to.
+
+    Returns:
+        ``True`` when the write would collide.
+    """
+    if not answers_none_once_moved(xfer, dates, target):
+        return False
+    return (
+        db.session.query(Transfer.id)
+        .filter(
+            Transfer.transfer_template_id == xfer.transfer_template_id,
+            Transfer.scenario_id == xfer.scenario_id,
+            Transfer.pay_period_id == target.period_id,
+            Transfer.occurs_on.is_(None),
+            Transfer.is_deleted.is_(False),
+            Transfer.id != xfer.id,
+        )
+        .first()
+    ) is not None
 
 
 def take_the_places_away(template: TransferTemplate) -> None:
@@ -204,8 +293,9 @@ def take_the_places_away(template: TransferTemplate) -> None:
     (``routes._recurrence_form_helpers._clear_recurrence_rule``), and of the
     template's hard delete, whose settled transfers outlive it
     (``routes._transfer_lifecycle.remove_transfer_definition``).  Each transfer
-    is then a one-time transfer's shape, answering its date (**R-BAL94**), and
-    a schedule added again later starts a line of its own at its first place,
+    is then a one-time transfer's shape, answering its date (**R-BAL94**, until a
+    move: :func:`~app.services.transfer_service.undate_transfers_of_a_stopped_repeat`),
+    and a schedule added again later starts a line of its own at its first place,
     which a cleared line's place would otherwise hold: the claims read would
     count the old transfer as answering the new line's place, dropping that
     payment with no word, and the place index would refuse one written there.
@@ -332,7 +422,7 @@ def follow_its_paycheck(xfer: Transfer, pay_period_id: int) -> None:
 
 
 def restate_definition_price(
-    xfer: Transfer, updates: dict[str, object], *, placed: bool,
+    xfer: Transfer, updates: dict[str, object], *, placed: bool, due: date | None,
 ) -> None:
     """Perform a placed transfer's typed-figure act: restate, re-attach, unflag.
 
@@ -343,9 +433,8 @@ def restate_definition_price(
     a statement about the DEFINITION -- the one placed transfer IS the
     definition, so there is no "one occurrence among many" for the figure to
     be about.  The version the transfer's FINAL due date reads takes the
-    figure (``template_amount_service.restate_in_effect``; the re-placing
-    has already written that date into *updates* when the same save moves
-    the transfer), the pair is declared priced by the definition (which
+    figure (``template_amount_service.restate_in_effect``), the pair is
+    declared priced by the definition (which
     ``_amount.apply_amount_ownership`` lands on the transfer, whose legs read
     it, re-attaching a transfer the pre-X-ci flip left OWN), and the flag comes
     off -- idempotent on a transfer never detached.  The ordering that makes
@@ -363,9 +452,10 @@ def restate_definition_price(
             is the definition whose price is restated.
         updates: The update kwargs, mutated in place: ``amount_ownership``
             (the definition's) and ``is_override`` (``False``) are written
-            beside ``definition_price``; ``due_date`` is read for the day.
+            beside ``definition_price``.
         placed: Whether *xfer* is a rule-less definition's, read by the
             caller before any write.
+        due: The day the update leaves it due (:attr:`DayLeft.shown`).
 
     Raises:
         ValueError: *xfer* is not a placed transfer (a recurring definition's
@@ -394,7 +484,7 @@ def restate_definition_price(
         )
     template_amount_service.restate_in_effect(
         xfer.template, updates["definition_price"],
-        on=updates.get("due_date", xfer.due_date),
+        on=due,
         series_number=xfer.series_number,
     )
     updates["amount_ownership"] = derived_ownership(AmountSourceEnum.TEMPLATE)

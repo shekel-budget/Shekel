@@ -373,8 +373,8 @@ class _Line:  # pylint: disable=too-many-instance-attributes
             flight; ``None`` for a planned row or payment, for a redemption the
             card makes by itself and for its worked-out interest, which have none
             yet.
-        name: What a :class:`CardLine` is called (a transfer's side can have no
-            name); ``None`` for a recorded movement, which its movement names.
+        name: What the movement, or the :class:`CardLine`, is called; ``None`` for a
+            transfer's side no movement records yet.
     """
 
     day: date
@@ -445,7 +445,7 @@ def _lines(
             held_by=None if waiting
             else _true_up_holding(share, coverage, on_a_card=on_a_card),
             came_after=share.side.after_balance_id is not None,
-            movement_id=share.side.id, name=None,
+            movement_id=share.side.id, name=share.name,
         ))
     lines.extend(
         _Line(
@@ -529,10 +529,10 @@ class BooksLine(NamedTuple):
         amount: What it moves the account by, signed into the account.
         waiting: Whether it is a card's line waiting to post (:attr:`_Line.waiting`,
             ruling#5371): in the day's ``waiting``, not its ``recorded``.
-        name: What a card's item counted from its own date, its own redemption or
-            its interest is called, or ``None`` for a recorded movement, which
-            its movement names, and for a transfer's side, which has no name of
-            its own.
+        name: What it is called: a recorded movement's own name, or a card's item
+            counted from its own date, its own redemption or its interest.
+            ``None`` for a transfer's side no movement records yet, which has no
+            name of its own.
         taken_later_on: On the day a typed balance already held it, the later day the
             bank took it (step#6768); ``None`` for every other line.  Not in the day's
             ``recorded``, which has it on that later day.

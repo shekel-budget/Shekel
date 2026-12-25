@@ -348,7 +348,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             # update loop must still overwrite, which is the claim this test
             # pins.
             for txn in created:
-                txn.due_date = txn.due_date.replace(day=7)
+                txn.stated_due_date = txn.due_date.replace(day=7)
             db.session.flush()
 
             recurrence_engine.regenerate_for_template(

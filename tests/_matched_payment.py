@@ -14,8 +14,9 @@ from datetime import timedelta
 
 from app.extensions import db
 from app.services import transaction_service
-from app.services.statement_match import accept_match, matched_subjects
+from app.services.statement_match import accept_match
 from tests._cards import add_card
+from tests._explained import lines_explained_on
 from tests._test_helpers import an_entered_day, leave_a_kept_payment
 
 # Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
@@ -63,7 +64,7 @@ def matched_and_reverted(seed_user, *, card=True):
     db.session.commit()
     leave_a_kept_payment(txn)
     db.session.commit()
-    assert matched_subjects(seed_user["account"].id).lines == {line.id}, (
+    assert lines_explained_on(seed_user["account"].id) == {line.id}, (
         "precondition: matched on checking"
     )
     return txn, line, visa

@@ -141,18 +141,27 @@ def occurrence_keys(placement) -> "tuple[tuple[AnswersBy, object], ...]":
 def plans_nothing(row) -> bool:
     """Whether *row* only holds money carried into it, and plans none of its own.
 
-    It answers no occurrence and states `$0.00` as its own amount: the row
-    ``carry_forward_service`` makes for an envelope's money left over to wait on
-    (step#6530's Decisions).  So it stands in for no row of its definition's rule,
-    and the definition has no price to give it.
+    It is a repeating item's, answers no occurrence and states `$0.00` as its own
+    amount: the row ``carry_forward_service`` makes for an envelope's money left over to
+    wait on (step#6530's Decisions).  So it stands in for no row of its definition's
+    rule, and the definition has no price to give it.
+
+    **A one-time item's row is never one.**  It answers no occurrence whenever nobody
+    gave it a day (step#6536), and it is the item's own row in its paycheck, whatever it
+    states: an envelope placed at `$0.00` to take money left over is that paycheck's
+    envelope.
 
     Args:
         row: The Transaction or Transfer.
 
     Returns:
-        ``True`` when both hold.
+        ``True`` when all three hold.
     """
-    return row.occurs_on is None and row.amount_ownership.figure == Decimal("0")
+    return (
+        row.occurs_on is None
+        and row.recurs
+        and row.amount_ownership.figure == Decimal("0")
+    )
 
 
 class OccurrenceClaims(NamedTuple):
@@ -177,11 +186,11 @@ class OccurrenceClaims(NamedTuple):
     -- it is the honest reading of a column whose NULL means "this row answers
     no occurrence" (see ``Transaction.occurs_on``).  Such a row cannot be
     compared against an occurrence at all, so the only claim it can make is
-    the pre-R17 one: it holds the paycheck it sits in.  The one-time transfer,
-    whose template has no rule, was a writer of them until plan step
-    ``balance:X-ci-1`` dated its birth (ruling **R-BAL94**), and the ones born
-    before it still stand; the backfill deliberately left NULL every row no
-    occurrence claims.
+    the pre-R17 one: it holds the paycheck it sits in.  A one-time item given no
+    date writes one (step#6536), and its row takes the day it shows once the item
+    repeats (``one_off.state_the_days_shown``), so that it claims a place and not
+    a paycheck.  The backfill deliberately left NULL every row no occurrence
+    claims.
 
     **One such row claims nothing: the one that states** `$0.00` **of its own**
     (:func:`plans_nothing`, step#6530's Decision).  Read as holding the

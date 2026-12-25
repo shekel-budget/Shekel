@@ -110,9 +110,9 @@ def planned_transfer_legs(
 def offerable_transfer_legs(
     account_id: int,
     owner_id: int,
+    scenario_id: int,
     period_ids: Iterable[int],
     *,
-    options: tuple,
     transfer_ids: Iterable[int] | None = None,
 ) -> list[TransferLeg]:
     """Return the still-planned legs on *account_id* a statement could settle.
@@ -126,9 +126,8 @@ def offerable_transfer_legs(
     loader rather than that one with an argument, because its contract is a
     different one: an offer screen's WINDOW is its contract (the periods that
     had started by the statement's day), where a fold over a windowed plan is
-    a fold over a different account; and it is scoped by OWNER and not by
-    SCENARIO, because the panel deliberately takes no scenario
-    (``reconcile_service._rows.outstanding_scope`` carries the deferral).
+    a fold over a different account; and it is scoped by OWNER too, because the
+    ids that narrow it are ones a form posted.
 
     The PARENT decides (ruling **R-JM**, a transfer leg reads its parent): a
     parent that is not Projected is not emitted, and a Projected parent's
@@ -144,12 +143,10 @@ def offerable_transfer_legs(
     Args:
         account_id: The account the statement is for -- either side.
         owner_id: The owner whose transfers may be offered.
+        scenario_id: The budget they are in: a page offers what is in the
+            owner's real one (a Decision on step#6233).
         period_ids: The pay-period ids an offer may be filed in; an empty set
             admits nothing.
-        options: The loader options for every relationship the caller will
-            traverse on the parents, rooted at
-            :class:`~app.models.transfer.Transfer` -- required for
-            :func:`planned_transfer_legs`' reason.
         transfer_ids: The writer's narrowing -- the transfer ids a form
             posted.  ``None`` (the reader) means every transfer in scope; an id
             outside the scope simply does not come back.
@@ -160,11 +157,13 @@ def offerable_transfer_legs(
     """
     filters = [
         Transfer.user_id == owner_id,
+        Transfer.scenario_id == scenario_id,
         Transfer.pay_period_id.in_(period_ids),
     ]
     if transfer_ids is not None:
         filters.append(Transfer.id.in_(transfer_ids))
-    return _still_planned_legs(account_id, options, *filters)
+    # A leg's name reads both endpoints, which ride the transfer's own row.
+    return _still_planned_legs(account_id, (), *filters)
 
 
 def _still_planned_legs(
@@ -236,7 +235,7 @@ def _side_records() -> Query:
     soft-deleted around the service left its movement no leg's), and which
     transfer.  A side link is a record by
     ``ck_transaction_entries_side_link_is_a_record`` (so ``_is_covering``,
-    finding **BAL-551**'s second spelling of ``status_seam.covering_clause``,
+    finding **BAL-551**'s second spelling of the seam's mark,
     is deleted), and a linked record under a hidden transfer is unstorable by
     the deleted-row rule's transfer arm (``app/deleted_row_infrastructure``:
     one cannot arrive under a hidden transfer, and a transfer holding one

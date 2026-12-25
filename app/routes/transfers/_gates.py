@@ -86,17 +86,8 @@ def _reject_generated_due_date_edit(xfer, data):
     edit here never survived a later template save on a row carrying no hold.
     What X-au-f added is that the same date now resolves the transfer's PRICE
     through amount rule 3, so the field has gone from an edit that did not last
-    to one that re-prices the transfer, and that could leave one no rule was
-    able to price until ``ck_transfers_template_row_needs_due_date`` refused a
-    transfer of a definition with no date.
-
-    **The transaction side MEASURED what that costs**, and the measurement is
-    the reason this exists rather than a symmetry argument:
-    ``routes/transactions/_gates`` records one dateless derived row taking out
-    the grid, the dashboard and the companion on a production clone, because
-    ``AmountUnresolvable`` has no handler on those paths.  A transfer reaches
-    nine render sites through ``_render_helpers.render_transfer_cell`` with the
-    same absence of handlers.
+    to one that re-prices the transfer, and a clear would lose the day the rule
+    gave it.
 
     **Three shapes get three answers, keyed on ``recurs`` and ``is_placed``
     since plan step ``balance:X-ci-1``** -- the twin's three arms.  It read
@@ -115,15 +106,13 @@ def _reject_generated_due_date_edit(xfer, data):
     (**ruling#4910**), so a date on one is refused with the rest.  A ONE-TIME
     transfer -- a rule-less definition's placed
     transfer, or a cleared cadence's survivor: the date is the OWNER's to
-    state (ruling **R-BAL93**: due on its placed paycheck's start, or into a
-    card today once that paycheck has started, **ruling#2965**, unless the
-    owner says otherwise, re-placed by a period move), no cadence derives it
-    and no pass rewrites it, so MOVING it is allowed and the price follows
-    the date (amount rule 3 reads the definition's series as of the new
-    day); CLEARING it is not, because that same rule needs the day, which
-    ``ck_transfers_template_row_needs_due_date`` says in storage -- this arm
-    exists so the owner reads *why* rather than the generic invalid-reference
-    sentence a constraint hit renders.  The form renders the input
+    state, no cadence derives it and no pass rewrites it, so MOVING it is
+    allowed and the price follows the date (amount rule 3 reads the
+    definition's series as of the new day).  One nobody gave a day shows its
+    paycheck's first day, or into a card the day it was added once that
+    paycheck has started (**ruling#2965**).  CLEARING it is not allowed: the
+    date box shows that day too, so an empty box cannot yet say *no date*
+    (step#6885 makes it so; ruling#6884).  The form renders the input
     ``required`` for such a transfer, so this is the crafted-request and
     stale-form backstop.  An AD-HOC transfer (no definition, the shape
     ``X-ci-3`` deletes): untouched, clearable, as the developer ratified for

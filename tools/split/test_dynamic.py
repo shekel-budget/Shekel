@@ -413,9 +413,14 @@ class TestTheObserver:
 
     @staticmethod
     def observed(root: Path, target: str, collect_only: bool) -> dict:
-        """Run pytest on ``target`` in ``root`` with the observer, as the tool's runs do."""
+        """Run pytest on ``target`` in ``root`` with the observer, as the tool's runs do.
+
+        The run is a process of its own, never a worker: under ``-n`` this test's own
+        worker names itself in the environment, and an observer that inherits the name
+        writes nothing."""
         out = root / "observed.json"
         env = dict(os.environ)
+        env.pop("PYTEST_XDIST_WORKER", None)
         env[OBSERVE_ENV] = str(out)
         env["PYTHONPATH"] = str(REPO)
         args = [sys.executable, "-m", "pytest", target, "-c", "pytest.ini", "-q",

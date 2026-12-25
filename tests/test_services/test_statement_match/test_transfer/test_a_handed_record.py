@@ -16,6 +16,7 @@ from app.extensions import db
 from app.routes.accounts._statement_release import _release_report
 from app.services import statement_match, transfer_service
 from app.services.statement_match import RowKind, accepted_register
+from app.services.statement_match._acts import shares_named
 from app.services.statement_match._release import planned_removals
 from app.services.statement_match._removals import (
     InheritedTransfers,
@@ -172,7 +173,7 @@ class TestItsUndoSaysWhoMadeTheTransfer:
         act = the_stored_match()
         assert act.id == accepted.match_id
 
-        planned = planned_removals(act)
+        planned = planned_removals(act, shares_named((act,))[act.id])
 
         assert planned.made.rows == ()
         assert [
@@ -192,7 +193,7 @@ class TestItsUndoSaysWhoMadeTheTransfer:
         _pressed(seed_user)
         act = the_stored_match()
 
-        planned = planned_removals(act)
+        planned = planned_removals(act, shares_named((act,))[act.id])
 
         assert planned.inherited.rows == ()
         # Checking stops recording the -$500.00 that left.

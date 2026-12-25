@@ -127,7 +127,7 @@ tracker's to say (`quill show step#N`), not this table's.
 | A-64 | the `ck_*` constraints in `app/models` (164 of 171 at the census, 153 on 2026-12-22), e.g. `ck_transfers_positive_amount`: the domain rule itself | by part | the 9 rows below |
 | part of A-64 | `ck_transactions_amount_ownership`, `ck_transfers_amount_ownership` | fence | step#1196: the amount's source is the pricing link the row already carries |
 | part of A-64 | `ck_transfers_adhoc_owns_amount` | fence | step#1189: the same source, on a transfer with no definition |
-| part of A-64 | `ck_transactions_template_row_needs_due_date`, `ck_transfers_template_row_needs_due_date` | fence | step#1172: they require a stored copy of the date the occurrence gives |
+| part of A-64 | `ck_transactions_template_row_needs_due_date`, `ck_transfers_template_row_needs_due_date` | gone | the first at step#1034; the second at `10f9b0c1c`, since an item's due date may be empty |
 | part of A-64 | `ck_transactions_settle_day_basis_pairing`, `ck_transactions_cleared_needs_settle_day`, `ck_transactions_carry_needs_settle_day` | fence | step#1177: the row's day, basis and statement link are its movement's, held twice |
 | part of A-64 | `ck_users_security_event_kind` | fence | step#2389: its list is a copy of a Python enum |
 | part of A-64 | `ck_escrow_component_versions_tombstone_zero_amount` | fence | step#2317: the $0.00 on a removal only repeats the removal's flag |

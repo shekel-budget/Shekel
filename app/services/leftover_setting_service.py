@@ -34,7 +34,6 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from sqlalchemy import or_
-from sqlalchemy.orm import contains_eager
 
 from app import ref_cache
 from app.enums import LeftoverAnswerEnum
@@ -48,11 +47,12 @@ from app.models.transaction_template import TransactionTemplate
 from app.services._occurrence_claims import plans_nothing
 from app.services.card_row_dates import RowDates, dates_once_turned
 from app.services.money_moved import purchases_of, holds_money
-from app.services.one_off import state_due_date
+from app.services.one_off import PlacedDates, day_answered, state_dates
 from app.services.pay_calendar import calendar_for
 from app.utils.archive_helpers import holds_a_carry
 from app.utils.balance_predicates import is_projected_clause
 from app.utils.dates import day_with_year_if_not_this
+from app.utils.due_days import day_a_row_shows
 from app.utils.effective_dated import history_status, in_effect_on
 from app.utils.leftover import LeftoverSetting
 
@@ -170,7 +170,6 @@ def _turned_rows(
     rows = (
         db.session.query(Transaction)
         .join(PayPeriod, PayPeriod.id == Transaction.pay_period_id)
-        .options(contains_eager(Transaction.pay_period))
         .filter(
             Transaction.template_id == definition.id,
             Transaction.is_deleted.is_(False),
@@ -191,9 +190,9 @@ def _refuse_two_on_one_day(
 ) -> None:
     """Refuse a save that would leave a one-time item due twice on one day.
 
-    A one-time item's row answers the day it is due (ruling R-BAL25) and an item
-    answers a day once, so two whose days have passed cannot both be due today.  A
-    repeating item's rows answer the days its schedule names, whenever they are due.
+    An item is due once a day (:func:`~app.services.one_off.day_answered`), so two of its
+    rows whose days have passed cannot both be due today.  A repeating item's rows answer
+    the days its schedule names, whenever they are due.
 
     Args:
         definition: The stored item.
@@ -206,19 +205,19 @@ def _refuse_two_on_one_day(
         return
     turning = {row.id for row, _dates in turned}
     answered = {
-        row.occurs_on: row for row in db.session.query(Transaction).filter(
+        day_answered(row): row for row in db.session.query(Transaction).filter(
             Transaction.template_id == definition.id,
             Transaction.is_deleted.is_(False),
-            Transaction.occurs_on.is_not(None),
         ) if row.id not in turning
     }
     for row, dates in turned:
-        other = answered.setdefault(dates.due_date, row)
+        due = day_a_row_shows(dates.due_date, row.payday, dates.on_card_from)
+        other = answered.setdefault(due, row)
         if other is row:
             continue
         first, second = sorted((other.payday, row.payday))
         raise ValidationError(
-            f'"{definition.name}" would be due {day_with_year_if_not_this(dates.due_date)} '
+            f'"{definition.name}" would be due {day_with_year_if_not_this(due)} '
             f"in both its {day_with_year_if_not_this(first)} and "
             f"{day_with_year_if_not_this(second)} paychecks, and an item is due once a "
             f"day. Mark one of them Paid, or give it another due date, and try again."
@@ -228,18 +227,17 @@ def _refuse_two_on_one_day(
 def _date_again(row: Transaction, dates: RowDates) -> None:
     """Write *dates* onto *row*.
 
-    A one-time item's row answers its own day, so its writer carries both
-    (:func:`~app.services.one_off.state_due_date`), and no day it came onto a card is
-    kept: its date is its owner's.
+    A one-time item's row answers the day it states, so its writer carries both
+    (:func:`~app.services.one_off.state_dates`).
 
     Args:
         row: The row.
         dates: :func:`~app.services.card_row_dates.dates_once_turned`'s answer for it.
     """
     if row.is_placed:
-        state_due_date(row, dates.due_date)
+        state_dates(row, PlacedDates(dates.due_date, dates.on_card_from))
         return
-    row.due_date = dates.due_date
+    row.stated_due_date = dates.due_date
     row.on_card_from = dates.on_card_from
 
 
@@ -354,7 +352,6 @@ def _refuse_a_bill_where_an_envelope_holds(
     latest_first = (
         db.session.query(Transaction)
         .join(PayPeriod, PayPeriod.id == Transaction.pay_period_id)
-        .options(contains_eager(Transaction.pay_period))
         .filter(
             Transaction.template_id == definition.id,
             Transaction.is_deleted.is_(False),

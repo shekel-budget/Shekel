@@ -23,6 +23,7 @@ from tests._ledger_reads import (
     ledger_net,
     linked_key_of,
 )
+from tests._paid_on import paid_on
 from tests._test_helpers import (
     an_entered_day,
     capture_sql_statements,
@@ -127,7 +128,7 @@ class TestTheMovementIsTheBalance:
     because the row's own leg booked whatever the movement did not.  Since
     ``balance:X-bi-4a`` the row's leg is not a fact, and under ruling
     **R-BAL81** it is not a price either: the row is WORTH what its covering
-    movement moves (``status_seam.covered_cash_leg``, the matcher's one
+    movement moves (``money_moved.payment_of``, the matcher's one
     valuation of a settled row).  Delete the movement around the seam and
     the fold reads NOTHING for the row and the matcher prices it at
     nothing -- the same answer from both readers, stated by the movement.
@@ -148,7 +149,7 @@ class TestTheMovementIsTheBalance:
 
             # The row is worth its covering movement (R-BAL81) and the fold
             # reads that movement.
-            assert status_seam.covered_cash_leg(txn, txn.account_id) == Decimal("-148.32")
+            assert paid_on(txn, txn.account_id) == Decimal("-148.32")
             with_movement = _per_day(moved_on(account_id, scenario_id))
             assert with_movement[txn.settled_on] == Decimal("-148.32")
 
@@ -161,7 +162,7 @@ class TestTheMovementIsTheBalance:
             txn.entries.remove(movement)
             db.session.flush()
             db.session.expire(txn)
-            assert status_seam.covered_cash_leg(txn, txn.account_id) == Decimal("0")
+            assert paid_on(txn, txn.account_id) == Decimal("0")
             without = _per_day(moved_on(account_id, scenario_id))
             assert txn.settled_on not in without
             assert without == {}

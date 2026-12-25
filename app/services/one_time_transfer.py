@@ -48,15 +48,14 @@ two back through :func:`remove_one_time_transfer` (ruling#5259).
   the transfer was made, which lost one edit still: a $500.00 transfer made on
   12-21 and due 01-02, its amount stated as $600.00 from 12-05, read $500.00
   on 01-02, because 12-21 stood after 12-05.
-* **It is due on its paycheck's START unless the caller states a day**,
-  the rule :func:`app.services.one_off.due_date_for` states for both twins
-  (ruling **R-BAL22**; ``X-ci`` is where the two met).  Each door states
-  one: the Transfers page the day ``due_date_for`` gives its chosen
-  paycheck, which is today on a card once that paycheck has started
-  (**ruling#2965**), the statement payment the statement's due date, and
-  the button the bank's day.
-* **The transfer records that day as the occurrence it answers**
-  (``occurs_on = due_date``, ruling **R-BAL94**), so a cadence added to the
+* **It states the day the caller gives, or none**, the rule
+  :mod:`app.services.one_off` states for a bill: one nobody gave a day is
+  due on its paycheck's first day, and into a card on the day it was added
+  once that paycheck has started (**ruling#2965**, ``on_card_from``).  The
+  statement payment gives the statement's due date and the button the
+  bank's day; the Transfers page's form offers no date.
+* **The transfer records the day given as the occurrence it answers**
+  (``occurs_on``, ruling **R-BAL94**), so a cadence added to the
   definition later that names the day adopts it.
 * **The transfer is born Projected and priced by its definition**
   (``derived(TEMPLATE)``, plan step X-au-f), through
@@ -87,7 +86,6 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service, transfer_service
 from app.services.amount_ownership import derived_ownership
-from app.services.one_off import due_date_for
 from app.services.pay_calendar import DerivedPeriod
 
 
@@ -203,6 +201,7 @@ def place_one_time_transfer(
     *,
     scenario_id: int,
     due_date: date | None = None,
+    on_card_from: date | None = None,
 ) -> Transfer:
     """Mint a one-time transfer's definition and place its transfer in *period*.
 
@@ -211,8 +210,8 @@ def place_one_time_transfer(
     transfer's key needs its id); its first price is stated, undated
     (``template_amount_service.open_series``); and the transfer is created
     through ``transfer_service.create_transfer``, Projected, priced by the
-    definition, due on *due_date* or the paycheck's start, answering that
-    day as its occurrence.  The module docstring says why each is so.
+    definition, holding *due_date* as its day and its occurrence.  The module
+    docstring says why each is so.
 
     Does NOT commit -- the caller owns the unit of work, so a refusal from
     ``transfer_service`` takes the flushed definition back with the rest.
@@ -225,10 +224,10 @@ def place_one_time_transfer(
             already resolved, so its start is read off one derivation.
         scenario_id: The scenario the transfer is placed in, the owner's
             baseline.  The definition carries none.
-        due_date: The day the caller says it falls, or ``None`` for the
-            paycheck's start (ruling **R-BAL22**).  A door making a transfer
-            into a card has already resolved today into this
-            (:func:`app.services.one_off.due_date_for`, **ruling#2965**).
+        due_date: The day the owner, the bank or a statement gave it, or
+            ``None`` where nobody did (step#6536).
+        on_card_from: Today, for one the owner adds into a card with no day
+            (:func:`app.services.card_today.today_on_a_card`, **ruling#2965**).
 
     Returns:
         The created, flushed :class:`~app.models.transfer.Transfer`; its
@@ -258,7 +257,6 @@ def place_one_time_transfer(
     db.session.add(definition)
     db.session.flush()
     template_amount_service.open_series(definition, spec.amount)
-    due = due_date_for(due_date, period)
     return transfer_service.create_transfer(
         transfer_service.TransferSpec(
             user_id=spec.user_id,
@@ -271,8 +269,9 @@ def place_one_time_transfer(
             category_id=spec.category_id,
             name=spec.name,
             transfer_template_id=definition.id,
-            due_date=due,
-            occurs_on=due,
+            due_date=due_date,
+            occurs_on=due_date,
+            on_card_from=on_card_from,
             series_number=template_amount_service.current_series(definition),
         ),
     )

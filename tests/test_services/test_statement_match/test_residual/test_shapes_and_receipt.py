@@ -53,7 +53,7 @@ class TestTheSHAPESAGroupCanTake:
             seed_user, name="Groceries", amount="60.00", is_envelope=True,
         )
         # A purchase stores a positive figure; its CASH effect is the
-        # negation (``_valuation.purchase_candidate``), so this contributes
+        # negation (``money_moved``'s figure for it), so this contributes
         # -60.00 to the app side.
         purchase = a_purchase(
             seed_user, envelope, amount="60.00", purchased_on=bank_day,
@@ -322,7 +322,7 @@ class TestCorrectingAPurchaseOntoTheBanksFigure:
     """``corrected_figure`` inverts the purchase candidate's own negation.
 
     Plan step ``bank_import:X-gj-2b``, ruling **R-II**.  A purchase's cash is
-    ``-entry.amount`` (:func:`~._valuation.purchase_candidate`), so the figure
+    ``-entry.amount`` (``money_moved``'s figure for it), so the figure
     that moves its cash onto the bank's is ``-bank_cash``.
 
     **It was ``abs(bank_cash)``, and the two agree only for an OUTFLOW.**

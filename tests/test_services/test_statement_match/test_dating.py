@@ -35,6 +35,8 @@ from app.services.statement_match._pairing import (
     signed_days_outside,
 )
 
+from ._builders import the_bank_day
+
 #: The paycheck entry 68 is budgeted in.
 _PERIOD = DerivedPeriod(
     period_id=9, period_index=8,
@@ -60,10 +62,8 @@ def _purchase(settled_on=None, basis=None, period=_PERIOD):
     """Return entry 68 as a candidate, settled as *settled_on* / *basis* say."""
     return CandidateRow(
         version_id=1, kind=RowKind.PURCHASE, row_id=68, name="Gas: Bjs",
-        cash_amount=Decimal("-47.61"), settled_on=settled_on,
-        is_settled=settled_on is not None,
+        cash_amount=Decimal("-47.61"), bank_day=the_bank_day(settled_on, basis),
         parent_id=900, purchased_on=_MADE_ON, period=period,
-        settle_day_basis=basis,
     )
 
 
@@ -71,9 +71,8 @@ def _bill(settled_on=None, basis=None, period=_PERIOD):
     """Return a bill budgeted in *period*, settled as the arguments say."""
     return CandidateRow(
         version_id=1, kind=RowKind.TRANSACTION, row_id=10, name="Electricity",
-        cash_amount=Decimal("-180.00"), settled_on=settled_on,
-        is_settled=settled_on is not None,
-        period=period, settle_day_basis=basis,
+        cash_amount=Decimal("-180.00"), bank_day=the_bank_day(settled_on, basis),
+        period=period,
     )
 
 

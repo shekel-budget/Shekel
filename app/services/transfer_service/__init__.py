@@ -111,19 +111,25 @@ from app.services.transfer_service._matched_line import (
     settle_as_said,
 )
 from app.services.transfer_service._placed import (
-    date_after_move,
+    answers_none_once_moved,
     file_every_transfer,
     follow_its_paycheck,
+    meets_an_undated_sibling,
     re_date,
     take_into_the_line,
     take_out_of_the_line,
     take_the_places_away,
+    transfer_dates_after_move,
 )
 from app.services.transfer_service._paying_balance import (
     PayingQuestion,
     paying_question,
 )
 from app.services.transfer_service._payoff_move import PayoffMove, payoff_moves
+from app.services.transfer_service._repeat import (
+    date_transfers_of_a_new_repeat,
+    undate_transfers_of_a_stopped_repeat,
+)
 from app.services.transfer_service._restore import (
     put_a_deleted_one_on,
     restore_transfer,
@@ -167,10 +173,11 @@ __all__ = [
     "TransferSpec",
     "YesAsks",
     "accounts_a_transfer_may_leave",
+    "answers_none_once_moved",
     "balance_question",
     "counted_in",
     "create_transfer",
-    "date_after_move",
+    "date_transfers_of_a_new_repeat",
     "dated_from",
     "day_after_its_balance",
     "days_a_statement_shows",
@@ -178,6 +185,7 @@ __all__ = [
     "file_every_transfer",
     "follow_its_paycheck",
     "line_asks",
+    "meets_an_undated_sibling",
     "paying_question",
     "payments_asked",
     "payoff_moves",
@@ -194,6 +202,8 @@ __all__ = [
     "take_into_the_line",
     "take_out_of_the_line",
     "take_the_places_away",
+    "transfer_dates_after_move",
+    "undate_transfers_of_a_stopped_repeat",
     "undo_transfer",
     "unmodeled_source_refusal",
     "update_transfer",

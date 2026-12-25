@@ -27,7 +27,7 @@ def _left_over(seed_user, first, due, effective_from, sits_on=_FEB_14):
     """
     ctx = BalanceContext.build(seed_user["user"].id)
     row = Transaction(
-        first_due_on=first, due_date=due,
+        first_due_on=first, stated_due_date=due,
         pay_period_id=ctx.calendar().period_containing(sits_on).period_id,
     )
     return GenerationSchedule.for_pass(ctx).is_left_over(row, effective_from)

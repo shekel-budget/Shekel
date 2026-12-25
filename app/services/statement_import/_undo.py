@@ -51,8 +51,8 @@ are removable by hand and 0 are refused.
 act with no bank line left asserts nothing about a bank:
 :func:`~app.services.statement_match._accepted_view.accepted_groups` cannot
 render one, so no release button ever exists for it, while
-:func:`~app.services.statement_match.matched_subjects` reads the member rows
-directly and goes on reporting its transactions as already matched -- which
+:func:`app.services.money_moved.explained` reads the member rows
+directly and goes on reporting its records as already matched -- which
 takes those rows out of every future proposal, permanently and invisibly.
 Measured on a production clone 2026-08-20, deleting an import by hand left an
 act standing with 0 line members and 1 transaction member.

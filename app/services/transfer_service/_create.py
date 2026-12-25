@@ -46,6 +46,7 @@ from app.services.transfer_service._validation import (
     reject_unmodeled_source,
     _validate_positive_amount,
 )
+from app.utils.due_days import day_a_row_shows
 from app.utils.log_events import (
     BUSINESS,
     EVT_TRANSFER_CREATED,
@@ -101,25 +102,29 @@ class TransferSpec:  # pylint: disable=too-many-instance-attributes
             template (for recurrence).
         name: Optional display name.  If None, generated from the
             account names.
-        due_date: Optional due date stored on the transfer.
+        due_date: The day somebody or a schedule gave the transfer, or
+            ``None`` where nobody did.
         occurs_on: WHICH OCCURRENCE this transfer answers: the day its
-            template's cadence named (the transfer recurrence engine), or its
-            own due date for a ONE-TIME transfer
+            template's cadence named (the transfer recurrence engine), or
+            *due_date* for a ONE-TIME transfer
             (``one_time_transfer.place_one_time_transfer``, since plan step
-            ``balance:X-ci-1``, ruling **R-BAL94**); ``None`` only for an
-            ad-hoc transfer, which no definition placed.
+            ``balance:X-ci-1``, ruling **R-BAL94**), so ``None`` for one
+            nobody gave a day, and for an ad-hoc transfer, which no
+            definition placed.
         place_in_line: Its place in its template's schedule's line
             (step#5216, ruling#5682), from the transfer recurrence engine, the
             key ``idx_transfers_template_scenario_place`` holds it by; ``None``
             from every other caller, whose transfer belongs to no line (a
-            one-time transfer answers its date, an ad-hoc one nothing).
+            one-time transfer answers the day it was given, an ad-hoc one
+            nothing).
         series_number: Which of its definition's price series prices it
             (``Transfer.series_number``, step#5216's task#6205), from every caller
             naming a *transfer_template_id*; ``None`` for an ad-hoc transfer, which
             owns its figure.
-        on_card_from: The day a repeating transfer came onto the card it pays
-            (**ruling#4836**), from the transfer recurrence engine;
-            ``None`` from every other caller.
+        on_card_from: The day the transfer came onto the card it pays
+            (**ruling#4836**), from the transfer recurrence engine, or for a
+            one-time transfer the owner added with no day; ``None`` from every
+            other caller.
         first_due_on: The day the repeat writing this transfer gives it
             (**ruling#5109**), from the transfer recurrence engine; ``None`` from every
             other caller.
@@ -218,10 +223,18 @@ def create_transfer(spec: TransferSpec) -> Transfer:
     # indistinguishable 404.  Passing the resolved period makes that ordering
     # a data dependency instead of a paragraph, and deletes the guard's own
     # second read of the same row.
+    #
+    # The day it is DUE, given or not: a definition's transfer nobody gave a day
+    # is due on its paycheck's first day, where one naming no definition pays the
+    # loan's monthly day (``DueDatedMixin.due_date``).
+    paycheck = _get_owned_period(spec.pay_period_id, spec.user_id)
     _reject_payment_before_origination(
         to_account,
-        _get_owned_period(spec.pay_period_id, spec.user_id),
-        spec.due_date,
+        paycheck,
+        spec.due_date if spec.transfer_template_id is None
+        else day_a_row_shows(
+            spec.due_date, paycheck.start_date, spec.on_card_from,
+        ),
     )
     _get_owned_scenario(spec.scenario_id, spec.user_id)
     _get_owned_category(spec.category_id, spec.user_id)
@@ -260,7 +273,7 @@ def create_transfer(spec: TransferSpec) -> Transfer:
         amount_ownership=ownership,
         category_id=spec.category_id,
         notes=spec.notes,
-        due_date=spec.due_date,
+        stated_due_date=spec.due_date,
         occurs_on=spec.occurs_on,
         place_in_line=spec.place_in_line,
         series_number=spec.series_number,

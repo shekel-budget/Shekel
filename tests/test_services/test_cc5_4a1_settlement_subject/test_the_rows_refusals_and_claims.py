@@ -14,11 +14,11 @@ from app.services import transfer_service
 from app.services.statement_match import (
     RowKind,
     accept_match,
-    matched_subjects,
 )
-from app.services.statement_match._claims import unmatched_rows
+from app.services.statement_match._claims import unexplained
 from app.services.transaction_service import settle_transaction
 from tests._events import matches
+from tests._explained import lines_explained_on
 from tests._test_helpers import (
     an_entered_day,
     create_account_of_type,
@@ -134,18 +134,16 @@ class TestTheClaimsSeeARowThroughItsPayment:
             )
             db.session.commit()
             _accept(seed_user, checking, [line], [txn])
-            assert matched_subjects(checking.id).lines == {line.id}
+            assert lines_explained_on(checking.id) == {line.id}
 
             undo_payment(txn)
 
             assert not matches()
             for account in (checking, savings):
-                claims = matched_subjects(account.id)
-                assert (claims.lines, claims.transactions) == (set(), set())
+                assert lines_explained_on(account.id) == set()
             (offered,) = [
-                row for row in unmatched_rows(
-                    a_scope(seed_user, savings).candidates,
-                    matched_subjects(savings.id),
+                row for row in unexplained(
+                    a_scope(seed_user, savings).candidates.rows,
                 )
                 if row.transaction_id == txn.id
             ]
@@ -158,7 +156,7 @@ class TestTheClaimsSeeARowThroughItsPayment:
         """A stale screen cannot name money that moved elsewhere.
 
         Two guards, and the first is what answers here: the re-price re-asks
-        the account (``settlement_candidate`` declines a movement not on the
+        the account (``repriced`` declines a record not on the
         screen's account, so the row is "no longer available"), and behind
         it the movement's revision -- bumped by the re-point -- would refuse
         the form as moved.  The constructor's account test is graded

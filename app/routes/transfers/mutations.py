@@ -194,8 +194,8 @@ def update_transfer(xfer_id):
     # ``transfer_recurrence.propagate_to_unruled_template`` for good, so the
     # definition's rename or re-price reached nothing (transfer 409 on the
     # 2026-09-20 restore).  Its typed figure RESTATES the definition instead
-    # (:func:`_execute_transfer_update`, **R-BAL92**) and its period move
-    # RE-PLACES its date inside the service door (**R-BAL96**); an ad-hoc
+    # (:func:`_execute_transfer_update`, **R-BAL92**) and what its period move
+    # leaves its date is the service door's (**R-BAL96**); an ad-hoc
     # transfer took no flag before and takes none now.  ``recurs`` is read
     # ABOVE, before the payload is graded, because the accessor lazy-loads the
     # definition.
@@ -702,8 +702,9 @@ def _execute_transfer_update(xfer, data, *, amount_authored, undoes):
         data: The loaded TransferUpdateSchema payload (``is_override`` may
             already be set by the caller for a recurring definition's moves,
             and the rendered-figure companion already removed by it).  **Mutated in
-            place here**: an ``amount`` no human authored is dropped below,
-            after the caller's gates have graded the payload as submitted.
+            place here**: an ``amount`` no human authored, and the due date the form
+            was drawn with, are dropped below, after the caller's gates have graded
+            the payload as submitted.
         amount_authored: Whether the ``amount`` in *data*, if any, is a figure a
             HUMAN typed (ruling **R-JR**).  Passed rather than re-derived
             because the fact lives in the payload the caller already consumed.
@@ -775,6 +776,11 @@ def _execute_transfer_update(xfer, data, *, amount_authored, undoes):
     # states through ``open_series``: a state the app does not write, so it is not
     # caught here, as its twin does not catch it.
     figure = data.pop("amount", None)
+    # The form posts its date box on every save, so the day the transfer is due
+    # already is no date typed.  Sent on, it would store a day the app worked out
+    # as one the owner gave (step#6536).
+    if data.get("due_date") == xfer.due_date:
+        data.pop("due_date", None)
     typed_on_placed = amount_authored and figure is not None and xfer.is_placed
     if typed_on_placed and template_amount_service.owns_its_amount(xfer.template):
         data["definition_price"] = figure

@@ -17,11 +17,8 @@ file was imported first.
 **It moves to where a press on the paying line would have put it: the
 paycheck AND the due day.**  The door makes the transfer due on the pressed
 line's day, so moving the paycheck alone would leave it due on the other
-account's day, and worse where that day is its paycheck's start:
-``transfer_service``'s move re-places a date sitting on the old paycheck's
-start onto the new one's start (ruling **R-BAL93**), a day neither bank
-showed.  So the move states both, in the same call that dates the paying
-side.  Where the two lines share a paycheck only the due day moves.  A
+account's day.  So the move states both, in the same call that dates the
+paying side.  Where the two lines share a paycheck only the due day moves.  A
 payment into a loan the owner said pays a month is due on that month's
 installment instead (ruling#5265, :mod:`._loan_month`), and it never moves
 here: a loan holds no statement (``statement_import``'s adapters take no
@@ -43,9 +40,8 @@ that line's day), and the second leaves its day on the paying side as
 OBSERVED, the basis only the bank's evidence writes.  So the last day the
 code placed it is the paying side's day when that is observed, and the
 pressed line's day otherwise (:func:`_last_placed_on`).  Any other
-placement or due day is the owner's, and stays.  Ruling **R-BAL25** reads an
-owner-stated due date by position for the same reason (a stored marker was
-rejected there).  Why each other reading was refused:
+placement or due day is the owner's, and stays.  Why each other reading was
+refused:
 
 * **the transfer's revision** is moved by a rename, a new category or the
   settle a match makes, none of which moves the transfer;
@@ -75,8 +71,8 @@ from datetime import date
 from app.enums import SettledDayBasisEnum
 from app.models.statement_match import StatementMatchCreation
 from app.models.transfer import Transfer
+from app.services.money_moved import share_of
 from app.services.pay_calendar import DerivedPeriod
-from app.services.settle_day import recorded_settle_day
 from app.services.transfer_legs import transfer_side_leg
 
 from ._made_transfers import MadeTransfers
@@ -134,11 +130,11 @@ def _last_placed_on(
     Returns:
         The day.
     """
-    paying = recorded_settle_day(
+    paying = share_of(
         transfer_side_leg(transfer, is_income=False).record,
-    )
+    ).side.bank_day
     if paying.basis is SettledDayBasisEnum.OBSERVED:
-        return paying.day
+        return paying.civil
     return MatchDays.of(
         [member.line for member in creation.match.members
          if member.line is not None],

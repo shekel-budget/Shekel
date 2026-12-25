@@ -156,11 +156,9 @@ class DerivedTransferFields(NamedTuple):
             answers one (the occurrence for a calendar cadence -- weeks,
             months, years -- funded by the paycheck containing it, the funding
             payday otherwise: plan step R5-a, weeks since R8-b);
-            for a RULE-LESS definition it is the transfer's own
-            (:func:`_derive_unruled_fields`), which is a date too, because
-            ``ck_transfers_template_row_needs_due_date`` refuses a linked
-            transfer without one.  It was ``date | None`` until plan step
-            **X-bv-2** bound that CHECK (ruling **R-BAL17**).  **Into a card
+            for a RULE-LESS definition it is the day the transfer was given
+            (:func:`_derive_unruled_fields`), or ``None`` where nobody gave it
+            one (step#6536).  **Into a card
             it is no earlier than *on_card_from*** (**ruling#4836**).
         on_card_from: The day the transfer came onto the card it pays, or
             ``None`` into any other account
@@ -175,7 +173,7 @@ class DerivedTransferFields(NamedTuple):
     name: str
     category_id: int | None
     amount_ownership: AmountOwnership
-    due_date: date
+    due_date: date | None
     on_card_from: date | None
     first_due_on: date | None
 
@@ -238,6 +236,31 @@ def _derive_unruled_fields(template, xfer) -> DerivedTransferFields:
     )
 
 
+def _what_differs(
+    fields: DerivedTransferFields, xfer: Transfer,
+) -> dict[str, object]:
+    """Return the *fields* that *xfer* does not already hold.
+
+    What both maintain paths send ``transfer_service.update_transfer``, so a
+    transfer equal to its definition is not written at all.  **The due date is
+    compared with the one the transfer STATES**, not the one it shows
+    (:class:`~app.models._due_date.DueDatedMixin`): what is sent is stored.
+
+    Args:
+        fields: What the definition says about the transfer.
+        xfer: The transfer, before any write.
+
+    Returns:
+        ``{update_transfer's name for the field: its value}``.
+    """
+    held = {field: getattr(xfer, field) for field in fields._fields}
+    held["due_date"] = xfer.stated_due_date
+    return {
+        field: value for field, value in fields._asdict().items()
+        if held[field] != value
+    }
+
+
 def propagate_to_unruled_template(template, transfers) -> "list[int]":
     """Apply a RULE-LESS template's definition to the transfers it created.
 
@@ -250,12 +273,11 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
     that deletion unreachable by a second route while the one-time transfer
     was created UNDATED**: it answered no occurrence (``occurs_on`` was
     ``None``), and an undated row is retained rather than retired.  Plan step
-    ``balance:X-ci-1`` (ruling **R-BAL94**) creates it answering the occurrence
-    its ``due_date`` names (``one_off.due_date_for``'s), and a date MOVE since
-    then gives an older one its occurrence too
-    (``transfer_service.update_transfer``), so that second route now covers
-    only rows still undated (one-time transfers born before X-ci-1 and a
-    recurring definition's pre-R17 legacy rows among them, R-BAL94).  A dated
+    ``balance:X-ci-1`` (ruling **R-BAL94**) creates one given a day answering
+    the occurrence that day names, and a day given later does the same
+    (``transfer_service.update_transfer``), so that second route covers only
+    rows still undated: one nobody gave a day (step#6536), one-time transfers
+    born before X-ci-1, and a recurring definition's pre-R17 legacy rows.  A dated
     row is protected by every door that regenerates a definition declining
     one that has no rule: the edit route's gate, which regenerates only when
     the definition has a rule or had one before the edit
@@ -308,13 +330,7 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
         reattributed=rows_the_definition_reattributes(transfers, template),
     )
     for xfer in work.update:
-        changed = {
-            field: value
-            for field, value in _derive_unruled_fields(
-                template, xfer,
-            )._asdict().items()
-            if getattr(xfer, field) != value
-        }
+        changed = _what_differs(_derive_unruled_fields(template, xfer), xfer)
         if changed:
             # The DEFINITION is speaking, not a human.  It used to say so with
             # an ``amount_authored=False`` kwarg riding beside a figure; the
@@ -450,16 +466,12 @@ def regenerate_for_template(template, schedule, scenario_id, effective_from=None
       4. the transfer answers NO occurrence at all (``occurs_on`` is NULL) --
          it is left exactly as found and RETAINED as a conflict (finding
          **REC-516**).  This engine is where that matters most: its retire arm
-         hard-deletes the transfer.  The app's last writer of an undated
-         transfer a definition links was
-         ``routes/transfers/_instances._materialize_one_time_transfer``,
-         until plan step ``balance:X-ci-1`` dated its birth (ruling
-         **R-BAL94**); its live writer of an undated row a definition links
-         is a TRANSACTION one, carry-forward's rolled-forward ``is_override``
-         row (``carry_forward_service._execute``).  Undated transfers still
-         stand -- one-time transfers born before X-ci-1 and a recurring
-         definition's pre-R17 legacy rows among them (R-BAL94) -- so the arm
-         is live.
+         hard-deletes the transfer.  A one-time transfer given no date answers
+         none (step#6536) and takes the day it shows when its repeat is added
+         (``transfer_service.date_transfers_of_a_new_repeat``), before this
+         pass reads it; one whose day another transfer of the definition
+         already answers goes on answering none, as a recurring definition's
+         pre-R17 legacy rows do, so the arm is live.
 
     Overridden and soft-deleted rows are conflicts wherever they sit, as
     before; immutable rows are never touched.
@@ -710,11 +722,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
 
     updated = []
     for xfer in work.update:
-        changed = {
-            field: value
-            for field, value in derived.kept[xfer.id]._asdict().items()
-            if getattr(xfer, field) != value
-        }
+        changed = _what_differs(derived.kept[xfer.id], xfer)
         if not changed:
             continue
         # The DEFINITION is speaking; see the propagate pass above.  The

@@ -87,6 +87,7 @@ from flask import Response, flash
 from app.extensions import db
 from app.models.paycheck_line import PaycheckLine
 from app.models.recurrence_rule import RecurrenceRule
+from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.routes._redirect_target import RedirectTarget
 from app.routes._recurrence_form_refusals import (
@@ -100,6 +101,7 @@ from app.schemas.validation import (
 )
 from app.services import transfer_service
 from app.services.balance_at import BalanceContext
+from app.services.definition_edit import date_rows_of_a_new_repeat
 from app.services.line_start import begin_the_line
 from app.services.new_rhythm import end_the_old_line, rhythm_of
 from app.services.pay_calendar import PayCalendar, calendar_for
@@ -472,7 +474,10 @@ def _author_a_first_cadence(
             author_rule(spec, pass_ctx.calendar(), template)
         except EmptyAuthoredWindowError as refused:
             return _refuse_empty_window(refused, ctx)
-        # A paycheck line's rule writes no rows, so its line has none to take in.
+        # The rows it has already take the days they show first, since the line takes
+        # each in by the date it answers.  A paycheck line's rule writes no rows, so its
+        # line has none to take in.
+        _date_what_the_repeat_finds(template)
         if not isinstance(template, PaycheckLine):
             begin_the_line(
                 template, pass_ctx, pays_into=pays_into,
@@ -481,6 +486,22 @@ def _author_a_first_cadence(
     elif submission.clears_the_recurrence:
         _clear_recurrence_rule(template)
     return None
+
+
+def _date_what_the_repeat_finds(template: RecurrenceOwner) -> None:
+    """Give the rows *template* already holds the days they show, now that it repeats.
+
+    Before its line begins (:func:`~app.services.line_start.begin_the_line`) and the pass
+    that follows: each matches a row by the date it answers, and a one-time item given no
+    date answers none (step#6536).  A payroll line holds no row of its own.
+
+    Args:
+        template: The definition a repeat was just authored onto.
+    """
+    if isinstance(template, TransferTemplate):
+        transfer_service.date_transfers_of_a_new_repeat(template)
+    elif isinstance(template, TransactionTemplate):
+        date_rows_of_a_new_repeat(template)
 
 
 def _refuse_empty_window(

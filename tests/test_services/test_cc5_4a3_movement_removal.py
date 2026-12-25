@@ -45,7 +45,6 @@ from app.services import (
     transaction_service,
     transfer_service,
 )
-from app.services.statement_match import matched_subjects
 from app.services.transaction_service import settle_transaction
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
 from tests._events import (
@@ -57,6 +56,7 @@ from tests._events import (
     matches,
     payment_of,
 )
+from tests._explained import lines_explained_on
 from tests._test_helpers import (
     an_entered_day,
     create_account_of_type,
@@ -149,7 +149,7 @@ def _undo(txn, shown):
 
 
 def _claimed_lines(seed_user):
-    return matched_subjects(seed_user["account"].id).lines
+    return lines_explained_on(seed_user["account"].id)
 
 
 class _Events(logging.Handler):
@@ -442,7 +442,7 @@ class TestTheActWithdrawsWhatItsReadPrinted:
             _match(line, hotel)
             payment = hotel.covering_movements[0]
 
-            pending = match_withdrawal.pending_for_movements([payment])
+            pending = match_withdrawal.pending_for_movements([payment.id])
             with match_press.Press(match_press.Shown(pending.line_ids)) as press:
                 done = movement_removal.remove_movements(
                     [payment], seed_user["user"].id,
@@ -461,7 +461,7 @@ class TestEveryDoorWithdrawsTheActItself:
     """The act is GONE -- not merely hidden -- at each door that removes a movement.
 
     The older cases for these doors (``test_withdrawal``) assert the LINE is
-    no longer claimed, which ``matched_subjects``' leftover-match check
+    no longer claimed, which the claims reader's leftover-match check
     answers whether or not the act ran: an act left holding its line alone
     reads unclaimed through that check (finding **CC-363**'s state).  Plan
     step ``credit_card:CC-5-4a-4`` deletes the check (ruling **R-CC54**), so

@@ -381,7 +381,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
 
     updated = []
     for row in work.update:
-        for field, value in derived.kept[row.id]._asdict().items():
+        for field, value in derived.kept[row.id].columns().items():
             setattr(row, field, value)
         updated.append(row)
 
@@ -389,7 +389,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     series_number = current_series(template)
     for create in work.create_in:
         txn = Transaction(
-            **derived.added[create.place_in_line]._asdict(),
+            **derived.added[create.place_in_line].columns(),
             # The OWNER sits here rather than in ``DerivedRowFields``, and the
             # loop above is exactly why (plan step ``pay_calendar:C13-a``): it
             # ``setattr``s every derived field onto an EXISTING row, and a row
@@ -483,7 +483,7 @@ def propagate_to_unruled_definition(template, rows) -> "list[int]":
         reports: EMPTY for a transaction definition since ruling **R-CC36**.
     """
     for row in rows:
-        for field, value in _derive_unruled_fields(template, row)._asdict().items():
+        for field, value in _derive_unruled_fields(template, row).columns().items():
             setattr(row, field, value)
     db.session.flush()
     return []

@@ -32,17 +32,23 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import text
 
+from app import ref_cache
+from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.scenario import Scenario
 from app.services import recurrence_engine
 from app.services._occurrence_claims import (
+    AnswersBy,
     ClaimAsk,
+    OccurrenceClaims,
     occurrences_to_write,
     occurrences_to_write_each,
+    plans_nothing,
     rows_claiming,
     rows_claiming_each,
 )
 from app.services._template_rows import row_selector_for
+from app.services.amount_ownership import state_own_amount
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from tests._test_helpers import (
@@ -52,6 +58,7 @@ from tests._test_helpers import (
     generate_transfer_of,
     make_expense_template,
     make_transfer_template,
+    one_off_row_of,
     repriced_by_the_owner,
 )
 
@@ -202,6 +209,30 @@ class TestEachDefinitionIsAnsweredExactly:
         )
 
         assert [placed.occurrence for placed in to_write] == [asked[0].occurrence]
+
+    def test_a_one_time_items_row_given_no_day_holds_its_paycheck_at_any_figure(
+        self, seed_user, seed_periods,
+    ):
+        """It answers no occurrence and states $0.00, and is still its paycheck's row.
+
+        The shape Carry Forward leaves a one-time envelope's money in (step#6536): what
+        tells it from the line that waits beside a repeating bill is the repeat.
+        """
+        trip = one_off_row_of(
+            seed_periods[3], name="Trip", amount=Decimal("0.00"),
+            user_id=seed_user["user"].id, account_id=seed_user["account"].id,
+            scenario_id=seed_user["scenario"].id,
+            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+            is_envelope=True,
+        )
+        state_own_amount(trip, Decimal("0.00"))
+        db.session.flush()
+
+        assert (trip.stated_due_date, trip.occurs_on) == (None, None)
+        assert plans_nothing(trip) is False
+        assert OccurrenceClaims.over([trip]).keys == {
+            (AnswersBy.PAYCHECK, seed_periods[3].id),
+        }
 
     def test_transactions_and_transfers_are_answered_from_their_own_tables(
         self, seed_user, seed_periods,

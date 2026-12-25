@@ -438,7 +438,7 @@
               {{ row.label }}
               {% if not row.agrees %}
               <span class="text-warning-emphasis">
-                -- now dated {{ row.settled_on or 'not recorded' }}, not the bank's day
+                -- now dated {{ row.bank_day.civil if row.bank_day else 'not recorded' }}, not the bank's day
               </span>
               {% endif %}
             </div>

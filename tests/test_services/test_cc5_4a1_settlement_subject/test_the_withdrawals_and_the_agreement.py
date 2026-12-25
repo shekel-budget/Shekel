@@ -19,9 +19,10 @@ from app.services import (
     transaction_service,
 )
 from app.services.balance_at import BalanceContext
-from app.services.statement_match import RowKind, matched_subjects
+from app.services.statement_match import RowKind
 from app.services.transaction_service import settle_transaction
 from tests._events import match_on, matches
+from tests._explained import lines_explained_on
 from tests._test_helpers import an_entered_day, generate_row_of, make_expense_template
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -76,7 +77,7 @@ class TestARePointWithdrawsTheMatchNamingThePayment:
 
             assert _payment(txn).side.account_id == savings.id
             assert not matches()
-            assert matched_subjects(checking.id).lines == set()
+            assert lines_explained_on(checking.id) == set()
             # ...and the payment is the SAVINGS screen's candidate now.
             (on_savings,) = _offered_for(seed_user, savings, txn)
             assert on_savings.kind is RowKind.SETTLEMENT
@@ -123,7 +124,7 @@ class TestARePointWithdrawsTheMatchNamingThePayment:
             assert match.event_refs == {_payment(other).ref}
             (group,) = accepted_acts(seed_user, checking)
             assert group.agrees is False
-            assert matched_subjects(checking.id).lines == {line.id}
+            assert lines_explained_on(checking.id) == {line.id}
 
     def test_an_unmatched_payments_re_point_withdraws_nothing(
         self, app, seed_user,
@@ -180,7 +181,7 @@ class TestADeletedBillWithdrawsTheActNamingItsPaymentOnAnotherAccount:
             assert outcome.soft is False
             assert outcome.withdrawn.matches == 1
             assert not matches()
-            assert matched_subjects(card.id).lines == set()
+            assert lines_explained_on(card.id) == set()
 
 
 class TestTheBankAgreementReadsAPaymentsClaimThroughTheMovement:

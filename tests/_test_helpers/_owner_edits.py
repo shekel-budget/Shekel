@@ -178,8 +178,11 @@ def clear_the_schedule(template):
       door's (``routes._recurrence_form_helpers._clear_recurrence_rule``):
       the rule's delete and
       :func:`~app.services.transfer_service.take_the_places_away` together,
-      flushed.  Calling it rather than restating it keeps the fixture from
-      drifting from the door.
+      then the one the door makes after its pass
+      (:func:`~app.services.transfer_service.undate_transfers_of_a_stopped_repeat`):
+      a transfer due on its payday follows its paycheck again, and keeps the
+      occurrence it answered.  Calling them rather than restating them keeps the
+      fixture from drifting from the door.
     * **A transaction definition**'s schedule is cleared by no door: its
       update schema refuses "Does not repeat" (ruling **R-BAL23**,
       ``TemplateUpdateSchema.validate_a_cadence_is_chosen``).  A rule-less
@@ -217,6 +220,7 @@ def clear_the_schedule(template):
     from app.models.transaction import Transaction
     from app.models.transfer_template import TransferTemplate
     from app.routes._recurrence_form_helpers import _clear_recurrence_rule
+    from app.services.transfer_service import undate_transfers_of_a_stopped_repeat
 
     if template.recurrence_rule is None:
         raise ValueError(
@@ -225,6 +229,8 @@ def clear_the_schedule(template):
         )
     if isinstance(template, TransferTemplate):
         _clear_recurrence_rule(template)
+        undate_transfers_of_a_stopped_repeat(template)
+        db.session.flush()
         return template
     template.recurrence_rule = None
     for row in db.session.query(Transaction).filter(

@@ -1,7 +1,7 @@
 """an occurrence is known by its place in its schedule's line
 
 Revision ID: 6b51949c2c1b
-Revises: f2a7c5e1d843
+Revises: e5a91c7d3f28
 Create Date: 2026-12-22
 
 Step#5216, task#5687 (ruling#5682, ruling#5685).  A recurring definition's
@@ -80,10 +80,11 @@ date one place.  Every kind, with what the 2026-12-22 production dump held
   sits after its rule's start, so no occurrence the walk names is left with a
   row on another day of its month and none on its own.
 * **Every row of a definition with no rule takes none**: a one-off, a one-time
-  transfer, a cleared cadence's survivor.  Its identity is its date (ruling
-  **R-BAL25**, **R-BAL94**), which the narrowed date key keeps to one live row
-  on ``transactions`` where no repeat wrote it.  125 dated live rows (8 of their
-  definitions hold 2 to 8), 2 undated.
+  transfer, a cleared cadence's survivor.  Its identity is the day somebody gave
+  it (ruling **R-BAL25**, **R-BAL94**), which the narrowed date key keeps to one
+  live row on ``transactions`` where no repeat wrote it, or its paycheck where
+  nobody did (``e5a91c7d3f28``, which runs first and clears most of these days).
+  125 dated live rows then (8 of their definitions hold 2 to 8), 2 undated.
 
 **Counted before any bound**: a row past an end date or a count, or on a date a
 loan's payoff stops, takes the place the line numbers it, so a later change of
@@ -164,7 +165,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "6b51949c2c1b"
-down_revision = "f2a7c5e1d843"
+down_revision = "e5a91c7d3f28"
 branch_labels = None
 depends_on = None
 
@@ -839,8 +840,9 @@ def _backfill(conn) -> None:
 def _say_when_first_due(conn) -> None:
     """Give each row holding a place and no ``first_due_on`` its ``due_date``.
 
-    A definition's row always has one: ``transactions.due_date`` is NOT NULL and
-    ``ck_transfers_template_row_needs_due_date`` holds a transfer's.
+    A row a schedule names always has one: ``e5a91c7d3f28`` cleared those of items
+    with no repeat alone, and one given a repeat since has its rows dated by that
+    save.  The CHECK the upgrade adds next refuses any other.
 
     Args:
         conn: The migration's connection.

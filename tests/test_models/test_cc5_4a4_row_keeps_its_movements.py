@@ -155,6 +155,13 @@ def _day(seed_user):
     return seed_user["bootstrap_period"].start_date + timedelta(days=1)
 
 
+def _envelope(seed_user, name="Home Improvement"):
+    """An envelope stating its paycheck's first day, which every row did at the revision."""
+    return a_one_off_envelope(
+        seed_user, name=name, due_date=seed_user["bootstrap_period"].start_date,
+    )
+
+
 def _home_improvement(seed_user):
     """P5's envelope holding a $25.00 purchase recorded from the bank's line.
 
@@ -163,7 +170,7 @@ def _home_improvement(seed_user):
         :class:`~app.services.statement_match.CreatedPurchase` (the purchase
         and the act that matches it to the line).
     """
-    row = a_one_off_envelope(seed_user)
+    row = _envelope(seed_user)
     line = a_bank_line(
         seed_user, an_import(seed_user), amount="-25.00",
         posted_on=_day(seed_user), description="HOME DEPOT",
@@ -176,7 +183,7 @@ def _home_improvement(seed_user):
 
 def _unmatched_purchase(seed_user):
     """A one-off envelope holding a $25.00 purchase no match names."""
-    row = a_one_off_envelope(seed_user)
+    row = _envelope(seed_user)
     bought(row, Decimal("25.00"), _day(seed_user))
     _db.session.commit()
     return row
@@ -280,7 +287,7 @@ class TestTheOneActStillRemovesAMovement:
             row, created = _home_improvement(seed_user)
             purchase = db.session.get(TransactionEntry, created.entry_id)
             with match_press.Press(match_press.Shown(
-                    match_withdrawal.pending_for_movements([purchase]).line_ids,
+                    match_withdrawal.pending_for_movements([purchase.id]).line_ids,
                 )) as press:
                 movement_removal.remove_movements(
                     [purchase],
@@ -471,7 +478,7 @@ class TestTheMigration:
         with app.app_context():
             _home_improvement(seed_user)
             _unmatched_purchase(seed_user)
-            empty = a_one_off_envelope(seed_user, name="Garage Sale")
+            empty = _envelope(seed_user, name="Garage Sale")
             _db.session.commit()
             _run(_M.downgrade, db.session)
             db.session.execute(

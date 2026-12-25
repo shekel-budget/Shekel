@@ -250,13 +250,13 @@ def one_off_row_of(  # pylint: disable=too-many-arguments
       OWNER's figure on the row takes ownership as the re-price door does
       (:func:`repriced_by_the_owner`); one wanting the definition's price
       corrected restates it (``one_off.restate_price``).
-    * **It is DATED, and answers that day** (``due_date`` and ``occurs_on``,
-      rulings **R-BAL22** / **R-BAL25**): the paycheck's start unless
-      *due_date* says otherwise, so ``idx_transactions_template_scenario_
-      occurrence`` holds over it.  No row is undated since step#1034
-      deleted the CC payback, the last undated row shape: a fixture that
-      wants an item on the "anytime this period" shelf wants an ad-hoc
-      transfer with no ``due_date``.
+    * **It states a day only where *due_date* gives one**
+      (``stated_due_date`` and ``occurs_on``, step#6536).  With none it is
+      due on its paycheck's first day (``due_date``) and answers no
+      occurrence, so ``idx_transactions_template_scenario_undated`` holds
+      one of its definition to a paycheck.  A fixture that wants an item on
+      the "anytime this period" shelf wants an ad-hoc transfer with no
+      ``due_date``.
 
     The row is placed PROJECTED, which is the only state the producer
     writes.  A fixture wanting a SETTLED row pays this one as the app does
@@ -281,7 +281,7 @@ def one_off_row_of(  # pylint: disable=too-many-arguments
             uncategorised row; every grid door requires one).
         is_envelope: Whether the definition's rows take purchase entries.
         companion_visible: Whether a companion may see its rows.
-        due_date: The day it falls, or ``None`` for the paycheck's start.
+        due_date: The day the owner gave it, or ``None`` for one he gave none.
 
     Returns:
         The placed :class:`~app.models.transaction.Transaction`, flushed,

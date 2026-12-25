@@ -15,8 +15,7 @@ changed on the way across except one field the step's first leaf added
 **One scope, shared by the screen that offers and the door that writes**: a
 row this does not return cannot be reached by crafting a request, and a row
 it does return cannot be refused by the write door for being out of scope --
-the property ``reconcile_service`` is built on and
-:func:`~._claims.matched_subjects` narrows per act.
+the property ``reconcile_service`` is built on.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): reads only, plain
 data in, frozen dataclasses out, no Flask import, no clock read.
@@ -26,12 +25,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import joinedload
 
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import entry_service
 from app.services.card_item import not_a_card_item
+from app.services.money_moved import recorded_load
 from app.utils.balance_predicates import balance_contributing_clause
 
 from ._creations import PurchaseDestination
@@ -78,7 +78,7 @@ def destinations_for(
       :meth:`~app.services.pay_calendar.PayCalendar.saved_by_id`'s own keys and
       then indexes that same mapping, so a row it cannot place is
       unconstructible rather than skipped.  It is the clause
-      :func:`~._candidates._transaction_candidates` already carries, for its stated reason --
+      :func:`~._candidates.planned_rows` already carries, for its stated reason --
       inside a COMMAND the two reads are separate snapshots under READ
       COMMITTED, so a concurrent payday INSERT between them is expressible, and
       scoping by the calendar's own ids means the query simply does not ask
@@ -107,15 +107,15 @@ def destinations_for(
       that already carries the close (ruling **R-BAL80**) -- measured on a
       production clone through ``X-bi-3e``, when the row's own leg subtracted
       it from a gross that never held it: `-163.95` became `+203.67` while the
-      anchor true-up moved `$0.00`.  The rows' ``entries`` travel with the scan
-      for it (``selectinload``), as
-      :func:`~._candidates._transaction_candidates` loads them: a predicate in
+      anchor true-up moved `$0.00`.  What was recorded for each row travels
+      with the scan for it (``money_moved.recorded_load``), as
+      :func:`~._candidates.planned_rows` loads it: a predicate in
       the comprehension must not cost a query per row.
 
     **A SIXTH clause stood here until plan step balance:X-am** (ruling
     **balance:R-HA**): the row must not be ARCHIVED, because an archived row's
     purchases were history (finding **N-229**) and
-    :func:`~._candidates._purchase_candidates` declined to offer one.  The terminal
+    the match offers declined one.  The terminal
     ``Settled`` status is deleted, so both arms dropped the clause in one
     commit and still agree on what they offer.
 
@@ -181,15 +181,15 @@ def destinations_for(
         .options(
             # ``tracks_purchases`` below reads the definition's answer for
             # every template-generated row, so the template travels with the
-            # scan for the same reason ``_transaction_candidates`` loads it:
+            # scan for the same reason ``planned_rows`` loads it:
             # a predicate in the comprehension must not cost a query per row.
             # **``Transaction.pay_period`` is NOT loaded beside it** since
             # pay-calendar plan step C4-a-4: the relationship was here to read
             # the period's stored span, and the span now comes off ``spans``.
             joinedload(Transaction.template),
-            # The money clause reads ``covering_movements`` off every settled
-            # row (plan step balance:X-bi-4b-1), for the same reason.
-            selectinload(Transaction.entries),
+            # The money clause asks what was recorded for every settled row
+            # (plan step balance:X-bi-4b-1), for the same reason.
+            recorded_load(),
         )
         .filter(
             Transaction.account_id.in_(account_ids),
@@ -272,7 +272,7 @@ def current_destinations(
         db.session.query(Transaction)
         .options(
             joinedload(Transaction.template),
-            selectinload(Transaction.entries),
+            recorded_load(),
         )
         .filter(
             Transaction.id.in_(

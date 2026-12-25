@@ -229,7 +229,7 @@ class TestWhatIsLeftOut:
     def test_one_its_owner_moved_by_hand(self, auth_client, bill):
         """Feb 25's put on Mar 2 by hand reads by the schedule's dates (step#6604's question)."""
         row = _row_of(bill, _FEB_25)
-        row.due_date = date(2026, 3, 2)
+        row.stated_due_date = date(2026, 3, 2)
         row.is_override = True
         db.session.commit()
 

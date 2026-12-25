@@ -62,6 +62,8 @@ from app.services.statement_match._verbs import (
     offers_for,
 )
 
+from ._builders import the_bank_day
+
 #: The marks a span may not OPEN with, because the template joins spans with a
 #: single space and these must hug the word before them.  An opening bracket is
 #: absent on purpose: ``Lowe's (2026-08-13 - 2026-08-26)`` is correct.
@@ -81,8 +83,8 @@ def _a_row(name="Data Manager", amount="-100.00", row_id=1):
     """
     return CandidateRow(
         kind=RowKind.TRANSACTION, row_id=row_id, name=name,
-        cash_amount=Decimal(amount), settled_on=date(2026, 8, 21),
-        is_settled=True, version_id=1,
+        cash_amount=Decimal(amount), bank_day=the_bank_day(date(2026, 8, 21)),
+        version_id=1,
     )
 
 
@@ -323,7 +325,7 @@ class TestASpanCarriesWordsOrAFigureAndNeverBoth:
             rows=(CandidateRow(
                 kind=RowKind.TRANSACTION, row_id=1, name="Data Manager",
                 cash_amount=Decimal("-100.00"),
-                settled_on=date(2026, 8, 21), is_settled=True,
+                bank_day=the_bank_day(date(2026, 8, 21)),
                 version_id=1,
             ),),
             day_gap=0,

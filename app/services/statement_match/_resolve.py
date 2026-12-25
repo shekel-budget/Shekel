@@ -67,11 +67,11 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.statement_import import BankStatementLine
 
-from ._claims import MatchedSubjects, unmatched_rows
+from ._claims import unexplained
 from ._subjects import CandidateRow, RowKind
 from ._scope import ReviewScope
 from ._submission import MatchSubmission, ReviewedLine, ReviewedRow
-from ._undisposed import skipped_among
+from ._undisposed import matched_among, skipped_among
 from ._valuation import repriced
 
 
@@ -344,8 +344,7 @@ def lock_lines(account_id: int, line_ids: "frozenset[int]") -> None:
 
 
 def load_lines(
-    account_id: int, line_ids: "frozenset[int]", matched: MatchedSubjects,
-    *, for_write: bool,
+    account_id: int, line_ids: "frozenset[int]", *, for_write: bool,
 ) -> "list[BankStatementLine]":
     """Return the submitted bank lines, refusing any this account cannot match.
 
@@ -400,9 +399,6 @@ def load_lines(
     Args:
         account_id: The account the match is for.
         line_ids: The submitted ids.
-        matched: What this account's matches have already claimed, read by the
-            ACT rather than queried here -- so a batch's fourth item sees the
-            lines its third item claimed.
         for_write: Whether the caller is about to WRITE a match, which decides
             whether the lines are read under a row lock.  **Keyword-only and
             with NO DEFAULT**, because the value that reads as safe is the
@@ -446,7 +442,7 @@ def load_lines(
             package's own, at which point the sentence read as being about the
             refusal one line above it.)*
     """
-    if line_ids & matched.lines:
+    if matched_among(line_ids, account_id):
         raise ValidationError(
             "A statement line you picked is already matched to something "
             "else.  Undo that match first if it is wrong.  Nothing was "
@@ -489,8 +485,7 @@ def load_lines(
 
 
 def resolve_lines(
-    submission: MatchSubmission, account_id: int, matched: MatchedSubjects,
-    *, for_write: bool,
+    submission: MatchSubmission, account_id: int, *, for_write: bool,
 ) -> "list[BankStatementLine]":
     """Return a MATCH's submitted lines, refusing any the owner did not review.
 
@@ -521,8 +516,6 @@ def resolve_lines(
     Args:
         submission: What the owner accepted.
         account_id: The account the match is for.
-        matched: What this account's matches have already claimed, as of
-            this act.
         for_write: :func:`load_lines`' own flag, passed through.
 
     Returns:
@@ -540,7 +533,7 @@ def resolve_lines(
             "page and try again; nothing was changed."
         )
     lines = load_lines(
-        account_id, submission.line_ids, matched, for_write=for_write,
+        account_id, submission.line_ids, for_write=for_write,
     )
     _reject_day_restated(lines, reviewed)
     return lines
@@ -593,9 +586,7 @@ def _reject_day_restated(
 
 
 def resolve_rows(
-    submission: MatchSubmission,
-    scope: ReviewScope,
-    matched: MatchedSubjects,
+    submission: MatchSubmission, scope: ReviewScope,
 ) -> "list[CandidateRow]":
     """Return the submitted app rows as priced candidates, refusing the rest.
 
@@ -607,19 +598,20 @@ def resolve_rows(
     spoken for by another match is not a candidate and cannot be matched by
     crafting a request.
 
-    **The scope is a PARAMETER, the claims are re-read per act, and the FIGURE
-    is re-derived per act** (plan step X-f6a-3c-2).  This function derived the
+    **The scope is a PARAMETER, and what a line already explains and what a row is
+    worth are read again per act** (plan step X-f6a-3c-2).  This function derived the
     whole account itself until that step, at 3.593 s a call on the developer's
     own data, which is 12.88 minutes to work one statement's 215 acts.  What
     made the derivation shareable is that its parts move at different rates:
 
-    * WHICH rows exist and may be offered cannot change while a pass runs, so
-      that is derived once and arrives on *scope*.  It is also the expensive
-      half -- an 827-row scan -- and the security-bearing one;
-    * WHICH of them are already spoken for changes with every item, so that is
-      the *matched* argument, re-read by every act;
-    * WHAT one is WORTH can be moved by a SIBLING act, so it is re-derived here
-      through :func:`~._valuation.repriced`.
+    * WHICH rows may be offered is derived once and arrives on *scope*.  It is
+      the expensive half -- an 827-row scan -- and the security-bearing one, and
+      no match of a pass adds to it;
+    * WHICH of them a line already explains changes with every item, so it is
+      asked here (:func:`~._claims.unexplained`);
+    * WHAT one is WORTH, and whether a plan is still to be paid, can be moved by
+      a SIBLING act, so each is read again here through
+      :func:`~._valuation.repriced`.
 
     **That third bullet replaces an argument adversarial financial review
     measured FALSE on 2026-08-19.**  The claim was that only a parent/child
@@ -642,8 +634,6 @@ def resolve_rows(
     Args:
         submission: What the owner accepted.
         scope: The pass's derived offer set.
-        matched: What this account's matches have already claimed, as of this
-            act.
 
     Returns:
         The candidates the submission names, transactions first, priced as they
@@ -651,8 +641,8 @@ def resolve_rows(
 
     Raises:
         ValidationError: When an id names nothing the screen could have
-            offered, names a row another match has since claimed, or names one
-            that can no longer be priced at all.
+            offered, names a record another line already explains, or names a
+            plan that has been paid since or can no longer be priced at all.
     """
     reviewed = submission.subjects
     if len(reviewed) != len(submission.rows):
@@ -693,10 +683,10 @@ def resolve_rows(
             "This match says its difference belongs to a row it does not "
             "include.  Reload the page and try again; nothing was changed."
         )
-    offered = [
-        row for row in unmatched_rows(scope.candidates, matched)
+    offered = unexplained(
+        row for row in scope.candidates.rows
         if (row.kind, row.row_id) in reviewed
-    ]
+    )
     found = [
         fresh for fresh in (
             repriced(row, scope.calendar, scope.basis, scope.account_id)

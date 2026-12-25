@@ -162,7 +162,7 @@ def _make_transaction(data, **overrides) -> Transaction:
         "category_id": data["categories"]["Rent"].id,
         "transaction_type_id": expense_type.id,
         "estimated_amount": Decimal("300.00"),
-        "due_date": data["periods"][0].start_date,
+        "stated_due_date": data["periods"][0].start_date,
         "occurs_on": data["periods"][0].start_date,
     }
     fields.update(overrides)

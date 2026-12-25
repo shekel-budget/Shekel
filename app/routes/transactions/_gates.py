@@ -116,8 +116,9 @@ def _reject_generated_due_date_edit(txn, data):
     dateless derived row took out the grid, the dashboard and the companion
     until the row was repaired in the database.  Reproduced on a clone of
     production: the identical act left 926 rows pricing cleanly before the
-    cutover and raising after it.  ``Transaction.due_date`` is NOT NULL since
-    step#1034, so no such row can be stored; this gate is what says why.
+    cutover and raising after it.  No such row is left: one given no day is
+    priced on the day it shows (``Transaction.due_date``, step#6536).  What a
+    clear would do now is lose the day its definition's rule gave it.
 
     The popover no longer renders the control for such a row (it shows the
     date as text and names where the edit belongs), so this is the
@@ -142,22 +143,19 @@ def _reject_generated_due_date_edit(txn, data):
     answers (every row names a definition: ``Transaction.recurs`` says why).
     A row a RULE generated: the FIELD is refused, above.  A RULE-LESS
     DEFINITION's row: the date is the OWNER's to
-    state (ruling **R-BAL22** -- due on its placed paycheck's start, or on a
-    card today once that paycheck has started, **ruling#2965**, unless
-    the owner says otherwise), no cadence derives it and no regeneration puts
-    it back, so MOVING it is allowed.  **The price follows the date**: the
+    state, no cadence derives it and no regeneration puts it back, so MOVING it
+    is allowed.  One nobody gave a day shows its paycheck's first day, or on a
+    card the day it was added once that paycheck has started
+    (**ruling#2965**).  **The price follows the date**: the
     row is priced by its definition's series AS OF that day (amount rule 3),
     so a definition whose cadence the owner CLEARED and whose series still
     holds several versions re-prices a row moved across a version boundary --
     the amount model's own answer, stated rather than refused, and measured
     (``test_one_off_row_doors``); a one-off's series holds ONE version once
     the doors leaf mints it (**R-BAL21**), and then the move prices nothing
-    differently.  CLEARING it is not allowed: the same rule 3 needs the day,
-    which is what ``Transaction.due_date``'s NOT NULL says in storage.  The
-    column would refuse the clear anyway; this arm exists so the owner reads
-    *why* rather than the generic invalid-reference sentence a constraint hit
-    renders, which is the screens-stating-what-is-false defect this arc keeps
-    closing.  The popover
+    differently.  CLEARING it is not allowed: the date box shows the day a row
+    is due whether or not somebody gave it, so an empty box cannot yet say *no
+    date* (step#6885 makes it so; ruling#6884).  The popover
     renders the input ``required`` for such a row since leaf 7b-2 of
     ``X-bi-7b``, so this arm is the crafted-request and stale-form backstop
     every guard in this module is.  A MOVED date carries ``occurs_on`` with

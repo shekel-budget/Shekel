@@ -28,7 +28,6 @@ pricing does (measured on c336fe18c, nine per account), which is not this
 control's subject.
 """
 
-import re
 from decimal import Decimal
 
 import pytest
@@ -41,9 +40,8 @@ from tests._test_helpers import (
     create_savings_account,
     make_expense_template,
     make_transfer_template,
+    table_read,
 )
-
-_TABLE_READ = re.compile(r"\bFROM ([a-z_]+\.[a-z_]+)")
 
 
 def _add_definitions(seed_user, savings, first, count):
@@ -166,10 +164,7 @@ def _pricing_statements_for(auth_client, path):
     resp, statements = capture_sql_statements(lambda: auth_client.get(path))
     assert resp.status_code == 200, (path, resp.status_code)
     tables = _pricing_tables()
-    return sum(
-        1 for text, _params in statements
-        if (read := _TABLE_READ.search(text)) and read.group(1) in tables
-    )
+    return sum(1 for text, _params in statements if table_read(text) in tables)
 
 
 @pytest.mark.usefixtures("seed_periods_today")

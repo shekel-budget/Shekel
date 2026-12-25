@@ -26,6 +26,7 @@ from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.scenario import Scenario
+from app.models.statement_import import BankStatementLine
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import entry_service
@@ -33,16 +34,21 @@ from app.services.money_moved import (
     DayKnown,
     HappenedDay,
     by_account,
+    explained,
     holds_money,
+    lines_explaining_money_on,
     moved_for_owner,
     moved_on,
     on_its_way,
+    other_sides_explained,
     payment_of,
     purchases_of,
     recorded_for,
     recorded_load,
+    recorded_on,
     rows_moving_money_on,
     share_of,
+    shares_of,
     spent_on,
 )
 from app.services.settle_day import SettleDay
@@ -50,7 +56,14 @@ from app.services.transfer_legs import transfer_sides
 from app.utils.dates import display_today
 from tests._cards import add_card
 from tests import _events as events
-from tests._events import bought, in_balance, matched, paid, transferred
+from tests._events import (
+    bought,
+    in_balance,
+    matched,
+    paid,
+    reopened,
+    transferred,
+)
 from tests._test_helpers import (
     an_entered_day,
     capture_sql_statements,
@@ -234,6 +247,13 @@ class TestWhichMoney:
         ]
         assert len(moved_for_owner(owner_id, baseline_id)) == 5
         assert _amounts(on_its_way(world.checking.id, baseline_id)) == [Decimal("7.10")]
+        assert _amounts(recorded_on((world.checking.id,), what_if.id)) == [
+            Decimal("-13.00"), Decimal("-12.00"), Decimal("-11.00"),
+        ]
+        assert _amounts(recorded_on((world.checking.id,), baseline_id)) == [
+            Decimal("-500.00"), Decimal("-120.00"), Decimal("-40.25"),
+            Decimal("7.10"), Decimal("2572.78"),
+        ]
 
     def test_the_plans_with_money_on_an_account(self, world):
         """Groceries is a checking plan with money on both; Electric's is on checking alone."""
@@ -472,3 +492,129 @@ def test_the_balance_it_was_ticked_in(world, seed_user):
         "Target", balance.id, day_of(seed_user, 2),
     )
     assert on_its_way(world.card.id, scenario_id) == []
+
+
+class TestEverythingRecorded:
+    """``recorded_on`` is an account's money taken and on its way, as the match page offers it."""
+
+    def test_one_account(self, world, seed_user):
+        """Checking's five, by side: what the bank took and the refund it has not shown."""
+        scenario_id = seed_user["scenario"].id
+
+        recorded = recorded_on((world.checking.id,), scenario_id)
+
+        assert recorded == sorted(
+            moved_on(world.checking.id, scenario_id)
+            + on_its_way(world.checking.id, scenario_id),
+            key=lambda share: share.side.id,
+        )
+        assert _amounts(recorded) == [
+            Decimal("-500.00"), Decimal("-120.00"), Decimal("-40.25"),
+            Decimal("7.10"), Decimal("2572.78"),
+        ]
+
+    def test_several_accounts_at_once(self, world, seed_user):
+        """The Visa's $30.00 and Savings' $500.00, each on its own account, and none of checking's."""
+        recorded = recorded_on((world.card.id, world.savings.id), seed_user["scenario"].id)
+
+        assert {(share.side.account_id, share.amount) for share in recorded} == {
+            (world.card.id, Decimal("-30.00")), (world.savings.id, Decimal("500.00")),
+        }
+        assert recorded_on((), seed_user["scenario"].id) == []
+
+
+class TestReadAgain:
+    """``shares_of`` is a few records named by id, as they are stored now."""
+
+    def test_each_kind(self, world, seed_user):
+        """A purchase, a payment and a transfer's side come back as the lists hold them."""
+        listed = {
+            share.side.id: share
+            for share in recorded_on((world.checking.id,), seed_user["scenario"].id)
+        }
+
+        assert shares_of(listed) == listed
+        assert shares_of(()) == {}
+
+    def test_a_change_made_since_is_seen(self, world, seed_user):
+        """Kroger is renamed and Electric's payment undone after the page was read.
+
+        The rename saves the purchase again, so its version is one higher: that is what
+        refuses a form drawn before it.  A payment that is gone is absent.
+        """
+        listed = recorded_on((world.checking.id,), seed_user["scenario"].id)
+        kroger, electric = _one(listed, "Kroger"), _one(listed, "Electric")
+
+        entry_service.update_entry(kroger.side.id, seed_user["user"].id, description="Kroger fuel")
+        reopened(world.electric)
+        again = shares_of((kroger.side.id, electric.side.id))
+
+        assert set(again) == {kroger.side.id}
+        renamed = again[kroger.side.id]
+        assert (renamed.name, renamed.amount) == ("Kroger fuel", Decimal("-40.25"))
+        assert renamed.version == kroger.version + 1
+
+
+class TestWhatABankLineExplains:
+    """One place says whether a bank line already explains recorded money, and which are taken."""
+
+    def test_only_what_a_match_names(self, world, seed_user):
+        """The transfer's checking side is matched.  Kroger has a bank day and no match."""
+        recorded = recorded_on((world.checking.id,), seed_user["scenario"].id)
+        (sent,) = [share for share in recorded if share.amount == Decimal("-500.00")]
+
+        assert explained([share.side.id for share in recorded]) == {sent.side.id}
+        assert explained([_one(recorded, "Kroger").side.id]) == frozenset()
+        assert explained(()) == frozenset()
+
+    def test_a_match_made_since_is_seen(self, world, seed_user):
+        """Matching Kroger to its line explains it, for the next act in the same request."""
+        recorded = recorded_on((world.checking.id,), seed_user["scenario"].id)
+        kroger = _one(recorded, "Kroger")
+
+        matched(
+            _line(seed_user, world.checking, "-40.25", day_of(seed_user, 3)),
+            *[
+                bought_ for bought_ in events.purchases_of(world.groceries)
+                if bought_.amount == Decimal("40.25")
+            ],
+        )
+
+        assert explained([kroger.side.id]) == {kroger.side.id}
+
+    def test_the_other_side_of_a_transfer(self, world, seed_user):
+        """Asked of a second transfer's two sides, where checking's line alone is matched.
+
+        Savings' side is the one whose other side is explained.  The first transfer has both
+        matched, so each of its sides answers yes.  A purchase and a bill have no other side.
+        """
+        scenario_id = seed_user["scenario"].id
+        second = create_transfer(
+            seed_user, world.checking, world.savings, seed_user["bootstrap_period"],
+            amount=Decimal("75.00"),
+        )
+        transferred(second, on=day_of(seed_user, 6))
+        matched(_line(seed_user, world.checking, "-75.00", day_of(seed_user, 6)), second)
+        recorded = recorded_on((world.checking.id, world.savings.id), scenario_id)
+
+        found = other_sides_explained(recorded)
+
+        assert _amounts([share for share in recorded if share.side.id in found]) == [
+            Decimal("-500.00"), Decimal("75.00"), Decimal("500.00"),
+        ]
+        assert other_sides_explained([_one(recorded, "Kroger")]) == frozenset()
+
+    def test_the_lines_taken(self, world, seed_user):
+        """Checking's one matched line is taken; a new line, and Savings' line, are not its."""
+        free = _line(seed_user, world.checking, "-9.99", day_of(seed_user, 5))
+
+        def lines(clause):
+            return db.session.query(BankStatementLine).filter(
+                BankStatementLine.account_id == world.checking.id, clause,
+            ).all()
+
+        taken = lines_explaining_money_on(world.checking.id)
+        (line,) = lines(taken)
+        assert (line.amount, line.posted_on) == (Decimal("-500.00"), day_of(seed_user, 4))
+        assert lines(~taken) == [free]
+        assert lines(lines_explaining_money_on(world.card.id)) == []

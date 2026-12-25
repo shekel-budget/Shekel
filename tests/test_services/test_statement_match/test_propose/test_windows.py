@@ -9,6 +9,7 @@ from app.enums import SettledDayBasisEnum
 from app.services.statement_match import DAY_WINDOW
 from app.services.statement_match._subjects import CandidateRow, RowKind
 
+from .._builders import the_bank_day
 from ._helpers import _offers, _period, _line, _bill
 
 
@@ -40,8 +41,7 @@ class TestAPurchaseIsNotOfferedBeforeItWasMade:
         return CandidateRow(
             version_id=1,
             kind=RowKind.PURCHASE, row_id=row_id, name="Kroger",
-            cash_amount=Decimal(amount), settled_on=settled_on,
-            is_settled=settled_on is not None,
+            cash_amount=Decimal(amount), bank_day=the_bank_day(settled_on),
             parent_id=900, purchased_on=purchased_on,
         )
 
@@ -129,8 +129,7 @@ class TestAPurchaseIsNotOfferedBeforeItWasMade:
             [CandidateRow(
                 version_id=1,
                 kind=RowKind.TRANSACTION, row_id=10, name="Bill",
-                cash_amount=Decimal("-25.00"), settled_on=None,
-                is_settled=False,
+                cash_amount=Decimal("-25.00"), bank_day=None,
                 period=_period(date(2026, 5, 8), date(2026, 5, 8)),
             )],
         )
@@ -161,7 +160,7 @@ class TestAnUndatedPurchaseIsBoundedByTheDayItWasMADE:
         return CandidateRow(
             version_id=1,
             kind=RowKind.PURCHASE, row_id=10, name="Kroger",
-            cash_amount=Decimal("-25.00"), settled_on=None, is_settled=False,
+            cash_amount=Decimal("-25.00"), bank_day=None,
             parent_id=900, purchased_on=made_on,
         )
 
@@ -319,13 +318,13 @@ class TestAnUnsettledBillIsBoundedByItsPayPeriod:
         made_early = CandidateRow(
             version_id=1,
             kind=RowKind.PURCHASE, row_id=1, name="Kroger",
-            cash_amount=Decimal("-25.00"), settled_on=None, is_settled=False,
+            cash_amount=Decimal("-25.00"), bank_day=None,
             parent_id=900, purchased_on=date(2026, 4, 21),
         )
         made_late = CandidateRow(
             version_id=1,
             kind=RowKind.PURCHASE, row_id=2, name="Kroger",
-            cash_amount=Decimal("-25.00"), settled_on=None, is_settled=False,
+            cash_amount=Decimal("-25.00"), bank_day=None,
             parent_id=900, purchased_on=date(2026, 5, 7),
         )
 
@@ -392,9 +391,9 @@ def _ticked(row_id, amount, made_on, asserted_for, name=None):
         version_id=1,
         kind=RowKind.PURCHASE, row_id=row_id,
         name=name or f"Groceries: purchase {row_id}",
-        cash_amount=Decimal(amount), settled_on=asserted_for, is_settled=True,
+        cash_amount=Decimal(amount),
+        bank_day=the_bank_day(asserted_for, SettledDayBasisEnum.ASSERTED),
         parent_id=900, purchased_on=made_on,
-        settle_day_basis=SettledDayBasisEnum.ASSERTED,
     )
 
 

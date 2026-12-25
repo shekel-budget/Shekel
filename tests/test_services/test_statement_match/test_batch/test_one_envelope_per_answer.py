@@ -12,6 +12,7 @@ from app.services.statement_match import NewEnvelope
 
 from tests._events import events_of, payment_of
 from tests._ledger_reads import linked_key_of, nets_by_key_and_day
+from tests._paid_on import paid_on
 from tests._test_helpers import an_entered_day
 
 from tests.test_services.test_statement_match._builders import (
@@ -350,7 +351,7 @@ class TestAConvergedEnvelopeClosesOnTheLatestDayItHolds:
             name="Home Improvement",
         ).one()
         assert payment_of(envelope) is None
-        assert status_seam.covered_cash_leg(envelope, envelope.account_id) == Decimal("0.00")
+        assert paid_on(envelope, envelope.account_id) == Decimal("0.00")
         assert _balance(seed_user, later + timedelta(days=2)) == (
             before - Decimal("75.00")
         )

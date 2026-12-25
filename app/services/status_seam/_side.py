@@ -587,7 +587,7 @@ def free_moving_side_record(
         ValidationError: When the withdrawal would free a line *press*'s page
             did not name.
     """
-    match_withdrawal.withdraw_for_moved_movement(record, owner_id, press=press)
+    match_withdrawal.withdraw_for_moved_movement(record.id, owner_id, press=press)
     record.reconciled_by_id = None
     record.after_balance_id = None
     db.session.flush()

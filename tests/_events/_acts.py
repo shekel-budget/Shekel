@@ -33,6 +33,7 @@ from app.services.reconcile_service import (
     Statement,
     record_reconciliation,
 )
+from app.services.scenario_resolver import require_baseline_scenario
 from app.services.statement_match import ReviewScope, accept_match
 from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import settled_status_ids
@@ -266,7 +267,10 @@ def in_balance(
         ticks["transaction_ids"].add(what.id)
     owner_id = db.session.get(Account, balance.account_id).user_id
     landed = record_reconciliation(ReconcileSubmission(
-        statement=Statement(calendar_for(owner_id), balance.account_id, latest),
+        statement=Statement(
+            calendar_for(owner_id), balance.account_id, latest,
+            require_baseline_scenario(owner_id).id,
+        ),
         corrections={}, transfer_corrections={}, **ticks,
     ))
     assert landed == 1, f"the list for balance {balance.id} does not offer {what}"

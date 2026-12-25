@@ -117,10 +117,12 @@ def check_data_consistency(session):
     #   narrowed to those rows at step#5216, ruling#6442).  One a schedule wrote
     #   and left out holds nothing alone, and neither does a transfer with no
     #   place: two real ones can be due on one date (task#6406, ruling#5996);
-    # * an undated row (a carry-forward roll-forward, a legacy row) holds its
-    #   paycheck alone (``..._undated``), and only WHERE ``is_override =
-    #   FALSE``: an override sibling legally coexists with the rule-generated
-    #   row for its target period.
+    # * a row that answers NONE (a carry-forward roll-forward, a one-time item
+    #   given no day, a legacy row) holds its paycheck alone (``..._undated``),
+    #   and only WHERE ``is_override = FALSE``: an override sibling legally
+    #   coexists with the rule-generated row for its target period.  A row given
+    #   no DAY is unique there overridden or not: nothing else tells it from
+    #   another (step#6536).
     #
     # The first two arms carry no ``is_override`` term because their indexes
     # carry none since migration ``e7c3a1f9b482`` (plan step X-au-h): a
@@ -158,7 +160,7 @@ def check_data_consistency(session):
         WHERE template_id IS NOT NULL
           AND occurs_on IS NULL
           AND is_deleted = FALSE
-          AND is_override = FALSE
+          AND (is_override = FALSE OR due_date IS NULL)
         GROUP BY template_id, scenario_id, pay_period_id
         HAVING COUNT(*) > 1
         UNION ALL
@@ -177,7 +179,7 @@ def check_data_consistency(session):
         WHERE transfer_template_id IS NOT NULL
           AND occurs_on IS NULL
           AND is_deleted = FALSE
-          AND is_override = FALSE
+          AND (is_override = FALSE OR due_date IS NULL)
         GROUP BY transfer_template_id, scenario_id, pay_period_id
         HAVING COUNT(*) > 1
         """,

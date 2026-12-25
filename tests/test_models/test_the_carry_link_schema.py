@@ -150,7 +150,7 @@ def _bare_copy(row: Transaction, **overrides) -> Transaction:
         "category_id": row.category_id,
         "transaction_type_id": row.transaction_type_id,
         "amount_ownership": row.amount_ownership,
-        "due_date": row.due_date,
+        "stated_due_date": row.stated_due_date,
         "occurs_on": None,
         "series_number": row.series_number,
     }
@@ -225,7 +225,7 @@ class TestTheLegalShapeIsAdmitted:
         target = _bare_copy(
             source,
             pay_period_id=seed_periods[1].id,
-            due_date=seed_periods[1].start_date,
+            stated_due_date=seed_periods[1].start_date,
         )
         source.rolled_into = target
         db.session.add(target)
@@ -262,7 +262,7 @@ class TestTheKeyHoldsTheTargetToTheSource:
         other = _bare_copy(
             source, scenario_id=what_if.id,
             pay_period_id=seed_periods[1].id,
-            due_date=seed_periods[1].start_date,
+            stated_due_date=seed_periods[1].start_date,
         )
         db.session.add(other)
         db.session.flush()
@@ -285,7 +285,7 @@ class TestTheKeyHoldsTheTargetToTheSource:
             user_id=seed_second_user["user"].id,
             account_id=seed_second_user["account"].id,
             pay_period_id=seed_second_periods[1].id,
-            due_date=seed_second_periods[1].start_date,
+            stated_due_date=seed_second_periods[1].start_date,
         )
         db.session.add(foreign)
         db.session.flush()

@@ -133,7 +133,7 @@ def _new_row(source, period, ownership, *, is_override) -> Transaction:
         status_id=ref_cache.status_id(StatusEnum.PROJECTED),
         name=source.name, category_id=source.category_id,
         transaction_type_id=source.transaction_type_id,
-        amount_ownership=ownership, due_date=period.start_date,
+        amount_ownership=ownership, stated_due_date=period.start_date,
         is_override=is_override,
     )
 

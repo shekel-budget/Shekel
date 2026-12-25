@@ -18,15 +18,15 @@ them, R-BAL97), and the transaction twin of each door is pinned in
 Pinned per door, each beside its recurring or ad-hoc control so the arms are
 graded against each other and not against a shape the app never writes:
 
-* BIRTH -- ``occurs_on = due_date`` on the transfer the create form places
-  (R-BAL94);
+* BIRTH -- the transfer the create form places states no day, because the form
+  offers none, and answers no occurrence (step#6536);
 * the DISCARDABLE COUNT -- a one-time transfer needs the owner's confirmation
   before a truncate takes it (BAL-492's transfer half);
 * the OVERRIDE FLIP -- a period move and a typed figure flag only a
   RECURRING definition's transfer (R-BAL93; BAL-493's route writer);
-* a PERIOD MOVE RE-PLACES the transfer inside the service door (R-BAL93 /
-  R-BAL96): the target paycheck's start unless the owner had stated a day,
-  ``occurs_on`` following; a date typed beside the move is the owner's;
+* a PERIOD MOVE inside the service door (R-BAL96) leaves a transfer nobody gave
+  a day due on the target paycheck's start, and keeps a day given, ``occurs_on``
+  following (R-BAL94); a date typed beside the move is the owner's;
 * a TYPED FIGURE restates the definition's price in place and re-attaches the
   transfer (R-BAL92); the definition's next rename reaches it;
 * the DUE-DATE gate's three arms -- a one-time transfer's date moves and
@@ -112,7 +112,7 @@ def _one_time(auth_client, seed_user, savings, period, *, name="Once Payment",
     The app's one producer of the shape
     (``one_time_transfer.place_one_time_transfer``, behind the form):
     a rule-less definition stating *amount*, and its single transfer in
-    *period*, due on the paycheck's start.
+    *period*, given no day and so due on the paycheck's start.
     """
     resp = auth_client.post("/transfers", data={
         "name": name,
@@ -138,7 +138,11 @@ def _one_time(auth_client, seed_user, savings, period, *, name="Once Payment",
 
 
 def _survivors(seed_user, savings, periods):
-    """The engine's transfers of a definition whose cadence was then cleared."""
+    """The engine's transfers of a definition whose cadence was then cleared.
+
+    Each was dated on its payday by the cadence, so the door that clears one empties the
+    date and keeps the occurrence (step#6536's Decision on stopping a repeat).
+    """
     template = make_transfer_template(db.session, seed_user, savings)
     rows = [generate_transfer_of(template, period) for period in periods]
     clear_the_schedule(template)
@@ -249,9 +253,9 @@ class TestTheAccessors:
 
 
 class TestBirth:
-    """R-BAL94 at the one producer: the transfer answers its own due date."""
+    """The one producer: given no day it states none and answers none (step#6536)."""
 
-    def test_a_one_time_transfer_records_its_due_date_as_its_occurrence(
+    def test_a_one_time_transfer_given_no_day_states_none(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         with app.app_context():
@@ -259,7 +263,8 @@ class TestBirth:
             period = _future(seed_periods_today)[0]
             xfer = _one_time(auth_client, seed_user, savings, period)
             assert xfer.due_date == period.start_date
-            assert xfer.occurs_on == period.start_date
+            assert xfer.stated_due_date is None
+            assert xfer.occurs_on is None
             assert xfer.is_override is False
             assert xfer.amount_source_id == ref_cache.amount_source_id(
                 AmountSourceEnum.TEMPLATE,
@@ -367,16 +372,16 @@ class TestTheOverrideFlip:
             assert newest_price(xfer.template) == Decimal("200.00")
 
 
-class TestAPeriodMoveRePlaces:
-    """R-BAL93 inside the service door (R-BAL96): the date follows the placement."""
+class TestAPeriodMoveAndTheDate:
+    """What a move leaves one due, inside the service door (step#6536, R-BAL96)."""
 
-    def test_a_default_dated_transfer_takes_the_target_paychecks_start(
+    def test_a_transfer_given_no_day_takes_the_target_paychecks_start(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Born on its paycheck's start, moved: due on the new one's start.
+        """The card posts the day it shows, which is none given: it states none still.
 
-        ``occurs_on`` follows (R-BAL94), and the price is unchanged (a flat
-        series).  Each side's due date is the transfer's, projected.
+        The price is unchanged (a flat series).  Each side's due date is the
+        transfer's, projected.
         """
         with app.app_context():
             savings = _savings(seed_user)
@@ -388,21 +393,28 @@ class TestAPeriodMoveRePlaces:
             db.session.refresh(xfer)
             assert xfer.pay_period_id == future[1].id
             assert xfer.due_date == future[1].start_date
-            assert xfer.occurs_on == future[1].start_date
+            assert xfer.stated_due_date is None
+            assert xfer.occurs_on is None
             assert transfer_amount(xfer) == Decimal("500.00")
 
+    @pytest.mark.parametrize("days_in", [6, 0])
     def test_an_owner_dated_transfer_keeps_its_day(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today, days_in,
     ):
-        """THE CONTROL: a date other than the source's start is the owner's."""
+        """A day the owner gave stays, a payday or any other.
+
+        The card shows the payday where none was given, so a payday is typed over
+        another day: posted as shown, it would say nothing.
+        """
         with app.app_context():
             savings = _savings(seed_user)
             future = _future(seed_periods_today)
             xfer = _one_time(auth_client, seed_user, savings, future[0])
-            stated = future[0].start_date + timedelta(days=6)
-            resp = _submit(auth_client, xfer, due_date=stated.isoformat())
-            assert resp.status_code == 200, resp.data
-            db.session.refresh(xfer)
+            stated = future[0].start_date + timedelta(days=days_in)
+            for typed in (future[0].start_date + timedelta(days=3), stated):
+                resp = _submit(auth_client, xfer, due_date=typed.isoformat())
+                assert resp.status_code == 200, resp.data
+                db.session.refresh(xfer)
             assert (xfer.due_date, xfer.occurs_on) == (stated, stated)
             resp = _submit(auth_client, xfer, pay_period_id=str(future[1].id))
             assert resp.status_code == 200, resp.data
@@ -441,10 +453,10 @@ class TestAPeriodMoveRePlaces:
             db.session.refresh(xfer)
             assert (xfer.due_date, xfer.occurs_on) == before
 
-    def test_a_service_caller_cannot_move_one_without_re_placing_it(
+    def test_a_service_callers_bare_move_does_the_same(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The rule lives in the door, so a bare ``pay_period_id`` re-places too."""
+        """The rule lives in the door, so a bare ``pay_period_id`` takes it too."""
         with app.app_context():
             savings = _savings(seed_user)
             future = _future(seed_periods_today)
@@ -454,9 +466,7 @@ class TestAPeriodMoveRePlaces:
             )
             db.session.commit()
             db.session.refresh(xfer)
-            assert (xfer.due_date, xfer.occurs_on) == (
-                future[2].start_date, future[2].start_date,
-            )
+            assert (xfer.due_date, xfer.occurs_on) == (future[2].start_date, None)
             assert xfer.is_override is False
 
 
@@ -625,7 +635,7 @@ class TestTheRestate:
 
         A cleared cadence's survivor whose series holds two versions: one
         before the target paycheck, one on it.  Moved and re-priced in one
-        save, the version the re-placed date reads takes the figure; the
+        save, the version the day it is then due reads takes the figure; the
         other is untouched.
         """
         with app.app_context():
@@ -808,11 +818,15 @@ class TestADayASiblingHolds:
                 assert (xfer.occurs_on, xfer.due_date) == (day, day)
                 assert xfer.is_deleted is False
             assert first.pay_period_id == future[0].id
+            assert second.stated_due_date is None
 
     def test_a_period_move_onto_a_siblings_day_is_saved(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The move re-places the date onto the paycheck's first day, which the other holds."""
+        """Given no day, it follows onto the paycheck's first day, which the other holds.
+
+        It answers no occurrence there, and the other goes on answering that day.
+        """
         with app.app_context():
             savings = _savings(seed_user)
             future = _future(seed_periods_today)
@@ -825,7 +839,8 @@ class TestADayASiblingHolds:
             for xfer in (first, second):
                 db.session.refresh(xfer)
                 assert xfer.pay_period_id == future[1].id
-                assert (xfer.occurs_on, xfer.due_date) == (day, day)
+                assert xfer.due_date == day
+            assert (first.occurs_on, second.occurs_on) == (None, day)
 
     def test_an_untouched_save_moves_nothing(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -845,7 +860,7 @@ class TestADayASiblingHolds:
 class TestCarryForward:
     """BAL-493's third writer: the transfer move flags only a recurring one."""
 
-    def test_a_one_time_transfer_is_carried_whole_and_re_placed(
+    def test_a_one_time_transfer_is_carried_whole_and_follows_its_paycheck(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         with app.app_context():
@@ -861,23 +876,21 @@ class TestCarryForward:
             db.session.refresh(xfer)
             assert xfer.pay_period_id == future[1].id
             assert xfer.is_override is False
-            assert (xfer.due_date, xfer.occurs_on) == (
-                future[1].start_date, future[1].start_date,
-            )
+            assert (xfer.due_date, xfer.occurs_on) == (future[1].start_date, None)
 
 
 class TestAOneTimePaymentIntoALoan:
-    """R-BAL93's loan clause: the re-placed date IS the installment the guard grades.
+    """R-BAL93's loan clause: the day a move leaves it due IS the installment graded.
 
     ``seed_periods`` is a fixed biweekly schedule from 2026-01-02; today is
     frozen at 2026-03-01 (inside it, ahead of the loan) so the card's period
     select offers the paychecks the case moves between.  The mortgage
     originates 2026-04-15: a one-time payment placed in the 05-08 paycheck
-    (due 05-08) and moved to the 04-10 paycheck is re-placed on 04-10, which
+    with no day (due 05-08) and moved to the 04-10 paycheck is due 04-10, which
     is at or before origination, so ruling **R-C** refuses the MOVE -- the
-    installment moved with the date, as re-dating it by hand would.  Without
-    the re-placing the due date would stay 05-08 and the move would land a
-    payment in a paycheck that ends before its own installment.
+    installment moved with the paycheck, as re-dating it by hand would.  Graded on
+    the day it STATES, which is none, the guard would read the loan's own monthly
+    day.
     """
 
     @pytest.fixture(autouse=True)
@@ -911,9 +924,7 @@ class TestAOneTimePaymentIntoALoan:
             assert b"2026-04-10" in resp.data
             db.session.refresh(xfer)
             assert xfer.pay_period_id == after.id
-            assert (xfer.due_date, xfer.occurs_on) == (
-                date(2026, 5, 8), date(2026, 5, 8),
-            )
+            assert (xfer.due_date, xfer.occurs_on) == (date(2026, 5, 8), None)
 
 
 class TestTheDoorsKeepTheAdHocShape:

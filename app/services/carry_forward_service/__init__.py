@@ -62,7 +62,8 @@ the user can confirm before any database writes happen (Phase 5 of
 ``docs/carry-forward-aftermath-implementation-plan.md``).
 
 This package keeps the shared period-validate + four-way partition in
-``_context``, the read-only preview vocabulary, DTOs, and plan builders
+``_context``, the date each carried row is left with in ``_carried_dates``,
+the read-only preview vocabulary, DTOs, and plan builders
 in ``_preview``, and the mutating execution in ``_execute``, whose branch for
 the rows that move whole is ``_discrete``.  The public
 surface (the two entry points, the ``CarryForwardPlan`` / ``CarryForwardPreview``

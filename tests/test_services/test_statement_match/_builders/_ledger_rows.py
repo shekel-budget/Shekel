@@ -1,5 +1,6 @@
 """The ledger's side of a match: a transaction, a purchase under one, and an asserted balance."""
 
+from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
@@ -7,13 +8,28 @@ from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.transaction_template import TransactionTemplate
+from app.utils.kinds_of_day import MovedOn
 from tests._test_helpers import (
+    an_entered_day,
     generate_row_of,
     make_every_period_rule,
     one_off_row_of,
     state_template_price,
     leftover_answer_for,
 )
+
+
+def the_bank_day(day: date | None, basis=None) -> MovedOn | None:
+    """Return the bank's day a hand-built candidate row carries, ``None`` for no day.
+
+    Args:
+        day: The civil day the bank took the money, or ``None`` for money it has not
+            taken.
+        basis: How the day is known; ``None`` for one the owner typed.
+    """
+    if day is None:
+        return None
+    return MovedOn(day, an_entered_day(day).basis if basis is None else basis)
 
 
 def a_transaction(

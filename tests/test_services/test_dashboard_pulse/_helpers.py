@@ -25,9 +25,8 @@ def _undated_transfer_out(db_session, seed_user, period, to_account_name, amount
     """Create an UNDATED transfer out of the checking account.
 
     The pulse's "anytime this period" shelf exists for items with no due date.
-    Every one-off is dated on its paycheck's start since plan step
-    balance:X-bi-7b (R-BAL22) and the cutover (balance:X-bi-7d-2) dated
-    production's 26 undated one-offs the same way, so what still feeds the
+    A one-off nobody gave a day is due on its paycheck's start (R-BAL22,
+    step#6536), so what still feeds the
     shelf is an item NO definition prices: a transfer's expense leg (the
     unpaid-expense loader draws the expense leg of a projected transfer out of
     the set, the Gate B4b ruling) made without a due date, which the transfer

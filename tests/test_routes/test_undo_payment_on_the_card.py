@@ -31,10 +31,11 @@ from app.models.transfer_template import TransferTemplate
 from app.services import transaction_service, transfer_service
 from app.models.statement_match import StatementMatch
 from app.services.balance_at import BalanceContext, cash_balance_at
-from app.services.statement_match import accept_match, matched_subjects, release_match
+from app.services.statement_match import accept_match, release_match
 from app.utils.dates import display_today
 from app.utils.log_events import EVT_CREDIT_UNMARKED
 from tests._cards import add_card, add_card_by_its_door
+from tests._explained import lines_explained_on
 from tests._test_helpers import add_txn, an_entered_day, derived_span, on_both_sides
 from tests.test_services.test_service_log_events import _LogCapture
 from tests.test_routes._undo_button import said, undo_button
@@ -142,7 +143,7 @@ def _matched_on_the_card(seed_user, card, row):
     scope = a_scope(seed_user, card)
     accept_match(a_submission(scope, lines=[line], transactions=[row]), scope)
     db.session.commit()
-    assert matched_subjects(card.id).lines == {line.id}, "precondition: matched on the Visa"
+    assert lines_explained_on(card.id) == {line.id}, "precondition: matched on the Visa"
     return line
 
 
@@ -231,7 +232,7 @@ class TestTheButtonSaysWhatItDoes:
         after = _fresh(row.id)
         assert after.entries == []
         assert after.account_id == card.id
-        assert matched_subjects(card.id).lines == set()
+        assert lines_explained_on(card.id) == set()
 
 
 class TestARowOnTheCardCannotRecordNothing:
@@ -332,7 +333,7 @@ class TestThePageSaysWhatTheCardKeeps:
 
         assert button.press(auth_client).status_code == 200
 
-        assert matched_subjects(card.id).lines == set()
+        assert lines_explained_on(card.id) == set()
         assert _card_today(seed_user, card) == _EIGHT_HUNDRED
 
     def test_the_cards_own_bill_says_it_for_a_move_and_not_for_an_undo(
@@ -381,7 +382,7 @@ class TestTheUndoPress:
         response = undo_button(_popover(auth_client, row.id)).press(auth_client)
 
         assert response.status_code == 200
-        assert matched_subjects(card.id).lines == set()
+        assert lines_explained_on(card.id) == set()
         after = _fresh(row.id)
         assert after.status_id == _status(StatusEnum.PROJECTED)
         assert after.entries == []
@@ -400,7 +401,7 @@ class TestTheUndoPress:
         after = _fresh(row.id)
         assert after.status_id == _status(StatusEnum.DONE)
         assert [m.account_id for m in after.entries] == [card.id]
-        assert matched_subjects(card.id).lines == {line.id}
+        assert lines_explained_on(card.id) == {line.id}
 
     def test_a_press_naming_no_line_is_redrawn_and_the_second_goes_ahead(
         self, auth_client, seed_user, seed_periods_today,
@@ -420,7 +421,7 @@ class TestTheUndoPress:
         after = _fresh(row.id)
         assert after.status_id == _status(StatusEnum.DONE)
         assert [m.account_id for m in after.entries] == [card.id]
-        assert matched_subjects(card.id).lines == {line.id}
+        assert lines_explained_on(card.id) == {line.id}
 
         fresh = undo_button(redrawn)
         assert fresh.values["shown_lines"] == str(line.id)
@@ -473,4 +474,4 @@ class TestAPageDrawnBeforeTheButton:
         after = _fresh(row.id)
         assert after.status_id == _status(StatusEnum.PROJECTED)
         assert (after.settled_on, after.entries) == (None, [])
-        assert matched_subjects(card.id).lines == set()
+        assert lines_explained_on(card.id) == set()

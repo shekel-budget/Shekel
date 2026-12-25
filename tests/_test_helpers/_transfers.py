@@ -405,7 +405,7 @@ def create_settled_cash_transaction(  # pylint: disable=too-many-arguments
     seed_user, period, amount,
     *, account=None, scenario=None, is_income=False,
     category=None, settled_amount=None, name="Cash Txn",
-    settled_on=None,
+    settled_on=None, due_date=None,
 ):
     """Create an ordinary (non-transfer) transaction and settle it go-forward.
 
@@ -440,6 +440,7 @@ def create_settled_cash_transaction(  # pylint: disable=too-many-arguments
         name: The transaction name.
         settled_on: The civil day the money moved, today at the latest, or ``None``
             for the app's own: today, or the row's own date where it is on a card.
+        due_date: See :func:`one_off_row_of`.
 
     Returns:
         The settled :class:`~app.models.transaction.Transaction`, flushed.
@@ -459,6 +460,7 @@ def create_settled_cash_transaction(  # pylint: disable=too-many-arguments
         user_id=period.user_id, account_id=account.id,
         scenario_id=scenario.id, transaction_type_id=type_id,
         category_id=None if category is None else category.id,
+        due_date=due_date,
     )
     paid(txn, on=settled_on, amount=settled_amount)
     return txn

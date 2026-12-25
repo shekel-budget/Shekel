@@ -135,7 +135,7 @@ from app.services.recurrence._offer import (
     follows_card_due_dates,
     require_authorable_cadence,
 )
-from app.services.recurrence._card_days import CardDays, day_on_a_card
+from app.services.recurrence._card_days import CardDays
 from app.services.recurrence._row_day import date_row
 from app.services.recurrence._spec import (
     FIRST_PLACE_IN_LINE,
@@ -145,6 +145,7 @@ from app.services.recurrence._spec import (
 )
 from app.utils.books_boundary import BooksDay, row_books_day
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
+from app.utils.due_days import day_on_a_card
 from app.utils.leftover import EnvelopePaychecks
 
 if TYPE_CHECKING:  # pragma: no cover -- typing only: _placement imports this module
@@ -494,7 +495,7 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         calendar cadence funded by the paycheck containing it, the funding
         payday for every other (plan steps recurrence:R5-a and R8-b, rulings
         **R-R94** / **R-R95**).  Then, on a card, no earlier than the day the
-        row came onto it (:func:`~app.services.recurrence.day_on_a_card` over
+        row came onto it (:func:`~app.utils.due_days.day_on_a_card` over
         :attr:`card_days`), as ``card_row_dates.RowDating`` dates the row it
         writes (task#4849; until then this read the first step alone, and
         finding#4848 is the rows that dropped).

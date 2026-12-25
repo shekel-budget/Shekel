@@ -140,13 +140,16 @@ That package imports ``entry_service`` and ``transaction_service`` -- two of
 the doors whose act calls this (``credit_workflow`` was a third until
 step#1034 deleted it) -- so a rule
 living there could not be reached from any of them.  It imports the two match
-MODELS and, of ``app.services``, only :mod:`app.services.transfer_legs` -- the
-leaf below every service, which names a movement's parent for the event
-(plan step ``balance:X-bi-6-4c-4``) -- and :mod:`app.services.match_press`,
-which imports no service at run time; that is what lets the act and the
-seam's move above it call one rule instead of a spelling each.
+MODELS and, of ``app.services``, only :mod:`app.services.money_moved`, the one
+reader below every service, and :mod:`app.services.match_press`, which imports
+no service at run time; that is what lets the act and the seam's move above it
+call one rule instead of a spelling each.
 
-Services-boundary discipline (``CLAUDE.md`` Architecture): ORM rows in, a
+**It is handed records by their ids** (step#6233), which is what a match names
+them by, so it asks nothing of the table they are stored in: what each was for,
+which only the event says, is the reader's answer.
+
+Services-boundary discipline (``CLAUDE.md`` Architecture): ids and plan rows in, a
 frozen dataclass out, no Flask import.  It MUTATES and does NOT commit -- the
 caller owns the unit of work.
 """
@@ -154,7 +157,7 @@ caller owns the unit of work.
 from __future__ import annotations
 
 import logging
-from collections.abc import Hashable, Iterable
+from collections.abc import Collection, Hashable, Iterable
 from dataclasses import dataclass
 from functools import partial
 from datetime import date
@@ -165,10 +168,10 @@ from sqlalchemy.orm import selectinload
 from app.extensions import db
 from app.models.statement_import import BankStatementLine
 from app.models.statement_match import StatementMatch, StatementMatchMember
+from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services import transfer_legs
 from app.services.match_press import NOTHING_SHOWN, Press
-from app.services.transfer_legs import TransferLeg
+from app.services.money_moved import recorded_for, shares_of
 from app.utils.log_events import (
     BUSINESS,
     EVT_STATEMENT_MATCH_WITHDRAWN,
@@ -513,36 +516,31 @@ def _summarise(
     )
 
 
-def _subject_ids(rows) -> "tuple[set[int], set[int]]":
-    """Return the ids of *rows* and of every movement they hold.
+def _subject_ids(
+    rows: "Iterable[Transaction]",
+) -> "tuple[set[int], set[int]]":
+    """Return the ids of *rows* and of every record they hold.
 
-    **Its purchases leave the books, and so does its PAYMENT**: a delete
-    takes every entry under the row, on either arm (ruling **R-CC75**) --
-    through the act that takes a movement off the books
-    (:mod:`app.services.movement_removal`, plan step
-    ``credit_card:CC-5-4a-3``) before the row itself goes -- and a match
-    naming one loses that member -- a purchase's member, or the covering
-    movement's that every act names for a settled row (ruling **R-CC43**:
-    every act since plan step ``credit_card:CC-5-4a-1``, and every older one
-    since migration ``2eabfa596ee0`` re-keyed it, ruling **R-CC45**);
-    ``row.entries`` holds both.  The ROW ids are returned too, for
+    **Its purchases leave the books, and so does its PAYMENT**: a delete takes
+    everything recorded for the row, on either arm (ruling **R-CC75**), through
+    the act that takes a record off the books
+    (:mod:`app.services.movement_removal`) before the row itself goes, and a match
+    naming one loses that member.  The ROW ids are returned too, for
     :func:`_summarise`: an act's creations may name a row.
 
     Args:
-        rows: The transactions whose movements the press takes off, each with
-            ``entries`` accessible: every row that goes down in the one
-            commit, because a dialog that named fewer would understate the
-            press.  A recurring row is
-            among them though it stays in the table as an emptied tombstone
-            (ruling **R-CC75**): the owner deleted it, so it counts as
-            leaving (ruling **R-CC84**).
+        rows: The transactions whose records the press takes off: every row that
+            goes down in the one commit, because a dialog that named fewer would
+            understate the press.  A recurring row is among them though it stays in
+            the table as an emptied tombstone (ruling **R-CC75**): the owner
+            deleted it, so it counts as leaving (ruling **R-CC84**).
 
     Returns:
-        ``(transaction_ids, entry_ids)``.
+        ``(transaction_ids, side_ids)``.
     """
     return (
         {row.id for row in rows},
-        {entry.id for row in rows for entry in row.entries},
+        {share.side.id for row in rows for share in recorded_for(row)},
     )
 
 
@@ -618,7 +616,7 @@ def _withdraw(
     ))
 
 
-def pending_for_rows(rows) -> MatchWithdrawal:
+def pending_for_rows(rows: "Collection[Transaction]") -> MatchWithdrawal:
     """Return what deleting *rows* would withdraw, WITHOUT withdrawing it.
 
     The read half, for the confirm dialog on a delete control: what
@@ -645,8 +643,8 @@ def pending_for_rows(rows) -> MatchWithdrawal:
     )
 
 
-def pending_for_movements(entries) -> MatchWithdrawal:
-    """Return what taking *entries* out of their matches would withdraw, without doing it.
+def pending_for_movements(side_ids: "Iterable[int]") -> MatchWithdrawal:
+    """Return what taking these records out of their matches would withdraw, without doing it.
 
     **ONE read for every door that takes a single movement out** (plan step
     ``credit_card:CC-5-4a-3``): a purchase the owner deletes, a payment that
@@ -671,16 +669,17 @@ def pending_for_movements(entries) -> MatchWithdrawal:
     **R-CC80**).
 
     Args:
-        entries: The movements a screen is offering to remove or re-point.
+        side_ids: The records a screen is offering to remove or re-point, by
+            the ids a match names them by (``money_moved.Side.id``).
 
     Returns:
         Their :class:`MatchWithdrawal`.
     """
-    return pending_for_each({None: entries})[None]
+    return pending_for_each({None: side_ids})[None]
 
 
 def pending_for_each(
-    removals: "dict[Hashable, Iterable]",
+    removals: "dict[Hashable, Iterable[int]]",
 ) -> "dict[Hashable, MatchWithdrawal]":
     """Return what each of several removals would withdraw ALONE, in ONE read.
 
@@ -694,16 +693,16 @@ def pending_for_each(
     (:func:`_partition`).
 
     Args:
-        removals: ``{key: movements}`` -- each value one press's movements,
+        removals: ``{key: record ids}`` -- each value one press's records,
             under whatever key the caller reads its answer back by.  Each
-            takes movements alone and no row, so a creation naming a row is
+            takes records alone and no row, so a creation naming a row is
             counted as kept.
 
     Returns:
         ``{key: MatchWithdrawal}``, one per key given.  All zeroes for a
         removal no act names, which is nearly every one.
     """
-    groups = {key: {entry.id for entry in each} for key, each in removals.items()}
+    groups = {key: set(side_ids) for key, side_ids in removals.items()}
     acts = _acts_naming(set().union(*groups.values()))
     lines = _named_lines(acts)
     return {
@@ -712,34 +711,29 @@ def pending_for_each(
     }
 
 
-def _parent_ids(entries, leaving_ids: "set[int]") -> "dict[str, list[int]]":
-    """Return the withdrawal event's parent coordinates for *entries*.
+def _parent_ids(
+    side_ids: "set[int]", leaving_ids: "set[int]",
+) -> "dict[str, list[int]]":
+    """Return the withdrawal event's coordinates: what each record was recorded FOR.
 
-    What each movement was recorded FOR, asked of the one resolution of a
-    movement's parent (:func:`app.services.transfer_legs.movement_parent`,
-    plan step ``balance:X-bi-6-4c-4``, ruling **R-BAL160**) and split in one
-    pass: a plan row under ``transaction_ids``, with the rows the press
-    deletes beside it, and a transfer's payment under ``transfer_ids``.  It
-    read the shadow row's id off a transfer's payment until that step -- an
-    id ``X-bi-6-4d`` leaves unset, and one ``sorted`` could not have ordered
-    beside the others.  The rows a transfer delete handed over as leaving
-    were its shadows until plan step ``balance:X-bi-6-4d-2`` deleted them;
-    it hands over none.
+    Read again by id, while the records still stand, and only where an act is
+    withdrawn, which is the one case that logs an event.
 
     Args:
-        entries: The movements leaving their matches.
+        side_ids: The records leaving their matches.
         leaving_ids: The ids of the rows the press deletes, soft or hard.
 
     Returns:
-        ``{"transaction_ids": [...], "transfer_ids": [...]}``, each sorted.
+        ``{"transaction_ids": [...], "transfer_ids": [...]}``, each sorted: a plan
+        row under the first, with the rows the press deletes beside it, and a
+        transfer under the second.
     """
     row_ids, transfer_ids = set(leaving_ids), set()
-    for entry in entries:
-        parent = transfer_legs.movement_parent(entry)
-        if isinstance(parent, TransferLeg):
-            transfer_ids.add(parent.transfer.id)
+    for share in shares_of(side_ids).values():
+        if isinstance(share.plan, Transaction):
+            row_ids.add(share.plan.id)
         else:
-            row_ids.add(parent.id)
+            transfer_ids.add(share.plan.transfer.id)
     return {
         "transaction_ids": sorted(row_ids),
         "transfer_ids": sorted(transfer_ids),
@@ -747,10 +741,11 @@ def _parent_ids(entries, leaving_ids: "set[int]") -> "dict[str, list[int]]":
 
 
 def take_out_of_matches(
-    entries, owner_id: int, *, because: str, press: "Press | None",
-    rows_leaving=(),
+    side_ids: "Iterable[int]", owner_id: int, *, because: str,
+    press: "Press | None",
+    rows_leaving: "Iterable[Transaction | Transfer]" = (),
 ) -> MatchWithdrawal:
-    """Take *entries* out of every act naming them; withdraw the acts that empties.
+    """Take these records out of every act naming them; withdraw the acts that empties.
 
     The MATCH STEP of the one act that takes a movement off the books
     (:func:`app.services.movement_removal.remove_movements`, plan step
@@ -789,9 +784,10 @@ def take_out_of_matches(
     Does NOT commit -- the caller owns the session boundary.
 
     Args:
-        entries: The movements leaving their matches -- the whole set one
-            press removes, so a group act naming two of them is withdrawn
-            once and a creation naming one is not reported as kept.
+        side_ids: The records leaving their matches, by the ids a match names
+            them by (``money_moved.Side.id``) -- the whole set one press
+            removes, so a group act naming two of them is withdrawn once and a
+            creation naming one is not reported as kept.
         owner_id: The owner under whose books the acts are filed.
         because: The event's sentence (:data:`LEFT_THE_BOOKS`,
             :data:`RE_RECORDED`, :data:`UNDONE`, :data:`MOVED_ACCOUNTS`).
@@ -813,21 +809,24 @@ def take_out_of_matches(
     """
     if press is None:
         with Press(NOTHING_SHOWN) as one_call:
-            return _take_out(entries, owner_id, because, one_call, rows_leaving)
-    return _take_out(entries, owner_id, because, press, rows_leaving)
+            return _take_out(
+                set(side_ids), owner_id, because, one_call, rows_leaving,
+            )
+    return _take_out(set(side_ids), owner_id, because, press, rows_leaving)
 
 
 def _take_out(
-    entries, owner_id: int, because: str, press: Press, rows_leaving,
+    entry_ids: "set[int]", owner_id: int, because: str, press: Press,
+    rows_leaving: "Iterable[Transaction | Transfer]",
 ) -> MatchWithdrawal:
-    """Take *entries* out of their matches as one call of *press*'s save.
+    """Take these records out of their matches as one call of *press*'s save.
 
     The body of :func:`take_out_of_matches`, which states the contract.
 
     Returns:
         What was withdrawn.
     """
-    entry_ids = {entry.id for entry in entries}
+    rows_leaving = list(rows_leaving)
     # Each parent table's ids apart: a row and a transfer may share one.
     leaving_ids = {p.id for p in rows_leaving if not isinstance(p, Transfer)}
     transfer_ids = {p.id for p in rows_leaving if isinstance(p, Transfer)}
@@ -843,7 +842,7 @@ def _take_out(
             emptied, planned, owner_id, press=press, because=because,
             # The PARENTS the movements were under, whether or not they leave
             # too: an undone payment's row stays.
-            **_parent_ids(entries, leaving_ids),
+            **_parent_ids(entry_ids, leaving_ids),
             transaction_entry_ids=sorted(entry_ids),
             freed_line_ids=[line.line_id for line in planned.lines],
         )
@@ -859,9 +858,9 @@ def _take_out(
 
 
 def withdraw_for_moved_movement(
-    entry, owner_id: int, *, press: "Press | None",
+    side_id: int, owner_id: int, *, press: "Press | None",
 ) -> MatchWithdrawal:
-    """Take *entry* out of every act naming it; withdraw the acts that empties.
+    """Take one record out of every act naming it; withdraw the acts that empties.
 
     The door a movement's ACCOUNT change calls BEFORE the account is
     assigned (``status_seam._covering._re_point``; module docstring, ruling
@@ -875,7 +874,7 @@ def withdraw_for_moved_movement(
     Does NOT commit -- the caller owns the session boundary.
 
     Args:
-        entry: The covering movement about to be re-pointed.
+        side_id: The record about to be re-pointed (``money_moved.Side.id``).
         owner_id: The row's owner, under whose books the act is filed.
         press: The door's open :class:`Press`, or ``None`` for a door that
             named nothing (:func:`take_out_of_matches`).
@@ -889,5 +888,5 @@ def withdraw_for_moved_movement(
             would free a line (ruling **R-CC130**).
     """
     return take_out_of_matches(
-        [entry], owner_id, because=MOVED_ACCOUNTS, press=press,
+        [side_id], owner_id, because=MOVED_ACCOUNTS, press=press,
     )

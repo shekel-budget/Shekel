@@ -36,7 +36,7 @@ class TestTheWindowAccessorItself:
         purchase = CandidateRow(
             version_id=1,
             kind=RowKind.PURCHASE, row_id=1, name="Kroger",
-            cash_amount=Decimal("-25.00"), settled_on=None, is_settled=False,
+            cash_amount=Decimal("-25.00"), bank_day=None,
             parent_id=900, purchased_on=_DAY, period=_period(*_PERIOD),
         )
 
@@ -61,7 +61,7 @@ class TestTheWindowAccessorItself:
         early = CandidateRow(
             version_id=1,
             kind=RowKind.PURCHASE, row_id=1, name="Gas: Bjs",
-            cash_amount=Decimal("-47.61"), settled_on=None, is_settled=False,
+            cash_amount=Decimal("-47.61"), bank_day=None,
             parent_id=900,
             purchased_on=date(2026, 7, 13),
             period=_period(date(2026, 7, 16), date(2026, 7, 29)),
@@ -82,7 +82,7 @@ class TestTheWindowAccessorItself:
         nowhere = CandidateRow(
             version_id=1,
             kind=RowKind.TRANSACTION, row_id=1, name="Bill",
-            cash_amount=Decimal("-25.00"), settled_on=None, is_settled=False,
+            cash_amount=Decimal("-25.00"), bank_day=None,
         )
 
         assert nowhere.expected_window is None
@@ -325,7 +325,7 @@ class TestTheFloorIsAppliedPerPAIRAndNotPerAmountGroup:
         return CandidateRow(
             version_id=1,
             kind=RowKind.PURCHASE, row_id=10, name="Kroger",
-            cash_amount=Decimal("-25.00"), settled_on=None, is_settled=False,
+            cash_amount=Decimal("-25.00"), bank_day=None,
             parent_id=900, purchased_on=made_on,
         )
 

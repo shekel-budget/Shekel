@@ -579,7 +579,7 @@ class TestTheLoadersPrefilter:
             first = min(rows, key=lambda row: row.due_date)
             last_day = seed_periods[1].start_date - _ONE_DAY
             _open_books_directly(account, last_day)
-            first.due_date = seed_periods[-1].start_date
+            first.stated_due_date = seed_periods[-1].start_date
             _db.session.flush()
 
             held = rows_held_where_they_sit(

@@ -311,7 +311,7 @@ def corrected_purchase_day(
     **Ruling R-FW: the bank owns both of a purchase's days, but it corrects
     only the day it CONTRADICTS.**  A purchase carries the day it was made
     (``purchased_on``, the budget clock) beside the day the bank took the money
-    (``settled_on``, the cash clock).  Accepting a match asserts that this bank
+    (``bank_day``, the cash clock).  Accepting a match asserts that this bank
     line IS this purchase -- which asserts the purchase was made on or before
     the day the line posted.  Where the app's recorded day is AFTER that, the
     owner's own assertion has refuted it and it moves; where it is not, the
@@ -328,10 +328,9 @@ def corrected_purchase_day(
     contradicted moves exactly those 3, and every one is an impossibility
     rather than a disagreement.
 
-    **Only a PURCHASE has this second day.**  A transaction's ``settled_on`` is
-    its only clock, and its pay period -- not a date column -- is what says when
-    it was budgeted; a SETTLEMENT is that row's record and has the same one
-    clock (its stored ``purchased_on`` IS its settle day, ruling **R-BAL39**,
+    **Only a PURCHASE has this second day.**  A payment's bank day is its only
+    clock, and its plan's pay period -- not a date column -- is what says when
+    it was budgeted (its stored ``purchased_on`` IS its settle day, ruling **R-BAL39**,
     and the row's door moves both together).
 
     Args:
@@ -343,12 +342,11 @@ def corrected_purchase_day(
         contradicts nothing and the column must be left alone.
     """
     # ``expected_on is None`` is UNREACHABLE for a purchase and is stated
-    # anyway, which is the discipline ``_candidates._transaction_candidates``
-    # applies to its own shadow-parent clause: ``transaction_entries
-    # .purchased_on`` is NOT NULL and ``_purchase_candidates`` always fills the
-    # field, so the test can refuse no row today -- and without it a hand-built
-    # candidate would reach a ``None`` comparison and raise ``TypeError`` from
-    # inside a money path rather than declining.  Named by adversarial
+    # anyway: ``transaction_entries.purchased_on`` is NOT NULL and
+    # ``_valuation.recorded_rows`` always fills the field, so the test can
+    # refuse no row today -- and without it a hand-built candidate would reach
+    # a ``None`` comparison and raise ``TypeError`` from inside a money path
+    # rather than declining.  Named by adversarial
     # test-quality review 2026-08-18, which measured that deleting it changes
     # no test.
     if row.kind is not RowKind.PURCHASE or row.expected_on is None:
@@ -379,7 +377,7 @@ class MatchProposal:
         rows: The app rows it names.  One, or several where the app splits one
             movement.
         day_gap: The distance in days between the member rows' recorded
-            ``settled_on`` and the day this proposal would move them to, or
+            bank day and the day this proposal would move them to, or
             ``None`` when no member carries a day at all.  It is the field a
             reviewer scans: 0 confirms what the app already held, 8 corrects
             it, and ``None`` says the app never recorded the money as having

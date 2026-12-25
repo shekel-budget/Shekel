@@ -70,7 +70,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.card_payment_settings import CardPaymentSettings
 from app.models.transfer_template import TransferTemplate
-from app.services import transfer_recurrence
+from app.services import transfer_recurrence, transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.card_terms import is_configured_card
 from app.services.generation_schedule import GenerationSchedule
@@ -473,6 +473,7 @@ def switch_payment(
     spec = _repeat_from_this_paycheck(template.user_id, shape.unit, ctx)
     if rule is None:
         rule = author_rule(spec, ctx.calendar(), template)
+        transfer_service.date_transfers_of_a_new_repeat(template)
         begin_the_line(
             template, ctx, pays_into=template.to_account_id, typed_place=None,
         )

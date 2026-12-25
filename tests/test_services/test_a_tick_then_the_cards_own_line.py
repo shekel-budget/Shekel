@@ -23,19 +23,21 @@ day's basis, so matched it still read $305.00 on Jan 20 and $305.00 on Feb 17, w
 Credit row in the same state read $250.00 and $250.00.
 """
 
+import re
 from datetime import date
 from decimal import Decimal
 
 import pytest
+from werkzeug.datastructures import MultiDict
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, transaction_service
 from app.services.balance_at import BalanceContext, balance_at, records_balance_at
 from tests._events import BankDay, HowKnown, event, matched
-from tests._lock_waits import act_past_a_held_row
+from tests._request_race import race_two_requests, signed_in_clients
 from tests._test_helpers import an_entered_day
+from tests.test_routes._statement_forms import form_fields, reconcile_form_fields
 from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought, _owed
 from tests.test_services.test_a_credit_row_waits_for_its_tick import (
     _offers,
@@ -202,30 +204,44 @@ def test_a_match_saved_while_the_tick_waits_keeps_its_day(
 ):
     """The match and the tick of one Credit row, saved at once from two tabs.
 
-    The match has dated the row by the bank's line and not finished; the tick waits for
-    it, then finds nothing to tick, though its session had read the row before.  Asked
-    before it waited, the balance still counted the row on top, and the tick wrote the
-    owner's word over the bank's.
+    Both pages are drawn first, and the list offers the row.  The match has dated it by
+    the bank's line and not finished; the tick waits for it on the owner's lock, which
+    every save takes before it reads anything, then finds nothing to tick and says so.
+    Read before it waited, the row would still count on top of the balance, and the tick
+    would write the owner's word over the bank's.
     """
     card = _card(seed_user)
-    movement = _on_the_card(seed_user, seed_periods, card, _CREDIT)
+    movement_id = _on_the_card(seed_user, seed_periods, card, _CREDIT).ref
     _true_up(card, "250.00", _JAN_20)
-    drawn, movement_id = _statement(seed_user, card), movement.ref
     line = a_bank_line(
         seed_user, an_import(seed_user, account=card),
         amount="-55.00", posted_on=_JAN_18, description="PHARMACY",
     )
     db.session.commit()
+    matching, ticking = signed_in_clients(app)
+    match_door = f"/accounts/{card.id}/statements/reconcile"
+    tick_door = f"/accounts/{card.id}/reconcile"
+    matched_as_offered = [
+        *reconcile_form_fields(matching.get(match_door).get_data(as_text=True)),
+        ("ok", str(line.id)),
+    ]
+    listed = ticking.get(tick_door).get_data(as_text=True)
+    assert re.findall(r'name="entry_ids" value="(\d+)"', listed) == [str(movement_id)]
+    ticked = [
+        *form_fields(listed, tick_door, attribute="hx-post"),
+        ("entry_ids", str(movement_id)),
+    ]
+    db.session.commit()
 
-    def _save_the_tick():
-        """Read the row, then save the list drawn before the match with it ticked."""
-        read_before = db.session.get(TransactionEntry, movement_id)
-        return _tick(drawn, purchases={read_before.id})
+    match, tick = race_two_requests(
+        app, seed_user["user"].id,
+        lambda: matching.post(match_door, data=MultiDict(matched_as_offered)),
+        lambda: ticking.post(tick_door, data=MultiDict(ticked)),
+    )
 
-    matched(line, event(movement_id))
-    landed = act_past_a_held_row(app, db.session, _save_the_tick)
-
-    assert landed == 0
+    assert tick.waited
+    assert (match.response.status_code, tick.response.status_code) == (200, 200)
+    assert "nothing was recorded" in tick.response.get_data(as_text=True)
     took = event(movement_id).side
     assert (took.bank_day, took.in_balance_id) == (BankDay(_JAN_18, HowKnown.BANK), None)
 

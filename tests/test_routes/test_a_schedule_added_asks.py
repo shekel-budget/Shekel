@@ -357,7 +357,8 @@ class TestTheAmountBesideIt:
         yesterday, $500.00 is what the transfer cost.
         """
         once = _one_time_transfer(seed_user, paydays[_APR_3], "500.00", made_on=made_on)
-        _row_of(once, _APR_3).notes = "ask about the alignment"
+        transfer, = _rows(once).values()
+        transfer.notes = "ask about the alignment"
         db.session.commit()
 
         landed = _saved(auth_client, once, **_monthly(amount="250.00"))

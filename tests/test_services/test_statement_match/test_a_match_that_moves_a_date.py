@@ -38,6 +38,7 @@ from tests.test_services.test_statement_match._builders import (
     a_scope,
     a_transaction,
     an_import,
+    the_bank_day,
 )
 from tests.test_services.test_statement_match.test_reconcile._helpers import (
     _cards,
@@ -68,7 +69,7 @@ def _purchase(purchased_on, row_id=10, amount="-25.00", period=_PERIOD):
     return CandidateRow(
         version_id=1, kind=RowKind.PURCHASE, row_id=row_id,
         name=f"Groceries: Food Lion {row_id}", cash_amount=Decimal(amount),
-        settled_on=None, is_settled=False,
+        bank_day=None,
         parent_id=900, purchased_on=purchased_on, period=period,
     )
 
@@ -241,7 +242,7 @@ class TestEachRowSaysItWhetherTickedOrNot:
         bill = CandidateRow(
             version_id=1, kind=RowKind.TRANSACTION, row_id=10,
             name="Electricity", cash_amount=Decimal("-25.00"),
-            settled_on=None, is_settled=False,
+            bank_day=None,
             period=_PERIOD,
         )
 
@@ -290,8 +291,8 @@ class TestNoBulkControlMovesADateUnannounced:
         """
         settled = CandidateRow(
             version_id=1, kind=RowKind.PURCHASE, row_id=10, name="Food Lion",
-            cash_amount=Decimal("-25.00"), settled_on=date(2026, 7, 25),
-            is_settled=True, parent_id=900,
+            cash_amount=Decimal("-25.00"), bank_day=the_bank_day(date(2026, 7, 25)),
+            parent_id=900,
             purchased_on=date(2026, 7, 23), period=_PERIOD,
         )
 

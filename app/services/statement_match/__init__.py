@@ -109,12 +109,10 @@ The public surface, and what each piece is for:
   still carries :func:`release_match`'s one-click undo after a reload.
 * :func:`destinations_for` -- the budget lines that door may write into, which
   is the SAME set the screen offers, and :func:`current_destinations`, which
-  narrows it to the rows that still take a purchase as a pass has left them;
-  :func:`matched_subjects` is the one statement of what an accepted match has
-  already claimed.  **What this exports is what something
-  outside the package imports**: ``AppliedItem``, ``RefusedItem``,
-  ``MatchedSubjects`` and ``unmatched_rows`` were exported for symmetry and had
-  no importer at all, which is a surface nobody asked for.
+  narrows it to the rows that still take a purchase as a pass has left them.
+  **What this exports is what something outside the package imports.**  Whether a
+  bank line already explains a record is not here: ``money_moved`` answers it
+  (:func:`app.services.money_moved.explained`).
 * :func:`reconcile_page` and :class:`Tab` -- everything the RECONCILE screen
   displays, for one of its five tabs (plan step ``bank_import:X-gj-1a``,
   rulings **R-HP** and **R-HW**): one card per bank line carrying the verb it
@@ -227,7 +225,6 @@ from ._came_back import (
 )
 from ._container import MintedEnvelopes
 from ._candidates import candidates_for
-from ._claims import matched_subjects
 from ._create import create_purchase_from_line
 from ._creations import (
     NEW_ENVELOPE,
@@ -470,7 +467,6 @@ __all__ = [
     "parse_place_token",
     "place_token",
     "file_new_swipes",
-    "matched_subjects",
     "merchant_directory",
     "merchant_label",
     "opened_match",

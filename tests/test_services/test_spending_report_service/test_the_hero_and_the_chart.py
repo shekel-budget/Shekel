@@ -34,6 +34,7 @@ from tests._test_helpers import (
     pay_periods_hydrated,
     record_paydays_across_a_hole,
     rhythm_of,
+    table_read,
 )
 
 from ._helpers import _txn, _pp_window
@@ -69,7 +70,7 @@ def _pay_period_selects(engine):
 
     def _record(_conn, _cursor, statement, _params, _context, _executemany):
         flattened = " ".join(statement.split())
-        if "FROM budget.pay_periods" in flattened:
+        if table_read(flattened) == "budget.pay_periods":
             captured.append(flattened)
 
     event.listen(engine, "before_cursor_execute", _record)

@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from ._claims import matched_subjects, unclaimed, unmatched_rows
+from ._claims import unexplained
 from ._destinations import current_destinations
 from ._offers import (
     BankLine,
@@ -767,12 +767,11 @@ def review_set(
     # hands them in, for the same reason (step#1038).
     if answers is None:
         answers = MerchantAnswers.build(scope.accounts, scope.filed)
-    # **What is already CLAIMED is read HERE, not carried in the scope.**  The
-    # doors re-read it per act, and this screen is rendered after them inside
+    # **What a line already EXPLAINS is read HERE, not carried in the scope.**
+    # The doors re-read it per act, and this screen is rendered after them inside
     # the same request, so a reader taking it off the scope would list rows the
     # batch had just matched.
-    matched = matched_subjects(account_id)
-    candidates = scope.candidates
+    offerable = unexplained(scope.candidates.rows)
     # **ONE statement of what the inbox IS**, which the grid's badge counts and
     # this pass is built from (:func:`~._undisposed.inbox_partition`).  It
     # applies both day bounds and proposes each holding state its side of a
@@ -783,9 +782,8 @@ def review_set(
     lines = inbox_partition(
         account_id, opens, scope.books_start,
         HoldingTest(rules=answers.view.rules, bars=answers.bars),
-        lambda: unclaimed(candidates.transfer_sides, matched),
+        lambda: [row for row in offerable if row.transfer_id is not None],
     )
-    offerable = unmatched_rows(candidates, matched)
     bank_lines = [as_bank_line(line) for line in lines.asking]
     page = propose_for_the_page(
         lines.suggestions, bank_lines, offerable, scope,
@@ -822,7 +820,7 @@ def review_set(
         # one-to-one proposal claimed -- a superset, so the screen could name a
         # day too crowded to search that had been searched.
         crowded_days=page.matches.crowded_days,
-        unpriceable_count=len(candidates.unpriceable),
+        unpriceable_count=len(scope.candidates.unpriceable),
         unpriceable_elsewhere_count=scope.other_accounts.unpriceable_count,
         books=lines.books,
     )

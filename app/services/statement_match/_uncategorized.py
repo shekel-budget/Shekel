@@ -45,13 +45,13 @@ exists at all:
   ``9c1e4b7a2d3f``).  The magnitude is what is stated and the DIRECTION is
   the transaction type, which is what the definition's ``>= 0`` CHECK
   requires;
-* it is **due on its paycheck's start** (**R-BAL22**): the bank stated the
-  day the money POSTED, which is the row's settle day below, and no day it
-  was DUE -- so the row takes the rule a one-off with no stated day takes.  **On
+* it is **given no due date**, so it shows its paycheck's start (**R-BAL22**,
+  step#6536): the bank stated the day the money POSTED, which is the row's
+  settle day below, and no day it was DUE.  **On
   a card it is due the day it posted**: a card's row counts from its date
   (**ruling#2926**), so reverted to Projected and dated its paycheck's start it
   would fall inside a true-up that never saw it.  **ruling#2965**'s today is
-  for a row the owner adds; a line can be weeks old.  ``occurs_on`` records the
+  for a row the owner adds; a line can be weeks old.  ``occurs_on`` records that
   day as the occurrence it answers (**R-BAL25**);
 * it is the **BASELINE scenario**, unconditionally: a what-if scenario is a
   hypothesis about money that has not moved, and this row records money the
@@ -83,8 +83,9 @@ from app.services.pay_calendar import DerivedPeriod
 from app.services.scenario_resolver import require_baseline_scenario
 from app.services.settle_day import SettleDay
 
-from ._subjects import CandidateRow
-from ._valuation import transaction_candidate
+from ._creations import CreatedSubject
+from ._subjects import CandidateRow, RowKind
+from ._valuation import payment_row
 from ._scope import ReviewScope
 
 #: How long ``budget.transactions.name`` is.  A caller composes the name from
@@ -116,10 +117,9 @@ class MovementToRecord:
             money arriving, negative for money leaving.  **The sign is what
             picks the transaction TYPE** and the magnitude is what is stored,
             because the column is non-negative by check constraint.  It must
-            not be zero: a row worth nothing is not offerable and
-            :func:`~._valuation.transaction_candidate` answers ``None`` for
-            one, which the writer treats as a broken contract rather than an
-            outcome.
+            not be zero: money worth nothing is not offerable, and
+            :func:`~._valuation.recorded_row` treats it as a broken contract
+            rather than an outcome.
         period: The paycheck this movement belongs to, resolved by the
             caller through :meth:`~._scope.ReviewScope.period_holding`.
             **Resolved THERE rather than in the writer, and that is a
@@ -153,9 +153,24 @@ class MovementToRecord:
     category_id: "int | None" = None
 
 
+@dataclass(frozen=True)
+class MintedRow:
+    """The row a bank line required, as its act takes it: what to name, what to undo.
+
+    Attributes:
+        payment: The money the row's settle recorded, which the match NAMES
+            (ruling **R-CC43**).
+        created: The row itself at the revision the act left it, which is what
+            an undo TAKES BACK (ruling **R-GG**), the payment with it.
+    """
+
+    payment: CandidateRow
+    created: CreatedSubject
+
+
 def mint_uncategorized(
     movement: MovementToRecord, scope: ReviewScope,
-) -> CandidateRow:
+) -> MintedRow:
     """Create and settle the uncategorized row a bank line's money requires.
 
     Does NOT commit -- the caller owns the session boundary.
@@ -166,13 +181,13 @@ def mint_uncategorized(
             baseline scenario this row belongs to.
 
     Returns:
-        The new row as a :class:`~._subjects.CandidateRow`, so the caller can
-        record it as a match member exactly like every other one.
+        The :class:`MintedRow`.
 
     Raises:
-        RuntimeError: When the candidate constructor refuses the row this
-            function has just created -- a broken contract rather than anything
-            an owner did, so it fails the request loud.
+        RuntimeError: When the row this function has just settled holds no
+            payment a match could name (:func:`~._valuation.payment_row`) -- a
+            broken contract rather than anything an owner did, so it fails the
+            request loud.
 
             **This function raises no designed refusal of its OWN, and it is
             not refusal-free**: :func:`~app.services.transaction_service
@@ -235,9 +250,9 @@ def mint_uncategorized(
             day=movement.posts_on, basis=SettledDayBasisEnum.OBSERVED,
         ),
     )
-    # **The settle's UPDATE is FLUSHED before the candidate is read**, and the
+    # **The settle's writes are FLUSHED before either half is read**, and the
     # ordering is the one :func:`~._create.create_purchase_from_line` already
-    # has: ``version_id`` reaches the instance only when the statement is
+    # has: the payment needs its id, ``version_id`` reaches the instance only when the statement is
     # emitted, and the revision an undo compares against has to be the one this
     # act LEFT.  It was established by an incidental autoflush inside the
     # settle's ledger reconcile until an adversarial review 2026-08-27 measured
@@ -246,24 +261,9 @@ def mint_uncategorized(
     # path querying would have broken every undo on this door, failing closed
     # to *you have edited that row since*.
     db.session.flush()
-    candidate = transaction_candidate(
-        row, scope.calendar, movement.signed_amount,
+    return MintedRow(
+        payment=payment_row(row, scope.calendar),
+        created=CreatedSubject(
+            kind=RowKind.TRANSACTION, row_id=row.id, version_id=row.version_id,
+        ),
     )
-    if candidate is None:  # pragma: no cover - defended, not reachable
-        # ``transaction_candidate`` answers ``None`` for a row worth nothing or
-        # one whose period this calendar does not carry.  Neither can happen
-        # here -- the figure is non-zero by the refusal that let the caller
-        # run, and the period was resolved from THIS calendar by that caller.
-        #
-        # **A RuntimeError rather than a ValidationError, and the difference
-        # matters**: this row is already written and settled by now, so a
-        # designed refusal would render "Nothing was changed" over money that
-        # had moved.  Nothing catches this -- ``_batch._run`` takes only the
-        # two designed refusals -- so it fails the whole request loud and rolls
-        # back, which is the right answer for a broken contract.
-        raise RuntimeError(
-            f"transaction_candidate refused the uncategorized row {row.id} "
-            f"this door just created and settled; a match cannot record a "
-            f"member it cannot describe.",
-        )
-    return candidate

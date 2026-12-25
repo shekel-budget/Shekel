@@ -339,9 +339,8 @@ class TestTheColumnsAreWhatTheRulingSaid:
     def test_every_column_is_NOT_NULL_in_the_DATABASE(self, app, db):
         """The premise :func:`~._undisposed.skipped` rests on, asked of the DB.
 
-        **That reader carries no ``IS NOT NULL`` guard where its sibling
-        :func:`~app.services.bank_file_coverage.lines_matched` does**, and the asymmetry is only
-        safe because this column cannot be NULL.  It is not a style point: in
+        **That reader carries no ``IS NOT NULL`` guard**, which is only safe
+        because this column cannot be NULL.  It is not a style point: in
         SQL, ``x NOT IN (subquery containing NULL)`` is NULL for every row, so
         ONE null here would make
         :func:`~._undisposed.undisposed` admit nothing -- an empty Reconcile

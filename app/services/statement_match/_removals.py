@@ -28,7 +28,6 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
         StatementMatchCreation,
     )
     from app.models.transaction import Transaction
-    from app.models.transaction_entry import TransactionEntry
     from app.models.transfer import Transfer
 
 
@@ -51,7 +50,9 @@ class PlannedRemoval:
         is_container: Whether this row is the CONTAINER a created purchase
             went into rather than a subject the act names.  The two are
             removed on different terms; see :mod:`._release`.
-        subject: The row itself, as :func:`~._release.planned_removals` loaded it --
+        subject: The row itself, as :func:`~._release.planned_removals` loaded it,
+            or ``None`` for a purchase, whose door takes its id and proves the
+            owner itself --
             threaded to :func:`~._release._remove` rather than re-fetched by id (finding
             **N-371**, plan step ``bank_import:X-gf-3a``).
 
@@ -88,7 +89,7 @@ class PlannedRemoval:
     label: str
     cash_amount: Decimal
     is_container: bool
-    subject: "Transaction | TransactionEntry | Transfer" = field(
+    subject: "Transaction | Transfer | None" = field(
         compare=False, repr=False,
     )
     inherited: bool = False
@@ -157,7 +158,7 @@ class PlannedRemovals:
             not perform.
         refusal: The sentence explaining why this act cannot be released, or
             ``None``.  **THREE things produce one and all three are about a
-            created SUBJECT** (:func:`~._release._subject_removal`): the owner has edited
+            created SUBJECT** (:func:`~._release.planned_removals`): the owner has edited
             it since, so it is their record; the door that removes it would
             refuse anyway, which a container put beyond that door -- archived,
             or re-closed at a stored figure -- is what produces; or the amount

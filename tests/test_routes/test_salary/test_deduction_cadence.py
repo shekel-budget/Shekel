@@ -311,6 +311,7 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
                 user_id=seed_user["user"].id, account_id=seed_user["account"].id,
                 scenario_id=seed_user["scenario"].id,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+                due_date=seed_periods[2].start_date,
             )
             db.session.commit()
             bill_id, definition_id = bill.id, bill.template_id

@@ -50,7 +50,7 @@ def test_a_row_on_a_held_places_date_keeps_answering_its_date(seed_user):
     bill = _bill(seed_user, seed_user["account"], _FEB_1, price="50.00")
     leftover = _row_of(bill, _APR_1)
     leftover.occurs_on = _MAR_1
-    leftover.due_date = _MAR_1
+    leftover.stated_due_date = _MAR_1
     leftover.place_in_line = None
     apply_status_change(leftover, ref_cache.status_id(StatusEnum.CANCELLED))
     db.session.commit()

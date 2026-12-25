@@ -574,6 +574,26 @@ class TestAnEnvelopeMoneyWasCarriedIntoStaysOne:
             with pytest.raises(ValidationError, match="holds money carried into the"):
                 _set(template, _UNPAID, seed_periods[1])
 
+    def test_a_one_time_envelope_given_no_date_is_refused_too(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """Trip's row there is $0.00 of its own, given no day, and holds 80.00 - 12.10.
+
+        A repeating item's row like it is the line money waits on beside its bill, which
+        holds nobody back; a one-time item has no bill beside it (step#6536).
+        """
+        with app.app_context():
+            here, there, later = seed_periods[:3]
+            (source,) = _trip(seed_user, [here], later)
+            _spend(source, "12.10")
+            _carry(seed_user, here, there)
+            target = source.rolled_into
+            _assert_rolled_into(target, "67.90", source, own="0.00")
+            assert (target.stated_due_date, target.occurs_on) == (None, None)
+
+            with pytest.raises(ValidationError, match="holds money carried into the"):
+                _set(source.template, _UNPAID, there)
+
     def test_it_can_not_become_income_either(
         self, app, db, seed_user, seed_periods,
     ):

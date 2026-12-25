@@ -438,6 +438,7 @@ def _reject_installment_move_before_loan(
     updates: dict[str, object],
     to_account: Account,
     period_after: DerivedPeriod | None,
+    *, due: date | None,
 ) -> None:
     """Refuse an ``update_transfer`` edit that drags a loan payment behind its loan.
 
@@ -487,32 +488,29 @@ def _reject_installment_move_before_loan(
     cross-user probe with that account's NAME.
 
     Args:
-        xfer: The transfer being updated (supplies the current due date for
-            an edit that does not move it).
+        xfer: The transfer being updated, holding its pre-edit values.
         updates: The :func:`update_transfer` kwargs about to be applied --
-            read, not written; *xfer* still holds its pre-edit values.  A
-            placed transfer's re-placed ``due_date`` is already in it
-            (``._placed.re_place_the_date`` runs first), so a one-time payment
-            into a loan is graded on the installment the move leaves it with.
+            read, not written.
         to_account: The destination this edit LEAVES the transfer with, already
             ownership-checked by the caller -- ``xfer.to_account`` when the edit
             moves no endpoint.
         period_after: The paycheck this edit leaves the transfer in, resolved
             off the owner's calendar by the caller whenever *updates* names
             one of the three fields above; ``None`` otherwise, and not read.
+        due: The day this edit leaves the transfer due, given or not
+            (``._placed.DayLeft.shown``), so a one-time payment into a loan is graded on
+            the installment a move leaves it with.
 
     Raises:
         ValidationError: If the resulting installment falls at or before the
             destination loan's origination.
     """
-    if all(
-        updates[field] == getattr(xfer, field)
-        for field in _INSTALLMENT_RELEVANT_FIELDS & updates.keys()
+    if due == xfer.due_date and all(
+        updates.get(field, getattr(xfer, field)) == getattr(xfer, field)
+        for field in _INSTALLMENT_RELEVANT_FIELDS - {"due_date"}
     ):
         return
-    _reject_payment_before_origination(
-        to_account, period_after, updates.get("due_date", xfer.due_date),
-    )
+    _reject_payment_before_origination(to_account, period_after, due)
 
 
 def _get_transfer_or_raise(transfer_id, user_id, allow_deleted=False):

@@ -16,16 +16,18 @@ from app import ref_cache
 from app.enums import SettledDayBasisEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.services import pay_calendar, status_seam
+from app.services import pay_calendar
 from app.services.statement_match import (
     RowKind,
     accept_match,
-    matched_subjects,
 )
+from app.services.statement_match._claims import unexplained
 from app.services.transaction_service import settle_transaction
 from app.services.ledger_lines import linked_key
 from tests._events import BankDay, HowKnown, Side, match_on, matches, payment_of
+from tests._explained import lines_explained_on, payment_is_explained
 from tests._ledger_reads import ledger_net
+from tests._paid_on import paid_on
 from tests._test_helpers import (
     an_entered_day,
     state_template_price,
@@ -76,8 +78,8 @@ class TestThePaymentIsTheCardScreensCandidate:
             assert offered.parent_id == txn.id
             assert offered.cash_amount == -_HOTEL
             assert offered.is_settled is True
-            assert offered.settled_on == txn.settled_on == payment.happened_on
-            assert offered.settle_day_basis is SettledDayBasisEnum.ENTERED
+            assert offered.bank_day.civil == txn.settled_on == payment.happened_on
+            assert offered.bank_day.basis is SettledDayBasisEnum.ENTERED
             assert offered.label == f"Hotel (budgeted on {checking.name})"
             # Both homes' counters (the review's L2: the row can change
             # without its movement changing).
@@ -126,8 +128,8 @@ class TestThePaymentIsTheCardScreensCandidate:
                 card.id, None, BankDay(bank_day, HowKnown.BANK),
             )
             # The card's actual equals the bank; checking never moved.
-            assert status_seam.covered_cash_leg(txn, card.id) == -_HOTEL
-            assert status_seam.covered_cash_leg(txn, checking.id) == Decimal("0")
+            assert paid_on(txn, card.id) == -_HOTEL
+            assert paid_on(txn, checking.id) == Decimal("0")
             assert _per_day(card.id, scenario_id).get(bank_day) == -_HOTEL
             assert settled_day not in _per_day(card.id, scenario_id)
             assert _per_day(checking.id, scenario_id) == {}
@@ -228,12 +230,12 @@ class TestThePaymentIsTheCardScreensCandidate:
             assert match.event_refs == {_payment(txn).ref}
             assert not match.transfer_ids
             assert match.line_ids == {line.id}
-            claims = matched_subjects(card.id)
-            assert claims.entries == {_payment(txn).ref}
-            assert claims.transactions == {txn.id}, (
-                "a row is claimed through its payment"
-            )
-            assert claims.lines == {line.id}
+            assert payment_is_explained(txn)
+            assert lines_explained_on(card.id) == {line.id}
+            assert [
+                row for row in unexplained(a_scope(seed_user, card).candidates.rows)
+                if row.transaction_id == txn.id
+            ] == [], "a bill's one payment is matched, so the bill is offered no more"
 
     def test_the_register_reads_it_as_the_bill(
         self, app, seed_user,
@@ -260,7 +262,7 @@ class TestThePaymentIsTheCardScreensCandidate:
             (row,) = group.rows
             assert row.label == "Hotel"
             assert row.cash_amount == -_HOTEL
-            assert row.settled_on == bank_day
+            assert row.bank_day.civil == bank_day
             assert group.agrees is True
             assert group.created_every_row is False
 
@@ -297,7 +299,7 @@ class TestARowIsOfferedOnce:
             assert (offered.kind, offered.row_id) == (RowKind.TRANSACTION, txn.id)
             assert offered.cash_amount == Decimal("-160.00")
             assert offered.is_settled is False
-            assert offered.settled_on is None
+            assert offered.bank_day is None
             calendar = pay_calendar.calendar_for(seed_user["user"].id)
             period = calendar.period_by_id(txn.pay_period_id)
             assert offered.expected_window == (period.start_date, period.end_date)

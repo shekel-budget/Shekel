@@ -491,15 +491,15 @@ class TestOneReadAnswersManyRemovals:
             publix = _purchase(seed_user, txn, "8.00", "Publix")
 
             each = match_withdrawal.pending_for_each(
-                {"kroger": [kroger], "publix": [publix]},
+                {"kroger": [kroger.id], "publix": [publix.id]},
             )
 
             assert each["kroger"] == match_withdrawal.pending_for_movements(
-                [kroger],
+                [kroger.id],
             )
             assert each["kroger"].line_ids == frozenset({line.id})
             assert each["publix"] == match_withdrawal.pending_for_movements(
-                [publix],
+                [publix.id],
             )
             assert not each["publix"].frees_a_line
 
@@ -520,7 +520,7 @@ class TestOneReadAnswersManyRemovals:
             purchase = db.session.get(TransactionEntry, created.entry_id)
             envelope = db.session.get(Transaction, created.transaction_id)
 
-            alone = match_withdrawal.pending_for_each({"x": [purchase]})["x"]
+            alone = match_withdrawal.pending_for_each({"x": [purchase.id]})["x"]
             leaving = match_withdrawal.pending_for_rows([envelope])
 
             assert alone.kept_rows == 1, "the envelope stays"

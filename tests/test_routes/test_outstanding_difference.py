@@ -23,12 +23,13 @@ guarded on ownership alone (``app.routes.accounts._cash_page``).  This
 fragment is that same shape, so the same case is asserted for it.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from app.extensions import db
 from app.services import account_service, cash_anchor_service, outstanding_difference
 from app.services.balance_at import BalanceContext
+from tests._events import entered_at, event_of
 from tests._test_helpers import (
     append_balance_assertion,
     create_account_of_type,
@@ -46,18 +47,20 @@ _ON = date(2026, 3, 3)
 
 
 def _build_a_difference(seed_user, seed_periods):
-    """Spend $150.00 and still declare $1,000.00, so the books are $150 short.
+    """Spend $150.00 and then still declare $1,000.00, so the books are $150 short.
 
     Books on 2026-03-03: ``1000.00 (opening) - 150.00 = 850.00``.  Declared:
     ``1000.00``.  Outstanding difference: ``$150.00``.
     """
-    create_settled_cash_transaction(
+    typed_at = settle_instant_on(_ON)
+    spent = create_settled_cash_transaction(
         seed_user, seed_periods[4], Decimal("150.00"),
         settled_on=_ON, name="Groceries",
     )
+    entered_at(event_of(spent), typed_at - timedelta(minutes=1))
     append_balance_assertion(
         db.session, seed_user["account"],
-        Decimal("1000.00"), settle_instant_on(_ON),
+        Decimal("1000.00"), typed_at,
     )
     db.session.commit()
 

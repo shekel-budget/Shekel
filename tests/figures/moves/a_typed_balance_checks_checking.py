@@ -29,10 +29,10 @@ Everything here is worked out from the records of the version before: the openin
 typed and the money recorded by the bank's day.
 
 Not stated here, so a run on a dump holding one fails: a balance typed for a day before the
-account's books opened; an account no balance was ever typed for (step#2255); money said to be out
-of a balance, or not yet out of it, on a day the bank does not date it; a checked account that is
-a debt or is archived; and **a last balance typed that the opening and what the bank had posted
-by its day do not come to**, whether for a record that is missing or a purchase still to post.
+account's books opened; an account no balance was ever typed for; money said to be out of a
+balance, or not yet out of it, on a day the bank does not date it; a checked account that is a
+debt or is archived; and **a last balance typed that the opening and what the bank had posted by
+its day do not come to**, whether for a record that is missing or a purchase still to post.
 That difference moves what the account holds today, for its owner to see before it does.
 """
 

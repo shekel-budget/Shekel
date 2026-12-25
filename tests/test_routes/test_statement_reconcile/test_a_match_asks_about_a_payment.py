@@ -30,7 +30,7 @@ from app.models.transfer import Transfer
 from app.services import cash_ledger
 from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import is_projected
-from tests._events import BankDay, HowKnown, event_of, events_of, matches, side_on
+from tests._events import BankDay, HowKnown, entered_at, event_of, events_of, matches, side_on
 from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
@@ -572,8 +572,10 @@ class TestUnderAYes:
     ):
         """With no script a Yes changed to No still posts what it had said of checking.
 
-        The No alone counts: checking's $2,000.00 of Jan 20 is one the bank had taken the
-        payment from, so $200.00 of it is unexplained, and the card owes 800 - 200 = $600.00.
+        The No alone counts, so the card owes 800 - 200 = $600.00 and nothing is kept of
+        checking's $2,000.00 of Jan 20.  Recorded after it had matched, the payment is new
+        spending (step#1226's Decision).  Recorded before it, it was out of it, and $200.00
+        is unexplained, where the No about checking, had it been kept, would still say $0.00.
 
         Pylint: ``too-many-arguments`` -- the fixtures the payment stands on.
         """
@@ -588,6 +590,9 @@ class TestUnderAYes:
 
         assert "1 applied" in said
         assert _holds(seed_user, card) == (Decimal("1800.00"), Decimal("600.00"))
+        assert left_unexplained(seed_user["account"]) == Decimal("0.00")
+        entered_at(event_of(payment), datetime(2026, 1, 20, 5, 30, tzinfo=timezone.utc))
+        db.session.commit()
         assert left_unexplained(seed_user["account"]) == Decimal("200.00")
 
     def test_another_balance_typed_for_checking_since(

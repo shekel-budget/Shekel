@@ -14,6 +14,8 @@ Savings whose interest is estimated is the control: a balance typed there is its
 import re
 from datetime import date
 from decimal import Decimal
+from html import unescape
+from pathlib import Path
 
 import pytest
 
@@ -205,6 +207,24 @@ class TestTheGrid:
         assert 'value="1250.00"' in _get(auth_client, f"/accounts/{savings.id}/anchor-form")
 
 
+def test_the_command_box_suggests_a_word_that_finds_the_balance(app, auth_client, checking):
+    """Ctrl+K's hint offers "balance", which is in the name of the action that types one.
+
+    The box matches what is typed against each action's name (``command_palette.js``), so a
+    hint that names no action sends its reader to an empty list.
+    """
+    page = unescape(_get(auth_client, "/grid"))
+    assert 'id="anchor-display"' in page, f"no balance to type for {checking.name}"
+
+    hint = re.search(r'id="cmdk-input".*?placeholder="(.*?)"\s+autocomplete', page, re.DOTALL)
+    script = (Path(app.static_folder) / "js" / "command_palette.js").read_text(encoding="utf-8")
+    name = re.search(r"kind: 'anchor',\s+label: '([^']+)'", script)
+
+    offered = re.findall(r'"([^"]+)"', hint.group(1))
+    assert offered == ["pay", "balance"]
+    assert offered[-1] in name.group(1)
+
+
 class TestTheMessageAfterASave:
     """Whether the bank and the records match, and by how much if they do not."""
 
@@ -311,7 +331,10 @@ class TestTheDashboard:
     def test_it_says_how_the_last_check_came_out(  # pylint: disable=too-many-arguments
         self, auth_client, checking, *, typed, day, said, warns,
     ):
-        """In the grid's words, and a warning where the grid warns."""
+        """In the grid's words, and a warning where the grid warns.
+
+        Pylint: ``too-many-arguments`` -- the row of the table beside two fixtures.
+        """
         _typed_on(checking, typed, day)
 
         page = _get(auth_client, "/dashboard")
@@ -326,7 +349,7 @@ class TestTheDashboard:
 class TestTheCheckingPage:
     """The account's own page: its caption, its comparison, and the balances typed."""
 
-    def test_the_caption(self, auth_client, checking, seed_periods):
+    def test_the_caption(self, auth_client, checking):
         """How far the figure above is projected, and the grid's line under it."""
         _typed_on(checking, "735.00", _JAN_22)
 
@@ -408,7 +431,8 @@ class TestTheBankComparison:
             f"/accounts/{checking.id}/statements/agreement/day?day={_JAN_19.isoformat()}",
         )
 
-    def test_a_card_keeps_them(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_card_keeps_them(self, auth_client, seed_user):
         """Its typed balance moves what it owes, so the column is there to say so."""
         card = create_account_of_type(
             seed_user, db.session, "Credit Card", "Visa",

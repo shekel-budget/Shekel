@@ -50,10 +50,11 @@
     </option>
     {% endfor %}
   </select>
-  {# A card's Cash back row (step#1038, ruling#5812): the category is
-     the item's, so picking one here files all of the card's cash back. #}
-  {% if is_cash_back %}
-  <div class="form-text">Files all of this card's cash back, past and to come.</div>
+  {# A row of a card's own item, its Cash back, Interest or Fees
+     (step#1038, ruling#5812, step#1247): the category is the item's, so
+     picking one here files all of the card's money of that kind. #}
+  {% if card_item %}
+  <div class="form-text">Files all of this card's {{ card_item.money }}, past and to come.</div>
   {% endif %}
 </div>
 <div class="form-check mb-2">
@@ -70,9 +71,9 @@
    definition's own edit form, which opens on the cadence placeholder
    so nothing is authored by accident (R-BAL32).  The placed row is
    adopted by a rule that names its date, else replaced by the rule's
-   own (R-BAL25).  Not for a row of a card's Cash back item
+   own (R-BAL25).  Not for a row of a card's own item
    (step#1038): it never repeats, and its edit form refuses it. #}
-{% if not is_cash_back %}
+{% if not card_item %}
 <div class="mb-2">
   <a class="small" href="{{ url_for('templates.edit_template', template_id=txn.template_id) }}">
     <i class="bi bi-arrow-repeat"></i> Make this repeat

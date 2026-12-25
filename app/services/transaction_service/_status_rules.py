@@ -28,7 +28,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.models.transaction import Transaction
-from app.services.card_cash_back_item import holds_cash_back
+from app.services.card_item import item_kind_of_row
 from app.services.state_machine import allowed_transitions, verify_transition
 from app.services.status_seam import undo_act, undo_refusal
 
@@ -219,8 +219,8 @@ def offerable_status_ids(txn: Transaction) -> frozenset[int]:
     Until ruling#5810 the set named Credit's own ``ref.statuses`` row there,
     and the door read a posted one back as Paid.
 
-    **A card's Cash back row is offered staying put alone** (step#1038;
-    ``status_seam.cash_back_refusal`` says why, and the seam refuses the rest).
+    **A row of a card's own item is offered staying put alone** (step#1038;
+    ``status_seam.card_item_refusal`` says why, and the seam refuses the rest).
 
     Args:
         txn: The row the dropdown is being rendered for.
@@ -229,7 +229,7 @@ def offerable_status_ids(txn: Transaction) -> frozenset[int]:
         The legal successor ids, the row's own among them, minus the settled
         status this row's type does not take.
     """
-    if txn.status.is_settled and holds_cash_back(txn):
+    if txn.status.is_settled and item_kind_of_row(txn) is not None:
         return frozenset({txn.status_id})
     return allowed_transitions(txn) - _mismatched_settled_status_ids(txn)
 

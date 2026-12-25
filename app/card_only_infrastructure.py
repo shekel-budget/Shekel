@@ -6,14 +6,16 @@ guards both, written once and installed once per table:
 * ``budget.card_payment_settings``, a worked-out card payment (plan step
   ``credit_card:CC-6``, design 3.5; step#1033's design-loop comment of
   2026-11-02), :data:`CARD_PAYMENT_RULE`;
-* ``budget.card_cash_back_items``, the card's one Cash back item, the
-  definition every redemption is an entry under (step#1038, ruling#5568),
-  :data:`CASH_BACK_RULE`.
+* ``budget.card_items``, the card's own items, the definitions its cash back,
+  its interest and its fees are entries under (step#1247, ruling#6719),
+  :data:`CARD_ITEM_RULE`.  Until that step the table held the Cash back item
+  alone, as ``budget.card_cash_back_items`` (step#1038, ruling#5568), under
+  :data:`CASH_BACK_RULE`, which the revisions of that day still install.
 
 What makes an account a card is its type's ``has_revolving_credit`` flag
 (:func:`app.services.account_projection.is_revolving`).  The doors refuse the
 cases they can reach, each with a sentence: an account re-typed away from a
-card while a payment or a Cash back item names it
+card while a payment or an item of the card names it
 (:func:`app.utils.account_validation._validate_account_type_change`).  This
 module is the backstop for every writer no door stands in front of -- a psql
 session, a bulk statement, a seed.
@@ -21,8 +23,9 @@ session, a bulk statement, a seed.
 **Each rule is its own functions and attachments, built from one
 description** (:class:`CardOnlyRule`).  A migration installs the rule its
 own point in history describes (``d1f4a7c2b8e5`` the payment's,
-``b5c8e2d7f914`` the Cash back item's), and the two scripts that build a
-database at head install :data:`CARD_ONLY_RULES`.  One function checking both
+``b5c8e2d7f914`` the Cash back item's, ``c4d8f1a6e925`` the card items' in its
+place), and the two scripts that build a database at head install
+:data:`CARD_ONLY_RULES`.  One function checking both
 tables would make the older revision install a body naming a table that does
 not exist yet; one description instantiated per table keeps each revision's
 SQL the SQL of its own day while the rule is still written once.
@@ -158,7 +161,10 @@ CARD_PAYMENT_RULE = CardOnlyRule(
     only_a_card="only a credit card can be a card payment''s card",
 )
 
-#: The card's one Cash back item (step#1038, ruling#5568).
+#: The card's one Cash back item (step#1038, ruling#5568), as revision
+#: ``b5c8e2d7f914`` installed it.  **No database at head carries it**:
+#: ``c4d8f1a6e925`` renamed the table and put :data:`CARD_ITEM_RULE` in its
+#: place, and only those two revisions read this.
 CASH_BACK_RULE = CardOnlyRule(
     table="budget.card_cash_back_items",
     stem="cash_back",
@@ -167,8 +173,20 @@ CASH_BACK_RULE = CardOnlyRule(
     only_a_card="only a credit card can hold a Cash back item",
 )
 
+#: The card's own items: its cash back, its interest, its fees (step#1247).
+CARD_ITEM_RULE = CardOnlyRule(
+    table="budget.card_items",
+    stem="card_item",
+    row_arm="item",
+    holds="an item only a card owns",
+    only_a_card=(
+        "only a credit card can hold a Cash back item, an Interest item or a "
+        "Fees item"
+    ),
+)
+
 #: Every rule a database at head carries, for the two scripts that build one.
-CARD_ONLY_RULES: tuple[CardOnlyRule, ...] = (CARD_PAYMENT_RULE, CASH_BACK_RULE)
+CARD_ONLY_RULES: tuple[CardOnlyRule, ...] = (CARD_PAYMENT_RULE, CARD_ITEM_RULE)
 
 #: ``(trigger name, schema-qualified table)`` for every attachment of every
 #: rule at head.  Exported so the template check can count them.

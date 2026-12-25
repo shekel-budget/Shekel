@@ -68,6 +68,7 @@ from app.models.statement_import import BankStatementLine
 
 from ._accounts import PassAccounts
 from ._bars import MerchantAnswers
+from ._item_lines import ITEM_LABELS, ItemChoice
 from ._rules import RuleAnswer, RuleView, account_merchants
 from ._section import MerchantSummary, merchant_summary, offered_answers
 
@@ -108,6 +109,12 @@ NOT_SAID: str = "You have not said"
 #: and a line its guards hold back goes there too once the owner adds it, so the
 #: row says this whatever the owner has or has not said.
 _CASH_BACK_GOES: str = "This card's Cash back item, at import"
+
+#: What a row says of each answer that names nowhere.
+_NAMES_NOWHERE: "dict[RuleAnswer, str]" = {
+    RuleAnswer.NEVER: "Never a purchase",
+    RuleAnswer.ALWAYS_ASK: "Ask me every time",
+}
 
 
 class MerchantWanted(enum.Enum):
@@ -216,7 +223,7 @@ class MerchantEntry:
         says: Where the merchant's lines go, in words: what the stored answer
             says, :data:`NOT_SAID` without one, or the card's Cash back item for
             its cash back, whatever is answered (:func:`_goes_in`).
-            **Derived here and never in Jinja**: the four answers are told
+            **Derived here and never in Jinja**: the answers are told
             apart by :class:`~._rules.RuleAnswer` identity, and a template
             branching on ``answer.value == 'never'`` would be the string
             comparison standing in for an identity that this project's
@@ -240,8 +247,8 @@ class MerchantEntry:
         """Return whether the owner has stated an answer for this merchant.
 
         Returns:
-            Whether a rule is stored.  **The presence of the row and not a
-            fifth answer**: :class:`~._rules.RuleAnswer` has no member for *I
+            Whether a rule is stored.  **The presence of the row and not an
+            answer of its own**: :class:`~._rules.RuleAnswer` has no member for *I
             have not said*, because not having said something is the absence of
             a row, and collapsing it into *ask me every time* would lose the
             one fact that separates a question still owed from a question
@@ -289,12 +296,16 @@ class MerchantDirectory:
             sorts it, and the same set :func:`~._stating.state_rules` checks a
             submission against, so the control cannot offer what the door
             refuses.
+        item_choices: The card's own Interest and Fees items, as the open row
+            offers them (:func:`~._item_lines.item_choices_on`), empty on an
+            account that is no credit card, for the same reason.
     """
 
     entries: "tuple[MerchantEntry, ...]"
     counts: "tuple[FilterCount, ...]"
     matched_count: int
     templates: "tuple[tuple[int, str], ...]"
+    item_choices: "tuple[ItemChoice, ...]"
 
     @property
     def total(self) -> int:
@@ -433,11 +444,11 @@ def _new_envelope_phrase(
         a read path, which is the answer
         :meth:`~._rules.RuleView.category_label_for` already gives for its own.
     """
-    rule = summary.rule
-    named = f'a new envelope called "{rule.envelope_name}"'
+    wanted = summary.rule.new_envelope
+    named = f'a new envelope called "{wanted.name}"'
     if summary.unofferable.category is not None:
         return f"{named}, under {summary.unofferable.category} -- archived"
-    under = categories.get(rule.category_id)
+    under = categories.get(wanted.category_id)
     return f"{named}, under {under}" if under else named
 
 
@@ -446,7 +457,7 @@ def says_of(
 ) -> str:
     """Return what this merchant's stored answer says, in words.
 
-    **TOTAL over the five answers and their absence**, and told apart by
+    **TOTAL over the six answers and their absence**, and told apart by
     :class:`~._rules.RuleAnswer` identity rather than by a truth test on a
     column: inferring the arm from ``envelope_name`` being set is the shape
     that made the existing-envelope destination unreachable from a browser at
@@ -477,10 +488,10 @@ def says_of(
         return _new_envelope_phrase(summary, categories)
     if rule.answer is RuleAnswer.INCOME_CATEGORY:
         return _income_phrase(rule, view)
-    if rule.answer is RuleAnswer.NEVER:
-        return "Never a purchase"
-    if rule.answer is RuleAnswer.ALWAYS_ASK:
-        return "Ask me every time"
+    if rule.answer is RuleAnswer.CARD_ITEM:
+        return _card_item_phrase(rule, view)
+    if rule.answer in _NAMES_NOWHERE:
+        return _NAMES_NOWHERE[rule.answer]
     # **NAMED rather than reached by falling through.**  This chain ended on a
     # bare ``return "Ask me every time"``, so ruling **R-HT(a)**'s income
     # answer -- stored correctly, filing money correctly -- would have been
@@ -518,6 +529,29 @@ def _goes_in(
     if summary.redeems_cash_back:
         return _CASH_BACK_GOES
     return says_of(summary, view, categories)
+
+
+def _card_item_phrase(rule, view: RuleView) -> str:
+    """Return what a CARD'S-ITEM answer says, in words (step#1247).
+
+    Args:
+        rule: The stored answer, whose ``answer`` is
+            :attr:`~._rules.RuleAnswer.CARD_ITEM`.
+        view: What the owner has said and what it can resolve against.
+
+    Returns:
+        The phrase the row prints, with the item by the name the owner knows it
+        by.  **Marked where the account has stopped being a card**, which is
+        the state :func:`~._placement._card_item_placement` reports rather than
+        acts on, so the list must not present the answer as working.
+    """
+    choice = view.item_choices.get(rule.card_item)
+    if choice is None:
+        return (
+            f"{ITEM_LABELS[rule.card_item]} -- this account is not a credit "
+            f"card any more"
+        )
+    return f"This card's {choice.name} item"
 
 
 def _income_phrase(rule, view: RuleView) -> str:
@@ -740,4 +774,5 @@ def merchant_directory(
         ),
         matched_count=len(matched),
         templates=offered_answers(view),
+        item_choices=tuple(view.item_choices.values()),
     )

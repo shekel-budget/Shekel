@@ -42,6 +42,10 @@ from sqlalchemy import text
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.services import entry_service, transaction_service
+from tests._card_items import (
+    down_past_the_card_items,
+    up_past_the_card_items,
+)
 from tests._events import bought
 from tests._test_helpers import (
     create_savings_account,
@@ -77,6 +81,7 @@ _M_CHOICE = load_migration_module("d4b7e1a90c36_one_paycheck_can_differ.py")
 
 def _downgrade(session):
     """Run this revision's ``downgrade`` after its newer dependents'."""
+    down_past_the_card_items(session)
     _run(_M_CHOICE.downgrade, session)
     _run(_M_ITEM.downgrade, session)
     _run(_M_CARD.downgrade, session)
@@ -89,6 +94,7 @@ def _upgrade(session):
     _run(_M_CARD.upgrade, session)
     _run(_M_ITEM.upgrade, session)
     _run(_M_CHOICE.upgrade, session)
+    up_past_the_card_items(session)
 
 
 _NEW_KEYS = (

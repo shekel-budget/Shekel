@@ -4,8 +4,8 @@ Plan step ``credit_card:CC-6``, rulings **R-CC22** (the rule) and ruling#2666
 (the three amounts).  A payment as the rule reads it (:class:`_Payment`),
 built one way for a worked-out row and for an occurrence past the last saved
 paycheck that no row answers (:func:`_payment_of`, task#4526), or asked
-of a statement's due date (:func:`_asked_of`); the card's terms, read only if
-an amount asks (:class:`_CardTerms`); what each amount reads, the rule's
+of a statement's due date (:func:`_asked_of`); the card's terms and its other
+records, each read only if something asks (:class:`_CardTerms`); what each amount reads, the rule's
 day and A off what was owed on it (:data:`_MODE_RULES`); and what the rule
 answers (:class:`_Answer`, :class:`_PricedPayment`).  The rule itself, and
 why each day is the one it reads, is :mod:`._card_payment`'s module docstring.
@@ -29,11 +29,15 @@ from functools import cached_property
 from typing import NamedTuple
 
 from app import ref_cache
-from app.enums import CardPaymentModeEnum
+from app.enums import CardItemKindEnum, CardPaymentModeEnum
 from app.exceptions import AmountUnresolvable
 from app.models.credit_card_params import CreditCardParams
 from app.models.transfer_template import TransferTemplate
+from app.services.bank_file_coverage import ChargesShown, charges_shown
+from app.services.card_apr import CardApr, load_card_aprs
+from app.services.card_item import item_rows_on
 from app.services.card_statement import (
+    close_charged_on,
     close_of_statement_paid_on,
     last_close_before,
     minimum_payment,
@@ -41,6 +45,7 @@ from app.services.card_statement import (
 from app.services.card_terms import load_card_term_versions
 from app.services.pay_calendar import DerivedPeriod
 from app.services.payoff_row import repeats_on_paydays
+from app.services.transfer_legs import PlanItem, TransferLeg
 from app.utils.plan_landing import landing_day
 
 from ._card_credits import _Credit
@@ -49,29 +54,70 @@ _ONE_DAY = timedelta(days=1)
 
 
 class _CardTerms:
-    """A card's dated terms, read at most once and only if something asks.
+    """A card's dated terms, its APRs, its own items' rows and what its bank's files show.
 
-    One per fold (:func:`~._cash_fold._fold_walk`), shared by the card's
-    payment rule (:class:`~._card_payment.CardPayments`) and its cash back
-    (:class:`~._card_rewards.RewardsWalk`), so a pass reads the card's
-    series once whichever asks first.
+    Each read at most once and only if something asks.  One per fold
+    (:func:`~._cash_fold._fold_walk`), shared by the card's payment rule
+    (:class:`~._card_payment.CardPayments`), its cash back
+    (:class:`~._card_rewards.RewardsWalk`) and the interest of its closes
+    (:mod:`._card_interest`), so a pass reads each once whichever asks first.
 
     Attributes:
         card_id: The card's account id.
+        user_id: Its owner's.
     """
 
-    def __init__(self, card_id: int) -> None:
+    def __init__(self, card_id: int, user_id: int) -> None:
         """Hold the card whose terms a statement's rule or its cash back may ask for.
 
         Args:
             card_id: The card's account id.
+            user_id: Its owner's.
         """
         self.card_id = card_id
+        self.user_id = user_id
 
     @cached_property
     def loaded(self) -> "list[CreditCardParams]":
         """The card's terms versions as stated, earliest first; none for a dormant card."""
         return load_card_term_versions(self.card_id)
+
+    @cached_property
+    def aprs(self) -> "list[CardApr]":
+        """The card's APR series, read once a close finds a balance that accrues."""
+        return load_card_aprs(self.card_id)
+
+    @cached_property
+    def items(self) -> "dict[int, CardItemKindEnum]":
+        """The rows of the card's Cash back, Interest and Fees items, each with its kind."""
+        return item_rows_on(self.card_id, self.user_id)
+
+    @cached_property
+    def charges_shown(self) -> ChargesShown:
+        """What the card's imported files say it was charged, read once a close would charge."""
+        return charges_shown(self.card_id)
+
+    def close_charged(self, plan: PlanItem, day: date) -> "date | None":
+        """Return the close money out of the card on *day* is the interest of.
+
+        The last on or before the day, or one closing within two days of it
+        (:func:`~app.services.card_statement.close_charged_on`), for an entry under the
+        card's Interest item alone: a fee is for no close (step#1247's Decisions).
+
+        Args:
+            plan: What the money is under: a row, or one side of a transfer, which is
+                never one of its items.
+            day: The day the card took it in.
+
+        Returns:
+            The close; ``None`` for money that is no interest, and for a card with
+            no terms, which has no close.
+        """
+        if isinstance(plan, TransferLeg) or not self.loaded:
+            return None
+        if self.items.get(plan.id) is not CardItemKindEnum.INTEREST:
+            return None
+        return close_charged_on(self.loaded, day)
 
     @property
     def versions(self) -> "list[CreditCardParams]":
@@ -157,14 +203,17 @@ class _PricedPayment(NamedTuple):
         credit: The money into the card its price makes, which the next
             payment reads.
         credits_through: :attr:`_Answer.credits_through`.
+        balance_on: :attr:`_Answer.balance_on`: the interest owed by then is in the
+            price (:mod:`._raised_payments`).
         restated_on: The last day the card's balance was stated by
-            :attr:`_Answer.balance_on` (``date.min`` with none): the price holds
+            :attr:`balance_on` (``date.min`` with none): the price holds
             whatever that figure held, so money dated by it lowered the figure
             typed and not this payment (:mod:`._lowered_payments`).
     """
 
     credit: _Credit
     credits_through: date
+    balance_on: date
     restated_on: date
 
 

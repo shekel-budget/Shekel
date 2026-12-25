@@ -17,9 +17,9 @@ in its paycheck and a row kept past an earlier paycheck
 counts none, and pays what the first left.
 
 **Which redemptions lower it is what its price counted, less what the payments
-before it have come down by.**  The rule says the last day such a credit could
-carry and lower the price it asked
-(:attr:`~._card_payment_rule._Answer.credits_through`), so no day is worked out
+before it have come down by** (:mod:`._payments_moved`, the loop interest's marker
+reads too).  The rule says the last day such a credit could carry and lower the price
+it asked (:attr:`~._card_payment_rule._Answer.credits_through`), so no day is worked out
 here.  Each redemption comes off the payments once, the oldest first, and is named
 until they have come down by all of it.  $25.00 redeemed Jan 15 comes off Jan 16's
 payment of everything owed, so Jan 30's does not name it, though its price
@@ -54,15 +54,13 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 the door that reads it is :mod:`._card_rewards_door`.
 """
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from app.utils.money import ZERO
-
 from ._card_payment import CardPayments
 from ._card_rewards import AutomaticRedemption
+from ._payments_moved import named_on_each
 
 
 @dataclass(frozen=True)
@@ -99,53 +97,24 @@ def payments_lowered_by(
     Returns:
         One :class:`LoweredPayment` per payment lowered; ``{}`` for none.
     """
-    lowered: "dict[int, LoweredPayment]" = {}
-    come_down: "list[tuple[date, Decimal]]" = []
-    for row, without in zip(
-        payments.priced_rows, unredeemed.priced_rows, strict=True,
-    ):
-        less = without.credit.amount - row.credit.amount
-        named = _still_to_come_off(
-            [each for each in payments.redemptions if each.on > row.restated_on],
-            row.credits_through,
-            sum(
-                (by for lands_on, by in come_down if lands_on > row.restated_on),
-                ZERO,
-            ),
+    return {
+        row.credit.transfer_id: LoweredPayment(
+            dated_on=row.credit.dated_on, less=less, redemptions=redemptions,
         )
-        if less > ZERO and named:
-            lowered[row.credit.transfer_id] = LoweredPayment(
-                dated_on=row.credit.dated_on, less=less, redemptions=named,
-            )
-        come_down.append((row.credit.held_from, less))
-    return lowered
-
-
-def _still_to_come_off(
-    redemptions: "Sequence[AutomaticRedemption]", through: date, come_down: Decimal,
-) -> "tuple[AutomaticRedemption, ...]":
-    """Return the redemptions through *through* the payments have not come down by all of.
-
-    Args:
-        redemptions: The card's automatic redemptions after the last true-up the
-            payment asked about was priced from, in date order.
-        through: The last day one can be made and lower the payment asked about.
-        come_down: What the payments before it, landing after that true-up, have
-            come down by together.  A payment the redemptions raise gives back
-            what it is raised by.
-
-    Returns:
-        The redemptions, in date order, the oldest coming off first.
-    """
-    named: "list[AutomaticRedemption]" = []
-    redeemed = ZERO
-    for each in redemptions:
-        if each.on > through:
-            break
-        redeemed += each.amount
-        if redeemed > come_down:
-            named.append(each)
-    return tuple(named)
+        for row, less, redemptions in named_on_each(
+            payments.priced_rows,
+            [
+                without.credit.amount - row.credit.amount
+                for row, without in zip(
+                    payments.priced_rows, unredeemed.priced_rows, strict=True,
+                )
+            ],
+            lambda row: [
+                each for each in payments.redemptions
+                if row.restated_on < each.on <= row.credits_through
+            ],
+        )
+    }
 
 
 __all__ = ["LoweredPayment", "payments_lowered_by"]

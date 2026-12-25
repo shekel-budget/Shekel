@@ -766,10 +766,8 @@ def loan_payment_due_date(
     every date-basis balance walk that reads it.
 
     ``monthly_due_date`` remains the fallback for a payment with no stored
-    ``due_date`` -- an AD-HOC transfer, since
-    ``ck_transfers_template_row_needs_due_date`` dates every transfer of a
-    definition and :attr:`app.models.transfer.Transfer.due_date` is nullable
-    for the rest.  It
+    due date -- an AD-HOC transfer: one of a definition always shows a day
+    (:attr:`app.models.transfer.Transfer.due_date`), given or not.  It
     reconstructs the due date from the pay-period start, which is correct
     exactly while the payment's period still contains its due date.
 

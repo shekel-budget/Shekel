@@ -486,7 +486,7 @@ def _apply_transfer_updates(
     # The PAYCHECK this update leaves the transfer in, resolved ONCE off the
     # owner's calendar and threaded to every reader below (ruling **R-BAL96**,
     # plan step ``balance:X-ci-1``): the installment guard grades against its
-    # start, a placed transfer's move re-places its date on it, and the
+    # start, a placed transfer's move is dated by it, and the
     # resolution is itself the submitted ``pay_period_id``'s ownership check
     # -- an id another owner holds is absent from the calendar, one answer for
     # "no such period" and "not yours".  Resolved exactly when one of the

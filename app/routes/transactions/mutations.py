@@ -132,8 +132,8 @@ def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
         target_period: The submitted paycheck as the owner's calendar
             derived it, or ``None`` when the payload names none --
             :func:`_verify_owned_fks_in_update`'s answer, threaded so a
-            one-off's re-placing (ruling **R-BAL33**) reads the paycheck's
-            start off the derivation the FK probe already made.
+            one-off's move reads the paycheck's start off the derivation the
+            FK probe already made.
         posted: What the card said about the bank lines this save frees
             (``routes._shown_lines.read_posted``), for the status verb's
             removal act and for answering its refusal (ruling **R-CC128**).

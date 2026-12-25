@@ -425,15 +425,14 @@ class Transfer(
     # ``PlannedOccurrence.occurrence`` and the shared skip predicate reads it
     # identically, so a divergence here would be the drift
     # ``_recurrence_common`` exists to prevent (plan step **R17**).  A transfer
-    # the one-time transfer's producer (``one_time_transfer``) PLACES answers its
-    # own due date: it writes the two equal at birth, and ``transfer_service``
-    # writes ``occurs_on`` beside a placed transfer's due date whenever that
-    # date moves (ruling **R-BAL94**).  Two placed shapes differ until their
-    # date first moves: a cleared cadence's survivor keeps the occurrence its
-    # cadence named (``transfer_service/_update.py``'s due-date arm), and the
-    # two one-time transfers born before plan step ``balance:X-ci-1`` answer
-    # none until ``X-ci-3``'s backfill.  An ad-hoc transfer answers no
-    # occurrence (NULL).
+    # the one-time transfer's producer (``one_time_transfer``) PLACES answers the
+    # due date somebody gave it, and none where nobody did (step#6536): it
+    # writes the two equal at birth, and ``transfer_service`` writes
+    # ``occurs_on`` beside a placed transfer's due date whenever that date
+    # moves (ruling **R-BAL94**).  One placed shape differs until its date
+    # first moves: a cleared cadence's survivor keeps the occurrence its
+    # cadence named (``transfer_service/_update.py``'s due-date arm).  An
+    # ad-hoc transfer answers no occurrence (NULL).
     #
     # **It was never mirrored onto the two shadow transactions** plan step
     # ``balance:X-bi-6-4d-2`` deleted: a shadow was not the rule's own row
@@ -630,7 +629,7 @@ class Transfer(
         ``balance:X-ci-1``, the twin of :attr:`Transaction.is_placed`): a
         definition with no recurrence rule PLACES its one transfer
         (``one_time_transfer.place_one_time_transfer``, in the paycheck its
-        caller chose, due on its start unless the caller states a day) where a definition
+        caller chose, holding the day the caller gives or none) where a definition
         with a rule GENERATES them, and an ad-hoc transfer names no
         definition at all.  Three doors fork on exactly this until ``X-ci-3``
         deletes the ad-hoc shape: the PATCH's due-date gate lets such a
@@ -639,8 +638,9 @@ class Transfer(
         goes), the same PATCH restates its definition's price on a typed
         figure (**R-BAL92**) where an ad-hoc transfer takes the figure as its
         own, and the full-edit form renders its date input ``required``.
-        The service door re-places its date on a period move (**R-BAL93**)
-        and keeps ``occurs_on`` equal to it (**R-BAL94**) by asking this.
+        The service door says what a period move leaves its date
+        (``transfer_service._placed``) and keeps ``occurs_on`` equal to the
+        day it was given (**R-BAL94**) by asking this.
 
         Once ``transfer_template_id`` is NOT NULL (``X-ci-3``) this is
         ``not recurs`` for every row; it stays named because the doors ask

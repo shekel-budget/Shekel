@@ -191,8 +191,8 @@ def _carry_forward(source_period_id, target_period_id, scenario_id,
     # pass above flips it for a recurring definition's row.  A ONE-TIME
     # transfer -- a rule-less definition's -- is never overridden against a
     # cadence it does not have, and a flag there only hid it from
-    # ``transfer_recurrence.propagate_to_unruled_template`` for good; its
-    # move RE-PLACES its due date and carries ``occurs_on`` with it INSIDE
+    # ``transfer_recurrence.propagate_to_unruled_template`` for good; what its
+    # move leaves its due date, and ``occurs_on`` with it, is decided INSIDE
     # ``update_transfer`` (**R-BAL96**), so this door states the period and
     # nothing else, as the ``re_placed`` pass states the same rule in
     # SQL for a transaction.  An ad-hoc transfer takes no flag either: no

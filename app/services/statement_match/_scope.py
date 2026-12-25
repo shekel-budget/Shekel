@@ -377,9 +377,9 @@ class ReviewScope:
         """Return the pay period covering *day*, refusing if none does.
 
         **The PERIOD and not its id since plan step ``balance:X-bi-7b``**: the
-        one-off producer the minting doors call dates a placed row at its
-        paycheck's START (ruling **R-BAL22**), and that day is on the derived
-        period this lookup already found.  Handing back the id alone made the
+        one-off producer the minting doors call takes the paycheck as the owner's
+        calendar derived it (``one_off.place_row_of``), which is what this lookup
+        already found.  Handing back the id alone made the
         producer re-resolve the same period from the same calendar -- a
         second lookup of one fact inside one request -- so the whole value is
         threaded and a caller that needs the id reads ``period_id`` off it.

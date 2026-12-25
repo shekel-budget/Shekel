@@ -713,8 +713,8 @@ def _verify_owned_fks_in_update(data):
     "404 for both not found and not yours").
 
     **It hands the TARGET paycheck back since plan step ``balance:X-bi-7b``**
-    rather than discarding it: a period move re-places a one-off on that
-    paycheck's start (ruling **R-BAL33**), and the calendar has already
+    rather than discarding it: a one-off given no day is due on that
+    paycheck's start once moved there, and the calendar has already
     answered which paycheck that is.  Deriving it again at the field write
     would be the second derivation of one owner's calendar in one request
     that ledger row **P68** measured and C2-f3c closed.

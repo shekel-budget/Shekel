@@ -217,12 +217,11 @@
        RULE generated keeps the input -- keyed on ``xfer.recurs`` since plan
        step balance:X-ci-1, not on the link: a ONE-TIME transfer (a rule-less
        definition's placed transfer, or a cleared cadence's survivor) is due
-       when its owner says (ruling R-BAL93: its placed paycheck's start unless
-       the owner states a day, re-placed by a period move), no cadence derives
-       the day and no pass rewrites it.  **On such a transfer the input is
-       ``required``** (``xfer.is_placed``): the date prices it through its
-       definition's one-version series, so it may move and never clear, and
-       the browser refuses the clear first; the gate is the backstop.  An
+       when its owner says, no cadence derives the day and no pass rewrites
+       it.  **On such a transfer the input is ``required``**
+       (``xfer.is_placed``): it shows the day the transfer is due though
+       nobody gave one, so an empty box cannot yet say *no date* (step#6885),
+       and the browser refuses the clear first; the gate is the backstop.  An
        AD-HOC transfer (no definition; the shape X-ci-3 deletes) keeps the
        clearable input it always had: an empty submit there loads as an
        explicit None (TransferUpdateSchema strip_empty_strings maps "" to None

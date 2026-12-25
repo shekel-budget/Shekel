@@ -155,11 +155,9 @@ class DerivedTransferFields(NamedTuple):
             answers one (the occurrence for a calendar cadence -- weeks,
             months, years -- funded by the paycheck containing it, the funding
             payday otherwise: plan step R5-a, weeks since R8-b);
-            for a RULE-LESS definition it is the transfer's own
-            (:func:`_derive_unruled_fields`), which is a date too, because
-            ``ck_transfers_template_row_needs_due_date`` refuses a linked
-            transfer without one.  It was ``date | None`` until plan step
-            **X-bv-2** bound that CHECK (ruling **R-BAL17**).  **Into a card
+            for a RULE-LESS definition it is the day the transfer was given
+            (:func:`_derive_unruled_fields`), or ``None`` where nobody gave it
+            one (step#6536).  **Into a card
             it is no earlier than *on_card_from*** (**ruling#4836**).
         on_card_from: The day the transfer came onto the card it pays, or
             ``None`` into any other account
@@ -174,7 +172,7 @@ class DerivedTransferFields(NamedTuple):
     name: str
     category_id: int | None
     amount_ownership: AmountOwnership
-    due_date: date
+    due_date: date | None
     on_card_from: date | None
     first_due_on: date | None
 
@@ -457,16 +455,12 @@ def regenerate_for_template(template, schedule, scenario_id, effective_from=None
       4. the transfer answers NO occurrence at all (``occurs_on`` is NULL) --
          it is left exactly as found and RETAINED as a conflict (finding
          **REC-516**).  This engine is where that matters most: its retire arm
-         hard-deletes the transfer.  The app's last writer of an undated
-         transfer a definition links was
-         ``routes/transfers/_instances._materialize_one_time_transfer``,
-         until plan step ``balance:X-ci-1`` dated its birth (ruling
-         **R-BAL94**); its live writer of an undated row a definition links
-         is a TRANSACTION one, carry-forward's rolled-forward ``is_override``
-         row (``carry_forward_service._execute``).  Undated transfers still
-         stand -- one-time transfers born before X-ci-1 and a recurring
-         definition's pre-R17 legacy rows among them (R-BAL94) -- so the arm
-         is live.
+         hard-deletes the transfer.  A one-time transfer given no date answers
+         none (step#6536) and takes the day it shows when its repeat is added
+         (``transfer_service.date_transfers_of_a_new_repeat``), before this
+         pass reads it; one whose day another transfer of the definition
+         already answers goes on answering none, as a recurring definition's
+         pre-R17 legacy rows do, so the arm is live.
 
     Overridden and soft-deleted rows are conflicts wherever they sit, as
     before; immutable rows are never touched.

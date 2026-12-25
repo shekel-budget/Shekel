@@ -464,7 +464,7 @@ def _transfer_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
     """Return each placed transfer the batch moves: its date, and what refuses it.
 
     What ``transfer_service.update_transfer`` will do to each, for the preview to say
-    before the press: the door re-places the date itself (ruling **R-BAL96**), so the
+    before the press: the door decides the dates itself (ruling **R-BAL96**), so the
     batch's own loop asks nothing here.  It asks the same three producers
     (``transfer_service.transfer_dates_after_move``, ``another_transfer_answers`` and
     ``meets_an_undated_sibling``) and counts a re-dated transfer's new day against the

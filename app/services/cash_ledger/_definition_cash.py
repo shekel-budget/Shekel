@@ -101,16 +101,13 @@ class DefinitionRow:
 
     Attributes:
         template: The recurring transfer definition (``Transfer.template``).
-        due_date: The row's own due date -- its ``due_date`` column, or the
+        due_date: The day the row shows (``Transfer.due_date``), or the
             date the occurrence's row would carry
             (:func:`app.services.recurrence.compute_due_date`); for a loan
             payment, the installment it pays, if any, is the one this date
             falls in (ruling **R-R104**).  Never
-            ``None``: a written row here names a definition, and
-            ``ck_transfers_template_row_needs_due_date`` (plan step
-            **X-bv-2**, ruling **R-BAL17**) refuses such a row without a
-            date, so the state this was ``date | None`` for -- an owner
-            clearing it -- cannot be stored.
+            ``None``: a written row here names a definition, and such a row
+            shows a day whether or not one was given.
         period_start: The payday of the paycheck funding it
             (``pay_period.start_date``).  Rule 4's derive arm still takes it
             beside the date because :func:`app.services.loan_loaders.installment_for`

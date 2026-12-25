@@ -194,8 +194,8 @@ def update_transfer(xfer_id):
     # ``transfer_recurrence.propagate_to_unruled_template`` for good, so the
     # definition's rename or re-price reached nothing (transfer 409 on the
     # 2026-09-20 restore).  Its typed figure RESTATES the definition instead
-    # (:func:`_execute_transfer_update`, **R-BAL92**) and its period move
-    # RE-PLACES its date inside the service door (**R-BAL96**); an ad-hoc
+    # (:func:`_execute_transfer_update`, **R-BAL92**) and what its period move
+    # leaves its date is the service door's (**R-BAL96**); an ad-hoc
     # transfer took no flag before and takes none now.  ``recurs`` is read
     # ABOVE, before the payload is graded, because the accessor lazy-loads the
     # definition.

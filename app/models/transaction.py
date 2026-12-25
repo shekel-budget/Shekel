@@ -386,8 +386,8 @@ class Transaction(
     _definition_key = "template_id"
     # WHICH OCCURRENCE this row is: a GENERATED row's is the date the
     # template's cadence named when the recurrence engine wrote it (plan step
-    # **R17**, the first leaf of **R5**); a one-off's is its due date (ruling
-    # **R-BAL25**).  It is the row's IDENTITY under its definition, which is why it
+    # **R17**, the first leaf of **R5**); a one-off's is the due date somebody gave
+    # it (ruling **R-BAL25**).  It is the row's IDENTITY under its definition, which is why it
     # sits here beside ``template_id`` / ``pay_period_id`` / ``scenario_id``
     # (what the row IS) and deliberately NOT in
     # ``recurrence_engine._amounts.DerivedRowFields`` (what the definition
@@ -781,7 +781,8 @@ class Transaction(
         doors fork on exactly this: the popover
         edits such a row's name, category, flags and price on its
         DEFINITION (**R-BAL23**) and restates its price in place
-        (**R-BAL29**); a period move re-places it (**R-BAL33**), at both
+        (**R-BAL29**); a period move keeps the due date it was given, and one
+        given none follows its paycheck (step#6536), at both
         doors that move a row; its due date may move but not clear; its
         delete disposes of the definition it was the last row of
         (**R-BAL27**, ``definition_delete.is_last_row_of_its_definition``).
@@ -876,8 +877,8 @@ class Transaction(
 
         Returns a positive integer for future due dates and a negative
         integer for overdue transactions.  Returns None when the transaction
-        is already settled (no action needed).  Every row carries a due date
-        (the column is NOT NULL: :attr:`due_date` says why).
+        is already settled (no action needed).  Every row shows a due date
+        (:attr:`due_date`), whether or not somebody gave it one.
         """
         if self.status is not None and self.status.is_settled:
             return None

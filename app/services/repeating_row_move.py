@@ -11,7 +11,7 @@ follows its paycheck takes, for the three doors that move one: the popover
 and Carry Forward (``carry_forward_service._context``).
 
 **It always answers a day, which a one-time row need not have**, and a door writes it as
-the row's date and never as ``occurs_on``.  A one-time row answers its own date (R-BAL25);
+the row's date and never as ``occurs_on``.  A one-time row answers the day it was given (R-BAL25);
 a repeating row answers the occurrence its rule named, so the repeat writes no second
 row for it, and no occurrence index can refuse the day.
 

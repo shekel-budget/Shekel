@@ -11,9 +11,9 @@ module-level ``too-many-lines`` escape hatch having been withdrawn with it.  The
 340 lines of ``__table_args__`` came here verbatim: nothing reworded, reordered
 or dropped.  **The constraint that split was made for is the first member
 added since**: ``ck_transactions_template_row_needs_due_date`` (plan step
-X-bv-2, 2026-09-11; gone at step#1034, whose migration ``b7bf7238c785`` made
-``due_date`` NOT NULL), so the purity claim below is dated to the move and
-describes the 25 members that came across, not the tuple as it stands.
+X-bv-2, 2026-09-11; gone at step#1034), so the purity claim below is dated to
+the move and describes the 25 members that came across, not the tuple as it
+stands.
 
 **Why THIS seam.**  ``__table_args__`` is the one part of the model that is a
 VALUE rather than a declaration.  It names no attribute the class exposes, no

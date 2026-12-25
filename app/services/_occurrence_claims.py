@@ -105,10 +105,10 @@ class OccurrenceClaims(NamedTuple):
     means "this row answers no occurrence" (see ``Transaction.occurs_on``).
     Such a row cannot be compared against an occurrence at all, so the only
     claim it can make is the pre-R17 one: it holds the paycheck it sits in.
-    The one-time transfer, whose template has no rule, was
-    a writer of them until plan step ``balance:X-ci-1`` dated its birth (ruling
-    **R-BAL94**), and the ones born before it still stand.  The backfill
-    deliberately leaves NULL every row no occurrence claims.
+    A one-time item given no date writes one (step#6536), and its row takes the
+    day it shows once the item repeats (``one_off.state_the_days_shown``), so
+    that it claims a day and not a paycheck.  The backfill deliberately leaves
+    NULL every row no occurrence claims.
 
     **One such row claims nothing: the one that states** `$0.00` **of its own**
     (:func:`plans_nothing`, step#6530's Decision).  Read as holding the

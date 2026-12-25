@@ -14,9 +14,9 @@ row's SHAPE.**  A one-off is a rule-less definition plus its placed row
 and land there through the one act the template edit form calls
 (:mod:`app.services.definition_edit`, ruling **R-BAL36**); a typed figure
 corrects the definition's price IN PLACE and never detaches the row
-(**R-BAL29**, **R-BAL37**); a period move RE-PLACES the row on the target
-paycheck's start unless the owner had stated a day (**R-BAL33**), and on a card
-by whether the bill was bought (**ruling#2976**); and a moved due date
+(**R-BAL29**, **R-BAL37**); a period move keeps the day somebody gave the row, and
+one given none follows its paycheck (step#6536), but on a card by whether the
+bill was bought (**ruling#2976**); and a moved due date
 carries ``occurs_on`` with it (**R-BAL25**).  A RECURRING
 definition's row keeps every act it had: a typed figure or a period move
 detaches it (OWN, ``is_override``), because that is a statement about one

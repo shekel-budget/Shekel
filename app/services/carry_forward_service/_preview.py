@@ -147,9 +147,8 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
         beside_a_bill: Envelope-only.  True where the item is a bill in the
             target, so what rolls waits there on a line of its own
             (step#6530's Decision).
-        due_after: The date a PLACED row or transfer, or a repeating one on a card, is
-            left with (rulings **R-BAL33**, **R-BAL93**, **ruling#2976**,
-            **ruling#2991**), so the modal says which
+        due_after: The date a PLACED row or transfer, or a repeating one on a card,
+            shows once moved (**ruling#2976**, **ruling#2991**), so the modal says which
             rows keep their dates and which take new ones.  ``None`` for every
             other row, whose date the move does not write.
         payoff_says: Payoff-only.  Which payoff rows the batch cancels and which
@@ -779,8 +778,8 @@ def _build_transfer_plan(
     """Plan for a transfer: move whole.
 
     The mutating path delegates to ``transfer_service.update_transfer``
-    which moves the parent and both legs together.  A placed transfer is
-    re-placed there and can have nowhere to land
+    which moves the parent and both legs together.  What a placed transfer is
+    due once moved is decided there, and it can have nowhere to land
     (:func:`._context._transfer_dates`); the target period's ownership and
     ``is_override`` are both already validated upstream.
 

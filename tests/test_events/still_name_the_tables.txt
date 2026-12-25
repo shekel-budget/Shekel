@@ -7,40 +7,36 @@
 tests/_cards.py: reads the purchases on a balance's list, which the app works out
 tests/_events/_acts.py: the package itself, whose one bare writer this is
 tests/_events/_read.py: the package itself, whose one reader this is
-tests/_ledger_reads.py
 tests/_legacy_credit.py: plants the old Credit shapes, which nothing in the app writes any more
-tests/_money_moved.py
-tests/_records_oracle.py
-tests/_test_helpers/__init__.py
+tests/_test_helpers/__init__.py: hands on the names of the column builders and row readers its modules define
 tests/_test_helpers/_amount_bases_and_stubs.py: matches two bank lines no act could, for the books rule's own tests
-tests/_test_helpers/_anchors.py
 tests/_test_helpers/_migrations.py: steps the schema down through a migration of the payments' rule
 tests/_test_helpers/_salary_and_entries.py
 tests/_test_helpers/_settle_days_and_sides.py: builds the settle-day columns for tests of those columns, and the payment an old undo left
 tests/figures/cards.py: reads the purchases a card's statement charges, which the app works out
 tests/figures/controls/card_charge.py: adds a dollar straight to the tables, to show which figures move
-tests/figures/controls/loan_payment.py
-tests/figures/controls/planned_bill.py
+tests/figures/controls/loan_payment.py: adds a cent straight to the tables, to show which figures move
+tests/figures/controls/planned_bill.py: finds a bill with nothing recorded on it by SQL, to show which figures move
 tests/figures/controls/purchase_bank_day.py: moves a stored day straight in the tables, to show which figures move
-tests/figures/counts/accounts_with_no_bank_file.sql
-tests/figures/counts/bank_evidence.sql
-tests/figures/counts/day_pressed.sql
-tests/figures/counts/days_typed.sql
-tests/figures/counts/shapes.sql
+tests/figures/counts/accounts_with_no_bank_file.sql: counts how today's tables hold the records of a copy
+tests/figures/counts/bank_evidence.sql: counts how today's tables hold the records of a copy
+tests/figures/counts/day_pressed.sql: counts how today's tables hold the records of a copy
+tests/figures/counts/days_typed.sql: counts how today's tables hold the records of a copy
+tests/figures/counts/shapes.sql: counts how today's tables hold the records of a copy
 tests/figures/moves/a_paid_card_payment_asks_about_the_balance.py: reads the tables of the version before step#6528, which a run compares, and none after it
 tests/figures/moves/a_paid_page_opens_on_its_payment.py: reads the tables of the version before step#6229, which a run compares, and none after it
 tests/figures/moves/spending_counts_recorded_money.py: reads the tables of the version before step#6232, which a run compares, and none after it
 tests/figures/outstanding.py: reads the app's list of outstanding purchases, which carry a purchased_on
-tests/figures/plant.py
-tests/manual/measure_settled_derived_plan_reproduction.py
-tests/manual/move_hand_built_rows.py
-tests/manual/verify_statement_baseline.py
+tests/figures/plant.py: gives every stored payment and purchase a new number, to show that no figure rests on it
+tests/manual/measure_settled_derived_plan_reproduction.py: finds a copy's paid rows by SQL, to measure one migration
+tests/manual/move_hand_built_rows.py: rewrites tests that built rows by their columns, and names those columns
+tests/manual/verify_statement_baseline.py: reads every day a paid row keeps, a closed envelope's among them, as a second opinion beside the ledger
 tests/test_adversarial/test_hostile_qa/test_the_state_machine.py
 tests/test_events/test_building.py: counts the stored rows, to hold the package's acts to them
 tests/test_events/test_reading.py: changes one stored column at a time, to hold the package's readings to it
 tests/test_events/test_what_a_match_made.py: changes one stored fact at a time, to show each reading follows its own
 tests/test_events/test_who_may_name_the_tables.py: the names this list is about
-tests/test_figures/test_the_planted_changes.py
+tests/test_figures/test_the_planted_changes.py: checks that new numbers leave every stored row and match as they were
 tests/test_integration/test_loan_principal_settles.py
 tests/test_integration/test_posting_ledger_account_anchor_reconciliation/_helpers.py
 tests/test_integration/test_posting_ledger_cash_reconciliation/_helpers.py
@@ -52,7 +48,7 @@ tests/test_integration/test_transfer_settle_freeze/test_every_door.py
 tests/test_integration/test_transfer_settle_freeze/test_the_named_verb.py
 tests/test_integration/test_workflows/test_the_credit_workflow.py
 tests/test_integration/test_workflows/test_the_grid_and_balance.py
-tests/test_models/_production_ledger_tables_2026_12_16.py
+tests/test_models/_production_ledger_tables_2026_12_16.py: production's own columns, as they were read before a migration
 tests/test_models/test_a_cards_cash_back_one_offs_migration/_helpers.py: tests a migration, and plants the rows it finds
 tests/test_models/test_a_cards_cash_back_one_offs_migration/test_the_downgrade.py: tests a migration, and plants the rows it finds
 tests/test_models/test_a_cards_cash_back_one_offs_migration/test_the_upgrade.py: tests a migration, and plants the rows it finds
@@ -73,13 +69,13 @@ tests/test_models/test_a_transfer_side_s_record_follows_its_status.py: tests the
 tests/test_models/test_amount_ownership/_helpers.py: lays the columns whose constraints this package tests
 tests/test_models/test_an_act_can_record_the_transfer_it_made_migration.py: tests a migration, and plants the rows it finds
 tests/test_models/test_an_entry_keeps_its_forms_key.py: tests the form key's column, its index and its migration
-tests/test_models/test_cc5_1_movement_account_key.py
+tests/test_models/test_cc5_1_movement_account_key.py: tests the migration that gave a movement an account of its own
 tests/test_models/test_cc5_4a2_member_rekey.py: tests a migration, and plants the rows it finds
 tests/test_models/test_cc5_4a4_deleted_row_takes_no_money.py: tests the triggers that keep money out of a deleted row
 tests/test_models/test_cc5_4a4_row_keeps_its_movements.py: tests the keys that keep a row's payments when it is deleted
 tests/test_models/test_clearing_link_schema.py: tests the link's columns and keys
 tests/test_models/test_computed_properties.py: tests what the settle day's own column refuses
-tests/test_models/test_deleted_row_arms.py
+tests/test_models/test_deleted_row_arms.py: tests the triggers that keep money out of a deleted row
 tests/test_models/test_entry_and_companion_schema.py: tests the table's constraints, defaults and lengths
 tests/test_models/test_filed_at_import_migration.py: tests a migration, and plants the rows it finds
 tests/test_models/test_movement_figure_source.py: tests the migration that told who stated a figure by how its day is known
@@ -91,14 +87,14 @@ tests/test_models/test_statement_import_schema.py: tests the statement tables' c
 tests/test_models/test_statement_match_schema/_helpers.py: builds the rows whose constraints this package tests
 tests/test_models/test_statement_match_schema/test_the_account.py: tests the matches' keys
 tests/test_models/test_statement_match_schema/test_the_audit_and_the_columns.py: tests the matches' columns and their audit
-tests/test_models/test_statement_match_schema/test_the_bank_lines.py
+tests/test_models/test_statement_match_schema/test_the_bank_lines.py: tests the key that keeps a match's bank lines, and its migration
 tests/test_models/test_statement_match_schema/test_the_creations.py: tests the keys of what a match created
-tests/test_models/test_statement_match_schema/test_the_subjects.py
+tests/test_models/test_statement_match_schema/test_the_subjects.py: tests the keys that hold a match to what it names
 tests/test_models/test_the_card_payments_cutover/test_the_conversion.py: tests a migration, and plants the rows it finds
-tests/test_models/test_the_card_payments_cutover/test_the_refusals.py
+tests/test_models/test_the_card_payments_cutover/test_the_refusals.py: tests a migration, and plants the rows it finds
 tests/test_models/test_the_carry_link_schema.py: tests the carry link's keys, on rows given a day and no payment
 tests/test_models/test_the_existing_carries_are_rebuilt_migration.py: tests a migration, and plants the rows it finds
-tests/test_models/test_the_old_credit_cutover/_helpers.py
+tests/test_models/test_the_old_credit_cutover/_helpers.py: tests a migration, and plants the rows it finds
 tests/test_models/test_the_old_credit_cutover/test_the_conversion.py: tests a migration, and plants the rows it finds
 tests/test_models/test_the_old_credit_cutover/test_the_refusals.py: tests a migration, and plants the rows it finds
 tests/test_models/test_the_old_credit_shape_goes.py: tests a migration, and plants the rows it finds
@@ -152,7 +148,6 @@ tests/test_routes/test_full_edit_settle_door/test_the_dropdown_settle.py
 tests/test_routes/test_full_edit_settle_door/test_the_transaction_patch.py
 tests/test_routes/test_grid/test_create.py
 tests/test_routes/test_grid/test_settle_day.py
-tests/test_routes/test_grid/test_subtotals.py
 tests/test_routes/test_grid_entries/_helpers.py
 tests/test_routes/test_grid_regression.py
 tests/test_routes/test_mark_paid_entries.py
@@ -180,7 +175,7 @@ tests/test_routes/test_transfers/test_ad_hoc.py
 tests/test_routes/test_transfers/test_instance.py
 tests/test_routes/test_undo_payment_on_the_card.py
 tests/test_scripts/test_integrity_check/test_the_consistency_checks.py: breaks stored rows on purpose, for the integrity checks to find
-tests/test_scripts/test_schema_parity.py
+tests/test_scripts/test_schema_parity.py: renames a constraint of this table, to see that no drift is reported
 tests/test_services/test_a_card_purchase_waits_for_its_tick.py: links a dated purchase to a balance, which checking's list never does
 tests/test_services/test_a_transfer_side_s_record_is_written_by_the_transfer_arm.py: tests which side link, label and row each side's record is stored with
 tests/test_services/test_amount_source/test_the_door_loads_what_it_prices.py: tests which tables the app's loads read, given lists the case loaded first
@@ -274,4 +269,4 @@ tests/test_services/test_transfer_service/test_the_edit_door.py: checks that an 
 tests/test_services/test_transfer_service/test_the_settled_figure.py: tests the two columns a transfer stores its figure in
 tests/test_services/test_transfer_side_days.py: gives the rule for a transfer's two days a day of each kind, and stores no row
 tests/test_services/test_user_write_lock.py: checks that a request reads this table only after it takes the owner's lock
-tests/test_utils/test_archive_helpers.py
+tests/test_utils/test_archive_helpers.py: closes a transfer by writing its row, in a status no door gives one

@@ -317,7 +317,7 @@ class TestTheMovementRefusalJudgesALoanByItsStart:
                 reject_movement_before_books_open(loan.id, _ORIGINATED)
 
             assert str(refused.value) == (
-                "Money cannot have moved on 2026-01-01: this loan started on "
+                "Money cannot have moved on 2026-01-01: Test Loan started on "
                 "2026-01-01 owing $5,000.00, and that is what it owed at the "
                 "end of its first day -- so anything that moved by then is "
                 "already inside it.  Date it after 2026-01-01."
@@ -360,7 +360,7 @@ class TestTheMovementRefusalJudgesALoanByItsStart:
             loan = _loan_with_a_late_record(db, seed_user)
 
             with pytest.raises(
-                ValidationError, match=r"this loan started on 2026-01-01",
+                ValidationError, match=r"Test Loan started on 2026-01-01",
             ):
                 create_settled_transfer(
                     seed_user, db.session, seed_user["account"], loan,
@@ -412,12 +412,13 @@ class TestEachStartsRefusalNamesItsOwnDoor:
             db.session.rollback()
 
             assert str(refused.value) == (
-                "Money cannot have moved on 2026-03-20: this loan is not set "
+                "Money cannot have moved on 2026-03-20: Not Set Up is not set "
                 "up yet, so its books open on 2026-03-20, and the balance they "
                 "open with is the closing balance for that day -- so anything "
                 "that moved by then is already inside it.  Set up the loan on "
                 "its own page, entering the day it started as its origination "
-                "date: its books then start on that day."
+                "date: its books then start on that day.  Nothing was saved.  "
+                "The payment is Checking to Not Set Up."
             )
             assert not all_events()
 
@@ -441,9 +442,10 @@ class TestEachStartsRefusalNamesItsOwnDoor:
                 reject_movement_before_books_open(account.id, _RECORDED)
 
             assert str(refused.value) == (
-                "Money cannot have moved on 2026-03-20: this account's books "
+                "Money cannot have moved on 2026-03-20: Cash's books "
                 "open on 2026-03-20 holding $1,000.00, and that figure is the "
                 "closing balance for its own day -- so anything that moved by "
-                "then is already inside it.  Restate the account's opening to "
-                "an earlier day if the records really do start before it."
+                "then is already inside it.  Date it after 2026-03-20, or restate "
+                "that opening to an earlier day if the records really do start "
+                "before it."
             )

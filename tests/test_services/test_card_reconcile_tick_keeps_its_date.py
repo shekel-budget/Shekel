@@ -638,8 +638,9 @@ class TestAPaymentOnTheCardsBooks:
 
         Checking's side would borrow Jan 5, inside that account's opening, so the
         settle refuses it, naming the day, as it refuses Jan 5 stated from any door;
-        nothing is written.  The control: ticked, dated Jan 20 on both.  That such a
-        transfer can be made at all is finding#3050.
+        nothing is written.  The control: ticked, dated Jan 20 on both.  An unpaid
+        payment may keep that date, as an overdue one (finding#3050): the refusal names
+        the account and the payment.
         """
         card = _card(seed_user)
         late = create_account_via_service(
@@ -662,7 +663,11 @@ class TestAPaymentOnTheCardsBooks:
         db.session.commit()
         _true_up(card, "0.00", _JAN_20)
 
-        with pytest.raises(ValidationError, match="Money cannot have moved on 2026-01-05"):
+        with pytest.raises(
+            ValidationError,
+            match="Money cannot have moved on 2026-01-05: Second Checking's books open on "
+                  ".*The payment is Extra to the Visa",
+        ):
             _tick(_statement(seed_user, card), transfers={transfer.id})
         db.session.rollback()
         db.session.expire_all()

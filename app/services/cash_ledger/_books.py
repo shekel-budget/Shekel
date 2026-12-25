@@ -98,7 +98,7 @@ from sqlalchemy import func, text
 
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.account import AccountAnchorHistory
+from app.models.account import Account, AccountAnchorHistory
 from app.utils.balance_predicates import owner_declared_clause
 # The ONE comparison every refusal below asks, and re-exported through
 # ``cash_ledger`` under its old name; it lives in a pure leaf since plan step
@@ -170,8 +170,8 @@ def reject_movement_before_books_open(
         day: The civil day the movement's cash moved.
         remedy: What the act's own door offers beside restating the opening, a
             sentence said last: a payment's, on a card
-            (``transaction_service._card_day.past_the_opening``).  Empty where
-            the door has none.
+            (``transaction_service._card_day.past_the_opening``), or a transfer's
+            (``status_seam._side``).  Empty where the door has none.
 
     Raises:
         ValidationError: When *day* is on or before the day the account's
@@ -220,14 +220,18 @@ def reject_movement_before_books_open(
     # so no pending terms row can hide from this read.
     with db.session.no_autoflush:
         start = required_books_start(account_id)
-    if books_hold(start.opened_on, day):
-        return
-    refusal = _movement_refusal(start, day)
+        if books_hold(start.opened_on, day):
+            return
+        name = db.session.get(Account, account_id).name
+    refusal = _movement_refusal(name, start, day)
     raise ValidationError(f"{refusal}  {remedy}" if remedy else refusal)
 
 
-def _movement_refusal(start: BooksStart, day: date) -> str:
+def _movement_refusal(name: str, start: BooksStart, day: date) -> str:
     """Return the sentence refusing money moved on *day*, before *start* holds it.
+
+    **It names the account** (finding#3050): a transfer moves money in two, and a tick
+    on one account's list can be refused by the other's opening.
 
     Three sentences because the three starts (:class:`BooksStartKind`) have
     three remedies, and each sentence names the one door that can act on it.
@@ -245,16 +249,17 @@ def _movement_refusal(start: BooksStart, day: date) -> str:
     page, which refuses one (``account_resolver.holds_anchored_cash``).
 
     Args:
+        name: The account's name.
         start: Where the account's books start, which does not hold *day*.
         day: The refused day.
 
     Returns:
-        The refusal, naming both days, and the figure the start holds for an
-        opening the owner can restate and for a loan's terms.
+        The refusal, naming the account and both days, and the figure the start
+        holds for an opening the owner can restate and for a loan's terms.
     """
     if start.kind is BooksStartKind.LOAN_TERMS:
         return (
-            f"Money cannot have moved on {day.isoformat()}: this loan started "
+            f"Money cannot have moved on {day.isoformat()}: {name} started "
             f"on {start.opened_on.isoformat()} owing ${start.figure:,.2f}, and "
             "that is what it owed at the end of its first day -- so anything "
             "that moved by then is already inside it.  Date it after "
@@ -262,7 +267,7 @@ def _movement_refusal(start: BooksStart, day: date) -> str:
         )
     if start.kind is BooksStartKind.LOAN_NOT_SET_UP:
         return (
-            f"Money cannot have moved on {day.isoformat()}: this loan is not "
+            f"Money cannot have moved on {day.isoformat()}: {name} is not "
             f"set up yet, so its books open on {start.opened_on.isoformat()}, "
             "and the balance they open with is the closing balance for that "
             "day -- so anything that moved by then is already inside it.  Set "
@@ -270,12 +275,12 @@ def _movement_refusal(start: BooksStart, day: date) -> str:
             "origination date: its books then start on that day."
         )
     return (
-        f"Money cannot have moved on {day.isoformat()}: this account's books "
+        f"Money cannot have moved on {day.isoformat()}: {name}'s books "
         f"open on {start.opened_on.isoformat()} holding "
         f"${start.figure:,.2f}, and that figure is the closing balance "
         "for its own day -- so anything that moved by then is already inside "
-        "it.  Restate the account's opening to an earlier day if the records "
-        "really do start before it."
+        f"it.  Date it after {start.opened_on.isoformat()}, or restate that "
+        "opening to an earlier day if the records really do start before it."
     )
 
 

@@ -7,9 +7,6 @@ from datetime import datetime as _real_datetime
 from ._prices_and_rules import priced_alone
 
 
-_UNSET_SETTLED_ON = object()
-
-
 def settle_instant_on(day):
     """Return a deterministic event instant on a given civil date (noon UTC).
 
@@ -35,20 +32,13 @@ def settle_instant_on(day):
     return _real_datetime.combine(day, time(12, 0), tzinfo=timezone.utc)
 
 
-def default_settle_day(period, status_id):
-    """Return the settle day a BARE-built fixture row takes for *status_id*.
+def default_settle_day(period):
+    """Return the day a paid row's money moved where the test names none.
 
-    **One statement of the rule, for the two bare ``Transaction`` builders that
-    need it** (:func:`add_txn` and ``test_calendar_service/_helpers.py``'s module-local
-    twin).  A row built in a settled status must carry a settle day -- a settled
-    row without one is the state
-    :func:`app.utils.balance_predicates.settled_day` refuses -- and the day is
-    the pay period's ``start_date``, because that is precisely what every reader
-    derived for such a row before plan step X-f1: these builders never set
-    ``paid_at``, so ``to_display_civil_date(None, period.start_date)`` answered
-    the period start.  Stamping ``display_today()`` for every row instead would
-    silently move that cash to today and re-date whatever figure the fixture
-    was built to grade.
+    The pay period's ``start_date``: the day every hand-computed figure in the suites that
+    use :func:`add_txn` was written against.  ``display_today()`` for every row instead
+    would silently move that cash to today and re-date whatever figure the fixture was
+    built to grade.
 
     **In a paycheck still to come it is today** (step#6465): what the app writes
     when a later paycheck's bill is marked Paid, where the period's start is a
@@ -57,19 +47,14 @@ def default_settle_day(period, status_id):
 
     Args:
         period: The :class:`~app.models.pay_period.PayPeriod` the row sits in.
-        status_id: The ``ref.statuses.id`` the row is built in.
 
     Returns:
-        ``period.start_date``, or today where that is earlier, for a settled
-        status; ``None`` for any other.
+        ``period.start_date``, or today where that is earlier.
     """
     # pylint: disable=import-outside-toplevel  -- same circular-dep
     # avoidance as the loan helpers in ``_loans.py``.
-    from app.utils.balance_predicates import settled_status_ids
     from app.utils.dates import display_today
 
-    if status_id not in settled_status_ids():
-        return None
     return min(period.start_date, display_today())
 
 
@@ -329,8 +314,7 @@ def settle_day_columns(settled_on, basis=None):
     ``IntegrityError`` at flush rather than a row.  (Its twin for the RECORD,
     ``settlement_columns``, laid the row's own ``settled_amount`` /
     ``settled_basis_id`` until plan step ``balance:X-bi-4b-2`` deleted those
-    columns; the record is the covering movement
-    :func:`cover_bare_settled_row` writes.)
+    columns; the record is the payment :func:`tests._events.paid` makes.)
 
     Every bare builder goes through this rather than spelling the pair, for the
     reason the app has ONE writer for it

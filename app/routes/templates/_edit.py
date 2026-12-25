@@ -54,7 +54,7 @@ from app.services import (
     template_amount_service,
 )
 from app.services.balance_at import BalanceContext
-from app.services.card_cash_back_item import is_a_cash_back_item
+from app.services.card_item import CARD_ITEM_WORDS, item_kind_of
 from app.services.recurring_definition import rows_an_edit_adds
 from app.utils.dates import display_today
 
@@ -74,40 +74,50 @@ TXN_TEMPLATE_KIND = RecurrenceConflictKind(
 )
 
 
-#: Why the definition's own doors refuse a card's Cash back item (step#1038,
-#: ruling#5568).  Formatted with the item's name, which the owner may have
-#: changed.  The item is what every redemption on its card is an entry under,
-#: so it stays on its card, stays spending whose entries are money back
-#: (ruling#5812) and never repeats, and it goes with its last row (ruling
-#: R-BAL27); what may change about it, its name and category, changes from one
-#: of its rows on the grid (ruling R-BAL23).
-CASH_BACK_ITEM_HAS_NO_FORM = (
-    "'{name}' is your card's Cash back item, which holds the cash back the "
-    "card has redeemed, so it stays on its card, never repeats, and goes when "
-    "its last row is deleted. Rename it or give it a category from one of its "
-    "rows on the grid."
+#: Why the definition's own doors refuse one of a card's own items (step#1038,
+#: ruling#5568; step#1247).  Formatted with the item's name, which the owner
+#: may have changed, and its kind's words (``CARD_ITEM_WORDS``).  The item is
+#: what the card's money of that kind is entries under, so it stays on its
+#: card, stays spending (ruling#5812) and never repeats, and it goes with its
+#: last row (ruling R-BAL27); what may change about it, its name and category,
+#: changes from one of its rows on the grid (ruling R-BAL23).
+CARD_ITEM_HAS_NO_FORM = (
+    "'{name}' is your card's {item} item, which holds the {money} the card "
+    "has {done}, so it stays on its card, never repeats, and goes when its "
+    "last row is deleted. Rename it or give it a category from one of its rows "
+    "on the grid."
 )
 
 
-def cash_back_item_refusal(template: TransactionTemplate) -> "Response | None":
-    """Return the refusal of this door for a card's Cash back item, else ``None``.
+def card_item_refusal(template: TransactionTemplate) -> "Response | None":
+    """Return the refusal of this door for one of a card's own items, else ``None``.
 
     Asked first by every door here that could move the item off its card,
-    make it income, give it a repeat or archive it (step#1038): its edit
-    form and save, its archive, and its delete, which would archive an item
-    holding history.  The grid's popover offers no *Make this repeat* for one
-    of its rows, so this is reached only by a typed address or a stale page.
+    make it income, give it a repeat, change what happens to its money left
+    over or archive it (step#1038): its edit form and save, the words under an
+    expense's name on the Recurring page, its archive, and its delete, which
+    would archive an item holding history.  The grid's popover offers no *Make
+    this repeat* for one of its rows, so this is reached only by a typed address
+    or a stale page.
 
     Args:
         template: The definition, owner-checked by the route.
 
     Returns:
-        A redirect to the grid carrying :data:`CASH_BACK_ITEM_HAS_NO_FORM`, or
-        ``None`` when *template* is no card's Cash back item.
+        A redirect to the grid carrying :data:`CARD_ITEM_HAS_NO_FORM`, or
+        ``None`` when *template* is no card's own item.
     """
-    if not is_a_cash_back_item(template.id):
+    kind = item_kind_of(template.id)
+    if kind is None:
         return None
-    flash(CASH_BACK_ITEM_HAS_NO_FORM.format(name=template.name), "warning")
+    words = CARD_ITEM_WORDS[kind]
+    flash(
+        CARD_ITEM_HAS_NO_FORM.format(
+            name=template.name, item=words.name, money=words.money,
+            done=words.done,
+        ),
+        "warning",
+    )
     return redirect(url_for("grid.index"))
 
 
@@ -350,9 +360,9 @@ def save_the_edit(
 
 
 __all__ = [
-    "CASH_BACK_ITEM_HAS_NO_FORM",
+    "CARD_ITEM_HAS_NO_FORM",
     "TXN_TEMPLATE_KIND",
-    "cash_back_item_refusal",
+    "card_item_refusal",
     "save_the_edit",
     "stale_edit",
 ]

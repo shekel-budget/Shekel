@@ -8,13 +8,12 @@ from decimal import Decimal
 from sqlalchemy import text
 
 from app.extensions import db
+from tests._events import bought
 from tests._test_helpers import (
     create_account_of_type,
-    figure_source_columns,
     generate_row_of,
     make_expense_template,
     open_owner_calendar,
-    settle_day_columns,
 )
 from app.models.account import Account
 from app.models.transfer import Transfer
@@ -137,7 +136,6 @@ class _TestTheReconcileRouteMembers:
             definition on *account* (:func:`generate_row_of`, plan step
             balance:X-cf-4).
         """
-        from app.models.transaction_entry import TransactionEntry
         from tests._cards import add_card
 
         template = make_expense_template(
@@ -150,17 +148,11 @@ class _TestTheReconcileRouteMembers:
         )
 
         for amount, purchased_on, on_card, settled_on in entries:
-            db.session.add(TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id,
-                account_id=card.id if on_card else txn.account_id,
-                owner_id=txn.user_id,
-                user_id=seed_user["user"].id,
-                amount=Decimal(amount),
+            bought(
+                txn, Decimal(amount), purchased_on,
+                account=card if on_card else None, bank_day=settled_on,
                 description="Test purchase",
-                purchased_on=purchased_on,
-                **settle_day_columns(settled_on),
-            ))
+            )
         db.session.commit()
         return txn
 
@@ -256,8 +248,8 @@ def _override_account_anchor(db_session, account, pay_period, anchor_balance):
 _CLEARED_PURCHASE_DAY = date(2026, 1, 15)
 
 
-def _add_cleared_debit_entry(db_session, *, txn, user_id, amount):
-    """Add a CLEARED, DEBIT :class:`TransactionEntry` to ``txn``.
+def _add_cleared_debit_entry(txn, amount):
+    """Record a purchase on ``txn`` that the bank has taken.
 
     These are the entries that produce the F-009 / CRIT-01 silent-
     degrade gap: pre-Commit-5 the entry-aware reduction would not run
@@ -265,18 +257,10 @@ def _add_cleared_debit_entry(db_session, *, txn, user_id, amount):
     amount (already in the anchor) would be implicitly subtracted a
     second time off the projection.
     """
-    from app.models.transaction_entry import TransactionEntry  # pylint: disable=import-outside-toplevel
-
-    db_session.add(TransactionEntry(
-        **figure_source_columns(),
-        transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-        user_id=user_id,
-        amount=amount,
+    bought(
+        txn, amount, _CLEARED_PURCHASE_DAY, bank_day=_CLEARED_PURCHASE_DAY,
         description="Cleared purchase",
-        purchased_on=_CLEARED_PURCHASE_DAY,
-        **settle_day_columns(_CLEARED_PURCHASE_DAY),
-    ))
-    db_session.flush()
+    )
 
 
 # ── Cash Detail: merged-page context contract (Fable 5 rebuild) ─────

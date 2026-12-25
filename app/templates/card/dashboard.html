@@ -6,8 +6,8 @@
 {# A credit card's own page (step#1035; rulings #5541, #5542, #5543, #5671
    and #5674): the short-statement warnings above everything, the band (what
    the card owes and the payment that pays it, the latest statement's chips,
-   the day path), then this cycle's purchases beside the Payment, Cash back
-   and Card terms summaries, and full width the anchored-cash cards a card
+   the day path), then this cycle's purchases beside the Payment, Cash back,
+   Interest and Card terms summaries, and full width the anchored-cash cards a card
    shares with checking: Outstanding purchases, Outstanding difference and Balance
    history.  Every region whose figures move with the card's balance is
    redrawn on balanceChanged, each from its own fragment, which the cash
@@ -16,7 +16,7 @@
    Context (card.dashboard): card_band_context's keys (account, figures,
    hero, owed_today, statement, chart_json); card_page_context's (card_terms,
    card_term_versions, terms_form, card_aprs, card_apr_today, card_payment,
-   card_rewards, card_cash_back_check, card_redeem_today,
+   card_rewards, card_cash_back_check, card_redeem_today, card_interest,
    card_statements_due, card_plan_from); the reconcile panel's; and
    ``history`` and ``books_difference``, each under one name for the reason
    cash_detail.html gives. #}
@@ -58,12 +58,12 @@
   {% include "card/_band.html" %}
 </div>
 
-{# ── This cycle's purchases beside the Payment, Cash back and Card terms summaries
-   (ruling#5671's picked direction; ruling#5674), stacked on a phone.  The
+{# ── This cycle's purchases beside the Payment, Cash back, Interest and Card terms
+   summaries (ruling#5671's picked direction; ruling#5674), stacked on a phone.  The
    purchases are their own region, redrawn on balanceChanged, and so are the
    Cash back card's figures, inside it (step#1038: a purchase ticked posted
-   earns that day); the Payment and Card terms summaries do not move with the
-   balance, and the terms box holds the one partial swap (an Edit's form), so
+   earns that day), and the Interest card's; the Payment and Card terms
+   summaries do not move with the balance, and the terms box holds the one partial swap (an Edit's form), so
    the row itself is never swapped.
 
    A dormant card has no cycle, so no purchases: its wide column holds the
@@ -84,6 +84,7 @@
   <div class="col-12 col-lg-5 d-flex flex-column gap-3">
     {% include "accounts/_card_payment.html" %}
     {% include "accounts/_card_rewards.html" %}
+    {% include "accounts/_card_interest.html" %}
     {% include "accounts/_card_terms.html" %}
   </div>
   {% else %}

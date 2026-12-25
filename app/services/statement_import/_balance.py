@@ -59,9 +59,10 @@ existed this reported "covered" over a `$150.00` hole.  A balance on the day its
 own file states (:mod:`._stated_day`) is the bank's for that day whatever lines
 go, so it stays, and a line missing between two of them shows as the difference
 of a checkpoint.  **A line removed on its own leaves its imports standing**, so
-each that showed it stops covering the line's day (:mod:`._coverage`,
-**ruling#5438**): the gap, not a release, is what keeps every balance, a stated
-one included, from being walked across the day without the line.
+each that showed it stops covering the line's day
+(:mod:`app.services.bank_file_coverage`, **ruling#5438**): the gap, not a
+release, is what keeps every balance, a stated one included, from being walked
+across the day without the line.
 
 Services-boundary discipline: no Flask import, no clock read.  It queries, which
 is this package's shape (:mod:`._identity`, :mod:`._anchor`) and for the same
@@ -85,9 +86,13 @@ from app.models.statement_import import (
     StatementImport,
     StatementLineSighting,
 )
+from app.services.bank_file_coverage import (
+    coverage_by_import,
+    covered_runs,
+    merged_runs,
+)
 
 from ._adapters import exact_balance_day_source_ids
-from ._coverage import coverage_by_import
 from ._evidence import StandingFigure, evidence_among
 
 _ZERO_MONEY = Decimal("0.00")
@@ -437,84 +442,6 @@ def _strongest_then_latest(
     )
 
 
-def covered_runs(account_id: int) -> "list[tuple[date, date]]":
-    """Return the days this account's imports cover, merged into contiguous runs.
-
-    Args:
-        account_id: The account whose imports to read.
-
-    Returns:
-        ``[(first_day, last_day), ...]`` ascending and disjoint, with
-        overlapping or ADJACENT stretches merged into one run.  Two runs in the
-        list are therefore separated by at least one day no import covers.
-
-    **What an import covers is its declared window, less each day it stopped
-    covering** (:func:`~._coverage.coverage_by_import`, **ruling#5438**): a
-    line removed on its own takes its day out of every window that showed it,
-    until a file whose window holds that day is imported.  Without that, the
-    windows went on saying the day was fully described without the line, and a
-    balance placed before the day was walked across it (the adversarial
-    review's H1: 29.19 on 03-06 where the bank said 19.19).
-
-    **Adjacent counts as contiguous** -- a window ending on the 4th and one
-    starting on the 5th leave no day unimported between them -- which is what
-    makes a run's interior a stretch the recorded lines fully describe.
-
-    **Coverage is the window each import DECLARES, for as long as the import
-    exists** (ruling **R-BAL71**, amending **R-BAL53**; plan step
-    ``bank_import:X-f6b-1``): a CSV declares its first..last line day, and a
-    source that states its own range declares that, so a quiet day inside it
-    is covered and a file showing no line still covers its range.  **No
-    import is excluded for owning no line**, and the gate that excluded one
-    was scaffolding around a defect the sighting relation removed.  An
-    adversarial review reproduced that defect end to end on 2026-08-24: a
-    re-import of an identical file recorded zero fresh lines while keeping
-    the full span, deleting the import that owned the lines took them and
-    left the re-import's span claiming 28 unimported days, and the walk
-    reported ``$1,000.00`` where the truth was ``$850.00``.  Under the
-    sighting relation the re-import SIGHTED those lines, so deleting the
-    first import removes nothing they rested on: an import's deletion takes
-    only the lines no other import sighted.  What a surviving window claims
-    is therefore ITS OWN evidence -- the lines it sighted, and the quiet days
-    it declared -- never a line only the deleted import showed; where the
-    survivor did not sight a line the deleted import alone held inside its
-    window (a same-source disappearance, or a second source that missed
-    it), the window stands on what the survivor said, which is what a
-    declared window means.
-    """
-    return _merged_runs(
-        piece
-        for coverage in coverage_by_import(account_id)
-        for piece in coverage.pieces
-    )
-
-
-def _merged_runs(
-    windows: "Iterable[tuple[date, date]]",
-) -> "list[tuple[date, date]]":
-    """Return *windows* merged into contiguous runs, ascending and disjoint.
-
-    THE merge rule, for the two readers that differ in WHICH imports they
-    hold: :func:`covered_runs`, every import's as the record stands, and
-    :func:`placements_of`, those that stood when one figure was placed.  Both
-    hand it what each import covers now
-    (:func:`~._coverage.coverage_by_import`), never its declared window.
-
-    Args:
-        windows: ``(first day, last day)`` pairs, in any order.
-
-    Returns:
-        The runs; overlapping and ADJACENT windows are one.
-    """
-    runs: "list[tuple[date, date]]" = []
-    for start, end in sorted(windows):
-        if runs and start <= runs[-1][1] + _ONE_DAY:
-            runs[-1] = (runs[-1][0], max(runs[-1][1], end))
-        else:
-            runs.append((start, end))
-    return runs
-
-
 @dataclass(frozen=True)
 class Placement:
     """One figure whose day was worked out, and the days it rests on.
@@ -563,7 +490,7 @@ def placements_of(
 
     The stretch is read off what the imports up to and including the one that
     placed the level cover, in the order they ran
-    (:func:`~._coverage.coverage_by_import`): the record as it stood when the
+    (:func:`coverage_by_import`): the record as it stood when the
     figure was worked out.  **A day one of them has stopped covering since**
     (**ruling#5438**) is read as uncovered here too.  For a placement worked out
     after the removal that is the record as it stood, so a line re-imported
@@ -607,7 +534,7 @@ def placements_of(
         placements.append(Placement(level=level, rests_from=next(
             (
                 first
-                for first, last in _merged_runs(
+                for first, last in merged_runs(
                     piece
                     for act in acts[:through[level.statement_import_id]]
                     for piece in act.pieces

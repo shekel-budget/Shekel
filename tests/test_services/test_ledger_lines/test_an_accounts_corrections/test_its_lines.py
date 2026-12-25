@@ -6,12 +6,11 @@ from collections import Counter
 from datetime import timedelta
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import LedgerAccountKindEnum, StatusEnum
+from app.enums import LedgerAccountKindEnum
 from app.extensions import db as _db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.scenario import Scenario
-from app.services import status_seam, transaction_service
+from app.services import transaction_service
 from app.services.ledger_lines import (
     account_counter_key,
     chart_record_type,
@@ -22,8 +21,8 @@ from app.services.ledger_lines import (
 # its account door); these cases reach it by name, as ``test_the_target_rules.py``
 # reaches the account half's rules, rather than asking for a re-export that would
 # exist only for a test.
-from app.services.settle_day_writer import record_settle_day
 from app.utils.dates import display_today, to_display_date
+from tests._events import reopened
 from tests._ledger_reads import (
     account_net,
     filed_period_id,
@@ -192,12 +191,9 @@ class TestTheCorrectionsBookTheAssertedBalance:
                 trueup_lines, account, scenario_id,
             ) == Decimal("50.00"), "CONTROL: the true-up before the revert"
 
-            # The revert goes through the ONE status door (plan step X-bi-3a):
-            # the settle wrote a covering movement that carries the money, and
-            # only the seam's revert releases it.
-            status_seam.apply_status_change(
-                txn, ref_cache.status_id(StatusEnum.PROJECTED),
-            )
+            # The settle wrote a movement that carries the money, and only an
+            # undo releases it.
+            reopened(txn)
             _db.session.commit()
 
             assert account_net(
@@ -238,10 +234,7 @@ class TestTheCorrectionsBookTheAssertedBalance:
                 trueup_lines, account, scenario_id,
             ) == Decimal("50.00"), "CONTROL: the true-up before the revert"
 
-            # The revert goes through the ONE status door (plan step X-bi-3a).
-            status_seam.apply_status_change(
-                txn, ref_cache.status_id(StatusEnum.PROJECTED),
-            )
+            reopened(txn)
             _settle_expense(
                 seed_user, account, "150.00",
                 origin + timedelta(days=1),
@@ -424,11 +417,11 @@ class TestEachScenarioAndALoan:
             _db.session.flush()
             account = _make_account_as_created(seed_user, "500.00")
             origin = _origin_day(account)
-            txn = create_settled_cash_transaction(
+            create_settled_cash_transaction(
                 seed_user, seed_user["bootstrap_period"],
                 Decimal("40.00"), account=account, scenario=what_if,
+                settled_on=origin + timedelta(days=1),
             )
-            record_settle_day(txn, an_entered_day(origin + timedelta(days=1)))
             _db.session.commit()
 
             assert account_net(

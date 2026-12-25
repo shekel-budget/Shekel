@@ -36,9 +36,10 @@ Module map:
 * :mod:`app.routes.card._terms_form` -- what the terms form holds and says,
   blank, filled in, or sent back by a refused save (step#6149).
 * :mod:`app.routes.card._page` -- what the card's page shows of its terms,
-  payment and short statements.
-* :mod:`app.routes.card.dashboard` -- the card's own page, its band's refresh
-  and the hero the anchor editor reverts to.
+  payment, cash back, interest and short statements.
+* :mod:`app.routes.card.dashboard` -- the card's own page, the refreshes of its
+  band, its purchases and its Interest section, and the hero the anchor editor
+  reverts to.
 """
 
 # Re-export ``card_bp`` from the leaf declaration module so ``app/__init__.py``

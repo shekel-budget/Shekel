@@ -15,12 +15,11 @@ from app.enums import LoanAnchorSourceEnum, StatusEnum, TxnTypeEnum
 from app.models.ref import Status, TransactionType
 from app.services.cash_ledger import contributions_by_key
 from app.services.row_valuation import settled_contribution
+from tests._events import paid
 from tests._test_helpers import (
     amount_basis_for,
-    cover_bare_settled_row,
     one_off_row_of,
     priced_alone,
-    settle_day_columns,
 )
 
 
@@ -253,7 +252,6 @@ class TestEffectiveAmount:
         (is_settled=True) when actual_amount is set.
         """
         with app.app_context():
-            done_id = ref_cache.status_id(StatusEnum.DONE)
             expense_type = (
                 db.session.query(TransactionType)
                 .filter_by(name="Expense").one()
@@ -269,14 +267,7 @@ class TestEffectiveAmount:
                 transaction_type_id=expense_type.id,
                 category_id=seed_user["categories"]["Rent"].id,
             )
-            txn.status_id = done_id
-            # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-            # record is the covering movement written after the flush (X-bi-4b-2).
-            for _column, _value in settle_day_columns(seed_periods[0].start_date).items():
-                setattr(txn, _column, _value)
-            db.session.flush()
-            # The record's home is the covering movement (X-bi-4b-1).
-            cover_bare_settled_row(db.session, txn, "500.00", submitted="487.00")
+            paid(txn, on=seed_periods[0].start_date, amount=Decimal("487.00"))
 
             assert settled_contribution(txn) == Decimal("487.00")
 

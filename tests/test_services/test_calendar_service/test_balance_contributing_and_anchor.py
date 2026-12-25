@@ -14,8 +14,7 @@ from app.services import balance_at, calendar_service
 from app.services.balance_at import BalanceContext
 from app.services.balance_at import _context as resolution_context
 from app.services.calendar_service import CalendarAccountNotResolvableError
-
-from ._helpers import _add_transaction
+from tests._test_helpers import add_txn
 
 
 # ── F-3 / W-065 balance-contributing predicate ─────────────────────
@@ -50,15 +49,13 @@ class TestBalanceContributingPredicate:
         """
         with app.app_context():
             p0 = seed_periods[0]
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, p0, "Projected Bill", "500.00",
-                due_date=date(2026, 1, 5),
-                status=StatusEnum.PROJECTED,
+                due_date=date(2026, 1, 5), status_enum=StatusEnum.PROJECTED,
             )
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, p0, "Paid Bill", "200.00",
-                due_date=date(2026, 1, 5),
-                status=StatusEnum.DONE, settled_amount="200.00",
+                due_date=date(2026, 1, 5), status_enum=StatusEnum.DONE, settled_amount="200.00",
             )
             db.session.commit()
 
@@ -96,20 +93,17 @@ class TestBalanceContributingPredicate:
         """
         with app.app_context():
             p0 = seed_periods[0]
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, p0, "Projected Bill", "500.00",
-                due_date=date(2026, 1, 5),
-                status=StatusEnum.PROJECTED,
+                due_date=date(2026, 1, 5), status_enum=StatusEnum.PROJECTED,
             )
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, p0, "Paid Bill", "200.00",
-                due_date=date(2026, 1, 5),
-                status=StatusEnum.DONE, settled_amount="200.00",
+                due_date=date(2026, 1, 5), status_enum=StatusEnum.DONE, settled_amount="200.00",
             )
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, p0, "Cancelled Bill", "100.00",
-                due_date=date(2026, 1, 5),
-                status=StatusEnum.CANCELLED,
+                due_date=date(2026, 1, 5), status_enum=StatusEnum.CANCELLED,
             )
             db.session.commit()
 
@@ -167,20 +161,17 @@ class TestBalanceContributingPredicate:
         """
         with app.app_context():
             p0 = seed_periods[0]
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, p0, "Projected Bill", "500.00",
-                due_date=date(2026, 1, 5),
-                status=StatusEnum.PROJECTED,
+                due_date=date(2026, 1, 5), status_enum=StatusEnum.PROJECTED,
             )
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, p0, "Paid Bill", "200.00",
-                due_date=date(2026, 1, 5),
-                status=StatusEnum.DONE, settled_amount="200.00",
+                due_date=date(2026, 1, 5), status_enum=StatusEnum.DONE, settled_amount="200.00",
             )
-            _add_transaction(
+            add_txn(
                 db.session, seed_user, p0, "Cancelled Bill", "100.00",
-                due_date=date(2026, 1, 5),
-                status=StatusEnum.CANCELLED,
+                due_date=date(2026, 1, 5), status_enum=StatusEnum.CANCELLED,
             )
             db.session.commit()
 

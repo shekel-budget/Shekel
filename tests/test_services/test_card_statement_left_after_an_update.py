@@ -27,7 +27,7 @@ from app.services.balance_at import (
     statement_closed_on,
     statements_to_fall_due,
 )
-from app.services.balance_at._card_interest import card_interest
+from app.services.balance_at._card_cycle_doors import card_interest
 from tests.test_services.test_card_interest_for_a_cycle import _at_29, _opened_owing
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _on_the_card,
@@ -229,9 +229,15 @@ class TestAnUpdateThatRaisesTheCard:
     def test_it_takes_back_no_payment_made_since(self, seed_user, seed_periods):
         """$300 paid Jan 29, $800.00 typed Jan 30: Jan 27's row asks 800 - 300 = $500.00.
 
-        The records say $500.00, so $300.00 more is new, and Feb 27's row asks it:
-        800 - 500.  Counted toward the statement it would take the payment back, and
-        Jan 27 would ask $800.00.
+        The records say $500.00, so $300.00 more is new, and Feb 27's row asks it,
+        800 - 500, with the $17.71 charged Feb 5 (step#1247).  Counted toward the
+        statement it would take the payment back, and Jan 27 would ask $800.00.
+
+        The balance shows Jan 27's row had not gone, so the statement was missed:
+        23 days of $800.00, x 0.018434574 = 14.747659; 1 of $500.00, 514.747659 x
+        0.000794521 = 0.408978; 2 of $800.00, 815.156637 x 0.001589672 = 1.295832; and,
+        Jan 27's row gone from Feb 1, 5 of $300.00, 316.452469 x 0.003978920 =
+        1.259139.  Together 17.711608.
         """
         card = _bought(seed_user, seed_periods, since=None)
         template = _scheduled(seed_user, card)
@@ -239,7 +245,7 @@ class TestAnUpdateThatRaisesTheCard:
         _true_up(card, "800.00", _JAN_30)
 
         assert _price(template, _JAN_27, _JAN_31) == Decimal("500.00")
-        assert _price(template, _FEB_27, _JAN_31) == Decimal("300.00")
+        assert _price(template, _FEB_27, _JAN_31) == Decimal("317.71")
 
     def test_a_statement_paid_late_has_nothing_left(self, seed_user, seed_periods):
         """$800 paid Jan 29, $150.00 typed Jan 30: missed on Jan 27, and $0.00 left now.

@@ -5,19 +5,17 @@ precision, baseline and producer.
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.models.ref import Status, TransactionType
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 
+from tests._events import paid
 from tests._test_helpers import (
     append_balance_assertion,
-    cover_bare_settled_row,
     current_pay_period,
-    figure_source_columns,
     mark_purchase_settled,
     one_off_row_of,
-    settle_day_columns,
+    purchase_row,
     settle_instant_on,
 )
 
@@ -412,9 +410,6 @@ class TestGridSubtotalsRegressionBaseline:
             scenario = seed_user["scenario"]
             account = seed_user["account"]
 
-            received = db.session.query(Status).filter_by(
-                name="Received",
-            ).one()
             income_type = db.session.query(TransactionType).filter_by(
                 name="Income",
             ).one()
@@ -437,14 +432,7 @@ class TestGridSubtotalsRegressionBaseline:
                 transaction_type_id=income_type.id,
                 category_id=seed_user["categories"]["Salary"].id,
             )
-            # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-            # record is the covering movement written after the flush (X-bi-4b-2).
-            txn.status_id = received.id
-            for _column, _value in settle_day_columns(current.start_date).items():
-                setattr(txn, _column, _value)
-            db.session.flush()
-            # The record's home is the covering movement (X-bi-4b-1).
-            cover_bare_settled_row(db.session, txn, "500.00", submitted="400.00")
+            paid(txn, on=current.start_date, amount=Decimal("400.00"))
             db.session.commit()
 
             resp = auth_client.get("/grid")
@@ -547,16 +535,9 @@ class TestGridPeriodSubtotalCanonical:
                 Decimal("442.34"),
                 Decimal("100.00"),
             ):
-                entry = TransactionEntry(
-                    **figure_source_columns(),
-                    transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-                    user_id=seed_user["user"].id,
-                    amount=amt,
-                    description="confirmed purchase",
-                    purchased_on=current.start_date,
+                entry = purchase_row(
+                    txn, amt, current.start_date, description="confirmed purchase",
                 )
-                db.session.add(entry)
-                db.session.flush()
                 mark_purchase_settled(
                     db.session, seed_user["account"], entry,
                 )
@@ -643,7 +624,6 @@ class TestGridPeriodSubtotalCanonical:
         the period being spent is the production shape: a partially-spent
         envelope in the period you are in.
         """
-        from app.models.transaction_entry import TransactionEntry
 
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(
@@ -687,16 +667,9 @@ class TestGridPeriodSubtotalCanonical:
                 settle_instant_on(target_period.start_date),
             )
             for amt in (Decimal("100.00"), Decimal("150.00")):
-                entry = TransactionEntry(
-                    **figure_source_columns(),
-                    transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-                    user_id=seed_user["user"].id,
-                    amount=amt,
-                    description="confirmed purchase",
-                    purchased_on=target_period.start_date,
+                entry = purchase_row(
+                    txn, amt, target_period.start_date, description="confirmed purchase",
                 )
-                db.session.add(entry)
-                db.session.flush()
                 mark_purchase_settled(
                     db.session, seed_user["account"], entry,
                 )

@@ -23,6 +23,7 @@ from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import amounts_by_key
 from app.services.grid_view_service import drawn_status
 from tests._cards import DRAWN_CREDIT, add_card_with_its_payoff
+from tests._events import paid
 from tests._test_helpers import one_off_row_of, priced_alone
 
 
@@ -114,7 +115,6 @@ class TestCreditWorkflowEdgeCases:
         source code raises ValidationError for any non-projected status.
         """
         with app.app_context():
-            done = db.session.query(Status).filter_by(name="Paid").one()
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
 
             txn = one_off_row_of(
@@ -127,7 +127,7 @@ class TestCreditWorkflowEdgeCases:
                 transaction_type_id=expense_type.id,
                 category_id=seed_user["categories"]["Groceries"].id,
             )
-            txn.status_id = done.id
+            paid(txn)
             db.session.commit()
 
             from app.exceptions import ValidationError as ShekelValidationError

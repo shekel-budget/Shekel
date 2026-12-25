@@ -26,6 +26,10 @@ task#3133 deleted the writers.  The kinds of line:
   (ruling#5812), or Uncategorized before the card has the item.  It names no
   paycheck, since it is no row (ruling#5802), so a reader windowing by paycheck
   files it by its day;
+* **a card's worked-out interest** (step#1247): the charge of each close books its card
+  leg on the closing day and its counter on the category of the card's Interest item,
+  or Uncategorized before the card has the item or the owner has picked one.  It names
+  no paycheck either, for the same reason;
 * **the account corrections**: each non-loan account's opening and true-ups,
   measured as its balance is (:func:`._account_walk.account_corrections`,
   :func:`._account_anchors.account_correction_lines`) -- a card's by its fold,
@@ -67,7 +71,7 @@ paychecks, a $0.00 close's records are each one statement when any exists).
 **It asks the pay calendar for an owner holding a card, and no other**
 (finding#2875, task#4583): a line carries the paycheck its record names, a
 movement's parent's, a card item's parent's or a loan payment's, and an opening,
-a true-up or a card's own redemption names none.  Filing that kind by its day is
+a true-up, a card's own redemption or its interest names none.  Filing that kind by its day is
 the concern of a reader that windows by paycheck (:meth:`LedgerLine.filed_period_id`), so a reader
 that asks a line's key, day and amount alone (the balance sheet, the re-type
 refusal's :func:`accounts_hold_lines`) answers for an owner whose calendar
@@ -83,8 +87,10 @@ record is loaded owner-wide, as above.
 """
 
 from collections.abc import Collection, Iterable
+from datetime import date
+from decimal import Decimal
 
-from app.enums import LedgerAccountClassEnum
+from app.enums import CardItemKindEnum, LedgerAccountClassEnum
 from app.extensions import db
 from app.models.account import Account
 from app.services import balance_at
@@ -93,7 +99,7 @@ from app.services.account_projection import (
     classify_account,
     is_revolving,
 )
-from app.services.card_cash_back_item import cash_back_category_id
+from app.services.card_item import item_category_id
 from app.services.cash_ledger import CashLedgerWalk, owner_cash_records
 from app.services.loan_ledger import walk_loan_ledgers
 from app.services.money_moved import Share
@@ -110,8 +116,8 @@ def worked_out_lines(ctx: "balance_at.BalanceContext") -> list[LedgerLine]:
     """Return every line of the pass's owner's ledger in its scenario, worked out.
 
     The movement lines first, ascending by movement id, then each account's
-    lines, ascending by account id: a card's items on their dates and its own
-    redemptions, then its corrections in its walk's order.  Every account the
+    lines, ascending by account id: a card's items on their dates, its own
+    redemptions and its interest, then its corrections in its walk's order.  Every account the
     owner holds is walked, archived ones included: an archived account's
     corrections still stand, as the stored ledger's writers' account set kept them
     (``account_posting_service._sync._non_loan_accounts_id_query``, until
@@ -133,9 +139,11 @@ def worked_out_lines(ctx: "balance_at.BalanceContext") -> list[LedgerLine]:
     (ruling#4580): the ledger holds a card's item on its date whatever the day, and
     a reader stating what has happened stops at its own day
     (:func:`app.services.ledger_report_service._attribution.read_statement_ledger`).
-    So no line dated by the pass's day depends on that day, and nor does one after
-    it but a card's own redemption that a purchase nobody has seen post brings: such
-    a purchase earns no earlier than the pass's tomorrow.
+    So, over records dated by the pass's day, no line dated by it depends on that day.
+    One after it may, where the card works it out from what is still to come: a
+    redemption that a purchase nobody has seen post brings, which earns no earlier than
+    the pass's tomorrow, and the interest of a close such a purchase, or a payment the
+    plan lands no earlier than tomorrow, falls before.
 
     **A line of ``$0.00`` is dropped here, and nowhere else**: an opening or
     true-up the records already explain, an all-principal payment's split, a
@@ -282,8 +290,8 @@ def _account_lines(
 
     **Its corrections are measured as its balance is** (task#4583,
     ruling#4578).  A card counts some of its plan from each item's own date, marked
-    or not (ruling#2926), and redeems its cash back by itself with nothing recorded
-    (task#6167), so its books hold those and its true-ups
+    or not (ruling#2926), and redeems its cash back by itself and is charged interest
+    with nothing recorded (task#6167, step#1247), so its books hold those and its true-ups
     are measured with them in, all but a purchase nobody has seen post, which
     counts on top (ruling#5060): all come off the card's fold on the pass
     (:func:`app.services.balance_at.card_books`), never a second replay.  Every
@@ -308,7 +316,8 @@ def _account_lines(
         ctx: The read pass.
 
     Returns:
-        The account's lines, its items on their dates first, then its redemptions.
+        The account's lines: its items on their dates, its redemptions, its interest,
+        then its corrections.
 
     Raises:
         ValueError: If the counter dispatch has no rule for the account's
@@ -323,6 +332,7 @@ def _account_lines(
     return [
         *_card_item_lines(account, books.on_their_dates),
         *_card_redemption_lines(account, books.redemptions),
+        *_card_interest_lines(account, books.charges),
         *account_correction_lines(
             account, account_corrections(walk, books.corrections),
         ),
@@ -383,16 +393,60 @@ def _card_redemption_lines(
     """
     if not redemptions:
         return []
+    category_id = item_category_id(card, CardItemKindEnum.CASH_BACK)
+    return _unrecorded_lines(card, category_id, [
+        (redemption.on, redemption.amount) for redemption in redemptions
+    ])
+
+
+def _card_interest_lines(
+    card: Account, charges: "Iterable[balance_at.InterestCharge]",
+) -> list[LedgerLine]:
+    """Return the two lines the interest worked out for each close books (step#1247).
+
+    ``-amount`` on the card's own line, which owes that much more, and ``+amount`` on
+    the category of the card's Interest item, the line a recorded charge under that item
+    books it on.  Uncategorized before the card has the item, and while the owner has
+    picked no category for it.  $19.94 charged Feb 5 is $19.94 more owed and $19.94 more
+    spent, on Feb 5.
+
+    Args:
+        card: The card, whose line each is booked on.
+        charges: Its closes' interest (:attr:`app.services.balance_at.CardBooks.charges`).
+
+    Returns:
+        Two lines per charge, on its closing day, naming no paycheck.  The item is
+        read once, and only where there is a charge.
+    """
+    charged = [(charge.on, -charge.amount) for charge in charges]
+    if not charged:
+        return []
+    category_id = item_category_id(card, CardItemKindEnum.INTEREST)
+    return _unrecorded_lines(card, category_id, charged)
+
+
+def _unrecorded_lines(
+    card: Account, category_id: "int | None", moves: "Iterable[tuple[date, Decimal]]",
+) -> list[LedgerLine]:
+    """Return the two lines each of *moves*, money no record of the card shows, books.
+
+    Args:
+        card: The card, whose line each is booked on.
+        category_id: The category its counter books on in the Expense class;
+            ``None`` for Uncategorized.
+        moves: Each one's day and amount, into the card positive.
+
+    Returns:
+        Two lines per move, on its day, naming no paycheck.
+    """
     card_key = linked_key(card)
-    counter = category_key(
-        cash_back_category_id(card), LedgerAccountClassEnum.EXPENSE,
-    )
+    counter = category_key(category_id, LedgerAccountClassEnum.EXPENSE)
     return [
         line
-        for redemption in redemptions
+        for day, amount in moves
         for line in booking_lines(
-            {card_key: redemption.amount, counter: -redemption.amount},
+            {card_key: amount, counter: -amount},
             budgeted_period_id=None,
-            entry_date=redemption.on,
+            entry_date=day,
         )
     ]

@@ -137,32 +137,6 @@ def make_recurring_raise(
     return row
 
 
-def purchase_row(plan, amount, happened_on, **said):
-    """Record a purchase through the app's door and hand back its stored row.
-
-    :func:`tests._events.bought`, for a test whose checks still read the row's columns, or
-    hand the row to the code they grade.  **step#6467 to step#6469 turn those checks into the
-    package's words, and this goes with the last of them**; until then
-    ``tests/test_events/still_name_the_tables.txt`` holds the files that call it.
-
-    Args:
-        plan: The envelope it is for.
-        amount: What it cost, a ``Decimal``.
-        happened_on: The day it was made.
-        **said: As :func:`~tests._events.bought`'s.
-
-    Returns:
-        The stored :class:`~app.models.transaction_entry.TransactionEntry`.
-    """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep
-    # avoidance as the loan helpers in ``_loans.py``.
-    from app.extensions import db
-    from app.models.transaction_entry import TransactionEntry
-    from tests._events import bought
-
-    return db.session.get(TransactionEntry, bought(plan, amount, happened_on, **said).ref)
-
-
 def mark_purchase_settled(db_session, account, purchase, settled_on=None):
     """Record the day the bank took *purchase*, and CHECK the anchor covers it.
 

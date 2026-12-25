@@ -19,6 +19,7 @@ from app.services.cash_ledger import (
 from app.services.pay_calendar import calendar_for
 from app.services.reconcile_service import Statement, record_settled_days
 from app.services.settle_day_writer import record_settle_day
+from tests._events import bought, event
 from tests._test_helpers import (
     account_never_asserted,
     add_txn,
@@ -27,7 +28,6 @@ from tests._test_helpers import (
     create_settled_cash_transaction,
     figure_source_columns,
     one_off_row_of,
-    purchase_row,
 )
 
 from ._helpers import _ONE_DAY, _books_open_on
@@ -247,7 +247,7 @@ class TestTheBulkWriterAsksForItself:
 
         Refused per ACT rather than per entry, because the day being stamped is
         the STATEMENT's: either every tick lands inside the opening equity or
-        none does.  Asserted on the entry's columns after the refusal, so a
+        none does.  Asserted on the purchase as stored after the refusal, so a
         version that raised AFTER its ``UPDATE`` would fail here.
         """
         with app.app_context():
@@ -257,7 +257,7 @@ class TestTheBulkWriterAsksForItself:
                 db.session, seed_user, seed_periods[0], "envelope", "40.00",
                 is_envelope=True,
             )
-            entry = purchase_row(
+            ticked = bought(
                 parent, Decimal("10.00"), opened_on - _ONE_DAY,
                 account=account, description="ticked purchase",
             )
@@ -275,7 +275,7 @@ class TestTheBulkWriterAsksForItself:
                 seed_user["scenario"].id,
             )
             with pytest.raises(ValidationError, match=r"books open on"):
-                record_settled_days(statement, {entry.id})
-            db.session.refresh(entry)
-            assert entry.settled_on is None
-            assert entry.reconciled_by_id is None
+                record_settled_days(statement, {ticked.ref})
+            side = event(ticked.ref).side
+            assert side.bank_day is None
+            assert side.in_balance_id is None

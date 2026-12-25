@@ -1,8 +1,8 @@
 # The files under tests/ that may still name the tables of money that moved.
 # test_who_may_name_the_tables.py beside this file says what naming them is, and what to use instead.
 #
-# One file to a line, in order, and the list only gets shorter. A line with nothing after its path is
-# a file still to convert. One that stays until step#6237 deletes this list says why: path: reason.
+# One file to a line, in order, each with why it stays until step#6237 deletes this list: path: reason.
+# The list only gets shorter.
 
 tests/_cards.py: reads the purchases on a balance's list, which the app works out
 tests/_events/_acts.py: the package itself, whose one bare writer this is
@@ -11,7 +11,6 @@ tests/_legacy_credit.py: plants the old Credit shapes, which nothing in the app 
 tests/_test_helpers/__init__.py: hands on the names of the column builders and row readers its modules define
 tests/_test_helpers/_amount_bases_and_stubs.py: matches two bank lines no act could, for the books rule's own tests
 tests/_test_helpers/_migrations.py: steps the schema down through a migration of the payments' rule
-tests/_test_helpers/_salary_and_entries.py
 tests/_test_helpers/_settle_days_and_sides.py: builds the settle-day columns for tests of those columns, and the payment an old undo left
 tests/figures/cards.py: reads the purchases a card's statement charges, which the app works out
 tests/figures/controls/card_charge.py: adds a dollar straight to the tables, to show which figures move

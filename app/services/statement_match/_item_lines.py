@@ -12,6 +12,9 @@ entry is then follows from the item it is under: it earns no cash back, and
 interest a statement shows takes the place of the app's own figure for that
 close (:mod:`app.services.balance_at`).
 
+**Offered for money the card gives back too** (ruling#6862): a $29.00 late fee
+given back goes under Fees, so the fees come to $0.00 and no envelope is raised.
+
 **Offered on a credit card's statement alone** (:func:`item_choices_on`), since
 only a card owns an item.  Everything that offers one, takes one or resolves a
 rule naming one reads that single answer

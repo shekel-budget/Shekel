@@ -7,7 +7,7 @@ saying so.  What each close charges is the seam's
 (:func:`app.services.balance_at.interest_by_close`), the very figures the card's balance
 takes in; this picks which of them the section lists and adds up the rest.
 
-**A line for the last three charges and for the next one** (step#1247's Decision), the
+**A line for the last three charges and for the next one** (ruling#6863), the
 older ones and the ones after the next each added up in a sentence, because a card paid
 at its minimum has a charge at every close to the end of the plan.
 

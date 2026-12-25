@@ -9,7 +9,6 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
@@ -24,7 +23,7 @@ from app.services.money_moved import on_its_way
 from app.models.statement_match import StatementMatch, StatementMatchCreation
 from app.services.statement_match._release import planned_removals
 
-from tests._events import event
+from tests._events import event, planted, reopened
 from tests.test_services.test_statement_match._builders import (
     a_purchase,
     a_transaction,
@@ -137,8 +136,8 @@ class TestTheSettledParentRuleIsTheArithmetic:
         Its cost cannot fall by the purchase, whose own movement would
         otherwise be counted beside the covering movement that already
         carries the whole close (ruling **R-BAL80**).  No door puts a purchase
-        beside a payment, so the builders write the pair, to see that the delete
-        door refuses it as the add door does.
+        beside a payment, so this one is written past them, to see that the
+        delete door refuses it as the add door does.
 
         **A fourth case stood beside this one until plan step balance:X-am**:
         an ARCHIVED parent, refused whatever its basis and carrying its own
@@ -153,9 +152,10 @@ class TestTheSettledParentRuleIsTheArithmetic:
             seed_user, name="Groceries", amount="500.00", is_envelope=True,
             status=StatusEnum.DONE, settled_on=start + timedelta(days=1),
         )
-        doomed = a_purchase(
-            seed_user, envelope, amount="57.96", description="Walmart",
-            purchased_on=start, settled_on=start + timedelta(days=1),
+        doomed = planted(
+            envelope, Decimal("57.96"), start, bank_day=start + timedelta(days=1),
+            description="Walmart",
+            reason="the app adds no purchase to a bill paid at a fixed figure",
         )
         db.session.flush()
         assert status_seam.recorded_settlement(envelope).source is (
@@ -398,10 +398,7 @@ class TestARevertedSubjectIsRefusedAsAnEdit:
         )
 
         # The owner REVERTS it: out of the settled band, and a revision later.
-        status_seam.apply_status_change(
-            subject, ref_cache.status_id(StatusEnum.PROJECTED),
-        )
-        db.session.flush()
+        reopened(subject)
         assert subject.version_id != creation.created_version_id
         # The precondition the case rests on: the reverted row is worth
         # nothing (the revert took its movement away), and nothing refuses to

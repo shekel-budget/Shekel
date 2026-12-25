@@ -14,7 +14,7 @@ from app.services.account_category import account_category
 from app.services.pay_calendar import DerivedPeriod
 from app.services.savings_dashboard_service._types import AccountProjection
 
-from tests._test_helpers import figure_source_columns, settle_day_columns
+from tests._events import bought
 
 
 def _derived_period(period_id, period_index=None):
@@ -143,29 +143,14 @@ def _override_anchor(db_session, account, pay_period, anchor_balance):
 _PURCHASE_DAY = date(2026, 1, 15)
 
 
-def _add_entry(
-    db_session, *, txn, user_id, amount,
-    is_settled=False, description="Purchase",
-):
-    """Add a :class:`TransactionEntry` to ``txn``.
+def _add_entry(txn, amount):
+    """Record a purchase on ``txn`` that the bank took the day it was made.
 
-    ``is_settled`` stamps the purchase's ``settled_on`` with its own
-    purchase day, which the callers' accounts assert on or after, so the
-    projection reads it as already inside the declared balance (ruling
-    R-DH (d)) -- the state the retired ``is_cleared`` flag named.
+    The callers' accounts assert on or after that day, so the projection reads
+    the purchase as already inside the declared balance (ruling R-DH (d)) --
+    the state the retired ``is_cleared`` flag named.
     """
-    from app.models.transaction_entry import TransactionEntry  # pylint: disable=import-outside-toplevel
-
-    db_session.add(TransactionEntry(
-        **figure_source_columns(),
-        transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-        user_id=user_id,
-        amount=amount,
-        description=description,
-        purchased_on=_PURCHASE_DAY,
-        **settle_day_columns(_PURCHASE_DAY if is_settled else None),
-    ))
-    db_session.flush()
+    bought(txn, amount, _PURCHASE_DAY, bank_day=_PURCHASE_DAY)
 
 
 # ── F-21 / Commit 19: Loan period-balance dispatcher ──────────────

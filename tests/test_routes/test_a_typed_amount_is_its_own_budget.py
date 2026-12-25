@@ -103,7 +103,7 @@ def _holding_a_carry(app, seed_user, seed_periods):
         first, source, target = (
             generate_row_of(template, period) for period in seed_periods[:3]
         )
-        _spend(first, seed_user, "42.40")
+        _spend(first, "42.40")
         _carry(seed_user, seed_periods[0], seed_periods[1])
         _carry(seed_user, seed_periods[1], seed_periods[2])
         assert source.rolled_into is target, "fixture: the carry is linked"
@@ -199,8 +199,8 @@ class TestTheBoxStatesTheOwnBudget:
             first, second, target = (
                 generate_row_of(template, period) for period in seed_periods[:3]
             )
-            _spend(first, seed_user, "60.00")
-            _spend(second, seed_user, "25.00")
+            _spend(first, "60.00")
+            _spend(second, "25.00")
             _carry(seed_user, seed_periods[1], seed_periods[2])
             _carry(seed_user, seed_periods[0], seed_periods[2])
 
@@ -222,7 +222,7 @@ class TestTheBoxStatesTheOwnBudget:
             source, target = (
                 generate_row_of(template, period) for period in seed_periods[:2]
             )
-            _spend(source, seed_user, "100.00")
+            _spend(source, "100.00")
             _carry(seed_user, seed_periods[0], seed_periods[1])
             assert source.rolled_into is target
 
@@ -320,7 +320,7 @@ class TestAZeroOfItsOwnIsNotAZeroTotal:
                 generate_row_of(template, period) for period in seed_periods[:2]
             )
             db.session.commit()
-            _spend(source, seed_user, "20.00")
+            _spend(source, "20.00")
             _carry(seed_user, seed_periods[0], seed_periods[1])
 
             html = _popover(auth_client, target.id)

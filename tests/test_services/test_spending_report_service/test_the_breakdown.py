@@ -5,17 +5,18 @@ of what moved, and a refund that reduces spend rather than adding to it.
 from datetime import date
 from decimal import Decimal
 
-from app import ref_cache
 from app.enums import StatusEnum
 from app.models.category import Category
-from app.services import match_withdrawal, movement_removal, status_seam
+from app.services import match_withdrawal, movement_removal
 from app.services.row_valuation import settled_contribution
 from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import SpendingWindow, compute_spending_report
 from app.services.spending_report_service._breakdown import _build_breakdown, _totals_by_category
 from app.services.spending_report_service._types import _CategoryTotal
 from app.services.spending_report_service._window import _spent_total
-from tests._test_helpers import add_entry, create_envelope_txn, settlement_if_settling
+from tests._test_helpers import (
+    create_spent_envelope,
+)
 
 from ._helpers import _txn, _pp_window, _group
 
@@ -248,25 +249,6 @@ class TestARefundReducesSpendRatherThanAddingToIt:
     boundary is pinned rather than a single example.
     """
 
-    def _settled_envelope(self, db, seed_user, period, name, amounts):
-        """Settle an envelope worth exactly the entries handed to it."""
-        txn = create_envelope_txn(
-            seed_user, db.session, period, name, Decimal("0.00"),
-        )
-        for amount in amounts:
-            add_entry(
-                db.session, seed_user, txn, Decimal(amount),
-                period.start_date,
-            )
-        status_seam.apply_status_change(
-            txn, ref_cache.status_id(StatusEnum.DONE),
-            settlement=settlement_if_settling(
-                txn, ref_cache.status_id(StatusEnum.DONE),
-            ),
-        )
-        db.session.flush()
-        return txn
-
     def test_the_three_shapes_carry_their_own_signs(
         self, app, db, seed_user, seed_periods,
     ):
@@ -278,15 +260,15 @@ class TestARefundReducesSpendRatherThanAddingToIt:
         """
         with app.app_context():
             period = seed_periods[0]
-            ordinary = self._settled_envelope(
-                db, seed_user, period, "Ordinary", ["100.00"],
+            ordinary = create_spent_envelope(
+                seed_user, db.session, period, "Ordinary", ["100.00"],
             )
-            partly = self._settled_envelope(
-                db, seed_user, period, "Partly refunded",
+            partly = create_spent_envelope(
+                seed_user, db.session, period, "Partly refunded",
                 ["100.00", "-30.00"],
             )
-            dominated = self._settled_envelope(
-                db, seed_user, period, "Refund dominated", ["-86.67"],
+            dominated = create_spent_envelope(
+                seed_user, db.session, period, "Refund dominated", ["-86.67"],
             )
             db.session.commit()
 
@@ -311,8 +293,8 @@ class TestARefundReducesSpendRatherThanAddingToIt:
         """
         with app.app_context():
             period = seed_periods[0]
-            dominated = self._settled_envelope(
-                db, seed_user, period, "Refund dominated", ["-86.67"],
+            dominated = create_spent_envelope(
+                seed_user, db.session, period, "Refund dominated", ["-86.67"],
             )
             db.session.commit()
 

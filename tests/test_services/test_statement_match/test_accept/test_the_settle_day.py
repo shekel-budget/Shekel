@@ -5,12 +5,11 @@ confirmation of a day the panel only bounded writes the basis, not the day.
 from datetime import timedelta
 from decimal import Decimal
 
-from app.enums import SettledDayBasisEnum
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import release_match
 
-from tests._events import BankDay, HowKnown, event, payment_of
+from tests._events import BankDay, HowKnown, event, in_balance, payment_of
 from tests._test_helpers import create_settled_cash_transaction
 
 from tests.test_services.test_statement_match._builders import (
@@ -47,23 +46,19 @@ def _balance_on(seed_user, day):
 class TestARedatedSettleLeavesNoMovementBehind:
     """Finding **N-324**: every day assertion here had nothing on the OLD day.
 
-    ``_builders.a_transaction`` writes ``status_id`` and ``settled_on``
-    straight through the ORM and the covering movement through the seam's
-    own writer, and that route is DELIBERATE -- a broken settle verb must not
-    also break the fixture that would have caught it (the builders' own module
-    docstring).  **What nobody stated was the consequence.**  Those rows held
+    ``_builders.a_transaction`` wrote ``status_id`` and ``settled_on``
+    straight through the ORM until step#6466, and those rows held
     no ledger postings while the stored ledger lived, so a defect that left
     the OLD day's posting behind on a re-dated settle, the classic
     double-count, was invisible to every case in this package.  X-f6a-3c-2's
     batch-versus-per-act control compares the two paths' ledgers, so it cannot
     see an error common to both.
 
-    **The remedy is a fixture built through the REAL settle door**
-    (``tests._test_helpers.create_settled_cash_transaction``, which drives
-    ``status_seam.apply_status_change`` as the mark-done route does), and an
-    assertion about the OLD day rather than only the new one.  It sits beside
-    the ORM-built cases rather than replacing them, because the two grade
-    different things.
+    **The remedy was a fixture built through the REAL settle door**
+    (``tests._test_helpers.create_settled_cash_transaction``), and an
+    assertion about the OLD day rather than only the new one.  Every row the
+    builders pay goes through that door now, so the question about the OLD day
+    is what these cases add.
 
     **BOTH CASES BELOW CATCH the defect ruling R-FA exists to prevent**: a
     matcher that stamps the row's ``settled_on`` itself instead of going
@@ -179,11 +174,11 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
         envelope = a_transaction(
             seed_user, name="Groceries", amount="100.00", is_envelope=True,
         )
-        return a_purchase(
+        purchase = a_purchase(
             seed_user, envelope, amount="18.64", purchased_on=made_on,
-            settled_on=asserted_for, reconciled_by=assertion,
-            settle_day_basis=SettledDayBasisEnum.ASSERTED,
         )
+        in_balance(assertion, purchase)
+        return event(purchase.ref)
 
     def test_a_line_on_the_bound_itself_raises_the_basis_to_observed(
         self, app, db, seed_user,

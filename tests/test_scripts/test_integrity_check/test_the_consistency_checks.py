@@ -13,8 +13,8 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.user import User
 from app.services.auth_service import hash_password
 from app.services import account_service
+from tests._events import paid
 from tests._test_helpers import (
-    cover_bare_settled_row,
     definition_firing_twice_in_a_paycheck,
     generate_row_of,
     make_expense_template,
@@ -23,7 +23,6 @@ from tests._test_helpers import (
     open_books_before_the_first_assertion,
     open_owner_calendar,
     populate_in_a_fresh_pass,
-    settle_day_columns,
     start_test_pay_list,
     leftover_answer_for,
 )
@@ -77,13 +76,10 @@ class TestDataConsistency:
         RECORDS what the settle booked, on the ``derived`` basis, and the
         estimate beside it is the plan; since plan step balance:X-bi-4b-2 that
         record IS the covering movement.  The check must pass on that shape,
-        which is what routing the fixture through ``cover_bare_settled_row``
-        builds.
+        which is what paying the bill builds.
         """
-        status_done = db.session.query(Status).filter_by(name="Paid").one()
         txn_type = db.session.query(TransactionType).filter_by(name="Expense").one()
 
-        settled_on = seed_periods[0].start_date
         txn = one_off_row_of(
             seed_periods[0],
             name="Done No Correction",
@@ -93,13 +89,7 @@ class TestDataConsistency:
             scenario_id=seed_user["scenario"].id,
             transaction_type_id=txn_type.id,
         )
-        txn.status_id = status_done.id
-        for _column, _value in settle_day_columns(settled_on).items():
-            setattr(txn, _column, _value)
-        db.session.flush()
-        # The seam's mirror, as every settled row carries it since X-bi-3d:
-        # without it DC-11 names the row, and rightly.
-        cover_bare_settled_row(db.session, txn, Decimal("50.00"))
+        paid(txn, on=seed_periods[0].start_date)
 
         results = check_data_consistency(db.session)
         assert all(r.passed for r in results), (

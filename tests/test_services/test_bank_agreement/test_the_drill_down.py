@@ -40,7 +40,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
             _settled(
-                db, seed_user, seed_periods[4], "Card payback", "100.00",
+                seed_user, seed_periods[4], "Card payback", "100.00",
                 date(2026, 3, 3),
             )
             db.session.commit()
@@ -78,11 +78,11 @@ class TestTheDrillDownNamesWhatMakesUpADay:
                        (date(2026, 3, 3), "-40.00")],
             )
             first = _settled(
-                db, seed_user, seed_periods[4], "Gas", "40.00",
+                seed_user, seed_periods[4], "Gas", "40.00",
                 date(2026, 3, 3),
             )
             second = _settled(
-                db, seed_user, seed_periods[4], "Gas", "40.00",
+                seed_user, seed_periods[4], "Gas", "40.00",
                 date(2026, 3, 3),
             )
             db.session.commit()
@@ -130,7 +130,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
             for name, amount in (("A", "10.00"), ("B", "25.50"),
                                  ("C", "4.50")):
                 _settled(
-                    db, seed_user, seed_periods[4], name, amount,
+                    seed_user, seed_periods[4], name, amount,
                     date(2026, 3, 3),
                 )
             # Rows on OTHER days, so the day filter is exercised.  Without
@@ -140,11 +140,11 @@ class TestTheDrillDownNamesWhatMakesUpADay:
             # account under every day.  Found by adversarial review
             # 2026-08-24: setup that does not create the condition it names.
             _settled(
-                db, seed_user, seed_periods[4], "Elsewhere", "99.00",
+                seed_user, seed_periods[4], "Elsewhere", "99.00",
                 date(2026, 3, 2),
             )
             _settled(
-                db, seed_user, seed_periods[4], "Later", "77.00",
+                seed_user, seed_periods[4], "Later", "77.00",
                 date(2026, 3, 5),
             )
             db.session.commit()
@@ -210,7 +210,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
             txn = _settled(
-                db, seed_user, seed_periods[4], "Groceries", "40.00",
+                seed_user, seed_periods[4], "Groceries", "40.00",
                 date(2026, 3, 3),
             )
             line = db.session.query(BankStatementLine).filter(
@@ -339,7 +339,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
             for name, amount in (("Small", "5.00"), ("Biggest", "900.00"),
                                  ("Middle", "50.00")):
                 _settled(
-                    db, seed_user, seed_periods[4], name, amount,
+                    seed_user, seed_periods[4], name, amount,
                     date(2026, 3, 3),
                 )
             db.session.commit()

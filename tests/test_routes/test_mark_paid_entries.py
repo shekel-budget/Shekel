@@ -24,14 +24,14 @@ from app.exceptions import ValidationError
 from app.services.row_valuation import settled_figure
 from tests._cards import add_card
 from tests._test_helpers import (
-    typed,
     an_entered_day,
-    figure_source_columns,
     freeze_today,
     generate_row_of,
     make_expense_template,
     one_off_row_of,
+    purchase_row,
     purchases_of,
+    typed,
 )
 
 
@@ -52,35 +52,19 @@ from app.services import entry_service, status_seam
 # ── Helpers ──────────────────────────────────────────────────────
 
 
-def _make_entry(txn_id, user_id, amount="50.00", description="Kroger",
-                purchased_on=None, account_id=None):
-    """Create an entry directly via ORM (bypasses service validation).
+def _make_entry(txn_id, amount="50.00", description="Kroger",
+                purchased_on=None, account=None):
+    """Record a purchase and return its stored row.
 
-    Uses IDs rather than ORM objects to avoid session detachment
-    issues when combined with auth_client HTTP requests.  *account_id* is
-    the account the purchase's money moved on, the parent's when ``None``;
-    a card's puts it on the card.
+    Takes the transaction's ID rather than the ORM object to avoid session
+    detachment issues when combined with auth_client HTTP requests.  *account*
+    is the account the purchase's money moved on, the parent's when ``None``; a
+    card puts it on the card.
     """
-    # The parent, resolved here rather than taken as an argument: this
-    # helper's whole point is that a caller passes IDS.  The entry takes its
-    # account (the parent's unless the caller names one -- it is the
-    # movement's OWN since plan step credit_card:CC-5-1) and its owner (the
-    # parent's, which ``fk_transaction_entries_owner_transaction`` refuses to
-    # see any other way).
-    parent = db.session.get(Transaction, txn_id)
-    entry = TransactionEntry(
-        **figure_source_columns(),
-        transaction_id=txn_id,
-        account_id=parent.account_id if account_id is None else account_id,
-        owner_id=parent.user_id,
-        user_id=user_id,
-        amount=Decimal(amount),
-        description=description,
-        purchased_on=purchased_on or date(2026, 1, 5),
+    return purchase_row(
+        db.session.get(Transaction, txn_id), Decimal(amount),
+        purchased_on or date(2026, 1, 5), account=account, description=description,
     )
-    db.session.add(entry)
-    db.session.flush()
-    return entry
 
 
 def _create_tracked_txn(seed_user, seed_periods):
@@ -143,10 +127,9 @@ class TestMarkPaidRecordsThePurchases:
         with app.app_context():
             txn = _create_tracked_txn(seed_user, seed_periods)
             txn_id = txn.id
-            user_id = seed_user["user"].id
 
-            _make_entry(txn_id, user_id, amount="150.00", description="Kroger")
-            _make_entry(txn_id, user_id, amount="250.00", description="Target")
+            _make_entry(txn_id, amount="150.00", description="Kroger")
+            _make_entry(txn_id, amount="250.00", description="Target")
             db.session.commit()
 
             resp = auth_client.post(f"/transactions/{txn_id}/mark-done")
@@ -167,11 +150,11 @@ class TestMarkPaidRecordsThePurchases:
         with app.app_context():
             txn = _create_tracked_txn(seed_user, seed_periods)
             txn_id = txn.id
-            user_id = seed_user["user"].id
 
-            _make_entry(txn_id, user_id, amount="300.00", description="Kroger")
-            _make_entry(txn_id, user_id, amount="100.00",
-                        description="Amazon", account_id=add_card(seed_user).id)
+            _make_entry(txn_id, amount="300.00", description="Kroger")
+            _make_entry(
+                txn_id, amount="100.00", description="Amazon", account=add_card(seed_user),
+            )
             db.session.commit()
 
             resp = auth_client.post(f"/transactions/{txn_id}/mark-done")
@@ -244,10 +227,9 @@ class TestMarkPaidRecordsThePurchases:
         with app.app_context():
             txn = _create_tracked_txn(seed_user, seed_periods)
             txn_id = txn.id
-            user_id = seed_user["user"].id
 
-            _make_entry(txn_id, user_id, amount="200.00", description="Kroger")
-            _make_entry(txn_id, user_id, amount="200.00", description="Target")
+            _make_entry(txn_id, amount="200.00", description="Kroger")
+            _make_entry(txn_id, amount="200.00", description="Target")
             db.session.commit()
 
             resp = auth_client.post(
@@ -314,13 +296,8 @@ class TestPostPaidEntryMutation:
         """Return (txn_id, entry_ids) for a tracked row closed at $300."""
         txn = _create_tracked_txn(seed_user, seed_periods)
         txn_id = txn.id
-        user_id = seed_user["user"].id
-        first = _make_entry(
-            txn_id, user_id, amount="150.00", description="Kroger",
-        )
-        second = _make_entry(
-            txn_id, user_id, amount="150.00", description="Target",
-        )
+        first = _make_entry(txn_id, amount="150.00", description="Kroger")
+        second = _make_entry(txn_id, amount="150.00", description="Target")
         entry_ids = (first.id, second.id)
         db.session.commit()
 

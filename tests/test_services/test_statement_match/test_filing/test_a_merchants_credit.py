@@ -5,7 +5,6 @@ counted apart on the receipt; and a line the matcher proposes against keeps its 
 from datetime import timedelta
 from decimal import Decimal
 
-from app.enums import SettledDayBasisEnum
 from app.models.transaction import Transaction
 from app.services.statement_match import review_set
 
@@ -54,7 +53,6 @@ class TestAnActThatWouldTouchAHandMadeRowKeepsItsTick:
             a_purchase(
                 seed_user, envelope, amount="130.11", description="Sams",
                 purchased_on=start, settled_on=start,
-                settle_day_basis=SettledDayBasisEnum.ENTERED,
             )
             a_rule(seed_user, MERCHANT, template_id=envelope.template_id)
             statement = an_import(seed_user)

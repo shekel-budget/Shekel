@@ -6,16 +6,15 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.models.ref import Status, TransactionType
+from app.models.ref import TransactionType
 
+from tests._events import paid
 from tests._test_helpers import (
-    cover_bare_settled_row,
     current_pay_period,
     derived_span,
     one_off_row_of,
     record_paydays_across_a_hole,
     rhythm_of,
-    settle_day_columns,
 )
 
 
@@ -413,7 +412,6 @@ class TestTooltipContent:
         both: '$487.32 (est: $500.00)'.
         """
         with app.app_context():
-            paid = db.session.query(Status).filter_by(name="Paid").one()
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
             current = self._get_current_period(seed_user)
 
@@ -427,14 +425,7 @@ class TestTooltipContent:
                 transaction_type_id=expense_type.id,
                 category_id=seed_user["categories"]["Rent"].id,
             )
-            # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-            # record is the covering movement written after the flush (X-bi-4b-2).
-            txn.status_id = paid.id
-            for _column, _value in settle_day_columns(current.start_date).items():
-                setattr(txn, _column, _value)
-            db.session.flush()
-            # The record's home is the covering movement (X-bi-4b-1).
-            cover_bare_settled_row(db.session, txn, "500.00", submitted="487.32")
+            paid(txn, on=current.start_date, amount=Decimal("487.32"))
             db.session.commit()
 
             resp = auth_client.get("/grid?periods=3")
@@ -451,7 +442,6 @@ class TestTooltipContent:
         the amount without the '(est: ...)' comparison.
         """
         with app.app_context():
-            paid = db.session.query(Status).filter_by(name="Paid").one()
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
             current = self._get_current_period(seed_user)
 
@@ -465,14 +455,7 @@ class TestTooltipContent:
                 transaction_type_id=expense_type.id,
                 category_id=seed_user["categories"]["Rent"].id,
             )
-            # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-            # record is the covering movement written after the flush (X-bi-4b-2).
-            txn.status_id = paid.id
-            for _column, _value in settle_day_columns(current.start_date).items():
-                setattr(txn, _column, _value)
-            db.session.flush()
-            # The record's home is the covering movement (X-bi-4b-1).
-            cover_bare_settled_row(db.session, txn, "500.00", submitted="500.00")
+            paid(txn, on=current.start_date, amount=Decimal("500.00"))
             db.session.commit()
 
             resp = auth_client.get("/grid?periods=3")
@@ -490,7 +473,6 @@ class TestTooltipContent:
     ):
         """Tooltip includes '-- Paid' for transactions with Paid status."""
         with app.app_context():
-            paid = db.session.query(Status).filter_by(name="Paid").one()
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
             current = self._get_current_period(seed_user)
 
@@ -504,14 +486,7 @@ class TestTooltipContent:
                 transaction_type_id=expense_type.id,
                 category_id=seed_user["categories"]["Rent"].id,
             )
-            # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-            # record is the covering movement written after the flush (X-bi-4b-2).
-            txn.status_id = paid.id
-            for _column, _value in settle_day_columns(current.start_date).items():
-                setattr(txn, _column, _value)
-            db.session.flush()
-            # The record's home is the covering movement (X-bi-4b-1).
-            cover_bare_settled_row(db.session, txn, "100.00", submitted="100.00")
+            paid(txn, on=current.start_date, amount=Decimal("100.00"))
             db.session.commit()
 
             resp = auth_client.get("/grid?periods=3")

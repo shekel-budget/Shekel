@@ -13,6 +13,7 @@ from app.enums import StatusEnum
 from app.services import transfer_recurrence
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests._events import transferred
 from tests._test_helpers import (
     constraint_name_from,
     create_account_of_type,
@@ -167,8 +168,7 @@ class TestNegativePaths:
             target_xfer = created[3]
             target_id = target_xfer.id
             original_amount = target_xfer.amount
-            target_xfer.status_id = done_id_val
-            db.session.flush()
+            transferred(target_xfer)
 
             # Change template amount and regenerate.
             state_template_price(template, Decimal("200.00"))

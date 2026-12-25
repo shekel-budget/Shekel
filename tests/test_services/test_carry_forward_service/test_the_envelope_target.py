@@ -45,7 +45,7 @@ class TestCarryForwardEnvelopeMissingTarget:
         with app.app_context():
             template = _create_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods[0])
-            _add_entry(source, seed_user, "30.00")
+            _add_entry(source, "30.00")
             db.session.commit()
 
             # Sanity: target period has no row before carry-forward.
@@ -102,7 +102,7 @@ class TestCarryForwardEnvelopeMissingTarget:
             template = _create_envelope_template(seed_user)
             source = generate_row_of(template, seed_periods[0])
             _fires_in_no_seed_paycheck(template)
-            _add_entry(source, seed_user, "30.00")
+            _add_entry(source, "30.00")
             db.session.commit()
             source_id = source.id
 
@@ -159,7 +159,7 @@ class TestCarryForwardEnvelopeSettledTarget:
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
             transaction_service.settle_transaction(target)
-            _add_entry(source, seed_user, "40.00")
+            _add_entry(source, "40.00")
             db.session.commit()
 
             source_id = source.id
@@ -380,7 +380,7 @@ class TestCarryForwardEnvelopeCorruptDoubledRow:
                 generate_row_of(template, seed_periods[2]),
                 into=seed_periods[1],
             )
-            _add_entry(source, seed_user, "30.00")
+            _add_entry(source, "30.00")
             db.session.commit()
 
             with pytest.raises(ValidationError) as exc_info:
@@ -530,7 +530,7 @@ class TestCarryForwardEnvelopeCreatesRowWhenNoCanonical:
             source = generate_row_of(template, seed_periods[0])
             deleted_target = generate_row_of(template, seed_periods[1])
             deleted_target.is_deleted = True
-            _add_entry(source, seed_user, "30.00")
+            _add_entry(source, "30.00")
             db.session.commit()
 
             count = carry_forward_service.carry_forward_unpaid(

@@ -8,13 +8,13 @@ from app.extensions import db
 from app.routes._render_helpers import fragment_amounts
 from app.services.pay_calendar import DerivedPeriod, calendar_for
 
+from tests._events import paid
 from tests._test_helpers import (
     APP_PACKAGE_DIR,
     current_pay_period,
     derived_span,
     last_covered_day,
     one_off_row_of,
-    settle_day_columns,
 )
 
 
@@ -330,7 +330,7 @@ class TestMobileCardActionBar:
         it is equally not-Projected.
         """
         from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import StatusEnum, TxnTypeEnum  # pylint: disable=import-outside-toplevel
+        from app.enums import TxnTypeEnum
 
         with app.app_context():
             current = current_pay_period(
@@ -347,11 +347,7 @@ class TestMobileCardActionBar:
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
                 category_id=seed_user["categories"]["Groceries"].id,
             )
-            # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-            # record is the covering movement written after the flush (X-bi-4b-2).
-            txn.status_id = ref_cache.status_id(StatusEnum.DONE)
-            for _column, _value in settle_day_columns(current.start_date).items():
-                setattr(txn, _column, _value)
+            paid(txn, on=current.start_date)
             db.session.commit()
 
             rendered = self._render_action_bar(app, txn, can_edit=True)
@@ -369,7 +365,7 @@ class TestMobileCardActionBar:
         and the action bar does not currently expose a Settle action).
         """
         from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import StatusEnum, TxnTypeEnum  # pylint: disable=import-outside-toplevel
+        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
 
         with app.app_context():
             current = current_pay_period(
@@ -386,11 +382,7 @@ class TestMobileCardActionBar:
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
                 category_id=seed_user["categories"]["Groceries"].id,
             )
-            # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-            # record is the covering movement written after the flush (X-bi-4b-2).
-            txn.status_id = ref_cache.status_id(StatusEnum.DONE)
-            for _column, _value in settle_day_columns(current.start_date).items():
-                setattr(txn, _column, _value)
+            paid(txn, on=current.start_date)
             db.session.commit()
 
             rendered = self._render_action_bar(app, txn, can_edit=True)
@@ -418,7 +410,7 @@ class TestMobileCardActionBar:
         ``STATUS_SETTLED`` and neither partial needed an edit.)
         """
         from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import StatusEnum, TxnTypeEnum  # pylint: disable=import-outside-toplevel
+        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
 
         with app.app_context():
             current = current_pay_period(
@@ -436,11 +428,7 @@ class TestMobileCardActionBar:
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
                 category_id=salary_cat.id,
             )
-            # The settle day laid on BARE, as ``add_txn`` lays it (X-f1); the
-            # record is the covering movement written after the flush (X-bi-4b-2).
-            txn.status_id = ref_cache.status_id(StatusEnum.RECEIVED)
-            for _column, _value in settle_day_columns(current.start_date).items():
-                setattr(txn, _column, _value)
+            paid(txn, on=current.start_date)
             db.session.commit()
 
             rendered = self._render_action_bar(app, txn, can_edit=True)

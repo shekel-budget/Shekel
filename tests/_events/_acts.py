@@ -62,11 +62,11 @@ from ._values import Event, Kind, Match
 def bought(  # pylint: disable=too-many-arguments
     envelope: Transaction, amount: Decimal, happened_on: date, *,
     account: Account | None = None, bank_day: date | None = None,
-    description: str = "Purchase",
+    description: str = "Purchase", by: User | None = None,
 ) -> Event:
     """Record a purchase under *envelope*, or a refund where *amount* is negative.
 
-    Pylint: ``too-many-arguments`` (6/5) -- each is one thing the owner says about it.
+    Pylint: ``too-many-arguments`` (7/5) -- each is one thing the owner says about it.
 
     Args:
         envelope: The plan it is for, one that takes purchases.
@@ -78,6 +78,7 @@ def bought(  # pylint: disable=too-many-arguments
             A day a bank line shows comes from :func:`matched`, and one taken from a
             balance from :func:`in_balance`.
         description: What it is called.
+        by: Who records it, a companion of the owner's; the owner by default.
 
     Returns:
         The purchase.
@@ -87,7 +88,7 @@ def bought(  # pylint: disable=too-many-arguments
     """
     named = None if account is None else account.id
     ticked = named not in (None, envelope.account_id) and is_revolving(account)
-    recorded = create_entry(envelope.id, envelope.user_id, EntryDetails(
+    recorded = create_entry(envelope.id, envelope.user_id if by is None else by.id, EntryDetails(
         figure=typed(amount), description=description, purchased_on=happened_on,
         settle_day=None if bank_day is None else an_entered_day(bank_day),
         on_card=ticked, card_account_id=named if ticked else None,

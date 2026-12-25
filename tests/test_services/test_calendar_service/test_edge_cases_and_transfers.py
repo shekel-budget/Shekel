@@ -11,6 +11,7 @@ from app.services.calendar_items import query_transactions_for_range
 from app.services.cash_flow_set import CashFlowSet
 from app.services.transfer_legs import cell_key
 from tests._test_helpers import (
+    add_txn,
     create_account_of_type,
     create_savings_account,
     create_settled_transfer,
@@ -18,8 +19,6 @@ from tests._test_helpers import (
     record_paydays_across_a_hole,
     rhythm_of,
 )
-
-from ._helpers import _add_transaction
 
 
 # ── Edge Case Tests ──────────────────────────────────────────────────
@@ -41,7 +40,7 @@ class TestEdgeCases:
             db.session.commit()
             db.session.commit()
 
-            leap_day = _add_transaction(
+            leap_day = add_txn(
                 db.session, seed_user, periods[0], "Leap Day", "100.00",
                 due_date=date(2028, 2, 29),
             )
@@ -136,7 +135,7 @@ class TestATransferIsALegOfItsParent:
             savings = create_savings_account(
                 seed_user, db.session, "Savings", Decimal("0.00"),
             )
-            rent = _add_transaction(
+            rent = add_txn(
                 db.session, seed_user, seed_periods[0], "Rent", "300.00",
                 due_date=date(2026, 1, 5),
             )

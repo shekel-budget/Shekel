@@ -50,7 +50,7 @@ def settle_prices(
 
     **It prices a still-planned item only** (plan step ``credit_card:CC-5-4a-1``,
     ruling **R-CC43**).  Through ``CC-5-3`` the row price carried a settled
-    arm -- ``status_seam.covered_cash_leg`` on the screen's account (rulings
+    arm -- what was paid of it on the screen's account (rulings
     **R-BAL81**, **R-CC40**) -- because a settled row was the candidate and
     its movement the price.  The movement is the candidate now
     (``_valuation.recorded_rows`` takes its figure from the one reader), so a

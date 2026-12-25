@@ -36,8 +36,12 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     "recorded_on",
     "transferred_on",
     "shares_of",
-    # The one payment recorded for a plan in hand (step#6232, step#6233).
+    # The same movements asked of ONE plan already in hand (step#6232, step#6233): its
+    # purchases, its one payment, both together, and the option that loads them.
+    "purchases_of",
     "payment_of",
+    "recorded_for",
+    "recorded_load",
     # One movement already in hand as the share it is, for a caller that holds the
     # row (the card's reconcile list).
     "share_of",

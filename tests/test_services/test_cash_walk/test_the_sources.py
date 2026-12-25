@@ -333,8 +333,8 @@ class TestTheWalkSeesOnlyItsOwnRows:
 
         from app.models.transaction_entry import TransactionEntry
         from app.services.cash_ledger import movement_cash_leg
-        from app.services.status_seam import covered_cash_leg
         from app.services.transfer_legs import TransferLeg
+        from tests._paid_on import paid_on
         from tests._test_helpers import refused_by_database_rule
 
         account, scenario = seed_user["account"], seed_user["scenario"]
@@ -371,7 +371,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
         ).one()
 
         assert leg.is_deleted is True
-        assert covered_cash_leg(leg, leg.account_id) == Decimal("-80.00")
+        assert paid_on(leg, leg.account_id) == Decimal("-80.00")
         assert leg.covering_movements, (
             "the leg must carry its payment or this grades nothing"
         )

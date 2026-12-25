@@ -18,7 +18,9 @@ which table answered and step#6237 changes the tables behind it alone.
   :func:`recorded_on` both of those, :func:`transferred_on` its transfers' part
   of them, :func:`shares_of` a few read again by id,
   and :func:`share_of` one movement already in hand.
-* :mod:`._plan` -- :func:`payment_of` the plan already in hand.
+* :mod:`._plan` -- what was recorded for a plan already in hand:
+  :func:`purchases_of`, :func:`payment_of` and :func:`recorded_for` both, with
+  :func:`recorded_load` the option that loads them.
 * :mod:`._explained` -- whether a bank line already explains it: :func:`explained`
   asks it of sides, :func:`other_sides_explained` of the other side of a transfer,
   and :func:`lines_explaining_money_on` which lines are taken.
@@ -44,7 +46,7 @@ from ._explained import (
     other_sides_explained,
 )
 from ._figure import movement_cash_leg, movement_figure_for, signed_by_type
-from ._plan import payment_of
+from ._plan import payment_of, purchases_of, recorded_for, recorded_load
 from ._read import (
     by_account,
     moved_for_owner,
@@ -74,7 +76,10 @@ __all__ = [
     "on_its_way",
     "other_sides_explained",
     "payment_of",
+    "purchases_of",
     "reached_by_transfer",
+    "recorded_for",
+    "recorded_load",
     "recorded_on",
     "rows_moving_money_on",
     "share_of",

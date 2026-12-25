@@ -15,6 +15,7 @@ from app.services import entry_service, status_seam, transaction_service
 from app.services.row_valuation import settled_figure
 
 from tests._events import event, shown
+from tests._paid_on import paid_on
 from tests._test_helpers import an_entered_day, an_observed_day, observed, typed
 
 from tests.test_services.test_statement_match._builders import (
@@ -164,7 +165,7 @@ class TestAOneToOneMatchTakesTheBanksFigure:
         assert [m.amount for m in paycheck.covering_movements] == [
             Decimal("2473.43"),
         ]
-        assert status_seam.covered_cash_leg(paycheck, paycheck.account_id) == Decimal("2473.43")
+        assert paid_on(paycheck, paycheck.account_id) == Decimal("2473.43")
 
     def test_an_AGREEING_match_writes_no_correction(self, app, db, seed_user):
         """The control, and it is what makes the test above mean anything.

@@ -18,7 +18,7 @@ for what a planned row would move.
 (rulings **R-BAL77**, **R-BAL80**, **R-BAL81**).  The cash walk and the
 ledger read a settled row's money as its MOVEMENTS and nothing else,
 and the statement matcher prices a settled row at what its covering movement
-moves (``status_seam.covered_cash_leg``, ruling **R-BAL81**).  Through
+moves (``money_moved.payment_of``, ruling **R-BAL81**).  Through
 ``X-bi-3e`` all of them read the row's leg, one rule in one expression --
 ``gross - Sigma(card entries) - Sigma(already-dated purchases)``, signed by
 type -- which was zero for every covered bill and paycheck by ruling

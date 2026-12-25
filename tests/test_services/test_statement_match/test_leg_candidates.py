@@ -54,7 +54,7 @@ from app.services.statement_match import (
     as_reviewed,
     candidates_for,
 )
-from app.services.statement_match._acts import acts_of, named_rows
+from app.services.statement_match._acts import acts_of, named_rows, shares_named
 from app.services.statement_match._offers import day_made
 from app.services.statement_match._claims import unexplained
 from app.services.statement_match._valuation import repriced
@@ -524,7 +524,7 @@ class TestAcceptingALeg:
         db.session.flush()
         (act,) = acts_of(seed_user["user"].id, checking.id)
 
-        assert named_rows(act) == ({(transfer.id, checking.id)}, set())
+        assert named_rows(shares_named(act)) == ({(transfer.id, checking.id)}, set())
         (group,) = accepted_register(
             seed_user["user"].id, checking.id, limit=None,
         ).shown

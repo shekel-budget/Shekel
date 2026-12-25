@@ -65,7 +65,9 @@ def _movement(txn):
 def _press_naming_its_lines(txn):
     """Return a press whose page named every bank line *txn*'s payment is matched to."""
     return match_press.Press(match_press.Shown(
-        match_withdrawal.pending_for_movements(txn.covering_movements).line_ids,
+        match_withdrawal.pending_for_movements(
+            [movement.id for movement in txn.covering_movements],
+        ).line_ids,
     ))
 
 

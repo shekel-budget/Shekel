@@ -234,7 +234,7 @@ class TestAWithdrawalCountsWhatStays:
         _an_act_that_made(seed_user, transfer)
 
         pending = match_withdrawal.pending_for_movements(
-            _side_records(transfer),
+            [record.id for record in _side_records(transfer)],
         )
 
         assert (pending.matches, pending.kept_rows) == (1, 1)
@@ -255,7 +255,8 @@ class TestAWithdrawalCountsWhatStays:
             match_press.Shown(frozenset({line.id})),
         ) as press:
             withdrawn = match_withdrawal.take_out_of_matches(
-                _side_records(transfer), seed_user["user"].id,
+                [record.id for record in _side_records(transfer)],
+                seed_user["user"].id,
                 because=match_withdrawal.LEFT_THE_BOOKS, press=press,
                 rows_leaving=[Transaction(id=transfer.id)],
             )

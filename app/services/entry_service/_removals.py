@@ -130,5 +130,5 @@ def purchase_removals(
         in *rows*.
     """
     return match_withdrawal.pending_for_each(
-        {entry.id: [entry] for row in rows for entry in row.purchases},
+        {entry.id: [entry.id] for row in rows for entry in row.purchases},
     )

@@ -184,7 +184,7 @@ class TestThePressIsGradedAgainstWhatThePageNamed:
         with app.app_context():
             hotel, line, match_id = _matched_hotel(seed_user)
             named = match_withdrawal.pending_for_movements(
-                hotel.covering_movements,
+                [movement.id for movement in hotel.covering_movements],
             )
             assert named.line_ids == frozenset({line.id})
 
@@ -201,7 +201,7 @@ class TestThePressIsGradedAgainstWhatThePageNamed:
         with app.app_context():
             hotel = _hotel(seed_user)
             drawn = match_withdrawal.pending_for_movements(
-                hotel.covering_movements,
+                [movement.id for movement in hotel.covering_movements],
             )
             assert not drawn.frees_a_line
             match_id = _match(

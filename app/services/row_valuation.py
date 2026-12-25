@@ -92,7 +92,7 @@ Services-boundary discipline (``CLAUDE.md`` Architecture / B6-01): ORM rows in,
 ``Decimal`` out; no Flask import, no writes, and no query this module ISSUES.
 :func:`settled_figure` reads the ``entries`` relationship for EVERY settled
 row since plan step ``balance:X-bi-4b-1``, which lazy-loads if a caller did
-not eager-load it -- the same access ``status_seam.covered_cash_leg`` makes
+not eager-load it -- the same access ``money_moved.payment_of`` makes
 for a settled row, and the fold's own loader, the grid's and the companion's
 issue ``selectinload(Transaction.entries)`` so no routed caller pays for it
 per row.
@@ -376,7 +376,7 @@ def settled_contribution(parent: PlanParent) -> Decimal:
     raise there would make the screen permanently unreachable for the account
     with no in-app repair (finding **N-302**); for them the refusal was an
     ANSWER.  Since ruling **R-BAL81** all three read
-    ``status_seam.covered_cash_leg``, which raises nothing, so every reader
+    what was paid, which raises nothing, so every reader
     left is settled-only by its own query -- a claim the refusal states
     rather than a docstring asserts, and nowhere does it reach a user as a
     500.

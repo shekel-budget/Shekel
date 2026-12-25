@@ -23,6 +23,7 @@ from tests._ledger_reads import (
     ledger_net,
     linked_key_of,
 )
+from tests._paid_on import paid_on
 from tests._test_helpers import (
     an_entered_day,
     capture_sql_statements,
@@ -148,7 +149,7 @@ class TestTheMovementIsTheBalance:
 
             # The row is worth its covering movement (R-BAL81) and the fold
             # reads that movement.
-            assert status_seam.covered_cash_leg(txn, txn.account_id) == Decimal("-148.32")
+            assert paid_on(txn, txn.account_id) == Decimal("-148.32")
             with_movement = _per_day(moved_on(account_id, scenario_id))
             assert with_movement[txn.settled_on] == Decimal("-148.32")
 
@@ -161,7 +162,7 @@ class TestTheMovementIsTheBalance:
             txn.entries.remove(movement)
             db.session.flush()
             db.session.expire(txn)
-            assert status_seam.covered_cash_leg(txn, txn.account_id) == Decimal("0")
+            assert paid_on(txn, txn.account_id) == Decimal("0")
             without = _per_day(moved_on(account_id, scenario_id))
             assert txn.settled_on not in without
             assert without == {}

@@ -450,7 +450,7 @@ def re_point_movement(
     if day is not None:
         reject_movement_before_books_open(account_id, day)
     match_withdrawal.withdraw_for_moved_movement(
-        movement, movement.owner_id, press=press,
+        movement.id, movement.owner_id, press=press,
     )
     movement.reconciled_by_id = None
     movement.account_id = account_id

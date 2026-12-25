@@ -9,6 +9,7 @@ from app.models.transaction import Transaction
 from app.services import account_service, cash_ledger, reconcile_service, status_seam
 from app.utils.log_events import EVT_TRANSACTIONS_RECONCILED
 from tests._events import bought
+from tests._paid_on import paid_on
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import count_amount_bases, create_account_of_type
 from tests._test_helpers import create_transfer
@@ -171,7 +172,7 @@ class TestTheCashFigureBesideTheBookedOne:
             db.session.expire_all()
             settled = db.session.get(Transaction, txn.id)
             assert settled.covering_movements == []
-            assert status_seam.covered_cash_leg(settled, settled.account_id) == Decimal("0.00")
+            assert paid_on(settled, settled.account_id) == Decimal("0.00")
             assert sum(
                 (
                     cash_ledger.movement_cash_leg(settled, entry)

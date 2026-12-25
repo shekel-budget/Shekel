@@ -177,7 +177,7 @@ def _matched(seed_user, xfer):
 def _naming_its_line(record):
     """A page's press that NAMES the line *record* is matched to."""
     return match_press.Press(match_press.Shown(
-        match_withdrawal.pending_for_movements([record]).line_ids,
+        match_withdrawal.pending_for_movements([record.id]).line_ids,
     ))
 
 

@@ -579,7 +579,9 @@ def press_undo(item):
         ) if record is not None
     ]
     named = match_press.Shown(
-        match_withdrawal.pending_for_movements(records).line_ids,
+        match_withdrawal.pending_for_movements(
+            [record.id for record in records],
+        ).line_ids,
     )
     with match_press.Press(named) as press:
         if is_transfer:

@@ -151,7 +151,8 @@ def remove_movements(
     """
     movements = list(movements)
     withdrawn = match_withdrawal.take_out_of_matches(
-        movements, owner_id, because=because, press=press,
+        [movement.id for movement in movements], owner_id,
+        because=because, press=press,
         rows_leaving=rows_leaving,
     )
     for movement in movements:

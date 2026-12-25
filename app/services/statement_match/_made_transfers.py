@@ -52,7 +52,8 @@ from dataclasses import dataclass
 
 from app.extensions import db
 from app.models.statement_match import StatementMatch, StatementMatchCreation
-from app.services import cash_ledger, transfer_legs
+from app.services import transfer_legs
+from app.services.money_moved import payment_of
 
 from ._removals import HandOn, PlannedRemoval
 from ._scope import ReviewScope
@@ -170,6 +171,11 @@ def _unedited(creation: StatementMatchCreation) -> bool:
 def _other_side_act(creation: StatementMatchCreation) -> StatementMatch | None:
     """Return the act naming the OTHER side of the transfer *creation* records, or ``None``.
 
+    **WHICH act, so it is asked of the acts** and not of
+    ``money_moved.other_sides_explained``, which answers whether a bank line
+    explains that side and not whose act says so: the undo hands that act the
+    record.
+
     The other side is the transfer's side on the account that is not the
     record's: the record is the act's, and its act names its own side.  An
     act names a side by its payment record, which a side holds while the
@@ -234,9 +240,8 @@ def _removal(creation: StatementMatchCreation, account_id: int) -> PlannedRemova
     what the screens say it by.
 
     Priced as every subject is, by what the act's account stops recording:
-    the cash the transfer's side there moves (``cash_ledger
-    .movement_cash_leg`` over that side's LEG and its record, the producer
-    ``_release._entry_cash`` asks of a purchase), positive INTO the account.
+    the payment that moved on it (``money_moved.payment_of`` the transfer's side
+    there), positive INTO the account.
     That side holds its record while the act names it, the member's key
     being ``NO ACTION``.  Nothing here refuses: a transfer the owner has made
     theirs never reaches here (:func:`_is_theirs`), and the removal itself
@@ -255,7 +260,7 @@ def _removal(creation: StatementMatchCreation, account_id: int) -> PlannedRemova
     leg = transfer_legs.leg_of(transfer, account_id)
     return PlannedRemoval(
         kind=RowKind.LEG, row_id=transfer.id, label=transfer.name,
-        cash_amount=cash_ledger.movement_cash_leg(leg, leg.record),
+        cash_amount=payment_of(leg).amount,
         is_container=False, subject=transfer, inherited=creation.inherited,
     )
 
@@ -288,7 +293,7 @@ def transfer_plan(match: StatementMatch) -> TransferPlan:
     transfer passes on where another act names its other side, stays where
     the owner has made it theirs, and goes otherwise (the module
     docstring).  None refuses.  A record whose transfer is already gone went
-    with it, as ``_release._subject_of`` says of a row.
+    with it, as ``_release.planned_removals`` says of a row.
 
     Args:
         match: The act, its records and their transfers loaded.

@@ -13,6 +13,7 @@ from app.services import cash_ledger, money_moved, status_seam, transaction_serv
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
 from tests._events import paid, planted
+from tests._paid_on import paid_on
 from tests._test_helpers import (
     typed,
     an_entered_day,
@@ -127,7 +128,7 @@ class TestASettledRowMayStillGAINAPurchase:
             held = _make_entry(txn, amount="50.00")
             self._close(txn)
             account_id, scenario_id = txn.account_id, txn.scenario_id
-            assert status_seam.covered_cash_leg(txn, txn.account_id) == Decimal("0.00")
+            assert paid_on(txn, txn.account_id) == Decimal("0.00")
             assert [
                 (item.side.id, item.amount)
                 for item in money_moved.on_its_way(account_id, scenario_id)
@@ -150,7 +151,7 @@ class TestASettledRowMayStillGAINAPurchase:
             db.session.flush()
             db.session.expire(txn)
 
-            assert status_seam.covered_cash_leg(txn, txn.account_id) == Decimal("0.00")
+            assert paid_on(txn, txn.account_id) == Decimal("0.00")
             assert [
                 (item.side.id, item.amount)
                 for item in money_moved.on_its_way(account_id, scenario_id)
@@ -279,7 +280,7 @@ class TestASettledRowMayStillGAINAPurchase:
             account_id, scenario_id = txn.account_id, txn.scenario_id
             # The covering movement carries the `$500.00`; the row is worth
             # it (R-BAL81) and the family moves it.
-            assert status_seam.covered_cash_leg(txn, txn.account_id) == Decimal("-500.00")
+            assert paid_on(txn, txn.account_id) == Decimal("-500.00")
             assert sum(
                 (cash_ledger.movement_cash_leg(txn, entry) for entry in txn.entries),
                 Decimal("0.00"),
@@ -310,7 +311,7 @@ class TestASettledRowMayStillGAINAPurchase:
             ) == facts_before - Decimal("600.00")
             # ...while the row's own valuation is untouched, so only a reader
             # of the family can see the double count.
-            assert status_seam.covered_cash_leg(txn, txn.account_id) == Decimal("-500.00")
+            assert paid_on(txn, txn.account_id) == Decimal("-500.00")
 
     def test_an_UNDATED_purchase_is_admitted_on_a_closed_row_and_is_in_flight(
         self, app, db, seed_user, seed_entry_template,

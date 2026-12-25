@@ -32,6 +32,7 @@ from tests._ledger_reads import (
     linked_key_of,
     posted_loan_balance_at,
 )
+from tests._paid_on import paid_on
 from tests._records_oracle import posted_purchase_effect, settled_transfer_effect
 from tests._test_helpers import (
     an_entered_day,
@@ -96,7 +97,7 @@ class TestAPaycheckIsCoveredInItsOwnDirection:
             assert len(facts) == 1
             assert facts[0].plan.is_income is True
             assert facts[0].amount == Decimal("2572.78")
-            assert status_seam.covered_cash_leg(txn, txn.account_id) == Decimal("2572.78")
+            assert paid_on(txn, txn.account_id) == Decimal("2572.78")
 
     def test_the_fold_reads_the_movement_and_nothing_without_it(
         self, app, seed_user, seed_periods,
@@ -117,7 +118,7 @@ class TestAPaycheckIsCoveredInItsOwnDirection:
             db.session.flush()
             db.session.expire(txn)
             # Worth nothing without its movement (R-BAL81), as the fold reads.
-            assert status_seam.covered_cash_leg(txn, txn.account_id) == Decimal("0")
+            assert paid_on(txn, txn.account_id) == Decimal("0")
             assert _per_day(moved_on(account_id, scenario_id)) == {}
 
     def test_the_posted_ledger_books_the_family_as_INCOME(
@@ -229,7 +230,7 @@ class TestATransferIsCoveredOnBothLegs:
                 assert movement.purchased_on == leg.settled_on
                 assert movement.account_id == leg.account_id
                 # The leg is worth what its movement moves (R-BAL81).
-                assert status_seam.covered_cash_leg(leg, leg.account_id) == (
+                assert paid_on(leg, leg.account_id) == (
                     cash_ledger.movement_cash_leg(leg, movement)
                 )
             facts = {
@@ -271,7 +272,7 @@ class TestATransferIsCoveredOnBothLegs:
                 db.session.flush()
                 db.session.expire(leg.transfer)
                 leg = _leg_again(leg)
-                assert status_seam.covered_cash_leg(leg, leg.account_id) == Decimal("0")
+                assert paid_on(leg, leg.account_id) == Decimal("0")
                 assert _per_day(moved_on(account_id, scenario_id)) == {}
 
     def test_the_ledger_books_each_movement_against_transit_and_nothing_whole(

@@ -280,7 +280,7 @@ class TestTheOneActStillRemovesAMovement:
             row, created = _home_improvement(seed_user)
             purchase = db.session.get(TransactionEntry, created.entry_id)
             with match_press.Press(match_press.Shown(
-                    match_withdrawal.pending_for_movements([purchase]).line_ids,
+                    match_withdrawal.pending_for_movements([purchase.id]).line_ids,
                 )) as press:
                 movement_removal.remove_movements(
                     [purchase],

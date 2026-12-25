@@ -34,10 +34,8 @@ nothing for the row (``ledger_lines.purchase_target``, over the owner's
 movements), and the statement matcher offers a settled row AS
 its covering movement, priced at what it moves
 (``cash_ledger.movement_cash_leg``, rulings **R-BAL81** and **R-CC43**), and
-values an accepted payment member at
-:func:`._covering_reads.covered_cash_leg`
-on the act's account (``statement_match._accepted_view._accepted_row``); the
-mirror itself is kept out of the purchase candidates by
+values the record an accepted match names at the same figure; the mirror itself
+is kept out of the purchase candidates by
 :func:`._covering_reads.covering_clause`.
 Through ``X-bi-3e`` the first two also read the row's own leg,
 ``cash_ledger.settled_cash_leg`` -- the recorded figure MINUS its posted
@@ -135,9 +133,7 @@ account its movement is on).  A named tender re-points a settled row's
 movement (``_re_point``: both clearing links released, the day re-graded
 against the new account's opening); the row's clearing link reaches only a movement on the row's
 account (``_links_the_row``); and a settled row is worth its
-covering movement's cash ON THE ACCOUNT ASKED ABOUT
-(:func:`._covering_reads.covered_cash_leg`,
-ruling **R-CC40**).
+covering movement's cash ON THE ACCOUNT ASKED ABOUT (ruling **R-CC40**).
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): no Flask imports;
 mutates in place and never commits; the withdraw arm's match step FLUSHES
@@ -593,7 +589,7 @@ def pending_payment_withdrawal(
     movement = covering_movement_of(row)
     if movement is None:
         return None
-    return match_withdrawal.pending_for_movements([movement])
+    return match_withdrawal.pending_for_movements([movement.id])
 
 
 def _undo_payment(

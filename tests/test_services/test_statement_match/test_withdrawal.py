@@ -393,7 +393,9 @@ class TestEveryDoorThatRemovesARowWithdrawsItsMatches:
         )
 
         with match_press.Press(match_press.Shown(
-                match_withdrawal.pending_for_movements(records).line_ids,
+                match_withdrawal.pending_for_movements(
+                    [record.id for record in records],
+                ).line_ids,
             )) as press:
             transfer_service.delete_transfer(
                 xfer.id, seed_user["user"].id, soft=False,
@@ -548,7 +550,7 @@ class TestKeptRowsCountsWhatSURVIVES:
         preview = match_withdrawal.pending_for_rows([])
         assert preview.kept_rows == 0
 
-        pending = match_withdrawal.pending_for_movements([purchase])
+        pending = match_withdrawal.pending_for_movements([purchase_id])
         assert pending.kept_rows == 1, (
             "the envelope is not in the going set, so it STAYS"
         )

@@ -130,7 +130,6 @@ from app.services.status_seam._covering import (
     record_clearing,
 )
 from app.services.status_seam._covering_reads import (
-    covered_cash_leg,
     covering_clause,
 )
 from app.services.status_seam._side import (
@@ -160,7 +159,6 @@ __all__ = [
     "Settlement",
     "StatusBearingRow",
     "apply_status_change",
-    "covered_cash_leg",
     "covering_clause",
     "pending_payment_withdrawal",
     "record_clearing",

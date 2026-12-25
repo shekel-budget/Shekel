@@ -23,6 +23,7 @@ from app.services.dashboard_service._pulse import _row_still_due
 from app.services.entry_service import EntryDetails
 from app.services.entry_service._sums import build_entry_lists_dict, build_entry_sums_dict
 from app.services.pay_calendar import FiledRow, calendar_for
+from tests._paid_on import paid_on
 from tests._test_helpers import (
     create_savings_account,
     generate_row_of,
@@ -182,7 +183,7 @@ class TestAnUndoneCloseReadsAsNeverPaid:
             # purchases, has no covering movement and is worth nothing of its
             # own (ruling R-BAL81).
             assert envelope.covering_movements == []
-            assert status_seam.covered_cash_leg(envelope, envelope.account_id) == Decimal("0")
+            assert paid_on(envelope, envelope.account_id) == Decimal("0")
             assert [
                 cash_ledger.movement_cash_leg(envelope, entry)
                 for entry in envelope.entries

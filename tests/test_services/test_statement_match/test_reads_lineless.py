@@ -9,9 +9,8 @@ reviews 2026-08-20 rather than argued.
 
 **Skipping it silently was the original defect** (invisible, and its rows stay
 claimed).  **Raising takes the whole review surface down for that account**,
-including the release control that would repair it, which is the rule
-``_accepted_view._accepted_row`` already states in as many words for its own
-degraded case.  So the reader degrades and the operator is told at ERROR.
+including the release control that would repair it (finding **N-302**'s shape).
+So the reader degrades and the operator is told at ERROR.
 
 **WHERE each half lives moved at plan step ``bank_import:X-gj-1c``**, finding
 **N-389**, and the two halves are still both here.  The skip was a Python

@@ -119,7 +119,9 @@ def _what_its_page_names(movements):
     **R-CC127**): the act refuses a press whose freed lines differ.
     """
     return match_press.Shown(
-        match_withdrawal.pending_for_movements(movements).line_ids,
+        match_withdrawal.pending_for_movements(
+            [movement.id for movement in movements],
+        ).line_ids,
     )
 
 
@@ -463,7 +465,7 @@ class TestTheActWithdrawsWhatItsReadPrinted:
             _match(seed_user, line, hotel)
             payment = hotel.covering_movements[0]
 
-            pending = match_withdrawal.pending_for_movements([payment])
+            pending = match_withdrawal.pending_for_movements([payment.id])
             with match_press.Press(match_press.Shown(pending.line_ids)) as press:
                 done = movement_removal.remove_movements(
                     [payment], seed_user["user"].id,

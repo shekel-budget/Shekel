@@ -27,6 +27,7 @@ from app.services.transaction_service import settle_transaction
 from app.services.ledger_lines import linked_key
 from tests._explained import lines_explained_on, payment_is_explained
 from tests._ledger_reads import ledger_net
+from tests._paid_on import paid_on
 from tests._test_helpers import (
     an_entered_day,
     state_template_price,
@@ -132,8 +133,8 @@ class TestThePaymentIsTheCardScreensCandidate:
             assert movement.account_id == card.id
             assert movement.reconciled_by_id is None and txn.reconciled_by_id is None
             # The card's actual equals the bank; checking never moved.
-            assert status_seam.covered_cash_leg(txn, card.id) == -_HOTEL
-            assert status_seam.covered_cash_leg(txn, checking.id) == Decimal("0")
+            assert paid_on(txn, card.id) == -_HOTEL
+            assert paid_on(txn, checking.id) == Decimal("0")
             assert _per_day(card.id, scenario_id).get(bank_day) == -_HOTEL
             assert settled_day not in _per_day(card.id, scenario_id)
             assert _per_day(checking.id, scenario_id) == {}
@@ -270,7 +271,7 @@ class TestThePaymentIsTheCardScreensCandidate:
             (row,) = group.rows
             assert row.label == "Hotel"
             assert row.cash_amount == -_HOTEL
-            assert row.settled_on == bank_day
+            assert row.bank_day.civil == bank_day
             assert group.agrees is True
             assert group.created_every_row is False
 

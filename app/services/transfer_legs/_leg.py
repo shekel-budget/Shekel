@@ -388,10 +388,8 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
         What ``Transaction.covering_movements`` answers for a plan row --
         the status seam's movements -- asked of a leg, whose one possible movement
         is its :attr:`record` (a leg holds no purchase, :attr:`tracks_purchases`).
-        So ``status_seam.covered_cash_leg`` values a row's payment and a leg's
-        through ONE producer with no shape branch (leaf ``X-bi-6-4c-1``: the
-        statement register values every member by what the movement's
-        parent moves on the act's account).  Empty for a leg holding no
+        So ``money_moved.payment_of`` answers a row's payment and a leg's
+        through ONE producer with no shape branch.  Empty for a leg holding no
         movement (one never settled, or closed at ``$0.00``).
         """
         return () if self.record is None else (self.record,)

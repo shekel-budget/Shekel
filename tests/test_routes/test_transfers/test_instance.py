@@ -26,7 +26,7 @@ from tests._test_helpers import (
 )
 from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import parent_of
-from tests._test_helpers import rendered_transfer_amount
+from tests._test_helpers import rendered_due_date, rendered_transfer_amount
 from tests._test_helpers import transfer_amount
 
 from ._helpers import (
@@ -207,7 +207,10 @@ class TestTransferInstance:
 
             response = auth_client.patch(
                 f"/transfers/instance/{xfer.id}",
-                data={"due_date": "2026-04-22"},
+                data={
+                    "due_date": "2026-04-22",
+                    "due_date_as_rendered": rendered_due_date(xfer),
+                },
             )
 
             assert response.status_code == 200
@@ -243,7 +246,11 @@ class TestTransferInstance:
 
             response = auth_client.patch(
                 f"/transfers/instance/{xfer.id}",
-                data={"amount": "300.00", "amount_as_rendered": rendered_transfer_amount(xfer), "due_date": ""},
+                data={
+                    "amount": "300.00",
+                    "amount_as_rendered": rendered_transfer_amount(xfer),
+                    "due_date": "", "due_date_as_rendered": rendered_due_date(xfer),
+                },
             )
 
             assert response.status_code == 200

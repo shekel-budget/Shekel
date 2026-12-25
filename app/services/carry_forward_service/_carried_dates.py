@@ -142,7 +142,7 @@ def _transfer_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
         if not transfer.is_placed:
             continue
         dates = transfer_service.transfer_dates_after_move(
-            transfer, ctx.target_period, transfer.to_account,
+            transfer, ctx.target_period, transfer.to_account, updates={},
         )
         refusal = None
         if transfer_service.answers_none_once_moved(transfer, dates, ctx.target_period):

@@ -630,9 +630,9 @@ class TestAPaymentOnlyMoved:
         _switch(auth_client, card, "statement")
         db.session.expire_all()
         row = _row_on(template, date(2026, 1, 27))
-        assert _save(
-            auth_client, row, pay_period_id=str(seed_periods[2].id), due_date="2026-02-05",
-        ).status_code == 200
+        # Two saves, as on the page: its card has no date box until the move is saved.
+        for typed in ({"pay_period_id": str(seed_periods[2].id)}, {"due_date": "2026-02-05"}):
+            assert _save(auth_client, row, **typed).status_code == 200
         db.session.expire_all()
         return card, template, row.id
 

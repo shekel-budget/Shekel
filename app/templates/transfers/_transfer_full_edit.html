@@ -1,5 +1,6 @@
 {% from "_balance_question.html" import balance_question_fields %}
 {% from "_cancelled_item_macros.html" import cancelled_card %}
+{% from "_due_date_box.html" import due_date_box %}
 {% from "_withdrawal_macros.html" import page_refusal_banner %}
 {# Transfer full edit popover -- renders inside #txn-popover container.
    Contains amount, status, category, notes, and quick status action buttons.
@@ -218,15 +219,11 @@
        step balance:X-ci-1, not on the link: a ONE-TIME transfer (a rule-less
        definition's placed transfer, or a cleared cadence's survivor) is due
        when its owner says, no cadence derives the day and no pass rewrites
-       it.  **On such a transfer the input is ``required``**
-       (``xfer.is_placed``): it shows the day the transfer is due though
-       nobody gave one, so an empty box cannot yet say *no date* (step#6885),
-       and the browser refuses the clear first; the gate is the backstop.  An
-       AD-HOC transfer (no definition; the shape X-ci-3 deletes) keeps the
-       clearable input it always had: an empty submit there loads as an
-       explicit None (TransferUpdateSchema strip_empty_strings maps "" to None
-       for nullable fields) and clears the transfer's due date, which both
-       legs read.
+       it.  **Its box is empty where nobody gave a day, and emptying it takes
+       one back** (step#6885, ``_due_date_box.html``): an empty submit loads as
+       an explicit None (TransferUpdateSchema strip_empty_strings maps "" to
+       None for nullable fields).  An AD-HOC transfer (no definition; the shape
+       X-ci-3 deletes) has always had such a box.
 
        **Into a card a move leaves a repeating transfer's date the owner's**, a
        standing one's (ruling#2991) and that of the card's worked-out payment
@@ -234,13 +231,10 @@
        box opens, and
        it may move but not clear. #}
     <div class="mb-2">
-      <label class="form-label mb-0 small">Due Date</label>
       {% if not xfer.recurs or date_left_by_a_move %}
-      <input type="date" name="due_date"
-             value="{{ xfer.due_date.isoformat() if xfer.due_date is not none else '' }}"
-             class="form-control form-control-sm"
-             {{ 'required' if xfer.is_placed or date_left_by_a_move else '' }}>
+      {{ due_date_box(xfer, must_stay=xfer.recurs) }}
       {% else %}
+      <label class="form-label mb-0 small">Due Date</label>
       <div class="form-control form-control-sm bg-body-secondary">
         {{ xfer.due_date.strftime('%b %d, %Y') if xfer.due_date is not none else '--' }}
       </div>

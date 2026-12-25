@@ -20,6 +20,7 @@ from app.services import transfer_service
 from app.services import account_service
 from tests._events import events_of, payment_of
 from tests._test_helpers import (
+    rendered_due_date,
     create_account_of_type,
     create_loan_account,
     one_off_row_of,
@@ -280,7 +281,7 @@ class TestDueDatePatch:
 
             resp = auth_client.patch(
                 f"/transactions/{txn.id}",
-                data={"due_date": "2026-01-20"},
+                data={"due_date": "2026-01-20", "due_date_as_rendered": "2026-01-15"},
             )
             assert resp.status_code == 200
 
@@ -317,6 +318,7 @@ class TestDueDatePatch:
                 f"/transfers/instance/{transfer_id}",
                 data={
                     "due_date": "2026-01-20",
+                    "due_date_as_rendered": rendered_due_date(transfer),
                     "leg_account_id": str(transfer.from_account_id),
                 },
             )
@@ -347,10 +349,11 @@ class TestDueDatePatch:
             txn.notes = "original note"
             db.session.commit()
 
-            auth_client.patch(
+            resp = auth_client.patch(
                 f"/transactions/{txn.id}",
-                data={"due_date": "2026-01-25"},
+                data={"due_date": "2026-01-25", "due_date_as_rendered": "2026-01-05"},
             )
+            assert resp.status_code == 200, resp.data
             db.session.refresh(txn)
             assert resolved_amount(txn) == Decimal("750.00")
             assert txn.notes == "original note"

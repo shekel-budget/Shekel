@@ -19,8 +19,11 @@ did not undo cannot pass for a refusal.
 import html as html_lib
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import StatusEnum
+from app.exceptions import ValidationError
 from app.extensions import db as _db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
@@ -198,6 +201,40 @@ class TestATransfersRevert:
             assert {status for status, _day in before} == {done}
             assert _forecast(seed_user, savings) == forecast
 
+    def test_a_revert_that_moves_its_date_is_judged_on_the_new_one(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """Due after its books open, set back to unpaid and dated the day they open.
+
+        Refused for the day it would be planned on (step#6885).  Judged on the day being
+        replaced, it was let through and stood unpaid inside the opening balance.  Asked of
+        the service: no page sends both.
+        """
+        with app.app_context():
+            savings = _account_opened_early(seed_user, name="Revert savings")
+            template_id = _monthly_save_into(seed_user, seed_periods, savings).id
+            first, second = sorted(
+                _transfers(template_id), key=lambda row: row.due_date,
+            )[:2]
+            opens_on, second_id = first.due_date, second.id
+            for row_id in (first.id, second_id):
+                assert auth_client.post(
+                    f"/transfers/instance/{row_id}/mark-done",
+                ).status_code == 200
+            _restate_directly(savings, opens_on)
+            _db.session.expire_all()
+            before = _transfer_and_sides(second_id)
+
+            held = "on or before Revert savings's books"
+            with pytest.raises(ValidationError, match=held):
+                transfer_service.update_transfer(
+                    second_id, seed_user["user"].id,
+                    status_id=_projected(), due_date=opens_on,
+                )
+            _db.session.rollback()
+
+            assert _transfer_and_sides(second_id) == before
+
 
 class TestThePaidPageSaysSo:
     """The page draws the reason where its Undo button would stand (step#6229)."""
@@ -305,7 +342,7 @@ class TestTheCancelledCardSaysSo:
 
 
 def _offers_its_undo_until(client, page, account, books_open):
-    """The cancelled card at *page* offers its undo until *account*'s books open on *books_open*."""
+    """The cancelled card at *page* offers its undo until *account* opens on *books_open*."""
     assert "Undo cancel plans it again. " in said(
         client.get(page).get_data(as_text=True),
     ), "CONTROL: before its books reach it"

@@ -1,0 +1,34 @@
+{#- **The Due Date box of a one-time bill, income or transfer** (step#6885), which both
+    edit cards draw: ``grid/_transaction_full_edit.html`` and
+    ``transfers/_transfer_full_edit.html``.
+
+    It holds the item's own date (``stated_due_date``), empty where it has none, never the
+    day it shows as due all the same: drawn with that one, a payday the owner typed could
+    not be told from one the app worked out, and was lost (step#6536).  Its own date is the
+    day somebody gave, or the day a card's bill was bought where a move wrote that down
+    (``one_off.dates_after_move``).  What it was drawn with is
+    posted back beside it (ruling R-JR), so the save knows a day typed, an emptied box and
+    one left alone from each other.
+
+    Where it is empty, small words beside the box's name say that no day was given, and the
+    day the item shows as due (ruling#7006).  They describe the item as it is saved: picking
+    another paycheck on the card does not change them until it is.
+
+    Emptied, it takes the day back and the item follows its paycheck.  ``must_stay`` is one
+    that may be typed over but not emptied (``the_date_must_stay`` in the bill's
+    ``_field_updates.py``, which says why): the browser stops it before anything is sent.
+-#}
+{% macro due_date_box(row, must_stay=false) %}
+{% set given = row.stated_due_date.isoformat() if row.stated_due_date is not none else '' %}
+<div class="d-flex justify-content-between align-items-baseline gap-2">
+  <label class="form-label mb-0 small">Due Date</label>
+  {% if row.stated_due_date is none and row.due_date is not none %}
+  <span class="txn-card-meta text-end">none given, shows as due {{ row.due_date.strftime('%b %-d') }}</span>
+  {% endif %}
+</div>
+<input type="date" name="due_date"
+       value="{{ given }}"
+       class="form-control form-control-sm"
+       {{ 'required' if must_stay else '' }}>
+<input type="hidden" name="due_date_as_rendered" value="{{ given }}">
+{% endmacro %}

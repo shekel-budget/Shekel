@@ -663,9 +663,14 @@ class TestTheRestate:
 class TestTheDueDateGate:
     """``_reject_generated_due_date_edit``'s three arms, and the form's input."""
 
-    def test_the_card_offers_the_input_required_on_a_one_time_transfer(
+    def test_the_card_offers_an_empty_input_on_a_one_time_transfer(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
+        """Nobody gave it a day, so the box is empty and may stay so.
+
+        It held the transfer's payday and was ``required`` until step#6885
+        (ruling#6884).
+        """
         with app.app_context():
             savings = _savings(seed_user)
             xfer = _one_time(
@@ -674,7 +679,8 @@ class TestTheDueDateGate:
             html = _card(auth_client, xfer)
             match = re.search(r'<input type="date" name="due_date"[^>]*>', html)
             assert match is not None
-            assert "required" in match.group(0)
+            assert "required" not in match.group(0)
+            assert 'value=""' in match.group(0)
 
     def test_the_card_renders_text_on_a_recurring_transfer(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -706,17 +712,30 @@ class TestTheDueDateGate:
             assert (xfer.due_date, xfer.occurs_on) == (moved, moved)
             assert xfer.is_override is False
 
-    def test_clearing_the_date_is_refused_with_the_reason(
+    def test_clearing_the_date_takes_it_back(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
+        """Given a day and emptied, it is due on its payday again and answers no day.
+
+        It was refused until step#6885, whose spec is ruling#6884: an emptied box goes
+        back to no date.
+        """
         with app.app_context():
             savings = _savings(seed_user)
             future = _future(seed_periods_today)
             xfer = _one_time(auth_client, seed_user, savings, future[0])
-            resp = _submit(auth_client, xfer, due_date="")
-            assert resp.status_code == 400, resp.data
-            assert b"can be moved but not cleared" in resp.data
+            given = future[0].start_date + timedelta(days=3)
+            assert _submit(
+                auth_client, xfer, due_date=given.isoformat(),
+            ).status_code == 200
             db.session.refresh(xfer)
+            assert (xfer.stated_due_date, xfer.occurs_on) == (given, given)
+
+            resp = _submit(auth_client, xfer, due_date="")
+
+            assert resp.status_code == 200, resp.data
+            db.session.refresh(xfer)
+            assert (xfer.stated_due_date, xfer.occurs_on) == (None, None)
             assert xfer.due_date == future[0].start_date
 
     def test_a_recurring_transfer_still_refuses_the_field(
@@ -728,6 +747,7 @@ class TestTheDueDateGate:
             before = xfer.due_date
             resp = auth_client.patch(f"/transfers/instance/{xfer.id}", data={
                 "due_date": (before + timedelta(days=2)).isoformat(),
+                "due_date_as_rendered": before.isoformat(),
                 "version_id": xfer.version_id,
             })
             assert resp.status_code == 400, resp.data

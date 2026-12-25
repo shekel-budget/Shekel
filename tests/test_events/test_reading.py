@@ -21,6 +21,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.services.entry_service import EntryDetails, create_entry
 from app.services.statement_match import accept_match
 from tests import _events
+from tests._cards import add_card
 from tests._events import (
     BankDay,
     Event,
@@ -244,11 +245,9 @@ class TestAPurchaseOrAPayment:
     @pytest.mark.parametrize("member, known", [
         (SettledDayBasisEnum.OBSERVED, HowKnown.BANK),
         (SettledDayBasisEnum.ASSERTED, HowKnown.BALANCE),
-        (SettledDayBasisEnum.ENTERED, HowKnown.BALANCE),
     ])
     def test_the_balance_it_was_in(self, app, seed_user, build, member, known):
-        """The link names the balance, and beside a day called the owner's it is how that day
-        is known: a card's tick stores the two together."""
+        """The link names the balance, and says nothing of the day beside it."""
         del app
         ref = event_of(build(seed_user)).ref
         balance = an_assertion(seed_user, observed_on=day_of(seed_user, 5))
@@ -265,6 +264,42 @@ class TestAPurchaseOrAPayment:
         assert event(ref).side == Side(
             seed_user["account"].id, balance.id, BankDay(day, known),
         )
+
+    @pytest.mark.parametrize("on_a_card, known", [
+        (True, HowKnown.BALANCE), (False, HowKnown.OWNER),
+    ])
+    def test_a_day_the_owner_gave_beside_a_balance(self, app, seed_user, on_a_card, known):
+        """On a card the balance is how the day is known, since its tick stores the two together.
+
+        No tick stores them off a card, so there it is still the owner's word, and a tick on
+        checking that wrongly said so is told from a right one.
+        """
+        del app
+        account = add_card(seed_user) if on_a_card else seed_user["account"]
+        envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
+        ref = bought(
+            envelope, Decimal("40.25"), day_of(seed_user, 2),
+            account=account, bank_day=day_of(seed_user, 3),
+        ).ref
+        balance = an_assertion(seed_user, observed_on=day_of(seed_user, 5), account=account)
+
+        _change(ref, reconciled_by_id=balance.id)
+
+        assert event(ref).side == Side(
+            account.id, balance.id, BankDay(day_of(seed_user, 3), known),
+        )
+
+    def test_a_payment_the_owner_dated_beside_a_balance(self, app, seed_user):
+        """Off a card its one day is still the day it happened, and not the bank's."""
+        del app
+        ref = event_of(_bill(seed_user)).ref
+        balance = an_assertion(seed_user, observed_on=day_of(seed_user, 5))
+
+        _change(ref, reconciled_by_id=balance.id)
+
+        assert event(ref).happened_on == day_of(seed_user, 1)
+        with pytest.raises(WrongDay, match="ask happened_on"):
+            _ = event(ref).side.bank_day
 
 
 class TestAPayment:

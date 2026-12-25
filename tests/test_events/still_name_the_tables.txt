@@ -196,10 +196,8 @@ tests/test_routes/test_transfers/test_instance.py
 tests/test_routes/test_undo_payment_on_the_card.py
 tests/test_scripts/test_integrity_check/test_the_consistency_checks.py: breaks stored rows on purpose, for the integrity checks to find
 tests/test_scripts/test_schema_parity.py
-tests/test_services/test_a_card_purchase_waits_for_its_tick.py: links a dated purchase to a balance, which checking's list never does; its checks are still to convert
-tests/test_services/test_a_credit_row_waits_for_its_tick.py
-tests/test_services/test_a_refund_received_into_the_card.py
-tests/test_services/test_a_tick_then_the_cards_own_line.py
+tests/test_services/test_a_card_purchase_waits_for_its_tick.py: links a dated purchase to a balance, which checking's list never does
+tests/test_services/test_a_tick_then_the_cards_own_line.py: reads the stored payment first in the session that then waits, which is the race it tests
 tests/test_services/test_a_transfer_side_s_record_is_written_by_the_transfer_arm.py
 tests/test_services/test_amount_source/test_the_door_loads_what_it_prices.py
 tests/test_services/test_amount_source/test_the_doors_load_what_was_carried_in.py
@@ -212,12 +210,8 @@ tests/test_services/test_books_boundary/test_the_boundary_and_its_writers.py: te
 tests/test_services/test_books_boundary/test_the_database_trigger.py: tests the database's rule on a day before the books open
 tests/test_services/test_books_boundary/test_the_governing_row.py: re-dates and deletes stored rows, to see the database refuse them
 tests/test_services/test_books_boundary/test_the_service_judges_a_loan_by_its_start.py
-tests/test_services/test_card_page_figures.py
-tests/test_services/test_card_payment_follows_what_is_owed.py
-tests/test_services/test_card_payment_marked_from_checking_keeps_its_date.py
-tests/test_services/test_card_payment_price.py
-tests/test_services/test_card_reconcile_tick_keeps_its_date.py
-tests/test_services/test_card_rewards.py
+tests/test_services/test_card_page_figures.py: reads the purchases a card's statement charges, which the app works out
+tests/test_services/test_card_reconcile_tick_keeps_its_date.py: checks which kind of day a tick on a card stores, where the item's date is the balance's own day
 tests/test_services/test_carry_forward_service/_helpers.py
 tests/test_services/test_carry_forward_service/test_a_carry_follows_its_source.py
 tests/test_services/test_carry_forward_service/test_a_leftover_row_is_dated.py
@@ -254,10 +248,7 @@ tests/test_services/test_covering_movement/test_a_paycheck_and_a_transfer.py: ma
 tests/test_services/test_covering_movement/test_a_rows_settle_and_revert.py: tests the payment the status code writes and takes away
 tests/test_services/test_covering_movement/test_an_undone_close_reads_as_never_paid.py
 tests/test_services/test_covering_movement/test_who_wrote_the_figure.py: tests the figure's source, some of it missing or doubled on purpose
-tests/test_services/test_credit_puts_the_row_on_the_card.py
-tests/test_services/test_credit_workflow.py
 tests/test_services/test_daily_balance_series.py
-tests/test_services/test_each_side_keeps_its_own_day.py
 tests/test_services/test_entry_service/_helpers.py
 tests/test_services/test_entry_service/test_a_settled_row_gaining_a_purchase.py
 tests/test_services/test_entry_service/test_a_settled_rows_purchases.py
@@ -285,7 +276,6 @@ tests/test_services/test_opening_restatement/_helpers.py
 tests/test_services/test_opening_restatement/test_the_two_tiers.py
 tests/test_services/test_opening_restatement/test_the_writer.py
 tests/test_services/test_owner_cash_records.py
-tests/test_services/test_paid_on_a_bill_on_the_card.py
 tests/test_services/test_pay_period_admin.py: hides a paid transfer and leaves its payments, which no door does; its checks are still to convert
 tests/test_services/test_pay_period_reset/test_the_reset.py
 tests/test_services/test_pay_period_write/test_a_coverage_withdrawal.py
@@ -398,7 +388,5 @@ tests/test_services/test_transfer_service/test_the_edit_door.py
 tests/test_services/test_transfer_service/test_the_figure_correction.py
 tests/test_services/test_transfer_service/test_the_settled_figure.py
 tests/test_services/test_transfer_side_days.py: gives the rule for a transfer's two days a day of each kind, and stores no row
-tests/test_services/test_undo_payment_says_what_the_card_keeps.py
-tests/test_services/test_undo_payment_takes_the_row_off_the_card.py
 tests/test_services/test_user_write_lock.py
 tests/test_utils/test_archive_helpers.py

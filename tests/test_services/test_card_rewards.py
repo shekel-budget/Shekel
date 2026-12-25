@@ -36,7 +36,6 @@ import pytest
 
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.services.balance_at import (
     AutomaticRedemption,
     BalanceContext,
@@ -48,7 +47,7 @@ from app.services.card_cash_back import held_cash_back_item
 from app.services.card_terms import set_terms
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
-from tests._events import bought, event, shown as shown_by_the_bank
+from tests._events import all_events, bought, event, shown as shown_by_the_bank
 from tests._test_helpers import (
     add_txn,
     create_account_of_type,
@@ -563,11 +562,8 @@ class TestARedemptionTheCashBackDoesNotCover:
             on=_day(1, 20), closes_at=Decimal("-30.00"),
         )
 
-        purchase = (
-            db.session.query(TransactionEntry)
-            .filter_by(account_id=card.id, amount=Decimal("2000.00")).one()
-        )
-        shown_by_the_bank(event(purchase.id), Decimal("-2000.00"), _day(1, 19))
+        [purchase] = [one for one in all_events() if one.amount == Decimal("2000.00")]
+        shown_by_the_bank(purchase, Decimal("-2000.00"), _day(1, 19))
         db.session.commit()
 
         rewards = _read(seed_user, card, _day(1, 20))

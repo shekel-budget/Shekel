@@ -241,7 +241,7 @@ class TestTheCardsList:
             "card's statement. No purchase made by then is waiting to be ticked."
         ) in words
         assert "held back" not in words
-        assert db.session.get(TransactionEntry, purchase.id).settled_on == _JAN_18
+        assert db.session.get(TransactionEntry, purchase.ref).settled_on == _JAN_18
 
     def test_checking_keeps_its_words(
         self, auth_client, seed_user, seed_periods,
@@ -487,7 +487,7 @@ class TestTheDayTheCardsBooksOpen:
 
         assert response.status_code == 400
         assert "books open on 2026-01-20" in _words(response)
-        assert _the_swipe(card).settled_on is None
+        assert _the_swipe(card).side.bank_day is None
 
     def test_doing_what_it_says_works(self, auth_client, seed_user, seed_periods):
         """$250.00 typed again for Jan 21 and the $55.00 ticked there: $250.00 owed that day."""
@@ -501,7 +501,7 @@ class TestTheDayTheCardsBooksOpen:
 
         assert _tick_all(auth_client, card).status_code == 200
 
-        assert _the_swipe(card).settled_on == _JAN_21
+        assert _the_swipe(card).side.bank_day.day == _JAN_21
         words = _words(_preview(auth_client, card, _JAN_22, "250.00"))
         assert "Your records $250.00 You entered $250.00 Difference $0.00" in words
         assert "count on top" not in words

@@ -28,7 +28,7 @@ from app.enums import StatusEnum
 from app.exceptions import ForeignAccountError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import status_seam, transaction_service
+from app.services import transaction_service
 from app.services.balance_at import (
     BalanceContext,
     balance_at,
@@ -36,6 +36,7 @@ from app.services.balance_at import (
     cash_balance_without_movement,
 )
 from tests._cards import tick_the_purchases
+from tests._events import payment_of
 from tests.test_services.test_card_payment_follows_what_is_owed import _payoff, _true_up
 from tests.test_services.test_card_payment_price import _card, _row, _settle
 from tests.test_services.test_credit_puts_the_row_on_the_card import _groceries, _press
@@ -129,7 +130,7 @@ class TestTheLineSaysWhatTheCardKeeps:
         assert cash_balance_at(card, ctx, _JAN_20) == (
             _ZERO if ticked else -_EIGHT_HUNDRED
         )
-        movement_id = status_seam.covering_movement_of(row).id
+        movement_id = payment_of(row).ref
 
         assert cash_balance_without_movement(card, ctx, _JAN_20, movement_id) == _ZERO
         assert transaction_service.payment_leaves_in_credit(row, ctx) is None
@@ -150,7 +151,7 @@ class TestTheLineSaysWhatTheCardKeeps:
         """
         card, _template, row = _on_the_visa(seed_user, seed_periods)
         ctx = _pass(seed_user)
-        movement_id = status_seam.covering_movement_of(row).id
+        movement_id = payment_of(row).ref
         assert cash_balance_at(card, ctx, _JAN_21) == _ZERO
 
         assert [
@@ -174,7 +175,7 @@ class TestTheReadChangesNothing:
         card, template, row = _on_the_visa(seed_user, seed_periods)
         _settle(_row(template, _JAN_16), _JAN_16)
         ctx = _pass(seed_user)
-        movement_id = status_seam.covering_movement_of(row).id
+        movement_id = payment_of(row).ref
 
         readings = [
             cash_balance_at(card, ctx, _JAN_20),
@@ -186,14 +187,14 @@ class TestTheReadChangesNothing:
         db.session.commit()
         db.session.expire_all()
         row = db.session.get(Transaction, row.id)
-        movement = status_seam.covering_movement_of(row)
+        payment = payment_of(row)
         assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
-        assert (movement.account_id, movement.settled_on) == (card.id, _JAN_3)
+        assert (payment.side.account_id, payment.happened_on) == (card.id, _JAN_3)
 
     def test_a_movement_on_another_account_is_refused(self, seed_user, seed_periods):
         """Checking asked to leave out the Visa's payment: refused, not read as it is."""
         _card_account, _template, row = _on_the_visa(seed_user, seed_periods)
-        movement_id = status_seam.covering_movement_of(row).id
+        movement_id = payment_of(row).ref
 
         with pytest.raises(ValueError, match="holds no dated movement"):
             cash_balance_without_movement(

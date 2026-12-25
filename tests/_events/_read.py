@@ -17,7 +17,7 @@ from sqlalchemy import Row, inspect, or_, select
 from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
 from app.extensions import db
 from app.models.account import Account
-from app.models.ref import MovementFigureSource, SettledDayBasis
+from app.models.ref import AccountType, MovementFigureSource, SettledDayBasis
 from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
@@ -79,7 +79,10 @@ def _stored(*where) -> list[Row]:
         select(
             *(getattr(TransactionEntry, name) for name in _COLUMNS),
             SettledDayBasis.name.label("basis"), MovementFigureSource.name.label("source"),
+            AccountType.has_revolving_credit.label("on_a_card"),
         )
+        .join(Account, Account.id == TransactionEntry.account_id)
+        .join(AccountType, AccountType.id == Account.account_type_id)
         .outerjoin(SettledDayBasis, SettledDayBasis.id == TransactionEntry.settled_day_basis_id)
         .outerjoin(
             MovementFigureSource, MovementFigureSource.id == TransactionEntry.figure_source_id,
@@ -102,10 +105,11 @@ def _bank_day(row: Row) -> BankDay | None:
         "where the app writes one"
     )
     known = _KNOWN[row.basis]
-    if known is HowKnown.OWNER and row.reconciled_by_id is not None:
+    if row.on_a_card and known is HowKnown.OWNER and row.reconciled_by_id is not None:
         # A tick on a card stores the item's own date as the owner's, beside the balance
         # that held it, and nothing else stores the two together.  The balance is how that
-        # day is known (event_model.md 4.2, row 3).
+        # day is known (event_model.md 4.2, row 3).  Off a card a tick stores the balance's
+        # own day as the balance's, and a day the owner stated comes before one (row 2).
         known = HowKnown.BALANCE
     return BankDay(row.settled_on, known)
 

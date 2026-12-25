@@ -212,8 +212,10 @@
   flex-grow: 2.2;
 }
 
+/* The shade stays this faint so that every colour a box can hold, the accent and a
+   late bill's red among them, keeps 4.5:1 on it in both themes. */
 .street__day--today {
-  background: color-mix(in srgb, var(--shekel-accent) 14%, var(--street-ground));
+  background: color-mix(in srgb, var(--shekel-accent) 4%, var(--street-ground));
   box-shadow: inset 0 3px 0 var(--shekel-accent);
 }
 

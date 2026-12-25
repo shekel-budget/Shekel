@@ -485,7 +485,62 @@ class TestDashboardPulseRendering:
                 f"Today, {today.strftime('%a %-d')}"
             ]
             page = auth_client.get("/dashboard").data.decode()
+            assert re.findall(r'<li class="([^"]*)" aria-current="date"', page) == [
+                "street__day street__day--today"
+            ]
             assert page.count('aria-current="date"') == 1
+            assert page.count("street__day--today") == 1
+
+    def test_each_bill_says_how_soon_it_is_due(
+        self, app, auth_client, seed_user, seed_periods_today, db,
+    ):
+        """Overdue from the day after its due date, soon for three days before, then later.
+
+        Four $10.00 bills: due yesterday, today, in three days and in four.  A bill due
+        today is still on time, so "overdue" is said of yesterday's alone.
+        """
+        with app.app_context():
+            cur, today = current_pay_period(seed_user["user"].id), display_today()
+            for name, days in (("Late", -1), ("Now", 0), ("Third", 3), ("Fourth", 4)):
+                _add_txn(
+                    db.session, seed_user, cur, name, "10.00",
+                    due_date=today + timedelta(days=days),
+                )
+            db.session.commit()
+
+            says = {
+                name: (state, "overdue</span>" in due)
+                for state, due in re.findall(
+                    r'<div class="street__due street__due--(\w+)">(.*?)</div>',
+                    auth_client.get("/dashboard").data.decode(), flags=re.DOTALL,
+                )
+                for name in re.findall(r'<span class="street__bill">(\w+)', due)
+            }
+
+            assert says == {
+                "Late": ("overdue", True), "Now": ("soon", False),
+                "Third": ("soon", False), "Fourth": ("later", False),
+            }
+
+    def test_an_envelope_spent_past_its_budget_is_marked(
+        self, app, auth_client, seed_user, seed_periods_today, db,
+    ):
+        """$130.00 of $100.00 is marked, and $100.00 of $100.00, spent whole, is not."""
+        with app.app_context():
+            cur = current_pay_period(seed_user["user"].id)
+            for name, spent in (("Over", "130.00"), ("Whole", "100.00")):
+                bought(_add_txn(
+                    db.session, seed_user, cur, name, "100.00",
+                    due_date=cur.start_date, is_envelope=True,
+                ), Decimal(spent), cur.start_date)
+            db.session.commit()
+
+            page = auth_client.get("/dashboard").data.decode()
+
+            assert re.findall(r'<span class="(street__bill[^"]*)">(\w+)', page) == [
+                ("street__bill street__bill--over", "Over"), ("street__bill", "Whole"),
+                ("street__bill", "Period"),
+            ]
 
 
 # ── Hero captions: staleness, money-macro negative formatting ───────

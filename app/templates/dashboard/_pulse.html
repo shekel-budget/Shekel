@@ -136,8 +136,8 @@
         {% if state == 'overdue' %}
         <span class="street__overdue">overdue</span>
         {% endif %}
-        {# A late bill carried into this period stands in its first box, so it says
-           the date that is not the box's. #}
+        {# A bill dated outside this period, as a late one carried into it is, stands in
+           the first or the last box, so it says the date that is not the box's. #}
         {% if bills[0].due_date != box.day %}
         <span class="street__own-date">due {{ bills[0].due_date.strftime('%b %-d') }}</span>
         {% endif %}
@@ -152,11 +152,8 @@
       </div>
       {% endfor %}
       {% if loop.last %}
-      {# The chart's own first point, the balance at the END of the period, not the
-         hero's: the two part where money is dated after today, and a figure must agree
-         with its label (SSOT verification 2026-06-12). #}
       <span class="street__bill">Period ends
-        <span class="street__amount font-mono">{{ money(pulse.chart.points[0].balance) }}</span>
+        <span class="street__amount font-mono">{{ money(pulse.hero.balance) }}</span>
       </span>
       {% endif %}
     </li>

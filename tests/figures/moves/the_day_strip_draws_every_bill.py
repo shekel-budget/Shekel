@@ -1,6 +1,6 @@
 """step#4602: the dashboard's day strip draws every bill, and Spending names the owner's cards.
 
-No balance, forecast or report moves.  What moves:
+No balance or forecast moves, and no report's amount.  What moves:
 
 1. **The dashboard's page** (ruling#7060, and the step's Decision on it): the strip of the current
    paycheck drew the first three bills due on a day, by name, and counted the rest.  It draws them

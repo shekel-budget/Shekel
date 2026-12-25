@@ -801,11 +801,12 @@ def _street(
     the layout keeps them apart and nothing measures them.
 
     **A bill is in the box of the day it is budgeted to**
-    (:meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`, the rule the
-    calendar's cells read): its due date, or the period's first or last day when that
-    date is outside the period, as a late bill carried into it is.  Bills in one box can
-    then have different due dates, so they are grouped by theirs: "overdue" is said once
-    for each, and the page says a date that is not the box's own.
+    (:meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`): its due date, or
+    the period's first or last day when that date is outside the period, as a late bill
+    carried into it is.  (The calendar draws a card's bill dated outside its period on
+    its due date itself, a day the street has no box for.)  Bills in one box can then
+    have different due dates, so they are grouped by theirs: "overdue" is said once for
+    each, and the page says a date that is not the box's own.
 
     An item with no due date is in no box: only an ad-hoc transfer's leg has none
     (:attr:`~app.models._due_date.DueDatedMixin.due_date`), and the page lists it on the

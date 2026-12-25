@@ -480,8 +480,8 @@ def credit_cards(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, ...]:
     popover draws from it (one card named, two or more to pick from, none and
     an ask to add one), the C key and the palette press at once only when it
     holds one (task#3114), and the purchase list's tick is drawn
-    from it (:func:`purchase_choices`): none here, no tick, since the door would
-    refuse it in words after the owner had typed the purchase; one, the tick alone;
+    from it (:func:`purchase_choices`): none here, no tick on a new purchase, since the
+    door would refuse it in words after the owner had typed it; one, the tick alone;
     two or more, the tick with a pick (ruling#2888).  The owner's active cards
     (:attr:`OwnerAccounts.cards`), **less the row's own account**
     (task#3234, ruling#3225): on a bill that lives on a card, Paid with
@@ -490,8 +490,8 @@ def credit_cards(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, ...]:
     filed on the row's card already.  With the Visa and the Amex, a bill living
     on the Amex offers the Visa alone: $60.00 at Shell on the Visa, ticked, is
     owed on the Visa and not on the Amex.  On the owner's only card it offers
-    none, and neither Credit (``transaction_service.credit_offered``) nor the
-    tick is drawn.  It
+    none, and neither Credit (``transaction_service.credit_offered``) nor a new
+    purchase's tick is drawn.  It
     answered the row's own card alone there until that task (decided under
     R-BAL207 at task#2929), and read the cards among the "Paid
     from" list until task#3232, when that list stopped holding
@@ -586,8 +586,8 @@ def the_card(
 
     **On a row that lives on a card the choices are the OTHER cards** (
     task#3234, ruling#3225), so its refusals say so: on the
-    owner's only card there is no other to put it on (neither Credit nor the
-    tick is drawn there: :func:`credit_cards` answers none), and with two or
+    owner's only card there is no other to put it on (neither Credit nor a new
+    purchase's tick is drawn there: :func:`credit_cards` answers none), and with two or
     more others the count is of those.
 
     Args:

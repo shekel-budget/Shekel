@@ -8,10 +8,10 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.transaction import Transaction
+from tests._events import bought
 from tests._test_helpers import (
     make_expense_template,
     make_income_template,
-    purchase_row,
     resolved_amount,
 )
 
@@ -20,12 +20,12 @@ from tests._test_helpers import (
 
 
 def _make_entry(txn_id, amount, description, *, account=None):
-    """Record a purchase on the row with this id and return its stored row.
+    """Record a purchase on the row with this id and return it.
 
     *account* is the account the purchase's money moved on, the parent's when
     ``None``; a card puts it on the card.
     """
-    return purchase_row(
+    return bought(
         db.session.get(Transaction, txn_id), Decimal(amount), date(2026, 1, 5),
         account=account, description=description,
     )

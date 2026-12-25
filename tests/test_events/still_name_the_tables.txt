@@ -212,20 +212,14 @@ tests/test_services/test_books_boundary/test_the_governing_row.py: re-dates and 
 tests/test_services/test_books_boundary/test_the_service_judges_a_loan_by_its_start.py
 tests/test_services/test_card_page_figures.py: reads the purchases a card's statement charges, which the app works out
 tests/test_services/test_card_reconcile_tick_keeps_its_date.py: checks which kind of day a tick on a card stores, where the item's date is the balance's own day
-tests/test_services/test_carry_forward_service/_helpers.py
-tests/test_services/test_carry_forward_service/test_a_carry_follows_its_source.py
-tests/test_services/test_carry_forward_service/test_a_leftover_row_is_dated.py
-tests/test_services/test_carry_forward_service/test_a_revert_undoes_the_carry.py
-tests/test_services/test_carry_forward_service/test_an_empty_envelope_moves.py
-tests/test_services/test_carry_forward_service/test_the_batch_and_its_invariants.py
-tests/test_services/test_carry_forward_service/test_what_carries.py
+tests/test_services/test_carry_forward_service/test_a_revert_undoes_the_carry.py: checks the day an envelope itself was closed, which is no payment's day
+tests/test_services/test_carry_forward_service/test_what_carries.py: marks a bill paid by SQL in the middle of a carry, which is the race it tests
 tests/test_services/test_cash_amounts/test_the_posting_day.py
 tests/test_services/test_cash_fold/test_the_plan_is_priced_in_one_load.py
 tests/test_services/test_cash_fold/test_the_planned_tier.py
 tests/test_services/test_cash_period_view/test_the_subtotals.py
 tests/test_services/test_cash_walk/test_the_clearing_and_order.py: links a dated purchase to a balance, which no list off a card does
 tests/test_services/test_cash_walk/test_the_sources.py: hides a paid transfer and leaves its payments, which no door does; its checks are still to convert
-tests/test_services/test_cc5_2_purchase_account_door.py
 tests/test_services/test_cc5_3_settle_tender/_helpers.py
 tests/test_services/test_cc5_3_settle_tender/test_a_payment_from_cash_counts_once.py
 tests/test_services/test_cc5_3_settle_tender/test_the_statement_screens_price.py
@@ -242,19 +236,15 @@ tests/test_services/test_cc5_4a4_row_lock_races/test_the_database_locks.py: test
 tests/test_services/test_cc5_4a5_shown_lines.py
 tests/test_services/test_cc5_4a5c2b_one_check_per_save.py
 tests/test_services/test_cc5_4a5c2b_reopened_lump.py
-tests/test_services/test_companion_service.py
-tests/test_services/test_covering_movement/_helpers.py
-tests/test_services/test_covering_movement/test_a_paycheck_and_a_transfer.py: makes a side that holds no payment, which no door does; its checks are still to convert
+tests/test_services/test_companion_service.py: tests that the companion's page loads each bill's purchases along with it
+tests/test_services/test_covering_movement/_helpers.py: reads each side's stored payment by its side link, beside the app's own view of it
+tests/test_services/test_covering_movement/test_a_paycheck_and_a_transfer.py: makes a side that holds no payment, which no door does, and checks how each side's payment is stored
 tests/test_services/test_covering_movement/test_a_rows_settle_and_revert.py: tests the payment the status code writes and takes away
-tests/test_services/test_covering_movement/test_an_undone_close_reads_as_never_paid.py
+tests/test_services/test_covering_movement/test_an_undone_close_reads_as_never_paid.py: checks that an envelope closed on its purchases holds no payment record
 tests/test_services/test_covering_movement/test_who_wrote_the_figure.py: tests the figure's source, some of it missing or doubled on purpose
 tests/test_services/test_daily_balance_series.py
-tests/test_services/test_entry_service/_helpers.py
-tests/test_services/test_entry_service/test_a_settled_row_gaining_a_purchase.py
-tests/test_services/test_entry_service/test_a_settled_rows_purchases.py
-tests/test_services/test_entry_service/test_creating_an_entry.py
-tests/test_services/test_entry_service/test_the_schemas.py
-tests/test_services/test_entry_service/test_updating_deleting_and_reading.py
+tests/test_services/test_entry_service/test_a_settled_row_gaining_a_purchase.py: checks that an envelope closed on its purchases holds no payment record
+tests/test_services/test_entry_service/test_a_settled_rows_purchases.py: checks that an envelope closed on its purchases holds no payment record
 tests/test_services/test_frozen_db_clock.py: tests the day the database gives a purchase that states none
 tests/test_services/test_ledger_lines/test_a_loans_lines/test_a_payment_that_leaves_or_moves.py
 tests/test_services/test_ledger_lines/test_a_loans_lines/test_a_payments_split.py
@@ -365,15 +355,13 @@ tests/test_services/test_statement_match/test_transfer/test_what_it_makes.py
 tests/test_services/test_statement_match/test_what_add_refuses.py
 tests/test_services/test_statement_match/test_withdrawal.py
 tests/test_services/test_status_seam.py: tests the status code itself
-tests/test_services/test_the_entry_doors_ask_the_movement.py: changes a payment's stored owner, which no door does; its checks are still to convert
+tests/test_services/test_the_entry_doors_ask_the_movement.py: changes a payment's stored owner, which no door does
 tests/test_services/test_the_pair_record_is_read_by_side.py: settles with the transfer's two record lists already loaded, which is the state it tests
 tests/test_services/test_the_transfer_arm_refuses_before_it_writes.py: hands the settle writer a worked-out day, and deletes and re-links stored records to see it refused
 tests/test_services/test_transaction_posting_lifecycle/_helpers.py
 tests/test_services/test_transaction_posting_lifecycle/test_envelopes_deletes_and_carry_forward.py
-tests/test_services/test_transaction_service/_helpers.py
-tests/test_services/test_transaction_service/test_settle_from_entries.py
-tests/test_services/test_transaction_service/test_the_settle_verb.py
-tests/test_services/test_transaction_service/test_the_status_door.py
+tests/test_services/test_transaction_service/test_settle_from_entries.py: checks the day an envelope itself was closed, which is no payment's day
+tests/test_services/test_transaction_service/test_the_settle_verb.py: checks the day an envelope itself was closed, which is no payment's day
 tests/test_services/test_transaction_service/test_what_an_undo_takes_away.py: tests the status code itself, and a settle pressed twice
 tests/test_services/test_transfer_legs/test_a_sides_record_is_read_off_its_transfer.py: tests that a side's record is read off its transfer's loaded list
 tests/test_services/test_transfer_legs/test_no_path_reads_a_sides_record_alone.py: reads one side's record by itself, to see its own check notice

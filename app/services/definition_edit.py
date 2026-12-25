@@ -44,6 +44,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import one_off, recurrence_engine
+from app.services.definition_accounts import as_the_item_holds_them
 from app.utils.balance_predicates import is_projected_clause
 
 
@@ -70,7 +71,7 @@ from app.utils.balance_predicates import is_projected_clause
 # before it calls :func:`apply_fields`.
 EDITABLE_FIELDS = frozenset({
     "name", "category_id", "transaction_type_id",
-    "account_id", "companion_visible",
+    "newest_account_id", "companion_visible",
 })
 
 
@@ -103,11 +104,12 @@ def apply_fields(template, data) -> None:
     Args:
         template: The :class:`~app.models.transaction_template.TransactionTemplate`
             being edited.
-        data: The schema-loaded payload; keys outside
-            :data:`EDITABLE_FIELDS` are ignored.
+        data: The schema-loaded payload, by its controls' names
+            (:func:`~app.services.definition_accounts.as_the_item_holds_them`); any
+            field outside :data:`EDITABLE_FIELDS` is ignored.
     """
     old_name = template.name
-    for field, value in data.items():
+    for field, value in as_the_item_holds_them(data).items():
         if field in EDITABLE_FIELDS:
             setattr(template, field, value)
 

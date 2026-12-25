@@ -43,9 +43,10 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services.balance_at import BalanceContext, definition_money_accounts
+from app.services.balance_at import BalanceContext
 from app.services.card_row_dates import RowDating
 from app.services.cash_ledger import amounts_by_key
+from app.services.definition_accounts import accounts_of, accounts_on
 from app.services.definition_unarchive import (
     books_named,
     rows_held_where_they_sit,
@@ -84,7 +85,7 @@ class AskedAccount(NamedTuple):
 
 
 class RowOnAccounts(NamedTuple):
-    """A row as a "Move to" would leave it: on its definition's accounts, due on *due_date*.
+    """A row as a "Move to" would leave it: on its item's accounts, due on *due_date*.
 
     The rewrite :func:`~app.services.definition_unarchive.own_day_held`
     reads (its accounts, due day and paycheck), so the books question is asked of
@@ -107,19 +108,6 @@ class RowOnAccounts(NamedTuple):
     to_account_id: int | None
     due_date: date
     pay_period_id: int
-
-    @classmethod
-    def of(
-        cls, template: TransactionTemplate | TransferTemplate, due_date: date,
-        pay_period_id: int,
-    ) -> "RowOnAccounts":
-        """Return a row of *template*'s on the accounts it names now, due on *due_date*."""
-        return cls(
-            getattr(template, "account_id", None),
-            getattr(template, "from_account_id", None),
-            getattr(template, "to_account_id", None),
-            due_date, pay_period_id,
-        )
 
 
 @dataclass(frozen=True)
@@ -158,10 +146,9 @@ def _named(accounts: Collection[int]) -> str:
     puts between them, ``Checking → Savings``.
 
     Args:
-        accounts: The ids, as
-            :func:`~app.services.balance_at.definition_money_accounts` gives them.  Read by
-            id: an edit sets the column, and a relationship loaded before may still name
-            the account it left.
+        accounts: The ids, as :class:`~app.services.definition_accounts.MoneyAccounts` gives
+            them.  Read by id: an edit sets the column, and a relationship loaded before may
+            still name the account it left.
     """
     return " → ".join(db.session.get(Account, account_id).name for account_id in accounts)
 
@@ -217,7 +204,8 @@ def account_question(
         by hand is left to ask about -- or ``None`` when the edit left the
         definition's accounts as they were.
     """
-    if definition_money_accounts(template) == accounts_before:
+    accounts = accounts_of(template)
+    if accounts.newest.ids == accounts_before:
         return None
     rows = [
         row for row in (db.session.get(model, row_id) for row_id in overridden)
@@ -226,8 +214,8 @@ def account_question(
     ]
     dating = RowDating.of(template)
     moved = {
-        row.id: RowOnAccounts.of(
-            template,
+        row.id: RowOnAccounts(
+            *accounts.at(row.place_in_line),
             # A moved row's date is the definition's, stated for its new accounts.
             dating.of_a_row_put_here(row).due_date if left is None else left.due_date,
             row.pay_period_id if left is None else left.pay_period_id,
@@ -243,13 +231,13 @@ def account_question(
         ctx.amounts(),
     )
     return AccountQuestion(
-        moved_to=_named(definition_money_accounts(template)),
+        moved_to=_named(accounts.newest.ids),
         asked={
             row.id: AskedAccount(
-                on_account=_named(definition_money_accounts(row)),
+                on_account=_named(accounts_on(row).ids),
                 books_open_on=held[row.id][0].opened_on if row.id in held else None,
                 books=(
-                    books_named(moved[row.id], held[row.id][0].opened_on)
+                    books_named(accounts_on(moved[row.id]).ids, held[row.id][0].opened_on)
                     if row.id in held else None
                 ),
                 carried=waiting.get(cell_key(item_of(row))),

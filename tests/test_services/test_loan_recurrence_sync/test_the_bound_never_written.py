@@ -381,8 +381,8 @@ class TestIsStandingLoanPayment:
             # ``uq_transfer_templates_user_name`` refuses a second.
             second = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=loan.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=loan.id,
                 name="Second Payment Into One Loan",
             )
             db.session.add(second)

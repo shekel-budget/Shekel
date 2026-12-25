@@ -554,7 +554,7 @@ def settle_destination_for_update(
     """
     moving = (
         "to_account_id" in data
-        and data["to_account_id"] != template.to_account_id
+        and data["to_account_id"] != template.newest_to_account_id
     )
     if moving and is_loan_payment_or_standing(template, pass_ctx):
         flash(LOAN_PAYMENT_CANNOT_CHANGE_DESTINATION, "danger")
@@ -571,7 +571,7 @@ def settle_destination_for_update(
     # all is derived, and the partial submission rule 2 completes must be
     # completed for the standing branch alone.  Read here, once, off the
     # destination the ownership check has already passed.
-    to_account_id = data.get("to_account_id", template.to_account_id)
+    to_account_id = data.get("to_account_id", template.newest_to_account_id)
     params = loan_loaders.load_loan_params(to_account_id)
     if params is None:
         return submission

@@ -113,8 +113,8 @@ def _one_off_into(seed_user, account, name="R7d-f-4 one-off"):
     """
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=account.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=account.id,
         name=name,
     )
     db.session.add(template)
@@ -187,7 +187,7 @@ def _post_update(auth_client, template, **fields):
     return auth_client.post(f"/transfers/{template.id}", data={
         "name": template.name,
         **amount_box_payload(template),
-        "from_account_id": str(template.from_account_id),
+        "from_account_id": str(template.newest_from_account_id),
         "version_id": str(template.version_id),
         **fields,
     })

@@ -392,7 +392,7 @@ def test_use_the_template_leaves_an_earlier_months_row_held(
     row = _row_of(bill, _FEB_25)
     assert row.pay_period_id == seed_periods[3].id
     _type_over(auth_client, row, "150.00")
-    bill.account_id = _savings(seed_user).id
+    bill.newest_account_id = _savings(seed_user).id
     _re_date(bill, _MAR_10, 3, **(
         {} if ends is None else {"end_bound": EndsAfterOccurrences(ends)}
     ))

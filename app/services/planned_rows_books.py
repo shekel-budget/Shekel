@@ -138,11 +138,15 @@ from app.services.balance_at import (
     definition_books,
     definition_card_days,
     definition_due_dates,
-    definition_money_accounts,
-    money_account_columns,
     resolved_with_books,
 )
 from app.services.card_row_dates import RowDating
+from app.services.definition_accounts import (
+    accounts_of,
+    accounts_on,
+    newest_account_columns,
+    row_account_columns,
+)
 from app.services.definition_unarchive import (
     UnarchiveScope,
     books_named,
@@ -386,12 +390,14 @@ def _stranded_by(
         ),
         calendar, memo, rewrites=rewrites,
     )
-    its_accounts = set(definition_money_accounts(walk.definition))
+    its_accounts = accounts_of(walk.definition).newest.ids
     return [
         *(
             _Candidate(
                 own.compared, table_order, row_id, row.name, row.is_deleted, walk,
-                BooksHolding(own.opened_on, rewrites.get(row_id, row), True),
+                BooksHolding(
+                    own.opened_on, accounts_on(rewrites.get(row_id, row)).ids, True,
+                ),
                 row_id in dropped,
             )
             for row_id, (own, row) in held.items()
@@ -400,8 +406,8 @@ def _stranded_by(
             _Candidate(
                 compared, table_order, row_id, name, is_deleted, walk,
                 BooksHolding(
-                    walk.resolved.books_opened_on, walk.definition,
-                    set(accounts) <= its_accounts,
+                    walk.resolved.books_opened_on, its_accounts,
+                    set(accounts) <= set(its_accounts),
                 ),
                 True,
             )
@@ -416,7 +422,7 @@ def _sitting(model, sitting_on: int | None) -> tuple:
     if sitting_on is None:
         return ()
     return (or_(*(
-        column == sitting_on for column in money_account_columns(model)
+        column == sitting_on for column in row_account_columns(model)
     )),)
 
 
@@ -438,7 +444,7 @@ def _dropped_rows(
     inside = books_reading(walk.resolved, calendar).inside
     if not inside:
         return {}
-    columns = money_account_columns(model)
+    columns = row_account_columns(model)
     return {
         row_id: (inside[occurs_on], name, is_deleted, tuple(
             account_id for account_id in accounts if account_id is not None
@@ -680,7 +686,7 @@ def _recurring_definitions_bounding(account_id: int) -> list:
 
     A transaction or transfer template carrying a recurrence rule, archived
     or not, that either names the account in one of its money-account
-    columns (:func:`~app.services.balance_at.money_account_columns`, the
+    columns (:func:`~app.services.definition_accounts.newest_account_columns`, the
     names the books floor reads off a definition) or owns a still-Projected
     row SITTING ON it -- one it left behind when it moved to another account
     (ruling **R-PC99**), live or hidden.
@@ -701,7 +707,7 @@ def _recurring_definitions_bounding(account_id: int) -> list:
     ):
         _table_order, row_model, template_fk = rows_of(model)
         moves_money_in = or_(*(
-            column == account_id for column in money_account_columns(model)
+            column == account_id for column in newest_account_columns(model)
         ))
         rows_sit_on_it = model.id.in_(
             db.session.query(template_fk).filter(
@@ -826,7 +832,8 @@ def revert_refusal(row) -> str | None:
     held = own_day_held(row, calendar, {}, envelopes=books.envelopes)
     if held is not None:
         return _revert_sentence(
-            row, held.compared, books_named(row, held.opened_on), held.opened_on,
+            row, held.compared, books_named(accounts_on(row).ids, held.opened_on),
+            held.opened_on,
         )
     if books.opened_on is None:
         return None
@@ -848,7 +855,8 @@ def revert_refusal(row) -> str | None:
         return None
     return _revert_sentence(
         row, reading.inside[row.occurs_on],
-        books_named(definition, books.opened_on), books.opened_on,
+        books_named(accounts_of(definition).newest.ids, books.opened_on),
+        books.opened_on,
     )
 
 

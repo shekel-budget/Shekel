@@ -88,7 +88,7 @@ class TestTheTransferItMakes:
         assert definition.recurrence_rule is None
         assert definition.is_active is True
         assert (
-            definition.from_account_id, definition.to_account_id,
+            definition.newest_from_account_id, definition.newest_to_account_id,
             definition.category_id,
         ) == (seed_user["account"].id, savings.id, None)
         assert transfer.category_id is None

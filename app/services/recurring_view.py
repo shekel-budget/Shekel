@@ -768,7 +768,9 @@ def _build_section(
         )
         # Only a transfer definition names an account its money goes to; an
         # income or expense definition never pays a card.
-        pays = isinstance(template, TransferTemplate) and pays_a_card(template)
+        pays = isinstance(template, TransferTemplate) and pays_a_card(
+            template.newest_to_account,
+        )
         prepared.append(_PreparedRow(
             template=template,
             price=price,

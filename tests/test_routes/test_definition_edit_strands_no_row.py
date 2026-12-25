@@ -81,7 +81,7 @@ class TestATransactionDefinitionsEditIsRefused:
                 resp.data
             )
             saved = _reload(TransactionTemplate, template.id)
-            assert saved.account_id == seed_user["account"].id
+            assert saved.newest_account_id == seed_user["account"].id
             assert saved.name == "Rent"
             assert len(_live_rows(saved)) == rows_before
 
@@ -114,7 +114,7 @@ class TestATransactionDefinitionsEditIsRefused:
 
             assert resp.status_code == 302
             assert resp.headers["Location"].endswith("/templates")
-            assert _reload(TransactionTemplate, template.id).account_id == earlier.id
+            assert _reload(TransactionTemplate, template.id).newest_account_id == earlier.id
 
     def test_unticking_the_envelope_box_is_refused(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -190,7 +190,7 @@ class TestATransactionDefinitionsEditIsRefused:
             template = _transaction_template_with_rows(seed_user, "Rent")
             first_due = _first_due(template)
             later = _account_opened_on(seed_user, "Later books", first_due + _ONE_DAY)
-            template.account_id = later.id
+            template.newest_account_id = later.id
             db.session.commit()
 
             resp = auth_client.post(
@@ -254,7 +254,7 @@ class TestATransactionDefinitionsEditIsRefused:
             )
             assert f"open {scheduled.isoformat()}".encode() in resp.data
             saved = _reload(TransactionTemplate, template.id)
-            assert saved.account_id == account.id
+            assert saved.newest_account_id == account.id
             assert saved.recurrence_rule.newest.placement_id == first_paycheck
             kept = _live_row_answering(saved, scheduled)
             assert kept.id == row_id and kept.due_date == row_due
@@ -309,7 +309,7 @@ class TestATransferDefinitionsEditIsRefused:
                 resp.data
             )
             saved = _reload(TransferTemplate, template.id)
-            assert saved.to_account_id == savings.id
+            assert saved.newest_to_account_id == savings.id
             assert saved.name == "Sweep to savings"
 
     def test_a_destination_move_onto_EARLIER_books_is_saved(
@@ -332,7 +332,7 @@ class TestATransferDefinitionsEditIsRefused:
             )
 
             assert resp.status_code == 302
-            assert _reload(TransferTemplate, template.id).to_account_id == earlier.id
+            assert _reload(TransferTemplate, template.id).newest_to_account_id == earlier.id
 
 
 # ── helpers ──────────────────────────────────────────────────────────────
@@ -442,7 +442,7 @@ def _transaction_template_with_rows(
     expense = db.session.query(TransactionType).filter_by(name="Expense").one()
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=account_id or seed_user["account"].id,
+        newest_account_id=account_id or seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=expense.id,
         name=name,
@@ -463,8 +463,8 @@ def _transfer_template_with_rows(seed_user, savings):
     """An every-paycheck transfer into *savings*, its rows generated, committed."""
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=savings.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=savings.id,
         category_id=seed_user["categories"]["Rent"].id,
         name="Sweep to savings",
     )
@@ -526,7 +526,7 @@ def _transaction_update_payload(
     payload = {
         "name": template.name,
         "amount": str(newest_price(template)),
-        "account_id": str(template.account_id),
+        "account_id": str(template.newest_account_id),
         "category_id": str(template.category_id),
         "transaction_type_id": str(template.transaction_type_id),
         "leftover_answer_id": str(template.leftover_answer_id),
@@ -546,8 +546,8 @@ def _transfer_update_payload(template, **overrides):
     payload = {
         "name": template.name,
         "amount": str(newest_price(template)),
-        "from_account_id": str(template.from_account_id),
-        "to_account_id": str(template.to_account_id),
+        "from_account_id": str(template.newest_from_account_id),
+        "to_account_id": str(template.newest_to_account_id),
         "category_id": str(template.category_id),
         "version_id": str(template.version_id),
         **cadence_payload(unit=RecurrenceUnitEnum.PERIOD, states_a_start=False),

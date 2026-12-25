@@ -244,11 +244,11 @@ class TestSeedFullUserData:
     def test_transfer_template_accounts_valid(self, seed_full_user_data):
         """Transfer template references two distinct accounts."""
         data = seed_full_user_data
-        assert data["transfer_template"].from_account_id == data["account"].id
-        assert data["transfer_template"].to_account_id == data["savings_account"].id
+        assert data["transfer_template"].newest_from_account_id == data["account"].id
+        assert data["transfer_template"].newest_to_account_id == data["savings_account"].id
         assert (
-            data["transfer_template"].from_account_id
-            != data["transfer_template"].to_account_id
+            data["transfer_template"].newest_from_account_id
+            != data["transfer_template"].newest_to_account_id
         )
 
     def test_salary_profile_belongs_to_user(self, seed_full_user_data):

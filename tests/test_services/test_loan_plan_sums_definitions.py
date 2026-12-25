@@ -116,8 +116,8 @@ def _definition(seed_user, loan, base, *, name, cadence=None, bind=True):
     """
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=loan.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=loan.id,
         name=name,
     )
     db.session.add(template)

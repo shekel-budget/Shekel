@@ -60,6 +60,7 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.card_today import today_on_a_card
+from app.services.definition_accounts import accounts_of, accounts_on
 from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence import (
     OccurrencePlacement,
@@ -147,29 +148,6 @@ class RowDates(NamedTuple):
         row.first_due_on = self.first_due_on
 
 
-def destination_id(side: object) -> int | None:
-    """Return the account a card would count *side* on: a transfer's destination, else its own.
-
-    A card is refused as a transfer's source
-    (``transfer_service._validation._reject_unmodeled_source``), so only the account the
-    money arrives at can be one.
-
-    Args:
-        side: A definition, one of its rows, or the form preview's
-            :class:`~app.services.recurring_definition.UnsavedDefinition`.  Read by the
-            attribute names all of them share, as ``balance_at._definition_books`` reads
-            them: a transfer names ``to_account_id`` and nothing else does.
-
-    Returns:
-        The account's id, off the column an edit writes rather than a relationship it
-        may have left stale; ``None`` where a form has named no account yet.
-    """
-    to_account_id = getattr(side, "to_account_id", None)
-    if to_account_id is not None:
-        return to_account_id
-    return getattr(side, "account_id", None)
-
-
 def _today_its_card_counts_from(definition: object, account_id: int) -> date | None:
     """Return the owner's day where *definition*'s rows are on a card, else ``None``.
 
@@ -238,7 +216,7 @@ class RowDating:
         Returns:
             The :class:`RowDating`.
         """
-        account_id = destination_id(definition)
+        account_id = accounts_of(definition).newest.destination_id
         return cls(
             repeats_on=partial(
                 _day_its_rule_gives, getattr(definition, "recurrence_rule", None),
@@ -267,7 +245,7 @@ class RowDating:
         Returns:
             The :class:`RowDating`.
         """
-        account_id = destination_id(left)
+        account_id = accounts_of(left).newest.destination_id
         return cls(
             repeats_on=repeat.day_off_a_card,
             account_id=account_id,
@@ -376,7 +354,7 @@ class RowDating:
         if today is None:
             return RowDates(day, None, first)
         return _dates_since(
-            self.came_on(destination_id(row), row.on_card_from), day, first,
+            self.came_on(accounts_on(row).destination_id, row.on_card_from), day, first,
         )
 
     def of_a_re_dated_row(
@@ -398,7 +376,7 @@ class RowDating:
         day = self.repeats_on(placement)
         if today is None:
             return RowDates(day, None, day)
-        came_on = self.came_on(destination_id(row), row.on_card_from)
+        came_on = self.came_on(accounts_on(row).destination_id, row.on_card_from)
         return _dates_since(min(came_on, max(today, day)), day, day)
 
     @staticmethod
@@ -440,7 +418,7 @@ class RowDating:
         Returns:
             Its :class:`RowDates`; *row*'s own where it is on that account already.
         """
-        if destination_id(row) == self.account_id:
+        if accounts_on(row).destination_id == self.account_id:
             return RowDates.of(row)
         today = self._today_for(row)
         if today is None:
@@ -498,4 +476,4 @@ def _dates_since(
     )
 
 
-__all__ = ["RowDates", "RowDating", "dates_once_turned", "destination_id"]
+__all__ = ["RowDates", "RowDating", "dates_once_turned"]

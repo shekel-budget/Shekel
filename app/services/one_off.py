@@ -662,7 +662,7 @@ def place_one_off(
     """
     definition = TransactionTemplate(
         user_id=spec.user_id,
-        account_id=spec.account_id,
+        newest_account_id=spec.account_id,
         category_id=spec.category_id,
         transaction_type_id=spec.transaction_type_id,
         name=spec.name,

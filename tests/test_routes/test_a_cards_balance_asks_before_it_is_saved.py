@@ -243,8 +243,8 @@ def _each_payday(seed_user, card, amount):
     The payments before it are cancelled, so one is asked about.
     """
     template = TransferTemplate(
-        user_id=seed_user["user"].id, from_account_id=seed_user["account"].id,
-        to_account_id=card.id, name="Extra each payday",
+        user_id=seed_user["user"].id, newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=card.id, name="Extra each payday",
     )
     db.session.add(template)
     db.session.flush()

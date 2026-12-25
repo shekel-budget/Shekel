@@ -149,7 +149,7 @@ class TestTheOldAccountsRestatement:
             first_due = min(row.due_date for row in rows)
             later = _account_opened_early(seed_user, name="Later books")
             _open_books_directly(later, first_due)
-            rows[0].template.account_id = later.id
+            rows[0].template.newest_account_id = later.id
             _db.session.commit()
 
             outcome = apply_opening_restatement(
@@ -262,7 +262,7 @@ class TestTheEditDoor:
             first_due = min(row.due_date for row in rows)
             later = _account_opened_on(seed_user, "Later books", first_due)
             template = rows[0].template
-            template.account_id = later.id
+            template.newest_account_id = later.id
             _db.session.flush()
 
             refusal = definition_edit_refusal(
@@ -292,7 +292,7 @@ class TestTheEditDoor:
             later = _account_opened_early(seed_user, name="Later books")
             _open_books_directly(later, first_due - _ONE_DAY)
             template = rows[0].template
-            template.account_id = later.id
+            template.newest_account_id = later.id
             _db.session.flush()
 
             assert definition_edit_refusal(
@@ -381,7 +381,7 @@ class TestTheUnarchive:
                 auth_client, seed_user, seed_periods,
             )
             later = _account_opened_on(seed_user, "Later books", second.due_date)
-            _fresh_template(template_id).account_id = later.id
+            _fresh_template(template_id).newest_account_id = later.id
             _db.session.commit()
 
             resp = auth_client.post(

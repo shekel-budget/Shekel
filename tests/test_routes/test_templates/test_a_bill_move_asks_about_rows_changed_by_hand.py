@@ -73,7 +73,7 @@ def _a_bill(seed_user, periods, *, from_index=0, savings_opened_on=None, account
         restate_account_opening(db.session, savings, savings_opened_on)
     savings = savings.id
     template = _create_template(seed_user, cadence=EVERY_PERIOD)
-    template.account_id = account_id or seed_user["account"].id
+    template.newest_account_id = account_id or seed_user["account"].id
     recurrence_engine.generate_for_template(
         template, GenerationSchedule.for_period_ids(
             BalanceContext.build(template.user_id),
@@ -160,7 +160,7 @@ class TestTheSaveAsksBeforeMovingARowChangedByHand:
             assert f'name="conflict_account_{hand}"' in text
             assert "Keep on Checking" in text and "Move to Savings" in text
             assert "conflict_decision_" not in text, "an account move asked the price"
-            assert db.session.get(TransactionTemplate, bill.tid).account_id == bill.checking
+            assert db.session.get(TransactionTemplate, bill.tid).newest_account_id == bill.checking
             assert {_row(row_id).account_id for row_id in bill.rows.values()} == {
                 bill.checking,
             }, "a row moved before the owner answered"
@@ -184,7 +184,7 @@ class TestTheSaveAsksBeforeMovingARowChangedByHand:
             assert row.account_id == bill.savings
             assert resolved_amount(row) == Decimal("1500.00")
             assert row.is_override is True
-            assert db.session.get(TransactionTemplate, bill.tid).account_id == bill.savings
+            assert db.session.get(TransactionTemplate, bill.tid).newest_account_id == bill.savings
             assert {
                 _row(bill.rows[index]).account_id
                 for index in range(TODAY, len(seed_periods_today))
@@ -601,7 +601,7 @@ class TestTheMoveActRefusesWhatItMayNotMove:
             transaction_service.delete_transaction(
                 db.session.get(Transaction, gone), seed_user["user"].id,
             )
-            db.session.get(TransactionTemplate, bill.tid).account_id = bill.savings
+            db.session.get(TransactionTemplate, bill.tid).newest_account_id = bill.savings
             db.session.flush()
 
             notice = recurrence_engine.resolve_conflicts(
@@ -623,7 +623,7 @@ class TestTheMoveActRefusesWhatItMayNotMove:
             bill = _a_bill(seed_user, seed_periods_today)
             hand = bill.rows[TODAY + 1]
             repriced_by_the_owner(db.session.get(Transaction, hand), "1500.00")
-            db.session.get(TransactionTemplate, bill.tid).account_id = bill.savings
+            db.session.get(TransactionTemplate, bill.tid).newest_account_id = bill.savings
             db.session.flush()
 
             recurrence_engine.resolve_conflicts(

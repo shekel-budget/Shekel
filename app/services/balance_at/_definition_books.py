@@ -52,6 +52,7 @@ from datetime import date
 
 from app.services.card_statement import DueDateSchedule
 from app.services.cash_ledger import books_starts
+from app.services.definition_accounts import accounts_of, accounts_on
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import (
     AuthoredLine,
@@ -60,19 +61,6 @@ from app.services.recurrence import (
     resolved_line,
 )
 from app.utils.leftover import EnvelopePaychecks, leftover_setting_of
-
-#: The attributes naming an account a recurring definition moves money in,
-#: read off the definition by name.  A ``TransactionTemplate`` carries
-#: ``account_id``; a ``TransferTemplate`` carries ``from_account_id`` and
-#: ``to_account_id`` -- money leaves one and reaches the other, so BOTH books
-#: bound it; the form preview's
-#: :class:`~app.services.recurring_definition.UnsavedDefinition` carries the
-#: same three names for the same two shapes.  Read by name rather than by type
-#: because the unsaved definition is not a template and the recurrence
-#: package's own owner contract is duck-typed
-#: (:data:`~app.services.recurrence.RecurrenceOwner`).
-_MONEY_ACCOUNT_ATTRIBUTES = ("account_id", "from_account_id", "to_account_id")
-
 
 @dataclass(frozen=True)
 class DefinitionBooks:
@@ -162,8 +150,11 @@ def definition_books(
     """Return *definition*'s :class:`DefinitionBooks`, reading each opening once.
 
     Args:
-        definition: What moves the money, as :func:`definition_money_accounts`
-            takes it.
+        definition: What moves the money, as
+            :func:`~app.services.definition_accounts.accounts_of` takes it.  A
+            transfer's money leaves one account and reaches the other, so BOTH
+            books bound it.  ``None`` for a rule whose owner is a payroll LINE,
+            which creates no row of its own.
         memo: The pass's ``account_id -> opened_on`` memo.
 
     Returns:
@@ -173,7 +164,7 @@ def definition_books(
     """
     return DefinitionBooks(
         opened_on=definition_books_opened_on(
-            definition_money_accounts(definition), memo,
+            accounts_of(definition).newest.ids, memo,
         ),
         envelopes=leftover_setting_of(definition).envelope_paychecks(),
     )
@@ -187,12 +178,9 @@ def row_books_opened_on(row: object, memo: "dict[int, date | None]") -> date | N
     well as by its definition's walk, because the balance counts it there --
     and after a definition's account move the rows of paychecks that had
     already ended stay on the account it left.  The same reading
-    :func:`definition_books` takes of a definition, taken of one of its rows:
-    a ``Transaction`` names ``account_id`` and a ``Transfer`` names
-    ``from_account_id`` and ``to_account_id``, the attribute names
-    :data:`_MONEY_ACCOUNT_ATTRIBUTES` reads off a definition, so a transfer's
-    row is held by the later of its two openings exactly as its definition
-    is.
+    :func:`definition_books` takes of a definition, taken of one of its rows,
+    so a transfer's row is held by the later of its two openings exactly as
+    its definition is.
 
     Args:
         row: The :class:`~app.models.transaction.Transaction` or
@@ -205,63 +193,7 @@ def row_books_opened_on(row: object, memo: "dict[int, date | None]") -> date | N
         The latest books start, or ``None`` when the books of no account
         the row sits on start anywhere.
     """
-    return definition_books_opened_on(definition_money_accounts(row), memo)
-
-
-def definition_money_accounts(definition: object | None) -> tuple[int, ...]:
-    """Return the ids of every account *definition* moves money in.
-
-    Args:
-        definition: A ``TransactionTemplate``, a ``TransferTemplate``, an
-            :class:`~app.services.recurring_definition.UnsavedDefinition`, or
-            ``None`` -- a rule whose owner is a payroll LINE, whose cadence
-            names which paychecks carry a deduction and creates no row of its
-            own (the paycheck row it rides on is bounded by that row's own
-            definition).  A ``Transaction`` or ``Transfer`` ROW carries the
-            same names, and :func:`row_books_opened_on` reads the accounts it
-            sits on through here (ruling **R-PC99**).
-
-    Returns:
-        The account ids *definition* names, in attribute order, ``None``
-        values skipped; empty for ``None`` and for a form that has not stated
-        an account yet.
-    """
-    if definition is None:
-        return ()
-    return tuple(
-        account_id
-        for account_id in (
-            getattr(definition, name, None)
-            for name in _MONEY_ACCOUNT_ATTRIBUTES
-        )
-        if account_id is not None
-    )
-
-
-def money_account_columns(model) -> tuple:
-    """Return *model*'s columns naming an account it moves money in.
-
-    The SQL face of :data:`_MONEY_ACCOUNT_ATTRIBUTES`, for a query that finds
-    every definition moving money in an account
-    (``planned_rows_books``): it and :func:`definition_money_accounts`, which
-    reads the same names off one definition, cannot come to disagree about
-    which columns those are (the C18-a round-2 review's L-g).
-
-    Args:
-        model: ``TransactionTemplate`` or ``TransferTemplate`` -- or a row
-            model, ``Transaction`` or ``Transfer``, which carries the same
-            names: the restatement asks after the rows SITTING ON an account
-            with it (ruling **R-PC99**).
-
-    Returns:
-        The columns among the three names *model* carries, in attribute
-        order.
-    """
-    return tuple(
-        getattr(model, name)
-        for name in _MONEY_ACCOUNT_ATTRIBUTES
-        if hasattr(model, name)
-    )
+    return definition_books_opened_on(accounts_on(row).ids, memo)
 
 
 def definition_books_opened_on(
@@ -289,7 +221,8 @@ def definition_books_opened_on(
 
     Args:
         account_ids: The accounts the definition moves money in
-            (:func:`definition_money_accounts`).  Assumed the pass owner's --
+            (:class:`~app.services.definition_accounts.MoneyAccounts`).
+            Assumed the pass owner's --
             a stored template's by its own ownership, an unsaved definition's
             by the route's ownership gate.
         memo: The pass's ``account_id -> opened_on`` memo, filled here.

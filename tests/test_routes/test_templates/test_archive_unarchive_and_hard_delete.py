@@ -249,7 +249,7 @@ class TestTemplateHardDelete:
         with app.app_context():
             template = _create_template(seed_user)
             template_id = template.id
-            origin = template.account_id
+            origin = template.newest_account_id
             elsewhere = Account(
                 user_id=seed_user["user"].id,
                 name="Second Checking",
@@ -281,7 +281,7 @@ class TestTemplateHardDelete:
             db.session.expire_all()
             assert db.session.get(
                 TransactionTemplate, template_id,
-            ).account_id == origin
+            ).newest_account_id == origin
 
     def test_MOVING_a_template_NO_rule_names_still_works(
         self, app, auth_client, seed_user,
@@ -313,7 +313,7 @@ class TestTemplateHardDelete:
             db.session.expire_all()
             assert db.session.get(
                 TransactionTemplate, template_id,
-            ).account_id == target
+            ).newest_account_id == target
 
     @_EITHER_STATEMENT
     def test_hard_delete_template_a_MERCHANT_RULE_names_is_archived(

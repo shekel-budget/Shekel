@@ -196,7 +196,7 @@ class TestTheCreateIntoAPaymentLessLoan:
         assert resp.status_code == 302, _flashes(auth_client)
         assert resp.headers["Location"].endswith("/transfers"), _flashes(auth_client)
         template = db.session.query(TransferTemplate).filter_by(
-            to_account_id=loan.id, name=_NAME,
+            newest_to_account_id=loan.id, name=_NAME,
         ).one()
         assert _rule_columns(template.id) == (_FIRST_INSTALLMENT, None, None)
 
@@ -248,7 +248,7 @@ class TestTheMoveOntoAPaymentLessLoan:
         assert resp.headers["Location"].endswith("/transfers"), _flashes(auth_client)
         db.session.expire_all()
         saved = db.session.get(TransferTemplate, template.id)
-        assert saved.to_account_id == loan.id
+        assert saved.newest_to_account_id == loan.id
         assert _rule_columns(template.id) == (_FIRST_INSTALLMENT, None, None)
         assert [
             row.due_date
@@ -281,7 +281,7 @@ class TestTheMoveOntoAPaymentLessLoan:
         resp = auth_client.post(f"/transfers/{template.id}", data={
             "name": template.name,
             **amount_box_payload(template),
-            "from_account_id": str(template.from_account_id),
+            "from_account_id": str(template.newest_from_account_id),
             "version_id": str(template.version_id),
             "to_account_id": str(loan.id),
         })

@@ -447,7 +447,7 @@ def _first_row_cancelled(seed_user, seed_periods):
 def _edited_onto(ordered, account):
     """Apply one edit to the rows' definition: onto *account*, its start on the third row."""
     template = ordered[0].template
-    template.account_id = account.id
+    template.newest_account_id = account.id
     template.recurrence_rule.newest.starts_on = ordered[2].occurs_on
     _db.session.flush()
     return template
@@ -500,7 +500,7 @@ def _first_row_of_a_monthly_first_bill(seed_user, seed_periods, account, starts_
     """A $10.00 monthly bill placed into the paycheck starting on or after each occurrence."""
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=account.id,
+        newest_account_id=account.id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         leftover_answer_id=leftover_answer_for(),

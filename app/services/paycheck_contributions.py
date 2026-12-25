@@ -115,8 +115,8 @@ def contributions_per_paycheck(
     """
     templates_into: dict[int, list] = {account.id: [] for account in accounts}
     for template in owners_active_recurring_transfer_templates(ctx.user_id):
-        if template.to_account_id in templates_into:
-            templates_into[template.to_account_id].append(template)
+        if template.newest_to_account_id in templates_into:
+            templates_into[template.newest_to_account_id].append(template)
     monthly_in = obligations_aggregator.committed_monthly_by_key(
         templates_into, ctx,
     )

@@ -115,7 +115,7 @@ def _bill(seed_user, account, starts_on, price="100.00"):
     """A monthly bill on *account* from *starts_on*, its rows generated and committed."""
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=account.id,
+        newest_account_id=account.id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         leftover_answer_id=leftover_answer_for(),
@@ -137,8 +137,8 @@ def _standing(seed_user, card, starts_on, price="200.00"):
     """A monthly fixed transfer into *card* from *starts_on*, generated and committed."""
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=card.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=card.id,
         name="Extra to the card",
     )
     db.session.add(template)

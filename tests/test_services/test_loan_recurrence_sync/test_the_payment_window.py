@@ -293,8 +293,8 @@ class TestLoanPaymentWindowResolver:
             # ``uq_transfer_templates_user_name`` refuses a second.
             sweep = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=loan.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=loan.id,
                 name="Sweep Into One Loan",
             )
             db.session.add(sweep)
@@ -652,7 +652,7 @@ class TestLoanPaymentWindowResolver:
         Generation walks every recurring definition an owner has, so the
         resolver is about to be asked once per definition.  Two things make
         that free after the first loan it touches, and neither is an accident:
-        ``TransferTemplate.to_account`` is ``lazy="joined"``, so the
+        ``TransferTemplate.newest_to_account`` is ``lazy="joined"``, so the
         destination arrives with the template rather than costing a lookup per
         definition; and the loan's resolution and its payoff are both memoized
         on the :class:`~app.services.balance_at.BalanceContext`, so a second
@@ -683,8 +683,8 @@ class TestLoanPaymentWindowResolver:
             for index in (2, 3):
                 extra = TransferTemplate(
                     user_id=seed_user["user"].id,
-                    from_account_id=seed_user["account"].id,
-                    to_account_id=loan.id,
+                    newest_from_account_id=seed_user["account"].id,
+                    newest_to_account_id=loan.id,
                     name=f"Into One Loan {index}",
                 )
                 db.session.add(extra)
@@ -699,7 +699,7 @@ class TestLoanPaymentWindowResolver:
             # its own cost rather than the resolver's.
             templates = (
                 db.session.query(TransferTemplate)
-                .filter_by(to_account_id=loan.id)
+                .filter_by(newest_to_account_id=loan.id)
                 .order_by(TransferTemplate.id)
                 .all()
             )

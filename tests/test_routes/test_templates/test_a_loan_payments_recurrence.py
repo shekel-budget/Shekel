@@ -62,8 +62,8 @@ def _loan_payment_template(seed_user):
     loan_account = create_loan_account(seed_user, db.session)
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=loan_account.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=loan_account.id,
         name="Loan Payment",
         is_active=True,
     )
@@ -141,8 +141,8 @@ class TestALoanPaymentsClosingBoundIsDerived:
                 data={
                     "name": template.name,
                     "amount": "500.00",
-                    "from_account_id": template.from_account_id,
-                    "to_account_id": template.to_account_id,
+                    "from_account_id": template.newest_from_account_id,
+                    "to_account_id": template.newest_to_account_id,
                     "version_id": template.version_id,
                     **cadence_payload(),
                     **end_bound_payload(EndsAfterOccurrences(count=6)),
@@ -175,8 +175,8 @@ class TestALoanPaymentsClosingBoundIsDerived:
                 data={
                     "name": "Renamed Payment",
                     "amount": "500.00",
-                    "from_account_id": template.from_account_id,
-                    "to_account_id": template.to_account_id,
+                    "from_account_id": template.newest_from_account_id,
+                    "to_account_id": template.newest_to_account_id,
                     "version_id": template.version_id,
                     **cadence_payload(states_a_start=False),
                 },
@@ -258,8 +258,8 @@ class TestALoanPaymentsOpeningBoundIsDerived:
                 data={
                     "name": template.name,
                     "amount": "500.00",
-                    "from_account_id": template.from_account_id,
-                    "to_account_id": template.to_account_id,
+                    "from_account_id": template.newest_from_account_id,
+                    "to_account_id": template.newest_to_account_id,
                     "version_id": template.version_id,
                     **cadence_payload(),
                     "starts_on": "2027-06-01",
@@ -299,7 +299,7 @@ class TestALoanPaymentsOpeningBoundIsDerived:
         """
         with app.app_context():
             template = _loan_payment_template(seed_user)
-            params = load_loan_params(template.to_account_id)
+            params = load_loan_params(template.newest_to_account_id)
             first_installment = first_installment_date(
                 params.origination_date, params.payment_day,
             )
@@ -316,8 +316,8 @@ class TestALoanPaymentsOpeningBoundIsDerived:
                 data={
                     "name": "Renamed Loan Payment",
                     "amount": "500.00",
-                    "from_account_id": template.from_account_id,
-                    "to_account_id": template.to_account_id,
+                    "from_account_id": template.newest_from_account_id,
+                    "to_account_id": template.newest_to_account_id,
                     "version_id": template.version_id,
                     **cadence_payload(
                         unit=RecurrenceUnitEnum.MONTH, states_a_start=False,
@@ -366,8 +366,8 @@ class TestALoanPaymentCannotBeMadeOneTime:
                 data={
                     "name": template.name,
                     "amount": "500.00",
-                    "from_account_id": template.from_account_id,
-                    "to_account_id": template.to_account_id,
+                    "from_account_id": template.newest_from_account_id,
+                    "to_account_id": template.newest_to_account_id,
                     "version_id": template.version_id,
                     "recurrence_unit": "",
                     "recurrence_placement": "",
@@ -409,8 +409,8 @@ class TestALoanPaymentCannotBeMadeOneTime:
                 data={
                     "name": template.name,
                     "amount": "200.00",
-                    "from_account_id": template.from_account_id,
-                    "to_account_id": template.to_account_id,
+                    "from_account_id": template.newest_from_account_id,
+                    "to_account_id": template.newest_to_account_id,
                     "version_id": template.version_id,
                     "recurrence_unit": "",
                     "recurrence_placement": "",
@@ -446,8 +446,8 @@ class TestALoanPaymentCannotBeMadeOneTime:
                 data={
                     "name": template.name,
                     "amount": "200.00",
-                    "from_account_id": template.from_account_id,
-                    "to_account_id": template.to_account_id,
+                    "from_account_id": template.newest_from_account_id,
+                    "to_account_id": template.newest_to_account_id,
                     "version_id": template.version_id,
                     "recurrence_unit": "",
                     "recurrence_placement": "",

@@ -487,7 +487,7 @@ def _next_payments(readings, balance_ctx):
                 template=template,
                 due_date=next_due,
                 period_start=period.start_date,
-                to_account_id=template.to_account_id,
+                to_account_id=template.newest_to_account_id,
                 series_number=None,
             )
     cash = definition_cash_by_row(

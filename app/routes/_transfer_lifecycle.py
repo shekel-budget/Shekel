@@ -138,7 +138,7 @@ def archive_transfer_definition(
         transfer_service.delete_transfer(xfer.id, current_user.id, soft=True)
 
     refused = sync_loan_payment_start_or_refuse(
-        template.to_account_id, redirect=ctx.redirect,
+        template.newest_to_account_id, redirect=ctx.redirect,
     )
     if refused is not None:
         return refused
@@ -168,8 +168,8 @@ def _archived_endpoint_refusal(
         redirect, the session rolled back so the door's pending write goes
         too, with :data:`UNARCHIVE_NEEDS_ITS_ACCOUNTS` flashed.
     """
-    source = db.session.get(Account, template.from_account_id)
-    destination = db.session.get(Account, template.to_account_id)
+    source = db.session.get(Account, template.newest_from_account_id)
+    destination = db.session.get(Account, template.newest_to_account_id)
     archived = [
         account.name for account in (source, destination)
         if not account.is_active
@@ -270,7 +270,7 @@ def _settle_the_loan_then_maintain(
     # ``rows_follow=False``: the pass just below brings this definition's
     # rows along whether or not the sync moved it.
     refused = sync_loan_payment_start_or_refuse(
-        template.to_account_id, redirect=ctx.redirect, rows_follow=False,
+        template.newest_to_account_id, redirect=ctx.redirect, rows_follow=False,
     )
     if refused is not None:
         return refused
@@ -323,7 +323,7 @@ def remove_transfer_definition(
     """
     # Read before the DELETE flushes: the promotion below is asked of the
     # loan this template paid into, once it is out of the active set.
-    to_account_id = template.to_account_id
+    to_account_id = template.newest_to_account_id
     settled_status_ids = db.session.query(Status.id).filter(
         Status.is_settled.is_(True)
     ).scalar_subquery()

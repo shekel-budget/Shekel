@@ -137,7 +137,7 @@ class _Items:
         """The $0.05 row a $200.05 charge makes, matched to two $100.00 bills, on a payday."""
         bills = [self.bill("Tires"), self.bill("Wipers")]
         for bill in bills:
-            bill.template.account_id = bill.account_id = card.id
+            bill.template.newest_account_id = bill.account_id = card.id
         line = self._line(
             card, StatementSourceEnum.CAPITAL_ONE_CARD_OFX, "-200.05", "Corner Market",
         )
@@ -406,7 +406,7 @@ class TestADaySomebodyGaveIsKept:
         save: due that payday, on a card that counts it from the day it came.
         """
         bill = items.bill()
-        bill.template.account_id = bill.account_id = items.card().id
+        bill.template.newest_account_id = bill.account_id = items.card().id
         _db.session.commit()
         there = items.periods[1]
         _below()

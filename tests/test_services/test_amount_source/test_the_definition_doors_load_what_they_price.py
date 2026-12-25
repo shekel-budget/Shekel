@@ -84,8 +84,8 @@ def _transfer_definition(seed_user, to_account, number):
     """
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=to_account.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=to_account.id,
         name=f"Contribution {number}",
     )
     _db.session.add(template)

@@ -101,6 +101,7 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
             **_derive_row_fields(
                 template,
                 dating.of_an_added_row(placement),
+                placement.place_in_line,
             ).columns(),
             # The OWNER sits here beside the other four rather than inside
             # ``DerivedRowFields`` (plan step ``pay_calendar:C13-a``), for the
@@ -245,6 +246,7 @@ def rows_to_generate_in_period(template, period_id, scenario_id, *, schedule):
         _derive_row_fields(
             template,
             dating.of_an_added_row(placement),
+            placement.place_in_line,
         )
         for placement in occurrences_to_write(
             row_selector_for(template, scenario_id), plan.placements,

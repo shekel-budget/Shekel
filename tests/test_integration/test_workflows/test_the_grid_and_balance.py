@@ -57,7 +57,7 @@ class TestSalaryToGrid:
             # Create recurrence rule and template (mimics salary profile creation).
             template = TransactionTemplate(
                 user_id=seed_user["user"].id,
-                account_id=seed_user["account"].id,
+                newest_account_id=seed_user["account"].id,
                 category_id=seed_user["categories"]["Salary"].id,
                 transaction_type_id=income_type.id,
                 leftover_answer_id=leftover_answer_for(),
@@ -97,7 +97,7 @@ class TestTemplateRecurrenceToGrid:
             # produces, which is what ``first_occurrence_on_day`` translates.
             template = TransactionTemplate(
                 user_id=seed_user["user"].id,
-                account_id=seed_user["account"].id,
+                newest_account_id=seed_user["account"].id,
                 category_id=seed_user["categories"]["Rent"].id,
                 transaction_type_id=expense_type.id,
                 leftover_answer_id=leftover_answer_for(),
@@ -268,7 +268,7 @@ def _payoff_rows_in(db, card, period, *, as_of):
     reaches (``cash_ledger.amounts_by_key``).
     """
     template = db.session.query(TransferTemplate).filter_by(
-        to_account_id=card.id,
+        newest_to_account_id=card.id,
     ).one()
     basis = BalanceContext.build(card.user_id, as_of=as_of).amounts()
     return sorted(

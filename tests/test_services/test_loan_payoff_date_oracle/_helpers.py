@@ -103,8 +103,8 @@ def _attach_derive_extra(seed_user, loan_account, extra):
     # DATE the fixture schedule reaches rather than as a separate column.
     template = TransferTemplate(
         user_id=user.id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=loan_account.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=loan_account.id,
         name="Mortgage Payment",
     )
     template.settings = LoanPaymentSettings(

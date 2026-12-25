@@ -97,13 +97,14 @@ def _made(seed_user, kind, cadence, starts_on, price, **rule):
     if kind == "transfer":
         definition = TransferTemplate(
             user_id=seed_user["user"].id, name="Rent",
-            from_account_id=seed_user["account"].id, to_account_id=_savings(seed_user).id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=_savings(seed_user).id,
         )
         engine = transfer_recurrence
     else:
         definition = TransactionTemplate(
             user_id=seed_user["user"].id, name="Rent",
-            account_id=seed_user["account"].id,
+            newest_account_id=seed_user["account"].id,
             category_id=seed_user["categories"]["Rent"].id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             leftover_answer_id=leftover_answer_for(),

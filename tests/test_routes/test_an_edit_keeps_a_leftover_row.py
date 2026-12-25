@@ -350,7 +350,7 @@ class TestTheBooksStillBoundIt:
         db.session.expire_all()
         kept = _row_of(bill, _JAN_30)
         assert (kept.id, kept.account_id) == (row.id, seed_user["account"].id)
-        assert bill.account_id == seed_user["account"].id
+        assert bill.newest_account_id == seed_user["account"].id
         # It would sit inside the books; no pass would delete it, so nothing says one would.
         assert "would sit inside it.  Mark it paid or cancel it first" in page
 

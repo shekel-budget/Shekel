@@ -134,7 +134,7 @@ def offerable_template_rows(
     definitions = (
         db.session.query(TransactionTemplate)
         .filter(
-            TransactionTemplate.account_id.in_(account_ids),
+            TransactionTemplate.newest_account_id.in_(account_ids),
             TransactionTemplate.is_active.is_(True),
             # The reference rule: IDs for logic, strings for display.
             TransactionTemplate.transaction_type_id != ref_cache.txn_type_id(

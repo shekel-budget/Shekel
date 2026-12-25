@@ -92,14 +92,14 @@ class TestLoanPaymentPipeline:
             template = (
                 db.session.query(TransferTemplate)
                 .filter_by(
-                    to_account_id=mortgage.id,
+                    newest_to_account_id=mortgage.id,
                     user_id=seed_user["user"].id,
                 )
                 .first()
             )
             assert template is not None, "Transfer template was not created"
             assert template.is_active is True
-            assert template.from_account_id == checking.id
+            assert template.newest_from_account_id == checking.id
             # It follows its loan, so it states no price; its figure is the
             # loan's, priced live (plan step X-bp): the contractual P&I of
             # $250,000.00 at 6.5% over 360 months, with no escrow or extra,

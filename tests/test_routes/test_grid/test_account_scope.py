@@ -110,7 +110,7 @@ class TestAccountIdColumn:
 
         assert len(created) > 0
         for txn in created:
-            assert txn.account_id == template.account_id
+            assert txn.account_id == template.newest_account_id
 
     def test_inline_create_sets_account_id(self, app, auth_client, seed_user, seed_periods_today):
         """POST /transactions/inline with account_id saves it on the transaction."""

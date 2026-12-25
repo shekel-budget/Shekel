@@ -165,8 +165,8 @@ class TestTransferRecurrenceLogging:
 
         template = TransferTemplate(
             user_id=td["user"].id,
-            from_account_id=td["account"].id,
-            to_account_id=td["savings"].id,
+            newest_from_account_id=td["account"].id,
+            newest_to_account_id=td["savings"].id,
             category_id=td["category"].id,
             name="Recurring Transfer",
             is_active=True,

@@ -14,6 +14,7 @@ sentence out; no Flask symbol and no write.
 
 from datetime import date
 
+from app.services.definition_accounts import accounts_of
 from app.services.definition_unarchive import books_named
 from app.services.line_places import DefinitionLine, LinePlace
 from app.services.recurrence import (
@@ -67,7 +68,8 @@ def counted_already(
     ):
         return None
     return _COUNTED_ALREADY.format(
-        day=worded(day), books=books_named(definition, repeat.books_opened_on),
+        day=worded(day),
+        books=books_named(accounts_of(definition).newest.ids, repeat.books_opened_on),
         opened=worded(repeat.books_opened_on),
     )
 

@@ -204,7 +204,7 @@ class TestALoanStartingAfterEveryRecord:
             # The definition moves; its hidden rows stay where they sit, as an
             # account move leaves the rows no maintain pass reached.
             template = db.session.get(TransferTemplate, template.id)
-            template.to_account_id = savings.id
+            template.newest_to_account_id = savings.id
             db.session.commit()
             # The control: the loan starts after every opening row, superseded
             # ones included, so only a bound reading its start can reach it.

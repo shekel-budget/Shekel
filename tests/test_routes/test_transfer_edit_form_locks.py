@@ -118,8 +118,8 @@ def _template_into(seed_user, account, name, *, repeats, starts_on=None):
     """
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=account.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=account.id,
         name=name,
     )
     db.session.add(template)
@@ -195,7 +195,7 @@ def _post_what_a_pinned_form_emits(auth_client, template, **fields):
     payload = {
         "name": template.name,
         **amount_box_payload(template),
-        "from_account_id": str(template.from_account_id),
+        "from_account_id": str(template.newest_from_account_id),
         "version_id": str(template.version_id),
         **cadence_payload(unit=RecurrenceUnitEnum.MONTH, states_a_start=False),
         **fields,
@@ -534,7 +534,7 @@ class TestWhatThePinnedFormPosts:
             assert resp.headers["Location"].endswith("/transfers"), _flashes(auth_client)
             saved = _reload(standing)
             assert saved.name == "Standing, renamed"
-            assert saved.to_account_id == loan.id
+            assert saved.newest_to_account_id == loan.id
             assert saved.recurrence_rule.newest.starts_on == stored_start
 
     @pytest.mark.parametrize("repeats", [
@@ -569,7 +569,7 @@ class TestWhatThePinnedFormPosts:
                 else _template_into(seed_user, loan, "Into the loan", repeats=False)
             )
             db.session.commit()
-            source_before = template.from_account_id
+            source_before = template.newest_from_account_id
             version_before = template.version_id
 
             if repeats:
@@ -589,8 +589,8 @@ class TestWhatThePinnedFormPosts:
             assert SAME_ACCOUNT_TRANSFER_MESSAGE in flashes, flashes
             assert not any("already exists" in message for message in flashes), flashes
             saved = _reload(template)
-            assert saved.from_account_id == source_before
-            assert saved.to_account_id == loan.id
+            assert saved.newest_from_account_id == source_before
+            assert saved.newest_to_account_id == loan.id
             assert saved.version_id == version_before, "a refusal writes nothing"
 
 
@@ -626,7 +626,7 @@ class TestWhatTheArchivedFormPosts:
             resp = auth_client.post(f"/transfers/{archived.id}", data={
                 "name": "Archived, renamed",
                 "amount": str(newest_price(archived)),
-                "from_account_id": str(archived.from_account_id),
+                "from_account_id": str(archived.newest_from_account_id),
                 "version_id": str(archived.version_id),
                 **cadence_payload(unit=RecurrenceUnitEnum.PERIOD, states_a_start=False),
             })
@@ -671,7 +671,7 @@ class TestWhatTheArchivedFormPosts:
             resp = auth_client.post(f"/transfers/{archived.id}", data={
                 "name": archived.name,
                 "amount": str(newest_price(archived)),
-                "from_account_id": str(archived.from_account_id),
+                "from_account_id": str(archived.newest_from_account_id),
                 "version_id": str(archived.version_id),
                 **cadence_payload(unit=RecurrenceUnitEnum.PERIOD, states_a_start=False),
                 **crafted,

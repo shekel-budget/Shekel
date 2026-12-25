@@ -88,7 +88,7 @@ def _account_refusal(data, template) -> "str | None":
         # N-11 / ruling D4: a loan's balance is ledger-derived, not a
         # transaction sum.  A template targeting a loan would have the
         # recurrence engine generate raw transactions onto the loan
-        # account (``recurrence_engine`` copies ``template.account_id``),
+        # account (``recurrence_engine`` copies ``template.newest_account_id``),
         # posting a bare cash leg the fold cannot see -- the same shape
         # the create routes refuse (``_reject_transaction_on_loan``) and
         # the transfer service forbids for a transfer out of a loan (R6).
@@ -121,7 +121,7 @@ def _account_refusal(data, template) -> "str | None":
     # template 19 is one edit away from it.
     if (
         template is not None
-        and acct.id != template.account_id
+        and acct.id != template.newest_account_id
         and archive_helpers.template_has_standing_rule(template.id)
     ):
         return (

@@ -487,12 +487,12 @@ class TestTheFloorIsTheAccounts:
             class _Transfer:  # pylint: disable=too-few-public-methods
                 """A definition naming two accounts, as a transfer does."""
 
-                from_account_id = seed_user["account"].id
-                to_account_id = destination.id
+                newest_from_account_id = seed_user["account"].id
+                newest_to_account_id = destination.id
 
             assert ctx.resolved_for(AuthoredLine(newest=spec), _Transfer()).books_opened_on == later
             swapped = _Transfer()
-            swapped.from_account_id, swapped.to_account_id = (
+            swapped.newest_from_account_id, swapped.newest_to_account_id = (
                 destination.id, seed_user["account"].id,
             )
             assert ctx.resolved_for(AuthoredLine(newest=spec), swapped).books_opened_on == later
@@ -711,8 +711,8 @@ class TestTheEnvelopeFlagIsTheDefinitions:
             class _Transfer:  # pylint: disable=too-few-public-methods
                 """A definition naming two accounts and no envelope flag."""
 
-                from_account_id = seed_user["account"].id
-                to_account_id = seed_user["account"].id
+                newest_from_account_id = seed_user["account"].id
+                newest_to_account_id = seed_user["account"].id
 
             assert ctx.resolved_for(AuthoredLine(newest=spec), _Transfer()).envelopes == (
                 EnvelopePaychecks()
@@ -897,7 +897,7 @@ def _transaction_template(seed_user, name, *, account_id=None, is_envelope=False
     """Create a live, priced expense template on *account_id* (default seeded)."""
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=account_id or seed_user["account"].id,
+        newest_account_id=account_id or seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         name=name,

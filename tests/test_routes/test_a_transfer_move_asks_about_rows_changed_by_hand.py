@@ -116,7 +116,7 @@ class TestTheSaveAsks:
     def test_it_stops_names_both_accounts_and_saves_nothing(self, auth_client, seed_user):
         """The buttons name where the money goes now and where it would; no price is asked."""
         template = _paying(seed_user, "transfer")
-        savings_id = template.to_account_id
+        savings_id = template.newest_to_account_id
         row = _typed_march(auth_client, template)
         holiday = _savings(seed_user, "Holiday")
 
@@ -132,14 +132,14 @@ class TestTheSaveAsks:
         assert f"conflict_account_{row.id}" in page
         assert "conflict_decision_" not in page
         db.session.expire_all()
-        assert template.to_account_id == savings_id
+        assert template.newest_to_account_id == savings_id
         assert _row_of(template, _FEB_3).to_account_id == savings_id
         assert row.to_account_id == savings_id
 
     def test_moved_it_goes_to_the_new_account_as_it_was_typed(self, auth_client, seed_user):
         """Holiday gets 200 + 300 = $500.00 by the end of March, and savings nothing."""
         template = _paying(seed_user, "transfer")
-        savings = template.to_account
+        savings = template.newest_to_account
         row = _typed_march(auth_client, template)
         holiday = _savings(seed_user, "Holiday")
 
@@ -157,7 +157,7 @@ class TestTheSaveAsks:
     def test_kept_it_stays_and_a_later_save_leaves_it(self, auth_client, seed_user):
         """Savings gets Mar 3's $300.00, Holiday Feb 3's $200.00, after a second save too."""
         template = _paying(seed_user, "transfer")
-        savings = template.to_account
+        savings = template.newest_to_account
         row = _typed_march(auth_client, template)
         holiday = _savings(seed_user, "Holiday")
 
@@ -176,7 +176,7 @@ class TestTheSaveAsks:
     def test_the_account_it_leaves_is_asked_about_too(self, auth_client, seed_user, both):
         """Sent from Spare instead: checking keeps its $1,000.00 and Spare sends $500.00."""
         template = _paying(seed_user, "transfer")
-        savings = template.to_account
+        savings = template.newest_to_account
         row = _typed_march(auth_client, template)
         spare, holiday = _spare(seed_user), _savings(seed_user, "Holiday")
         goes_to = holiday if both else savings
@@ -194,7 +194,7 @@ class TestTheSaveAsks:
     def test_the_accounts_swapped_are_one_answer(self, auth_client, seed_user):
         """Savings to checking: moved, both are sent back, 1,000 + 200 + 300 = $1,500.00."""
         template = _paying(seed_user, "transfer")
-        savings, checking = template.to_account, seed_user["account"]
+        savings, checking = template.newest_to_account, seed_user["account"]
         row = _typed_march(auth_client, template)
 
         _answered(
@@ -227,7 +227,7 @@ class TestTheSaveAsks:
     def test_a_crafted_answer_moves_no_paid_row(self, auth_client, seed_user):
         """Feb 3's is paid, so it is never asked about; answered for, it stays on savings."""
         template = _paying(seed_user, "transfer")
-        savings = template.to_account
+        savings = template.newest_to_account
         row = _typed_march(auth_client, template)
         paid = _row_of(template, _FEB_3)
         _events.transferred(paid)
@@ -257,7 +257,7 @@ class TestBesideANewAmount:
     ):
         """Followed it is $250.00: on Holiday it is the transfer's own, on savings held."""
         template = _paying(seed_user, "transfer")
-        savings = template.to_account
+        savings = template.newest_to_account
         row = _typed_march(auth_client, template)
         holiday = _savings(seed_user, "Holiday")
 
@@ -281,7 +281,7 @@ class TestBesideANewAmount:
     ):
         """Mar 3's deleted, then followed: back at $250.00, to Holiday and not to savings."""
         template = _paying(seed_user, "transfer")
-        savings = template.to_account
+        savings = template.newest_to_account
         row = _row_of(template, _MAR_3)
         _delete(auth_client, row)
         holiday = _savings(seed_user, "Holiday")
@@ -335,7 +335,7 @@ class TestOneThatDoesNotRepeat:
     def test_stopped_before_the_move(self, auth_client, seed_user, answer):
         """Its repeat was stopped, which left Mar 3's $300.00 alone; then it is moved."""
         template = _paying(seed_user, "transfer")
-        savings = template.to_account
+        savings = template.newest_to_account
         row = _typed_march(auth_client, template)
         _saved(auth_client, template, recurrence_unit="")
         assert not template.recurs
@@ -350,7 +350,7 @@ class TestOneThatDoesNotRepeat:
         assert "Your other upcoming instances" not in page
         assert "They move to" not in page
         assert "conflict_decision_" not in page
-        assert template.to_account_id == holiday.id
+        assert template.newest_to_account_id == holiday.id
         assert (row.is_override, _reads(row, _JAN_10)) == (True, Decimal("300.00"))
         gets_it, does_not = (holiday, savings) if answer == "use" else (savings, holiday)
         assert _held_on(seed_user, gets_it, does_not) == [Decimal("300.00"), _ZERO]
@@ -390,7 +390,7 @@ class TestTheActItself:
     def test_only_a_live_unpaid_one_changed_by_hand_moves(self, auth_client, seed_user):
         """Of a paid, a deleted, an untouched and a typed one, the typed one alone moves."""
         template = _paying(seed_user, "transfer")
-        savings_id = template.to_account_id
+        savings_id = template.newest_to_account_id
         rows = db.session.query(Transfer).filter_by(
             transfer_template_id=template.id,
         ).order_by(Transfer.due_date).all()
@@ -400,7 +400,7 @@ class TestTheActItself:
         _delete(auth_client, deleted)
         _events.transferred(paid)
         holiday = _savings(seed_user, "Holiday")
-        template.to_account_id = holiday.id
+        template.newest_to_account_id = holiday.id
         db.session.flush()
 
         said = transfer_recurrence.resolve_conflicts(

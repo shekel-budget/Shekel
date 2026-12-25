@@ -197,8 +197,8 @@ def _rename_definition(auth_client, xfer, name):
     return auth_client.post(f"/transfers/{template.id}", data={
         "name": name,
         "amount": str(newest_price(template)),
-        "from_account_id": str(template.from_account_id),
-        "to_account_id": str(template.to_account_id),
+        "from_account_id": str(template.newest_from_account_id),
+        "to_account_id": str(template.newest_to_account_id),
         "recurrence_unit": "",
         "category_id": str(template.category_id),
         "version_id": str(template.version_id),
@@ -773,8 +773,8 @@ class TestTheOccurrenceFollowsOnlyAMovedDate:
     def _first_of_month_survivor(self, seed_user, savings, seed_periods):
         template = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=savings.id,
             name="First of month",
         )
         db.session.add(template)

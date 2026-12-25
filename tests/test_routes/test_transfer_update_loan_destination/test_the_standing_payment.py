@@ -65,7 +65,7 @@ class TestTheStandingPaymentCannotChangeDestination:
             resp, template, LOAN_PAYMENT_CANNOT_CHANGE_DESTINATION, auth_client,
         )
         template = _reload(template)
-        assert template.to_account_id == loan.id
+        assert template.newest_to_account_id == loan.id
         assert template.recurrence_rule.newest.starts_on == stored_start
         assert _generated_into(destination) == []
 
@@ -102,7 +102,7 @@ class TestTheStandingPaymentCannotChangeDestination:
         _assert_refused_to_the_edit_form(
             resp, second, LOAN_PAYMENT_CANNOT_CHANGE_DESTINATION, auth_client,
         )
-        assert _reload(second).to_account_id == loan.id
+        assert _reload(second).newest_to_account_id == loan.id
 
     @pytest.mark.parametrize("shape", [
         pytest.param({}, id="a partial submission with no cadence key"),
@@ -131,7 +131,7 @@ class TestTheStandingPaymentCannotChangeDestination:
             resp, template, LOAN_PAYMENT_CANNOT_CHANGE_DESTINATION, auth_client,
         )
         template = _reload(template)
-        assert template.to_account_id == loan.id
+        assert template.newest_to_account_id == loan.id
         assert template.recurrence_rule.newest.starts_on == stored_start
 
     def test_a_second_transfer_into_a_paid_loan_may_move(
@@ -155,8 +155,8 @@ class TestTheStandingPaymentCannotChangeDestination:
         )
 
         _assert_saved(resp, auth_client)
-        assert _reload(second).to_account_id == savings.id, _flashes(auth_client)
-        assert _reload(standing).to_account_id == loan.id
+        assert _reload(second).newest_to_account_id == savings.id, _flashes(auth_client)
+        assert _reload(standing).newest_to_account_id == loan.id
 
     def test_an_edit_that_keeps_the_destination_is_not_a_move(
         self, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
@@ -186,7 +186,7 @@ class TestTheStandingPaymentCannotChangeDestination:
         _assert_saved(resp, auth_client)
         template = _reload(template)
         assert template.name == renamed, _flashes(auth_client)
-        assert template.to_account_id == loan.id
+        assert template.newest_to_account_id == loan.id
         assert template.recurrence_rule.newest.starts_on == stored_start
 
 
@@ -233,5 +233,5 @@ class TestTheDestinationIsOwnerCheckedBeforeItIsRead:
             resp, template, "Invalid destination account.", auth_client,
         )
         template = _reload(template)
-        assert template.to_account_id == savings.id
+        assert template.newest_to_account_id == savings.id
         assert template.recurrence_rule.newest.starts_on == stored_start

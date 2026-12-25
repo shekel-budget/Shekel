@@ -119,10 +119,10 @@ from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import (
     BalanceContext,
     definition_books,
-    definition_money_accounts,
     row_books_opened_on,
 )
 from app.services.cash_ledger import books_start
+from app.services.definition_accounts import accounts_of, accounts_on
 from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.recurrence import ResolvedRecurrence, occurrence_walk
 from app.services.recurring_definition import resolved_rule_of
@@ -674,11 +674,11 @@ def stays_deleted_notice(scope: UnarchiveScope) -> str | None:
     for row in db.session.query(model).filter(*scope.stays_deleted()).all():
         if row.id in scope.own_day_inside:
             compared = scope.own_day_inside[row.id]
-            key = (True, definition_money_accounts(row), scope.held_by[row.id])
+            key = (True, accounts_on(row).ids, scope.held_by[row.id])
         else:
             compared = scope.inside_the_books[row.occurs_on]
             key = (
-                False, definition_money_accounts(scope.definition),
+                False, accounts_of(scope.definition).newest.ids,
                 scope.books_opened_on,
             )
         groups.setdefault((*key, compared.ends_a_paycheck), []).append(
@@ -688,7 +688,7 @@ def stays_deleted_notice(scope: UnarchiveScope) -> str | None:
         return None
     return " ".join(
         _stays_deleted_sentence(
-            sorted(days), sits_inside, _possessive(accounts, opened_on),
+            sorted(days), sits_inside, books_named(accounts, opened_on),
             opened_on, ends_a_paycheck=ends_a_paycheck,
         )
         for (sits_inside, accounts, opened_on, ends_a_paycheck), days in sorted(
@@ -738,42 +738,34 @@ def _stays_deleted_sentence(
     )
 
 
-def books_named(holder, books_opened_on: date) -> str:
-    """Return the accounts whose books open on *books_opened_on*, as a sentence names them.
+def books_named(accounts: tuple[int, ...], books_opened_on: date) -> str:
+    """Return those of *accounts* whose books open on *books_opened_on*, for a sentence.
 
     ``Checking's``, or ``Src's and Dst's`` for a transfer whose two accounts
     open the same day.  **The one statement of which account a books sentence
     names**, read by the unarchive's notice and by the books refusals
-    (``planned_rows_books``, rulings **R-PC97** and **R-PC99**).  *holder* is
-    a definition -- whose floor is the latest opening among the accounts it
-    moves money in -- or one of its rows, held by the books of the accounts
-    it SITS ON (:func:`own_day_held`), which after its definition's account
-    move are not the definition's -- or, at an edit door, the fields the
-    save's regeneration rewrites onto a row, naming where it will sit.  A
+    (``planned_rows_books``, rulings **R-PC97** and **R-PC99**).  *accounts*
+    are a definition's -- whose floor is the latest opening among them -- or
+    those one of its rows SITS ON (:func:`own_day_held`), which after its
+    definition's account move are not the definition's -- or, at an edit door,
+    those the save's regeneration leaves the row on.  A
     floor carries the latest opening day, not which account set it, and
     naming that account is what makes the sentence one the owner can check.
     The openings are read here and only when a sentence is being written, so
     a door that refuses nothing reads nothing more.
 
     Args:
-        holder: The transaction or transfer template, a
-            :class:`~app.models.transaction.Transaction` or
-            :class:`~app.models.transfer.Transfer` row, or a rewrite (a value
-            of ``RegenerationPreview.rewrites``, :func:`own_day_held`).
+        accounts: The accounts' ids
+            (:attr:`~app.services.definition_accounts.MoneyAccounts.ids`).
         books_opened_on: The day the books start (:func:`_opened_on`) of at
-            least one of the accounts *holder* names.
+            least one of them.
 
     Returns:
         Each such account's name in the possessive, joined by ``and``.
     """
-    return _possessive(definition_money_accounts(holder), books_opened_on)
-
-
-def _possessive(account_ids: tuple, books_opened_on: date) -> str:
-    """Return :func:`books_named`'s sentence over *account_ids*."""
     return " and ".join(
         f"{db.session.get(Account, account_id).name}'s"
-        for account_id in account_ids
+        for account_id in accounts
         if _opened_on(account_id) == books_opened_on
     )
 

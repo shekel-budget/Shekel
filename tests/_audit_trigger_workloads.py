@@ -159,7 +159,7 @@ def _repeating_template(owner):
     expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
     template = TransactionTemplate(
         user_id=owner["user"].id,
-        account_id=owner["account"].id,
+        newest_account_id=owner["account"].id,
         category_id=owner["category"].id,
         transaction_type_id=expense_type.id,
         leftover_answer_id=leftover_answer_for(),
@@ -182,7 +182,7 @@ def _rule_less_definition(owner, *, name):
     expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
     template = TransactionTemplate(
         user_id=owner["user"].id,
-        account_id=owner["account"].id,
+        newest_account_id=owner["account"].id,
         category_id=owner["category"].id,
         transaction_type_id=expense_type.id,
         leftover_answer_id=leftover_answer_for(),

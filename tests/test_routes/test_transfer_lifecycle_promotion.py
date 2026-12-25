@@ -129,8 +129,8 @@ def _second_transfer(seed_user, loan, name, *, starts_on, stop=None):
     """
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=loan.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=loan.id,
         name=name,
     )
     db.session.add(template)
@@ -621,8 +621,8 @@ class TestTheUpdateDoorBoundsASecondTransferByTheLoansStart:
             _standing_payment(seed_user, loan)
             one_off = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=loan.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=loan.id,
                 name="One-off",
             )
             db.session.add(one_off)
@@ -641,7 +641,7 @@ class TestTheUpdateDoorBoundsASecondTransferByTheLoansStart:
             resp = auth_client.post(f"/transfers/{one_off_id}", data={
                 "name": one_off.name,
                 "amount": str(newest_price(one_off)),
-                "from_account_id": str(one_off.from_account_id),
+                "from_account_id": str(one_off.newest_from_account_id),
                 "to_account_id": str(loan.id),
                 "version_id": str(one_off.version_id),
                 **cadence_payload(unit=RecurrenceUnitEnum.PERIOD, starts_on=date(2026, 4, 16)),
@@ -691,8 +691,8 @@ class TestTheUpdateDoorTranslatesTheServicesRefusal:
             )
             sweep = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=savings.id,
                 name="Sweep",
             )
             db.session.add(sweep)
@@ -727,7 +727,7 @@ class TestTheUpdateDoorTranslatesTheServicesRefusal:
                 "Could not update transfer: Cannot transfer money out of a loan: "
                 "source account 'Mortgage' is an amortizing loan."
             ]
-            assert _reload(sweep_id).from_account_id == checking_id, (
+            assert _reload(sweep_id).newest_from_account_id == checking_id, (
                 "the refusal persisted the move"
             )
             rows = _live_rows_of(sweep_id)
@@ -771,14 +771,14 @@ class TestTheUpdateDoorReadsTheSeamsIdentity:
             parked = create_account_of_type(
                 seed_user, db.session, "Savings", "Sav", anchor_balance=Decimal("100.00"),
             )
-            savings.to_account_id = parked.id
+            savings.newest_to_account_id = parked.id
             db.session.commit()
             older_id = savings.id
 
             resp = auth_client.post(f"/transfers/{older_id}", data={
                 "name": savings.name,
                 "amount": str(newest_price(savings)),
-                "from_account_id": str(savings.from_account_id),
+                "from_account_id": str(savings.newest_from_account_id),
                 "to_account_id": str(loan.id),
                 "version_id": str(savings.version_id),
                 **cadence_payload(unit=RecurrenceUnitEnum.MONTH, starts_on=_OWNERS_START),
@@ -787,7 +787,7 @@ class TestTheUpdateDoorReadsTheSeamsIdentity:
             assert resp.status_code == 302, _flashes(auth_client)
             assert resp.headers["Location"].endswith("/transfers"), _flashes(auth_client)
             moved = _reload(older_id)
-            assert moved.to_account_id == loan.id
+            assert moved.newest_to_account_id == loan.id
             assert moved.recurrence_rule.newest.starts_on == _FIRST_INSTALLMENT
             assert moved.recurrence_rule.end_date is None, (
                 "the standing branch writes the unbounded rule (R-R77)"
@@ -808,7 +808,7 @@ class TestTheUpdateDoorReDerivesAfterACadenceUnitEdit:
         return auth_client.post(f"/transfers/{template.id}", data={
             "name": template.name,
             **amount_box_payload(template),
-            "from_account_id": str(template.from_account_id),
+            "from_account_id": str(template.newest_from_account_id),
             "version_id": str(template.version_id),
             **cadence_payload(unit=unit, states_a_start=False),
         })

@@ -74,7 +74,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
 
         tpl = (
             db.session.query(TransferTemplate)
-            .filter_by(to_account_id=acct.id, user_id=seed_user["user"].id)
+            .filter_by(newest_to_account_id=acct.id, user_id=seed_user["user"].id)
             .first()
         )
         rule = tpl.recurrence_rule
@@ -319,8 +319,8 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         # Create a template even though no LoanParams exist.
         tpl = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=account.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=account.id,
             name="Premature Payment",
             is_active=True,
         )
@@ -357,8 +357,8 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         # Create a transfer template for the other user's loan.
         tpl = TransferTemplate(
             user_id=second_user["user"].id,
-            from_account_id=second_user["account"].id,
-            to_account_id=other_loan.id,
+            newest_from_account_id=second_user["account"].id,
+            newest_to_account_id=other_loan.id,
             name="Other User Payment",
             is_active=True,
         )

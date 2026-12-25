@@ -253,7 +253,7 @@ def bare_expense_template(
 
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=(seed_user["account"] if account is None else account).id,
+        newest_account_id=(seed_user["account"] if account is None else account).id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         name=name,

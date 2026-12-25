@@ -122,8 +122,8 @@ def _payment(seed_user, to_account, *, name="Pay the Visa", starts_on=_JAN_2):
     """
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=to_account.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=to_account.id,
         name=name,
     )
     db.session.add(template)
@@ -198,7 +198,7 @@ class TestThePassAttachesTheCardsDates:
             )
 
             resolved = ctx.resolved_for(AuthoredLine(monthly), UnsavedDefinition(
-                to_account_id=card.id, from_account_id=seed_user["account"].id,
+                newest_to_account_id=card.id, newest_from_account_id=seed_user["account"].id,
             ))
 
             assert resolved.due_dates is None
@@ -274,8 +274,8 @@ class TestARepeatPayingNoCardIsRefused:
                 match=f"pays account {savings.id}, which is not a credit card",
             ):
                 ctx.resolved_for(AuthoredLine(_due_date_spec(seed_user)), UnsavedDefinition(
-                    to_account_id=savings.id,
-                    from_account_id=seed_user["account"].id,
+                    newest_to_account_id=savings.id,
+                    newest_from_account_id=seed_user["account"].id,
                 ))
 
     def test_a_card_with_no_terms_is_refused(self, app, seed_user):
@@ -289,8 +289,8 @@ class TestARepeatPayingNoCardIsRefused:
                 match=f"pays card {card.id}, which has no terms yet",
             ):
                 ctx.resolved_for(AuthoredLine(_due_date_spec(seed_user)), UnsavedDefinition(
-                    to_account_id=card.id,
-                    from_account_id=seed_user["account"].id,
+                    newest_to_account_id=card.id,
+                    newest_from_account_id=seed_user["account"].id,
                 ))
 
     @pytest.mark.parametrize("states_an_account", [False, True], ids=[
@@ -308,7 +308,7 @@ class TestARepeatPayingNoCardIsRefused:
             ctx = BalanceContext.build(seed_user["user"].id)
             definition = (
                 UnsavedDefinition(
-                    to_account_id=None, account_id=seed_user["account"].id,
+                    newest_to_account_id=None, newest_account_id=seed_user["account"].id,
                 )
                 if states_an_account else None
             )
@@ -322,7 +322,7 @@ class TestARepeatPayingNoCardIsRefused:
             card = _dormant_card(seed_user)
             ctx = BalanceContext.build(seed_user["user"].id)
             definition = UnsavedDefinition(
-                to_account_id=card.id, from_account_id=seed_user["account"].id,
+                newest_to_account_id=card.id, newest_from_account_id=seed_user["account"].id,
             )
             with pytest.raises(RecurrenceResolutionError):
                 ctx.resolved_for(AuthoredLine(_due_date_spec(seed_user)), definition)

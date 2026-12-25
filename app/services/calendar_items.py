@@ -38,6 +38,7 @@ from app.services.cash_flow_set import (
     leg_accounts_shown,
     load_plan_items,
 )
+from app.services.definition_accounts import accounts_of
 from app.services.money_moved import recorded_load
 from app.services.nothing_to_pay import has_nothing_to_pay
 from app.services.pay_calendar import PeriodWindow
@@ -426,7 +427,9 @@ def _estimated_flows(
             member, balance_ctx, first_day, last_day,
         ):
             if isinstance(flow.template, TransferTemplate) and (
-                member.id not in leg_accounts_shown(cash_flow, flow.template)
+                member.id not in leg_accounts_shown(
+                    cash_flow, accounts_of(flow.template).newest,
+                )
             ):
                 continue
             if flow.priced.cash == 0:

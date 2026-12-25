@@ -31,6 +31,7 @@ import pytest
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.models.scenario import Scenario
+from app.models.transfer_template import TransferTemplate
 from app.services import recurrence_engine, transfer_recurrence
 from tests._test_helpers import rebuild_calendar
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
@@ -498,7 +499,7 @@ def test_each_scenario_settles_its_own(auth_client, seed_user, bill):
     db.session.add(what_if)
     db.session.flush()
     engine = (
-        transfer_recurrence if hasattr(bill, "to_account_id") else recurrence_engine
+        transfer_recurrence if isinstance(bill, TransferTemplate) else recurrence_engine
     )
     engine.generate_for_template(bill, _schedule(bill.user_id), what_if.id)
     db.session.commit()

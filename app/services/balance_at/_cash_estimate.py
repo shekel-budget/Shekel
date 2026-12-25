@@ -321,7 +321,7 @@ def _door_row(template: _Definition, unwritten: UnwrittenOccurrence) -> _DoorRow
         template=template,
         due_date=unwritten.due_date,
         period_start=unwritten.period.start_date,
-        to_account_id=template.to_account_id,
+        to_account_id=template.newest_to_account_id,
         series_number=unwritten.series_number,
     )
 
@@ -612,7 +612,7 @@ class EstimatedCashTier:
         _transactions, transfers = self._estimated_definitions()
         into = [
             template for template in transfers
-            if template.to_account_id == self.account.id
+            if template.newest_to_account_id == self.account.id
         ]
         totals: "dict[date, Decimal]" = {}
         for occurrences in self._occurrences(into, through).values():
@@ -644,7 +644,7 @@ class EstimatedCashTier:
                 for occurrence in priced[definition_key(template)]
             )
         for template in transfers:
-            is_income = template.to_account_id == self.account.id
+            is_income = template.newest_to_account_id == self.account.id
             flows.extend(
                 EstimatedFlow(self.account.id, template, occurrence, is_income)
                 for occurrence in priced[definition_key(template)]
@@ -758,7 +758,7 @@ class EstimatedCashTier:
             every other transfer, a card payment out of this account among
             them.
         """
-        return template.to_account_id == self.account.id and _is_card_payment(
+        return template.newest_to_account_id == self.account.id and _is_card_payment(
             template,
         )
 

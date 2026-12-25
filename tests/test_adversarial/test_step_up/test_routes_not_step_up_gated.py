@@ -121,7 +121,7 @@ class TestHardDeleteTemplateIsNotStepUpGated:
         # stored.
         template = TransactionTemplate(
             user_id=seed_user["user"].id,
-            account_id=seed_user["account"].id,
+            newest_account_id=seed_user["account"].id,
             category_id=seed_user["categories"]["Rent"].id,
             transaction_type_id=db.session.query(TransactionType)
             .filter_by(name="Expense").one().id,
@@ -211,8 +211,8 @@ class TestHardDeleteTransferTemplateIsNotStepUpGated:
 
         template = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=savings.id,
             name="Step-Up Test Transfer",
         )
         db.session.add(template)

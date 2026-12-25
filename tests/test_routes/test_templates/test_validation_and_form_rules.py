@@ -372,7 +372,7 @@ class TestEnvelopeIncomeRejection:
 
             template = TransactionTemplate(
                 user_id=seed_user["user"].id,
-                account_id=seed_user["account"].id,
+                newest_account_id=seed_user["account"].id,
                 category_id=category.id,
                 transaction_type_id=income_type.id,
                 name="Phase2 Income Template",

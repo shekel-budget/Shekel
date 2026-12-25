@@ -70,6 +70,7 @@ from app.services.recurrence_engine import (
     resolve_generation_plan,
 )
 from app.services import transfer_service
+from app.services.definition_accounts import accounts_of
 from app.services.recurrence import price_series_at
 from app.utils.log_events import (
     BUSINESS,
@@ -178,8 +179,10 @@ class DerivedTransferFields(NamedTuple):
     first_due_on: date | None
 
 
-def _derive_row_fields(template, dates: RowDates) -> DerivedTransferFields:
-    """Resolve what *template* derives on the transfer dated *dates*.
+def _derive_row_fields(
+    template, dates: RowDates, place_in_line: int | None,
+) -> DerivedTransferFields:
+    """Resolve what *template* derives on the transfer at *place_in_line*, dated *dates*.
 
     The single producer of :class:`DerivedTransferFields`, for a definition with a
     rule and without one, so the create path and the maintain path cannot disagree
@@ -190,20 +193,24 @@ def _derive_row_fields(template, dates: RowDates) -> DerivedTransferFields:
     paycheck.  **The dates are handed in** (task#4810), as they are to the
     transaction twin and for its reason: on a card they turn on the day the row came
     onto it, which the pass settles
-    (:class:`~app.services.card_row_dates.RowDating`).
+    (:class:`~app.services.card_row_dates.RowDating`).  **The two accounts are the
+    occurrence's**, as a bill's one is (step#5218).
 
     Args:
         template: The
             :class:`~app.models.transfer_template.TransferTemplate` being
             generated from.
         dates: The row's :class:`~app.services.card_row_dates.RowDates`.
+        place_in_line: Its place in the schedule's line, or ``None`` for a transfer no
+            schedule places.
 
     Returns:
         The :class:`DerivedTransferFields` this definition says about such a row.
     """
+    accounts = accounts_of(template).at(place_in_line)
     return DerivedTransferFields(
-        from_account_id=template.from_account_id,
-        to_account_id=template.to_account_id,
+        from_account_id=accounts.from_account_id,
+        to_account_id=accounts.to_account_id,
         name=template.name,
         category_id=template.category_id,
         amount_ownership=derived_ownership(AmountSourceEnum.TEMPLATE),
@@ -232,7 +239,7 @@ def _derive_unruled_fields(template, xfer) -> DerivedTransferFields:
         The :class:`DerivedTransferFields` this definition says about *xfer*.
     """
     return _derive_row_fields(
-        template, RowDating.of(template).of_a_row_put_here(xfer),
+        template, RowDating.of(template).of_a_row_put_here(xfer), None,
     )
 
 
@@ -416,6 +423,7 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
             _derive_row_fields(
                 template,
                 dating.of_an_added_row(placement),
+                placement.place_in_line,
             ),
             template,
             PlacedRow(
@@ -602,7 +610,7 @@ def rows_the_definition_reattributes(existing, template) -> "set[int]":
     Returns:
         The subset of their ids sitting on a different pair of accounts.
     """
-    endpoints = (template.from_account_id, template.to_account_id)
+    endpoints = (template.newest_from_account_id, template.newest_to_account_id)
     return {
         xfer.id for xfer in existing
         if (xfer.from_account_id, xfer.to_account_id) != endpoints
@@ -783,7 +791,7 @@ _PASS = MaintainActs(
 
 
 def _put_on_its_definitions_accounts(xfer: Transfer) -> None:
-    """Put unpaid *xfer* on the two accounts its definition names now.
+    """Put unpaid *xfer* on the two accounts its definition gives its occurrence.
 
     Both at once, so the pair is always one the definition has (task#6540): the owner's
     "Move" and a deleted transfer brought back both make it the transfer as saved.  Into a
@@ -798,10 +806,11 @@ def _put_on_its_definitions_accounts(xfer: Transfer) -> None:
         xfer: The transfer, naming a definition.
     """
     dates = RowDating.of(xfer.template).of_a_row_put_here(xfer)
+    accounts = accounts_of(xfer.template).at(xfer.place_in_line)
     where = {
         name: value for name, value in (
-            ("from_account_id", xfer.template.from_account_id),
-            ("to_account_id", xfer.template.to_account_id),
+            ("from_account_id", accounts.from_account_id),
+            ("to_account_id", accounts.to_account_id),
             ("due_date", dates.due_date),
             ("on_card_from", dates.on_card_from),
         ) if getattr(xfer, name) != value

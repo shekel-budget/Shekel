@@ -299,11 +299,11 @@ def _first_template_fk_refusal(template, data, submission: RecurrenceSubmission)
     unowned = _first_unowned_template_fk(data)
     if unowned is not None:
         return f"Invalid {unowned}."
-    source = data.get("from_account_id", template.from_account_id)
-    destination = data.get("to_account_id", template.to_account_id)
+    source = data.get("from_account_id", template.newest_from_account_id)
+    destination = data.get("to_account_id", template.newest_to_account_id)
     if (
         is_card_payment_definition(template)
-        and destination != template.to_account_id
+        and destination != template.newest_to_account_id
     ):
         return CARD_PAYMENT_CANNOT_CHANGE_DESTINATION.format(
             payment=template.name,
@@ -351,7 +351,7 @@ def card_payment_repeat_refusal(
     if not (submission.mentions_the_cadence or submission.states_a_bound):
         return None
     return CARD_PAYMENT_REPEAT_IS_SET_ON_ITS_CARD.format(
-        payment=template.name, card=template.to_account.name,
+        payment=template.name, card=template.newest_to_account.name,
     )
 
 
@@ -439,7 +439,7 @@ def card_payment_lock(
     """
     if not is_card_payment_definition(template):
         return None
-    card = template.to_account
+    card = template.newest_to_account
     return CardPaymentLock(
         card_id=card.id,
         card_name=card.name,

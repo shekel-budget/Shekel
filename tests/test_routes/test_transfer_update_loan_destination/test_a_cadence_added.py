@@ -72,7 +72,7 @@ class TestACadenceAddedToAOneTimeTransferIntoALoan:
         )
         template = _reload(template)
         assert template.recurrence_rule is None, "a refused edit authored a rule"
-        assert template.to_account_id == loan.id
+        assert template.newest_to_account_id == loan.id
         assert _generated_into(loan) == []
 
     def test_never_writes_the_unbounded_rule_from_the_loans_first_installment(

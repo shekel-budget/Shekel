@@ -63,11 +63,14 @@ class TransferTemplate(
     # them wrongly (coding-standards rule 13).  One-sided disable.
     # pylint: disable=duplicate-code
     id = db.Column(db.Integer, primary_key=True)
-    from_account_id = db.Column(
+    # The two accounts it is between NOW: see ``TransactionTemplate.newest_account_id``.
+    newest_from_account_id = db.Column(
+        "from_account_id",
         db.Integer, db.ForeignKey("budget.accounts.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    to_account_id = db.Column(
+    newest_to_account_id = db.Column(
+        "to_account_id",
         db.Integer, db.ForeignKey("budget.accounts.id", ondelete="RESTRICT"),
         nullable=False,
     )
@@ -87,11 +90,11 @@ class TransferTemplate(
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
     # Relationships
-    from_account = db.relationship(
-        "Account", foreign_keys=[from_account_id], lazy="joined"
+    newest_from_account = db.relationship(
+        "Account", foreign_keys=[newest_from_account_id], lazy="joined"
     )
-    to_account = db.relationship(
-        "Account", foreign_keys=[to_account_id], lazy="joined"
+    newest_to_account = db.relationship(
+        "Account", foreign_keys=[newest_to_account_id], lazy="joined"
     )
     # 0-or-1 cadence, and the FK is on the RULE (plan step R-F6).  See the
     # transaction template's twin for the whole of why; the two are the same

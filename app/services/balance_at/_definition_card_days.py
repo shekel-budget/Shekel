@@ -36,7 +36,8 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services.card_row_dates import RowDating, destination_id
+from app.services.card_row_dates import RowDating
+from app.services.definition_accounts import accounts_of
 from app.services.recurrence import CardDays, RowsComeOn
 
 
@@ -84,7 +85,7 @@ def definition_card_days(
     """
     if definition is None or opened_on is None:
         return None
-    account_id = destination_id(definition)
+    account_id = accounts_of(definition).newest.destination_id
     if account_id is None:
         return None
     if account_id not in memo.accounts:
@@ -149,10 +150,10 @@ def _rows_on_the_card(
     """
     if model is TransferTemplate:
         row, template_id = Transfer, Transfer.transfer_template_id
-        on_card, row_account = TransferTemplate.to_account_id, Transfer.to_account_id
+        on_card, row_account = TransferTemplate.newest_to_account_id, Transfer.to_account_id
     else:
         row, template_id = Transaction, Transaction.template_id
-        on_card, row_account = TransactionTemplate.account_id, Transaction.account_id
+        on_card, row_account = TransactionTemplate.newest_account_id, Transaction.account_id
     by_definition: dict[int, dict] = {}
     for owner_id, place, occurrence, on_account, saved in (
         db.session.query(

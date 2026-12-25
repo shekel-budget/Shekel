@@ -49,7 +49,7 @@ def _create_profile(seed_user):
 
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=seed_user["account"].id,
+        newest_account_id=seed_user["account"].id,
         category_id=cat.id,
         transaction_type_id=income_type.id,
         leftover_answer_id=leftover_answer_for(),
@@ -127,7 +127,7 @@ def _create_other_user_profile():
 
     template = TransactionTemplate(
         user_id=other_user.id,
-        account_id=account.id,
+        newest_account_id=account.id,
         category_id=cat.id,
         transaction_type_id=income_type.id,
         leftover_answer_id=leftover_answer_for(),
@@ -360,7 +360,7 @@ def _create_second_user_salary_profile(second_user_data):
 
     template = TransactionTemplate(
         user_id=second_user_data["user"].id,
-        account_id=second_user_data["account"].id,
+        newest_account_id=second_user_data["account"].id,
         category_id=cat.id,
         transaction_type_id=income_type.id,
         leftover_answer_id=leftover_answer_for(),
@@ -412,7 +412,7 @@ def _create_inactive_profile(seed_user, name="Old Job"):
         db.session.flush()
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=seed_user["account"].id,
+        newest_account_id=seed_user["account"].id,
         category_id=cat.id,
         transaction_type_id=income_type.id,
         leftover_answer_id=leftover_answer_for(),

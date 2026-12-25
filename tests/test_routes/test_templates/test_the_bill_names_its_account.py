@@ -223,7 +223,7 @@ class TestTheEditFormSaysWhatAMoveDoes:
             )
             db.session.flush()
             template = _create_template(seed_user, cadence=EVERY_PERIOD)
-            template.account_id = savings.id
+            template.newest_account_id = savings.id
             savings.is_active = False
             db.session.commit()
             tid, savings_id = template.id, savings.id
@@ -242,7 +242,7 @@ class TestTheEditFormSaysWhatAMoveDoes:
             })
             assert resp.status_code == 302, resp.get_data(as_text=True)
             db.session.expire_all()
-            assert db.session.get(TransactionTemplate, tid).account_id == savings_id
+            assert db.session.get(TransactionTemplate, tid).newest_account_id == savings_id
 
 
 def _rows_by_paycheck(template_id):

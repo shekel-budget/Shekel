@@ -135,14 +135,14 @@ def _loan_with_three_definitions(seed_user):
     db.session.flush()
     second = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=loan.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=loan.id,
         name="Second transfer",
     )
     archived = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=loan.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=loan.id,
         name="Archived payment",
         is_active=False,
     )

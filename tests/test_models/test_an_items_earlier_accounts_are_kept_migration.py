@@ -37,7 +37,7 @@ def _schedules(seed_user, seed_periods):
     savings = create_savings_account(seed_user, db.session, "Savings", Decimal("0.00"))
     transfer = TransferTemplate(
         user_id=seed_user["user"].id, name="Put by",
-        from_account_id=seed_user["account"].id, to_account_id=savings.id,
+        newest_from_account_id=seed_user["account"].id, newest_to_account_id=savings.id,
     )
     db.session.add(transfer)
     db.session.flush()

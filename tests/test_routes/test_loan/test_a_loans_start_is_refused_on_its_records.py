@@ -131,8 +131,8 @@ def _paying_every_paycheck(seed_user, db, seed_periods, account, starts_on):
     """
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=account.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=account.id,
         name=_PAYMENT,
     )
     db.session.add(template)

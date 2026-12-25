@@ -432,8 +432,8 @@ class TestOnlyThePaymentsFollowingTheseDatesMove:
             card, _template = _card_with_payment(seed_user)
             monthly = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=card.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=card.id,
                 name="Monthly extra",
             )
             db.session.add(monthly)
@@ -976,7 +976,7 @@ class TestRecordsAndRefusals:
         """
         with app.app_context():
             card, template = _card_with_payment(seed_user)
-            source = db.session.get(Account, template.from_account_id)
+            source = db.session.get(Account, template.newest_from_account_id)
             source.account_type_id = db.session.query(AccountType).filter_by(
                 name="Credit Card",
             ).one().id

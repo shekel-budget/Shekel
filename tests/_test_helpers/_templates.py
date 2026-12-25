@@ -250,7 +250,7 @@ def _priced_repeating_template(
 
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=(seed_user["account"] if account is None else account).id,
+        newest_account_id=(seed_user["account"] if account is None else account).id,
         category_id=(
             seed_user["categories"][category_key] if category is None
             else category
@@ -315,8 +315,8 @@ def make_transfer_template(db_session, seed_user, to_account, amount="200.00"):
 
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=to_account.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=to_account.id,
         name="To Savings",
     )
     db_session.add(template)

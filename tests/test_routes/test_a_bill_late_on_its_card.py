@@ -22,6 +22,7 @@ import pytest
 from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.extensions import db
+from app.services.definition_accounts import accounts_of
 from tests._test_helpers import leftover_answer_for, rebuild_calendar
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, MONTHLY_FIRST, WEEKLY
 from tests.test_routes._coming_dates_list import listed_by
@@ -90,7 +91,8 @@ def _on_the_card(seed_user, kind):
 @pytest.fixture(name="off_the_card")
 def _off_the_card(paying, on_the_card):
     """What it posts once the account it was on before is picked again."""
-    return {name: str(getattr(paying, name)) for name in on_the_card}
+    before = accounts_of(paying).newest
+    return {name: str(getattr(before, name)) for name in on_the_card}
 
 
 @pytest.fixture(name="today", autouse=True)

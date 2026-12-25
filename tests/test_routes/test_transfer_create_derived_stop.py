@@ -161,7 +161,7 @@ def _persisted(to_account):
     """Return the template this module's POST created into *to_account*, or None."""
     return (
         db.session.query(TransferTemplate)
-        .filter_by(to_account_id=to_account.id, name=_NAME)
+        .filter_by(newest_to_account_id=to_account.id, name=_NAME)
         .one_or_none()
     )
 

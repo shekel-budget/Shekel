@@ -317,7 +317,7 @@ def loan_payment_window(
     """
     # The column, then a lookup -- see
     # :func:`~app.services.recurring_transfer_query.destination_account` for
-    # the joined-relationship staleness that rules out ``template.to_account``.
+    # the joined-relationship staleness that rules out ``template.newest_to_account``.
     # ``None`` is the same early return :func:`sync_loan_payment_start`
     # makes for an account it cannot load.
     account = destination_account(template)
@@ -502,7 +502,7 @@ def loan_first_payment(
     """
     contract = loan_cadence_spec(
         recurrence_spec(template.recurrence_rule),
-        loan_loaders.load_loan_params(template.to_account_id),
+        loan_loaders.load_loan_params(template.newest_to_account_id),
     )
     resolved = ctx.resolved_for(AuthoredLine(contract), template)
     return LoanCadenceStart(

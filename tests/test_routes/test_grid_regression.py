@@ -616,7 +616,7 @@ class TestPaydayWorkflowRegression:
 
             # Verify the card's payoff row pays it in the future period.
             template = db.session.query(TransferTemplate).filter_by(
-                to_account_id=card.id,
+                newest_to_account_id=card.id,
             ).one()
             payoff = (
                 db.session.query(Transfer)

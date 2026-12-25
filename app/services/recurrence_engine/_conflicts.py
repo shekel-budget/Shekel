@@ -106,6 +106,7 @@ from app.services.balance_at import BalanceContext
 from app.services.card_row_dates import RowDating
 from app.services._recurrence_common import log_resource_access_denied
 from app.services._recurrence_maintain import BLOCK_OVERRIDE, owner_hold_on
+from app.services.definition_accounts import accounts_of
 from app.services.use_the_template import (
     restored_by_use,
     sits_off_its_definitions_accounts,
@@ -350,7 +351,7 @@ def _move(
 
     **The account half of an edit** (**ruling#3230**, task#3237, task#6540): the
     owner answered "Move to <accounts>" for these rows, so each takes the ones its
-    definition names now and keeps everything else -- its figure, its paycheck and
+    definition gives its occurrence and keeps everything else -- its figure, its paycheck and
     its hold (``is_override`` stays), because the hand change is still his.
 
     **Only a row the question can be asked of moves**: one held by its owner's
@@ -391,14 +392,15 @@ def _move(
 
 
 def _put_on_its_definitions_account(txn: Transaction) -> None:
-    """Put *txn* on the account its definition names now, column and relationship together.
+    """Put *txn* on its occurrence's account, column and relationship together.
 
     **The relationship is assigned, not only the column** (the adversarial
     review of task#3237, M1): a reader of ``txn.account`` later in the
     same request -- the card-move hold in
     :func:`~app.services.use_the_template.restored_by_use` reads it -- would
     otherwise see the account the row left until the session expired it.  The
-    account is read by the definition's COLUMN, which the edit set.
+    account is the one its definition gives its place in the line
+    (:meth:`~app.services.definition_accounts.LineAccounts.at`).
 
     **Onto a card its dates move with it** (ruling#2965, **ruling#4836**): no pass
     re-dates a row its owner holds, so it is dated here, today where its own date has
@@ -410,7 +412,9 @@ def _put_on_its_definitions_account(txn: Transaction) -> None:
         txn: The owner's row naming a definition.
     """
     dates = RowDating.of(txn.template).of_a_row_put_here(txn)
-    txn.account = db.session.get(Account, txn.template.account_id)
+    txn.account = db.session.get(
+        Account, accounts_of(txn.template).at(txn.place_in_line).account_id,
+    )
     txn.stated_due_date = dates.due_date
     txn.on_card_from = dates.on_card_from
 

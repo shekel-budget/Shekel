@@ -487,14 +487,14 @@ def _door_1():
     """DOOR 1: a $500 every-paycheck sweep into the Mortgage (D47)."""
     mortgage_payment = (
         db.session.query(TransferTemplate)
-        .filter_by(to_account_id=MORTGAGE_ACCOUNT_ID, is_active=True)
+        .filter_by(newest_to_account_id=MORTGAGE_ACCOUNT_ID, is_active=True)
         .order_by(TransferTemplate.id)
         .first()
     )
     sweep = TransferTemplate(
         user_id=USER_ID,
-        from_account_id=mortgage_payment.from_account_id,
-        to_account_id=MORTGAGE_ACCOUNT_ID,
+        newest_from_account_id=mortgage_payment.from_account_id,
+        newest_to_account_id=MORTGAGE_ACCOUNT_ID,
         name="Sweep into the Mortgage (planted)",
         is_active=True,
     )

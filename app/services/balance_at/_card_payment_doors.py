@@ -152,7 +152,7 @@ def _rows_to_come(
         :meth:`~._card_payment.CardPayments.payment_rows` off the card's fold.
     """
     return assembled_fold(
-        template.to_account, ctx,
+        template.newest_to_account, ctx,
     ).card_payments.payment_rows(template.id, ctx.as_of)
 
 

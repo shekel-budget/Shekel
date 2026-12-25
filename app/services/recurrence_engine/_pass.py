@@ -122,9 +122,10 @@ class MaintainActs(NamedTuple):
         reporting: This engine's :class:`PassReporting` -- WHO is performing
             the pass.  First because it names the engine, so a reader meets the
             identity before the four acts it carries out.
-        derive_for: ``(template, dates) -> <derived fields>`` -- the ONE
-            statement of what a generated row takes from its definition, given
-            the row's :class:`~app.services.card_row_dates.RowDates`.
+        derive_for: ``(template, dates, place_in_line) -> <derived fields>`` -- the
+            ONE statement of what a generated row takes from its definition, given
+            the row's :class:`~app.services.card_row_dates.RowDates` and the place it
+            answers, whose accounts it takes.
         owner_records: ``(existing) -> set[int]`` -- the rows carrying the
             owner's own records, which is a question about this engine's tables.
         reattributed: ``(existing, template) -> set[int]`` -- the rows whose
@@ -340,6 +341,7 @@ def _derived_rows(
             template,
             re_dated[row.id] if row.id in re_dated
             else dating.of_a_kept_row(row, named.kept[row.id], row.place_in_line),
+            row.place_in_line,
         ))
         for row in work.update
     }
@@ -349,6 +351,7 @@ def _derived_rows(
         added={
             create.place_in_line: acts.derive_for(
                 template, dating.of_an_added_row(placed_at[create.place_in_line]),
+                create.place_in_line,
             )
             for create in work.create_in
         },

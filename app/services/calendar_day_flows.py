@@ -253,7 +253,7 @@ def build_estimated_day_entry(
     """
     template = flow.template
     if isinstance(template, TransferTemplate):
-        expense, income = leg_label(template.from_account, template.to_account)
+        expense, income = leg_label(template.newest_from_account, template.newest_to_account)
         name = income if flow.is_income else expense
     else:
         name = template.name

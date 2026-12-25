@@ -118,8 +118,8 @@ def _recurring_payment(seed_user, loan, base, *, derive=None, extra=None,
     """
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=loan.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=loan.id,
         name=name,
     )
     if derive is not None or extra is not None:
@@ -268,8 +268,8 @@ class TestEveryDefinitionIntoAnAccount:
         archived.is_active = False
         unruled = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=account.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=account.id,
             name="One-off",
         )
         db.session.add(unruled)

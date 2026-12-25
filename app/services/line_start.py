@@ -283,7 +283,7 @@ def begin_the_line(
     rule = template.recurrence_rule
     read_prices_from(rule, series_number)
     resolved = ctx.resolved_for(
-        authored_line(rule), UnsavedDefinition(to_account_id=pays_into),
+        authored_line(rule), UnsavedDefinition(newest_to_account_id=pays_into),
     )
     if resolved is None:
         return frozenset()

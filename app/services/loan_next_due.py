@@ -80,7 +80,7 @@ def settle_on_its_loan(
     """
     contract = loan_cadence_spec(
         submission.applied_to(line.template.recurrence_rule),
-        loan_loaders.load_loan_params(definition.to_account_id),
+        loan_loaders.load_loan_params(definition.newest_to_account_id),
     )
     if not is_a_new_rhythm(line, contract):
         re_dated = contract_start_in_line(line, contract, definition)
@@ -126,7 +126,7 @@ def _takes_over(
     installments = LoanInstallments(
         contract=rhythm.resolved, calendar=line.ctx.calendar(),
     )
-    is_moved = line.template.to_account_id != definition.to_account_id
+    is_moved = line.template.newest_to_account_id != definition.newest_to_account_id
     if is_moved or not rhythm.has_begun():
         day = installments[installments.first_payable(line.today)]
         place = rhythm.first_open_from(line.today).number

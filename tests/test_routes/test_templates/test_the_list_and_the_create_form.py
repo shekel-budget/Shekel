@@ -345,7 +345,7 @@ class TestTemplateCreate:
 
         A template on a loan would have the recurrence engine generate raw
         transactions onto the loan account (``recurrence_engine`` copies
-        ``template.account_id``) -- the N-11 shape the create routes already
+        ``template.newest_account_id``) -- the N-11 shape the create routes already
         refuse.  The shared ``_validate_template_form`` gate closes this
         second source.  The negative control is
         ``test_create_template_no_recurrence``: the identical form on a

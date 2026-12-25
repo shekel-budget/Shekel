@@ -82,7 +82,7 @@ class TestARecurringTransferMovedOntoALoan:
             resp, template, LOAN_PAYMENT_BOUND_IS_DERIVED, auth_client,
         )
         template = _reload(template)
-        assert template.to_account_id == savings.id
+        assert template.newest_to_account_id == savings.id
         assert template.recurrence_rule.newest.starts_on == stored_start
         assert template.recurrence_rule.end_date == _STORED_STOP
         assert _generated_into(loan) == []
@@ -111,7 +111,7 @@ class TestARecurringTransferMovedOntoALoan:
 
         _assert_saved(resp, auth_client)
         template = _reload(template)
-        assert template.to_account_id == loan.id, _flashes(auth_client)
+        assert template.newest_to_account_id == loan.id, _flashes(auth_client)
         rule = template.recurrence_rule
         assert rule.newest.starts_on == _FIRST_INSTALLMENT
         assert rule.end_date is None and rule.max_occurrences is None
@@ -150,7 +150,7 @@ class TestARecurringTransferMovedOntoALoan:
 
         _assert_saved(resp, auth_client)
         template = _reload(template)
-        assert template.to_account_id == loan.id, _flashes(auth_client)
+        assert template.newest_to_account_id == loan.id, _flashes(auth_client)
         rule = template.recurrence_rule
         assert rule.newest.starts_on == _FIRST_INSTALLMENT
         assert rule.end_date is None and rule.max_occurrences is None
@@ -179,7 +179,7 @@ class TestARecurringTransferMovedOntoALoan:
 
         _assert_saved(resp, auth_client)
         template = _reload(template)
-        assert template.to_account_id == loan.id, _flashes(auth_client)
+        assert template.newest_to_account_id == loan.id, _flashes(auth_client)
         rule = template.recurrence_rule
         assert stored_cadence(rule) == before
         assert rule.newest.starts_on == (
@@ -218,7 +218,7 @@ class TestARecurringTransferMovedOntoALoan:
 
         _assert_saved(resp, auth_client)
         template = _reload(template)
-        assert template.to_account_id == loan.id, _flashes(auth_client)
+        assert template.newest_to_account_id == loan.id, _flashes(auth_client)
         rule = template.recurrence_rule
         assert rule.newest.starts_on == (
             _first_installment_as_stored_by_an_every_paycheck_rule(seed_user)
@@ -256,7 +256,7 @@ class TestARecurringTransferMovedOntoALoan:
             resp, template, UNREADABLE_CADENCE_MESSAGE, auth_client,
         )
         template = _reload(template)
-        assert template.to_account_id == savings.id
+        assert template.newest_to_account_id == savings.id
         assert template.recurrence_rule.newest.unit_id == surplus.id
 
     def test_onto_a_paid_loan_both_stored_bounds_stay_the_owners(
@@ -289,7 +289,7 @@ class TestARecurringTransferMovedOntoALoan:
 
         _assert_saved(resp, auth_client)
         template = _reload(template)
-        assert template.to_account_id == loan.id, _flashes(auth_client)
+        assert template.newest_to_account_id == loan.id, _flashes(auth_client)
         rule = template.recurrence_rule
         assert rule.newest.starts_on == stored_start
         assert rule.end_date == _STORED_STOP
@@ -329,7 +329,7 @@ class TestARecurringTransferMovedOntoALoan:
             _STORED_STOP_BEFORE_START, _FIRST_INSTALLMENT,
         ) not in _flashes(auth_client)
         template = _reload(template)
-        assert template.to_account_id == savings.id
+        assert template.newest_to_account_id == savings.id
         assert template.recurrence_rule.newest.starts_on == stored_start
         assert template.recurrence_rule.end_date == _STORED_STOP_BEFORE_START
 
@@ -370,7 +370,7 @@ class TestARecurringTransferMovedOntoALoan:
             _STORED_STOP_BEFORE_START, _FIRST_INSTALLMENT,
         ) not in _flashes(auth_client)
         template = _reload(template)
-        assert template.to_account_id == loan.id
+        assert template.newest_to_account_id == loan.id
         rule = template.recurrence_rule
         assert rule.newest.starts_on == _FIRST_INSTALLMENT
         assert rule.end_date is None and rule.max_occurrences is None
@@ -416,7 +416,7 @@ class TestARecurringTransferMovedOntoALoan:
 
         _assert_saved(resp, auth_client)
         template = _reload(template)
-        assert template.to_account_id == other.id
+        assert template.newest_to_account_id == other.id
         assert template.recurrence_rule.newest.starts_on == stored_start
         assert template.recurrence_rule.end_date == _STORED_STOP
 
@@ -442,7 +442,7 @@ class TestARecurringTransferMovedOntoALoan:
 
             _assert_saved(resp, auth_client)
             template = _reload(template)
-            assert template.to_account_id == loan.id
+            assert template.newest_to_account_id == loan.id
             assert template.recurrence_rule is None
 
     def test_a_clamped_payment_day_reaches_the_re_pointed_rule(
@@ -501,7 +501,7 @@ class TestARecurringTransferMovedOntoALoan:
 
         _assert_saved(resp, auth_client)
         template = _reload(template)
-        assert template.to_account_id == other.id, _flashes(auth_client)
+        assert template.newest_to_account_id == other.id, _flashes(auth_client)
         rule = template.recurrence_rule
         assert rule.newest.starts_on == _TYPED_START
         assert rule.end_date == _LATER_STOP

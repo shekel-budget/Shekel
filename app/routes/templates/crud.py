@@ -17,6 +17,7 @@ import logging
 from flask import Response, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user
 
+from app.services.definition_accounts import as_the_item_holds_them
 from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.dates import display_today
 from app.extensions import db
@@ -170,7 +171,7 @@ def create_template():
     amount = data.pop("amount")
     template = TransactionTemplate(
         user_id=current_user.id,
-        **data,
+        **as_the_item_holds_them(data),
     )
     db.session.add(template)
     db.session.flush()
@@ -247,7 +248,7 @@ def edit_template(template_id):
     # update door admits it because it re-checks ownership and the loan
     # refusal, never ``is_active`` (``_validation._account_refusal``).
     accounts = account_service.with_its_own(
-        account_service.list_active_accounts(current_user.id), template.account,
+        account_service.list_active_accounts(current_user.id), template.newest_account,
     )
     txn_types = db.session.query(TransactionType).all()
     # The form's ONE read pass (plan step R7d-f): the recurrence controls'

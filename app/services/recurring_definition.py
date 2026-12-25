@@ -135,7 +135,7 @@ class UnsavedDefinition:
     that reason.  What the destination-half of the composition actually reads
     off a definition is ONE column
     (:func:`~app.services.recurring_transfer_query.destination_account` reads
-    ``to_account_id`` and nothing else), so this is that column and nothing
+    the destination and nothing else), so this is that column and nothing
     else, and :func:`resolved_submission` pairs it with the
     :class:`~app.services.recurrence.RecurrenceSpec` the form states.
 
@@ -147,14 +147,13 @@ class UnsavedDefinition:
     **It carries the SOURCE accounts too, since plan step
     ``pay_calendar:C18-a``** (ruling **R-PC85**): the other end of the
     composition is where the definition's books open, and that is every
-    account it moves money in -- a transaction form's ``account_id``, a
-    transfer form's ``from_account_id`` beside its ``to_account_id`` --
-    named exactly as a template names them, so the read pass reads a stored
-    template and this by one rule (``balance_at._definition_books``).  Without
+    account it moves money in, named exactly as a template names them, so the
+    read pass reads a stored template and this by one rule
+    (:func:`~app.services.definition_accounts.accounts_of`).  Without
     them the preview would list a date saving would not generate.
 
     Attributes:
-        to_account_id: The destination account the form names, or ``None``
+        newest_to_account_id: The destination account the form names, or ``None``
             for a transaction template (which pays into no account) and for a
             transfer form that has not stated one.  **Must be the pass
             owner's**: the route resolves the submitted id through the
@@ -162,10 +161,10 @@ class UnsavedDefinition:
             missing and for foreign alike), and the pass refuses a foreign
             account a second time when it memoises the loan
             (``ForeignAccountError`` from ``_memoize_once``, plan step X-i4).
-        account_id: The account a transaction form names, or ``None`` (a
+        newest_account_id: The account a transaction form names, or ``None`` (a
             transfer form, or a transaction form with none chosen yet).  The
             owner's, by the same gate.
-        from_account_id: The account a transfer form draws from, or ``None``.
+        newest_from_account_id: The account a transfer form draws from, or ``None``.
             The owner's, by the same gate.
         leftover_setting: What a transaction form leaves the answer for money left
             over as: one on every paycheck for a definition not made yet, and an
@@ -179,9 +178,9 @@ class UnsavedDefinition:
             which asks for none, and on an expense nothing is picked for yet.
     """
 
-    to_account_id: int | None
-    account_id: int | None = None
-    from_account_id: int | None = None
+    newest_to_account_id: int | None
+    newest_account_id: int | None = None
+    newest_from_account_id: int | None = None
     leftover_setting: LeftoverSetting = NO_SETTING
 
 
@@ -265,7 +264,7 @@ def resolved_definition(
         template: The recurring definition -- a ``TransactionTemplate`` or a
             ``TransferTemplate`` (:data:`~app.services.recurrence.
             RecurrenceOwner`), or any object exposing ``recurrence_rule`` and
-            ``to_account_id``, which is what the test fixtures build.
+            ``newest_to_account_id``, which is what the test fixtures build.
             **Must belong to ``ctx.user_id``**: the caller owns the ownership
             check, as every seam entry this reaches states.  A cross-owner
             pairing is refused one call down by

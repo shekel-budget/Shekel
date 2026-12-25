@@ -225,7 +225,7 @@ def _template_with_cadence(
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=_expense_type_id(),
         leftover_answer_id=leftover_answer_for(),
-        account_id=seed_user["account"].id,
+        newest_account_id=seed_user["account"].id,
     )
     db.session.add(template)
     db.session.flush()
@@ -243,8 +243,8 @@ def _transfer_template_with_cadence(
     template = TransferTemplate(
         user_id=seed_user["user"].id,
         name="To Savings",
-        from_account_id=seed_user["account"].id,
-        to_account_id=destination.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=destination.id,
         category_id=seed_user["categories"]["Rent"].id,
     )
     db.session.add(template)

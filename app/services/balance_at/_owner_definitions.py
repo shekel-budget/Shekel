@@ -128,11 +128,11 @@ class OwnerDefinitions:
         return (
             [
                 template for template in self.transactions
-                if template.account_id == account_id
+                if template.newest_account_id == account_id
             ],
             [
                 template for template in self.transfers
-                if account_id in (template.from_account_id, template.to_account_id)
+                if account_id in (template.newest_from_account_id, template.newest_to_account_id)
             ],
         )
 

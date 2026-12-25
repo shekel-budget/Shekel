@@ -185,12 +185,12 @@ class TestContributionPrompt:
 
         tpl = (
             db.session.query(TransferTemplate)
-            .filter_by(to_account_id=acct.id, user_id=seed_user["user"].id)
+            .filter_by(newest_to_account_id=acct.id, user_id=seed_user["user"].id)
             .first()
         )
         assert tpl is not None
         assert tpl.is_active is True
-        assert tpl.from_account_id == checking.id
+        assert tpl.newest_from_account_id == checking.id
         assert newest_price(tpl) == Decimal("269.23")
         assert tpl.recurrence_rule is not None
 
@@ -274,7 +274,7 @@ class TestContributionPrompt:
         )
         template = (
             db.session.query(TransferTemplate)
-            .filter_by(to_account_id=acct.id, user_id=seed_user["user"].id)
+            .filter_by(newest_to_account_id=acct.id, user_id=seed_user["user"].id)
             .one()
         )
         assert template.recurrence_rule.newest.starts_on == todays.start_date
@@ -388,7 +388,7 @@ class TestContributionPrompt:
         # transfer moves money into it.
         tpl = (
             db.session.query(TransferTemplate)
-            .filter_by(to_account_id=acct.id, user_id=seed_user["user"].id)
+            .filter_by(newest_to_account_id=acct.id, user_id=seed_user["user"].id)
             .first()
         )
         assert tpl is None
@@ -435,7 +435,7 @@ class TestContributionPrompt:
         )
         assert (
             db.session.query(TransferTemplate)
-            .filter_by(to_account_id=acct.id, user_id=seed_user["user"].id)
+            .filter_by(newest_to_account_id=acct.id, user_id=seed_user["user"].id)
             .first()
         ) is None
         with auth_client.session_transaction() as sess:
@@ -535,7 +535,7 @@ class TestContributionPrompt:
 
         tpl = (
             db.session.query(TransferTemplate)
-            .filter_by(to_account_id=acct.id, user_id=seed_user["user"].id)
+            .filter_by(newest_to_account_id=acct.id, user_id=seed_user["user"].id)
             .first()
         )
         assert tpl is not None

@@ -82,7 +82,7 @@ class TestCreditPaybackBalance:
                 seed_user["user"].id, as_of=seed_periods[0].start_date,
             )
             template = db.session.query(TransferTemplate).filter_by(
-                to_account_id=card.id,
+                newest_to_account_id=card.id,
             ).one()
             payoff = {
                 row.pay_period_id: priced_alone(amounts_by_key, row, ctx.amounts())

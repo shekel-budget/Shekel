@@ -193,8 +193,8 @@ class TestOneReadingOfATransferDefinition:
         """A transfer into a card with no settings row is a plain one (ruling#2666)."""
         template = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=_card(seed_user).id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=_card(seed_user).id,
             name="Fixed to the Visa",
         )
         assert transfer_definition_rule(template) is AmountRule.TEMPLATE

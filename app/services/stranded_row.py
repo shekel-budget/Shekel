@@ -33,10 +33,10 @@ class BooksHolding(NamedTuple):
 
     Attributes:
         opened_on: Those books' opening day.
-        holder: What they are read off, for :meth:`StrandedRow.books`: the
-            ROW when the books of the account it sits on hold its own day --
-            as an edit's regeneration rewrites it, where it does -- else its
-            definition, whose walk drops it.
+        accounts: The accounts the books are of, for :meth:`StrandedRow.books`:
+            the ROW's when the books of the account it sits on hold its own
+            day -- as an edit's regeneration rewrites it, where it does --
+            else its definition's, whose walk drops it.
         sits_inside: Whether it sits on those books: ``False`` for a row its
             schedule would drop although it sits on another account -- one
             its definition left behind by an account move -- which is
@@ -45,7 +45,7 @@ class BooksHolding(NamedTuple):
     """
 
     opened_on: date
-    holder: object
+    accounts: tuple[int, ...]
     sits_inside: bool
 
 
@@ -172,10 +172,10 @@ class StrandedRow:
 
         Read only when a sentence names them
         (:func:`~app.services.definition_unarchive.books_named`), off
-        :attr:`holding`'s holder: the accounts the row sits on, or its
+        :attr:`holding`'s accounts: those the row sits on, or its
         definition's.
 
         Returns:
             ``Checking's``, or ``Src's and Dst's``.
         """
-        return books_named(self.holding.holder, self.holding.opened_on)
+        return books_named(self.holding.accounts, self.holding.opened_on)

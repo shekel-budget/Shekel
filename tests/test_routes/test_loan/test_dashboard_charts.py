@@ -500,7 +500,7 @@ class TestDashboardChartComposer:
         from app.models.recurrence_rule import RecurrenceRule  # pylint: disable=import-outside-toplevel
         from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
         template = db.session.query(TransferTemplate).filter_by(
-            to_account_id=acct.id,
+            newest_to_account_id=acct.id,
         ).one()
         first_start = template.recurrence_rule.newest.starts_on
         assert template.recurrence_rule.end_date is None

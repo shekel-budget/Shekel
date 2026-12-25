@@ -48,8 +48,8 @@ def _due_date_payment(seed_user):
     card = create_account_of_type(seed_user, db.session, "Credit Card", "Visa")
     user_id = seed_user["user"].id
     template = TransferTemplate(
-        user_id=user_id, from_account_id=seed_user["account"].id,
-        to_account_id=card.id, name="Pay the card",
+        user_id=user_id, newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=card.id, name="Pay the card",
     )
     db.session.add(template)
     db.session.flush()

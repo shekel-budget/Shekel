@@ -361,7 +361,7 @@ class TestATransferThatNoLongerRepeats:
     ):
         """That account opened Feb 10, so a Jan 30 payment into it would count twice."""
         paying = _paying(seed_user, "transfer", _JAN_30)
-        savings_id = paying.to_account_id
+        savings_id = paying.newest_to_account_id
         row_id = _left_over(auth_client, seed_periods, paying, _JAN_30)
         later = _account_opened_on(seed_user, "Later", _FEB_10)
 

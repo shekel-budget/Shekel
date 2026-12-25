@@ -312,7 +312,7 @@ def _load_goal_templates(user_id, goals):
             db.session.query(TransferTemplate)
             .filter(
                 TransferTemplate.user_id == user_id,
-                TransferTemplate.to_account_id.in_(goal_account_ids),
+                TransferTemplate.newest_to_account_id.in_(goal_account_ids),
                 TransferTemplate.is_active.is_(True),
             )
             .all()
@@ -322,7 +322,7 @@ def _load_goal_templates(user_id, goals):
 
     templates_by_account = {}
     for tmpl in to_account_templates:
-        templates_by_account.setdefault(tmpl.to_account_id, []).append(tmpl)
+        templates_by_account.setdefault(tmpl.newest_to_account_id, []).append(tmpl)
     return templates_by_account
 
 

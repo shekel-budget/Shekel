@@ -331,8 +331,8 @@ def make_payoff(
     """
     template = TransferTemplate(
         user_id=card.user_id,
-        from_account_id=payoff.payer.id,
-        to_account_id=card.id,
+        newest_from_account_id=payoff.payer.id,
+        newest_to_account_id=card.id,
         name=payoff.name,
     )
     template.card_payment_settings = CardPaymentSettings(
@@ -475,7 +475,7 @@ def switch_payment(
         rule = author_rule(spec, ctx.calendar(), template)
         transfer_service.date_transfers_of_a_new_repeat(template)
         begin_the_line(
-            template, ctx, pays_into=template.to_account_id, typed_place=None,
+            template, ctx, pays_into=template.newest_to_account_id, typed_place=None,
         )
         return RepeatChange(after=recurrence_spec(rule), left=frozenset())
     line = DefinitionLine.of(template, ctx, ctx.as_of)
@@ -495,6 +495,6 @@ def switch_payment(
         return RepeatChange(after=recurrence_spec(rule), left=frozenset())
     left = end_the_old_line(template)
     taken = begin_the_line(
-        template, ctx, pays_into=template.to_account_id, typed_place=None, left=left,
+        template, ctx, pays_into=template.newest_to_account_id, typed_place=None, left=left,
     )
     return RepeatChange(after=recurrence_spec(rule), left=left - taken)

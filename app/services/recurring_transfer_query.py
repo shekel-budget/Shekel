@@ -65,12 +65,12 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.recurrence_rule import RecurrenceRule
 from app.models.transfer_template import TransferTemplate
+from app.services.definition_accounts import accounts_of
 from app.services.recurrence import definition_recurs
 
 if TYPE_CHECKING:
     # Type-only, both: a ``TransactionTemplate`` names only
-    # ``destination_account``'s parameter here (it carries no
-    # ``to_account_id`` at all, which is what the ``getattr`` there is for),
+    # ``destination_account``'s parameter here (it pays into no account),
     # and ``recurring_definition`` reaches this module at runtime through
     # ``loan_recurrence_sync``, so the edge back is a forward reference and
     # nothing more.
@@ -81,20 +81,20 @@ if TYPE_CHECKING:
 def destination_account(
     template: "TransferTemplate | TransactionTemplate | UnsavedDefinition",
 ) -> Account | None:
-    """Return the account *template* pays into, or ``None`` when it pays into none.
+    """Return the account *template* pays into now, or ``None`` when it pays into none.
 
-    **The COLUMN, then a lookup -- never ``template.to_account``**, and an
+    **The COLUMN, then a lookup -- never ``template.newest_to_account``**, and an
     adversarial review of plan step R7d-b measured why.  That relationship is
     ``lazy="joined"``, which loads it with the template and then does NOT
     refresh it when the FK column is written: measured on SQLAlchemy 2.0.49,
-    a ``setattr(template, "to_account_id", other)`` leaves ``to_account``
+    a write of the column leaves the relationship
     pointing at the OLD account through the following ``flush()`` and only
     re-loads at ``commit()``.  ``routes/transfers/templates.py`` writes
-    exactly that -- ``to_account_id`` is in ``_TEMPLATE_UPDATE_FIELDS`` and
+    exactly that -- the destination is in ``_TEMPLATE_UPDATE_FIELDS`` and
     is assigned by ``setattr`` -- and then REGENERATES before committing, so
     a resolver reading the relationship would bound the new destination's
     rows by the OLD loan's payoff.  A pending template is the second state:
-    its ``to_account_id`` is set and its ``to_account`` is still ``None``.
+    its column is set and its relationship is still ``None``.
     ``db.session.get`` costs nothing when the row is already in the identity
     map, which is the case the joined load creates anyway.
 
@@ -111,17 +111,16 @@ def destination_account(
 
     Args:
         template: A ``TransferTemplate``, or a ``TransactionTemplate``, which
-            carries no ``to_account_id`` at all -- ``getattr`` on the FK
-            column is what keeps both readers kind-agnostic.
+            pays into no account.
 
     Returns:
         The destination :class:`~app.models.account.Account`, or ``None`` when
         the template pays into no account or names one not yet flushed.  The
-        second is unreachable for a persisted definition -- ``to_account_id``
+        second is unreachable for a persisted definition -- the column
         is NOT NULL under an ``ON DELETE RESTRICT`` foreign key -- and a
         pending one generates nothing either way.
     """
-    account_id = getattr(template, "to_account_id", None)
+    account_id = accounts_of(template).newest.to_account_id
     if account_id is None:
         return None
     return db.session.get(Account, account_id)
@@ -216,7 +215,7 @@ def active_recurring_transfer_templates(
         ``[]`` when the account has no recurring funding transfer.
     """
     return _recurring_transfers(
-        user_id, TransferTemplate.to_account_id == account_id,
+        user_id, TransferTemplate.newest_to_account_id == account_id,
     )
 
 
@@ -267,7 +266,7 @@ def due_date_repeats_into(account_id: int) -> list[TransferTemplate]:
             RecurrenceRule,
             RecurrenceRule.transfer_template_id == TransferTemplate.id,
         )
-        .filter(TransferTemplate.to_account_id == account_id)
+        .filter(TransferTemplate.newest_to_account_id == account_id)
         .order_by(TransferTemplate.id)
         if any(
             terms.unit_id == due_dates for terms in template.recurrence_rule.stretches

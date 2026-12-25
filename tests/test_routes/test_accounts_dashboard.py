@@ -423,8 +423,8 @@ class TestAccountHardDelete:
 
             xfer_template = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=savings.id,
                 name="Blocked Transfer",
             )
             db.session.add(xfer_template)
@@ -644,7 +644,7 @@ class TestAccountHardDelete:
     ):
         """Account referenced by an archived transfer template is still blocked.
 
-        The TransferTemplate.from_account_id FK is ON DELETE RESTRICT,
+        The transfer_templates.from_account_id FK is ON DELETE RESTRICT,
         so even archived (is_active=False) templates block account deletion.
         """
         with app.app_context():
@@ -662,8 +662,8 @@ class TestAccountHardDelete:
 
             xfer_template = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=savings.id,
                 name="Archived Xfer Template",
                 is_active=False,
             )

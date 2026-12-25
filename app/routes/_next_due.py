@@ -31,6 +31,7 @@ from app.routes._recurrence_form_refusals import (
 )
 from app.routes._redirect_target import RedirectTarget
 from app.services.balance_at import BalanceContext
+from app.services.definition_accounts import accounts_of, as_the_item_holds_them
 from app.services.line_places import DefinitionLine
 from app.services.loan_next_due import settle_on_its_loan
 from app.services.new_rhythm import is_a_new_rhythm
@@ -38,10 +39,6 @@ from app.services.next_due import settle_next_due
 from app.services.recurrence import RecurrenceSubmission
 from app.services.recurring_definition import UnsavedDefinition
 from app.utils.dates import display_today
-
-
-#: The accounts a definition moves money in, as its form and its row both name them.
-DEFINITION_ACCOUNTS = ("to_account_id", "account_id", "from_account_id")
 
 
 def definition_left(
@@ -70,10 +67,10 @@ def definition_left(
             (:func:`~app.routes._leftover_answer.stated_answer`).
     """
     return UnsavedDefinition(
-        **{
-            field: data.get(field, getattr(template, field, None))
-            for field in DEFINITION_ACCOUNTS
-        },
+        **as_the_item_holds_them({
+            field: data.get(field, stored)
+            for field, stored in accounts_of(template).newest._asdict().items()
+        }),
         leftover_setting=setting_left(template, data, ctx.calendar(), display_today()),
     )
 
@@ -117,7 +114,7 @@ def settle_next_due_for_update(
         flash(str(refused), "danger")
         return redirect.to_response()
     if bounds_are_the_loans(template, pass_ctx) or a_move_gives_its_dates_to_a_loan(
-        template, leaves.to_account_id,
+        template, leaves.newest_to_account_id,
     ):
         return submission
     settled = settle_next_due(
@@ -178,7 +175,7 @@ def settle_loan_dates_for_update(
     leaves = definition_left(template, data, pass_ctx)
     if not (
         bounds_are_the_loans(template, pass_ctx)
-        or a_move_gives_its_dates_to_a_loan(template, leaves.to_account_id)
+        or a_move_gives_its_dates_to_a_loan(template, leaves.newest_to_account_id)
     ):
         return submission
     settled = settle_on_its_loan(line, submission, leaves)
@@ -189,7 +186,6 @@ def settle_loan_dates_for_update(
 
 
 __all__ = [
-    "DEFINITION_ACCOUNTS",
     "definition_left",
     "settle_loan_dates_for_update",
     "settle_next_due_for_update",

@@ -63,8 +63,8 @@ class TestTransferMaintain:
         db.session.flush()
         template = TransferTemplate(
             user_id=seed_user["user"].id,
-            from_account_id=seed_user["account"].id,
-            to_account_id=savings.id,
+            newest_from_account_id=seed_user["account"].id,
+            newest_to_account_id=savings.id,
             name=name,
         )
         db.session.add(template)
@@ -345,7 +345,7 @@ class TestTransferMaintain:
             db.session.flush()
             old_ids = {xfer.id for xfer in rows}
 
-            template.to_account_id = elsewhere.id
+            template.newest_to_account_id = elsewhere.id
             db.session.flush()
             conflict = self._regenerate(template, seed_user, seed_periods)
 
@@ -382,7 +382,7 @@ class TestTransferMaintain:
             )
             db.session.flush()
 
-            template.to_account_id = elsewhere.id
+            template.newest_to_account_id = elsewhere.id
             db.session.flush()
             conflict = self._regenerate(template, seed_user, seed_periods)
 
@@ -435,8 +435,8 @@ class TestTransferMaintain:
             db.session.flush()
             old_ids = {xfer.id for xfer in rows}
 
-            template.from_account_id = other_source.id
-            template.to_account_id = elsewhere.id
+            template.newest_from_account_id = other_source.id
+            template.newest_to_account_id = elsewhere.id
             template.name = "Every Column Moved"
             template.category_id = category.id
             state_template_price(template, Decimal("212.12"))
@@ -487,7 +487,7 @@ class TestTransferMaintain:
             db.session.flush()
             was_from = recorded.from_account_id
 
-            template.from_account_id = new_source.id
+            template.newest_from_account_id = new_source.id
             db.session.flush()
             conflict = self._regenerate(template, seed_user, seed_periods)
 

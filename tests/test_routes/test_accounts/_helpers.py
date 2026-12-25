@@ -384,7 +384,7 @@ def _add_card(auth_client, seed_user, owed="500.00"):
         user_id=seed_user["user"].id, name="Visa",
     ).one()
     payment = db.session.query(TransferTemplate).filter_by(
-        to_account_id=card.id,
+        newest_to_account_id=card.id,
     ).one()
     _flashes(auth_client)  # the create door's own, consumed
     return card, payment
@@ -425,7 +425,7 @@ def _retype_into_a_card(auth_client, seed_user):
     })
     _flashes(auth_client)
     payment = db.session.query(TransferTemplate).filter_by(
-        to_account_id=savings.id,
+        newest_to_account_id=savings.id,
     ).one()
     return savings, payment
 

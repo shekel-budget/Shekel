@@ -122,8 +122,8 @@ def _created(seed_user, to_account, name, *, monthly):
     """
     template = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=to_account.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=to_account.id,
         name=name,
     )
     db.session.add(template)
@@ -330,7 +330,7 @@ class TestTheUpdateDoor:
                 A_DUE_DATE_REPEAT_PAYS_A_CARD.format(account="Rainy day"),
             ]
             db.session.expire_all()
-            assert template.to_account_id == card.id
+            assert template.newest_to_account_id == card.id
             assert _unit_of(template) == _due_date_unit_id()
 
     def test_a_partial_move_that_restates_no_cadence_is_refused(
@@ -356,7 +356,7 @@ class TestTheUpdateDoor:
                 A_DUE_DATE_REPEAT_PAYS_A_CARD.format(account="Rainy day"),
             ]
             db.session.expire_all()
-            assert template.to_account_id == card.id
+            assert template.newest_to_account_id == card.id
 
     def test_giving_a_savings_transfers_rule_the_repeat_is_refused(
         self, app, auth_client, seed_user,
@@ -434,7 +434,7 @@ class TestTheUpdateDoor:
             assert response.status_code == 302
             assert response.headers["Location"].endswith("/transfers")
             db.session.expire_all()
-            assert template.to_account_id == amex.id
+            assert template.newest_to_account_id == amex.id
 
     def test_moving_to_savings_while_leaving_the_repeat_goes_through(
         self, app, auth_client, seed_user,
@@ -454,7 +454,7 @@ class TestTheUpdateDoor:
             assert response.status_code == 302
             assert response.headers["Location"].endswith("/transfers")
             db.session.expire_all()
-            assert template.to_account_id == savings.id
+            assert template.newest_to_account_id == savings.id
             assert _unit_of(template) == ref_cache.recurrence_unit_id(
                 RecurrenceUnitEnum.MONTH,
             )

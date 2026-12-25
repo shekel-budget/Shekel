@@ -382,8 +382,8 @@ with app.app_context():
     second = TransferTemplate(
         user_id=USER_ID,
         name="Van extra principal (planted)",
-        from_account_id=van.from_account_id,
-        to_account_id=van.to_account_id,
+        newest_from_account_id=van.from_account_id,
+        newest_to_account_id=van.to_account_id,
         is_active=True,
     )
     db.session.add(second)

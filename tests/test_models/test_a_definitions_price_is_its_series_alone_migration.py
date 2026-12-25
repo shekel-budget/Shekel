@@ -140,7 +140,7 @@ def _paycheck_definition(seed_user, name, *, is_active=True, stated=None):
     if stated is None:
         definition = TransactionTemplate(
             user_id=seed_user["user"].id,
-            account_id=seed_user["account"].id,
+            newest_account_id=seed_user["account"].id,
             category_id=seed_user["categories"]["Salary"].id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
             leftover_answer_id=leftover_answer_for(),
@@ -197,8 +197,8 @@ def _loan_payment(seed_user, account, name, *, derive_from_loan, stated=None):
     """
     definition = TransferTemplate(
         user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=account.id,
+        newest_from_account_id=seed_user["account"].id,
+        newest_to_account_id=account.id,
         name=name,
     )
     definition.settings = LoanPaymentSettings(
@@ -381,7 +381,7 @@ def _unrestorable(app, db, seed_user, seed_periods):
         generate_row_of(day_job, seed_periods[0])
         gadget = TransactionTemplate(
             user_id=seed_user["user"].id,
-            account_id=seed_user["account"].id,
+            newest_account_id=seed_user["account"].id,
             category_id=seed_user["categories"]["Groceries"].id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             leftover_answer_id=leftover_answer_for(),

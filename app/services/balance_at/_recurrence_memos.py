@@ -22,6 +22,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.
 
 from collections.abc import Iterable
 
+from app.services.definition_accounts import accounts_of
 from app.services.recurrence import (
     AuthoredLine,
     BooksWalk,
@@ -33,7 +34,6 @@ from app.services.recurrence import (
 
 from ._definition_books import (
     definition_books,
-    definition_money_accounts,
     read_books_opened_on,
     resolved_with_books,
 )
@@ -240,7 +240,7 @@ class RecurrenceMemosMixin:
             (
                 account_id
                 for definition in definitions
-                for account_id in definition_money_accounts(definition)
+                for account_id in accounts_of(definition).newest.ids
             ),
             self._books_opened_on,
         )

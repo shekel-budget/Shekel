@@ -364,8 +364,8 @@ class TestTrajectoryDisplay:
 
             template = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=acct.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=acct.id,
                 name="Monthly Savings",
                 is_active=True,
             )
@@ -481,8 +481,8 @@ class TestTrajectoryDisplay:
 
             template = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=acct.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=acct.id,
                 name="Biweekly Savings",
                 is_active=True,
             )

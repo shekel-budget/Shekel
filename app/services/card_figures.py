@@ -268,7 +268,7 @@ def _of_the_card(
     return CardNextPayment(
         dated_on=payment.dated_on,
         amount=payment.amount,
-        leaves=settings.template.from_account.name,
+        leaves=settings.template.newest_from_account.name,
         on_paydays=(
             choice is not None
             and card_payoff.PAYMENT_CHOICES[choice] == card_payoff.PAYOFF_ROWS

@@ -435,13 +435,13 @@ def _committed_expense_floor(
         .options(joinedload(TransferTemplate.card_payment_settings))
         .filter(
             TransferTemplate.user_id == ctx.user_id,
-            TransferTemplate.from_account_id.in_(checking_ids),
+            TransferTemplate.newest_from_account_id.in_(checking_ids),
             TransferTemplate.is_active.is_(True),
         )
         .all()
     )
     cards_checking_pays = sorted({
-        template.to_account_id for template in active_transfer_templates
+        template.newest_to_account_id for template in active_transfer_templates
         if is_card_payment_definition(template)
     })
     expense_type_id = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
@@ -449,7 +449,7 @@ def _committed_expense_floor(
         db.session.query(TransactionTemplate)
         .filter(
             TransactionTemplate.user_id == ctx.user_id,
-            TransactionTemplate.account_id.in_(
+            TransactionTemplate.newest_account_id.in_(
                 [*checking_ids, *cards_checking_pays],
             ),
             TransactionTemplate.transaction_type_id == expense_type_id,
@@ -460,7 +460,7 @@ def _committed_expense_floor(
     return obligations_aggregator.committed_monthly(
         list(active_expense_templates) + [
             template for template in active_transfer_templates
-            if not pays_a_card(template)
+            if not pays_a_card(template.newest_to_account)
         ],
         ctx,
     )

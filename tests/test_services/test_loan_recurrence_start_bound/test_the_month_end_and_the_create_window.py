@@ -303,7 +303,7 @@ class TestALoanCreateMayNotStopBeforeTheDerivedStart:
         assert resp.headers["Location"].endswith("/transfers")
         second = (
             db.session.query(TransferTemplate)
-            .filter_by(to_account_id=loan.id, name=f"To {loan.name} bounded")
+            .filter_by(newest_to_account_id=loan.id, name=f"To {loan.name} bounded")
             .one()
         )
         assert second.recurrence_rule.end_date == date(2030, 1, 1)

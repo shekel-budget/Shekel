@@ -383,7 +383,7 @@ class TestARowItsOwnerPutSomewhere:
         template = _bill(seed_user, seed_user["account"], _MAR_3, price="200.00")
         row = _row_of(template, _MAR_3)
         row.is_override = True
-        template.account_id = _account_opened_on(seed_user, "Later", _MAR_5).id
+        template.newest_account_id = _account_opened_on(seed_user, "Later", _MAR_5).id
         db.session.commit()
 
         recurrence_engine.resolve_conflicts(
@@ -521,7 +521,7 @@ class TestARefusedSaveUndoesTheAnswers:
             row.id, savings.id, True,
         )
         assert _reads(kept, _FEB_14) == Decimal("200.00")
-        assert template.to_account_id == later.id
+        assert template.newest_to_account_id == later.id
 
     @pytest.mark.usefixtures("on_mar_7", "seed_periods")
     def test_the_rows_stay_as_they_were_and_nothing_else_is_said(
@@ -566,4 +566,4 @@ class TestARefusedSaveUndoesTheAnswers:
         assert (typed.is_override, typed.account_id) == (True, checking_id)
         assert _reads(typed, _MAR_7) == Decimal("300.00")
         assert (deleted.is_deleted, deleted.account_id) == (True, checking_id)
-        assert template.account_id == checking_id
+        assert template.newest_account_id == checking_id

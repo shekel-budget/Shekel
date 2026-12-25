@@ -33,8 +33,9 @@ from app.models.transfer_template import TransferTemplate
 from app.services._line_dates import LineDates
 from app.services._occurrence_claims import answer_key, occurrence_keys, plans_nothing
 from app.services._template_rows import row_selector_for
-from app.services.balance_at import BalanceContext, definition_money_accounts
+from app.services.balance_at import BalanceContext
 from app.services.card_today import date_left_by_a_move
+from app.services.definition_accounts import accounts_of, accounts_on
 from app.services.definition_unarchive import (
     rows_of,
     stays_deleted_notice,
@@ -244,16 +245,16 @@ def _keeps_its_place(
 
 
 def sits_off_its_definitions_accounts(row: Transaction | Transfer) -> bool:
-    """Whether *row* sits on other accounts than its definition names now.
+    """Whether *row* sits on other accounts than its definition gives its occurrence.
 
     **The one statement of it, for a bill's one account and a transfer's two**
     (**ruling#3230**, task#3237, task#6540), read by every reader of the account half of an
     edit: the rows the chooser asks about (``routes._recurrence_account_question``), the
     rows "move" moves and the deleted rows "use" brings back on the definition's accounts
     (``recurrence_engine._conflicts``), and the rows "use" leaves held where the owner kept
-    them (:attr:`UseRestore.keep_their_hold`).  It compares the account COLUMNS
-    (:func:`~app.services.balance_at.definition_money_accounts`), which an edit's write sets
-    before any relationship is refreshed.
+    them (:attr:`UseRestore.keep_their_hold`).  The accounts are its place's
+    (:meth:`~app.services.definition_accounts.LineAccounts.at`), so one planned before the
+    item was moved is not off them where it stayed.
 
     Args:
         row: A row of the owner's.
@@ -264,7 +265,7 @@ def sits_off_its_definitions_accounts(row: Transaction | Transfer) -> bool:
     """
     return (
         row.template is not None
-        and definition_money_accounts(row) != definition_money_accounts(row.template)
+        and accounts_on(row) != accounts_of(row.template).at(row.place_in_line)
     )
 
 

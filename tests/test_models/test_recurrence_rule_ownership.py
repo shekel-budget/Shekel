@@ -131,8 +131,8 @@ class TestHardDeletingADefinitionDisposesOfItsRule:
             )
             template = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=savings.id,
                 name="Sweep",
             )
             db.session.add(template)
@@ -296,8 +296,8 @@ class TestTheOwningArcRefusesWhatItIsFor:
             )
             transfer = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=savings.id,
                 name="Two Owners",
             )
             db.session.add(transfer)
@@ -358,8 +358,8 @@ class TestTheOwningArcRefusesWhatItIsFor:
             )
             template = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=savings.id,
                 name="One Cadence Only",
             )
             db.session.add(template)
@@ -398,8 +398,8 @@ class TestTheOwnerIsTheOneStatementOfWhoOwnsARule:
             )
             transfer = TransferTemplate(
                 user_id=seed_user["user"].id,
-                from_account_id=seed_user["account"].id,
-                to_account_id=savings.id,
+                newest_from_account_id=seed_user["account"].id,
+                newest_to_account_id=savings.id,
                 name="Reads Through",
             )
             db.session.add(transfer)

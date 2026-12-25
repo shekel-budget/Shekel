@@ -54,7 +54,7 @@ class TestCategoryDelete:
 
             template = TransactionTemplate(
                 user_id=seed_user["user"].id,
-                account_id=seed_user["account"].id,
+                newest_account_id=seed_user["account"].id,
                 category_id=category.id,
                 transaction_type_id=txn_type.id,
                 leftover_answer_id=leftover_answer_for(),
@@ -150,7 +150,7 @@ class TestCategoryDelete:
             ).one()
             tpl_b = TransactionTemplate(
                 user_id=seed_second_user["user"].id,
-                account_id=seed_second_user["account"].id,
+                newest_account_id=seed_second_user["account"].id,
                 category_id=seed_second_user["categories"]["Rent"].id,
                 transaction_type_id=txn_type.id,
                 leftover_answer_id=leftover_answer_for(),
@@ -321,7 +321,7 @@ class TestCategoryArchiveDelete:
 
             template = TransactionTemplate(
                 user_id=seed_user["user"].id,
-                account_id=seed_user["account"].id,
+                newest_account_id=seed_user["account"].id,
                 category_id=cat_id,
                 transaction_type_id=txn_type.id,
                 leftover_answer_id=leftover_answer_for(),
@@ -483,7 +483,7 @@ class TestCategoryArchiveDelete:
 
             template = TransactionTemplate(
                 user_id=seed_user["user"].id,
-                account_id=seed_user["account"].id,
+                newest_account_id=seed_user["account"].id,
                 category_id=cat_id,
                 transaction_type_id=txn_type.id,
                 leftover_answer_id=leftover_answer_for(),

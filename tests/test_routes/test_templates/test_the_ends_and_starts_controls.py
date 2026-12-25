@@ -412,7 +412,7 @@ def _template_with_starts_on(seed_user, txn_type, starts_on):
     """
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
-        account_id=seed_user["account"].id,
+        newest_account_id=seed_user["account"].id,
         category_id=seed_user["categories"]["Rent"].id,
         transaction_type_id=txn_type.id,
         leftover_answer_id=leftover_answer_for(),
@@ -577,7 +577,7 @@ class TestAnEditStatesTheOpeningBoundOrSaysNothing:
                     "category_id": template.category_id,
                     "transaction_type_id": txn_type.id,
                     "leftover_answer_id": leftover_answer_for(),
-                    "account_id": template.account_id,
+                    "account_id": template.newest_account_id,
                     "version_id": template.version_id,
                     **cadence_payload(states_a_start=False),
                 },
@@ -624,7 +624,7 @@ class TestAnEditStatesTheOpeningBoundOrSaysNothing:
                     "category_id": template.category_id,
                     "transaction_type_id": txn_type.id,
                     "leftover_answer_id": leftover_answer_for(),
-                    "account_id": template.account_id,
+                    "account_id": template.newest_account_id,
                     "version_id": template.version_id,
                     **cadence_payload(),
                     "starts_on": "",

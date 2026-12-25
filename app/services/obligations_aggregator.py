@@ -496,7 +496,7 @@ def _loan_payments_today(
             template=template,
             due_date=ctx.as_of,
             period_start=ctx.as_of,
-            to_account_id=template.to_account_id,
+            to_account_id=template.newest_to_account_id,
             series_number=None,
         ): _price_subject(template, ctx)
         for template in templates

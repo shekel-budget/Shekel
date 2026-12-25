@@ -20,8 +20,8 @@ graded against each other and not against a shape the app never writes:
   another, and the delete is REFUSED while a standing merchant rule names
   the definition -- the sentence on the card and the door's 400 are one
   rule (``deletion_refusal``);
-* due date -- the popover offers the input, a MOVE lands, a CLEAR is refused
-  with a sentence that names the rule rather than "invalid reference";
+* due date -- the popover offers the input, a MOVE lands, a CLEAR takes the
+  day back (refused until step#6885);
 * period move -- ``is_override`` is NOT flipped (developer 2026-09-13: the
   flip's MOVE half keys on ``recurs``), **and since leaf 7b-2 the move
   RE-PLACES the row** (ruling **R-BAL33**): the target paycheck's start

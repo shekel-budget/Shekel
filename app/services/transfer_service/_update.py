@@ -38,7 +38,10 @@ from app.services.transfer_service._balance_question import (
     record_yes,
     said_of_the_card,
 )
-from app.services.transfer_service._card_dates import say_it_is_not_in
+from app.services.transfer_service._card_dates import (
+    planned_day,
+    say_it_is_not_in,
+)
 from app.services.transfer_service._endpoints import (
     _apply_endpoint_move,
     _resolve_endpoints,
@@ -226,7 +229,7 @@ def _dispatch_settle(
 
 def _apply_remaining_fields(
     transfer: Transfer, updates: "dict[str, object]", *,
-    stated: PairDays, re_keys: bool, press: Press | None,
+    stated: PairDays, press: Press | None,
 ) -> None:
     """Apply every field a SETTLE does not own.
 
@@ -249,9 +252,6 @@ def _apply_remaining_fields(
         updates: The kwargs left for this function to apply.
         stated: The days by side this change states, as its verb admitted
             them -- empty after a settle, which consumed them.
-        re_keys: Whether a PLACED transfer's occurrence becomes the day it
-            states (**R-BAL94**), decided before the first write
-            (:attr:`~._placed.DayLeft.re_keys`).
         press: The save's press, or ``None`` (:func:`update_transfer`).
 
     Note:
@@ -330,12 +330,6 @@ def _apply_remaining_fields(
             press=press,
         )
 
-    # ── pay_period_id ──────────────────────────────────────────────
-    # Ownership was refused before the first write
-    # (:func:`_reject_unowned_references`); this arm only assigns.
-    if "pay_period_id" in updates:
-        transfer.pay_period_id = updates["pay_period_id"]
-
     # ── category_id ────────────────────────────────────────────────
     # Both legs read the transfer's category, so the transfer appears under
     # the user-selected category in both account grids.
@@ -352,6 +346,31 @@ def _apply_remaining_fields(
     # Notes live on the transfer.
     if "notes" in updates:
         transfer.notes = updates["notes"]
+
+
+def _apply_the_plan(
+    transfer: Transfer, updates: "dict[str, object]", *, re_keys: bool,
+) -> None:
+    """Write WHEN the transfer is planned: its paycheck and its dates.
+
+    **Ahead of the settle, which reads them** (step#6885): the day a card keeps its side
+    on, whether the payment came after a typed balance, and the price of an item that has
+    had more than one.  They were written after it, so Paid beside a changed date recorded
+    the payment by the old one.  A bill's door writes its own dates first for the same
+    reason.
+
+    Args:
+        transfer: The transfer, every refusal of this update passed.
+        updates: The update kwargs, as :mod:`._placed` left them.
+        re_keys: Whether a PLACED transfer's occurrence becomes the day it
+            states (**R-BAL94**), decided before the first write
+            (:attr:`~._placed.DayLeft.re_keys`).
+    """
+    # ── pay_period_id ──────────────────────────────────────────────
+    # Ownership was refused before the first write, where the paycheck was
+    # resolved (:func:`_apply_transfer_updates`); this arm only assigns.
+    if "pay_period_id" in updates:
+        transfer.pay_period_id = updates["pay_period_id"]
 
     # ── due_date ──────────────────────────────────────────────────
     # **A PLACED transfer's occurrence is the day it states** (plan step
@@ -550,7 +569,13 @@ def _apply_transfer_updates(
 
     # What this save says of its card's typed balances, the ones the payment is not in and
     # the one that had it: an unanswered question is refused here, before the first write.
-    updates["said_of_the_card"] = said_of_the_card(transfer, updates, stated)
+    # A Paid nobody answered is judged on the day this save leaves the payment planned for.
+    updates["said_of_the_card"] = said_of_the_card(
+        transfer, updates, stated, dated=planned_day(
+            day_left.shown,
+            transfer.payday if period_after is None else period_after.start_date,
+        ),
+    )
     # And whether the paying account's bank had taken it, which a Yes goes on to say.
     updates["paying_answer"] = paying_answer(
         transfer, updates.get("balance_answer"),
@@ -584,6 +609,9 @@ def _apply_transfer_updates(
     # derivation comes after all of them.
     if "is_override" in updates:
         transfer.is_override = bool(updates["is_override"])
+
+    # Caller-stated facts as well, and the settle reads them.
+    _apply_the_plan(transfer, updates, re_keys=day_left.re_keys)
 
     # A caller-stated fact too: the settle below dates the card's side by it.  Before
     # the endpoint move, which lets go of a balance of the card it leaves.
@@ -638,7 +666,7 @@ def _apply_transfer_updates(
         remaining = updates
 
     _apply_remaining_fields(
-        transfer, remaining, stated=stated, re_keys=day_left.re_keys, press=press,
+        transfer, remaining, stated=stated, press=press,
     )
     record_yes(transfer, updates.pop("said_of_the_card").yes)
     record_paying_answer(transfer, updates.pop("paying_answer"))
@@ -850,7 +878,10 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           stored as one given (step#6536).  On a PLACED
                           transfer ``occurs_on`` follows it (ruling
                           **R-BAL94**), onto any day, another transfer of its
-                          definition there or not (ruling#5996).
+                          definition there or not (ruling#5996).  ``None``
+                          there takes the day back (step#6885): the transfer
+                          follows its paycheck again, and into a card it comes
+                          on today.
         on_card_from   -- The day the transfer came onto the card it
                           pays, or None off one (**ruling#4836**).  The
                           definition passes' alone: no form states it.
@@ -869,7 +900,8 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           (:class:`~._balance_question.BalanceAnswer`,
                           **ruling#5127**), or ``None`` for no answer, which is
                           refused where the question stands and the save types
-                          another amount or marks the payment Paid.  A Yes about an
+                          another amount, or marks it Paid on a day that balance
+                          could hold.  A Yes about an
                           unpaid payment marks it Paid on the day it gives
                           (**ruling#6698**).  OMITTED by a door that asks nobody.
                           The card's own list sends it of any payment already paid

@@ -17,6 +17,7 @@ from app.services.pay_calendar import calendar_for
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
+    rendered_due_date,
     resolved_amount,
     leftover_answer_for,
 )
@@ -187,6 +188,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             # Saving a date persists it on this non-transfer transaction.
             save_resp = auth_client.patch(f"/transactions/{txn.id}", data={
                 "due_date": "2026-02-20",
+                "due_date_as_rendered": rendered_due_date(txn),
                 "version_id": txn.version_id,
             })
             assert save_resp.status_code == 200
@@ -207,10 +209,8 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
 
         **The last assertion is the one that matters**: asserting only the
         refusal here would grade the door and not the thing that breaks, so
-        this re-renders the grid afterwards.  (The sibling case used to clear
-        the date on an ad-hoc row and assert 200; since plan step
-        balance:X-bi-7b a one-off's date is priced on too and the clear is
-        refused there as well, with its own sentence.)
+        this re-renders the grid afterwards.  (The sibling case clears a one-off's,
+        which lands since step#6885: priced on the day it shows, it always has one.)
         """
         with app.app_context():
             template = make_expense_template(db.session, seed_user)
@@ -224,6 +224,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
 
             resp = auth_client.patch(f"/transactions/{row.id}", data={
                 "due_date": "",
+                "due_date_as_rendered": rendered_due_date(row),
                 "version_id": row.version_id,
             })
 
@@ -252,6 +253,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
 
             resp = auth_client.patch(f"/transactions/{row.id}", data={
                 "due_date": "2026-02-20",
+                "due_date_as_rendered": rendered_due_date(row),
                 "version_id": row.version_id,
             })
 
@@ -368,23 +370,16 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             assert row.amount_source_id is None, "and the row now OWNS it"
             assert row.is_override is True, "so the row is the owner's"
 
-    def test_full_edit_cannot_clear_a_one_offs_due_date(
+    def test_full_edit_clears_a_one_offs_due_date(
         self, app, auth_client, seed_user, seed_periods_today
     ):
-        """Emptying the pre-filled due_date input is REFUSED, with the reason.
+        """Emptying the pre-filled due_date input takes the day back.
 
-        **It asserted the clear LANDED until plan step balance:X-bi-7b.**  A
-        one-off is a rule-less definition's row since that step and its
-        definition prices it AS OF its due date (amount rule 3), so the date
-        may move but never be cleared (ruling R-BAL22; the storage-tier
-        sentence is the column's NOT NULL).  The
-        route gate ``_reject_generated_due_date_edit`` answers the empty
-        submit with the reason rather than the generic invalid-reference
-        sentence, and the date stands.  The popover stops OFFERING the clear
-        at the family's second leaf (7b-2); until then this is what the box
-        meets.  The schema still maps the empty submit to an explicit
-        ``None`` -- the nullable-field rule the case used to grade -- which
-        is exactly what reaches the gate.
+        **Refused from plan step balance:X-bi-7b until step#6885** (ruling#6884): the
+        box showed a day whether or not somebody gave it, so an empty one could not
+        say *no date*.  The row is due on its paycheck's first day again, and answers
+        no occurrence.  The schema maps the empty submit to an explicit ``None``, the
+        nullable-field rule, which is what the save reads as taken back.
         """
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(
@@ -410,12 +405,13 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
 
             save_resp = auth_client.patch(f"/transactions/{txn.id}", data={
                 "due_date": "",
+                "due_date_as_rendered": rendered_due_date(txn),
                 "version_id": txn.version_id,
             })
-            assert save_resp.status_code == 400
-            assert b"can be moved but not cleared" in save_resp.data
+            assert save_resp.status_code == 200, save_resp.data
             db.session.refresh(txn)
-            assert txn.due_date == date(2026, 2, 20)
+            assert (txn.stated_due_date, txn.occurs_on) == (None, None)
+            assert txn.due_date == seed_periods_today[0].start_date
 
     def test_full_edit_period_selector_renders_and_moves_transaction(
         self, app, auth_client, seed_user, seed_periods_today

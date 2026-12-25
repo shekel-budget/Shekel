@@ -29,6 +29,7 @@ read pass in, plain values out; no Flask symbol, no write, and today is handed i
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
+from typing import NamedTuple
 
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
@@ -36,7 +37,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services._line_dates import day_put_by_hand, endless, has_passed
+from app.services._line_dates import day_due, day_put_by_hand, endless, has_passed
 from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
@@ -58,6 +59,27 @@ from app.utils.dates import (
 )
 
 
+class PlaceRow(NamedTuple):
+    """The row that holds a place, as it was when the line was read.
+
+    Attributes:
+        row_id: The row's.
+        is_live: Whether it is not deleted.
+        pay_period_id: The paycheck it sits in.
+        due: The day it is due (:func:`~app.services._line_dates.day_due`): the date it
+            answers, but for one its owner gave a date or its card dated later.
+        put_on: The day it is due where its owner put it on another date or in another
+            paycheck (:func:`~app.services._line_dates.day_put_by_hand`), which is the date it
+            answers for one put in another paycheck alone; else ``None``.
+    """
+
+    row_id: int
+    is_live: bool
+    pay_period_id: int
+    due: date
+    put_on: date | None
+
+
 @dataclass(frozen=True)
 class LinePlace:
     """One place of the line as it stands.
@@ -67,22 +89,21 @@ class LinePlace:
         day: The date it answers: its row's, else the schedule's.  It says which date typed
             is this one's, which month it pays for and whether an end reaches it.
         is_unpaid: Whether it is still to be paid.
-        is_held: Whether a live row holds it.
         scheduled: The date the schedule gives this place, or ``None`` for one before the
             schedule's current dates start (**ruling#5685**).
-        put_on: The day it is due where its owner put its row on another date or in another
-            paycheck (:func:`~app.services._line_dates.day_put_by_hand`), which is *day* for
-            one put in another paycheck alone; else ``None``.
-        pay_period_id: The paycheck its row sits in, or ``None`` where no row holds it.
+        row: The row that holds it, a deleted one where no live one does, or ``None``.
     """
 
     number: int
     day: date
     is_unpaid: bool
-    is_held: bool
     scheduled: date | None
-    put_on: date | None = None
-    pay_period_id: int | None = None
+    row: PlaceRow | None = None
+
+    @property
+    def is_held(self) -> bool:
+        """Whether a live row holds it."""
+        return self.row is not None and self.row.is_live
 
     @property
     def is_on_schedule(self) -> bool:
@@ -92,17 +113,21 @@ class LinePlace:
     @property
     def is_by_hand(self) -> bool:
         """Whether its owner put its row where it is, and it stays when the line's dates move."""
-        return self.put_on is not None
+        return self.row is not None and self.row.put_on is not None
 
     @property
     def due(self) -> date:
         """The day it is due, which its owner reads and a date typed is refused on."""
-        return self.day if self.put_on is None else self.put_on
+        return self.day if self.row is None else self.row.due
 
     @property
     def has_its_own_date(self) -> bool:
-        """Whether its owner gave it another date than the one it answers, on a card."""
-        return self.due != self.day
+        """Whether its owner gave it another date than the one it answers, on a card.
+
+        One its card dated later (:attr:`due`) has none: it is still the schedule's, and a
+        date typed for the line moves it.
+        """
+        return self.is_by_hand and self.row.put_on != self.day
 
 
 @dataclass(frozen=True)
@@ -198,7 +223,7 @@ class DefinitionLine:
                 is_unpaid=not has_passed(
                     self.resolved, self.ctx.calendar(), occurrence.day, self.today,
                 ),
-                is_held=False, scheduled=occurrence.day,
+                scheduled=occurrence.day,
             ) if row is None else replace(row, scheduled=occurrence.day)
 
     def comes_at(self, day: date) -> date:
@@ -517,10 +542,11 @@ def _place_held_by(
         is_unpaid=not row.status.is_immutable and not (
             row.is_deleted and template.is_active
         ),
-        is_held=not row.is_deleted,
         scheduled=None,
-        put_on=day_put_by_hand(row, ctx.calendar()),
-        pay_period_id=row.pay_period_id,
+        row=PlaceRow(
+            row_id=row.id, is_live=not row.is_deleted, pay_period_id=row.pay_period_id,
+            due=day_due(row), put_on=day_put_by_hand(row, ctx.calendar()),
+        ),
     )
 
 
@@ -599,6 +625,7 @@ def apart(one: date, other: date, *, by_month: bool) -> tuple[int, int]:
 __all__ = [
     "DefinitionLine",
     "LinePlace",
+    "PlaceRow",
     "apart",
     "dated_rows",
     "day_nearest",

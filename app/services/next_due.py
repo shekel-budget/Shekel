@@ -452,14 +452,15 @@ def _in_a_new_rhythm(
     def refusal_of(one: LinePlace) -> str | None:
         """Return why the new schedule cannot start at *one*, or ``None``.
 
-        **A date its owner gave one bill refuses a typed date alone** (task#6626): March's put
-        off to Apr 3 and the first of the new schedule's, which the app dates, are both owed.
+        **A bill due another day than its schedule's refuses a typed date alone** (task#6626,
+        task#6758): March's put off to Apr 3, or put on a card that day, and the first of the
+        new schedule's, which the app dates, are both owed.
         """
         day = starts[one.number][0]
         kept = tuple(
             place for place in line.places_through(day)
             if place.number <= one.number
-            and (is_typed_ahead or not place.has_its_own_date)
+            and (is_typed_ahead or place.due == place.day)
         )
         stops_on = end.columns().end_date
         if not is_typed_ahead and stops_on is not None and stops_on < day:

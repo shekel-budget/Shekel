@@ -205,6 +205,18 @@ def refuse_a_typed_worked_out_amount(
     return back.to_response()
 
 
+def takes_effect_on(data: dict) -> date:
+    """Return the day the form's "Amount effective from" says, or today where it is blank.
+
+    Args:
+        data: The validated payload.
+
+    Returns:
+        The day.
+    """
+    return data.get("effective_from", display_today())
+
+
 def state_the_typed_amount(
     template, data: dict, before: PreEditTemplateState,
 ) -> TakesEffect:
@@ -233,7 +245,7 @@ def state_the_typed_amount(
         The :class:`~app.services.generation_schedule.TakesEffect` the save's
         regeneration and its messages read.
     """
-    effective_from = data.get("effective_from", display_today())
+    effective_from = takes_effect_on(data)
     amount_from = None if "amount" not in data else (
         template_amount_service.state_an_edits_amount(
             template, data["amount"], effective_from,
@@ -323,4 +335,5 @@ __all__ = [
     "refuse_a_typed_worked_out_amount",
     "say_which_later_entry_went",
     "state_the_typed_amount",
+    "takes_effect_on",
 ]

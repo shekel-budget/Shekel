@@ -226,7 +226,7 @@ class TestABillMovedOntoACard:
 
     A bill every paycheck, moved from checking on Jan 22 to a card whose books open Jan 20.
     Jan 16's paycheck keeps its bill either way: it comes onto the card today, after the
-    opening.
+    opening, so it is due today (ruling#4836).
     """
 
     @pytest.mark.parametrize("ended", [False, True], ids=["its row there", "none yet"])
@@ -251,13 +251,13 @@ class TestABillMovedOntoACard:
 
             listed = listed_by(client, bill, **moved)
             assert [_short(one.due_after) for one in listed.dates] == [
-                "Jan 16", "Jan 30", "Feb 13", "Feb 27", "Mar 13",
+                "Jan 22", "Jan 30", "Feb 13", "Feb 27", "Mar 13",
             ]
             assert [one.due_now is None for one in listed.dates] == [ended] * 5
 
             _saved(client, bill, **moved)
             assert [
-                row.occurs_on for row in sorted(
+                row.due_date for row in sorted(
                     _rows(bill).values(), key=lambda row: row.occurs_on,
                 )
                 if not row.is_deleted and not row.status.is_immutable

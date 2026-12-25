@@ -7,9 +7,10 @@ and the day the save would leave it, a dot on the one that takes the date typed 
 on each other one that could.
 
 **It reads the form as the save reads it.**  The request carries what the browser would
-post from the form's recurrence rows and its accounts, and the definition's own update
-schema loads it, so a cleared box and a disabled one mean here what they mean there.  What
-the dates then become is :func:`~app.services.coming_dates.coming_dates`' to say.
+post from the form's recurrence rows, its accounts and the day it says they change, and the
+definition's own update schema loads it, so a cleared box and a disabled one mean here what
+they mean there.  What the dates then become is
+:func:`~app.services.coming_dates.coming_dates`' to say.
 
 **The dots are the form's own control** (``next_due_taken_by``), so what the save posts is
 what the list marks.
@@ -29,6 +30,7 @@ from app.enums import TxnTypeEnum
 from app.exceptions import ValidationError
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
+from app.routes._edit_form_amount import takes_effect_on
 from app.routes._loan_destination import left_to_its_loan
 from app.routes._next_due import DEFINITION_ACCOUNTS, definition_left
 from app.routes._recurrence_form_refusals import (
@@ -106,6 +108,7 @@ def coming_dates_fragment(
             line, left_to_its_loan(submission) if moved_onto_a_loan else submission,
             definition,
             dated_by_its_loan=moved_onto_a_loan or bounds_are_the_loans(template, ctx),
+            takes_effect_on=takes_effect_on(data),
         )
     except RecurrenceResolutionError as refused:
         logger.info(

@@ -15,7 +15,7 @@ from tests.test_routes.test_an_edit_keeps_a_leftover_row import _url
 
 #: The form's fields the script leaves out of its question.
 _NOT_ASKED = frozenset({
-    "csrf_token", "version_id", "name", "amount", "effective_from", "category_id",
+    "csrf_token", "version_id", "name", "amount", "category_id",
     "transaction_type_id", "companion_visible",
 })
 

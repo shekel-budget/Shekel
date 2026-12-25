@@ -548,6 +548,14 @@
   {% set starts_on_open_help = open_help if open_help is not none else
        "The first time this happens. It repeats from here, and nothing is generated before it." %}
   {% endif %}
+  {# The box is the schedule's day, and a card counts a bill from the day it came onto it, so
+     one that came on late is due after the day the box shows (task#6758). #}
+  {% set shown_first = selected.next_due.first if selected.next_due is not none else none %}
+  {% if shown_first is not none and shown_first.due != shown_first.day %}
+  {% set starts_on_open_help = starts_on_open_help
+       ~ " This one went on the card after its day, so it's due "
+       ~ shown_first.due.strftime('%b %-d, %Y') ~ "." %}
+  {% endif %}
   {# A repeat on each statement's due date (plan step credit_card:CC-6) takes its
      occurrences from the card's terms, so this date is where it starts counting
      and never a day it falls on.  Only the transfer form can offer that unit. #}

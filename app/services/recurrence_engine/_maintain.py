@@ -281,7 +281,7 @@ def _no_row_is_reattributed(existing, template) -> "frozenset[int]":
     :func:`rows_holding_owner_records`' half and is unchanged.
 
     **The TRANSFER engine keeps its own non-empty answer**
-    (``transfer_recurrence._rows_the_definition_reattributes``): its endpoint
+    (``transfer_recurrence.rows_the_definition_reattributes``): its endpoint
     move carries both shadows AND their movements between accounts by hand
     (``transfer_service._endpoints._apply_endpoint_move``), so a settled
     leg's record WOULD be re-filed there.  The two engines differ here

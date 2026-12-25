@@ -207,14 +207,16 @@ def date_its_owner_gave(
         calendar: The owner's calendar.
 
     Returns:
-        Its due date, where it was moved (:func:`date_left_by_a_move`) and is not dated as its
-        rule dates it in the paycheck its occurrence falls in.  ``None`` for one moved with
-        that date left on it, one on any other account, and an envelope.
+        Its due date, where it was moved (:func:`date_left_by_a_move`) and that is not the day
+        the app gave it: the one its repeat did (``first_due_on``, **ruling#5109**), or the
+        later one it came onto its card.  Both are read off the row, since its schedule may
+        have changed since.  ``None`` for one moved with that date left on it, one on any
+        other account, and an envelope.
     """
     if not date_left_by_a_move(row, calendar):
         return None
-    own = period_of_occurrence(row.template.recurrence_rule, row.occurs_on, calendar)
-    if own is not None and row.due_date == rule_day_of_row(row, own):
+    given = row.first_due_on
+    if given is not None and row.due_date == day_on_a_card(given, row.on_card_from):
         return None
     return row.due_date
 

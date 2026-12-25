@@ -5,9 +5,10 @@ dots in that list are the form's own control (**ruling#5860**, **ruling#6161**).
 the list off its route and posts a dot by hand.  What only a browser can say is here: that
 the page fetches the list and puts it on screen, that a dot pressed there is what the form
 would post, that it outlives a change that lists nothing for a moment and not a new date,
-that the keyboard keeps its place when an answer replaces the list, that a line fits a
-phone, that each dot beside a change of how often it repeats is on a bill due now, and that a
-dot pressed outlives a list that fails to load (task#6414).
+that the keyboard keeps its place when an answer replaces the list, that the day an amount
+takes effect asks for it again (task#6758), that a line fits a phone, that each dot beside a
+change of how often it repeats is on a bill due now, and that a dot pressed outlives a list
+that fails to load (task#6414).
 
 It writes nothing: no form is submitted.  Its fetches are counted by the two list routes'
 own limits, not by the preview's.
@@ -173,6 +174,7 @@ def _drive_one(page, label: str, path: str) -> None:
            _posted_dot(page) == [own], str(_posted_dot(page)))
 
     _check_a_list_that_fails(page, label)
+    _check_the_day_accounts_change(page, label)
     _check_a_new_repeat(page, label, before)
 
     # The answer to the date is still on its way when the form stops repeating.
@@ -182,6 +184,27 @@ def _drive_one(page, label: str, path: str) -> None:
     _settle(page)
     _check(f"{label}: a form that no longer repeats lists nothing and posts no dot",
            _lines(page) == [] and _posted_dot(page) == [], str(_lines(page)))
+
+
+def _check_the_day_accounts_change(page, label: str) -> None:
+    """Check a day typed in "Amount effective from" asks for the list again, and says it.
+
+    That day decides which bills go to an account picked in the same edit (task#6758), and
+    nothing else on the page asks when it changes.
+
+    Args:
+        page: The Playwright page.
+        label: What each check is named for.
+    """
+    with page.expect_request("**/coming-dates*") as asked:
+        page.fill("#effective_from", "2026-02-01")
+        page.locator("#effective_from").blur()
+    _settle(page)
+    _check(f"{label}: the day an amount takes effect is sent with the list's question",
+           "effective_from=2026-02-01" in asked.value.url, asked.value.url)
+    page.fill("#effective_from", "")
+    page.locator("#effective_from").blur()
+    _settle(page)
 
 
 def _check_a_list_that_fails(page, label: str) -> None:

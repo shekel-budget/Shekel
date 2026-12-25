@@ -194,7 +194,8 @@ class TestWhatThePageSays:
     def test_one_the_app_dated(self, auth_client, seed_user, paychecks):
         """Mar 10's put on the card Mar 15 is due that day (ruling#4836), a date nobody typed.
 
-        Moved with it, the list has it on Mar 10; given Apr 12 by its owner, on Apr 12.
+        Moved with it, the list has it on Mar 15 and the box, the schedule's, on Mar 10; given
+        Apr 12 by its owner, the list has it on Apr 12 and the box goes on to April's.
         """
         card = _card(seed_user)
         bill = _made(seed_user, "bill", MONTHLY, _MAR_10, "100.00")
@@ -202,7 +203,7 @@ class TestWhatThePageSays:
         moved = _move(auth_client, _row_of(bill, _MAR_10), paychecks[_APR_3])
         assert moved.due_date == _MAR_15
 
-        assert _pairs(listed_by(auth_client, bill), 1) == [(_MAR_10, _MAR_10)]
+        assert _pairs(listed_by(auth_client, bill), 1) == [(_MAR_15, _MAR_15)]
         assert _box(auth_client, bill) == ("2026-03-10", "1")
 
         assert _save(auth_client, moved, due_date="2026-04-12").status_code == 200

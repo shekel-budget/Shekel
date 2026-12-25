@@ -66,12 +66,17 @@ class StayingRow(NamedTuple):
             hand, no earlier save left it off the schedule, and nothing else keeps it.  A
             save of an archived definition asks nothing.
         place_in_line: Its place in the line as it stands, before the save, or ``None``.
+        row_id: The row's.
+        is_left_over: Whether it is from a paycheck that has ended (**ruling#4960**), so the
+            save still writes the definition's accounts and dates onto it.
     """
 
     day: date
     pay_period_id: int
     is_asked_about: bool
     place_in_line: int | None
+    row_id: int
+    is_left_over: bool
 
 
 class GoneRow(NamedTuple):
@@ -105,7 +110,7 @@ class _OnceSaved(NamedTuple):
     occurs_on: date
 
 
-def _unpaid_rows(
+def unpaid_rows(
     template: TransactionTemplate | TransferTemplate, ctx: BalanceContext,
 ) -> list[Transaction | Transfer]:
     """Return *template*'s unpaid rows that have a date, in date order.
@@ -157,7 +162,7 @@ def by_hand_off_schedule(
     rule = template.recurrence_rule
     if rule is None:
         return frozenset()
-    by_hand = [row for row in _unpaid_rows(template, ctx) if row.is_override]
+    by_hand = [row for row in unpaid_rows(template, ctx) if row.is_override]
     if not by_hand:
         return frozenset()
     resolved = (
@@ -174,24 +179,21 @@ def by_hand_off_schedule(
 
 
 def _kept_unasked(
-    template: TransactionTemplate | TransferTemplate, ctx: BalanceContext, today: date,
-    rows: Collection[Transaction | Transfer],
+    line: DefinitionLine, rows: Collection[Transaction | Transfer],
 ) -> set[int]:
     """Return the ids of those of *rows* a save keeps without asking, nobody having changed them.
 
     Args:
-        template: The definition.
-        ctx: The caller's read pass.
-        today: The owner's day, which the pass takes effect from.
+        line: The definition's line as it stands, before the save.
         rows: Its unpaid rows.
 
     Returns:
         One holding its owner's records, and one left over from an ended paycheck
         (**ruling#4960**).
     """
-    schedule = GenerationSchedule.for_pass(ctx)
-    return owner_records_among(template, rows) | {
-        row.id for row in rows if schedule.is_left_over(row, today)
+    schedule = GenerationSchedule.for_pass(line.ctx)
+    return owner_records_among(line.template, rows) | {
+        row.id for row in rows if schedule.is_left_over(row, line.today)
     }
 
 
@@ -224,7 +226,7 @@ def places_kept_unasked(line: DefinitionLine, places: Collection[int]) -> frozen
         Those whose row is :func:`_kept_unasked`.
     """
     rows = _rows_at(line, places)
-    kept = _kept_unasked(line.template, line.ctx, line.today, rows.values())
+    kept = _kept_unasked(line, rows.values())
     return frozenset(place for place, row in rows.items() if row.id in kept)
 
 
@@ -269,22 +271,23 @@ def taken_off_schedule(
         )
 
     off = [
-        row for row in _unpaid_rows(template, ctx)
+        row for row in unpaid_rows(template, ctx)
         if not schedule_names(
             saved, ctx.calendar(), as_saved(row), changes_the_end=changes_the_end,
         )
     ]
     if not off:
         return OffSchedule()
-    kept = _kept_unasked(template, ctx, line.today, off)
+    kept, schedule = _kept_unasked(line, off), GenerationSchedule.for_pass(ctx)
     not_asked = by_hand_off_schedule(template, ctx) | kept
     stays = {row.id for row in off if row.is_override or row.id in kept}
     return OffSchedule(
         staying=tuple(sorted((
             StayingRow(
-                day_due(row, ctx.calendar()), row.pay_period_id,
+                day_due(row), row.pay_period_id,
                 is_asked_about=template.is_active and row.id not in not_asked,
-                place_in_line=row.place_in_line,
+                place_in_line=row.place_in_line, row_id=row.id,
+                is_left_over=schedule.is_left_over(row, line.today),
             )
             for row in off if row.id in stays
         ), key=attrgetter("day"))),
@@ -318,7 +321,7 @@ def _priced(
     items = [item_of(row) for row in rows]
     amounts = amounts_by_key(items, ctx.amounts())
     return tuple(
-        GoneRow(row.occurs_on, amounts[cell_key(item)])
+        GoneRow(day_due(row), amounts[cell_key(item)])
         for row, item in zip(rows, items, strict=True)
     )
 
@@ -330,4 +333,5 @@ __all__ = [
     "by_hand_off_schedule",
     "places_never_removed",
     "taken_off_schedule",
+    "unpaid_rows",
 ]

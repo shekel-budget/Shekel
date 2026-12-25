@@ -113,7 +113,12 @@ from app.enums import (
     RecurrenceUnitEnum,
 )
 from app.services.card_statement import DueDateSchedule
-from app.services.pay_calendar import PayCalendar, payday_covering, paydays_from
+from app.services.pay_calendar import (
+    DerivedPeriod,
+    PayCalendar,
+    payday_covering,
+    paydays_from,
+)
 from app.services.recurrence._closing import Closing
 from app.services.recurrence._frequency import (
     RecurrenceResolutionError,
@@ -508,11 +513,25 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             The due day.
         """
         return day_on_a_card(
-            date_row(
-                placement.occurrence, placement.period,
-                unit=self.unit, placement=self.placement,
-            ),
+            self.day_off_a_card(placement.occurrence, placement.period),
             None if self.card_days is None else self.card_days.since(placement),
+        )
+
+    def day_off_a_card(self, occurrence: date, period: DerivedPeriod) -> date:
+        """Return the day this repeat gives a row, before any card dates it later.
+
+        :func:`~app.services.recurrence.compute_due_date`'s answer for a repeat no rule
+        stores yet.
+
+        Args:
+            occurrence: The date the row answers.
+            period: The paycheck it is dated in.
+
+        Returns:
+            The day.
+        """
+        return date_row(
+            occurrence, period, unit=self.unit, placement=self.placement,
         )
 
     def books_day(self, placement: OccurrencePlacement) -> BooksDay:

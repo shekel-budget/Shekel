@@ -856,12 +856,12 @@ function initRecurrenceForm() {
   //
   // FormData is what a save is: it leaves out a disabled control and keeps a cleared
   // box, the two states the save tells apart.  Only the recurrence rows' controls, the
-  // accounts and what decides which paychecks it is an envelope in are sent, so no name
-  // or amount is in an address.
+  // accounts, the day they change ("Amount effective from", task#6758) and what decides
+  // which paychecks it is an envelope in are sent, so no name or amount is in an address.
   function fetchComingDates() {
     var asked = SOURCE_ACCOUNT_FIELDS.concat(
       'to_account_id', 'transaction_type_id', 'leftover_answer_id',
-      'leftover_start_period_id'
+      'leftover_start_period_id', 'effective_from'
     );
     [controls, placementWrap, container].forEach(function(rows) {
       Array.prototype.forEach.call(rows.querySelectorAll('input, select'), function(el) {
@@ -902,9 +902,10 @@ function initRecurrenceForm() {
   // (plan step pay_calendar:C18-a): the books floor the endpoint bounds by is
   // theirs, and the answer picks which of a row's days it is compared on.  So
   // does the Type, which turns the answer off for income, and the paycheck a
-  // changed answer starts with ("leftover-start", on the edit form alone).
+  // changed answer starts with ("leftover-start", on the edit form alone, as is the day
+  // the accounts change).
   ['repeats_on', 'max_per_month', 'end_date', 'max_occurrences',
-   'transaction_type_id', 'leftover-start'].concat(SOURCE_ACCOUNT_FIELDS).forEach(function(id) {
+   'transaction_type_id', 'leftover-start', 'effective_from'].concat(SOURCE_ACCOUNT_FIELDS).forEach(function(id) {
     var el = document.getElementById(id);
     if (el) el.addEventListener('change', fetchPreview);
   });

@@ -134,7 +134,7 @@ class DerivedTransferFields(NamedTuple):
         from_account_id: The account the money leaves, from the template.
         to_account_id: The account it arrives at.  With *from_account_id* it is
             the one derived pair whose change is not always applied:
-            :func:`_rows_the_definition_reattributes` routes a move on a
+            :func:`rows_the_definition_reattributes` routes a move on a
             transfer carrying the owner's own records to the owner as a
             RETAINED conflict instead.
         name: The template's name.  The transfer's only; each leg's label is
@@ -276,7 +276,7 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
     retained and reported.  That is the very inconsistency the step removed,
     re-created in the opposite direction.  Both paths ask
     :func:`rows_holding_owner_records` and
-    :func:`_rows_the_definition_reattributes` now, and the decision itself is
+    :func:`rows_the_definition_reattributes` now, and the decision itself is
     ``_recurrence_maintain.classify_unruled_work`` since plan step
     ``balance:X-bi-7a``, shared with the transaction twin.
 
@@ -305,7 +305,7 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
     work = classify_unruled_work(
         transfers,
         with_records=rows_holding_owner_records(transfers),
-        reattributed=_rows_the_definition_reattributes(transfers, template),
+        reattributed=rows_the_definition_reattributes(transfers, template),
     )
     for xfer in work.update:
         changed = {
@@ -562,7 +562,7 @@ def rows_holding_owner_records(existing) -> "set[int]":
     return {xfer.id for xfer in existing if holds_a_note(xfer)}
 
 
-def _rows_the_definition_reattributes(existing, template) -> "set[int]":
+def rows_the_definition_reattributes(existing, template) -> "set[int]":
     """Return the ids of transfers whose ENDPOINTS this template has moved.
 
     The transfer half of what
@@ -583,7 +583,9 @@ def _rows_the_definition_reattributes(existing, template) -> "set[int]":
 
     Args:
         existing: The transfers this pass is considering.
-        template: The TransferTemplate, holding its endpoints NOW.
+        template: The TransferTemplate, holding its endpoints NOW, or what a save still to
+            be made leaves it (:class:`~app.services.recurring_definition.UnsavedDefinition`),
+            which names both the same way.
 
     Returns:
         The subset of their ids sitting on a different pair of accounts.
@@ -766,7 +768,7 @@ _PASS = MaintainActs(
         "Transfer recurrence regenerated for template",
     ),
     _derive_row_fields, rows_holding_owner_records,
-    _rows_the_definition_reattributes, _apply_maintain_work,
+    rows_the_definition_reattributes, _apply_maintain_work,
 )
 
 

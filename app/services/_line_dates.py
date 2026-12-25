@@ -38,6 +38,7 @@ from datetime import date, timedelta
 
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.services.card_row_dates import RowDates
 from app.services.card_statement import DueDateSchedule
 from app.services.card_today import date_its_owner_gave, sits_off_its_rule_day
 from app.services.pay_calendar import PayCalendar
@@ -258,17 +259,16 @@ def day_put_by_hand(row: Transaction | Transfer, calendar: PayCalendar) -> date 
     return date_its_owner_gave(row, calendar) or row.occurs_on
 
 
-def day_due(row: Transaction | Transfer, calendar: PayCalendar) -> date:
-    """Return the day *row* is due, as its owner is told it.
+def day_due(row: Transaction | Transfer) -> date:
+    """Return the day *row* is due, as its item's edit page names it.
 
     Args:
         row: A row answering an occurrence.
-        calendar: The owner's pay calendar.
 
     Returns:
-        :func:`day_put_by_hand`'s, else the date it answers.
+        :meth:`~app.services.card_row_dates.RowDates.day_named`'s, off the dates it holds.
     """
-    return day_put_by_hand(row, calendar) or row.occurs_on
+    return RowDates.of(row).day_named(row.occurs_on, is_held=bool(row.is_override))
 
 
 def has_passed(

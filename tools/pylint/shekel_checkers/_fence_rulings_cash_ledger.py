@@ -344,6 +344,8 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # civil day as a FIELD resolved once at construction, so no public
     # method is left for this set to rule on.  A day is not a balance.
     "cash_anchor_facts",
+    # A balance typed and not saved, as a fact with no figure: a day and an id no row has.
+    "unsaved",
     # ``owner_cash_records`` (task#2648, ruling#2623) -- the money that moved
     # over every account one owner holds, beside each walked account's
     # ``walk_cash_ledger`` built from the same load.  It SUMS nothing: no running

@@ -68,6 +68,7 @@ a match named a movement, and the caller owns the session boundary.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy.orm.attributes import flag_modified
@@ -80,7 +81,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.services import match_withdrawal, movement_removal
 from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.match_press import Press
-from app.services.settle_day import SettleDay, recorded_settle_day
+from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
 from app.services.settle_day_writer import record_settle_day
 from app.services.status_seam._covering import raises_basis
 from app.services.status_seam._record import Settlement
@@ -332,6 +333,8 @@ def _follow_day(record: TransactionEntry, day: SettleDay) -> bool:
       link is released (ruling **R-FL**).
     * The day is the SAME: the pair is re-stated only where *day* raises the
       basis (:func:`~._covering.raises_basis`), and the link stands.
+    * Either way, evidence that the money moved before the balance the record says it
+      was not yet out of ends that (:func:`_was_out_by_then`).
 
     Returns:
         Whether the record's day pair or link netted a change.
@@ -344,7 +347,30 @@ def _follow_day(record: TransactionEntry, day: SettleDay) -> bool:
     record_settle_day(record, day)
     if moves:
         record.reconciled_by_id = None
+    if _was_out_by_then(record, day):
+        record.after_balance_id = None
     return True
+
+
+def _was_out_by_then(record: TransactionEntry, day: SettleDay) -> bool:
+    """Return whether *day* shows money left before the balance *record* names.
+
+    $200.00 not yet out of the $2,000.00 typed for Jan 14, and the bank's own line then
+    dates it Jan 13: the $2,000.00 had already lost it.  A line of Jan 14 itself does not
+    say the hour, so what the owner said stands (ruling#6700's rule for a card), and a day
+    borrowed from the card's side says nothing of this account's bank.
+
+    Args:
+        record: The side's record.
+        day: The day being written.
+
+    Returns:
+        ``False`` too for a record naming no balance.
+    """
+    if record.after_balance_id is None or not is_evidence(day):
+        return False
+    named = db.session.get(AccountAnchorHistory, record.after_balance_id)
+    return day.day < named.observed_on
 
 
 def _writes_day(record: Optional[TransactionEntry], day: SettleDay) -> bool:
@@ -442,6 +468,43 @@ def record_side_clearing(leg: "TransferLeg", anchor_id: int) -> None:
         record.reconciled_by_id = anchor_id
 
 
+def release_side_clearing(leg: "TransferLeg", anchor_ids: Collection[int]) -> None:
+    """Take back that one of *anchor_ids* showed *leg*'s side, where one did.
+
+    :func:`record_side_clearing` undone, for a payment its owner now says was not in a
+    balance he had said it was in (step#6528).  Its day stands, and so does a link to a
+    balance that is none of these.
+
+    Args:
+        leg: The side.
+        anchor_ids: The ``budget.account_anchor_history`` rows that did not show it.
+    """
+    record = leg.record
+    if record is not None and record.reconciled_by_id in anchor_ids:
+        record.reconciled_by_id = None
+
+
+def record_side_left_out(leg: "TransferLeg", anchor_id: int | None) -> None:
+    """Record the last balance *leg*'s money was not yet out of, or that there is none.
+
+    What the owner says of the paying side (step#6528, ruling#6763).  Money not out of the
+    LAST balance typed for the account is out of none before it either, so a link saying
+    one had shown it goes.  A side holding no record, a ``$0.00`` close, moved nothing.
+
+    Args:
+        leg: The paying side, its record read as it stands now.
+        anchor_id: The account's last balance, or ``None`` where the side's day places it.
+    """
+    record = leg.record
+    if record is None:
+        return
+    record.after_balance_id = anchor_id
+    if anchor_id is not None:
+        record.reconciled_by_id = None
+    # The transfer's version covers its sides' records (:func:`sync_side_records`).
+    flag_modified(leg.transfer, "status_id")
+
+
 def free_moving_side_record(
     record: TransactionEntry, owner_id: int, press: Press | None,
 ) -> None:
@@ -460,7 +523,8 @@ def free_moving_side_record(
     matches through ``match_withdrawal.withdraw_for_moved_movement`` -- which
     frees a line only where the save's press NAMED it, and otherwise refuses,
     so nothing saves (ruling **R-BAL229**: the page check governs the move,
-    and no screen names one today) -- its link is released, and both are
+    and no screen names one today) -- its link is released, and the balance it says
+    the money was not yet out of (``fk_transaction_entries_after_balance``), and all is
     FLUSHED: the cascade fires inside the transfer's own ``UPDATE``, which the
     unit of work orders before this record's.
 
@@ -475,6 +539,7 @@ def free_moving_side_record(
     """
     match_withdrawal.withdraw_for_moved_movement(record, owner_id, press=press)
     record.reconciled_by_id = None
+    record.after_balance_id = None
     db.session.flush()
 
 

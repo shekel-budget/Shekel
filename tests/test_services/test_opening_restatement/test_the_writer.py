@@ -488,7 +488,7 @@ class TestTheDaysItRefuses:
         Refused rather than written, because a write here would report success
         and move no figure -- ``balance_at.balance_at`` dispatches a configured
         loan onto the amortization replay and never reads this table.  The twin
-        of ``anchor_service.AmortizingAccountAnchorError``.
+        of ``cash_anchor_service.AmortizingAccountAnchorError``.
         """
         with app.app_context():
             loan = create_account_of_type(

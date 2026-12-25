@@ -854,14 +854,15 @@ class TestATrueUpThatLoweredTheCard:
         assert _paid(jan_27) == (Decimal("500.00"), _ZERO)
         assert jan_27.lowered_by_true_ups is None
 
-    def test_a_payment_planned_by_the_true_up_lowers_nothing(
+    def test_a_payment_planned_by_the_true_up_is_no_part_of_the_drop(
         self, seed_user, seed_periods,
     ):
-        """$500 planned Jan 18 and not marked, $300 owed stated Jan 20: nothing.
+        """$500 planned Jan 18 and not marked, $300 owed stated Jan 20: $500.00 is named.
 
-        A true-up includes an unmarked payment into the card dated on or before
-        it (ruling#2963), so its correction is ``-300.00 - (-800.00 +
-        500.00) = 0.00``; the statement is paid in part as above.
+        No typed balance holds a payment not marked paid (ruling#6503), so the true-up's
+        correction is ``-300.00 - (-800.00) = 500.00``, a drop no record explains.  The
+        $500 is still to come, so the plan pays the statement: ``800 - 500 - 500`` and
+        ``300 - 500`` are below zero, ``0.00`` left each way.
         """
         card = self._unpaid(seed_user, seed_periods)
         _one_off(seed_user, card, seed_periods[1], "500.00", _JAN_18)
@@ -869,8 +870,8 @@ class TestATrueUpThatLoweredTheCard:
 
         jan_27 = _statements(card, as_of=_JAN_20)[0]
 
-        assert _left(jan_27) == (_ZERO, Decimal("300.00"), Decimal("300.00"))
-        assert jan_27.lowered_by_true_ups is None
+        assert _left(jan_27) == (_ZERO, _ZERO, _ZERO)
+        assert jan_27.lowered_by_true_ups == TrueUpDrop(on=_JAN_20, by=Decimal("500.00"))
 
     def test_a_true_up_after_the_rule_reads_one_is_not_named(
         self, seed_user, seed_periods,

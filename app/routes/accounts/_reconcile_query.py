@@ -6,7 +6,7 @@ which TAB is open, whether the bound on the settled tabs is lifted, and which
 card's MATCH pane renders in the document (plan step ``bank_import:X-gi-1``)
 -- and, since plan step ``bank_import:X-gi-2a``, the readers of what the FORM
 holds for one card's MATCH tab and its ADD tab, and the ask the page is handed
-for the card it opens.
+for the card it opens, with everything else the form echoes (:func:`form_echo`).
 
 **They are here because the page module is FULL**, and that is the honest
 reason rather than a discovered cohesion: ``statement_reconcile`` stood at 993
@@ -51,6 +51,8 @@ from app.schemas.validation.statements import (
     StatementPurchaseSchema,
 )
 from app.services.statement_match import (
+    FormEcho,
+    MatchReach,
     MatchSubmission,
     OpenedAsk,
     PurchaseCreation,
@@ -293,3 +295,31 @@ def opened_ask(line_id: "int | None", submitted=None) -> "OpenedAsk | None":
     if line_id is None:
         return None
     return OpenedAsk(line_id=line_id, submitted=submitted)
+
+
+def form_echo(outcome, opened: "OpenedAsk | None") -> FormEcho:
+    """Return what this request's form holds for the cards the page draws again.
+
+    Args:
+        outcome: What the press did
+            (:class:`~.statement_reconcile.ReconcilePass`), or ``None`` for a
+            render that answers none.
+        opened: What :func:`opened_ask` returned.
+
+    Returns:
+        The :class:`~app.services.statement_match.FormEcho`.
+    """
+    if outcome is None:
+        return FormEcho(opened=opened)
+    return FormEcho(
+        opened=opened,
+        refused_adds=outcome.refused_adds,
+        refused_transfers=outcome.refused_transfers,
+        refused_matches=outcome.refused_matches,
+        # htmx runs only where script does, and a list with no script to search
+        # it holds every row (ruling R-BI1).
+        reach=(
+            MatchReach.THE_PERIOD if request.headers.get("HX-Request")
+            else MatchReach.EVERY_ROW
+        ),
+    )

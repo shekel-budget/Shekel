@@ -12,7 +12,8 @@ from sqlalchemy import event
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.services import anchor_service, pay_period_service
-from app.services.anchor_service import AnchorTrueUpOutcome, apply_anchor_true_up
+from app.services.anchor_service import AnchorTrueUpOutcome
+from app.services.cash_anchor_service import apply_anchor_true_up
 from app.services.cash_ledger import _facts as cash_ledger_facts
 from app.services.user_write_lock import _USER_WRITE_LOCK_NAMESPACE
 from app.utils.dates import display_today

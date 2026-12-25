@@ -61,7 +61,8 @@ class Side:
             showed it, and a balance shows money that moved days earlier.
         after_balance_id: The last balance typed for the account that the money
             is known not to be in, for a payment into a card marked paid after
-            it (:attr:`app.services.transfer_legs.TransferLeg.after_balance_id`);
+            it, and on the paying account for one its bank had yet to take
+            (:attr:`app.services.transfer_legs.TransferLeg.after_balance_id`);
             ``None`` for every other side.
     """
 

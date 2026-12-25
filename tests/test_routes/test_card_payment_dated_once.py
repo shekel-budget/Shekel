@@ -319,8 +319,8 @@ class TestAPaymentDatedOutsideItsPaycheckIsDatedOnce:
         """The mirror read on Jan 21, inside the paycheck: still after the Feb 5 close.
 
         The card takes the $200 in on Feb 6, its date, and checking pays it on Jan 29, its
-        paycheck's last day, checking's rule for every row (ruling#2963's transfer
-        bullet, now dated by ruling#4823).  So the Feb 5 statement is $800.00 and the
+        paycheck's last day, checking's rule for every row
+        (``balance_at._cash_plan.own_day_on_a_card``).  So the Feb 5 statement is $800.00 and the
         minimum row on Feb 27 asks 25 - 200, floored at $0.00, as on Feb 8.  Checking reads
         1,000 - 200 = $800.00 from Jan 29; the card owes $800.00 on Jan 29 and 800 - 200 =
         $600.00 on Feb 6.  Before task#4588 the card took it in at that paycheck's last

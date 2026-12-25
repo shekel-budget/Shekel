@@ -140,7 +140,7 @@ route owns the unit of work.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 
@@ -154,6 +154,7 @@ from app.models.statement_match import (
 )
 from app.models.transaction import Transaction
 from app.services import status_seam
+from app.services.transfer_service import BalanceAnswer
 from app.utils.log_events import (
     BUSINESS,
     EVT_STATEMENT_MATCHED,
@@ -164,8 +165,9 @@ from ._cash_back_lines import reject_a_new_row, reject_not_a_redemption
 from ._claims import matched_subjects
 from ._creations import CreatedSubject
 from ._made_transfers import MadeTransfers
-from ._moving import move_members
+from ._moving import TransferActs, move_members
 from ._paying_day import paying_days
+from ._payment_asks import heard_answers
 from ._offers import (
     CandidateRow,
     MatchDays,
@@ -592,6 +594,10 @@ class MatchContent:
             than the reviewed row :class:`~._submission.MatchSubmission`
             carries, because by this tier the rows have been resolved and
             re-priced and the reviewed state has already done its work.
+        answers: What the owner said of each payment into a card among
+            :attr:`rows`, by transfer id
+            (:attr:`~._submission.MatchSubmission.answers`).  Empty from the
+            building doors, whose rows were just made and hold no unpaid payment.
     """
 
     lines: "list[BankStatementLine]"
@@ -599,6 +605,7 @@ class MatchContent:
     created: "tuple[CreatedSubject, ...]" = ()
     residual: "Decimal | None" = None
     attributed: "tuple[RowKind, int] | None" = None
+    answers: "dict[int, BalanceAnswer]" = field(default_factory=dict)
 
 
 def record_match(
@@ -637,7 +644,8 @@ def record_match(
     make for it; then the paychecks this act places by, each of which can
     refuse: a minted residual's, and that of a transfer the Transfer button
     made, which matching its paying account's line moves (ruling#5260,
-    :mod:`._paying_day`); and only then does any settle door run.  The order
+    :mod:`._paying_day`); then what he says of each payment into a card
+    (ruling#6760, :mod:`._payment_asks`); and only then does any settle door run.  The order
     the MEMBERS move in is :func:`~._moving.move_members`'.
 
     **A transfer the Transfer button made is read once, before any write**
@@ -780,7 +788,13 @@ def record_match(
     made = MadeTransfers.among(scope, rows)
 
     moved = move_members(
-        scope, rows, landing, days, paying_days(scope, made, days),
+        scope, rows, landing, days,
+        TransferActs(
+            moves=paying_days(scope, made, days),
+            heard=heard_answers(
+                scope, rows, days.posts_on, landing, content.answers,
+            ),
+        ),
     )
     # **AFTER the member rows have moved, and that ordering is deliberate.**
     # A settle verb can still refuse -- a future day, a posting day before its
@@ -913,6 +927,7 @@ def accept_match(
                 else submission.consent.figure
             ),
             attributed=submission.attributed_subject,
+            answers=submission.answers,
         ),
         # A TICK, always: this door exists because a person reviewed a proposal
         # and pressed Apply (ruling **R-FP**, amended by **R-GH** for the

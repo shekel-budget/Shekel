@@ -137,12 +137,11 @@ class CardDate:
         closed that date: it is then the day the money left.  Never before that
         balance's day, whichever day the other account shows.
 
-        **Nor after a balance typed since that already holds it** (task#5129).
-        The plan has it inside that one from its own date or the day of the balance
-        it came after, the later (``balance_at._cash_plan._day_it_counts_from``), and
-        marking it moves nothing: $300.00 not in the $800.00 typed Jan 17, $500.00
-        typed Jan 19, marked paid Jan 20, and the card still owes $500.00.  Counted
-        from Jan 20 it came off the $500.00 a second time.
+        **Nor after a balance typed since that already holds it** (task#5129), said
+        to on the paying account's list, or by its own date where nobody was asked:
+        $300.00 not in the $800.00 typed Jan 17, $500.00 typed Jan 19, marked paid
+        Jan 20, and the card still owes $500.00.  Counted from Jan 20 it came off the
+        $500.00 a second time.
 
         Args:
             left_on: The day the money had left the other account by.

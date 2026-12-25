@@ -82,8 +82,13 @@
         <p class="small mb-2">
           {% if offer.is_split %}
           You filed {{ offer.filed_count }} <strong>{{ offer.merchant }}</strong>
-          purchase(s) in more than one place. Which should be the standing
+          {% if offer.includes_a_charge %}line(s){% else %}purchase(s){% endif %} in more than one place. Which should be the standing
           answer?
+          {% elif offer.answers[0].item_value %}
+          {# One of the card's own charges (step#1247) is no purchase and goes
+             in no envelope: what the owner said is what it IS. #}
+          You recorded {{ offer.filed_count }} <strong>{{ offer.merchant }}</strong>
+          line(s) as <strong>{{ offer.answers[0].label }}</strong>.
           {% else %}
           You filed {{ offer.filed_count }} <strong>{{ offer.merchant }}</strong>
           purchase(s) into <strong>{{ offer.answers[0].label }}</strong>.
@@ -103,15 +108,15 @@
           <input class="form-check-input" type="radio"
                  id="rule-{{ offer.merchant_id }}-{{ loop.index0 }}"
                  name="rule-{{ offer.merchant_id }}"
-                 value="{% if answer.statement.template_id %}t:{{ answer.statement.template_id }}{% else %}new{% endif %}">
+                 value="{% if answer.item_value %}{{ answer.item_value }}{% elif answer.statement.template_id %}t:{{ answer.statement.template_id }}{% else %}new{% endif %}">
           <label class="form-check-label small"
                  for="rule-{{ offer.merchant_id }}-{{ loop.index0 }}">
-            Always file {{ offer.merchant }} in
+            Always {% if answer.item_value %}record{% else %}file{% endif %} {{ offer.merchant }} {% if answer.item_value %}as{% else %}in{% endif %}
             <strong>{{ answer.label }}</strong>{% if offer.is_split %}
             ({{ answer.count }} this time){% endif %}
           </label>
         </div>
-        {% if not answer.statement.template_id %}
+        {% if not answer.statement.template_id and not answer.item_value %}
         {# The name and category a NEW-envelope answer needs, paired with the
            merchant because that is the key the form reads them by.  Read only
            for the `new` arm, so they ride along harmlessly when a template
@@ -551,7 +556,7 @@
     </div>
     {% endif %}
     {% for card in section.cards %}
-    {{ line_card(account, card, categories, page.tab, page.opened.of(card.line.line_id)) }}
+    {{ line_card(account, card, categories, page.item_choices, page.tab, page.opened.of(card.line.line_id)) }}
     {% endfor %}
     {% if section.withheld %}
     <p class="small text-body-secondary">

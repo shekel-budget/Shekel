@@ -48,6 +48,10 @@ from app.services.transaction_service import (
 # app does (the convention ``test_cc5_4a4_row_keeps_its_movements`` keeps).
 # pylint: disable=shekel-private-module-import
 from app.services.statement_match import accept_match
+from tests._card_items import (
+    down_past_the_card_items,
+    up_past_the_card_items,
+)
 from tests._events import bought
 from tests._test_helpers import (
     an_entered_day,
@@ -96,6 +100,7 @@ def _downgrade(session):
     choice for money left over, and every act here only accepts rows that were
     already there, none a card's cash back and none asked what its paycheck does.
     """
+    down_past_the_card_items(session)
     _run(_M_CHOICE.downgrade, session)
     _run(_M_ITEM.downgrade, session)
     _run(_M_CARD.downgrade, session)
@@ -130,6 +135,7 @@ def _installed(session):
 
 
 def _is_upgraded(session):
+    """Return whether the members stand as the revision under test leaves them."""
     state = _installed(session)
     return (
         (state["column"], state["key"], state["index"]) == (0, 0, 0)
@@ -251,6 +257,7 @@ def _members(match_id):
 
 
 def _row_members():
+    """Return each member that names a budget row, as ``(id, transaction_id)``, in order."""
     return _db.session.execute(text(
         "SELECT id, transaction_id FROM budget.statement_match_members "
         " WHERE transaction_id IS NOT NULL ORDER BY id"
@@ -365,6 +372,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
 
     @staticmethod
     def _refused(db):
+        """Run the upgrade, which must refuse, and return what it said."""
         with pytest.raises(RuntimeError) as caught:
             _run(_M.upgrade, db.session)
         db.session.rollback()
@@ -721,11 +729,13 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
         payment = _payment(row)
         template_id = row.template_id
         _downgrade(db.session)
-        # The door asks whether the definition is a card's Cash back item, so
-        # it reads ``_M_ITEM``'s table.  The table's key needs only the superkey
+        # The door asks whether the definition is one of a card's own items, so
+        # it reads ``_M_ITEM``'s table, under the name and with the kind the
+        # revision after it gave it.  The table's key needs only the superkey
         # ``_M_CARD``'s downgrade has just put back, so the revision's own
         # callable makes the table here, and not the superkey a second time.
         _run(_M_ITEM._create_card_cash_back_items, db.session)
+        up_past_the_card_items(db.session)
         _as_the_past_recorded_it(act, row.id)
 
         template = db.session.get(TransactionTemplate, template_id)

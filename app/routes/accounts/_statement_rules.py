@@ -135,8 +135,8 @@ def submitted_rules(submitted) -> "tuple[RuleSubmission, ...]":
     module rather than borrowed through an underscore (finding **N-33**'s
     shape).
 
-    **The wire's five values become the service's four answers, and the fifth
-    becomes NOTHING** (ruling **R-GS**, plan step ``bank_import:X-gd-2``).  The
+    **Each of the wire's values becomes one of the service's answers, and *I
+    have not said* becomes NOTHING** (ruling **R-GS**, plan step ``bank_import:X-gd-2``).  The
     mapping happens HERE because it is a fact about the FORM rather than about
     the domain: the service's
     :class:`~app.services.statement_match.RuleAnswer` has no member for *I have
@@ -183,7 +183,7 @@ def submitted_rules(submitted) -> "tuple[RuleSubmission, ...]":
 #: DEPOSITS.
 #:
 #: An answer added to :class:`~app.services.statement_match.RuleAnswer` and to
-#: neither this table nor :data:`_NAMES_NO_ROW` now reaches
+#: neither this table nor :data:`_NAMES_NO_ROW_ID` now reaches
 #: :func:`_one_statement`'s ``raise`` rather than being silently read as a
 #: template.
 _ID_FIELD: "dict[RuleAnswer, str]" = {
@@ -195,9 +195,12 @@ _ID_FIELD: "dict[RuleAnswer, str]" = {
 #: not in :data:`_ID_FIELD` because its two parameters travel in fields of
 #: their own rather than in the answer value -- one control states the ARM and
 #: two beside it state the name and the category, which is the shape the
-#: ``d-none`` findings were about and is unchanged by this step.
-_NAMES_NO_ROW: "frozenset[RuleAnswer]" = frozenset({
+#: ``d-none`` findings were about and is unchanged by this step.  *One of a
+#: card's items* is here because what it names is a kind and no row of the
+#: owner's (step#1247).
+_NAMES_NO_ROW_ID: "frozenset[RuleAnswer]" = frozenset({
     RuleAnswer.NEVER, RuleAnswer.ALWAYS_ASK, RuleAnswer.NEW_ENVELOPE,
+    RuleAnswer.CARD_ITEM,
 })
 
 
@@ -226,7 +229,7 @@ def _one_statement(merchant_id: int, answer, item) -> RuleSubmission:
             table above.  Failing loudly is the point: the alternative is the
             silent mis-recording this dispatch replaced.
     """
-    if answer.kind in _NAMES_NO_ROW:
+    if answer.kind in _NAMES_NO_ROW_ID:
         return RuleSubmission(
             merchant_id=merchant_id,
             answer=answer.kind,
@@ -235,12 +238,13 @@ def _one_statement(merchant_id: int, answer, item) -> RuleSubmission:
             # pairing NEVER with a name writes a *never a purchase* row.
             envelope_name=item["envelope_name"],
             category_id=item["category_id"],
+            card_item=answer.card_item,
         )
     field = _ID_FIELD.get(answer.kind)
     if field is None:
         raise ValueError(
             f"{answer.kind} is a rule answer no submission mapping covers; "
-            f"add it to _ID_FIELD or _NAMES_NO_ROW rather than letting it "
+            f"add it to _ID_FIELD or _NAMES_NO_ROW_ID rather than letting it "
             f"fall through to another answer's arm.",
         )
     return RuleSubmission(

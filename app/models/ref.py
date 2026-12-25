@@ -806,3 +806,26 @@ class CardPaymentMode(db.Model):
 
     def __repr__(self):
         return f"<CardPaymentMode {self.name}>"
+
+
+class CardItemKind(db.Model):
+    """WHICH of a card's own items a definition is (step#1247, ruling#6719).
+
+    The catalogue behind ``budget.card_items.kind_id``: the card's cash back,
+    its interest or its fees.  :class:`app.enums.CardItemKindEnum` carries what
+    each is and why interest and fees are two.
+
+    Application code resolves these via ``ref_cache.card_item_kind_id`` and
+    compares against the integer ID -- never the string ``name`` -- matching the
+    project-wide ``ref-table: IDs for logic, strings for display only``
+    invariant.
+    """
+
+    __tablename__ = "card_item_kinds"
+    __table_args__ = {"schema": "ref"}
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(20), unique=True, nullable=False)
+
+    def __repr__(self):
+        return f"<CardItemKind {self.name}>"

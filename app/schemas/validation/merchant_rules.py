@@ -41,13 +41,18 @@ from marshmallow import (
     validates_schema,
 )
 
+from app.enums import CardItemKindEnum
 from app.schemas.validation._helpers import (
     BaseSchema,
     RowId,
     _normalize_empty_inputs,
     order_token_key,
 )
-from app.services.statement_match import NEW_ENVELOPE, RuleAnswer
+from app.services.statement_match import (
+    NEW_ENVELOPE,
+    RuleAnswer,
+    parse_item_token,
+)
 from app.utils.digit_strings import parse_row_id
 
 
@@ -79,26 +84,31 @@ class SubmittedAnswer:
             :attr:`~app.services.statement_match.RuleAnswer.TEMPLATE`, a
             category for
             :attr:`~app.services.statement_match.RuleAnswer.INCOME_CATEGORY`
-            -- or ``None`` for the answers that name nothing.
+            -- or ``None`` for the answers that name no row.
+        card_item: Which of a card's items it names, for
+            :attr:`~app.services.statement_match.RuleAnswer.CARD_ITEM`, or
+            ``None`` (step#1247).  The KIND and not a row of the owner's.
     """
 
     kind: RuleAnswer
     row_id: "int | None" = None
+    card_item: "CardItemKindEnum | None" = None
 
 
 class RuleAnswerField(fields.Field):
-    """Which of the six things the rule control's one select can say.
+    """Which of the seven things the rule control's one select can say.
 
     **One field because the owner makes one choice**, exactly as
     :class:`PurchaseDestination` is one field: the control is a single
     ``<select>`` whose options are each recurring envelope on the account, *a
     new envelope*, each category a DEPOSIT from this merchant could be income
-    under (**R-HT(a)**), *ask me every time*, *never a purchase*, and -- on a
+    under (**R-HT(a)**), on a credit card the card's own *Interest* and *Fee*
+    (step#1247), *ask me every time*, *never a purchase*, and -- on a
     merchant with no rule only -- *I have not said*.  Splitting it into an id
     plus an implied arm is what let a form name two destinations at once one
     leaf earlier.
 
-    **Five of the six are ANSWERS and the last is the absence of one**
+    **Six of the seven are ANSWERS and the last is the absence of one**
     (rulings **R-GI**, **R-HT(a)**).  This field grades the wire and does not
     know the difference; the route is where :data:`NOT_SAID` stops being a
     value and becomes an item that is simply not submitted to the door.
@@ -138,6 +148,11 @@ class RuleAnswerField(fields.Field):
         named = _NAMES_NOTHING.get(value)
         if named is not None:
             return SubmittedAnswer(kind=named)
+        card_item = parse_item_token(value)
+        if card_item is not None:
+            return SubmittedAnswer(
+                kind=RuleAnswer.CARD_ITEM, card_item=card_item,
+            )
         if not isinstance(value, str):
             raise self.make_error("invalid")
         for prefix, kind in _PREFIXED_ANSWERS:
@@ -329,9 +344,11 @@ _NAMES_NOTHING: "dict[str, RuleAnswer]" = {
 
 #: The answers whose wire value carries a ROW ID, by their prefix.
 #:
-#: **The pair is what makes the field's reading TOTAL over the answer set**:
-#: every member of :class:`~app.services.statement_match.RuleAnswer` appears in
-#: exactly one of these two tables, which is graded as a round trip rather than
+#: **The pair, with one of a card's items beside it, is what makes the field's
+#: reading TOTAL over the answer set**: every member of
+#: :class:`~app.services.statement_match.RuleAnswer` but ``CARD_ITEM``, whose
+#: value is the service's own token (``parse_item_token``), appears in exactly
+#: one of these two tables, which is graded as a round trip rather than
 #: by two independent cases -- the same discipline ``RuleAnswer.of`` and
 #: ``_stating._columns_of`` are held to, and for the same reason: an answer
 #: added to the enum and to neither table is one this control can never submit.

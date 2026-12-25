@@ -17,9 +17,9 @@ from werkzeug.datastructures import MultiDict
 
 from app.enums import StatementSourceEnum
 from app.models.transaction import Transaction
-from app.services.card_cash_back import held_cash_back_item
 from app.models.transaction_entry import TransactionEntry
 from app.utils.log_events import EVT_STATEMENT_BATCH_APPLIED
+from tests._card_items import held_cash_back_item
 from tests._test_helpers import create_account_of_type
 from tests.test_routes._statement_forms import reconcile_form_fields
 from tests.test_services.test_statement_match._builders import (

@@ -77,6 +77,6 @@ card's statements come in by Capital One's OFX file (3.11). What the design dele
 - **End-to-end acceptance on the dev clone**, one walk: create card + params -> put a projected bill
   on the card, by Credit or by naming the card as the bill's account (ruling#2888, ruling#2926) ->
   statement closes -> the payoff row prices from the fold -> settle the payment -> grace holds
-  (interest `$0.00`) -> force an underpayment -> the notice, and the finance-charge row once `CC-3i`
-  / `CC-8` ship -> cash back is earned -> a redemption, by hand and automatic (the design's 3.7) ->
-  the next payment shrinks.
+  (interest `$0.00`) -> force an underpayment -> the notice, and the interest in what the card owes
+  from the next close (the design's 3.6) -> cash back is earned -> a redemption, by hand and
+  automatic (the design's 3.7) -> the next payment shrinks.

@@ -3,9 +3,11 @@ standing answer reads as, and the activity beside it.
 """
 
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 import pytest
 
+from app.enums import CardItemKindEnum
 from app.models.category import Category
 from app.services.statement_match import RuleAnswer, review_set
 from app.services.statement_match._directory import (
@@ -18,6 +20,7 @@ from app.services.statement_match._bars import CreationBars
 from app.services.statement_match._rules import RuleView
 from app.services.statement_match._section import merchant_summary
 
+from tests._test_helpers import create_account_of_type
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_merchant,
@@ -110,11 +113,11 @@ class TestTheMerchantsNoOtherSurfaceShows:
 
 
 class TestWhatARowSays:
-    """The phrase a closed row prints, over all four answers and their absence.
+    """The phrase a closed row prints, over every answer and their absence.
 
     **TOTAL by construction**: every member of
     :class:`~._rules.RuleAnswer` has a case here and so does the absence of a
-    rule, so a fifth answer added without a phrase fails rather than rendering
+    rule, so an answer added without a phrase fails rather than rendering
     an empty cell.
     """
 
@@ -142,7 +145,7 @@ class TestWhatARowSays:
         fall-through is a raise.
         """
         assert {member.name for member in RuleAnswer} == {
-            "TEMPLATE", "NEW_ENVELOPE", "INCOME_CATEGORY",
+            "TEMPLATE", "NEW_ENVELOPE", "INCOME_CATEGORY", "CARD_ITEM",
             "NEVER", "ALWAYS_ASK",
         }, (
             "RuleAnswer gained or lost a member; says_of needs an arm for it "
@@ -315,6 +318,44 @@ class TestWhatARowSays:
 
             assert _says(_directory(seed_user), "Dividend Earned") == (
                 f"Deposits are income under {name} -- archived"
+            )
+
+    @pytest.mark.parametrize("kind,phrase", (
+        (CardItemKindEnum.INTEREST, "This card's Interest item"),
+        (CardItemKindEnum.FEE, "This card's Fees item"),
+    ))
+    def test_a_CARDS_ITEM_answer_names_the_item(
+        self, app, db, seed_user, kind, phrase,
+    ):
+        """step#1247, ruling#6720: the item, by the name it will be made under."""
+        with app.app_context():
+            card = create_account_of_type(
+                seed_user, db.session, "Credit Card", "Everyday Card",
+                anchor_balance=Decimal("-100.00"),
+            )
+            a_rule(seed_user, "Interest Charge", card_item=kind, account=card)
+            db.session.commit()
+
+            assert _says(
+                _directory(seed_user, account=card), "Interest Charge",
+            ) == phrase
+
+    def test_a_CARDS_ITEM_answer_off_a_card_says_it_no_longer_works(
+        self, app, db, seed_user,
+    ):
+        """The account stopped being a card, so an import files nothing by it.
+
+        The same mark the archived arms carry: an unmarked row would read as a
+        rule that is still working.
+        """
+        with app.app_context():
+            a_rule(
+                seed_user, "Interest Charge", card_item=CardItemKindEnum.INTEREST,
+            )
+            db.session.commit()
+
+            assert _says(_directory(seed_user), "Interest Charge") == (
+                "Interest -- this account is not a credit card any more"
             )
 
     def test_a_NEVER_answer_says_never_a_purchase(self, app, db, seed_user):

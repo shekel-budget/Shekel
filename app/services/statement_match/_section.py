@@ -49,6 +49,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from ._bars import CreationBars
+from ._item_lines import ITEM_LABELS
 from ._offers import BankLine
 from ._rules import StandingRule, RuleView
 
@@ -94,11 +95,15 @@ class Unofferable:
             answer as the other one.  That is the *submitted as something the
             owner never chose* failure this whole value exists to prevent,
             which is why the arm is added rather than shared.
+        card_item: What a stored CARD'S-ITEM answer is called (step#1247),
+            where the account has stopped being a credit card and so offers
+            neither of the two.
     """
 
     template: "str | None" = None
     category: "str | None" = None
     income_category: "str | None" = None
+    card_item: "str | None" = None
 
 
 @dataclass(frozen=True)
@@ -254,7 +259,7 @@ class MerchantSection:
             unexplained outflow for AND the owner has not answered for,
             ascending BY NAME.
         templates: The recurring definitions a rule on this account may name
-            (:func:`~._rules.offerable_templates`), as ``(id, name)``.
+            (:func:`~._offerable.offerable_templates`), as ``(id, name)``.
             The option list, which sorts it, and the same set
             :func:`~._stating.state_rules` checks a submission against.
     """
@@ -354,10 +359,10 @@ def merchant_summary(
                 else None
             ),
             category=(
-                view.category_label_for(rule.category_id)
+                view.category_label_for(rule.new_envelope.category_id)
                 if rule is not None
-                and rule.category_id is not None
-                and rule.category_id not in view.active_categories
+                and rule.new_envelope is not None
+                and rule.new_envelope.category_id not in view.active_categories
                 else None
             ),
             income_category=(
@@ -365,6 +370,13 @@ def merchant_summary(
                 if rule is not None
                 and rule.income_category_id is not None
                 and rule.income_category_id not in view.active_categories
+                else None
+            ),
+            card_item=(
+                ITEM_LABELS[rule.card_item]
+                if rule is not None
+                and rule.card_item is not None
+                and rule.card_item not in view.item_choices
                 else None
             ),
         ),

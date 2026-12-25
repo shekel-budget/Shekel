@@ -1,0 +1,362 @@
+"""What an account's imported bank files say of a day: that they cover it, and all it held.
+
+step#1241, **ruling#5438**.  An import's window says every line the bank posted
+on each of its days is recorded (ruling **R-BAL71**), and that is what lets the
+bank's balance be walked across a day (:func:`covered_runs`).  A line removed
+on its own (:func:`~app.services.statement_import.remove_line`) leaves every
+import that showed it standing, so each of them stops covering the line's day
+(:func:`withdraw_coverage`, :class:`~app.models.coverage_withdrawal
+.CoverageWithdrawal`): otherwise its window would go on saying the day is fully
+described without the line, and a balance placed before the day would be walked
+across it to a figure the bank never stated.
+
+**ONE reading of an import's coverage** (:func:`coverage_by_import`), for both
+readers of the one window merge (:func:`merged_runs`): the runs the bank's
+balance is walked over (:func:`covered_runs`), and the stretch each placed
+balance was worked out over (:func:`~app.services.statement_import._balance
+.placements_of`).  A reader taking the declared window instead would be a
+second spelling of coverage, and would walk across a removed line's day.
+
+**A module of its own, outside** :mod:`app.services.statement_import` (step#1247):
+the interest a card charges at a close gives way to a file that shows none
+(:func:`charges_shown`), and that is read inside the balance seam, which the
+import package itself imports.  It reads models and nothing above them, so
+both sides reach the one reading.
+
+Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, plain
+data out, no Flask import, no clock read.  :func:`withdraw_coverage` INSERTS and
+does NOT commit -- the caller owns the unit of work.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date, timedelta
+from itertools import groupby
+
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+from app.extensions import db
+from app.models.coverage_withdrawal import CoverageWithdrawal
+from app.models.statement_import import BankStatementLine, StatementImport
+from app.models.statement_match import StatementMatchMember
+from app.utils.money import ZERO
+
+_ONE_DAY = timedelta(days=1)
+
+
+@dataclass(frozen=True)
+class ImportCoverage:
+    """The days one import covers, as the record stands.
+
+    Attributes:
+        import_id: The import.
+        source_id: The adapter that read its file, which says whether its
+            balance's day is stated or worked out (:mod:`._stated_day`).
+        pieces: Its declared window less every day it stopped covering, as
+            ``(first, last)`` stretches, ascending and never adjacent.  The
+            whole window, as one stretch, for an import that stopped covering
+            no day; empty for one that stopped covering every day of it.
+    """
+
+    import_id: int
+    source_id: int
+    pieces: "tuple[tuple[date, date], ...]"
+
+
+def _window_less(
+    start: date, end: date, uncovered: "list[date]",
+) -> "tuple[tuple[date, date], ...]":
+    """Return the days *start* through *end* that are not *uncovered*, as stretches.
+
+    Args:
+        start: The window's first day.
+        end: Its last.
+        uncovered: The days it no longer covers, ascending.  Each lies inside
+            the window (:class:`~app.models.coverage_withdrawal
+            .CoverageWithdrawal`); a day outside it removes nothing, which is
+            what the set difference means rather than a case handled.
+
+    Returns:
+        The stretches, ascending; two are separated by at least one uncovered
+        day.
+    """
+    pieces: "list[tuple[date, date]]" = []
+    first = start
+    for day in uncovered:
+        if first <= day <= end:
+            if first < day:
+                pieces.append((first, day - _ONE_DAY))
+            first = day + _ONE_DAY
+    if first <= end:
+        pieces.append((first, end))
+    return tuple(pieces)
+
+
+def coverage_by_import(account_id: int) -> "list[ImportCoverage]":
+    """Return the days each of *account_id*'s imports covers, in the order they ran.
+
+    Args:
+        account_id: The account whose imports to read.
+
+    Returns:
+        One :class:`ImportCoverage` per import, ordered by
+        :meth:`~app.models.statement_import.StatementImport.act_order`, oldest
+        first: the order :func:`~._balance.placements_of` reads the record as
+        it stood at each placement in.  Empty for an account with no import.
+
+    ONE statement: the imports, each joined to the days it stopped covering.
+    """
+    rows = (
+        db.session.query(
+            StatementImport.id, StatementImport.source_id,
+            StatementImport.declared_start, StatementImport.declared_end,
+            CoverageWithdrawal.uncovered_on,
+        )
+        .outerjoin(CoverageWithdrawal, CoverageWithdrawal.of_its_import())
+        .filter(StatementImport.account_id == account_id)
+        .order_by(
+            *StatementImport.act_order(), CoverageWithdrawal.uncovered_on,
+        )
+        .all()
+    )
+    return [
+        ImportCoverage(
+            import_id=import_id,
+            source_id=source_id,
+            pieces=_window_less(
+                start, end,
+                # The outer join's one NULL row is an import with no
+                # withdrawal.
+                [
+                    row.uncovered_on for row in group
+                    if row.uncovered_on is not None
+                ],
+            ),
+        )
+        for (import_id, source_id, start, end), group in groupby(
+            rows, key=lambda row: tuple(row[:4]),
+        )
+    ]
+
+
+def withdraw_coverage(
+    account_id: int, import_ids: "Iterable[int]", day: date,
+) -> None:
+    """Record that each of *import_ids* no longer covers *day*.
+
+    What a line removed on its own does to the imports that showed it
+    (:func:`~app.services.statement_import.remove_line`, **ruling#5438**): each stands, and
+    stops counting as covering the line's day until a file covering it is
+    imported.
+
+    **Idempotent at the database** (``ON CONFLICT DO NOTHING`` against
+    ``uq_coverage_withdrawals_import_day``): removing a second line one import
+    showed on the same day finds that import already withdrawn there, and
+    writes nothing for it.
+
+    Args:
+        account_id: The account the imports are on.
+        import_ids: The imports that showed the removed line.  Empty writes
+            nothing and issues no statement.
+        day: The line's day.
+    """
+    wanted = sorted(set(import_ids))
+    if not wanted:
+        return
+    db.session.execute(
+        pg_insert(CoverageWithdrawal)
+        .values([
+            {"account_id": account_id, "import_id": import_id,
+             "uncovered_on": day}
+            for import_id in wanted
+        ])
+        .on_conflict_do_nothing(
+            index_elements=[
+                CoverageWithdrawal.import_id, CoverageWithdrawal.uncovered_on,
+            ],
+        )
+    )
+
+
+def covered_runs(account_id: int) -> "list[tuple[date, date]]":
+    """Return the days this account's imports cover, merged into contiguous runs.
+
+    Args:
+        account_id: The account whose imports to read.
+
+    Returns:
+        ``[(first_day, last_day), ...]`` ascending and disjoint, with
+        overlapping or ADJACENT stretches merged into one run.  Two runs in the
+        list are therefore separated by at least one day no import covers.
+
+    **What an import covers is its declared window, less each day it stopped
+    covering** (:func:`coverage_by_import`, **ruling#5438**): a
+    line removed on its own takes its day out of every window that showed it,
+    until a file whose window holds that day is imported.  Without that, the
+    windows went on saying the day was fully described without the line, and a
+    balance placed before the day was walked across it (the adversarial
+    review's H1: 29.19 on 03-06 where the bank said 19.19).
+
+    **Adjacent counts as contiguous** -- a window ending on the 4th and one
+    starting on the 5th leave no day unimported between them -- which is what
+    makes a run's interior a stretch the recorded lines fully describe.
+
+    **Coverage is the window each import DECLARES, for as long as the import
+    exists** (ruling **R-BAL71**, amending **R-BAL53**; plan step
+    ``bank_import:X-f6b-1``): a CSV declares its first..last line day, and a
+    source that states its own range declares that, so a quiet day inside it
+    is covered and a file showing no line still covers its range.  **No
+    import is excluded for owning no line**, and the gate that excluded one
+    was scaffolding around a defect the sighting relation removed.  An
+    adversarial review reproduced that defect end to end on 2026-08-24: a
+    re-import of an identical file recorded zero fresh lines while keeping
+    the full span, deleting the import that owned the lines took them and
+    left the re-import's span claiming 28 unimported days, and the walk
+    reported ``$1,000.00`` where the truth was ``$850.00``.  Under the
+    sighting relation the re-import SIGHTED those lines, so deleting the
+    first import removes nothing they rested on: an import's deletion takes
+    only the lines no other import sighted.  What a surviving window claims
+    is therefore ITS OWN evidence -- the lines it sighted, and the quiet days
+    it declared -- never a line only the deleted import showed; where the
+    survivor did not sight a line the deleted import alone held inside its
+    window (a same-source disappearance, or a second source that missed
+    it), the window stands on what the survivor said, which is what a
+    declared window means.
+    """
+    return merged_runs(
+        piece
+        for coverage in coverage_by_import(account_id)
+        for piece in coverage.pieces
+    )
+
+
+def merged_runs(
+    windows: "Iterable[tuple[date, date]]",
+) -> "list[tuple[date, date]]":
+    """Return *windows* merged into contiguous runs, ascending and disjoint.
+
+    THE merge rule, for the two readers that differ in WHICH imports they
+    hold: :func:`covered_runs`, every import's as the record stands, and
+    :func:`~app.services.statement_import._balance.placements_of`, those that
+    stood when one figure was placed.  Both hand it what each import covers
+    now (:func:`coverage_by_import`), never its declared window.
+
+    Args:
+        windows: ``(first day, last day)`` pairs, in any order.
+
+    Returns:
+        The runs; overlapping and ADJACENT windows are one.
+    """
+    runs: "list[tuple[date, date]]" = []
+    for start, end in sorted(windows):
+        if runs and start <= runs[-1][1] + _ONE_DAY:
+            runs[-1] = (runs[-1][0], max(runs[-1][1], end))
+        else:
+            runs.append((start, end))
+    return runs
+
+
+def lines_matched(account_id: int):
+    """Return the query naming *account_id*'s lines a match already claims.
+
+    One definition of "spoken for", because four questions rest on it: the
+    review screen's own list and the grid's count
+    (:func:`~app.services.statement_match._undisposed.undisposed`), the SKIP
+    door's refusal (:func:`~app.services.statement_match._undisposed
+    .answered_by_a_match`), which may not record a second answer for a line a
+    match has already answered, and whether every charge a file shows is
+    recorded (:func:`charges_shown`).  A count that answered a different
+    question from the list it links to would be a figure disagreeing with its
+    caption.
+
+    Args:
+        account_id: The account.
+
+    Returns:
+        The query of claimed ``bank_statement_line_id`` values.
+    """
+    # **Every line membership is a claim** (plan step
+    # ``credit_card:CC-5-4a-4``, ruling **R-CC54**): an act naming a line and
+    # no movement is unrepresentable now rather than filtered here, so this
+    # and ``_claims.matched_subjects`` read the members as they stand and
+    # cannot disagree about what "explained" means.
+    return (
+        db.session.query(StatementMatchMember.bank_statement_line_id)
+        .filter(
+            StatementMatchMember.account_id == account_id,
+            StatementMatchMember.bank_statement_line_id.isnot(None),
+        )
+    )
+
+
+@dataclass(frozen=True)
+class ChargesShown:
+    """What an account's files say was charged to it: the days covered, and what is not recorded.
+
+    Attributes:
+        covered: The days its files cover together (:func:`covered_runs`).
+        not_recorded_on: The days holding a line of money out no match claims
+            (:func:`lines_matched`): one still to be explained, or one skipped,
+            which says only that the owner did not say what it was.
+    """
+
+    covered: "list[tuple[date, date]]"
+    not_recorded_on: "frozenset[date]"
+
+    def all_recorded(self, first: date, last: date) -> bool:
+        """Return whether every charge the bank made from *first* to *last* is recorded.
+
+        Args:
+            first: The first day.
+            last: The last, on or after it.
+
+        Returns:
+            Whether the files cover every one of the days, and every line of
+            money out on them is matched to a record.
+        """
+        return any(
+            start <= first and last <= end for start, end in self.covered
+        ) and not any(first <= day <= last for day in self.not_recorded_on)
+
+
+def charges_shown(account_id: int) -> ChargesShown:
+    """Return what *account_id*'s files say was charged to it.
+
+    What a card's close is asked against (step#1247's Decisions): where every
+    charge the bank made around it is recorded and none of them is interest,
+    the bank charged none.
+
+    Args:
+        account_id: The account whose imports to read.
+
+    Returns:
+        The :class:`ChargesShown`.  Two statements.
+    """
+    lines = (
+        db.session.query(BankStatementLine.posted_on)
+        .filter(
+            BankStatementLine.account_id == account_id,
+            BankStatementLine.amount < ZERO,
+            BankStatementLine.id.notin_(lines_matched(account_id)),
+        )
+        .distinct()
+        .all()
+    )
+    return ChargesShown(
+        covered=covered_runs(account_id),
+        not_recorded_on=frozenset(day for (day,) in lines),
+    )
+
+
+__all__ = [
+    "ChargesShown",
+    "ImportCoverage",
+    "charges_shown",
+    "coverage_by_import",
+    "covered_runs",
+    "lines_matched",
+    "merged_runs",
+    "withdraw_coverage",
+]

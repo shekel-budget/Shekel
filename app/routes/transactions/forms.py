@@ -31,7 +31,7 @@ from app.services import (
     transaction_service,
 )
 from app.services.account_resolver import resolve_cash_flow_set
-from app.services.card_cash_back_item import is_a_cash_back_item
+from app.services.card_item import CARD_ITEM_WORDS, CardItemWords, item_kind_of
 from app.services.card_today import date_left_by_a_move
 from app.services.cash_flow_set import CashFlowSet
 from app.services.balance_at import BalanceContext
@@ -217,7 +217,7 @@ def render_full_edit(txn, *, page_refusal):
     return render_template(
         "grid/_transaction_full_edit.html",
         card_id=full_edit_dom_id(txn.id),
-        is_cash_back=item_controls.is_cash_back,
+        card_item=item_controls.card_item,
         # What this envelope's paycheck does with money left over, for the card's
         # two buttons; ``None`` where it offers none (step#6530).
         paycheck_answer=paycheck_answer(txn),
@@ -327,10 +327,10 @@ def render_full_edit(txn, *, page_refusal):
         # amount is correctable exactly when the settle verb takes its MANUAL
         # branch.  An envelope carrying purchases settles at ``sum(entries)``,
         # so an Actual box beside it would take a figure the settle discards.
-        # A card's Cash back row is its redemptions even once it holds none
+        # A row of a card's own item is its entries even once it holds none
         # (step#1038), so it offers no box either.
         amount_correctable=not (
-            item_controls.is_cash_back
+            item_controls.card_item is not None
             or transaction_service.settles_from_entries(txn)
         ),
         # **Why this row may NOT be deleted, or ``None``** (plan step
@@ -391,14 +391,15 @@ class _ItemControls(NamedTuple):
     Attributes:
         categories: The category select's options, empty for a row that is
             not placed.
-        is_cash_back: Whether the item is its card's Cash back item
-            (step#1038), whose every control reads what that item is: its
-            category files the cash back to come too, and it never stops
-            tracking its entries, never repeats and takes no typed Actual.
+        card_item: The words of the card's own item it is (its Cash back,
+            Interest or Fees; step#1038, step#1247), or ``None`` for any
+            other, whose every control reads what that item is: its category
+            files the card's money to come too, and it never stops tracking
+            its entries, never repeats and takes no typed Actual.
     """
 
     categories: list[Category]
-    is_cash_back: bool
+    card_item: "CardItemWords | None"
 
 
 def _item_controls(txn: Transaction) -> _ItemControls:
@@ -417,7 +418,7 @@ def _item_controls(txn: Transaction) -> _ItemControls:
     cutover, a legacy row's own, which the popover has never offered.
 
     What happens to money left over and *Make this repeat* are offered for a
-    placed row, but not for a row of a card's Cash back item, which is its
+    placed row, but not for a row of a card's own item, which is its
     entries and never repeats (step#1038): the PATCH door and the item's edit
     form refuse each.
 
@@ -429,12 +430,13 @@ def _item_controls(txn: Transaction) -> _ItemControls:
         query.
     """
     if not txn.is_placed:
-        return _ItemControls(categories=[], is_cash_back=False)
+        return _ItemControls(categories=[], card_item=None)
+    kind = item_kind_of(txn.template_id)
     return _ItemControls(
         categories=category_service.list_categories_for_edit(
             current_user.id, txn.category,
         ),
-        is_cash_back=is_a_cash_back_item(txn.template_id),
+        card_item=None if kind is None else CARD_ITEM_WORDS[kind],
     )
 
 

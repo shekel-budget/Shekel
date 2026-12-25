@@ -397,8 +397,8 @@ If a test you did not write is failing:
 1. Determine what it tests.
 2. Determine whether your changes caused the failure.
 3. If your changes caused it, fix your code (not the test -- see CLAUDE.md rule 5).
-4. If your changes did not cause it, trace its cause, and fix it or file it as a card with full
-   details (CLAUDE.md rules 4 and 6).
+4. If your changes did not cause it, trace its cause and settle it by CLAUDE.md rule 4. A failing
+   test stops a session, so it is fixed now where that is small, and filed where it is not.
 
 Never assume a failing test is someone else's problem. There is no one else.
 
@@ -555,20 +555,11 @@ pattern.
 You are the only automated safeguard this project has. If you see a problem and say nothing, that
 problem ships to production.
 
-### What Counts as a Problem
+### What to Do With One
 
-A failing test. A linter warning. A logic error noticed while reading code. A function that does not
-handle an edge case. A query missing a `user_id` filter. A Decimal compared to a float. A TODO that
-has been there for months. An unused import. A migration that does not match the model. Any
-discrepancy between what the code does and what it should do.
-
-### Response Protocol
-
-1. **Within scope of the current task:** Fix it. Test the fix. Include it in the commit.
-2. **Outside scope:** File it as a card, and fix it there (CLAUDE.md rule 6). State: what the
-   problem is, where it is (file and function), what the impact could be, and your recommended next
-   step. One that is already mismanaging real money or exposing data is also told to the developer
-   at once. Lead with it -- do not bury it at the end of a long message.
+CLAUDE.md rule 4 says it: trace the problem until one sentence says who meets it, doing what, and
+what they then see, lose or pay, and do what the rule says of that. State it first in a report,
+never at the end of a long message.
 
 ### What You Must Never Do
 

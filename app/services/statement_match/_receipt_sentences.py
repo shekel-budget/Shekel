@@ -138,17 +138,22 @@ def created_summary(recorded) -> str:
     ``_born_purchase`` sets both from one line -- which is exactly why a second
     spelling here would be invisible until it was not.
 
+    **A card's own charge is no purchase and the sentence does not call it
+    one** (step#1247): it names the card's item that holds it, whether or not
+    this act placed the row.
+
     Args:
         recorded: The :class:`~._create.CreatedPurchase`.
 
     Returns:
         The sentence.
     """
-    where = (
-        f"a new envelope, {recorded.envelope_label}"
-        if recorded.envelope_created
-        else recorded.envelope_label
-    )
+    if recorded.card_item is not None:
+        filed = f"under this card's {recorded.envelope_label} item"
+    elif recorded.envelope_created:
+        filed = f"as a purchase in a new envelope, {recorded.envelope_label}"
+    else:
+        filed = f"as a purchase in {recorded.envelope_label}"
     made = (
         f", made {recorded.made_on}" if recorded.made_on != recorded.posts_on
         else ""
@@ -168,7 +173,7 @@ def created_summary(recorded) -> str:
     took_or_gave = "gave back" if recorded.records_a_refund else "took"
     return (
         f"Recorded ${abs(on_the_statement):,.2f} your bank {took_or_gave} on "
-        f"{recorded.posts_on}{made} as a purchase in {where}."
+        f"{recorded.posts_on}{made} {filed}."
     )
 
 

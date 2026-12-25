@@ -26,6 +26,7 @@ from tests._test_helpers import (
     make_transfer_template,
     state_template_price,
 )
+from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 
 from ._helpers import _window
@@ -413,8 +414,7 @@ class TestIsStandingLoanPayment:
         with app.app_context():
             loan = create_loan_account(seed_user, db.session)
             template = make_loan_payment_template(db.session, seed_user, loan)
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
 
             assert balance_at.is_standing_loan_payment(template, self._ctx(seed_user)) is False
 

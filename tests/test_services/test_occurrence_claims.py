@@ -17,9 +17,12 @@ once, and these cases pin what that must not change and what it must deliver:
 * the decision (:func:`~app.services._occurrence_claims.occurrences_to_write_each`)
   is each definition's own.
 
-Placements are duck-typed on ``.occurrence`` and ``.period.period_id``, as the
-module states; the rows are the engine's own (``generate_row_of``,
-``generate_transfer_of``).
+Placements are duck-typed on ``.place_in_line``, ``.occurrence`` and
+``.period.period_id``, as the module states (since step#5216 a row with a place
+answers its place, :class:`~app.services._occurrence_claims.AnswersBy`); the
+rows are the engine's own (``generate_row_of``, ``generate_transfer_of``), each
+holding the place the engine's walk gave it, and a placement asking about a
+row's occurrence states that row's place.
 """
 
 from datetime import timedelta
@@ -35,6 +38,7 @@ from app.extensions import db
 from app.models.scenario import Scenario
 from app.services import recurrence_engine
 from app.services._occurrence_claims import (
+    AnswersBy,
     ClaimAsk,
     OccurrenceClaims,
     occurrences_to_write,
@@ -59,11 +63,20 @@ from tests._test_helpers import (
 )
 
 
-def _at(occurrence, period_id):
-    """Return a placement of *occurrence* on the paycheck *period_id* (``None``: projected)."""
+def _at(occurrence, place_in_line, period_id):
+    """Return a placement of *occurrence*, at *place_in_line*, on the paycheck *period_id*.
+
+    *period_id* ``None`` is a projected paycheck.
+    """
     return SimpleNamespace(
-        occurrence=occurrence, period=SimpleNamespace(period_id=period_id),
+        occurrence=occurrence, place_in_line=place_in_line,
+        period=SimpleNamespace(period_id=period_id),
     )
+
+
+def _of(row, period_id):
+    """Return the placement of the occurrence *row* answers, on the paycheck *period_id*."""
+    return _at(row.occurs_on, row.place_in_line, period_id)
 
 
 def _ask(template, seed_user, *placements):
@@ -112,13 +125,15 @@ class TestEachDefinitionIsAnsweredExactly:
         rent_rows, phone_rows = rows_claiming_each([
             _ask(
                 rent, seed_user,
-                _at(rent_1.occurs_on, seed_periods[1].id),
-                _at(phone_2.occurs_on, seed_periods[2].id),
+                _of(rent_1, seed_periods[1].id),
+                _of(phone_2, seed_periods[2].id),
             ),
-            _ask(phone, seed_user, _at(phone_0.occurs_on, seed_periods[0].id)),
+            _ask(phone, seed_user, _of(phone_0, seed_periods[0].id)),
         ])
 
         assert rent_0.occurs_on not in {rent_1.occurs_on, phone_2.occurs_on}
+        # Rent's paycheck-0 row holds the place Phone asked about.
+        assert rent_0.place_in_line == phone_0.place_in_line
         assert _ids(rent_rows) == [rent_1.id]
         assert _ids(phone_rows) == [phone_0.id]
 
@@ -143,8 +158,11 @@ class TestEachDefinitionIsAnsweredExactly:
         )
         rent_3 = generate_row_of(rent, seed_periods[3])
         phone_4 = generate_row_of(phone, seed_periods[4])
-        asked_3 = rent_3.occurs_on
-        asked_4 = phone_4.occurs_on
+        asked_3 = _of(rent_3, seed_periods[3].id)
+        asked_4 = _of(phone_4, seed_periods[4].id)
+        # An undated row answers no place either (the table refuses one).
+        rent_3.place_in_line = None
+        phone_4.place_in_line = None
         rent_3.occurs_on = None
         phone_4.occurs_on = None
         db.session.flush()
@@ -153,11 +171,12 @@ class TestEachDefinitionIsAnsweredExactly:
         rent_rows, phone_rows = rows_claiming_each([
             _ask(
                 rent, seed_user,
-                _at(asked_3, seed_periods[3].id),
-                _at(asked_4, seed_periods[4].id),
-                _at(past_the_schedule, None),
+                asked_3,
+                asked_4,
+                # A place past every paycheck's, which no row holds.
+                _at(past_the_schedule, len(seed_periods) + 5, None),
             ),
-            _ask(phone, seed_user, _at(asked_3, seed_periods[3].id)),
+            _ask(phone, seed_user, asked_3),
         ])
 
         assert _ids(rent_rows) == [rent_3.id]
@@ -168,7 +187,7 @@ class TestEachDefinitionIsAnsweredExactly:
     ):
         """Money waiting beside a bill never stops the bill (step#6530's Decision).
 
-        Rent's paycheck-3 and paycheck-4 rows each have ``occurs_on`` cleared, the
+        Rent's paycheck-3 and paycheck-4 rows each have their date and place cleared, the
         first typed down to $0.00 as the line Carry Forward makes is, the second to
         $1,200.00.  Asked to write both dates, Rent writes the first: a row that
         states $0.00 stands in for nothing.  The second still holds its paycheck.
@@ -177,12 +196,12 @@ class TestEachDefinitionIsAnsweredExactly:
         waiting = generate_row_of(rent, seed_periods[3])
         planned = generate_row_of(rent, seed_periods[4])
         asked = [
-            _at(waiting.occurs_on, seed_periods[3].id),
-            _at(planned.occurs_on, seed_periods[4].id),
+            _of(waiting, seed_periods[3].id),
+            _of(planned, seed_periods[4].id),
         ]
         for row, figure in ((waiting, "0.00"), (planned, "1200.00")):
             repriced_by_the_owner(row, Decimal(figure))
-            row.occurs_on = None
+            row.occurs_on = row.place_in_line = None
         db.session.flush()
 
         to_write = occurrences_to_write(
@@ -211,7 +230,9 @@ class TestEachDefinitionIsAnsweredExactly:
 
         assert (trip.stated_due_date, trip.occurs_on) == (None, None)
         assert plans_nothing(trip) is False
-        assert OccurrenceClaims.over([trip]).held_undated == {seed_periods[3].id}
+        assert OccurrenceClaims.over([trip]).keys == {
+            (AnswersBy.PAYCHECK, seed_periods[3].id),
+        }
 
     def test_transactions_and_transfers_are_answered_from_their_own_tables(
         self, seed_user, seed_periods,
@@ -234,11 +255,8 @@ class TestEachDefinitionIsAnsweredExactly:
         transfer_0 = generate_transfer_of(to_savings, seed_periods[0])
 
         rent_rows, transfer_rows = rows_claiming_each([
-            _ask(rent, seed_user, _at(rent_0.occurs_on, seed_periods[0].id)),
-            _ask(
-                to_savings, seed_user,
-                _at(transfer_0.occurs_on, seed_periods[0].id),
-            ),
+            _ask(rent, seed_user, _of(rent_0, seed_periods[0].id)),
+            _ask(to_savings, seed_user, _of(transfer_0, seed_periods[0].id)),
         ])
 
         assert _ids(rent_rows) == [rent_0.id]
@@ -268,7 +286,7 @@ class TestEachDefinitionIsAnsweredExactly:
             ),
             what_if.id,
         )
-        placement = _at(row.occurs_on, seed_periods[0].id)
+        placement = _of(row, seed_periods[0].id)
 
         (in_the_baseline,) = rows_claiming_each([_ask(rent, seed_user, placement)])
         (in_the_what_if,) = rows_claiming_each([
@@ -277,6 +295,64 @@ class TestEachDefinitionIsAnsweredExactly:
 
         assert in_the_baseline == []
         assert _ids(in_the_what_if) == [row.id]
+
+
+class TestEachRowAnswersByTheKeyItHolds:
+    """A row with a place answers it; a dated row with none claims nothing (step#5216)."""
+
+    def test_a_row_with_a_place_answers_its_place_whatever_its_date(
+        self, seed_user, seed_periods,
+    ):
+        """Rent's paycheck-0 row answers its place, not the date it falls due on.
+
+        Asked about the NEXT place on the row's own date, the read finds
+        nothing and the decision writes it.  Asked about the row's own place on
+        the next paycheck's date -- what a line re-dated by two weeks asks of
+        its occurrence -- the read finds the row and the decision writes nothing.
+        """
+        rent = make_expense_template(db.session, seed_user, name="Rent")
+        row = generate_row_of(rent, seed_periods[0])
+        selector = row_selector_for(rent, seed_user["scenario"].id)
+        its_date_next_place = _at(
+            row.occurs_on, row.place_in_line + 1, seed_periods[0].id,
+        )
+        its_place_next_date = _at(
+            row.occurs_on + timedelta(days=14), row.place_in_line,
+            seed_periods[1].id,
+        )
+
+        assert row.place_in_line is not None
+        assert rows_claiming(selector, [its_date_next_place]) == []
+        assert _ids(rows_claiming(selector, [its_place_next_date])) == [row.id]
+        assert occurrences_to_write(
+            selector, [its_date_next_place, its_place_next_date],
+        ) == [its_date_next_place]
+
+    def test_a_dated_row_with_no_place_claims_nothing(
+        self, seed_user, seed_periods,
+    ):
+        """Rent's paycheck-0 row, its place taken away, blocks neither its date nor its place.
+
+        It is off the schedule (task#6406): a date typed later that puts an occurrence on
+        its day is a second bill, so both are due.  Which row a new line takes in on each
+        of its dates is settled when the line begins, never by this read.
+        """
+        rent = make_expense_template(db.session, seed_user, name="Rent")
+        row = generate_row_of(rent, seed_periods[0])
+        old_place = row.place_in_line
+        row.place_in_line = None
+        db.session.flush()
+        selector = row_selector_for(rent, seed_user["scenario"].id)
+        its_date_another_place = _at(
+            row.occurs_on, old_place + 1, seed_periods[0].id,
+        )
+        its_old_place_another_date = _at(
+            row.occurs_on + timedelta(days=14), old_place, seed_periods[1].id,
+        )
+
+        asked = [its_date_another_place, its_old_place_another_date]
+        assert rows_claiming(selector, asked) == []
+        assert occurrences_to_write(selector, asked) == asked
 
 
 class TestTheStatementCount:
@@ -309,9 +385,10 @@ class TestTheStatementCount:
             ):
                 asks.append(_ask(
                     definition, seed_user,
-                    _at(row.occurs_on, seed_periods[0].id),
+                    _of(row, seed_periods[0].id),
                     _at(
-                        row.occurs_on + timedelta(days=14), seed_periods[1].id,
+                        row.occurs_on + timedelta(days=14),
+                        row.place_in_line + 1, seed_periods[1].id,
                     ),
                 ))
         db.session.flush()
@@ -351,13 +428,16 @@ class TestTheStatementCount:
         PostgreSQL takes at most 65,535 parameters in one statement.  A list of
         (definition, date) pairs binds two a pair, so it fails past 32,767
         occurrences; the pairs sent as two arrays bind two in all.  The
-        definition's one engine row answers the first asked date, so the read
-        must find exactly it.
+        definition's one engine row answers the first asked occurrence, so the
+        read must find exactly it.
         """
         rent = make_expense_template(db.session, seed_user, name="Rent")
         row = generate_row_of(rent, seed_periods[0])
         placements = [
-            _at(row.occurs_on + timedelta(days=offset), None)
+            _at(
+                row.occurs_on + timedelta(days=offset),
+                row.place_in_line + offset, None,
+            )
             for offset in range(40_000)
         ]
 
@@ -367,17 +447,17 @@ class TestTheStatementCount:
 
         assert _ids(rows) == [row.id]
         assert len(statements) == 1
-        # Six parameters: the scenario, the asked definitions' ids (one array,
-        # which lets the template index serve the read), and each arm's two
-        # arrays (the definitions and their dates; the definitions and their
-        # paychecks).
+        # Six parameters: the scenario, the asked definitions' ids (one
+        # array, which lets the template index serve the read), and each of
+        # the two arms' two arrays (the definitions and their places; the
+        # definitions and their paychecks), 1 + 1 + 2 * 2.
         assert len(statements[0][1]) == 6, statements[0][1].keys()
 
     def test_one_definition_asked_twice_is_refused(self, seed_user, seed_periods):
         """Two asks for Rent in one batch raise, naming the template."""
         rent = make_expense_template(db.session, seed_user, name="Rent")
         row = generate_row_of(rent, seed_periods[0])
-        ask = _ask(rent, seed_user, _at(row.occurs_on, seed_periods[0].id))
+        ask = _ask(rent, seed_user, _of(row, seed_periods[0].id))
 
         with pytest.raises(ValueError, match=f"template {rent.id} was asked about twice"):
             rows_claiming_each([ask, ask])
@@ -411,7 +491,7 @@ class TestTheTemplateIndexServesTheRead:
         row = generate_row_of(rent, seed_periods[0])
         _answers, statements = capture_sql_statements(
             lambda: rows_claiming_each([
-                _ask(rent, seed_user, _at(row.occurs_on, seed_periods[0].id)),
+                _ask(rent, seed_user, _of(row, seed_periods[0].id)),
             ]),
         )
         assert len(statements) == 1
@@ -451,8 +531,8 @@ class TestTheDecision:
         phone_0 = generate_row_of(phone, seed_periods[0])
         phone_1 = generate_row_of(phone, seed_periods[1])
         assert rent_0.occurs_on == phone_0.occurs_on
-        first = _at(phone_0.occurs_on, seed_periods[0].id)
-        second = _at(phone_1.occurs_on, seed_periods[1].id)
+        first = _of(phone_0, seed_periods[0].id)
+        second = _of(phone_1, seed_periods[1].id)
 
         rent_writes, phone_writes = occurrences_to_write_each([
             _ask(rent, seed_user, first, second),
@@ -474,7 +554,7 @@ class TestTheDecision:
         """``rows_claiming`` answers what a one-ask batch answers: Rent's paycheck-0 row."""
         rent = make_expense_template(db.session, seed_user, name="Rent")
         rent_0 = generate_row_of(rent, seed_periods[0])
-        placement = _at(rent_0.occurs_on, seed_periods[0].id)
+        placement = _of(rent_0, seed_periods[0].id)
         selector = row_selector_for(rent, seed_user["scenario"].id)
 
         assert _ids(rows_claiming(selector, [placement])) == [rent_0.id]

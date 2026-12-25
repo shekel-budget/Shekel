@@ -44,9 +44,10 @@ plan step R7d-c-2**: generation walked the rule's own bound
 (``recurrence_engine/_plan.py``) while this surface read the composed one, so
 a loan payment whose derived stop preceded its stored bound showed no next
 date here while the grid could still hold generated rows up to the stored
-one; since R7d-c-2 both read ``read_definition`` over one pass.  This
-retires the ``/obligations`` approximation (``_next_occurrence``) the audit
-flagged.
+one; since R7d-c-2 both read ``read_definition`` over one pass.  An unpaid
+bill still due on a day of its own, which the walk cannot name, comes first
+where it is earlier (:mod:`app.services.own_day_bills`).  This retires the
+``/obligations`` approximation (``_next_occurrence``) the audit flagged.
 
 **The Recurrence column is produced here too** (plan step R7a).  It was eight
 Jinja branches over the closed ``pattern_id`` set until then;
@@ -161,6 +162,7 @@ from app.services.obligations_aggregator import (
     template_rule,
     todays_price,
 )
+from app.services.own_day_bills import OwnDayBill, due_on_their_own_day
 from app.services.pay_calendar import DerivedPeriod, PayCadence
 from app.services.recurrence import (
     RecurrenceDescription,
@@ -409,7 +411,8 @@ def _share_pct(
 
 
 def next_placement(
-    rule: RecurrenceRule, reading: RuleReading, as_of: date,
+    rule: RecurrenceRule, reading: RuleReading, own_day: OwnDayBill | None,
+    as_of: date,
 ) -> tuple[DerivedPeriod, date] | None:
     """Engine-backed NEXT placement on or after ``as_of``: its paycheck and due date.
 
@@ -434,6 +437,10 @@ def next_placement(
     instance (e.g. an expired rule whose final period straddles ``as_of``),
     that instance is reported, matching the grid cell it points at.
 
+    **An unpaid bill still due on a day of its own comes first where it is the
+    earlier** (step#5216's task#6584): with Feb 25's $100.00 unpaid and the
+    schedule's own dates from Apr 20 on, Feb 25.  The walk cannot name it.
+
     **``as_of`` is this surface's own display boundary, not the rule's** -- the
     rule's opening bound is its anchor, and putting a caller's window inside the
     producer is what defect D2 was.  So the bound is stated here and the
@@ -448,13 +455,26 @@ def next_placement(
             already resolved and placed for this row.  Taken rather than
             re-walked so the page resolves each rule ONCE: the description and
             this date are two questions about one reading.
+        own_day: The definition's bill due on its own day, or ``None``
+            (:func:`~app.services.own_day_bills.due_on_their_own_day`, asked
+            for every definition the caller shows at once).
         as_of: The surface's display boundary -- the read pass's ``as_of``.
 
     Returns:
-        ``(period, due)`` for the next occurrence on or after *as_of* -- the
+        ``(period, due)`` for the next one on or after *as_of* -- the
         paycheck it is placed in and the due date its row carries -- or
-        ``None`` when the reading places nothing there.
+        ``None`` when nothing more is due.
     """
+    scheduled = _next_scheduled(rule, reading, as_of)
+    if own_day is not None and (scheduled is None or own_day.due < scheduled[1]):
+        return own_day.paycheck, own_day.due
+    return scheduled
+
+
+def _next_scheduled(
+    rule: RecurrenceRule, reading: RuleReading, as_of: date,
+) -> tuple[DerivedPeriod, date] | None:
+    """Return the first ``(period, due)`` *reading* itself places on or after *as_of*."""
     for placement in placed_occurrences(
         reading.placements, ending_on_or_after=as_of,
     ):
@@ -462,14 +482,6 @@ def next_placement(
         if due >= as_of:
             return placement.period, due
     return None
-
-
-def _next_occurrence(
-    rule: RecurrenceRule, reading: RuleReading, as_of: date,
-) -> date | None:
-    """The date half of :func:`next_placement`, for the Recurring surface's column."""
-    placed = next_placement(rule, reading, as_of)
-    return None if placed is None else placed[1]
 
 
 def _next_date(item: "_PreparedRow", as_of: date) -> date | None:
@@ -481,7 +493,7 @@ def _next_date(item: "_PreparedRow", as_of: date) -> date | None:
     leave the Next date on its own day beside the figure of the row after (
     task#3894: Jan 16's row cancelled read Next Jan 16 beside Jan 30's
     $800.00).  Every other definition's figure is a price as of the day, and its
-    Next date is its repeat's next occurrence (:func:`next_placement`).
+    Next date is its next bill's (:func:`next_placement`).
 
     Args:
         item: The prepared row.
@@ -494,7 +506,8 @@ def _next_date(item: "_PreparedRow", as_of: date) -> date | None:
         return item.price.next_row_on
     if item.reading is None:
         return None
-    return _next_occurrence(item.rule, item.reading, as_of)
+    placed = next_placement(item.rule, item.reading, item.own_day, as_of)
+    return None if placed is None else placed[1]
 
 
 @dataclass(frozen=True)
@@ -529,6 +542,7 @@ class _PreparedRow:
     monthly_full: Decimal | None
     rule: RecurrenceRule | None
     reading: RuleReading | None
+    own_day: OwnDayBill | None
     pays_a_card: bool
 
     @property
@@ -709,7 +723,6 @@ def _build_section(
             figure nothing derived.  Every other definition still renders for
             such an owner.
     """
-    calendar = ctx.calendar()
     # ONE cadence for the section, off the schedule this surface already
     # holds: every row belongs to the calendar's owner, so asking per row
     # would resolve one fact many times.  Derived here rather than taken as a
@@ -717,16 +730,21 @@ def _build_section(
     # entry point and must NOT need one -- see
     # :class:`TestAnAbsentCadenceIsRefused`.  It costs one frozen 1-field value
     # per section and no query: the calendar is already in memory.
-    pay_cadence = calendar.cadence
+    pay_cadence = ctx.calendar().cadence
     prepared: list[_PreparedRow] = []
     section_total_full = Decimal("0")
+    # The RULE decides whether there is a reading at all (:class:`_PreparedRow`
+    # insists the two are set together); the monthly figure is then derived
+    # from THAT reading, never from a second resolution of the rule (plan step
+    # R7d-e).
+    readings = {
+        template: read_definition(template, ctx) for template in templates
+        if template_rule(template) is not None
+    }
+    own_days = due_on_their_own_day(readings, ctx)
     for template in templates:
-        rule = template_rule(template)
-        # The RULE decides whether there is a reading at all
-        # (:class:`_PreparedRow` insists the two are set together); the
-        # monthly figure is then derived from THAT reading, never from a
-        # second resolution of the rule (plan step R7d-e).
-        reading = None if rule is None else read_definition(template, ctx)
+        reading = readings.get(template)
+        own_day = own_days.get(template)
         # Priced ONCE (plan step X-bp), in the page's one ask (task#4236):
         # the Amount column and the monthly figure are two questions about
         # one price, and for a salary definition it is the paycheck the
@@ -735,7 +753,7 @@ def _build_section(
         price = prices[template]
         monthly_full = (
             None if reading is None
-            else monthly_or_none(template, reading, price, ctx)
+            else monthly_or_none(template, reading, price, own_day, ctx)
         )
         # Only a transfer definition names an account its money goes to; an
         # income or expense definition never pays a card.
@@ -744,8 +762,9 @@ def _build_section(
             template=template,
             price=price,
             monthly_full=monthly_full,
-            rule=rule,
+            rule=template_rule(template),
             reading=reading,
+            own_day=own_day,
             pays_a_card=pays,
         ))
         if monthly_full is not None and not pays:

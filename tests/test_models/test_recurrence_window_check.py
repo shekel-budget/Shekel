@@ -7,6 +7,11 @@ migration ``bf50951a3599``)::
     ck_recurrence_rules_valid_window
         end_date IS NULL OR end_date >= starts_on
 
+**Of a schedule whose dates begin at its line's first place, since step#5216's
+task#6411** (migration ``d35977b39d66``, ruling#6587): one whose dates have moved may
+end before the day they begin.  Every rule here is at that first place;
+``test_an_end_before_dates_that_moved_migration`` grades the other.
+
 Drafted for plan step R7c-b and HELD BACK on a developer ruling (2026-08-15)
 because the two columns then held two KINDS of fact -- what an owner authors,
 and the derived payoff ten chokepoints wrote for a loan payment, where a loan
@@ -57,6 +62,7 @@ from tests._test_helpers import (
     make_transfer_template,
     state_template_price,
 )
+from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import MONTHLY
 
 _CONSTRAINT = "ck_recurrence_rules_valid_window"
@@ -135,8 +141,7 @@ class TestTheCheckRefusesAnInvertedPair:
             )
             template = make_transfer_template(db.session, seed_user, savings)
             db.session.commit()
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
 
             _monthly_rule(
                 template, date(2026, 5, 15), end_date=date(2026, 5, 14),
@@ -153,8 +158,7 @@ class TestTheCheckRefusesAnInvertedPair:
             )
             template = make_transfer_template(db.session, seed_user, savings)
             db.session.commit()
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
             rule = _monthly_rule(
                 template, date(2026, 5, 15), end_date=date(2026, 12, 15),
             )
@@ -178,8 +182,7 @@ class TestTheCheckRefusesAnInvertedPair:
             )
             template = make_transfer_template(db.session, seed_user, savings)
             db.session.commit()
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
             rule = _monthly_rule(
                 template, date(2026, 5, 15), end_date=date(2026, 6, 15),
             )
@@ -196,8 +199,7 @@ class TestTheCheckRefusesAnInvertedPair:
             )
             template = make_transfer_template(db.session, seed_user, savings)
             db.session.commit()
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
             rule = _monthly_rule(
                 template, date(2026, 5, 15), end_date=date(2026, 5, 15),
             )
@@ -212,8 +214,7 @@ class TestTheCheckRefusesAnInvertedPair:
             )
             template = make_transfer_template(db.session, seed_user, savings)
             db.session.commit()
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
             rule = _monthly_rule(template, date(2026, 5, 15), max_occurrences=1)
             db.session.commit()
             assert rule.id is not None

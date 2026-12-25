@@ -78,7 +78,7 @@ Tests bootstrap an Alembic ``MigrationContext`` against the test
 session's connection so the migration's ``op.execute`` and the
 ``op.get_bind`` proxy resolve to real DDL through Alembic's
 Operations proxy.  Mirrors the C-42 round-trip pattern (see
-``tests/test_models/test_c42_salary_indexes_and_fk_naming.py``).
+``tests/test_models/test_c42_salary_indexes_and_fk_naming/``).
 
 Audit reference: F-073, F-078, F-136 of
 shekel-audits/security-2026-04-15/findings.md; commit C-43 of

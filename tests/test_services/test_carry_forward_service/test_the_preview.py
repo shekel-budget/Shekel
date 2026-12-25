@@ -522,6 +522,53 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
             _assert_rolled_into(first, "170.00", source)
             _assert_rolled_into(second, "100.00")
 
+    def test_two_targets_on_one_date_at_two_places_top_up_the_earlier_place(
+        self, app, db, seed_user,
+    ):
+        """Two places of one schedule can share a date, and are still two obligations.
+
+        Step#5216: a row keeps its day when its place's new date has passed, and the
+        next place's new date can be that same day.  The date no longer names the row, its
+        place does, so the carry is not ambiguous and the earlier place takes it: its own
+        $100.00 and the $70.00 left of the source's.  The later place's row is planted on
+        the earlier one's date, which the date index allows of rows holding a place.
+        """
+        with app.app_context():
+            template, first_paycheck, target_period = (
+                definition_firing_twice_in_a_paycheck(
+                    db.session, seed_user, name="Spending Money",
+                )
+            )
+            template.leftover_answer_id = leftover_answer_for(is_envelope=True)
+            source = generate_row_of(template, first_paycheck)
+            populate_in_a_fresh_pass(
+                seed_user["user"].id, [target_period.id],
+            )
+            first, second = (
+                db.session.query(Transaction)
+                .filter_by(
+                    template_id=template.id, pay_period_id=target_period.id,
+                )
+                .order_by(Transaction.place_in_line)
+                .all()
+            )
+            second.occurs_on = first.occurs_on
+            _add_entry(source, "30.00")
+            db.session.commit()
+
+            carry_forward_service.carry_forward_unpaid(
+                first_paycheck.id, target_period.id,
+                seed_user["scenario"].id,
+                balance_ctx=BalanceContext.build(seed_user["user"].id),
+            )
+            db.session.commit()
+
+            db.session.refresh(first)
+            db.session.refresh(second)
+            assert first.place_in_line < second.place_in_line
+            _assert_rolled_into(first, "170.00", source)
+            _assert_rolled_into(second, "100.00")
+
     def test_an_override_sibling_in_the_target_still_blocks(
         self, app, db, seed_user, seed_periods,
     ):
@@ -609,6 +656,11 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
                 "DROP INDEX budget.idx_transactions_template_scenario_occurrence"
             ))
             second.pay_period_id = seed_periods[1].id
+            # Rows with no place, which the date key holds (step#5216): the
+            # engine's rows hold their places, and a row with a place answers
+            # it whatever its date.
+            first.place_in_line = None
+            second.place_in_line = None
             second.occurs_on = first.occurs_on
             _add_entry(source, "30.00")
             db.session.commit()

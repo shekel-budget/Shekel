@@ -64,7 +64,6 @@ import logging
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import joinedload
 
@@ -80,7 +79,6 @@ from app.models.pay_era import (
     SEMI_MONTHLY_LOWER_DAY_MAX,
     PayEra,
 )
-from app.models.pay_period import PayPeriod
 from app.models.pay_schedule import PaySchedule
 from app.services.pay_rhythm import Era, FixedDays, Monthly, Rhythm, SemiMonthly
 from app.utils.business_days import shortest_collision_free_cadence
@@ -534,7 +532,7 @@ def reject_out_of_range_history_opening(history_opens_on: date | None) -> None:
     """Refuse an opening ``ck_pay_schedule_history_opens_range`` would refuse.
 
     :func:`reject_out_of_range_cadence`'s sibling, written for the same reason
-    and asked by the same two kinds of caller: :func:`set_history_opening`, the
+    and asked by the same two kinds of caller: ``pay_history_write``, the
     column's one writer, asks it immediately before writing, and
     ``registration_service.register_user`` asks it in its up-front validation block,
     before the ``User`` row exists.  A value outside the CHECK reaches the
@@ -606,7 +604,7 @@ def reject_history_opening_after_payday(
     rather than an inline test at either.  ``registration_service.register_user`` asks
     it of the payday the sign-up form STATES, up front, before the ``User`` row
     is added -- that module's standing property, and the reason its
-    pay-calendar checks all sit in one block.  :func:`set_history_opening` asks
+    pay-calendar checks all sit in one block.  ``pay_history_write`` asks
     it of the payday the schedule RECORDS, because by then there is a schedule
     to read.  Two spellings of "your paychecks cannot have begun after your
     first one" would be two chances for the two doors to admit different sets.
@@ -635,76 +633,6 @@ def reject_history_opening_after_payday(
             f"payday, {opening_payday.isoformat()}.  Enter that day or an "
             f"earlier one, or leave it blank."
         )
-
-
-def set_history_opening(
-    user_id: int, history_opens_on: date | None,
-) -> PaySchedule:
-    """Store how far back this owner's paychecks reach.
-
-    Plan step **balance:X-bh-2** (ruling **balance:R-IA**).  The ONE writer of
-    ``history_opens_on``, for the two doors that ask the question:
-    registration, which asks it beside the payday and cadence it already asks
-    for, and the pay-periods settings section, which is where an owner corrects
-    it or states it for the first time -- every owner who registered before
-    this column existed holds ``NULL``, and ``NULL`` is not a state a sign-up
-    form can revisit.
-
-    **It is a door of its own rather than a field of the era**
-    (:func:`~app.services.pay_era_write.mint_era`), and the lifecycles are
-    why.  An era is minted by
-    ``pay_period_write.record_paydays`` whenever a batch states a rhythm --
-    a first schedule, a cadence corrected going forward -- and when a job
-    began is not a fact a batch of paydays states: only the EARLIEST era runs
-    backward below the record, so a floor per era would be a column with one
-    meaningful row, and threading it through the mint would either restate
-    the owner's answer on every new era or add a "leave this one alone"
-    argument, which is the conditional-write shape ``set_rolling`` already
-    avoids by being separate.
-
-    **``None`` is a real value to write, not a skip.**  Clearing the field is
-    how an owner WITHDRAWS a statement -- after which the engine counts only
-    their recorded paydays again -- so this door stores what it is given.
-
-    A schedule row must already exist, exactly as :func:`set_rolling` requires:
-    the value bounds a rhythm, and an owner with no row has no cadence for a
-    rhythm to run at.  Registration satisfies that by writing its paydays --
-    and with them the schedule row -- before it calls here.
-
-    Args:
-        user_id: The owning user's id.
-        history_opens_on: The day the owner's paychecks began, or ``None``
-            to state nothing, which counts only the record.
-
-    Returns:
-        The updated :class:`PaySchedule` row, flushed.
-
-    Raises:
-        ValidationError: The user has no schedule row, the day falls outside
-            the window ``ck_pay_schedule_history_opens_range`` admits, or it
-            falls after the owner's first recorded payday.
-    """
-    reject_out_of_range_history_opening(history_opens_on)
-    schedule = get_schedule(user_id)
-    if schedule is None:
-        raise ValidationError(
-            "Generate a pay-period schedule before saying when your "
-            "paychecks started."
-        )
-    # The owner's own paydays, not a calendar: this asks for ONE day and the
-    # derivation would build every period to answer it.  ``min`` rather than
-    # the lowest ``period_index``, because the floor is measured against the
-    # earliest payday and the two agree only while the index is in date order
-    # -- which is a stored column plan step C4-c dropped.
-    reject_history_opening_after_payday(
-        history_opens_on,
-        db.session.query(func.min(PayPeriod.start_date))
-        .filter(PayPeriod.user_id == user_id)
-        .scalar(),
-    )
-    schedule.history_opens_on = history_opens_on
-    db.session.flush()
-    return schedule
 
 
 def ensure_schedule_row(user_id: int) -> None:

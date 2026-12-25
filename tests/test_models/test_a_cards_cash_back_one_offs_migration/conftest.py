@@ -2,7 +2,7 @@
 
 import pytest
 
-from tests._test_helpers import create_account_of_type
+from tests._test_helpers import create_account_of_type, number_an_older_writers_rows
 
 from ._helpers import (
     _CASH_BACK,
@@ -13,6 +13,12 @@ from ._helpers import (
     _line,
     _payment_of,
 )
+
+
+@pytest.fixture(autouse=True)
+def _older_rows_are_numbered(app, db):  # pylint: disable=unused-argument
+    """The revision under test writes rows that name no price series."""
+    number_an_older_writers_rows(db.session)
 
 
 @pytest.fixture(name="card")

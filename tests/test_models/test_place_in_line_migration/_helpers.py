@@ -1,0 +1,53 @@
+"""The migration under test, loaded once, and a stored rule as its backfill reads it."""
+
+from types import SimpleNamespace
+
+from tests._test_helpers import load_migration_module
+
+#: The revision's file, loaded by path: ``migrations/versions`` is no package.
+MIGRATION_FILE = "6b51949c2c1b_an_occurrence_is_known_by_its_place.py"
+
+#: The loaded module, whose frozen walk and backfill the tests drive.
+PLACES = load_migration_module(MIGRATION_FILE)
+
+#: The id every hand-built rule carries, which a refusal names.
+RULE_ID = 41
+
+
+def rule_of(  # pylint: disable=too-many-arguments
+    unit, starts_on, *, interval_n=1, months_per_unit=None, nominal_day=None,
+    weekday_reading=None, max_per_month=None, history_opens_on=None, card_id=None,
+):
+    """Return one rule as the backfill's SELECT reads it, built by hand.
+
+    The migration's ``_Rule`` takes a row of that SELECT; a namespace with the same names is
+    that row, so the frozen walk is graded on exactly the values a stored rule hands it.
+
+    Pylint: ``too-many-arguments`` (10/5) -- one keyword per column the SELECT reads, each
+    defaulting to what a plain monthly bill stores.
+
+    Args:
+        unit: ``ref.recurrence_units.name``: ``month``, ``year``, ``week``, ``period`` or
+            ``due_date``.
+        starts_on: The rule's ``starts_on``.
+        interval_n: Units between occurrences.
+        months_per_unit: The unit's ``months_per_unit`` (1 a month, 12 a year, else
+            ``None``).
+        nominal_day: The day a clamped first month means.
+        weekday_reading: ``from_start``, ``from_end`` or ``None``.
+        max_per_month: The per-month ceiling.
+        history_opens_on: The day its owner's paychecks are said to have begun.
+        card_id: The card a due-date repeat pays.
+
+    Returns:
+        The migration's ``_Rule``.
+    """
+    # Pylint: ``protected-access`` -- the migration's own record type, which
+    # its backfill builds from each row; a copy here would grade a second one.
+    return PLACES._Rule(SimpleNamespace(  # pylint: disable=protected-access
+        id=RULE_ID, transaction_template_id=7, transfer_template_id=None,
+        user_id=3, unit_name=unit, months_per_unit=months_per_unit,
+        interval_n=interval_n, starts_on=starts_on, nominal_day=nominal_day,
+        weekday_reading=weekday_reading, max_per_month=max_per_month,
+        history_opens_on=history_opens_on, to_account_id=card_id,
+    ))

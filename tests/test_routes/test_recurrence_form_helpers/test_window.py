@@ -13,10 +13,15 @@ from app.enums import RecurrenceUnitEnum
 from app.routes._recurrence_form_helpers import resolve_recurrence_rule_for_update
 from app.routes._recurrence_form_refusals import RecurrenceFormContext
 from app.routes._redirect_target import RedirectTarget
-from app.schemas.validation import end_bound_before_start_message
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import calendar_for
-from app.services.recurrence import EMPTY, NEVER_ENDS, EndsOnDate, build_transient_rule
+from app.services.recurrence import (
+    EMPTY,
+    NEVER_ENDS,
+    EndsOnDate,
+    build_transient_rule,
+    end_bound_before_start_message,
+)
 from app.services.recurring_definition import resolved_definition
 from tests._test_helpers import (
     bind_rule_to_loan,

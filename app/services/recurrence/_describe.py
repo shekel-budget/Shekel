@@ -517,10 +517,9 @@ def _parenthetical(resolved: ResolvedRecurrence) -> str | None:
 
     **The ``PERIOD`` unit has no parenthetical at all**, and this is the one
     place that says so.  It has no calendar coordinate -- its occurrences are
-    the owner's paydays, not a day the rule names -- and its placement is
-    INERT: every occurrence it emits is a period's own ``start_date``, and both
-    placements carry such a date back to that same period, proven in
-    :mod:`app.services.recurrence._occurrence`'s module docstring.  Naming a
+    the owner's paydays, not a day the rule names -- and it is authorable with
+    one placement, which carries each back to its own paycheck
+    (:mod:`app.services.recurrence._occurrence`'s module docstring).  Naming a
     distinction that makes no difference would be noise, so "Every paycheck"
     is the whole phrase.
 
@@ -872,16 +871,12 @@ def describe(resolved: ResolvedRecurrence) -> RecurrenceDescription:
     # the other order the broader case never reaches its own message, and one
     # of the two raises would be unreachable rather than merely rare.
     stem = _stem(resolved.unit, resolved.interval_n)
-    # The axes' parenthetical first, the ceiling's note after it: the ceiling
-    # qualifies the whole cadence, so it closes the bracket (plan step
-    # salary:R15-a).  Either may be absent; both absent is the bare stem.
-    notes = [
-        note for note in (_parenthetical(resolved), _ceiling_note(resolved))
-        if note is not None
-    ]
-    cadence = stem if not notes else f"{stem} ({', '.join(notes)})"
+    # One bracket at most: a ceiling goes with paychecks alone (ruling#6631), the
+    # unit with no parenthetical of its own.
+    note = _parenthetical(resolved) or _ceiling_note(resolved)
     return RecurrenceDescription(
-        cadence=cadence, stops=_stops_phrase(resolved.closing),
+        cadence=stem if note is None else f"{stem} ({note})",
+        stops=_stops_phrase(resolved.closing),
     )
 
 

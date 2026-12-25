@@ -31,8 +31,10 @@ Module map:
   card's cash back by hand, an entry under its Cash back item (step#1038,
   task#5577); and the door that records the cash back as the card company's
   site showed it, a check beside the walk's figure (task#5578).
-* :mod:`app.routes.card._payments_follow` -- the unpaid payments follow a
-  change of their dates, the terms doors' and the payment door's.
+* :mod:`app.routes.card._terms_follow` -- the unpaid payments keep their
+  statements through the terms doors' change of the due dates.
+* :mod:`app.routes.card._payments_follow` -- the unpaid payments follow the
+  payment door's switch, asking first about any the owner changed.
 * :mod:`app.routes.card._terms_form` -- what the terms form holds and says,
   blank, filled in, or sent back by a refused save (step#6149).
 * :mod:`app.routes.card._page` -- what the card's page shows of its terms,

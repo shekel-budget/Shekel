@@ -286,12 +286,15 @@ class RecurrenceConflict(ShekelError):
     """Recurrence regeneration found rows it must not change unasked.
 
     Three kinds, because the owner owns three different things about a
-    generated row: its AMOUNT, its EXISTENCE, and the RECORDS kept against it.
+    generated row: its AMOUNT or paycheck, its EXISTENCE, and the RECORDS kept
+    against it.
 
     Attributes:
-        overridden:  List of row IDs with is_override = True -- the owner set
-                     this row's AMOUNT by hand, so re-pricing it from the
-                     template would discard that.
+        overridden:  List of row IDs with is_override = True -- the owner made this
+                     row theirs: typed over its AMOUNT, or put it in another
+                     PAYCHECK, so rewriting it from the template would discard
+                     that.  Which of the two is not said here: whether a row has
+                     an amount of its own is ``amount_ownership.owns_its_amount``.
         deleted:     List of row IDs with is_deleted = True -- the owner removed
                      this row, so recreating it would resurrect it.
         retained:    List of row IDs the pass LEFT ALONE because the owner has
@@ -309,17 +312,34 @@ class RecurrenceConflict(ShekelError):
                      named it, none dropped it, and the definition has moved
                      past a row it cannot place.  **Unlike the other two, this
                      list names rows the pass did not touch at all**, so
-                     abandoning the prompt is always the safe outcome.
+                     abandoning the prompt is always the safe outcome.  A FOURTH
+                     joined at task#6204: a live row in *overridden* too, whose
+                     date the schedule dropped and whose records keep it.
+        off_schedule: List of row IDs, each in *overridden* or *deleted* too, the
+                     definition's schedule has no occurrence for any more
+                     (task#6204): it now repeats at another rhythm, or ends sooner.
     """
 
-    def __init__(self, overridden=None, deleted=None, retained=None):
+    def __init__(
+        self, overridden=None, deleted=None, retained=None, off_schedule=None,
+    ):
         self.overridden = overridden or []
         self.deleted = deleted or []
         self.retained = retained or []
+        self.off_schedule = off_schedule or []
         super().__init__(
             f"Recurrence conflict: {len(self.overridden)} overridden, "
             f"{len(self.deleted)} deleted, {len(self.retained)} retained."
         )
+
+    @property
+    def goes_if_followed(self) -> frozenset[int]:
+        """The rows off the schedule that nothing but their owner's change keeps.
+
+        Handed back to its definition, such a row is removed, so that is what following
+        the template means for it.
+        """
+        return frozenset(self.off_schedule) - frozenset(self.retained)
 
 
 class PayPeriodLocked(ShekelError):
@@ -335,7 +355,7 @@ class PayPeriodLocked(ShekelError):
 
     **The message is the caller's** (plan step ``pay_calendar:C22``):
     ``pay_period_locks.locked_refusal`` words it and
-    ``pay_period_gates.gate_deletable_tail`` raises it -- per paycheck locked
+    ``pay_period_gates.gate_unlocked_tail`` raises it -- per paycheck locked
     for holding a movement, every payment and purchase it holds with its
     amount and its row (ruling **R-PC116**: "The 2026-11-16 paycheck holds 2
     payments or purchases you entered (Kroger, $87.43, in Groceries; Rent's
@@ -363,10 +383,12 @@ class PayPeriodLocked(ShekelError):
 class PayPeriodDiscardRequired(ShekelError):
     """A destructive pay-period op would discard unrecoverable rows.
 
-    Raised by truncate / regenerate when the affected window holds rows
-    regeneration cannot reproduce -- hand-entered (no rule makes them), manual
-    overrides, rows holding money carried from another paycheck, or
-    deliberately Cancelled rows -- and the caller has not passed
+    Raised by truncate / regenerate when the operation would lose rows no
+    schedule writes back as they stand -- hand-entered (no template), manual
+    overrides, rows holding money carried from another paycheck, deliberately
+    Cancelled rows, or ones on a date their schedule no longer gives
+    (``pay_period_discards.count_lost_items``; a rebuild keeps every bill it
+    can, **ruling#6242**) -- and the caller has not passed
     ``confirm_discard=True``.  Unlike :class:`PayPeriodLocked`, this gate is
     overridable: the user may confirm and proceed.  The operation deletes
     nothing until confirmed.

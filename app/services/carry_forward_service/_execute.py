@@ -25,6 +25,7 @@ from app.services.amount_ownership import state_own_amount
 from app.services.cash_ledger import amounts_by_key
 from app.services.one_off import place_row_of, state_dates
 from app.services.recurrence import compute_due_date
+from app.services.template_amount_service import current_series
 from app.utils.due_days import day_on_a_card
 from app.utils.log_events import BUSINESS, EVT_CARRY_FORWARD, log_event
 
@@ -163,8 +164,9 @@ def _carry_forward(source_period_id, target_period_id, scenario_id,
     # via a downstream lazy-load query.  An autoflush at the wrong
     # moment violates the partial unique generation index (plan step R17
     # split it in two: idx_transactions_template_scenario_occurrence for a
-    # row that answers an occurrence, ..._undated for one that does not),
-    # even though the FINAL state is index-safe.  See the original 33cd21e fix and
+    # row that answers an occurrence, ..._undated for one that does not;
+    # step#5216 keyed an occurrence with a place in its line by that place,
+    # ..._place), even though the FINAL state is index-safe.  See the original 33cd21e fix and
     # docs/carry-forward-aftermath-implementation-plan.md Phase 4.
     with db.session.no_autoflush:
         count += _move_discrete_rows(ctx)
@@ -785,6 +787,9 @@ def _create_target_override_row(
         user_id=source_txn.user_id,
         account_id=source_txn.account_id,
         template_id=source_txn.template_id,
+        # The CURRENT schedule dates this row, so it is the current series' too, and
+        # not the source's, which an older schedule may have written.
+        series_number=current_series(source_txn.template),
         pay_period_id=ctx.target_period.period_id,
         scenario_id=ctx.scenario_id,
         status_id=ref_cache.status_id(StatusEnum.PROJECTED),

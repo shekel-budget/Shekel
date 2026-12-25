@@ -237,7 +237,7 @@ class TestTheChooser:
             BalanceContext.build(template.user_id),
         )
 
-        assert choice.your_amount == Decimal("500.00")
+        assert choice.amount.figure == Decimal("500.00")
 
 
 class TestTheReconcilePanel:

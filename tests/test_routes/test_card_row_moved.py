@@ -39,6 +39,7 @@ from tests._test_helpers import (
     make_transfer_template,
     leftover_answer_for,
 )
+from tests._test_helpers import clear_the_schedule
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_row_with_no_date import (
     _add_bill,
@@ -486,7 +487,7 @@ def _survivor(seed_user, to_account, period, day, *, name):
     template = make_transfer_template(db.session, seed_user, to_account)
     template.name = name
     xfer = generate_transfer_of(template, period)
-    template.recurrence_rule = None
+    clear_the_schedule(template)
     xfer.stated_due_date = day
     xfer.occurs_on = day
     db.session.commit()

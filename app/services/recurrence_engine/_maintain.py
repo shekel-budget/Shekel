@@ -36,6 +36,7 @@ from sqlalchemy import select, union
 
 from app.extensions import db
 from app.models.transaction import Transaction
+from app.services._recurrence_common import holds_a_note
 from app.services.money_moved import holds_money
 from app.services.recurrence_engine._amounts import (
     _derive_row_fields,
@@ -48,6 +49,7 @@ from app.services.recurrence_engine._pass import (
     preview_regeneration,
     regenerate_definition,
 )
+from app.services.template_amount_service import current_series
 from app.utils.log_events import EVT_RECURRENCE_REGENERATED
 
 logger = logging.getLogger(__name__)
@@ -176,7 +178,7 @@ def preview_regeneration_for_template(
 
 
 
-def _rows_holding_owner_records(existing) -> set[int]:
+def rows_holding_owner_records(existing) -> set[int]:
     """Return the ids of rows carrying content their template did not put there.
 
     "The owner's own records" is what finding **N-292** is about: a generated
@@ -245,12 +247,7 @@ def _rows_holding_owner_records(existing) -> set[int]:
             Transaction.rolled_into_id.in_(ids),
         ),
     )))
-    for row in existing:
-        # ``notes`` is free text the owner typed and no writer derives; a
-        # whitespace-only note is not a record worth blocking an edit over.
-        if row.notes is not None and row.notes.strip():
-            holding.add(row.id)
-    return holding
+    return holding | {row.id for row in existing if holds_a_note(row)}
 
 
 
@@ -281,10 +278,10 @@ def _no_row_is_reattributed(existing, template) -> "frozenset[int]":
     transaction row is re-filed by its account moving, so nothing is held
     back for it; a row holding records still RETAINS on the other shape (the
     rule no longer names its occurrence), which is
-    :func:`_rows_holding_owner_records`' half and is unchanged.
+    :func:`rows_holding_owner_records`' half and is unchanged.
 
     **The TRANSFER engine keeps its own non-empty answer**
-    (``transfer_recurrence._rows_the_definition_reattributes``): its endpoint
+    (``transfer_recurrence.rows_the_definition_reattributes``): its endpoint
     move carries both shadows AND their movements between accounts by hand
     (``transfer_service._endpoints._apply_endpoint_move``), so a settled
     leg's record WOULD be re-filed there.  The two engines differ here
@@ -319,7 +316,9 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
             from :func:`~app.services._recurrence_maintain.classify_maintain_work`.
         derived: The pass's :class:`~._pass.DerivedRows` of
             :class:`~._amounts.DerivedRowFields` -- the single statement of
-            what a generated row's definition says, for each row in *work*.
+            what a generated row's definition says, for each row in *work*:
+            a kept row's by its id, an added row's by the place in the line it
+            answers (``PlacedRow.place_in_line``, step#5216).
         template: The definition every written row is linked to.  Taken whole
             rather than as an id since plan step balance:X-au-d, because
             :class:`~._pass.MaintainActs` gives both
@@ -337,16 +336,17 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
 
     Returns:
         ``(created, updated)`` -- the rows this pass added and the rows it
-        brought into line.
+        brought into line.  A row moved to its place's new date
+        (``work.re_dated``) is in neither unless the update loop also reached it.
     """
-    # ``occurs_on`` is deliberately absent from this loop, and that is plan
-    # step **R17**'s central claim: a row's OCCURRENCE is what it IS, not
-    # something its definition re-derives per pass.  It is not in
-    # ``DerivedRowFields``, so this splat cannot reach it, and a maintained row
-    # therefore keeps the occurrence it was created for.  What a pass should do
-    # when a rule EDIT moves the occurrence set out from under an existing row
-    # is the question the skip-predicate leaf owns; baking the answer in here
-    # would decide it silently.
+    # ``occurs_on`` and ``place_in_line`` are deliberately absent from the
+    # update loop, and that is plan step **R17**'s central claim: a row's OCCURRENCE
+    # is what it IS, not something its definition re-derives per pass.  Neither
+    # is in ``DerivedRowFields``, so this splat cannot reach them, and a
+    # maintained row therefore keeps the occurrence it was created for.  The
+    # place is that occurrence (step#5216, ruling#5682), and no pass changes
+    # one a row holds; its DATE moves when the line's dates do, which is its own
+    # loop below over the rows the pass decided move (``work.re_dated``).
     #
     # **The AMOUNT travels as one attribute since plan step X-au-k**, and this
     # loop is why that matters.  ``DerivedRowFields`` carries
@@ -370,6 +370,15 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     # ``_recurrence_maintain.classify_maintain_work`` routes an IMMUTABLE, an
     # OVERRIDDEN and a soft-DELETED row away from ``work.update`` before this
     # loop sees them, so a figure a human authored is never overwritten here.
+    #
+    # A row that holds no place is given one where its schedule's line begins
+    # (``line_start.begin_the_line``), beside the rule's write and before any
+    # pass, so none is written here either.
+    for move in work.re_dated:
+        derived.re_dated[move.row.id].put_on(
+            move.row, move.placement.occurrence, move.placement.period.period_id,
+        )
+
     updated = []
     for row in work.update:
         for field, value in derived.kept[row.id].columns().items():
@@ -377,9 +386,10 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
         updated.append(row)
 
     created = []
+    series_number = current_series(template)
     for create in work.create_in:
         txn = Transaction(
-            **derived.added[create.occurs_on].columns(),
+            **derived.added[create.place_in_line].columns(),
             # The OWNER sits here rather than in ``DerivedRowFields``, and the
             # loop above is exactly why (plan step ``pay_calendar:C13-a``): it
             # ``setattr``s every derived field onto an EXISTING row, and a row
@@ -389,6 +399,8 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
             template_id=template.id,
             pay_period_id=create.period_id,
             occurs_on=create.occurs_on,
+            place_in_line=create.place_in_line,
+            series_number=series_number,
             scenario_id=scenario_id,
             status_id=projected_id,
             is_override=False,
@@ -401,7 +413,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     # when the rule stopped naming the row's OCCURRENCE (plan step R17; it was
     # the row's PERIOD) in a paycheck this pass could write into
     # (ruling#4960) AND the row carries nothing of the owner's -- no entry
-    # at all and no envelope's carry (:func:`_rows_holding_owner_records`), so
+    # at all and no envelope's carry (:func:`rows_holding_owner_records`), so
     # no link strands (``fk_transactions_rolled_into``) and it has no posted
     # leg to reverse: a row's legs are its movements' since plan step
     # ``balance:X-bi-4a``, and a row still holding one could not be deleted
@@ -437,7 +449,7 @@ def propagate_to_unruled_definition(template, rows) -> "list[int]":
     **R-CC36**), and so it decides nothing.**  Through ``CC-5-1`` it made the
     regular pass's one account-move refusal in the shared place
     (``_recurrence_maintain.classify_unruled_work``, over this engine's
-    :func:`_rows_holding_owner_records` and the rows whose account the
+    :func:`rows_holding_owner_records` and the rows whose account the
     definition moved): a row holding purchases was RETAINED where it was,
     because the parent-account key dragged its purchases with it.  That key
     is gone and a moved row leaves its purchases where their money moved
@@ -488,6 +500,6 @@ _PASS = MaintainActs(
         logger, "Blocked cross-user recurrence regeneration",
         EVT_RECURRENCE_REGENERATED, "Recurrence regenerated for template",
     ),
-    _derive_row_fields, _rows_holding_owner_records,
+    _derive_row_fields, rows_holding_owner_records,
     _no_row_is_reattributed, _apply_maintain_work,
 )

@@ -60,6 +60,7 @@ from app.services import (
     auth_service,
     pay_calendar,
     pay_era_write,
+    pay_history_write,
     pay_period_batch,
     pay_period_write,
     pay_rhythm,
@@ -452,7 +453,7 @@ def register_user(spec: RegistrationSpec):
     # edit that reads it as optional.  A sign-up that leaves the box blank
     # therefore stores an ABSENCE, and the engine counts that owner from their
     # recorded paydays until they say otherwise.
-    pay_schedule_service.set_history_opening(user.id, spec.history_opens_on)
+    pay_history_write.set_history_opening(user.id, spec.history_opens_on)
 
     # The baseline scenario.  *It preceded the first account for a reason that
     # is gone: ``account_service.create_account`` posted the new account's

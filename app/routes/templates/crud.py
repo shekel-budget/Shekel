@@ -13,7 +13,6 @@ part of this one.
 """
 
 import logging
-from datetime import date
 
 from flask import Response, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user
@@ -32,7 +31,6 @@ from app.services import (
     account_service,
     category_service,
     definition_delete,
-    definition_unarchive,
     recurrence_engine,
     template_amount_service,
 )
@@ -41,6 +39,8 @@ from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.utils.balance_predicates import is_projected_clause
 from app.routes.templates._edit import (
+    TXN_TEMPLATE_KIND,
+    SavedEdit,
     card_item_refusal,
     save_the_edit,
     stale_edit,
@@ -57,8 +57,9 @@ from app.routes._edit_form_amount import (
     edit_form_amount,
     say_which_later_entry_went,
 )
+from app.routes._coming_dates import coming_dates_fragment
 from app.routes._recurrence_preview import recurrence_preview_fragment
-from app.routes._recurrence_regenerate import PreEditTemplateState
+from app.routes._recurrence_regenerate import regenerate_unedited
 from app.services.recurrence import RowsComeOn, cadences_without_a_card
 from app.routes._recurrence_form_helpers import author_recurrence_for_create
 from app.routes._recurrence_form_render import (
@@ -67,6 +68,7 @@ from app.routes._recurrence_form_render import (
 )
 from app.routes._form_errors import load_form_or_redirect
 from app.routes._redirect_target import RedirectTarget
+from app.routes._unarchive_act import unarchive_definition
 from app.schemas.validation import RECURRENCE_SUBMISSION_KEY
 from app.routes.templates._bp import templates_bp
 
@@ -205,7 +207,7 @@ def create_template():
                 # The day typed, which a bill on a card is dated from
                 # (ruling#4837); the rule may hold the payday hosting it instead.
                 GenerationSchedule.for_pass(
-                    ctx, comes_on=RowsComeOn(spec.starts_on),
+                    ctx, comes_on=RowsComeOn(spec.stated_day),
                 ),
                 ctx.scenario_id,
             )
@@ -339,11 +341,10 @@ def update_template(template_id):
         )
 
     # pylint: enable=duplicate-code
-    effective_from = data.pop("effective_from", display_today())
 
     # Everything the form states, saved whole or refused whole.
-    saved = save_the_edit(template, data, effective_from)
-    if not isinstance(saved, PreEditTemplateState):
+    saved = save_the_edit(template, data)
+    if not isinstance(saved, SavedEdit):
         return saved
     # **No "no longer repeats" arm since plan step balance:X-bi-7b.**  A
     # transaction definition's cadence cannot be CLEARED from this form any
@@ -353,7 +354,7 @@ def update_template(template_id):
     # produce.  The transfer twin keeps its arm; the sweep it names is graded
     # there.
     flash(f"Recurring transaction '{template.name}' updated.", "success")
-    say_which_later_entry_went(template, saved.series, effective_from)
+    say_which_later_entry_went(template, saved.before, saved.takes_effect)
     return redirect(url_for("templates.list_templates"))
 
 
@@ -456,14 +457,13 @@ def _soft_delete_projected_rows(template):
 @templates_bp.route("/templates/<int:template_id>/unarchive", methods=["POST"])
 @require_owner
 def unarchive_template(template_id):
-    """Unarchive a template and restore projected transactions.
+    """Unarchive a template, its rows brought back on the dates it has now.
 
-    **Restores the rows the archive hid, less any its books now drop**
-    (rulings **R-PC93**, **R-PC95** and **R-PC96**,
-    :class:`~app.services.definition_unarchive.UnarchiveScope`): a row its
-    owner deleted by hand is soft-deleted exactly as the archive hides one,
-    and a row the books have passed would come back inside the opening
-    balance, so it stays deleted and the flash names it.  **An unarchive of a
+    The act is :func:`~app.routes._unarchive_act.unarchive_definition`, the one a
+    transfer's unarchive is too (task#6143): the rows the archive hid restored, less
+    any the books now drop (the flash names them), then brought into line with the
+    definition as it stands, an edit made while it was archived included
+    (:func:`~app.routes._recurrence_regenerate.regenerate_unedited`).  **An unarchive of a
     template that is not archived restores nothing**: its soft-deleted rows
     are its owner's own deletions, and a stale tab's button is the only way
     to post here for one.
@@ -481,42 +481,23 @@ def unarchive_template(template_id):
         )
         return redirect(url_for("templates.list_templates"))
 
-    # What comes back and what stays deleted: the ONE scope the books
-    # refusals count too (``definition_unarchive``), read on a PRE-WRITE pass
-    # before anything is restored.  Generation below builds its own.
-    unarchive = definition_unarchive.unarchive_scope_on(
-        template, BalanceContext.build(current_user.id),
-    )
-    stays_deleted = definition_unarchive.stays_deleted_notice(unarchive)
-
-    template.is_active = True
-
-    restored_count = db.session.query(Transaction).filter(
-        *unarchive.restores(),
-    ).update({"is_deleted": False}, synchronize_session="fetch")
-
-    # Regenerate to fill in any missing future periods, on the one read pass
-    # this restore's generate runs in (plan step R7d-c-1).
-    if template.recurs:
-        ctx = BalanceContext.build(current_user.id)
-        if ctx.scenario is not None:
-            recurrence_engine.generate_for_template(
-                template, GenerationSchedule.for_pass(ctx), ctx.scenario_id,
-                effective_from=date.today(),
-            )
-
-    conflict = commit_or_handle_stale(StaleConflictContext(
-        logger=logger,
-        log_label="unarchive_template",
-        log_id=template_id,
-        flash_message=STALE_ACTION_MESSAGE.format(
-            noun="recurring transaction",
+    unarchived = unarchive_definition(
+        template,
+        StaleConflictContext(
+            logger=logger,
+            log_label="unarchive_template",
+            log_id=template_id,
+            flash_message=STALE_ACTION_MESSAGE.format(
+                noun="recurring transaction",
+            ),
+            redirect=RedirectTarget("templates.list_templates"),
         ),
-        redirect=RedirectTarget("templates.list_templates"),
-    ))
-    if conflict is not None:
-        return conflict
-
+        restore=_restore_rows,
+        bring_into_line=lambda: regenerate_unedited(template, TXN_TEMPLATE_KIND),
+    )
+    if not isinstance(unarchived, tuple):
+        return unarchived
+    restored_count, stays_deleted = unarchived
     flash(
         f"Recurring transaction '{template.name}' unarchived. "
         f"{restored_count} projected transaction(s) restored."
@@ -524,6 +505,16 @@ def unarchive_template(template_id):
         "success",
     )
     return redirect(url_for("templates.list_templates"))
+
+
+def _restore_rows(rows: list[Transaction]) -> None:
+    """Clear the deletion of the rows a bill's unarchive brings back.
+
+    Args:
+        rows: The hidden rows, each still Projected.
+    """
+    for row in rows:
+        row.is_deleted = False
 
 
 @templates_bp.route("/templates/<int:template_id>/hard-delete", methods=["POST"])
@@ -686,3 +677,13 @@ def preview_recurrence():
     does not belong in the transaction-template CRUD module.
     """
     return recurrence_preview_fragment()
+
+
+@templates_bp.route("/templates/<int:template_id>/coming-dates", methods=["GET"])
+@require_owner
+def coming_dates(template_id):
+    """Fragment: what is due next once this edit form is saved (ruling#5860)."""
+    template = get_or_404(TransactionTemplate, template_id)
+    if template is None:
+        abort(404)
+    return coming_dates_fragment(template, _update_schema)

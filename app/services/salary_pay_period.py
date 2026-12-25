@@ -140,9 +140,11 @@ class PayPeriodView:
     """A job's pay-period setting as its page shows it.
 
     Attributes:
-        pay_date: The latest payday on or before today (the first payday
-            when today is before it), or ``None`` for a calendar with no
-            payday.
+        pay_date: The latest payday of the record on or before today (its
+            first when today is before it), or ``None`` for a calendar with
+            no payday.  Never one before the record, which *upcoming* lists
+            for an owner who stated their history: this one is posted with
+            every save, and :func:`days_before_payday` refuses those.
         period_end: That paycheck's period end, so the two dates re-save to
             the stored gap; ``None`` beside a ``None`` pay date.
         upcoming: The next :data:`UPCOMING_PAYCHECKS_SHOWN` paychecks, paid

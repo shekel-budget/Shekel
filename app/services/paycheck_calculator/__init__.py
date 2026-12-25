@@ -115,11 +115,10 @@ his month's first paycheck to its second, and the 2026 year-to-date at
 one capped at ``$1,200``, the same harness moved net **UP by ``$1,190.54``**
 across four paychecks -- up, because both mechanisms REMOVE a deduction.  That
 is what the ``$0.00`` is a property of, and what it is not.  *Since plan step
-salary:R15-b a line's cadence is a recurrence rule that starts on the RECORDED
-opening and is never projected backward, so under a stated opening the
-12-per-year half of that figure no longer moves the same way -- the
-migration's docstring (``542c61e48ee8``) states both directions of that
-divergence; the capped half is unchanged.*
+salary:R15-b a line's cadence is a recurrence rule, taken since step#1084 on
+every payday the calendar knows from the rule's start on, a stated history's
+included.  A blank start is stored as the RECORDED opening, so such a line
+still takes none of the paydays below it: finding#1484, step#1085's.*
 
 The per-paycheck gross -- a RATE, not a share of a year
 -------------------------------------------------------

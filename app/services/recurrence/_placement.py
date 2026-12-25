@@ -177,9 +177,14 @@ def _funded_from_the_record(
     day, however old, so a bill repeating since 2019 wrote one row for every
     month since then into one paycheck.  A paycheck funds the days after the
     payday before it, through its own: so a date on or before the payday the
-    owner's rhythm puts just below the record belongs to a paycheck the record
-    does not hold, and lands on none, and one after it lands on the record's
-    first.
+    owner's rhythm puts just below the record is not the first recorded
+    paycheck's to fund, and lands on none, and one after it lands on that
+    paycheck.
+
+    **The same for an owner whose paychecks began with the record**, who was
+    never paid on the day below it.  What was due by then was due before their
+    pay was, so no paycheck here pays it; handed to the first, it is the
+    pile-up again.
 
     The payday is the day it was PAID, not the day it was scheduled: with
     paydays moved ahead of holidays and a record opening 2026-01-15, that is

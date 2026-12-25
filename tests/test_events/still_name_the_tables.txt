@@ -91,29 +91,12 @@ tests/test_models/test_the_old_credit_shape_goes.py: tests a migration, and plan
 tests/test_models/test_the_record_is_its_movements.py: tests a migration, and plants the rows it finds
 tests/test_models/test_transaction_constraints.py: lays the settle-day columns of a paid row that holds no payment
 tests/test_models/test_transfer_side_links.py: tests the keys and checks of a transfer side's payment
-tests/test_routes/test_a_card_says_what_counts_on_top.py
-tests/test_routes/test_a_cards_cash_back_is_a_rebate.py
-tests/test_routes/test_a_purchase_on_the_card_reads_as_on_the_card.py
-tests/test_routes/test_a_redemption_left_short.py
-tests/test_routes/test_a_row_on_the_card_is_drawn_as_credit.py
+tests/test_routes/test_a_row_on_the_card_is_drawn_as_credit.py: checks that a save which changes nothing leaves a paid bill's own day as it was
 tests/test_routes/test_a_typed_payoff_asks_about_the_balance.py: checks that a refused tick leaves no figure stored on the open transfer
 tests/test_routes/test_accounts/test_reconcile_panel.py: checks that a refused save, a box posted for an unticked row and another account's row leave the row's own day alone, which the app still reads
 tests/test_routes/test_accounts/test_reconcile_writes.py: checks the day an envelope itself was closed, which is no payment's day
-tests/test_routes/test_card_cash_back_redeem.py
-tests/test_routes/test_card_writers_at_once/test_the_writers.py
+tests/test_routes/test_card_cash_back_redeem.py: reads the day a card's Cash back row itself keeps, which is not its money's
 tests/test_routes/test_carry_forward_preview.py: checks that a preview leaves an envelope's own day alone
-tests/test_routes/test_cash_back_item_doors.py
-tests/test_routes/test_cc5_2_purchase_picker.py
-tests/test_routes/test_cc5_3_tender_picker.py
-tests/test_routes/test_cc5_4a3_captions.py
-tests/test_routes/test_cc5_4a4_hidden_row_doors/_helpers.py
-tests/test_routes/test_cc5_4a4_hidden_row_doors/test_a_deleted_row_holds_no_money.py
-tests/test_routes/test_cc5_4a4_hidden_row_doors/test_what_a_refusal_writes_and_says.py
-tests/test_routes/test_cc5_4a4_history_doors.py
-tests/test_routes/test_cc5_4a5_delete_dialog.py
-tests/test_routes/test_cc5_4a5_popover_presses.py
-tests/test_routes/test_cc5_4a5b_purchase_and_credit_doors.py
-tests/test_routes/test_cc5_4a5c_reconcile_panel.py
 tests/test_routes/test_entries/test_a_reference_the_database_refuses.py: stages a purchase the database refuses
 tests/test_routes/test_full_edit_settle_door/test_the_dropdown_settle.py: checks the day an envelope itself was closed, which is no payment's day, and that an undo leaves no day or link to a balance on the row
 tests/test_routes/test_full_edit_settle_door/test_the_transaction_patch.py: checks the day an envelope itself was closed and how it is known, and that an undo leaves no day on the row
@@ -122,18 +105,14 @@ tests/test_routes/test_grid/test_settle_day.py: checks a bill's own day beside i
 tests/test_routes/test_mark_paid_entries.py: checks that an envelope closed on its purchases holds no payment record
 tests/test_routes/test_optimistic_locking_c18/test_stale_forms_are_refused.py: makes another browser tab's save on a purchase, past this test's own session, and checks that a refused close leaves an envelope's own day empty
 tests/test_routes/test_optimistic_locking_c18/test_the_version_column.py: changes a purchase from an old copy, to show the version column refuses it
-tests/test_routes/test_paid_on_a_bill_on_the_card.py
 tests/test_routes/test_pay_periods.py: checks that taking a paycheck away leaves a bill's own day alone, beside its payment's
 tests/test_routes/test_the_carried_into_cells.py: checks the day an envelope itself was closed, which is no payment's day
-tests/test_routes/test_the_cc_tick_moves_a_recorded_purchase.py
-tests/test_routes/test_the_cc_tick_puts_the_purchase_on_the_card.py
-tests/test_routes/test_the_credit_press_says_its_day_and_card.py
-tests/test_routes/test_the_dropdown_cannot_set_credit.py
+tests/test_routes/test_the_credit_press_says_its_day_and_card.py: checks a bill's own day beside its payment's, and that a refused press leaves no day on an open bill
 tests/test_routes/test_transaction_guards.py: checks that a refused Paid leaves no day on a deleted bill's row
 tests/test_routes/test_transfers/_helpers.py: closes a transfer by writing its row, in a status no door gives one
 tests/test_routes/test_transfers/test_a_worked_out_payment_at_each_door.py: checks that a refused match leaves no figure stored on the open transfer
 tests/test_routes/test_transfers/test_actual_box.py: checks that an undo leaves no figure stored on the open transfer
-tests/test_routes/test_undo_payment_on_the_card.py
+tests/test_routes/test_undo_payment_on_the_card.py: checks that an undone bill keeps no day of its own
 tests/test_scripts/test_integrity_check/test_the_consistency_checks.py: breaks stored rows on purpose, for the integrity checks to find
 tests/test_scripts/test_schema_parity.py: renames a constraint of this table, to see that no drift is reported
 tests/test_services/test_a_card_purchase_waits_for_its_tick.py: links a dated purchase to a balance, which checking's list never does

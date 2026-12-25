@@ -33,11 +33,10 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.statement_match import release_match
-from tests._test_helpers import side_records_by_key
+from tests._events import event_of, events_of, matches, payment_of
 from tests.test_routes.test_cc5_4a3_captions import (
     _claimed,
     _form_fields,
@@ -46,6 +45,11 @@ from tests.test_routes.test_cc5_4a3_captions import (
     _popover,
     _transfer_popover,
 )
+# Pylint: ``shekel-private-module-import`` -- the statement-match builders are
+# the one way a test reads the acts the statement screen lists; the convention
+# ``test_statement_reconcile`` keeps.
+# pylint: disable=shekel-private-module-import
+from tests.test_services.test_statement_match._builders import accepted_acts
 
 
 def _vals(html, method, path):
@@ -85,18 +89,11 @@ def dialog_delete_values(client, txn_id):
     return _delete_vals(response.get_data(as_text=True), txn_id)
 
 
-def _undo_elsewhere(seed_user, line, account=None):
-    """The statement screen's Undo, pressed in another tab (``release_match``)."""
-    match_id = (
-        db.session.query(StatementMatch.id)
-        .join(StatementMatch.members)
-        .filter_by(bank_statement_line_id=line.id)
-        .scalar()
-    )
-    release_match(
-        match_id, seed_user["user"].id,
-        (account or seed_user["account"]).id,
-    )
+def _undo_elsewhere(seed_user, line):
+    """The statement screen's Undo of the one match on checking, *line*'s, in another tab."""
+    assert _claimed(seed_user, line)
+    (act,) = accepted_acts(seed_user)
+    release_match(act.match_id, seed_user["user"].id, seed_user["account"].id)
     db.session.commit()
 
 
@@ -144,9 +141,7 @@ class TestTheSaveIsCheckedAgainstWhatItsCardNamed:
             assert "matched-to-" not in html, "nothing is matched now"
             _committed()
             row = db.session.get(Transaction, txn.id)
-            assert [m.amount for m in row.covering_movements] == [
-                Decimal("120.00"),
-            ], "the $120.00 record stands"
+            assert payment_of(row).amount == Decimal("120.00"), "the $120.00 record stands"
 
             fresh = _form_fields(html)
             assert fresh["shown_lines"] == ""
@@ -156,7 +151,7 @@ class TestTheSaveIsCheckedAgainstWhatItsCardNamed:
 
             assert again.status_code == 200
             _committed()
-            assert db.session.get(Transaction, txn.id).covering_movements == []
+            assert payment_of(db.session.get(Transaction, txn.id)) is None
 
     def test_a_save_without_the_field_is_refused_on_the_cell(
         self, app, auth_client, seed_user,
@@ -177,7 +172,7 @@ class TestTheSaveIsCheckedAgainstWhatItsCardNamed:
             assert "this page was out of date" in response.get_data(as_text=True)
             _committed()
             assert _claimed(seed_user, line)
-            assert db.session.query(StatementMatch).count() == 1
+            assert len(matches()) == 1
 
 
 class TestTheTransferPopover:
@@ -221,7 +216,7 @@ class TestTheTransferPopover:
             assert db.session.get(Transfer, xfer_id).status_id == (
                 ref_cache.status_id(StatusEnum.DONE)
             )
-            assert side_records_by_key(db.session.get(Transfer, xfer_id)) == {}, (
+            assert not events_of(db.session.get(Transfer, xfer_id)), (
                 "a $0.00 record moves nothing on either leg"
             )
 
@@ -265,7 +260,7 @@ class TestARefusedPressWithNoCardToDraw:
             assert db.session.get(Transfer, xfer_id).status_id == (
                 ref_cache.status_id(StatusEnum.DONE)
             )
-            assert len(side_records_by_key(db.session.get(Transfer, xfer_id))) == 2, (
+            assert len(event_of(db.session.get(Transfer, xfer_id)).sides) == 2, (
                 "the refused $0.00 took neither leg's payment off"
             )
 
@@ -287,7 +282,7 @@ class TestARefusedPressWithNoCardToDraw:
 
             assert response.status_code == 200
             _committed()
-            assert side_records_by_key(db.session.get(Transfer, xfer_id)) == {}
+            assert not events_of(db.session.get(Transfer, xfer_id))
 
 
 class TestTheTransferInstanceDeleteRefusesRatherThanFailing:

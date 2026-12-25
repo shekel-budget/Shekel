@@ -30,14 +30,12 @@ from decimal import Decimal
 from urllib.parse import parse_qsl
 
 from app.extensions import db
-from app.models.statement_match import StatementMatchMember
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import (
     entry_service,
     match_withdrawal,
 )
-from tests._events import event
+from tests._events import event, matched, purchases_of
 from tests._test_helpers import generate_row_of, make_expense_template, typed
 from tests.test_routes._statement_forms import ReconcileFormReader
 from tests.test_routes.test_cc5_4a3_captions import (
@@ -51,11 +49,10 @@ from tests.test_routes.test_cc5_4a3_captions import (
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_purchase_in_a_minted_envelope,
-    a_scope,
-    a_submission,
+    accepted_acts,
     an_import,
 )
-from app.services.statement_match import accept_match, release_match
+from app.services.statement_match import release_match
 from tests._cards import add_card
 
 #: The bank's own words for the Kroger line -- distinct from the purchase's
@@ -66,19 +63,6 @@ def _committed():
     """End the request's work and read everything afresh, as a new page would."""
     db.session.commit()
     db.session.expire_all()
-
-
-def _accept(seed_user, line, *, entries=(), transactions=()):
-    """Accept *line* against *entries* / *transactions*, as the statement screen does."""
-    scope = a_scope(seed_user)
-    accept_match(
-        a_submission(
-            scope, lines=[line], entries=[event(entry.id) for entry in entries],
-            transactions=list(transactions),
-        ),
-        scope,
-    )
-    db.session.commit()
 
 
 def _groceries(seed_user, *, companion_visible=False):
@@ -102,7 +86,7 @@ def _purchase(seed_user, txn, amount, description):
         ),
     )
     db.session.commit()
-    return entry
+    return event(entry.id)
 
 
 def _matched_kroger(seed_user, *, companion_visible=False):
@@ -114,7 +98,8 @@ def _matched_kroger(seed_user, *, companion_visible=False):
         posted_on=_day(seed_user), description=_KROGER_LINE,
     )
     db.session.commit()
-    _accept(seed_user, line, entries=[kroger])
+    matched(line, kroger)
+    db.session.commit()
     return txn, kroger, line
 
 
@@ -195,20 +180,20 @@ class TestTheOwnersXNamesWhatItFrees:
             txn, kroger, line = _matched_kroger(seed_user)
 
             page = _list(auth_client, txn.id)
-            tag = _x(page, txn.id, kroger.id)
+            tag = _x(page, txn.id, kroger.ref)
             assert _confirm(tag) == (
                 f"Delete Kroger $12.34? The bank's {_line_day(seed_user)} "
                 "-$12.34 line will be unexplained again on your statement "
                 "screen."
             )
-            path, query, vals = _x_press(page, txn.id, kroger.id)
+            path, query, vals = _x_press(page, txn.id, kroger.ref)
             assert vals == {"shown_lines": str(line.id)}
 
             response = auth_client.delete(path, query_string=query)
 
             assert response.status_code == 200
             _committed()
-            assert db.session.get(TransactionEntry, kroger.id) is None
+            assert event(kroger.ref) is None
             assert not _claimed(seed_user, line)
 
     def test_an_unmatched_purchase_asks_as_before_and_sends_nothing(
@@ -220,13 +205,13 @@ class TestTheOwnersXNamesWhatItFrees:
             plain = _purchase(seed_user, txn, "8.00", "Publix")
 
             page = _list(auth_client, txn.id)
-            assert _confirm(_x(page, txn.id, plain.id)) == "Delete this entry?"
-            path, query, vals = _x_press(page, txn.id, plain.id)
+            assert _confirm(_x(page, txn.id, plain.ref)) == "Delete this entry?"
+            path, query, vals = _x_press(page, txn.id, plain.ref)
             assert vals == {"shown_lines": ""}
 
             assert auth_client.delete(path, query_string=query).status_code == 200
             _committed()
-            assert db.session.get(TransactionEntry, plain.id) is None
+            assert event(plain.ref) is None
 
     def test_a_list_drawn_before_the_match_is_refused_and_drawn_again(
         self, app, auth_client, seed_user,
@@ -236,7 +221,7 @@ class TestTheOwnersXNamesWhatItFrees:
             txn = _groceries(seed_user)
             kroger = _purchase(seed_user, txn, "12.34", "Kroger")
             stale_path, stale_query, stale_vals = _x_press(
-                _list(auth_client, txn.id), txn.id, kroger.id,
+                _list(auth_client, txn.id), txn.id, kroger.ref,
             )
             assert stale_vals == {"shown_lines": ""}
             line = a_bank_line(
@@ -244,7 +229,8 @@ class TestTheOwnersXNamesWhatItFrees:
                 posted_on=_day(seed_user), description=_KROGER_LINE,
             )
             db.session.commit()
-            _accept(seed_user, line, entries=[kroger])
+            matched(line, kroger)
+            db.session.commit()
 
             refused = auth_client.delete(stale_path, query_string=stale_query)
 
@@ -255,10 +241,10 @@ class TestTheOwnersXNamesWhatItFrees:
             assert "Here it is as it is now; press again to go ahead." in body
             assert "Reload the page" not in body, "the list below IS current"
             _committed()
-            assert db.session.get(TransactionEntry, kroger.id) is not None
+            assert event(kroger.ref) is not None
             assert _claimed(seed_user, line)
 
-            path, query, vals = _x_press(body, txn.id, kroger.id)
+            path, query, vals = _x_press(body, txn.id, kroger.ref)
             assert vals == {"shown_lines": str(line.id)}
             assert auth_client.delete(path, query_string=query).status_code == 200
             _committed()
@@ -271,7 +257,7 @@ class TestTheOwnersXNamesWhatItFrees:
         with app.app_context():
             txn, kroger, line = _matched_kroger(seed_user)
             path, query, vals = _x_press(
-                _list(auth_client, txn.id), txn.id, kroger.id,
+                _list(auth_client, txn.id), txn.id, kroger.ref,
             )
             assert vals == {"shown_lines": str(line.id)}
             query.pop("shown_lines")
@@ -280,7 +266,7 @@ class TestTheOwnersXNamesWhatItFrees:
 
             assert refused.status_code == 400
             _committed()
-            assert db.session.get(TransactionEntry, kroger.id) is not None
+            assert event(kroger.ref) is not None
             assert _claimed(seed_user, line)
 
 
@@ -301,14 +287,14 @@ class TestACompanionIsNeverShownTheOwnersLines:
                 f"/companion/period/{txn.pay_period_id}",
             ).get_data(as_text=True)
 
-            assert _x(page, txn.id, kroger.id) is None
+            assert _x(page, txn.id, kroger.ref) is None
             assert (
                 "Matched to the bank statement: only the account owner can "
                 "delete it." in " ".join(page.split())
             )
             assert _KROGER_LINE not in page
             assert "unexplained" not in page
-            plain = _x(page, txn.id, publix.id)
+            plain = _x(page, txn.id, publix.ref)
             assert plain is not None, "an unmatched purchase keeps its X"
             assert _confirm(plain) == "Delete this entry?"
             assert "hx-vals" not in plain, "no companion surface names a line"
@@ -327,14 +313,15 @@ class TestACompanionIsNeverShownTheOwnersLines:
             page = companion_client.get(
                 f"/companion/period/{txn.pay_period_id}",
             ).get_data(as_text=True)
-            path, query, vals = _x_press(page, txn.id, kroger.id)
+            path, query, vals = _x_press(page, txn.id, kroger.ref)
             assert not vals
             line = a_bank_line(
                 seed_user, an_import(seed_user), amount="-12.34",
                 posted_on=_day(seed_user), description=_KROGER_LINE,
             )
             db.session.commit()
-            _accept(seed_user, line, entries=[kroger])
+            matched(line, kroger)
+            db.session.commit()
 
             refused = companion_client.delete(
                 path, query_string={**query, "shown_lines": str(line.id)},
@@ -348,7 +335,7 @@ class TestACompanionIsNeverShownTheOwnersLines:
             )
             assert _KROGER_LINE not in body
             _committed()
-            assert db.session.get(TransactionEntry, kroger.id) is not None
+            assert event(kroger.ref) is not None
             assert _claimed(seed_user, line)
 
     def test_a_companions_card_refund_goes_on_the_owners_card(
@@ -384,10 +371,10 @@ class TestACompanionIsNeverShownTheOwnersLines:
             assert admitted.status_code == 200
             _committed()
             refund = next(
-                e for e in db.session.get(Transaction, txn.id).purchases
-                if e.id != card.id
+                one for one in purchases_of(db.session.get(Transaction, txn.id))
+                if one.ref != card.ref
             )
-            assert (refund.account_id, refund.amount) == (
+            assert (refund.side.account_id, refund.amount) == (
                 visa.id, Decimal("-60.00"),
             )
 
@@ -417,7 +404,7 @@ class TestACompanionIsNeverShownTheOwnersLines:
             assert response.status_code == 422
             body = response.get_data(as_text=True)
             assert "Kroger" in body, "the card and its purchase list are drawn"
-            assert _x(body, txn.id, kroger.id) is None
+            assert _x(body, txn.id, kroger.ref) is None
             assert (
                 "Matched to the bank statement: only the account owner can "
                 "delete it." in " ".join(body.split())
@@ -427,11 +414,10 @@ class TestACompanionIsNeverShownTheOwnersLines:
             assert _KROGER_LINE not in body
 
 def _undone_in_another_tab(seed_user, line):
-    """Another tab undoes the act naming *line*: the Undo's service door, ``release_match``."""
-    match_id = db.session.query(StatementMatchMember.match_id).filter(
-        StatementMatchMember.bank_statement_line_id == line.id,
-    ).scalar()
-    release_match(match_id, seed_user["user"].id, seed_user["account"].id)
+    """Another tab undoes checking's one match, *line*'s: the Undo's door, ``release_match``."""
+    assert _claimed(seed_user, line)
+    (act,) = accepted_acts(seed_user)
+    release_match(act.match_id, seed_user["user"].id, seed_user["account"].id)
     db.session.commit()
     assert not _claimed(seed_user, line)
 
@@ -461,7 +447,7 @@ class TestALineAnotherTabFreedRedrawsTheDoor:
         with app.app_context():
             txn, kroger, line = _matched_kroger(seed_user)
             path, query, vals = _x_press(
-                _list(auth_client, txn.id), txn.id, kroger.id,
+                _list(auth_client, txn.id), txn.id, kroger.ref,
             )
             assert vals == {"shown_lines": str(line.id)}
             _undone_in_another_tab(seed_user, line)
@@ -472,13 +458,13 @@ class TestALineAnotherTabFreedRedrawsTheDoor:
             body = refused.get_data(as_text=True)
             assert "Nothing was saved: this page was out of date." in body
             _committed()
-            assert db.session.get(TransactionEntry, kroger.id) is not None
+            assert event(kroger.ref) is not None
 
-            path, query, vals = _x_press(body, txn.id, kroger.id)
+            path, query, vals = _x_press(body, txn.id, kroger.ref)
             assert vals == {"shown_lines": ""}
             assert auth_client.delete(path, query_string=query).status_code == 200
             _committed()
-            assert db.session.get(TransactionEntry, kroger.id) is None
+            assert event(kroger.ref) is None
 
 
 class TestOneReadAnswersManyRemovals:
@@ -491,15 +477,15 @@ class TestOneReadAnswersManyRemovals:
             publix = _purchase(seed_user, txn, "8.00", "Publix")
 
             each = match_withdrawal.pending_for_each(
-                {"kroger": [kroger.id], "publix": [publix.id]},
+                {"kroger": [kroger.ref], "publix": [publix.ref]},
             )
 
             assert each["kroger"] == match_withdrawal.pending_for_movements(
-                [kroger.id],
+                [kroger.ref],
             )
             assert each["kroger"].line_ids == frozenset({line.id})
             assert each["publix"] == match_withdrawal.pending_for_movements(
-                [publix.id],
+                [publix.ref],
             )
             assert not each["publix"].frees_a_line
 
@@ -517,10 +503,9 @@ class TestOneReadAnswersManyRemovals:
         with app.app_context():
             _line, created = a_purchase_in_a_minted_envelope(seed_user)
             db.session.commit()
-            purchase = db.session.get(TransactionEntry, created.entry_id)
             envelope = db.session.get(Transaction, created.transaction_id)
 
-            alone = match_withdrawal.pending_for_each({"x": [purchase.id]})["x"]
+            alone = match_withdrawal.pending_for_each({"x": [created.entry_id]})["x"]
             leaving = match_withdrawal.pending_for_rows([envelope])
 
             assert alone.kept_rows == 1, "the envelope stays"

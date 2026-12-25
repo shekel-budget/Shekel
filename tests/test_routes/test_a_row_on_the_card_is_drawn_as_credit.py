@@ -30,6 +30,7 @@ from app.services import status_seam, transaction_service
 from app.services.grid_view_service import DrawnStatus, drawn_status
 from app.utils.dates import display_today
 from tests._cards import DRAWN_CREDIT, DRAWN_PAID, add_card, add_savings
+from tests._events import payment_of
 from tests._test_helpers import add_txn
 from tests.test_routes._statement_forms import ReconcileFormReader
 from tests.test_routes._undo_button import undo_button
@@ -146,7 +147,7 @@ class TestWhatTheRowIsDrawnAs:
         refund = _fresh(refund.id)
 
         assert refund.status_id == _status(StatusEnum.RECEIVED)
-        assert status_seam.covering_movement_of(refund).account_id == card.id
+        assert payment_of(refund).side.account_id == card.id
         assert status_seam.settled_on_a_card(refund) is False
         assert drawn_status(refund) == DrawnStatus(
             name="Received", is_settled=True, on_card=False,
@@ -318,8 +319,7 @@ class TestTheSave:
         """No status posted: 200, the same $800.00 movement on the Visa, drawn CC."""
         card, row = _on_the_card(seed_user, seed_periods_today)
         before = _fresh(row.id)
-        movement = status_seam.covering_movement_of(before)
-        snapshot = (before.version_id, movement.id, movement.amount, before.settled_on)
+        snapshot = (before.version_id, payment_of(before), before.settled_on)
         payload = _the_save(_popover(auth_client, row.id))
         assert "status_id" not in payload
         assert payload["tender_account_id"] == str(card.id)
@@ -328,10 +328,10 @@ class TestTheSave:
 
         assert response.status_code == 200
         after = _fresh(row.id)
-        movement = status_seam.covering_movement_of(after)
+        payment = payment_of(after)
         assert after.status_id == _status(StatusEnum.DONE)
-        assert movement.account_id == card.id
-        assert (after.version_id, movement.id, movement.amount, after.settled_on) == snapshot
+        assert payment.side.account_id == card.id
+        assert (after.version_id, payment, after.settled_on) == snapshot
         assert "st-credit" in response.get_data(as_text=True)
 
     @pytest.mark.parametrize("names", ["checking", "savings"])
@@ -347,7 +347,7 @@ class TestTheSave:
         savings = add_savings(seed_user)
         db.session.commit()
         account = seed_user["account"] if names == "checking" else savings
-        moved_on = _fresh(row.id).settled_on
+        moved_on = payment_of(_fresh(row.id)).happened_on
         payload = _the_save(_popover(auth_client, row.id))
         payload["tender_account_id"] = str(account.id)
 
@@ -355,9 +355,9 @@ class TestTheSave:
 
         assert response.status_code == 200
         after = _fresh(row.id)
-        movement = status_seam.covering_movement_of(after)
-        assert (after.status_id, after.settled_on) == (_status(StatusEnum.DONE), moved_on)
-        assert (movement.account_id, movement.amount) == (account.id, _EIGHT_HUNDRED)
+        payment = payment_of(after)
+        assert (after.status_id, payment.happened_on) == (_status(StatusEnum.DONE), moved_on)
+        assert (payment.side.account_id, payment.amount) == (account.id, _EIGHT_HUNDRED)
         assert drawn_status(after) == DRAWN_PAID
         assert "st-credit" not in response.get_data(as_text=True)
 
@@ -374,10 +374,10 @@ class TestTheSave:
 
         assert response.status_code == 200
         after = _fresh(row.id)
-        movement = status_seam.covering_movement_of(after)
+        payment = payment_of(after)
         assert after.notes == "Visa statement"
         assert after.status_id == _status(StatusEnum.DONE)
-        assert (movement.account_id, movement.amount) == (card.id, Decimal("805.00"))
+        assert (payment.side.account_id, payment.amount) == (card.id, Decimal("805.00"))
 
 
     def test_a_corrected_day_saves_on_the_card(
@@ -398,10 +398,10 @@ class TestTheSave:
 
         assert response.status_code == 200
         after = _fresh(row.id)
-        movement = status_seam.covering_movement_of(after)
-        assert after.settled_on == day_before
+        payment = payment_of(after)
+        assert payment.happened_on == day_before
         assert after.status_id == _status(StatusEnum.DONE)
-        assert (movement.account_id, movement.amount) == (card.id, _EIGHT_HUNDRED)
+        assert (payment.side.account_id, payment.amount) == (card.id, _EIGHT_HUNDRED)
 
 
 class TestTheMobileCardAndThePlanRow:

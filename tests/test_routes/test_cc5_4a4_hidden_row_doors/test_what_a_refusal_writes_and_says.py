@@ -18,12 +18,11 @@ from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services.transaction_service import (
     settle_amounts_by_key, settle_from_entries, settle_transaction,
 )
 from app.utils.hidden_row import HiddenRow
-from tests._events import planted
+from tests._events import events_of, payment_of, planted, purchases_of
 from tests._test_helpers import amount_basis_for
 from tests.test_services.test_statement_match._builders import a_transaction
 
@@ -204,11 +203,10 @@ class TestARefusedRemovalIsTheListsBanner:
                 "purchase can be added to it, changed or removed"
             ) in body
             assert f'id="entry-list-{envelope_id}"' in body
-            db.session.expire_all()
-            assert db.session.get(TransactionEntry, purchase_id) is not None
+            assert purchase_id in [one.ref for one in purchases_of(envelope)]
 
     def test_a_payment_record_is_named_by_its_row(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A Paid $120.00 Hotel's own payment record, asked to go by a crafted id.
 
@@ -223,9 +221,7 @@ class TestARefusedRemovalIsTheListsBanner:
             )
             _settle(bill, period.start_date)
             bill_id = bill.id
-            record_id = db.session.query(TransactionEntry).filter_by(
-                transaction_id=bill_id,
-            ).one().id
+            record_id = payment_of(bill).ref
 
             response = auth_client.delete(
                 f"/transactions/{bill_id}/entries/{record_id}",
@@ -237,5 +233,4 @@ class TestARefusedRemovalIsTheListsBanner:
             assert "This is the payment record of Hotel" in body
             assert f"Entry {record_id} is" not in body
             assert "record of transaction" not in body
-            db.session.expire_all()
-            assert db.session.get(TransactionEntry, record_id) is not None
+            assert record_id in [one.ref for one in events_of(bill)]

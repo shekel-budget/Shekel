@@ -37,8 +37,9 @@ from app.services.spending_report_service import (
 )
 from app.utils.dates import display_today
 from tests._card_items import held_cash_back_item
+from tests._events import events_of
 from tests.test_routes._statement_forms import form_fields
-from tests.test_routes.test_card_cash_back_redeem import _redeem, _redemptions
+from tests.test_routes.test_card_cash_back_redeem import _redeem, _redemptions, _row_of
 from tests.test_routes.test_card_rewards_card import _card, _period, _posted
 from tests.test_routes.test_grid._helpers import _row_figures
 
@@ -57,9 +58,9 @@ def _redeemed(auth_client, seed_user, seed_periods_today):
     card = _card(seed_user, threshold=None, opening="3.00")
     _posted(seed_user, seed_periods_today, card, "2000.00", today - timedelta(days=3))
     _redeem(auth_client, card, "25.00")
-    (entry,) = _redemptions(card)
-    assert entry.amount == Decimal("-25.00")
-    return card, entry.transaction, _period(seed_periods_today, today)
+    (redemption,) = _redemptions(card)
+    assert redemption.amount == Decimal("-25.00")
+    return card, _row_of(redemption), _period(seed_periods_today, today)
 
 
 def _statement(seed_user, paycheck):
@@ -114,7 +115,7 @@ class TestTheGrid:
         card, row, paycheck = redeemed
         in_this_paycheck = sum(
             (
-                sum(entry.amount for entry in one.entries)
+                sum(moved.amount for moved in events_of(one))
                 for one in db.session.query(Transaction).filter_by(
                     account_id=card.id, pay_period_id=paycheck.id,
                 )
@@ -245,8 +246,8 @@ class TestTheCategoryIsTheItems:
         _posted(seed_user, seed_periods_today, card, "1000.00", before)
         _redeem(auth_client, card, "5.00", before)
         other = [
-            entry.transaction for entry in _redemptions(card)
-            if entry.amount == Decimal("-5.00")
+            _row_of(one) for one in _redemptions(card)
+            if one.amount == Decimal("-5.00")
         ][0]
         assert other.id != row.id
 
@@ -255,7 +256,7 @@ class TestTheCategoryIsTheItems:
 
         item = held_cash_back_item(card.id)
         assert item.category_id == rent.id
-        assert [entry.transaction.category_id for entry in _redemptions(card)] == [
+        assert [_row_of(one).category_id for one in _redemptions(card)] == [
             rent.id, rent.id, rent.id,
         ]
 

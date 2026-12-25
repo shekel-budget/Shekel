@@ -102,8 +102,8 @@ no test suite.
      or current, so it serves that sub-goal, and the reason says what it waits for.
    - That a step of L needs this one does not make it L's: `quill next` hands out what a step needs
      ahead of it, whatever it serves.
-   - A sub-goal's words mean what the rulings and documents on it say: the checkers of Fences made
-     unnecessary are every fence of `docs/audits/fence_census_2026-10-11.md`.
+   - A sub-goal's words mean what the rulings on it say: building and releasing "even when GitHub is
+     down or blocks me" is the whole move off GitHub, step#4358 with its pieces (ruling#6882).
 5. **The Backlog**: every open sub-goal of a goal, active or proposed, can be ticked without it, and
    it is worth building all the same. The reason says what the step is for, so that a later sub-goal
    can find it.

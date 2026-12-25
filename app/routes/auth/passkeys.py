@@ -244,7 +244,7 @@ def passkey_re_confirm():
     Returns:
         A redirect: to the page ``next`` names, else where a sign-in lands the
         account, carrying a known browser's renewed cookie, or back to
-        ``/reauth`` (its ``next`` kept) with the refusal's sentence flashed.
+        ``/reauth`` (its address kept) with the refusal's sentence flashed.
     """
     # Out of the session whatever happens next, so a second submit of the
     # same answer meets no ceremony in flight.
@@ -269,7 +269,9 @@ def passkey_re_confirm():
             ip=request.remote_addr,
         )
         flash(str(refused), "danger")
-        return redirect(url_for("auth.reauth", next=safe_next))
+        return redirect(url_for(
+            "auth.reauth", next=safe_next, pressed=request.args.get("pressed"),
+        ))
     return _complete_re_confirm(
         current_user, safe_next, known=device is not None, checked=None,
         passkey_id=passkey.id,

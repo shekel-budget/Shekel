@@ -184,7 +184,7 @@ class TestRegenerateTakesAStepUp:
             bounced = auth_client.post(
                 _ROUTE, headers={"Referer": "http://localhost/security"},
             )
-            assert bounced.headers["Location"] == "/reauth?next=/security"
+            assert bounced.headers["Location"] == "/reauth?next=/security&pressed=1"
             assert _stored_codes(user_id) == before
 
             confirmed = auth_client.post(bounced.headers["Location"], data={

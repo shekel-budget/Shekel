@@ -311,18 +311,18 @@ class TestFreshLoginRequiredDecorator:
 
     @pytest.mark.parametrize(("method", "asked", "referer", "location"), [
         # A form's POST names the page that holds the form, never itself.
-        ("POST", "/decorated", "http://localhost/form?tab=2", "/reauth?next=/form?tab%3D2"),
+        ("POST", "/decorated", "http://localhost/form?tab=2", "/reauth?next=/form?tab%3D2&pressed=1"),
         # A page names itself, wherever its link was.
         ("GET", "/decorated-page?a=1", "http://localhost/form", "/reauth?next=/decorated-page?a%3D1"),
         # No Referer, another site's, or a page only a POST draws: no ``next``.
-        ("POST", "/decorated", None, "/reauth"),
-        ("POST", "/decorated", "https://evil.com/form", "/reauth"),
-        ("POST", "/decorated", "http://localhost/decorated", "/reauth"),
+        ("POST", "/decorated", None, "/reauth?pressed=1"),
+        ("POST", "/decorated", "https://evil.com/form", "/reauth?pressed=1"),
+        ("POST", "/decorated", "http://localhost/decorated", "/reauth?pressed=1"),
     ])
     def test_the_redirect_names_the_page_the_person_was_on(
         self, method, asked, referer, location,
     ):
-        """``next`` is the page to come back to, and absent where there is none."""
+        """``next`` is the page to come back to, if any; ``pressed`` marks a form's POST."""
         client = self._make_test_app().test_client()
 
         resp = client.open(

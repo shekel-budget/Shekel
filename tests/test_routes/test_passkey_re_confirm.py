@@ -321,6 +321,8 @@ class TestAReConfirm:
         )
 
         assert response.headers["Location"] == "/settings?section=companions"
+        back = auth_client.get(response.headers["Location"]).get_data(as_text=True)
+        assert "Nothing has been changed yet" in back
         assert _lands_on(auth_client.post(deactivate)) == "/settings"
         db.session.expire_all()
         assert db.session.get(User, companion_id).is_active is False
@@ -632,11 +634,13 @@ class TestARefusal:
         assert (record.failed_login_count, record.locked_until) == (2, None)
         assert browser_count(user.id) == 1
 
-    def test_a_refusal_keeps_the_pages_next(self, auth_client, owner):
-        """Sent back to the page it came from, its safe ``next`` still on it."""
-        response = _re_confirm(auth_client, _forger(owner[2]), "?next=%2Fsettings")
+    def test_a_refusal_keeps_the_pages_address(self, auth_client, owner):
+        """Sent back to the page it came from, its ``next`` and ``pressed`` still on it."""
+        response = _re_confirm(
+            auth_client, _forger(owner[2]), "?next=%2Fsettings&pressed=1",
+        )
 
-        assert response.headers["Location"] == "/reauth?next=/settings"
+        assert response.headers["Location"] == "/reauth?next=/settings&pressed=1"
 
 
 class TestTheTries:

@@ -205,7 +205,7 @@ def _render_reauth_form(safe_next: str | None) -> str:
         The rendered ``/reauth`` page.
     """
     return render_template(
-        "auth/reauth.html", next=safe_next,
+        "auth/reauth.html", next=safe_next, pressed=request.args.get("pressed"),
         home=_landing_page(current_user, None),
         passkey_offered=passkey_service.has_passkey(current_user.id),
     )
@@ -281,7 +281,8 @@ def reauth():
     read (:func:`~app.utils.auth_helpers.own_page`), so an attacker cannot
     stage an open redirect via the step-up flow.  ``fresh_login_required``
     writes there the page the user was on, and an owner or a companion comes
-    back to it, to press the button again (step#2174).  With no ``next``, or
+    back to it, to press the button again, told so where a button was pressed
+    (``pressed``, which the page's forms keep; step#2174).  With no ``next``, or
     one that names no page here, as on direct navigation to /reauth, the user
     lands where a finished sign-in lands them (``_landing_page``): an owner on
     the dashboard and a companion on her own page, never on the owner's

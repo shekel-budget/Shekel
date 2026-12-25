@@ -162,7 +162,7 @@ class TestFreshLoginRequiredRedirects:
             # the page the Delete button is on as ``next``.
             assert resp.status_code == 302
             assert resp.headers["Location"] == (
-                f"/reauth?next=/accounts/{account_id}/edit"
+                f"/reauth?next=/accounts/{account_id}/edit&pressed=1"
             )
             # The account must be untouched: the decorator ran before
             # the route body.
@@ -220,7 +220,7 @@ class TestFreshLoginRequiredRedirects:
             # /reauth carrying the page the button is on as ``next``.
             assert resp.status_code == 302
             assert resp.headers["Location"] == (
-                "/reauth?next=/settings?section%3Dcompanions"
+                "/reauth?next=/settings?section%3Dcompanions&pressed=1"
             )
 
     def test_htmx_request_returns_hx_redirect(

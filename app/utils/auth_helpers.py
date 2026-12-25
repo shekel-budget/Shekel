@@ -641,9 +641,10 @@ def fresh_login_required(
 
     Wraps a route handler and redirects to ``/reauth`` (with
     ``?next=`` naming the page the user was on, so the re-confirm
-    returns them to it) when the user's last
-    password verification is older than ``max_age_minutes``, or leaves
-    less than *leaving* of them.  HTMX
+    returns them to it, and ``pressed`` where it was a form they
+    posted, so they are told there that nothing was done) when the
+    user's last password verification is older than
+    ``max_age_minutes``, or leaves less than *leaving* of them.  HTMX
     requests receive a ``204`` (no body) with an ``HX-Redirect``
     header instead of a 302, because htmx swaps response bodies
     rather than following redirects -- a plain redirect would render
@@ -712,14 +713,16 @@ def fresh_login_required(
             # The user must re-authenticate, and comes back to the page
             # they were on: the one this request asked for, or the one
             # holding the form it posted, which the browser names in the
-            # Referer.  The act itself is not repeated: they press again.
-            # With neither a page of Shekel's own there is no ``next``.
-            asked_from = (
-                request.url if request.method == "GET" else request.referrer
-            )
-            return full_page_redirect(
-                url_for("auth.reauth", next=own_page(asked_from)),
-            )
+            # Referer.  With neither a page of Shekel's own there is no
+            # ``next``.  A form's act is not repeated and what was typed
+            # in it is gone, so ``pressed`` has the re-confirm say so.
+            # Both ride the address, so each tab keeps its own.
+            opened = request.method == "GET"
+            return full_page_redirect(url_for(
+                "auth.reauth",
+                next=own_page(request.url if opened else request.referrer),
+                pressed=None if opened else 1,
+            ))
         return wrapper
     return decorator
 

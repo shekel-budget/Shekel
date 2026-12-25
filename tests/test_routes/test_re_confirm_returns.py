@@ -3,7 +3,8 @@
 Every page that holds a button asking a re-confirm, for each role that reaches
 it: the page is opened, the button pressed past the five minutes with the
 Referer a browser sends, the re-confirm finished by password and code, and the
-page opened again where the browser is sent.  The act itself is not repeated.
+page opened again where the browser is sent.  The act itself is not repeated,
+and the page says so.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -15,11 +16,12 @@ import pytest
 from app.extensions import db
 from app.models.account import Account
 from app.models.user import User
+from app.services.auth_service import verify_password
 from app.utils.session_helpers import FRESH_LOGIN_AT_KEY
 from tests._seed_owner_fixtures import SEED_USER_PASSWORD
 from tests._test_helpers import create_savings_account
 from tests._two_factor_sign_in import (
-    SEED_COMPANION_PASSWORD, code_now, two_factor_secret_of,
+    SEED_COMPANION_EMAIL, SEED_COMPANION_PASSWORD, code_now, two_factor_secret_of,
 )
 
 #: Past ``FRESH_LOGIN_MAX_AGE_MINUTES``'s five.
@@ -28,6 +30,9 @@ _STALE = timedelta(minutes=6)
 _COMPANIONS = "/settings?section=companions"
 
 _ADD_A_PASSKEY = "/security/passkeys/add"
+
+#: What the page says where a pressed button asked for the re-confirm.
+_NOTHING_CHANGED = "Nothing has been changed yet"
 
 
 def _make_stale(client):
@@ -133,11 +138,47 @@ class TestTheOwner:
         )
 
         assert landed == page
-        assert auth_client.get(landed).status_code == 200
+        back = auth_client.get(landed)
+        assert back.status_code == 200
+        assert _NOTHING_CHANGED in back.get_data(as_text=True)
         db.session.expire_all()
         companion = db.session.get(User, companion_id)
         assert companion.is_active and companion.has_two_factor
         assert db.session.get(Account, ids["account"]) is not None
+
+    def test_a_typed_password_is_never_taken_for_saved(
+        self, auth_client, seed_user, seed_companion,
+    ):
+        """The edit form comes back empty of it, and says once that nothing was changed.
+
+        Saved again as it stands, the form answers "updated" and keeps the old
+        password, so the page is where the person must learn theirs was not.
+        """
+        companion_id = seed_companion["user"].id
+        page = f"{_COMPANIONS}&edit={companion_id}"
+        _make_stale(auth_client)
+        bounced = auth_client.post(
+            f"/settings/companions/{companion_id}/edit",
+            data={
+                "email": SEED_COMPANION_EMAIL, "display_name": "New Name",
+                "password": "a-new-password", "password_confirm": "a-new-password",
+            },
+            headers={"Referer": f"http://localhost{page}"},
+        )
+
+        landed = _finish_re_confirm(
+            auth_client, bounced, seed_user["user"].id, SEED_USER_PASSWORD,
+        )
+
+        assert landed == page
+        back = auth_client.get(landed).get_data(as_text=True)
+        assert _NOTHING_CHANGED in back
+        assert "New Name" not in back and "a-new-password" not in back
+        assert _NOTHING_CHANGED not in auth_client.get(landed).get_data(as_text=True)
+        db.session.expire_all()
+        companion = db.session.get(User, companion_id)
+        assert companion.display_name == "Companion User"
+        assert verify_password(SEED_COMPANION_PASSWORD, companion.password_hash)
 
     def test_reactivate_returns_to_companions(self, auth_client, seed_user, seed_companion):
         """The button a deactivated companion's row holds."""
@@ -212,7 +253,10 @@ class TestEitherRole:
         landed = _finish_re_confirm(client, bounced, user_id, password)
 
         assert landed == _ADD_A_PASSKEY
-        assert client.get(landed).status_code == 200
+        back = client.get(landed)
+        assert back.status_code == 200
+        # Nothing was pressed that they must press again: the page is open.
+        assert _NOTHING_CHANGED not in back.get_data(as_text=True)
 
     def test_regenerate_returns_to_security(self, person):
         """Back on her own Security page, not on the dashboard that answers a companion 404."""

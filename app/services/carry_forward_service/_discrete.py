@@ -58,12 +58,13 @@ def _move_discrete_rows(ctx: _CarryForwardContext) -> int:
     bumps the counter so any concurrent ORM-level flush against
     the same row fails its ``WHERE version_id = ?`` and surfaces
     as ``StaleDataError`` rather than silently overwriting our
-    batch.  ``synchronize_session="fetch"`` issues a SELECT
-    before the UPDATE to identify affected rows and expires
-    those instances in the session so any later access reads
-    fresh values from the database -- preserving the
-    ``no_autoflush`` invariant that the in-memory state never
-    diverges from the database while the loop runs.
+    batch.  ``synchronize_session="fetch"`` sets the columns an
+    UPDATE wrote on the rows the session holds, and nothing worked
+    out from them: a moved row would go on giving its old
+    paycheck's first day (``row.payday``), and be due then where
+    nobody gave it a day.  So the batch's rows are expired once
+    they have moved, and what is read of one afterwards is read
+    from the database.
 
     Args:
         ctx: The batch's context (:func:`._context._build_carry_forward_context`).
@@ -141,6 +142,8 @@ def _move_discrete_rows(ctx: _CarryForwardContext) -> int:
                 synchronize_session="fetch",
             )
         )
+    for row in ctx.discrete_txns:
+        db.session.expire(row)
     return count
 
 

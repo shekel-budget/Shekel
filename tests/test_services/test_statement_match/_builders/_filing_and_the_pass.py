@@ -46,7 +46,9 @@ from ._ledger_rows import a_transaction
 from ._statement_rows import an_import, a_bank_line
 
 
-def a_one_off_envelope(seed_user, name="Home Improvement", category=None):
+def a_one_off_envelope(
+    seed_user, name="Home Improvement", category=None, due_date=None,
+):
     """Return a Projected envelope the owner made AT THE GRID, through the producer.
 
     The shape plan step ``balance:X-bi-7b`` introduced: a RULE-LESS definition
@@ -60,6 +62,7 @@ def a_one_off_envelope(seed_user, name="Home Improvement", category=None):
         seed_user: The seeded user bundle.
         name: The envelope's name -- the definition's, which the row reads.
         category: The category it files under; Groceries by default.
+        due_date: The day the owner gave it, or ``None``.
 
     Returns:
         The placed :class:`~app.models.transaction.Transaction`.
@@ -79,7 +82,7 @@ def a_one_off_envelope(seed_user, name="Home Improvement", category=None):
             leftover_answer_id=leftover_answer_for(is_envelope=True),
         ),
         period,
-        scenario_id=seed_user["scenario"].id,
+        scenario_id=seed_user["scenario"].id, due_date=due_date,
     )
     db.session.commit()
     return row

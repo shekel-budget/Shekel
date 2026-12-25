@@ -318,7 +318,7 @@ class TestTheExtraPayment:
 
             extra = _send_extra(auth_client, seed_user, card, seed_periods[1], "200.00")
 
-            assert extra.occurs_on == _JAN_16
+            assert extra.due_date == _JAN_16
             assert _price_on(template, _JAN_27, seed_user) == Decimal("600.00")
             assert _price_on(template, _FEB_27, seed_user) == _ZERO
             assert _recurring_row(auth_client) == (
@@ -390,7 +390,7 @@ class TestPayoffRows:
 
             extra = _send_extra(auth_client, seed_user, card, seed_periods[1], "200.00")
 
-            assert extra.occurs_on == _JAN_16
+            assert extra.due_date == _JAN_16
             assert _price_on(template, _JAN_16, seed_user) == Decimal("600.00")
             assert _price_on(template, _JAN_30, seed_user) == _ZERO
 

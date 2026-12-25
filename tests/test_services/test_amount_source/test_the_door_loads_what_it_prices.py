@@ -56,6 +56,7 @@ from tests._test_helpers import (
     add_entry,
     add_txn,
     capture_sql_statements,
+    table_read,
 )
 
 from ._helpers import (
@@ -127,26 +128,24 @@ _DOORS = {
 }
 
 
-_TABLE_READ = re.compile(r"\bFROM ([a-z_]+\.[a-z_]+)")
-
 _TABLE_WRITTEN = re.compile(r"^(UPDATE|INSERT INTO|DELETE FROM) ([a-z_]+\.[a-z_]+)")
 
 
 def _tables(statements):
     """Return the table each captured statement selects from, in order.
 
-    A statement's text up to its ``WHERE`` names what it reads; the ``IN``
-    list after it grows with the set, which is exactly the difference these
-    controls allow.  A write -- a flush of a staged change, which a case
-    asserting no statement exists to catch -- is named by its verb and
-    table, so the message that reports it can render it.
+    The table alone (``table_read``): the ``IN`` list after it grows with
+    the set, which is exactly the difference these controls allow.  A write
+    -- a flush of a staged change, which a case asserting no statement exists
+    to catch -- is named by its verb and table, so the message that reports it
+    can render it.
     """
     found = []
     for text, _params in statements:
         written = _TABLE_WRITTEN.match(text)
         found.append(
             " ".join(written.groups()) if written
-            else _TABLE_READ.search(text).group(1)
+            else table_read(text)
         )
     return found
 

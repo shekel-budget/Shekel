@@ -7,9 +7,9 @@
 from datetime import date
 from typing import ClassVar
 
-from sqlalchemy import ColumnElement, case, func, select
+from sqlalchemy import ColumnElement, case, func, inspect, select
 from sqlalchemy.ext.hybrid import hybrid_property
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import MappedSQLExpression, column_property, declared_attr
 
 from app.extensions import db
 from app.models.pay_period import PayPeriod
@@ -32,6 +32,25 @@ class DueDatedMixin:
     #: A day somebody gave.  NULL says nobody did (ruling#6883), and :attr:`due_date`
     #: answers for it.  A schedule gives every row it makes one.
     stated_due_date = db.Column("due_date", db.Date, nullable=True)
+
+    @declared_attr
+    @classmethod
+    def __payday_as_loaded(cls) -> MappedSQLExpression[date]:
+        """The first day of the paycheck this row names, read in the row's own ``SELECT``.
+
+        Loaded with the row because an undated row asks for it wherever its day is read:
+        fetched on asking, a fold over ten paychecks of plan read ``budget.pay_periods``
+        eleven times (measured 2026-12-24).  :attr:`payday` is its one reader.
+
+        ``correlate_except`` keeps the paycheck the look-up's own, so a query that joins
+        ``budget.pay_periods`` itself does not lend this one its row.
+        """
+        return column_property(
+            select(PayPeriod.start_date)
+            .where(PayPeriod.id == cls.pay_period_id)
+            .correlate_except(PayPeriod)
+            .scalar_subquery()
+        )
 
     @hybrid_property
     def due_date(self) -> date | None:
@@ -59,38 +78,35 @@ class DueDatedMixin:
     def _due_date_in_sql(cls) -> ColumnElement[date | None]:
         """:attr:`due_date` for a query: the same three answers, in the same order.
 
-        The paycheck is read under a name of its own, so a query that joins
-        ``budget.pay_periods`` itself does not lend this one its row.  PostgreSQL's
-        ``GREATEST`` passes over a NULL, so a row off a card takes its payday.
+        PostgreSQL's ``GREATEST`` passes over a NULL, so a row off a card takes its
+        payday.
         """
-        paycheck = aliased(PayPeriod)
-        payday = (
-            select(paycheck.start_date)
-            .where(paycheck.id == cls.pay_period_id)
-            .scalar_subquery()
-        )
         return func.coalesce(
             cls.stated_due_date,
             case((
                 getattr(cls, cls._definition_key).is_not(None),
-                func.greatest(payday, cls.on_card_from),
+                func.greatest(cls.payday, cls.on_card_from),
             )),
         )
 
-    @property
+    @hybrid_property
     def payday(self) -> date:
         """The first day of the paycheck this row is in NOW.
 
-        ``row.pay_period`` keeps naming the old paycheck after
-        ``row.pay_period_id`` is written, until the row is expired, and the doors
-        that move a row ask what it takes in its new one before that: so it is
-        read only where it still names the column's, and the column's is fetched
-        where it does not.  Read through the row first because the row then HOLDS
-        its paycheck: the session keeps no hold of its own, and a page asking
-        each row several times fetched one paycheck once a question (the grid's
-        141 statements were 181, measured 2026-12-24 with every item changed).
+        The day loaded with the row answers for a saved row still in the paycheck it was
+        loaded in, since a paycheck's first day is never edited.  A row whose
+        ``pay_period_id`` was just written, and one not saved yet, fetch the paycheck
+        they name: the doors that move a row ask what it takes in its new one before
+        they save it.  A bulk ``UPDATE`` of the column writes past the row, so a door
+        that makes one expires the rows it moved
+        (``carry_forward_service._discrete._move_discrete_rows``).
         """
-        period = self.pay_period
-        if period is None or period.id != self.pay_period_id:
-            period = db.session.get(PayPeriod, self.pay_period_id)
-        return period.start_date
+        if inspect(self).attrs.pay_period_id.history.has_changes():
+            return db.session.get(PayPeriod, self.pay_period_id).start_date
+        return self.__payday_as_loaded
+
+    @payday.inplace.expression
+    @classmethod
+    def _payday_in_sql(cls) -> ColumnElement[date]:
+        """:attr:`payday` for a query: the column loaded with the row."""
+        return cls.__payday_as_loaded

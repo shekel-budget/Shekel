@@ -219,6 +219,7 @@ class TestTheReCutCheckStillRefuses:
         with app.app_context():
             txn = add_txn(
                 _db.session, seed_user, seed_periods[0], "Haircut", "35.00",
+                due_date=seed_periods[0].start_date,
             )
             _db.session.commit()
             with pytest.raises(exc.IntegrityError) as raised:
@@ -250,6 +251,7 @@ class TestTheUpgradeRefuses:
         with app.app_context():
             txn = add_txn(
                 _db.session, seed_user, seed_periods[0], "Haircut", "35.00",
+                due_date=seed_periods[0].start_date,
             )
             _db.session.commit()
             run_migration_callable(_MIGRATION.downgrade, _db.session)
@@ -269,6 +271,7 @@ class TestTheUpgradeRefuses:
         with app.app_context():
             txn = add_txn(
                 _db.session, seed_user, seed_periods[0], "Haircut", "35.00",
+                due_date=seed_periods[0].start_date,
             )
             xfer = _generated_transfer(seed_user, seed_periods)
             run_migration_callable(_MIGRATION.downgrade, _db.session)

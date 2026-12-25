@@ -635,6 +635,18 @@ def require_a_due_date_again(db_session):
     )
 
 
+def let_a_due_date_be_empty(db_session):
+    """Run ``e5a91c7d3f28``'s upgrade: the due dates the app filled in are cleared.
+
+    Args:
+        db_session: The test ``db.session``, :func:`require_a_due_date_again` having run
+            on it.  Committed.
+    """
+    run_migration_callable(
+        load_migration_module(_EMPTY_DUE_DATE_REVISION_FILE).upgrade, db_session,
+    )
+
+
 def step_down_through_the_old_credit_drop(db_session):
     """Run the downgrades of ``41dcb2a1f33f`` and ``b7bf7238c785``: the old Credit shape back, empty.
 

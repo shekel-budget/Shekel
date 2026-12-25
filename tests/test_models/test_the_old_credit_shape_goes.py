@@ -219,6 +219,7 @@ class TestTheUpgradeRefuses:
         with app.app_context():
             source = add_txn(
                 db.session, seed_user, seed_periods[0], "Groceries", "800.00",
+                due_date=seed_periods[0].start_date,
             )
             payback = plant_old_credit(source)
             db.session.commit()
@@ -232,6 +233,7 @@ class TestTheUpgradeRefuses:
         with app.app_context():
             envelope = add_txn(
                 db.session, seed_user, seed_periods[0], "Groceries", "100.00",
+                due_date=seed_periods[0].start_date,
             )
             db.session.commit()
             entry_id = db.session.execute(text(
@@ -254,7 +256,10 @@ class TestTheUpgradeRefuses:
     def test_with_neither_the_upgrade_runs(self, app, seed_user, seed_periods):
         """THE CONTROL: the same rows unflagged and unlinked, and the drops run."""
         with app.app_context():
-            add_txn(db.session, seed_user, seed_periods[0], "Groceries", "800.00")
+            add_txn(
+                db.session, seed_user, seed_periods[0], "Groceries", "800.00",
+                due_date=seed_periods[0].start_date,
+            )
             db.session.commit()
             _upgrade()
             assert _catalog() == _ABOVE
@@ -265,7 +270,10 @@ def _stage_transaction(seed_user, seed_periods, category_id):
 
     Deleted, it still holds the key, which ``SET NULL`` would rewrite.
     """
-    row = add_txn(db.session, seed_user, seed_periods[0], "Old payback", "45.00")
+    row = add_txn(
+        db.session, seed_user, seed_periods[0], "Old payback", "45.00",
+        due_date=seed_periods[0].start_date,
+    )
     db.session.commit()
     db.session.execute(text(
         "UPDATE budget.transactions SET category_id = :cat, is_deleted = true "

@@ -104,6 +104,8 @@ class TestAOneOffCarriedForward:
                 seed_periods[0].id, seed_periods[1].id, seed_user["scenario"].id,
                 balance_ctx=BalanceContext.build(seed_user["user"].id),
             )
+            # Before the commit too, for what the batch goes on to read.
+            assert row.due_date == target_start
             db.session.commit()
 
             db.session.expire_all()

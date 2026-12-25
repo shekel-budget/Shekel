@@ -33,7 +33,9 @@ from app.services.statement_match._rules import is_inflow
 from tests._test_helpers import (
     create_account_of_type,
     leave_a_kept_payment,
+    let_a_due_date_be_empty,
     make_cadence_rule,
+    require_a_due_date_again,
     resolved_amount,
     is_an_envelope,
 )
@@ -136,7 +138,11 @@ class TestTheUpgrade:
     def test_they_are_what_the_import_writes_now(
         self, app, db, seed_user, card, books,
     ):
-        """The same two lines on a second card, through the door: equal, column for column."""
+        """The same two lines on a second card, through the door: equal, column for column.
+
+        Once ``e5a91c7d3f28`` has cleared the payday this revision gave its row, which
+        the import no longer states (step#6536).
+        """
         with app.app_context():
             other = create_account_of_type(
                 seed_user, db.session, "Credit Card", "Other Card",
@@ -153,6 +159,8 @@ class TestTheUpgrade:
             ]
 
             _run(_MIGRATION.upgrade)
+            require_a_due_date_again(db.session)
+            let_a_due_date_be_empty(db.session)
 
             assert [_written(entry_id) for entry_id in books["payments"]] == [
                 _written(entry_id) for entry_id in imported

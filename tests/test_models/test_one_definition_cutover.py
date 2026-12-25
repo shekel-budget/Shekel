@@ -207,13 +207,14 @@ def _plant_bare(  # pylint: disable=too-many-arguments
 
 def _one_off(seed_user, period, *, name="Kayla's Kindle", amount="162.25",
              **flags):
-    """Place a one-off's row through the producer, committed."""
+    """Place a one-off's row, due on its paycheck's first day as each then was, committed."""
     row = one_off_row_of(
         period, name=name, amount=Decimal(amount),
         user_id=seed_user["user"].id, account_id=seed_user["account"].id,
         scenario_id=seed_user["scenario"].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-        category_id=seed_user["categories"]["Groceries"].id, **flags,
+        category_id=seed_user["categories"]["Groceries"].id,
+        due_date=period.start_date, **flags,
     )
     db.session.commit()
     return row

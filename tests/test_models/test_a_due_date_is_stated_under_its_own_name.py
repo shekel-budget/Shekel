@@ -26,6 +26,7 @@ from app.services.one_time_transfer import (
 )
 from app.services.pay_calendar import calendar_for
 from tests._test_helpers import (
+    capture_sql_statements,
     create_savings_account,
     create_transfer,
     one_off_row_of,
@@ -173,3 +174,33 @@ def test_the_payday_follows_a_move_before_it_is_saved(rows, seed_periods, model)
     row.pay_period_id = seed_periods[1].id
 
     assert row.payday == seed_periods[1].start_date
+
+    _db.session.flush()
+
+    assert row.payday == seed_periods[1].start_date
+
+
+def test_a_row_not_saved_yet_has_the_payday_of_the_paycheck_it_names(
+    app, seed_user, seed_periods,
+):
+    """A door asks what a row it is about to add would show."""
+    with app.app_context():
+        row = Transaction(
+            user_id=seed_user["user"].id, pay_period_id=seed_periods[1].id,
+        )
+
+        assert row.payday == seed_periods[1].start_date
+
+
+@_BOTH_TABLES
+def test_the_day_shown_costs_no_statement_of_its_own(rows, seed_periods, model):
+    """It comes with the row, so a page of undated rows asks for none of their paychecks."""
+    rows[model].stated_due_date = None
+    _db.session.commit()
+    row_id = rows[model].id
+    _db.session.expunge_all()
+    row = _db.session.get(model, row_id)
+
+    shown, statements = capture_sql_statements(lambda: row.due_date)
+
+    assert (shown, statements) == (seed_periods[0].start_date, [])

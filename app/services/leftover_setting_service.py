@@ -34,7 +34,6 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from sqlalchemy import or_
-from sqlalchemy.orm import contains_eager
 
 from app import ref_cache
 from app.enums import LeftoverAnswerEnum
@@ -170,7 +169,6 @@ def _turned_rows(
     rows = (
         db.session.query(Transaction)
         .join(PayPeriod, PayPeriod.id == Transaction.pay_period_id)
-        .options(contains_eager(Transaction.pay_period))
         .filter(
             Transaction.template_id == definition.id,
             Transaction.is_deleted.is_(False),
@@ -353,7 +351,6 @@ def _refuse_a_bill_where_an_envelope_holds(
     latest_first = (
         db.session.query(Transaction)
         .join(PayPeriod, PayPeriod.id == Transaction.pay_period_id)
-        .options(contains_eager(Transaction.pay_period))
         .filter(
             Transaction.template_id == definition.id,
             Transaction.is_deleted.is_(False),

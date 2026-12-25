@@ -52,6 +52,7 @@ def _row_of(xfer) -> DefinitionRow:
         due_date=xfer.due_date,
         period_start=xfer.pay_period.start_date,
         to_account_id=xfer.to_account_id,
+        series_number=xfer.series_number,
     )
 
 
@@ -150,6 +151,7 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
             template=template, due_date=date(2026, 2, 1),
             period_start=seed_periods[0].start_date,
             to_account_id=savings.id,
+            series_number=None,
         )
 
         with pytest.raises(AmountUnresolvable, match="price series holds NO FIRST PRICE") as caught:
@@ -185,6 +187,7 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         row = DefinitionRow(
             template=template, due_date=jan_16, period_start=jan_16,
             to_account_id=card.id,
+            series_number=None,
         )
 
         with pytest.raises(AmountUnresolvable) as caught:

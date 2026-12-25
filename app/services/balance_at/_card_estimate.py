@@ -558,13 +558,14 @@ def _first_occurrence_after(
     """
     if resolved is None:
         return None
-    return next(
+    first = next(
         dropwhile(
-            lambda occurrence: occurrence <= day,
+            lambda occurrence: occurrence.day <= day,
             occurrences(resolved, calendar, through=CALENDAR_DATE_MAX),
         ),
         None,
     )
+    return None if first is None else first.day
 
 
 def _dated_on(unwritten: UnwrittenOccurrence) -> date:

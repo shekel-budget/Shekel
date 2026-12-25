@@ -10,7 +10,8 @@ it differs from the item's setting (step#6530, ``docs/design/envelopes.md`` sect
 (:class:`~app.models.leftover_answer_change.LeftoverAnswerChange`): the choice is
 about the money in that paycheck, so when the paycheck goes the choice has no
 subject and goes with it.  The doors that remove paychecks ask first
-(:mod:`app.services.pay_period_gates`).
+(:mod:`app.services.pay_period_gates`), and a rebuild, which keeps the bill, makes the
+same choice for the paycheck the bill goes to (a Decision on step#5216).
 
 **It is not a column of the row** (step#6530's Decision): two rows of one item in one
 paycheck would each hold an answer about the same money, and a choice would travel

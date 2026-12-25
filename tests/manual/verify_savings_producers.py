@@ -1,10 +1,10 @@
 """Dump every figure the /savings producer package answers, for a HEAD-vs-post diff.
 
 Added at plan step X-t (2026-07-28) and kept, because the three steps after it
-(X-u, X-v, X-w) all change these same producers.  ``tests/manual/verify_balance_baseline.py`` reads
-the ``balance_at`` seam DIRECTLY, so for a step whose whole surface is ABOVE the
-seam -- the savings-dashboard package, its serializers, and the dashboard debt
-track -- it is byte-identical whatever the step did.  A free pass that reads as
+(X-u, X-v, X-w) all change these same producers.  ``verify_balance_baseline.py``
+(deleted at task#6487) read the ``balance_at`` seam DIRECTLY, so for a step whose
+whole surface is ABOVE the seam -- the savings-dashboard package, its serializers,
+and the dashboard debt track -- it was byte-identical whatever the step did.  A free pass that reads as
 proof.  This dumps the layer that step actually changes:
 
 * ``compute_dashboard_data`` in full: every per-account projection field (the
@@ -59,9 +59,10 @@ test.
 This used to say to run it against BOTH ``shekel`` and ``shekel_f3_final``,
 which carried different account sets.  **They converged** (measured 2026-08-07:
 identical nine accounts, one transaction apart) -- ``shekel`` was re-cloned from
-production and ``shekel_f3_final`` refreshed from it.  See
-``verify_balance_baseline.py`` for why a genuinely DIFFERENT second dataset is
-still worth building when a step is data-shape-sensitive.
+production and ``shekel_f3_final`` refreshed from it.  A genuinely DIFFERENT
+second dataset is still worth building when a step is data-shape-sensitive: give
+it an account the other lacks, or a kind the other has no instance of.  A figure
+only one dataset holds is invisible to a harness that sees one shape twice.
 
 It answers "did anything move", never "is the answer right": two figures
 identical here can both be wrong (finding N-69).  A step's PROOF is its firing
@@ -93,10 +94,9 @@ from decimal import Decimal
 
 # Python puts the SCRIPT's own directory on ``sys.path``, not the working
 # directory, so ``app`` is not importable when this is run as
-# ``.venv/bin/python tests/manual/verify_savings_producers.py`` -- the same
-# bootstrap its sibling ``verify_balance_baseline.py`` carries, and for the same
-# reason: this loads the app in-process because the figures it dumps are
-# PRODUCER calls, not a rendered page.
+# ``.venv/bin/python tests/manual/verify_savings_producers.py``: this loads the
+# app in-process because the figures it dumps are PRODUCER calls, not a rendered
+# page.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
 # Pylint: ``wrong-import-position`` -- these must follow the path bootstrap
@@ -198,7 +198,7 @@ def _balances(ad, seam_maps):
     Plan step X-w folded the dense map onto the projection, which means the
     three NARROW producers now carry one their consumers do not read -- and this
     file dumped every projection field EXCEPT this one, while
-    ``verify_balance_baseline.py`` never runs this package at all.  So a defect
+    ``verify_balance_baseline.py`` never ran this package at all.  So a defect
     confined to ``AccountProjection.balances`` on a narrow-producer path was
     invisible to BOTH instruments: exactly Section 8's "a census and a gate can
     be blind the same way, and then they confirm each other".

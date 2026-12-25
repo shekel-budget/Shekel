@@ -7,6 +7,7 @@ from datetime import date
 from app.enums import BusinessDayShiftEnum, PeriodPlacementEnum, RecurrenceUnitEnum
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import (
+    FIRST_PLACE_IN_LINE,
     NEVER_ENDS,
     Closing,
     DerivedStop,
@@ -37,6 +38,7 @@ def resolved_value(
     nominal_day: int | None = None,
     max_per_month: int | None = None,
     weekday_reading: WeekdayReading | None = None,
+    starts_at_place: int = FIRST_PLACE_IN_LINE,
 ) -> ResolvedRecurrence:
     """Return a two-axis value stated directly, bypassing ``resolve``.
 
@@ -72,6 +74,9 @@ def resolved_value(
             ``None`` for none.
         weekday_reading: How the first occurrence is read by its weekday
             (plan step R8-c), or ``None`` for its day of the month.
+        starts_at_place: The place in the schedule's line the first
+            occurrence holds (step#5216).  Defaults to the line's first, the
+            only place ``resolve`` answers until the rule stores one.
 
     Returns:
         The :class:`~app.services.recurrence.ResolvedRecurrence`.
@@ -80,6 +85,7 @@ def resolved_value(
         interval_n=interval_n,
         unit=unit,
         starts_on=starts_on,
+        starts_at_place=starts_at_place,
         placement=placement,
         shift=shift,
         closing=Closing(authored=end_bound, derived=derived),
@@ -102,7 +108,10 @@ def dates_through(
     Returns:
         The occurrence dates, ascending.
     """
-    return list(occurrences(resolved, calendar, through=through))
+    return [
+        occurrence.day
+        for occurrence in occurrences(resolved, calendar, through=through)
+    ]
 
 
 def placed_indices(

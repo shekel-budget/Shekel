@@ -39,7 +39,10 @@ from app.exceptions import (
 from app.enums import StatusEnum
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
-from app.routes._period_population import populate_new_periods
+from app.routes._period_population import (
+    bring_rows_into_line,
+    populate_new_periods,
+)
 from app.services import pay_period_admin, pay_period_write, pay_schedule_service
 from app.services.ledger_lines import linked_key
 from app.services.pay_rhythm import FixedDays
@@ -108,10 +111,11 @@ def _index_set(user_id):
 
 
 def _regenerate_and_populate(user_id, **kwargs):
-    """Run BOTH halves of a regenerate, exactly as the route does.
+    """Run every part of a regenerate, exactly as the route does.
 
-    ``regenerate_pay_periods`` truncates and records the rebuilt tail;
-    ``populate_new_periods`` opens the generate pass afterwards and fills it.
+    ``regenerate_pay_periods`` rebuilds the tail and moves the bills it keeps;
+    ``populate_new_periods`` opens the generate pass afterwards and fills it, and
+    ``bring_rows_into_line`` runs the unedited pass over the whole schedule.
     Ruling **R-R38**: the pass may only be opened above the service layer, and
     only after the write.
 
@@ -139,6 +143,7 @@ def _regenerate_and_populate(user_id, **kwargs):
     new_periods = pay_period_admin.regenerate_pay_periods(user_id, **kwargs,
                   )
     populate_new_periods(user_id, new_periods)
+    bring_rows_into_line(user_id)
     return new_periods
 
 
@@ -347,7 +352,7 @@ class TestRegenerateWhenTheWholeScheduleIsRebuildable:
 
         ``pay_period_gates.regenerate_keep_through_period`` answers ``None``
         here -- the rebuildable tail starts at the very first period -- and
-        ``pay_period_gates.gate_deletable_tail`` reads that as "delete every
+        ``pay_period_gates.gate_unlocked_tail`` reads that as "delete every
         one".  The empty state is transient inside the one transaction: the
         fresh schedule is generated before this call returns, so no committed
         state is ever period-less.
@@ -385,7 +390,7 @@ class TestRegenerateWhenTheWholeScheduleIsRebuildable:
 
         The other arm: the loop finds no not-yet-started unlocked period and
         falls through to the LAST one, which
-        ``pay_period_gates.gate_deletable_tail`` then selects nothing after.
+        ``pay_period_gates.gate_unlocked_tail`` then selects nothing after.
         The docstring has always claimed this "degrades to an append from
         ``new_start_date``"; nothing asserted it.
 
@@ -525,10 +530,12 @@ class TestACorrectionLocksNothing:
     ):
         """An account's and a loan's openings dated 07-11 in the 07-10 paycheck.
 
-        Rebuilt weekly from 06-26: 06-26, 07-03, 07-10, 07-17.  The old 07-10
+        Rebuilt weekly from 06-27: 06-27, 07-04, 07-11, 07-18.  The old 07-10
         paycheck goes (its row, so its id), and the worked-out line files by
         its day in the new one covering 07-11, with every per-key total
-        unchanged.  Before task#2777 the lock kept that paycheck, so
+        unchanged.  *From 06-26 the rebuild records 07-10 again, which has been
+        the same paycheck with the same id since task#5692, so nothing would
+        re-file.*  Before task#2777 the lock kept that paycheck, so
         the rebuilt tail began after it.
         """
         with app.app_context():
@@ -554,12 +561,12 @@ class TestACorrectionLocksNothing:
             assert totals[(scenario, linked_key(loan))] == Decimal("-20000.00")
 
             rebuilt = pay_period_admin.regenerate_pay_periods(
-                user_id, new_start_date=date(2026, 6, 26), num_periods=4,
+                user_id, new_start_date=date(2026, 6, 27), num_periods=4,
                 rhythm=rhythm_of(7),
             )
             db.session.commit()
 
-            covering = next(p for p in rebuilt if p.start_date == date(2026, 7, 10))
+            covering = next(p for p in rebuilt if p.start_date == date(2026, 7, 11))
             assert covering.id != old_id
             assert openings_filed_in(db.session, user_id, day) == {covering.id}
             assert worked_out_totals(db.session, user_id) == totals
@@ -574,7 +581,7 @@ class TestRegenerateResolvesItsFactsOnce:
     independent reads of "today" and TWO independent lock classifications:
     ``_regenerate_keep_through_period`` read ``date.today()`` for its
     not-yet-started test and again inside the classify it ran over the whole
-    schedule, and ``_gate_deletable_tail`` classified the tail separately with a
+    schedule, and ``gate_unlocked_tail`` classified the tail separately with a
     third.  Nothing was wrong on the day, because a period cannot become
     historical between two statements of one transaction -- but that is an
     argument from timing rather than from construction, and it is the shape

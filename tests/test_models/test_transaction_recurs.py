@@ -28,6 +28,7 @@ from tests._test_helpers import (
     make_expense_template,
     one_off_row_of,
 )
+from tests._test_helpers import clear_the_schedule
 
 
 def _row_fields(seed_user, period):
@@ -69,17 +70,17 @@ class TestTheDefinitionAnswers:
             assert template.recurs is False
 
     def test_clearing_the_rule_flips_the_answer(self, app, db, seed_user):
-        """The edit door's clear (dis-associate; delete-orphan) is read live.
+        """A cleared schedule (``clear_the_schedule``) is read live.
 
-        A cleared cadence is the one way a rule-less transaction definition
-        holds rows today, so the answer must follow the rule as it stands and
-        never a cached reading of it.
+        A definition's rule can go after the definition was read, so the
+        answer must follow the rule as it stands and never a cached reading
+        of it.
         """
         with app.app_context():
             template = make_expense_template(db.session, seed_user)
             db.session.commit()
             assert template.recurs is True
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             db.session.commit()
             db.session.expire_all()
             assert db.session.get(TransactionTemplate, template.id).recurs is False
@@ -123,7 +124,7 @@ class TestTheRowDelegates:
         with app.app_context():
             template = make_expense_template(db.session, seed_user)
             row = generate_row_of(template, seed_periods_today[0])
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             db.session.commit()
             db.session.expire_all()
             row = db.session.get(Transaction, row.id)

@@ -1,13 +1,13 @@
 {% extends "recurrence_conflict_chooser.html" %}
 
-{# The conflict chooser, asking about a change of a card payment's dates (plan
-   step credit_card:CC-6).  Two doors ask it.  A change of the card's terms
-   (ruling#2671: "When you change the card's terms, the unpaid payments
-   move to the new dates.  If you had typed over one of them, the app asks you
-   first.").  And a switch of the card's payment between payoff rows each
-   payday and a payment scheduled with the card company on each statement's
-   due date (task#2679), which moves the payments the same way.  Nothing
-   has been saved when this renders.
+{# The conflict chooser, asking about a switch of a card's payment between
+   payoff rows each payday and a payment scheduled with the card company on
+   each statement's due date (plan step credit_card:CC-6, task#2679).  Nothing
+   has been saved when this renders.  A change of the card's terms asks nothing
+   (routes/card/_terms_follow).
+
+   It asks about the payments the switch moves: those in today's paycheck and
+   later ones whose date the new repeat does not name.
 
    A DELETED payment gets no choice, only a sentence: its date is not one of
    the payment's dates any more, so the new date gets a payment whichever way
@@ -25,9 +25,9 @@
 
 {% block chooser_lead %}
 <p>
-  {{ change_sentence }} Your unpaid payments move to {{ new_dates }}. You
-  changed the ones below yourself, so nothing has been saved yet: look over
-  each one, then choose Apply or cancel.
+  {{ change_sentence }} Your unpaid payments in this paycheck and later ones
+  move to {{ new_dates }}. You changed the ones below yourself, so nothing has
+  been saved yet: look over each one, then choose Apply or cancel.
 </p>
 {% endblock chooser_lead %}
 
@@ -36,6 +36,10 @@
 {% endblock bulk_actions %}
 
 {% block follow_all_label %}Move all to {{ new_dates }}{% endblock follow_all_label %}
+
+{# Every payment asked about is off the new repeat's dates, which is what the page is
+   about, so no row says it. #}
+{% block choice_mark %}{% endblock choice_mark %}
 
 {% block choice_name %}<span class="small ms-1">{{ choice.name }}</span>{% endblock choice_name %}
 
@@ -51,14 +55,27 @@
 
 {% block chooser_note %}
 <ul class="text-muted small">
-  {% if choices | rejectattr("is_deleted_conflict") | list %}
+  {#- A payment only moved to another paycheck has no amount its owner typed
+      (ShownAmount), so none is spoken of as kept or dropped. #}
+  {%- set live = choices | rejectattr("is_deleted_conflict") | list %}
+  {%- set typed = live | selectattr("amount.is_its_own") | list %}
+  {%- set all_typed = typed|length == live|length %}
+  {% if live %}
   <li>
-    Keep: this payment stays on its date for the amount you typed, and
+    Keep: this payment stays on its date for the amount
+    {{ 'you typed' if all_typed else 'shown' }}, and
     {{ new_date }} gets a payment of its own as well.
   </li>
   <li>
-    Move: the amount you typed is dropped, and the payment on
-    {{ new_date }} takes this one's place.
+    Move:
+    {% if typed %}{{ 'the' if all_typed else 'any' }} amount you typed is dropped, and{% endif %}
+    the payment on {{ new_date }} takes this one's place.
+  </li>
+  {% endif %}
+  {% if not all_typed %}
+  <li>
+    Marked "once saved": you typed no amount for that payment, so it can still
+    change. That is what it comes to today.
   </li>
   {% endif %}
   {% if choices | selectattr("is_deleted_conflict") | list %}

@@ -51,18 +51,28 @@ from app.utils.dates import CALENDAR_DATE_MAX
 class OccurrencePlacement:
     """One occurrence of a rule, and the pay period it lands in.
 
-    **Two fields, because there is one fact to state.**  This carried a third
-    until plan step C2-b2 -- a ``PlacementOutcome`` naming WHICH of two "no
-    period" answers a ``None`` was, with a ``__post_init__`` refusing a value
-    whose two fields disagreed.  The derived calendar tiles its covered span,
-    so the SCHEDULE GAP half of that distinction stopped being constructible
-    and the remaining member said only what :attr:`period` already said.  A
-    fact stated twice needs a reconciler; a fact stated once does not, so the
-    check went with the field rather than being kept passing.
+    **No field says why a period is absent, because there is one fact to
+    state.**  This carried a ``PlacementOutcome`` until plan step C2-b2,
+    naming WHICH of two "no period" answers a ``None`` was, with a
+    ``__post_init__`` refusing a value whose two fields disagreed.  The
+    derived calendar tiles its covered span, so the SCHEDULE GAP half of that
+    distinction stopped being constructible and the remaining member said
+    only what :attr:`period` already said.  A fact stated twice needs a
+    reconciler; a fact stated once does not, so the check went with the field
+    rather than being kept passing.
+
+    **The occurrence's place in its schedule's line rides beside its date
+    since step#5216** (ruling#5682): the walk's
+    :class:`~._occurrence.Occurrence` laid flat, because a placement's
+    readers read the date, and the place is the occurrence's identity, what
+    the owner's acts on it belong to.
 
     Attributes:
         occurrence: The date the cadence names.  For the ``PERIOD`` unit this
-            is the paycheck's own payday; see the module docstring.
+            is the paycheck's own payday, or the day typed for the first; see
+            the module docstring.
+        place_in_line: Its place in the schedule's line, 1st, 2nd, 3rd...
+            (:attr:`~._occurrence.Occurrence.place_in_line`).
         period: The pay period the row lives in, or ``None`` when the SAVED
             schedule does not reach this occurrence, on either side.  ``None`` is a real
             answer, not an error, and it is ORDINARY -- see the module
@@ -70,6 +80,7 @@ class OccurrencePlacement:
     """
 
     occurrence: date
+    place_in_line: int
     period: DerivedPeriod | None
 
 
@@ -302,6 +313,31 @@ def occurrence_placements(
     )
 
 
+def books_admit(
+    resolved: ResolvedRecurrence, calendar: PayCalendar, occurrence: date,
+) -> bool:
+    """Return whether *occurrence*'s row would land where the app keeps books.
+
+    :func:`projected_occurrence_placements`' test asked of one date, for a reader looking
+    for the first date a definition can pay (``loan_payment_line``) rather than for its rows.
+
+    Args:
+        resolved: The recurrence, carrying its books floor.
+        calendar: The owner's pay-period schedule.
+        occurrence: One of the dates *resolved* names.
+
+    Returns:
+        ``True`` when both walks keep it: its row falls after the books open, or no
+        paycheck holds it (:func:`_lands_inside_the_books`).
+    """
+    return _lands_inside_the_books(resolved, OccurrencePlacement(
+        occurrence=occurrence,
+        # Which place the date holds decides nothing about the books.
+        place_in_line=resolved.starts_at_place,
+        period=_searches(calendar, resolved.placement).projecting(occurrence),
+    ))
+
+
 def _placements(
     resolved: ResolvedRecurrence,
     calendar: PayCalendar,
@@ -357,7 +393,7 @@ def _walk(
 
     Returns:
         One :class:`OccurrencePlacement` per named occurrence, ascending by
-        date; empty for a schedule with no periods.
+        date and by place; empty for a schedule with no periods.
     """
     _require_generable(resolved)
     horizon = calendar.horizon()
@@ -365,7 +401,11 @@ def _walk(
         return ()
     window_end = horizon if through is None else through
     return tuple(
-        OccurrencePlacement(occurrence=occurrence, period=search(occurrence))
+        OccurrencePlacement(
+            occurrence=occurrence.day,
+            place_in_line=occurrence.place_in_line,
+            period=search(occurrence.day),
+        )
         for occurrence in occurrences(resolved, calendar, through=window_end)
     )
 
@@ -455,7 +495,7 @@ def _lands_inside_the_books(
     if floor is None or placement.period is None:
         return True
     return books_hold(
-        floor, resolved.books_day(placement.occurrence, placement.period).day,
+        floor, resolved.books_day(placement).day,
     )
 
 
@@ -624,13 +664,17 @@ def paydays_taken(
             here rather than on the first payday read.
     """
     search = _searches(calendar, resolved.placement).payday
-    taken = map(search, occurrences(resolved, calendar, through=CALENDAR_DATE_MAX))
+    taken = (
+        search(occurrence.day)
+        for occurrence in occurrences(resolved, calendar, through=CALENDAR_DATE_MAX)
+    )
     return (payday for payday in taken if payday is not None)
 
 
 __all__ = [
     "BooksWalk",
     "OccurrencePlacement",
+    "books_admit",
     "occurrence_placements",
     "occurrence_walk",
     "paydays_taken",

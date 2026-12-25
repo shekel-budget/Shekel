@@ -8,7 +8,7 @@ import pytest
 
 from app.extensions import db
 from app.routes._recurrence_form_refusals import LOAN_PAYMENT_BOUND_IS_DERIVED
-from app.schemas.validation import end_bound_before_start_message
+from app.services.recurrence import end_bound_before_start_message
 from tests._test_helpers import make_loan_payment_template
 
 from ._helpers import (

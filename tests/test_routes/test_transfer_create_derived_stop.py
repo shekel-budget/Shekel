@@ -47,7 +47,7 @@ from app.routes._loan_destination import (
     loan_destination_locks,
 )
 from app.schemas.validation import RECURRENCE_NEEDS_A_START
-from app.schemas.validation import end_bound_before_start_message
+from app.services.recurrence import end_bound_before_start_message
 from tests._test_helpers import (
     cadence_payload,
     create_account_of_type,

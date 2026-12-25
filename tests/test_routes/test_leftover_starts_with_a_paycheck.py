@@ -15,13 +15,17 @@ from app.enums import LeftoverAnswerEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
-from app.routes.templates._leftover import NOT_ONE_OF_YOUR_PAYCHECKS
+from app.routes._leftover_answer import NOT_ONE_OF_YOUR_PAYCHECKS
 from app.services import carry_forward_service
 from app.services.balance_at import BalanceContext
 from app.utils.dates import day_with_year_if_not_this
 from tests import _events
 from tests._seed_owner_fixtures import build_periods_today
-from tests._test_helpers import generate_row_of, make_expense_template
+from tests._test_helpers import (
+    clear_the_schedule,
+    generate_row_of,
+    make_expense_template,
+)
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_one_off_row_doors._helpers import _card, _placed, _submit
 
@@ -380,7 +384,7 @@ class TestAOneTimeItemsCard:
             template, (first, later) = _groceries(
                 seed_user, [seed_periods_today[2], seed_periods_today[5]],
             )
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             db.session.commit()
 
             resp = _submit(auth_client, later, leftover_answer_id=_id(_UNPAID))
@@ -400,7 +404,7 @@ class TestAOneTimeItemsCard:
             template, (first, later) = _groceries(
                 seed_user, [seed_periods_today[2], seed_periods_today[5]],
             )
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             db.session.commit()
             _submit(auth_client, later, leftover_answer_id=_id(_UNPAID))
 
@@ -426,7 +430,7 @@ class TestAOneTimeItemsCard:
             template, (first, later) = _groceries(
                 seed_user, [seed_periods_today[2], seed_periods_today[5]],
             )
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             db.session.commit()
             _submit(auth_client, later, leftover_answer_id=_id(_UNPAID))
 

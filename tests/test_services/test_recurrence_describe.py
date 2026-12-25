@@ -40,6 +40,7 @@ from app.services.recurrence import (
     DERIVED_STOP_KINDS,
     EMPTY,
     END_BOUND_KINDS,
+    FIRST_PLACE_IN_LINE,
     INDEFINITE,
     NEVER_ENDS,
     ClosesOn,
@@ -59,12 +60,17 @@ from app.services.recurrence import (
 )
 # Imported as a MODULE so a control can add a hypothetical enum member to
 # the wording tables -- the half-finished edit the raises exist for.
-from app.services.recurrence import _describe
+# Pylint: ``shekel-private-module-import``, ``protected-access`` -- those tables, and
+# the two phrases asked one shape at a time, which the package does not publish.
+# pylint: disable=protected-access
+from app.services.recurrence import _describe  # pylint: disable=shekel-private-module-import
 from app.services.recurrence import EndsAfterOccurrences
 # The shape-set sample table, shared so the totality sweep here covers the
 # same closed set the bounds suite does.
 from tests.test_services.test_recurrence_bounds import sample_bound
-from tests.test_services.test_recurrence_occurrence._helpers import resolved_value
+# Pylint: ``shekel-private-module-import`` -- the occurrence suite's own builder of a
+# resolved recurrence, so the two suites describe and walk one shape.
+from tests.test_services.test_recurrence_occurrence._helpers import resolved_value  # pylint: disable=shekel-private-module-import
 
 _DEFER = PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER
 _CONTAIN = PeriodPlacementEnum.CONTAINING_DATE
@@ -170,7 +176,7 @@ class TestTheCadencePhrase:
 
 
 class TestThePerMonthCeilingNote:
-    """The ceiling closes the bracket, on every unit (plan step salary:R15-a)."""
+    """The ceiling is a paycheck repeat's bracket (plan step salary:R15-a, ruling#6631)."""
 
     def test_every_paycheck_at_most_two_a_month(self):
         """The developer's payroll benefit, worded from the rule rather than a count.
@@ -184,18 +190,6 @@ class TestThePerMonthCeilingNote:
         )
 
         assert describe(resolved).cadence == "Every paycheck (at most 2 a month)"
-
-    def test_the_note_follows_the_axes_parenthetical(self):
-        """On a unit with a coordinate the ceiling is the bracket's LAST clause."""
-        resolved = resolved_value(
-            unit=RecurrenceUnitEnum.WEEK, starts_on=date(2026, 3, 26),
-            max_per_month=2,
-        )
-
-        # 2026-03-26 is a Thursday.
-        assert describe(resolved).cadence == (
-            "Weekly (Thursdays, at most 2 a month)"
-        )
 
     def test_a_counted_stem_takes_the_note_too(self):
         """Every 2 paychecks at most 1 a month reads as the pair says."""
@@ -220,7 +214,7 @@ class TestThePerMonthCeilingNote:
 class TestTheDayItNames:
     """The day comes from ``ResolvedRecurrence.day_of_month``, not the anchor."""
 
-    def test_a_month_end_rule_names_the_day_it_MEANS(self):
+    def test_a_month_end_rule_names_the_day_it_means(self):
         """A day-31 rule starting in a 30-day month still reads "day 31".
 
         The first occurrence CLAMPS -- April has no 31st -- and ``nominal_day``
@@ -280,7 +274,7 @@ class TestThePlacementNote:
 
         assert describe(resolved).cadence == "Monthly (first paycheck)"
 
-    def test_any_other_deferring_day_IS_stated(self):
+    def test_any_other_deferring_day_is_stated(self):
         """A deferring rule on the 15th funds from the first paycheck after it.
 
         Two different facts, so both are named.  Nothing can author this pair
@@ -398,6 +392,7 @@ class TestItRefusesWhatItCannotWord:
             interval_n=1,
             unit="every blue moon",
             starts_on=date(2026, 4, 22),
+            starts_at_place=FIRST_PLACE_IN_LINE,
             placement=_CONTAIN,
             shift=BusinessDayShiftEnum.NONE,
             closing=Closing(authored=NEVER_ENDS),
@@ -428,6 +423,7 @@ class TestItRefusesWhatItCannotWord:
             interval_n=2,
             unit="fortnight",
             starts_on=date(2026, 4, 22),
+            starts_at_place=FIRST_PLACE_IN_LINE,
             placement=_CONTAIN,
             shift=BusinessDayShiftEnum.NONE,
             closing=Closing(authored=NEVER_ENDS),
@@ -455,6 +451,7 @@ class TestItRefusesWhatItCannotWord:
             interval_n=1,
             unit=RecurrenceUnitEnum.MONTH,
             starts_on=date(2026, 4, 22),
+            starts_at_place=FIRST_PLACE_IN_LINE,
             placement="the paycheck before",
             shift=BusinessDayShiftEnum.NONE,
             closing=Closing(authored=NEVER_ENDS),
@@ -555,7 +552,7 @@ class TestTheStopLineIsTotalOverTheShapes:
     bind.
     """
 
-    def test_a_description_has_ONE_field_for_when_it_stops(self):
+    def test_a_description_has_one_field_for_when_it_stops(self):
         """There is no pair of fields for a guard to police.
 
         The strongest form of "these two cannot both be set": there are not
@@ -578,7 +575,7 @@ class TestTheStopLineIsTotalOverTheShapes:
         """
         bound = sample_bound(kind)
 
-        phrase = _describe._authored_phrase(bound)  # pylint: disable=protected-access
+        phrase = _describe._authored_phrase(bound)
 
         if isinstance(bound, NeverEnds):
             assert phrase is None
@@ -606,11 +603,11 @@ class TestTheStopLineIsTotalOverTheShapes:
                 """
                 return EndBoundColumns(end_date=None, max_occurrences=None)
 
-            def admits(self, *, emitted, occurrence):
+            def admits(self, *, place_in_line, occurrence):
                 """Admit everything.
 
                 Args:
-                    emitted: Unread.
+                    place_in_line: Unread.
                     occurrence: Unread.
 
                 Returns:
@@ -645,7 +642,7 @@ class TestTheStopLineIsTotalOverTheShapes:
                 return cls()
 
         with pytest.raises(RecurrenceDescriptionError, match="no wording"):
-            _describe._authored_phrase(  # pylint: disable=protected-access
+            _describe._authored_phrase(
                 _StopsWhenTheLoanClears(),
             )
 
@@ -679,6 +676,7 @@ class TestTheDeferredCollapseNamesItsPlacement:
             interval_n=1,
             unit=RecurrenceUnitEnum.MONTH,
             starts_on=date(2026, 3, 1),
+            starts_at_place=FIRST_PLACE_IN_LINE,
             placement=advance,
             shift=BusinessDayShiftEnum.NONE,
             closing=Closing(authored=NEVER_ENDS),
@@ -741,7 +739,7 @@ class TestTheDerivedStopIsTotalOverItsShapes:
             authored=NEVER_ENDS, derived=_DERIVED_SAMPLES[kind],
         )
 
-        phrase = _describe._stops_phrase(closing)  # pylint: disable=protected-access
+        phrase = _describe._stops_phrase(closing)
 
         if kind is Indefinite:
             assert phrase is None
@@ -790,7 +788,7 @@ class TestTheDerivedStopIsTotalOverItsShapes:
                 return False
 
         with pytest.raises(RecurrenceDescriptionError, match="no wording"):
-            _describe._stops_phrase(  # pylint: disable=protected-access
+            _describe._stops_phrase(
                 Closing(
                     authored=NEVER_ENDS, derived=_StopsWhenTheGoalIsMet(),
                 ),
@@ -856,7 +854,7 @@ class TestTheTwoStopsAreWordedTogether:
             authored=NEVER_ENDS, derived=ClosesOn(on=date(2029, 2, 22)),
         ) == "until Feb 22, 2029"
 
-    def test_two_dates_are_worded_as_the_EARLIER_of_the_two(self):
+    def test_two_dates_are_worded_as_the_earlier_of_the_two(self):
         """They are the same kind of statement, so one of them is the answer.
 
         Whichever comes first is when the definition stops.  Saying both would
@@ -879,7 +877,7 @@ class TestTheTwoStopsAreWordedTogether:
             derived=ClosesOn(on=date(2029, 2, 22)),
         ) == "until Feb 22, 2029"
 
-    def test_a_count_and_a_date_are_BOTH_said(self):
+    def test_a_count_and_a_date_are_both_said(self):
         """The two are incomparable as values, so neither may be dropped.
 
         "For twelve of them" and "until the loan clears" cannot be ordered

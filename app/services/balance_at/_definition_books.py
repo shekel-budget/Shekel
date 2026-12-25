@@ -151,8 +151,8 @@ def resolved_with_books(
     if resolved is None:
         return None
     return replace(
-        resolved, books_opened_on=books.opened_on,
-        envelopes=books.envelopes, due_dates=due_dates, card_days=card_days,
+        resolved.as_envelopes_in(books.envelopes, calendar),
+        books_opened_on=books.opened_on, due_dates=due_dates, card_days=card_days,
     )
 
 

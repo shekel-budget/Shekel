@@ -55,10 +55,11 @@ def compute_due_date(
     Ruling **R-R94**'s formula over the PLACED occurrence (plan step
     recurrence:R5-a): the occurrence itself for a calendar cadence -- weeks
     since plan step R8-b, months, years -- funded by the paycheck containing
-    it, and the FUNDING paycheck's payday for every other -- every paycheck,
-    every N paychecks, and a calendar cadence funded from a later paycheck
-    such as ``Monthly First`` (ruling **R-R95**, the answer R-BAL22 gives a
-    one-off).  The transfer engine, the transaction
+    it, and the FUNDING paycheck's payday for a calendar cadence funded from a
+    later paycheck such as ``Monthly First`` (ruling **R-R95**, the answer
+    R-BAL22 gives a one-off).  Every paycheck, or every N, is due on the
+    paycheck's payday but for a first its owner typed a day for
+    (**ruling#6630**).  The transfer engine, the transaction
     engine, the Recurring surface, the carry-forward executor and the balance
     seam's ESTIMATED loan tier all date a row through this same pure helper,
     so it is deliberately part of this package's public surface (like
@@ -79,7 +80,7 @@ def compute_due_date(
         period: The :class:`~app.services.pay_calendar.DerivedPeriod` that
             placement seated it in -- saved, or PROJECTED past the horizon
             (the seam's estimate of a row not yet written, plan step
-            R16-b-2).  Read for its payday alone, which is DERIVED from the
+            R16-b-2).  Read for the days it covers, which are DERIVED from the
             owner's payday set since pay-calendar plan step C2-f3c.
 
     Returns:

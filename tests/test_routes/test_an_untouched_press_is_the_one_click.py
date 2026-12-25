@@ -33,6 +33,7 @@ from tests._events import events_of
 from tests._form_controls import press
 from tests._test_helpers import (
     add_txn,
+    clear_the_schedule,
     create_loan_account,
     derived_span,
     generate_row_of,
@@ -146,7 +147,7 @@ def _filed_elsewhere(client, owner, periods, name):
     client.post(form, data=form_as_posted(
         client, f"{form}/edit", form, category_id=str(owner["categories"]["Rent"].id),
     ))
-    item.recurrence_rule = None
+    clear_the_schedule(item)
     db.session.commit()
     assert (ours.category_id, ours.template.category_id, other.category_id) == (
         owner["categories"]["Groceries"].id,

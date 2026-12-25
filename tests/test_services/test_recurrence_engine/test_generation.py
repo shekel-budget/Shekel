@@ -29,6 +29,7 @@ from tests._test_helpers import (
     state_template_price,
     leftover_answer_for,
 )
+from tests._test_helpers import clear_the_schedule
 from app.services.amount_ownership import state_own_amount
 
 from ._helpers import _MONTHLY_DAY, build_rule, _calendar, _matched_periods
@@ -69,7 +70,7 @@ class TestRecurrenceGeneration:
         # ``_stated_amount`` refuses.
         state_template_price(template, Decimal("100.00"))
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
+        make_cadence_rule(
             template, cadence, **rule_kwargs,
         )
 
@@ -150,17 +151,12 @@ class TestRecurrenceGeneration:
             template = self._make_template_with_rule(
                 seed_user, EVERY_PERIOD,
             )
-            # ONE statement, exactly as
-            # ``_recurrence_form_helpers._clear_recurrence_rule`` does since
-            # plan step R-F6: dis-associating the rule is what deletes it,
-            # because the relationship carries ``delete-orphan`` and the rule
-            # holds the owning FK.  It was three statements -- null both sides,
-            # then delete the row -- while the FK sat on the template, and an
-            # explicit delete after this one now reports
-            # ``expected to delete 1 row(s); 0 were matched``, because the
-            # dis-association already removed it.
-            template.recurrence_rule = None
-            db.session.flush()
+            # Cleared as the app leaves a definition with no schedule
+            # (``clear_the_schedule``): dis-associating the rule is what deletes
+            # it, since plan step R-F6 (the relationship carries
+            # ``delete-orphan`` and the rule holds the owning FK), and no row
+            # holds a place (step#5216).
+            clear_the_schedule(template)
             assert template.recurrence_rule is None
 
             created = recurrence_engine.generate_for_template(
@@ -298,7 +294,7 @@ class TestGenerateForTemplate:
         db.session.flush()
         state_template_price(template, Decimal("100.00"))
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
+        make_cadence_rule(
             template, cadence, **rule_kwargs,
         )
 
@@ -497,6 +493,7 @@ class TestGenerateForTemplate:
             held = set()
             for row in populated:
                 if row.pay_period_id not in held:
+                    row.place_in_line = None
                     row.occurs_on = None
                     held.add(row.pay_period_id)
             db.session.flush()
@@ -537,6 +534,38 @@ class TestGenerateForTemplate:
                     txn.pay_period_id,
                 )
                 assert period.start_date >= effective_from
+
+    def test_the_plan_carries_each_occurrences_place_in_its_line(
+        self, app, db, seed_user, seed_periods
+    ):
+        """Narrowed to the 4th paycheck on, the plan's first occurrence is still the 4th.
+
+        step#5216: every occurrence a pass may write carries the place the
+        walk gave its date, never one counted over the pass's own window.
+        Paid every 14 days from Jan 2 (Jan 2, Jan 16, Jan 30, Feb 13, ...,
+        May 8), an every-paycheck rule names each payday from the 1st; a pass
+        bounded at Feb 13 writes from the Feb 13 paycheck, the 4th, through
+        the May 8 one, the 10th.
+        """
+        with app.app_context():
+            template = self._make_template_with_rule(
+                seed_user, EVERY_PERIOD
+            )
+            plan = recurrence_engine.resolve_generation_plan(
+                template,
+                GenerationSchedule.for_pass(BalanceContext.build(template.user_id)),
+                seed_user["scenario"].id,
+                seed_periods[3].start_date,
+                block_message="test",
+            )
+
+            assert [
+                (placement.occurrence, placement.place_in_line)
+                for placement in plan.placements
+            ] == [
+                (period.start_date, place)
+                for place, period in enumerate(seed_periods[3:], start=4)
+            ]
 
     def test_skips_deleted_entries(self, app, db, seed_user, seed_periods):
         """Soft-deleted entries are not duplicated on re-generation."""
@@ -724,7 +753,7 @@ class TestThePlacedPeriodsBound:
         db.session.flush()
         state_template_price(template, Decimal("100.00"))
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
+        make_cadence_rule(
             template, MONTHLY, starts_on=first_fifteenth,
         )
         db.session.refresh(template)

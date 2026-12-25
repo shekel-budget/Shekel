@@ -311,10 +311,10 @@ def connect(clone: str):
         )
     app = create_app()
     # CSRF and strong session protection are both disabled for the rehearsal
-    # and neither is under test: this forges a session because it has no
-    # password for the database it is pointed at, exactly as
-    # ``verify_render_surfaces`` does, and strong protection refuses a session
-    # whose identifier was not minted inside a request.
+    # and neither is under test: a rehearsal's session is forged, since there
+    # is no password for the database it is pointed at, and strong protection
+    # refuses a session whose identifier was not minted inside a request
+    # (``forged_sign_in.py``).
     app.config["WTF_CSRF_ENABLED"] = False
     login_manager.session_protection = None
     # The rate limiter is off for the same reason: it counts one address's

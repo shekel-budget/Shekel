@@ -133,21 +133,22 @@ def date_row(
     recurrence:R5-a), **covering weeks since plan step R8-b**: a CALENDAR
     cadence -- weeks, months, years, and a card's statement due dates since
     plan step credit_card:CC-6 -- funded by the paycheck CONTAINING its date
-    is due ON the occurrence.  Every paycheck cadence, and every cadence
-    funded from a LATER paycheck, is due on its FUNDING paycheck's payday
-    (ruling **R-R95**, the answer R-BAL22 gives a one-off).
+    is due ON the occurrence.  Every cadence funded from a LATER paycheck is due
+    on its FUNDING paycheck's payday (ruling **R-R95**, the answer R-BAL22 gives
+    a one-off).
 
-    The paycheck unit is named on the payday side although its occurrence IS
-    that payday (:func:`~app.services.recurrence._offer.emits_period_starts`),
-    so either side would answer the same day: the rule says what a paycheck
-    cadence is dated FROM, and the two coinciding is a fact about its walk.
+    **A paycheck cadence is due on its occurrence in the paycheck that covers it,
+    and on the payday of any other** (:func:`~app.services.recurrence._offer
+    .emits_period_starts`).  Its occurrence is a payday, or the day its owner typed
+    for the first (**ruling#6630**): $200.00 due Feb 4, which Jan 23's paycheck
+    pays, is due Feb 6 once its owner puts it in Feb 6's.
 
     Args:
         occurrence: The date the cadence names for this row, off the
             placement that seated it.
         period: The :class:`~app.services.pay_calendar.DerivedPeriod` that
             placement seated it in -- saved, or PROJECTED past the horizon.
-            Read for its payday alone.
+            Read for the days it covers.
         unit: The cadence unit.
         placement: Which pay period funds the occurrence.
 
@@ -155,7 +156,8 @@ def date_row(
         The due day.
     """
     if emits_period_starts(unit):
-        return period.start_date
+        covers = period.start_date <= occurrence <= period.end_date
+        return occurrence if covers else period.start_date
     if placement is not PeriodPlacementEnum.CONTAINING_DATE:
         return period.start_date
     return occurrence

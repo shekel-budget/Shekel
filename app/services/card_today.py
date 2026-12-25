@@ -156,17 +156,67 @@ def date_left_by_a_move(row: Transaction | Transfer, calendar: PayCalendar) -> b
     Returns:
         ``True`` when the row's date is the owner's to type.
     """
-    if (
-        not row.is_override
-        or row.occurs_on is None
-        or card_today_of_repeating_row(row) is None
-    ):
-        return False
-    rule = row.template.recurrence_rule
-    own = period_of_occurrence(rule, row.occurs_on, calendar)
+    return (
+        row.is_override
+        and row.occurs_on is not None
+        and card_today_of_repeating_row(row) is not None
+        and sits_off_its_rule_day(row, calendar)
+    )
+
+
+def sits_off_its_rule_day(row: Transaction | Transfer, calendar: PayCalendar) -> bool:
+    """Whether repeating *row* sits outside its date's paycheck, or is due another day.
+
+    The comparison :func:`date_left_by_a_move` makes of a row on a card, asked too of a
+    held row on any account when its schedule's dates move
+    (:meth:`~app.services._line_dates.LineDates.moves`): the owner put this one where it
+    is, so the move is not the schedule's to make.  Its rule's funding is read as it
+    stands, with what that cannot tell (:func:`date_left_by_a_move`).
+
+    Args:
+        row: A row answering an occurrence, its ``template`` and rule loaded or loadable.
+        calendar: The owner's calendar.
+
+    Returns:
+        ``True`` when the row's paycheck is not the one its ``occurs_on`` falls in, or
+        its due date is not the one its rule gives it there (:func:`rule_day_of_row`).
+    """
+    own = period_of_occurrence(
+        row.template.recurrence_rule, row.occurs_on, calendar,
+    )
     if own is None or row.pay_period_id != own.period_id:
         return True
     return row.due_date != rule_day_of_row(row, own)
+
+
+def date_its_owner_gave(
+    row: Transaction | Transfer, calendar: PayCalendar,
+) -> date | None:
+    """Return the day the owner gave repeating *row* on its card, or ``None`` for no such day.
+
+    **Such a row has two dates, and both are true** (step#5216, its task#6626).  A bill of
+    the 25th moved into April and dated Apr 10 answers Mar 25 still, which is whose month it
+    pays for and where it goes back to when it is moved back (**ruling#3038**); and it is due
+    Apr 10, which is when its card counts it (ruling#2926).  Its popover says Apr 10, so a page
+    that names the day it is due says Apr 10 too.
+
+    Args:
+        row: The row, in any state, its ``template`` and rule loaded or loadable.
+        calendar: The owner's calendar.
+
+    Returns:
+        Its due date, where it was moved (:func:`date_left_by_a_move`) and that is not the day
+        the app gave it: the one its repeat did (``first_due_on``, **ruling#5109**), or the
+        later one it came onto its card.  Both are read off the row, since its schedule may
+        have changed since.  ``None`` for one moved with that date left on it, one on any
+        other account, and an envelope.
+    """
+    if not date_left_by_a_move(row, calendar):
+        return None
+    given = row.first_due_on
+    if given is not None and row.due_date == day_on_a_card(given, row.on_card_from):
+        return None
+    return row.due_date
 
 
 def a_save_may_date(row: Transaction | Transfer, period_id_after: int | None) -> bool:

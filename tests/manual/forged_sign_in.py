@@ -27,12 +27,11 @@ does not let in stops the script there, naming why and what to do.
 
 It stops with :data:`~tools.ci.exit_status.NOTHING_MEASURED`, the status the
 measurements here give for "nothing was measured", so no caller reads it as a
-verdict of its own: ``verify_render_surfaces.py`` exits 1 for a page that did
-not answer.
+verdict of its own: 1 is the figures kit's word for a figure that differs.
 
-Every script here that forges a session calls :func:`signed_in_client`:
-``verify_grid_cells.py``, ``verify_liability_screens.py`` and
-``verify_render_surfaces.py``.
+Every script that forges a session calls :func:`signed_in_client`:
+``verify_grid_cells.py`` and ``verify_liability_screens.py`` here, and the
+figure reader (``tests/figures/owners.py`` and ``pages.py``).
 """
 
 import sys

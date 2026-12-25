@@ -3,9 +3,8 @@ Shekel Budget App -- The Rows a Definition's Unarchive Brings Back
 
 ONE statement of which rows unarchiving a recurring definition restores (plan
 step ``pay_calendar:C18-a``, rulings **R-PC93** and **R-PC95**, developer
-2026-09-23), read by the two doors that restore them --
-``routes/templates/crud.unarchive_template`` and
-``routes/transfers/lifecycle.unarchive_transfer_template`` -- and by the
+2026-09-23), read by the one act that restores them
+(``routes/_unarchive_act.unarchive_definition``) and by the
 doors that refuse to strand a planned row below an account's books
 (``app.services.planned_rows_books``).
 
@@ -44,10 +43,12 @@ which writers can leave one is made here.
 **A row a walk names is judged by the WALK for what its schedule drops**
 (the round-1 review's finding H1): :func:`books_reading` asks
 :func:`~app.services.recurrence.occurrence_walk` which occurrences the books
-drop, and a row is matched to the occurrence it answers by
-``occurs_on``, the key the maintain pass matches by -- the same question, of
-the same producer, the refusals ask.  A stored day would be wrong for THAT
-question, because the regeneration re-dates every row its walk still names.
+drop, and a row is matched to one by its date, ``occurs_on`` -- the same
+question, of the same producer, the refusals ask.  By its date and not by its
+place in the line, which the maintain pass matches by first (step#5216):
+which side of the books a day falls on is one answer for every row on it.  The
+day a row is DUE would be wrong for THAT question, because the regeneration
+re-dates every row its walk still names.
 
 **Every row is ALSO judged by its OWN day, against the books of the account
 it SITS ON** (:func:`own_day_held`; rulings **R-PC96**, **R-PC98** and
@@ -102,7 +103,7 @@ Services-boundary discipline (``CLAUDE.md`` Architecture): ORM reads in, SQL
 criteria and a sentence out; no Flask symbol, no write, no clock.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import NamedTuple
 
@@ -314,9 +315,7 @@ def books_reading(
         return BooksReading(inside={})
     walk = occurrence_walk(resolved, calendar)
     return BooksReading(inside={
-        placement.occurrence: resolved.books_day(
-            placement.occurrence, placement.period,
-        )
+        placement.occurrence: resolved.books_day(placement)
         for placement in walk.below_the_books
     })
 
@@ -331,22 +330,25 @@ def own_books_day(
     and the balance counts every row on its own day -- and the one picker
     (:func:`~app.utils.books_boundary.row_books_day`) chooses between its
     due day and its paycheck's last day (an envelope, ruling **R-PC89**).
-    A row the save being graded REWRITES is judged on the due day the
-    rewrite gives it, in the paycheck it keeps: the pass writes no paycheck.
+    A row the save being graded REWRITES is judged on the due day and in the
+    paycheck the rewrite gives it: a change of the schedule's dates moves a row
+    to its place's new date and the paycheck holding it (step#5216).
 
     Args:
         row: The :class:`~app.models.transaction.Transaction` or
             :class:`~app.models.transfer.Transfer`.
         calendar: The owner's pay calendar, which gives the paycheck's end.
         envelopes: In which paychecks its definition's rows are envelopes, read
-            for the one it sits in.
+            for the one it sits in, or the one the save moves it to.
         rewrite: See :func:`own_day_held`.
 
     Returns:
         The :class:`~app.utils.books_boundary.BooksDay`.
     """
     placed = row if rewrite is None else rewrite
-    period = calendar.require_period(FiledRow.for_row(row))
+    period = calendar.require_period(
+        replace(FiledRow.for_row(row), period_id=placed.pay_period_id),
+    )
     return row_books_day(
         placed.due_date, period.end_date,
         is_envelope=envelopes.on(period.start_date),
@@ -385,8 +387,9 @@ def own_day_held(
 
     **Asked of the row as the save being graded LEAVES it** (ruling
     **R-PC91**, the C18-a round-7 review's M1): an edit's own regeneration
-    rewrites the due day and accounts of every row it brings into line, so
-    such a row is judged on those (*rewrite*), in the paycheck it keeps.
+    rewrites the due day and accounts of every row it brings into line, and
+    the paycheck of one its schedule's new dates move, so such a row is judged
+    on those (*rewrite*).
     Judged as stored instead, one save that unticked an envelope and moved
     its due day was refused over a day the save itself moves the row off,
     where the same two edits as two saves passed.
@@ -404,8 +407,8 @@ def own_day_held(
         rewrite: The fields the save's own regeneration writes onto *row*
             (a value of
             :attr:`~app.services.recurrence_engine.RegenerationPreview.rewrites`:
-            its due day and the accounts it moves money in), or ``None`` for
-            a row the save leaves as stored.
+            its due day, its paycheck and the accounts it moves money in), or
+            ``None`` for a row the save leaves as stored.
 
     Returns:
         The :class:`OwnDayHeld`, or ``None`` when no account it sits on has

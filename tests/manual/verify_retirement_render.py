@@ -16,8 +16,8 @@ projection -- but the ``/retirement`` PAGE is neither of those.  It is the
 readiness verdict beside the lever card, and both leaves' whole subject is what
 those two share; a harness that calls neither would report "nothing moved" over
 the surface that actually changed, which is ``docs/plans/verification.md``
-standard 3's free-pass shape.  :mod:`tests.manual.verify_balance_baseline` walks
-the seam, which neither leaf touches.
+standard 3's free-pass shape.  ``verify_balance_baseline`` (deleted at task#6487)
+walked the seam, which neither leaf touches.
 
 **It runs on BOTH sides of the cutover**, because a harness that compiles on
 only one side proves nothing (``docs/plans/lessons.md``).  Two mechanisms carry

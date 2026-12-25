@@ -22,7 +22,7 @@ from ._helpers import _M_C43
 
 
 @pytest.fixture(autouse=True)
-def _c43_schema(app, db):
+def _c43_schema(app, db, seed_user):  # pylint: disable=unused-argument
     """Run every case here under plan step ``salary:R18-a``'s downgrade.
 
     Two of C-43's ``REF_FK_SPECS`` live on ``salary.paycheck_deductions``,
@@ -36,7 +36,11 @@ def _c43_schema(app, db):
     then reads and drives C-43 against the schema it was written for.  The
     model-contract cases read metadata only and are unaffected.  Nothing
     is replayed: the ``db`` fixture re-clones the per-worker database for
-    every test, and no case here reads a line through the models.
+    every test, and no case here reads a line through the models.  The owner
+    is built before the rewind, since the app builds one at head: recording a
+    payday reads the payroll lines (step#5216).
+
+    Pylint: ``unused-argument`` -- *seed_user* is asked for only so it is built first.
 
     Two more of the specs, ``fk_state_tax_configs_tax_type_id`` and
     ``fk_tax_bracket_sets_filing_status_id``, are on tables plan step

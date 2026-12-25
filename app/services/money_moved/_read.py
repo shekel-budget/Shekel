@@ -113,11 +113,7 @@ def _share(
             after_balance_id=(
                 None if isinstance(plan, Transaction) else plan.after_balance_id
             ),
-            # A line can state a day after the one it posted on, which is no day to wait
-            # for: the money is in the account by then.
-            in_balances_from=(
-                posted_on if made_on is None else min(made_on, posted_on)
-            ),
+            in_balances_from=posted_on if made_on is None else made_on,
         ),
         plan=plan,
         amount=movement_cash_leg(plan, entry),

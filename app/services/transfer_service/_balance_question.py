@@ -44,11 +44,12 @@ reader already reads it.  Yes links the card's side of the payment to the balanc
 no Yes, and the bank's line, posted after the balance, took the payment off a second time.
 A Yes only left standing as the page was drawn is not his word, and is not stored.
 
-What the page shows of a PAID payment has another home:
-:func:`_its_day_is_by` compares the days itself, and can part from the clearing rule until
-step#6237 (finding#6793).  Undoing the payment takes its records and figure away
-(step#6229) and leaves this key: it says what a balance the owner typed held, which the
-undo does not change.
+**A paid payment is asked about while the balance could have it**, and while one does have
+it whatever its days say (:func:`_could_be_in`), so an answer given before the bank's line
+was matched can still be changed.  A day the app guessed is worked out here afresh, and can
+part from the one stored until step#6237 stores none (finding#6793).  Undoing the payment
+takes its records and figure away (step#6229) and leaves this key: it says what a balance
+the owner typed held, which the undo does not change.
 
 Flask-isolated; it writes one column and neither flushes nor commits.
 """
@@ -70,9 +71,11 @@ from app.services.cash_ledger import (
     CashAnchorFact,
     books_hold,
     cash_anchor_facts,
+    coverage_for,
     required_books_start,
     transfer_amount_rule,
 )
+from app.services.money_moved import Side, share_of
 from app.services.pay_calendar import FiledRow, PayCalendar, calendar_for
 from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
 from app.services.transfer_legs import transfer_sides
@@ -299,7 +302,7 @@ def balance_question(
         return None
     named_out = transfer.after_balance_id == last.anchor_id
     if transfer.status_id in settled_status_ids():
-        if not _its_day_is_by(transfer, last):
+        if not _could_be_in(transfer, last):
             return None
         return BalanceQuestion(
             balance=last, already_in=not named_out, decides=True, sent_on=None,
@@ -372,20 +375,38 @@ def filled_in_day(
     return max(day, named.observed_on.civil)
 
 
-def _its_day_is_by(transfer: Transfer, balance: CashAnchorFact) -> bool:
-    """Return whether a paid payment's dates alone put it on or before *balance*'s day.
+def _could_be_in(transfer: Transfer, balance: CashAnchorFact) -> bool:
+    """Return whether the card's last balance could have a paid payment in it.
+
+    By its dates, whatever he said of it, or by the day the card's own line says it was
+    sent: $200.00 sent on the day $800.00 was typed for, and posted the day after.  Or
+    because a balance does have it, on his word, where the line says it was sent later.
 
     Args:
         transfer: A settled transfer.
         balance: The card's last balance.
 
     Returns:
-        ``False`` for a day after it, and for a ``$0.00`` close, which holds no record.
+        ``False`` for one after it, and for a ``$0.00`` close, which holds no record.
     """
     legs = transfer_sides(transfer)
-    if all(leg.record is None for leg in legs):
+    record = legs[1].record
+    if record is None:
         return False
-    return days_by_date(legs).income.day <= balance.observed_on.civil
+    side = share_of(record).side
+    first_day = min(days_by_date(legs).income.day, side.in_balances_from)
+    return first_day <= balance.observed_on.civil or a_balance_has(side)
+
+
+def a_balance_has(side: Side) -> bool:
+    """Return whether a balance typed for *side*'s account already has its money.
+
+    The clearing rule's own answer, so what a page asks is what the balance counts.
+
+    Args:
+        side: A side the bank was seen to take.
+    """
+    return coverage_for(side.account_id).anchor_holding(side) is not None
 
 
 def mark_as_sent(transfer: Transfer, updates: "dict[str, object]") -> None:

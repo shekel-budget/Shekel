@@ -4,6 +4,10 @@ Plan step **step#6768**, its task#6849.  A bank line can post days after the bal
 already had the payment.  A No was stored; most doors stored no Yes, and the line's day then
 took the payment off a second time.
 
+**What asks follows what counts** (its task#6850): the Reconcile page judges the card's own
+line by the day it says the money was sent, a popup goes on asking while a balance has the
+payment, and the card's own list shows, ticked, one marked Paid from checking.
+
 **The card's example**, made up: $1,000.00 bought on it on Jan 3, $200.00 sent from checking,
 and $800.00 typed for Jan 17.  Its own line posts Jan 18.  By hand:
 
@@ -13,9 +17,9 @@ and $800.00 typed for Jan 17.  Its own line posts Jan 18.  By hand:
 **Checking's**: $2,000.00 typed for Jan 17, and its own line posts Jan 18.  Already out of it,
 checking holds $2,000.00; not yet, 2,000 - 200 = $1,800.00.
 
-**The line here says the money was sent on Jan 18 too**, after the balance, so nothing but his
-answer keeps the payment in it.  *The failing control* is the tree before the task: $600.00
-and $1,800.00 for every Yes.
+**The line says the money was sent on Jan 18 too** unless a case says otherwise, after the
+balance, so nothing but his answer keeps the payment in it.  *The failing control* is the
+tree before the task: $600.00 and $1,800.00 for every Yes.
 
 Every press posts what the page rendered.
 """
@@ -29,7 +33,7 @@ import pytest
 from app import ref_cache
 from app.enums import StatementSourceEnum, StatusEnum
 from app.extensions import db
-from app.services import transfer_service
+from app.services import cash_ledger, transfer_service
 from app.services.statement_match import release_match
 from app.services.transfer_service import SideDay
 from tests._test_helpers import an_observed_day
@@ -39,20 +43,29 @@ from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _yes,
 )
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
+    _chosen,
     _List,
     _said,
     _typed,
 )
 from tests.test_routes.test_a_yes_asks_about_the_paying_account import (
+    _asked,
     _balance_typed,
     _paying,
 )
 from tests.test_routes.test_an_unpaid_payment_asks_before_paid import _pressed
 from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_statement_reconcile._helpers import _card_markup
 from tests.test_routes.test_statement_reconcile.test_a_match_asks_about_a_payment import (
     _on_card,
     _on_checking,
     _Reconcile,
+)
+from tests.test_routes.test_the_cards_list_shows_payments_marked_paid import (
+    _field,
+    _list,
+    _save,
+    _shown,
 )
 from tests.test_services.test_card_payment_follows_what_is_owed import _balances
 from tests.test_services.test_card_payment_price import _card, _one_off, _spend
@@ -82,6 +95,11 @@ class _Owner:
     def checking(self):
         """The account that pays."""
         return self.seed["account"]
+
+    @property
+    def card_balance(self):
+        """The id of the last balance typed for the card."""
+        return cash_ledger.governing_anchor(self.card.id).anchor_id
 
     def presses(self, says, **typed):
         """Press *says* on the payment's popup with *typed*, and expect it saved."""
@@ -390,3 +408,148 @@ class TestThePayingBalance:
         owner.matches(owner.checking, owner.line(owner.checking))
 
         assert owner.has(17, 18, 22) == ["2000.00", "2000.00", "2000.00"]
+
+
+#: What the $200.00 owes at the end of Jan 17, 18 and 22 with the payment in the $800.00.
+_IN_IT = ["800.00", "800.00", "800.00"]
+#: And with it taken off on Jan 18, the day the line posted: 800 - 200.
+_NOT_IN_IT = ["800.00", "600.00", "600.00"]
+_ASKS = "Is this payment already in the $800.00 you typed for Jan 17?"
+
+
+class TestTheCardsOwnLineAsks:
+    """The card's line posted Jan 18, matched to a payment nobody was asked about."""
+
+    @pytest.fixture(name="balance")
+    def _the_balance(self, owner):
+        """$800.00 typed for the card for Jan 17; its id."""
+        return _typed(owner.card, "800.00", _JAN[17])
+
+    @pytest.mark.parametrize(("sent", "owes"), [
+        pytest.param(16, _IN_IT, id="the day before"),
+        pytest.param(18, _NOT_IN_IT, id="the day after"),
+    ])
+    @pytest.mark.usefixtures("balance")
+    def test_a_day_that_settles_it_asks_nothing(self, owner, sent, owes):
+        """Sent Jan 16 the $800.00 had it, and sent Jan 18 it did not; one press says OK."""
+        line = owner.line(owner.card, sent=sent)
+        page = _Reconcile(owner.client, owner.card)
+        assert "data-rec-one-click" in _card_markup(page.page, line.id)
+        assert _ASKS not in page.picks(line, "200.00").pane(line)
+        assert "1 applied" in page.applies(line)
+
+        assert owner.owes(17, 18, 22) == owes
+
+    @pytest.mark.parametrize(("already_in", "owes"), [(True, _IN_IT), (False, _NOT_IN_IT)])
+    def test_the_balances_own_day_asks(self, owner, balance, already_in, owes):
+        """Sent Jan 17, the hour is not known, however late it posted: he says which."""
+        line = owner.line(owner.card, sent=17)
+        page = _Reconcile(owner.client, owner.card)
+        assert "data-rec-one-click" not in _card_markup(page.page, line.id)
+        assert _ASKS in page.picks(line, "200.00").pane(line)
+        assert "Nothing was changed." in page.applies(line)
+        assert owner.payment.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
+
+        owner.matches(
+            owner.card, line, **_on_card(line, owner.payment, balance, already_in),
+        )
+
+        assert owner.owes(17, 18, 22) == owes
+
+    def test_planned_for_after_the_balance(self, owner, balance):
+        """Planned Jan 20 and sent Jan 17: still to come when he typed the balance, so $600.00.
+
+        Nothing asks beside the line.  The popup shows how it is counted, and a Yes there
+        puts it in the $800.00.
+        """
+        owner.payment.due_date = _JAN[20]
+        db.session.commit()
+        owner.matches(owner.card, owner.line(owner.card, sent=17))
+        assert owner.owes(17, 18, 22) == _NOT_IN_IT
+        assert _chosen(owner.client, owner.payment) == _said(balance, False)
+
+        owner.presses("Save", balance_answer=_said(balance, True))
+
+        assert owner.owes(17, 18, 22) == _IN_IT
+
+
+class TestThePopupAfterTheLine:
+    """The question stands while a balance has the payment, so he can change his answer."""
+
+    @pytest.mark.parametrize(("sent", "answered", "then"), [
+        pytest.param(18, True, _NOT_IN_IT, id="yes, then no"),
+        pytest.param(17, True, _NOT_IN_IT, id="yes, sent that day, then no"),
+        pytest.param(17, False, _IN_IT, id="no, then yes"),
+    ])
+    def test_the_answer_is_drawn_and_changed(self, owner, sent, answered, then):
+        """The popup is drawn on what he said, and the other answer counts from then on."""
+        _in_the_popup(owner, answered)
+        owner.matches(owner.card, owner.line(owner.card, sent=sent))
+        balance = owner.card_balance
+        assert owner.owes(17, 18, 22) == (_IN_IT if answered else _NOT_IN_IT)
+        assert _chosen(owner.client, owner.payment) == _said(balance, answered)
+
+        owner.presses("Save", balance_answer=_said(balance, not answered))
+
+        assert owner.owes(17, 18, 22) == then
+
+    def test_sent_after_a_no_it_asks_nothing(self, owner):
+        """The line says Jan 18, he said No, and the two agree: nothing is left to ask."""
+        _in_the_popup(owner, False)
+        assert _chosen(owner.client, owner.payment) is not None
+        owner.matches(owner.card, owner.line(owner.card))
+
+        assert _chosen(owner.client, owner.payment) is None
+
+    def test_what_he_said_of_the_paying_balance(self, owner):
+        """Already out of $2,000.00, its line of Jan 18 matched, then changed: 1,800."""
+        checking = _balance_typed(owner.seed, "2000.00", _JAN[17])
+        balance = _typed(owner.card, "800.00", _JAN[17])
+        owner.presses(
+            "Save", balance_answer=_said(balance, True), balance_sent_on="2026-01-17",
+            paying_balance_answer=_said(checking, True),
+        )
+        owner.matches(owner.checking, owner.line(owner.checking))
+        assert owner.has(17, 18, 22) == ["2000.00", "2000.00", "2000.00"]
+        assert _asked(owner.client, owner.payment) == _said(checking, True)
+
+        owner.presses("Save", paying_balance_answer=_said(checking, False))
+
+        assert owner.has(17, 18, 22) == ["2000.00", "1800.00", "1800.00"]
+        assert _asked(owner.client, owner.payment) is None
+
+
+class TestTheCardsOwnList:
+    """"Already marked paid", where unticking a payment says the balance does not have it."""
+
+    @pytest.mark.parametrize("answers", [
+        _on_the_paying_list, _beside_the_paying_line, _changed_after_it_was_paid,
+    ])
+    def test_marked_paid_from_checking_it_is_listed_ticked(self, owner, answers):
+        """Unticked, it is not in the $800.00: 800 - 200 = $600.00 once the line posts it."""
+        answers(owner, True)
+        drawn = _list(owner.client, owner.card)
+        assert _shown(drawn) == {
+            (_field(owner.payment), _said(owner.card_balance, True)),
+        }
+
+        response = _save(owner.client, owner.card, drawn, untick=(owner.payment,))
+        assert response.status_code == 200
+        owner.matches(owner.card, owner.line(owner.card))
+
+        assert owner.owes(17, 18, 22) == _NOT_IN_IT
+
+    @pytest.mark.parametrize("answers", [_in_the_popup, _in_the_window])
+    def test_marked_paid_by_the_yes_it_is_not(self, owner, answers):
+        """He said the $800.00 had it as he marked it Paid, so the list has nothing to add."""
+        answers(owner, True)
+
+        assert _shown(_list(owner.client, owner.card)) == set()
+
+    @pytest.mark.parametrize("answers", [*_DOORS, _in_the_window])
+    def test_once_its_own_line_shows_it_it_is_not(self, owner, answers):
+        """The card's statement shows the payment, whatever door answered."""
+        answers(owner, True)
+        owner.matches(owner.card, owner.line(owner.card))
+
+        assert _shown(_list(owner.client, owner.card)) == set()

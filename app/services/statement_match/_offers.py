@@ -38,7 +38,9 @@ from datetime import date
 from typing import TYPE_CHECKING
 from decimal import Decimal
 
-from app.services.bank_line_days import day_made, first_day_made
+from app.enums import SettledDayBasisEnum
+from app.services.bank_line_days import day_made, first_day_made, first_day_sent
+from app.services.settle_day import SettleDay
 
 from ._sides import MatchSides
 from ._subjects import CandidateRow, RowKind
@@ -260,11 +262,21 @@ class MatchDays:
             against 06-10 leaves an impossibility uncorrected, which
             ``update_entry``'s own check (against the LATEST day) would not
             catch either.  Found by adversarial design review 2026-08-18.
+        sent_on: The day a payment into a card the lines show was sent, which says what
+            balances typed for the card already had it (step#6768).
     """
 
     posts_on: date
     happened_on: date
     posted_first: date
+    sent_on: date
+
+    @property
+    def settle_day(self) -> SettleDay:
+        """Return the day as the matched rows are settled on it: the bank showed it."""
+        return SettleDay(
+            day=self.posts_on, basis=SettledDayBasisEnum.OBSERVED, made_on=self.sent_on,
+        )
 
     @classmethod
     def of(cls, lines) -> "MatchDays":
@@ -289,6 +301,7 @@ class MatchDays:
             posts_on=max(line.posted_on for line in lines),
             happened_on=first_day_made(lines),
             posted_first=min(line.posted_on for line in lines),
+            sent_on=first_day_sent(lines),
         )
 
 

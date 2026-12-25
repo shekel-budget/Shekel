@@ -16,7 +16,7 @@ Pure: values in, a day out.  No query, no Flask.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from datetime import date
 from typing import Protocol
 
@@ -79,3 +79,18 @@ def first_day_made(lines: Iterable[DatedLine]) -> date:
         The day.
     """
     return min(day_made(line) for line in lines)
+
+
+def first_day_sent(lines: Collection[DatedLine]) -> date:
+    """Return the day a payment into a card, shown on *lines*, was sent.
+
+    :func:`first_day_made`, and never after the day the last of them posted: a line can
+    state a day after its own posting, and the money is in the account by then.
+
+    Args:
+        lines: The lines matched to the payment, at least one.
+
+    Returns:
+        The day.
+    """
+    return min(first_day_made(lines), max(line.posted_on for line in lines))

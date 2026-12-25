@@ -38,11 +38,13 @@ from app.models.account import Account
 from app.models.transfer import Transfer
 from app.services import liability_sign, status_seam
 from app.services.cash_ledger import CashAnchorFact, cash_anchor_facts
+from app.services.money_moved import share_of
 from app.services.settle_day import recorded_settle_day
 from app.services.transfer_legs import transfer_sides
 from app.services.transfer_service._balance_question import (
     AnswerRefused,
     BalanceAnswer,
+    a_balance_has,
     records_reach,
     said_as,
 )
@@ -117,15 +119,17 @@ def paying_question(transfer: Transfer) -> PayingQuestion | None:
 
     Returns:
         The :class:`PayingQuestion`.  ``None`` where no balance typed for the paying account
-        could hold the payment, and for one marked Paid whose own day settles it: sent after
-        that balance, closed at ``$0.00``, or dated before it by the bank's own line, whose
-        day says the bank had taken it.
+        could hold the payment, and for one marked Paid whose own day settles it: closed at
+        ``$0.00``, dated before that balance by the bank's own line, whose day says the bank
+        had taken it, or dated after it, unless he said it was already out of it.
     """
     question = last_balance_of(transfer.from_account)
     if question is None or transfer.status_id not in settled_status_ids():
         return question
     record = transfer_sides(transfer)[0].record
-    if record is None or not question.asks_of(record.settled_on):
+    if record is None or not (
+        question.asks_of(record.settled_on) or a_balance_has(share_of(record).side)
+    ):
         return None
     read_on = question.balance.observed_on.civil
     if (

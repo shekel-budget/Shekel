@@ -450,10 +450,14 @@ class TestThePayingAccountsList:
     """The question stands beside a payment's tick, once it is ticked."""
 
     @pytest.mark.parametrize("already_in", [True, False, None])
-    def test_ticked_at_the_figure_drawn(
+    def test_ticked_at_the_figure_drawn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self, client, seed_user, card, extra, balance, already_in,
     ):
-        """$200.00 as drawn, $800.00 typed for checking: owed as answered, refused unanswered."""
+        """$200.00 as drawn, $800.00 typed for checking: owed as answered, refused unanswered.
+
+        Pylint: ``too-many-arguments``, ``too-many-positional-arguments`` (6/5) -- the
+        scenario's fixtures and the answer.
+        """
         _checking_typed(seed_user, "800.00")
         listed = _List(client, seed_user["account"])
         assert _ASKS in _words(listed.page)
@@ -522,8 +526,14 @@ class TestTheCardsOwnLine:
     """The card's own file, which cannot date a payment before he sent it (ruling#6700)."""
 
     @pytest.mark.parametrize("line_day,reads", [(_JAN_16, _IN_IT), (_JAN_17, _NOT_IN_IT)])
-    def test_after_a_no(self, client, seed_user, card, extra, balance, line_day, reads):
-        """Dated before the balance it was in it after all; on its day it says no hour."""
+    def test_after_a_no(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self, client, seed_user, card, extra, balance, line_day, reads,
+    ):
+        """Dated before the balance it was in it after all; on its day it says no hour.
+
+        Pylint: ``too-many-arguments``, ``too-many-positional-arguments`` (7/5) -- the
+        scenario's fixtures, the day and the answer.
+        """
         _pressed(client, extra, "Paid", balance_answer=_said(balance, False))
         transfer_service.update_transfer(
             extra.id, extra.user_id, side_days=(SideDay(

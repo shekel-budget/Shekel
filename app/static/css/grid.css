@@ -187,14 +187,17 @@ thead .sticky-col {
    the keyboard cursor at th.current-period. */
 
 /* Status chips: settled and credit amounts render as filled pills;
-   projected stays plain text until hover previews the chip. */
+   projected stays plain text until hover previews the chip.  It is what
+   .paybtn is placed against. */
 .txn-chip {
+  --chip-pad: 0.45rem;
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
   border: 1px solid transparent;
   border-radius: 999px;
-  padding: 0 0.45rem;
+  padding: 0 var(--chip-pad);
 }
 
 /* The number is the hero: plain (projected) amounts render in the
@@ -268,20 +271,25 @@ thead .sticky-col {
 
 /* One-click mark-paid: hidden at rest, revealed on the hovered (or
    keyboard-focused) cell only.  The dashed outline previews the chip
-   the click will complete. */
+   the click will complete.  Drawn over the blank space left of the
+   amount and never in the row with it, so revealing it cannot move the
+   amount out from under the pointer (ruling#7121); opaque, since it
+   covers the chip's outline. */
 .paybtn {
   display: none;
+  position: absolute;
+  inset-block: 0;
+  right: calc(100% - var(--chip-pad) + 0.3rem);
   width: 18px;
   height: 18px;
-  margin-left: 0.3rem;
+  margin-block: auto;
   border: 1.5px solid var(--shekel-done);
   border-radius: 50%;
-  background: color-mix(in srgb, var(--shekel-done) 10%, transparent);
+  background: color-mix(in srgb, var(--shekel-done) 10%, var(--shekel-row-hover));
   color: var(--shekel-done);
   font-size: 0.7rem;
   line-height: 1;
   padding: 0;
-  flex: none;
   align-items: center;
   justify-content: center;
 }

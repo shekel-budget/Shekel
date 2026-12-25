@@ -754,7 +754,7 @@ document.addEventListener('click', function(e) {
 document.addEventListener('click', function(e) {
     // Open the anchored action card from a cell's amount -- a transaction's
     // or a transfer leg's.  The .paybtn sibling never matches this selector,
-    // so the one-click mark-paid and the card open cannot collide.
+    // so one press never does both; grid.css keeps the two apart on screen.
     var openTarget = e.target.closest('.txn-open[data-cell]');
     if (openTarget) {
         openCellFullEdit(openTarget);

@@ -256,7 +256,8 @@
 
   {# One-click mark-paid (rebuild decision 1, audit A1): revealed on
      cell hover via CSS for projected transactions only -- the exact
-     precondition of the projected -> done|received transition.  The
+     precondition of the projected -> done|received transition.  CSS draws
+     it LEFT of the amount (ruling#7121), whatever its place here.  The
      response replaces this cell's wrapper content in place.  A LEG's
      door is the transfer's own (transfers.mark_done), told which cell
      asked by `leg_account_id` so it renders this leg back. #}

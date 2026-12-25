@@ -24,7 +24,8 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.services import status_seam
 from app.models.ref import TransactionType
-from tests._test_helpers import one_off_row_of, resolved_amount, settlement_if_settling
+from tests._events import paid
+from tests._test_helpers import one_off_row_of, resolved_amount
 
 
 def _create_projected_expense(seed_user, seed_periods_today):
@@ -67,8 +68,7 @@ def _walk_to_paid(txn):
     live, or deleted where the move it called illegal has become legal --
     which for ``Settled -> Projected`` is the whole point of the step.
     """
-    done_id = ref_cache.status_id(StatusEnum.DONE)
-    status_seam.apply_status_change(txn, done_id, settlement=settlement_if_settling(txn, done_id))
+    paid(txn)
     db.session.commit()
 
 
@@ -170,11 +170,10 @@ class TestPatchAcceptsLegalTransition:
         """Revert path stays open so users can fix mismarks."""
         with app.app_context():
             txn = _create_projected_expense(seed_user, seed_periods_today)
-            done_id = ref_cache.status_id(StatusEnum.DONE)
             projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
 
             # Walk to Done first.
-            status_seam.apply_status_change(txn, done_id, settlement=settlement_if_settling(txn, done_id))
+            paid(txn)
             db.session.commit()
 
             response = auth_client.patch(
@@ -227,7 +226,7 @@ class TestPatchRejectsFinalisedFieldEdit:
         stored amount is unchanged (the headline silent-rewrite gap)."""
         with app.app_context():
             txn = _create_projected_expense(seed_user, seed_periods_today)
-            status_seam.apply_status_change(txn, ref_cache.status_id(StatusEnum.DONE), settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.DONE)))
+            paid(txn)
             db.session.commit()
 
             response = auth_client.patch(
@@ -311,7 +310,7 @@ class TestPatchRejectsFinalisedFieldEdit:
         with app.app_context():
             txn = _create_projected_expense(seed_user, seed_periods_today)
             done_id = ref_cache.status_id(StatusEnum.DONE)
-            status_seam.apply_status_change(txn, done_id, settlement=settlement_if_settling(txn, done_id))
+            paid(txn)
             db.session.commit()
 
             response = auth_client.patch(
@@ -352,7 +351,7 @@ class TestPatchAllowsEditableField:
         money / period / due-date fields are locked."""
         with app.app_context():
             txn = _create_projected_expense(seed_user, seed_periods_today)
-            status_seam.apply_status_change(txn, ref_cache.status_id(StatusEnum.DONE), settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.DONE)))
+            paid(txn)
             db.session.commit()
 
             response = auth_client.patch(
@@ -370,7 +369,7 @@ class TestPatchAllowsEditableField:
         allowed -- the escape hatch the lock deliberately preserves."""
         with app.app_context():
             txn = _create_projected_expense(seed_user, seed_periods_today)
-            status_seam.apply_status_change(txn, ref_cache.status_id(StatusEnum.DONE), settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.DONE)))
+            paid(txn)
             db.session.commit()
             projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
 
@@ -399,7 +398,7 @@ class TestPatchAllowsEditableField:
         with app.app_context():
             txn = _create_projected_expense(seed_user, seed_periods_today)
             done_id = ref_cache.status_id(StatusEnum.DONE)
-            status_seam.apply_status_change(txn, done_id, settlement=settlement_if_settling(txn, done_id))
+            paid(txn)
             db.session.commit()
 
             response = auth_client.patch(

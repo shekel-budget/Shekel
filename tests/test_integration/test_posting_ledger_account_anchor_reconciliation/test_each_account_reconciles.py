@@ -9,11 +9,10 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import LedgerAccountKindEnum, StatusEnum
+from app.enums import LedgerAccountKindEnum
 from app.extensions import db as _db
-from app.services import status_seam
 from app.services.ledger_lines import account_counter_key
+from tests._events import reopened
 from tests._ledger_reads import (
     account_net,
     ledger_net,
@@ -409,11 +408,9 @@ class TestRevertAfterTrueupSelfHeals:
             # A settle now writes a covering MOVEMENT that carries the money
             # (ruling R-BAL39), and a posted purchase is cash that left the
             # bank whatever its parent's status says (ruling R-FM) -- so only
-            # the act that releases the movement, the seam's revert, takes the
+            # the act that releases the movement, the undo, takes the
             # $200.00 back out.  Every figure below is unchanged.
-            status_seam.apply_status_change(
-                spend, ref_cache.status_id(StatusEnum.PROJECTED),
-            )
+            reopened(spend)
             db.session.commit()
 
             assert account_net(

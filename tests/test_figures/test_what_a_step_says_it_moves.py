@@ -28,11 +28,10 @@ from app.services.card_terms import set_terms
 from app.services.statement_match import accept_match
 from tests._card_items import below_the_card_items
 from tests._cards import add_card, add_savings
-from tests._events import paid
+from tests._events import bought, paid
 from tests._production_child import production_env
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
-    add_entry,
     add_txn,
     an_entered_day,
     create_account_of_type,
@@ -348,13 +347,13 @@ def test_a_paid_envelopes_page_says_what_it_holds_back(
         is_envelope=True,
     )
     closed, following = generate_row_of(food, first), generate_row_of(food, later)
-    add_entry(db.session, seed_user, closed, Decimal("60.00"), first.start_date)
+    bought(closed, Decimal("60.00"), first.start_date)
     db.session.commit()
     carry_forward_service.carry_forward_unpaid(
         first.id, later.id, seed_user["scenario"].id,
         balance_ctx=BalanceContext.build(seed_user["user"].id),
     )
-    add_entry(db.session, seed_user, following, Decimal("50.00"), later.start_date)
+    bought(following, Decimal("50.00"), later.start_date)
     db.session.commit()
     pages = {f"page/transactions/row-{closed.id}/full-edit": (
         "100.00, 100.00, 60.00, -60.00" if later_is_paid
@@ -879,8 +878,8 @@ def _envelopes(db, seed_user, seed_periods_today):
     rows = {name: generate_row_of(item, later) for name, item in items.items()}
     here = {name: generate_row_of(items[name], now) for name in ("Food", "Gas", "Groceries")}
     db.session.flush()
-    add_entry(db.session, seed_user, here["Groceries"], Decimal("600.00"), now.start_date)
-    transaction_service.settle_transaction(here["Groceries"])
+    bought(here["Groceries"], Decimal("600.00"), now.start_date)
+    paid(here["Groceries"])
     db.session.execute(text(
         "ALTER TABLE budget.transaction_templates ADD COLUMN is_envelope boolean"))
     db.session.execute(text(

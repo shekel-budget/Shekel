@@ -118,6 +118,23 @@ class TestAPurchase:
         assert made.side == Side(card.id, None, None)
         assert made.shares == (Share(Plan(envelope.id), Decimal("40.25"), WhoSaid.OWNER),)
 
+    def test_recorded_by_a_companion(self, app, seed_user, seed_companion):
+        """The companion recorded it and the money is still the owner's."""
+        del app
+        envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
+
+        theirs = bought(
+            envelope, Decimal("40.25"), day_of(seed_user, 2), by=seed_companion["user"],
+        )
+        own = bought(envelope, Decimal("12.00"), day_of(seed_user, 2))
+
+        assert (theirs.record.owner_id, theirs.record.recorded_by_id) == (
+            seed_user["user"].id, seed_companion["user"].id,
+        )
+        assert (own.record.owner_id, own.record.recorded_by_id) == (
+            seed_user["user"].id, seed_user["user"].id,
+        )
+
 
 class TestPaid:
     """``paid`` closes a bill, a paycheck or an envelope."""

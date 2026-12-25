@@ -43,8 +43,8 @@ from app.services.card_item import NO_PRICE
 from app.services.one_off import OneOffToPlace, place_one_off, place_row_of
 from app.utils.dates import display_today
 from tests._card_items import cash_back_item_for
+from tests._events import bought
 from tests._test_helpers import (
-    add_entry,
     an_entered_day,
     create_account_of_type,
     derived_span,
@@ -281,7 +281,7 @@ def _paid_rows(seed_user, periods):
         seed_user, [one for one in periods if one.start_date <= today][-1],
         account=card, is_envelope=True,
     )
-    add_entry(db.session, seed_user, kindle, Decimal("12.34"), today)
+    bought(kindle, Decimal("12.34"), today)
     transaction_service.settle_from_entries(
         kindle, settle_day=an_entered_day(today),
     )

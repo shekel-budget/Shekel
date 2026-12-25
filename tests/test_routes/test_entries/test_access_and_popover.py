@@ -31,7 +31,7 @@ class TestEntryTransactionMismatch:
         return txn2
 
     def test_patch_entry_wrong_txn_returns_404(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """PATCH with entry_id from a different transaction returns 404."""
@@ -41,7 +41,7 @@ class TestEntryTransactionMismatch:
                 seed_periods, seed_entry_template,
             )
             # Entry belongs to txn2.
-            entry = _add_entry(txn2, seed_user, "50.00", "Aldi")
+            entry = _add_entry(txn2, "50.00", "Aldi")
 
             # Try to PATCH via txn1's URL.
             resp = auth_client.patch(
@@ -51,7 +51,7 @@ class TestEntryTransactionMismatch:
             assert resp.status_code == 404
 
     def test_delete_entry_wrong_txn_returns_404(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_periods,
         seed_entry_template,
     ):
         """DELETE with entry_id from a different transaction returns 404."""
@@ -60,7 +60,7 @@ class TestEntryTransactionMismatch:
             txn2 = self._create_second_tracked_txn(
                 seed_periods, seed_entry_template,
             )
-            entry = _add_entry(txn2, seed_user, "50.00", "Aldi")
+            entry = _add_entry(txn2, "50.00", "Aldi")
 
             resp = auth_client.delete(
                 f"/transactions/{txn1.id}/entries/{entry.id}",
@@ -96,7 +96,7 @@ class TestEntryTransactionMismatch:
             db.session.commit()
 
             # Entry on the hidden transaction.
-            entry = _add_entry(txn_hidden, seed_user, "50.00", "Secret Store")
+            entry = _add_entry(txn_hidden, "50.00", "Secret Store")
 
             # Companion logs in and uses visible txn URL with hidden entry ID.
             comp = sign_in_seed_companion(app)
@@ -120,7 +120,7 @@ class TestCompanionAccess:
         with app.app_context():
             data = _create_visible_tracked_txn(seed_user, seed_periods)
             txn = data["transaction"]
-            _add_entry(txn, seed_user, "50.00", "Kroger")
+            _add_entry(txn, "50.00", "Kroger")
 
             comp = sign_in_seed_companion(app)
             resp = comp.get(f"/transactions/{txn.id}/entries")
@@ -160,7 +160,7 @@ class TestCompanionAccess:
         with app.app_context():
             data = _create_visible_tracked_txn(seed_user, seed_periods)
             txn = data["transaction"]
-            entry = _add_entry(txn, seed_user, "50.00", "Kroger")
+            entry = _add_entry(txn, "50.00", "Kroger")
 
             comp = sign_in_seed_companion(app)
             resp = comp.patch(
@@ -181,7 +181,7 @@ class TestCompanionAccess:
         with app.app_context():
             data = _create_visible_tracked_txn(seed_user, seed_periods)
             txn = data["transaction"]
-            entry = _add_entry(txn, seed_user, "50.00", "Kroger")
+            entry = _add_entry(txn, "50.00", "Kroger")
             entry_id = entry.id
 
             comp = sign_in_seed_companion(app)
@@ -227,7 +227,7 @@ class TestCompanionAccess:
             data = _create_visible_tracked_txn(seed_user, seed_periods)
             txn = data["transaction"]
             # Owner creates an entry.
-            _add_entry(txn, seed_user, "50.00", "Kroger")
+            _add_entry(txn, "50.00", "Kroger")
             # Companion creates an entry via route.
             comp = sign_in_seed_companion(app)
             comp.post(

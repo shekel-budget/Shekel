@@ -18,7 +18,7 @@ import pytest
 from sqlalchemy import text
 
 from app import ref_cache
-from app.enums import PaycheckLineKindEnum
+from app.enums import PaycheckLineKindEnum, StatusEnum
 from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.models.mixins import reject_settle_instant
@@ -45,16 +45,15 @@ from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import TransferLeg, parent_of
 from app.utils.dates import add_months
 from tests._tax_configs import own_year_rules
+from tests._events import transferred
 from tests._test_helpers import (
+    add_txn,
     amount_basis_for,
-    cover_bare_settled_row,
     create_savings_account,
     create_settled_transfer,
-    default_settle_day,
     one_off_row_of,
     priced_alone,
     refused_by_database_rule,
-    settle_day_columns,
 )
 
 
@@ -97,35 +96,16 @@ class TestTransactionEffectiveAmount:
     def _make_txn(self, seed_user, seed_periods, status_name, estimated, actual=None):
         """Helper: create a transaction with given status and amounts.
 
-        A row built in a SETTLED status carries the whole record -- the day, the
-        figure and how the figure is known -- through the one door a bare-built
-        fixture uses (``_test_helpers.cover_bare_settled_row``, which writes the
-        covering movement; plan step balance:X-bi-4b-2).  *actual* is the
-        figure a human typed, which makes the record a ``corrected`` one; with
-        no *actual* the record is ``derived`` at the row's own plan, which is
-        what a settle with nothing to correct records.
+        *actual* is the figure a human typed on a settled row; with none, its
+        figure is the row's own plan, which is what a settle with nothing to
+        correct records.  A Received row is income, and every other an expense.
         """
-        status = db.session.query(Status).filter_by(name=status_name).one()
-        expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-        settled_on = default_settle_day(seed_periods[0], status.id)
-        txn = one_off_row_of(
-            seed_periods[0],
-            name="Test",
-            amount=estimated,
-            user_id=seed_periods[0].user_id,
-            account_id=seed_user["account"].id,
-            scenario_id=seed_user["scenario"].id,
-            transaction_type_id=expense_type.id,
-            category_id=seed_user["categories"]["Groceries"].id,
+        status = StatusEnum(status_name)
+        return add_txn(
+            db.session, seed_user, seed_periods[0], "Test", estimated,
+            status_enum=status, is_income=status is StatusEnum.RECEIVED,
+            category_key="Groceries", settled_amount=actual,
         )
-        txn.status_id = status.id
-        for _column, _value in settle_day_columns(settled_on).items():
-            setattr(txn, _column, _value)
-        db.session.flush()
-        if settled_on is not None:
-            # The record's home is the covering movement (X-bi-4b-1).
-            cover_bare_settled_row(db.session, txn, estimated, actual)
-        return txn
 
     def test_projected_returns_estimated(self, app, seed_user, seed_periods):
         """Projected transaction returns estimated_amount.
@@ -379,24 +359,28 @@ class TestTransferAmountResolves:
                 account_type_id=savings_type.id,
                 name="Savings",
                 anchor_balance=Decimal("0"),
+                observed_on=seed_periods[0].start_date,
             ),
         )
         db.session.add(savings)
         db.session.flush()
 
-        status = db.session.query(Status).filter_by(name=status_name).one()
+        status = StatusEnum(status_name)
+        opens_as = StatusEnum.PROJECTED if status is StatusEnum.DONE else status
         xfer = Transfer(
             user_id=seed_user["user"].id,
             from_account_id=seed_user["account"].id,
             to_account_id=savings.id,
             pay_period_id=seed_periods[0].id,
             scenario_id=seed_user["scenario"].id,
-            status_id=status.id,
+            status_id=ref_cache.status_id(opens_as),
             name="Test Transfer",
             amount_ownership=AmountOwnership.own(amount),
         )
         db.session.add(xfer)
         db.session.flush()
+        if status is StatusEnum.DONE:
+            transferred(xfer)
         return xfer
 
     def test_projected_resolves_to_its_own_amount(
@@ -697,22 +681,11 @@ class TestDaysUntilDue:
 
     def _make_txn(self, seed_user, seed_periods, status_name, due_date_val):
         """Helper: create a transaction with given status and due_date."""
-        status = db.session.query(Status).filter_by(name=status_name).one()
-        expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-        txn = one_off_row_of(
-            seed_periods[0],
-            name="Test Due",
-            amount=Decimal("100.00"),
-            user_id=seed_periods[0].user_id,
-            account_id=seed_user["account"].id,
-            scenario_id=seed_user["scenario"].id,
-            transaction_type_id=expense_type.id,
-            category_id=seed_user["categories"]["Groceries"].id,
-            due_date=due_date_val,
+        return add_txn(
+            db.session, seed_user, seed_periods[0], "Test Due", "100.00",
+            status_enum=StatusEnum(status_name), due_date=due_date_val,
+            category_key="Groceries",
         )
-        txn.status_id = status.id
-        db.session.flush()
-        return txn
 
     def test_days_until_due_future(self, app, seed_user, seed_periods):
         """Projected transaction with future due_date returns positive days."""
@@ -763,25 +736,10 @@ class TestSettleDayRefusesAnInstant:
     ):
         """``txn.settled_on = <datetime>`` raises before anything is stored."""
         with app.app_context():
-            status = db.session.query(Status).filter_by(name="Paid").one()
-            expense_type = (
-                db.session.query(TransactionType).filter_by(name="Expense").one()
+            txn = add_txn(
+                db.session, seed_user, seed_periods[0], "Instant refusal", "100.00",
+                status_enum=StatusEnum.DONE, category_key="Groceries",
             )
-            txn = one_off_row_of(
-                seed_periods[0],
-                name="Instant refusal",
-                amount=Decimal("100.00"),
-                user_id=seed_periods[0].user_id,
-                account_id=seed_user["account"].id,
-                scenario_id=seed_user["scenario"].id,
-                transaction_type_id=expense_type.id,
-                category_id=seed_user["categories"]["Groceries"].id,
-            )
-            txn.status_id = status.id
-            for _column, _value in settle_day_columns(seed_periods[0].start_date).items():
-                setattr(txn, _column, _value)
-            db.session.flush()
-            cover_bare_settled_row(db.session, txn, "100.00")
 
             # The BARE column assignment, which is exactly the path the
             # validator exists for: ``SettleDay`` refuses an instant at
@@ -842,28 +800,14 @@ class TestDaysPaidBeforeDue:
     """Tests for Transaction.days_paid_before_due computed property."""
 
     def _make_txn(self, seed_user, seed_periods, due_date_val, settled_on_val):
-        """Helper: create a transaction with given due_date and settle day."""
-        status = db.session.query(Status).filter_by(name="Paid").one()
-        expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-        txn = one_off_row_of(
-            seed_periods[0],
-            name="Test Paid Timing",
-            amount=Decimal("100.00"),
-            user_id=seed_periods[0].user_id,
-            account_id=seed_user["account"].id,
-            scenario_id=seed_user["scenario"].id,
-            transaction_type_id=expense_type.id,
-            category_id=seed_user["categories"]["Groceries"].id,
-            due_date=due_date_val,
+        """Helper: a bill due on *due_date_val*, paid on *settled_on_val* or, for None, open."""
+        return add_txn(
+            db.session, seed_user, seed_periods[0], "Test Paid Timing", "100.00",
+            status_enum=(
+                StatusEnum.PROJECTED if settled_on_val is None else StatusEnum.DONE
+            ),
+            due_date=due_date_val, category_key="Groceries", settled_on=settled_on_val,
         )
-        txn.status_id = status.id
-        for _column, _value in settle_day_columns(settled_on_val).items():
-            setattr(txn, _column, _value)
-        db.session.flush()
-        if settled_on_val is not None:
-            # The record's home is the covering movement (X-bi-4b-1).
-            cover_bare_settled_row(db.session, txn, "100.00")
-        return txn
 
     def test_days_paid_before_due_early(self, app, seed_user, seed_periods):
         """Paid 3 days before due returns 3 (positive = early)."""

@@ -18,7 +18,7 @@ class TestComputeEntrySums:
     """Tests for entry_service.compute_entry_sums()."""
 
     def test_compute_entry_sums_all_debit(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, db, seed_entry_template,
     ):
         """Sum debit entries: (180, 0).
 
@@ -26,12 +26,11 @@ class TestComputeEntrySums:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            user = seed_user["user"]
 
             entries = [
-                _make_entry(txn, user, amount="50.00"),
-                _make_entry(txn, user, amount="100.00"),
-                _make_entry(txn, user, amount="30.00"),
+                _make_entry(txn, amount="50.00"),
+                _make_entry(txn, amount="100.00"),
+                _make_entry(txn, amount="30.00"),
             ]
 
             sum_debit, sum_credit = entry_service.compute_entry_sums(entries)
@@ -49,12 +48,11 @@ class TestComputeEntrySums:
         with app.app_context():
             card = add_card(seed_user)
             txn = seed_entry_template["transaction"]
-            user = seed_user["user"]
 
             entries = [
-                _make_entry(txn, user, amount="100.00"),
-                _make_entry(txn, user, amount="50.00"),
-                _make_entry(txn, user, amount="80.00", account_id=card.id),
+                _make_entry(txn, amount="100.00"),
+                _make_entry(txn, amount="50.00"),
+                _make_entry(txn, amount="80.00", account=card),
             ]
 
             sum_debit, sum_credit = entry_service.compute_entry_sums(entries)
@@ -71,12 +69,12 @@ class TestComputeEntrySums:
             assert sum_credit == Decimal("0")
 
     def test_compute_entry_sums_single_debit(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, db, seed_entry_template,
     ):
         """Single debit entry: (50, 0)."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _make_entry(txn, seed_user["user"], amount="50.00")
+            entry = _make_entry(txn, amount="50.00")
 
             sum_debit, sum_credit = entry_service.compute_entry_sums([entry])
 
@@ -90,9 +88,7 @@ class TestComputeEntrySums:
         with app.app_context():
             card = add_card(seed_user)
             txn = seed_entry_template["transaction"]
-            entry = _make_entry(
-                txn, seed_user["user"], amount="75.00", account_id=card.id,
-            )
+            entry = _make_entry(txn, amount="75.00", account=card)
 
             sum_debit, sum_credit = entry_service.compute_entry_sums([entry])
 
@@ -109,11 +105,10 @@ class TestComputeEntrySums:
         with app.app_context():
             card = add_card(seed_user)
             txn = seed_entry_template["transaction"]
-            user = seed_user["user"]
 
             entries = [
-                _make_entry(txn, user, amount="100.00", account_id=card.id),
-                _make_entry(txn, user, amount="150.00", account_id=card.id),
+                _make_entry(txn, amount="100.00", account=card),
+                _make_entry(txn, amount="150.00", account=card),
             ]
 
             sum_debit, sum_credit = entry_service.compute_entry_sums(entries)
@@ -126,7 +121,7 @@ class TestComputeRemaining:
     """Tests for entry_service.compute_remaining()."""
 
     def test_compute_remaining_under_budget(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, db, seed_entry_template,
     ):
         """Under budget: remaining = 500 - 330 = 170.
 
@@ -134,11 +129,10 @@ class TestComputeRemaining:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            user = seed_user["user"]
 
             entries = [
-                _make_entry(txn, user, amount="200.00"),
-                _make_entry(txn, user, amount="130.00"),
+                _make_entry(txn, amount="200.00"),
+                _make_entry(txn, amount="130.00"),
             ]
 
             remaining = entry_service.compute_remaining(
@@ -148,7 +142,7 @@ class TestComputeRemaining:
             assert remaining == Decimal("170.00")
 
     def test_compute_remaining_over_budget(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, db, seed_entry_template,
     ):
         """Over budget: remaining = 500 - 530 = -30.
 
@@ -156,11 +150,10 @@ class TestComputeRemaining:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            user = seed_user["user"]
 
             entries = [
-                _make_entry(txn, user, amount="300.00"),
-                _make_entry(txn, user, amount="230.00"),
+                _make_entry(txn, amount="300.00"),
+                _make_entry(txn, amount="230.00"),
             ]
 
             remaining = entry_service.compute_remaining(
@@ -170,16 +163,15 @@ class TestComputeRemaining:
             assert remaining == Decimal("-30.00")
 
     def test_compute_remaining_zero(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, db, seed_entry_template,
     ):
         """Exactly on budget: remaining = 500 - 500 = 0."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            user = seed_user["user"]
 
             entries = [
-                _make_entry(txn, user, amount="300.00"),
-                _make_entry(txn, user, amount="200.00"),
+                _make_entry(txn, amount="300.00"),
+                _make_entry(txn, amount="200.00"),
             ]
 
             remaining = entry_service.compute_remaining(
@@ -199,11 +191,10 @@ class TestComputeRemaining:
         with app.app_context():
             card = add_card(seed_user)
             txn = seed_entry_template["transaction"]
-            user = seed_user["user"]
 
             entries = [
-                _make_entry(txn, user, amount="200.00"),
-                _make_entry(txn, user, amount="100.00", account_id=card.id),
+                _make_entry(txn, amount="200.00"),
+                _make_entry(txn, amount="100.00", account=card),
             ]
 
             remaining = entry_service.compute_remaining(
@@ -213,7 +204,7 @@ class TestComputeRemaining:
             assert remaining == Decimal("200.00")
 
     def test_compute_remaining_zero_estimated(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, db, seed_entry_template,
     ):
         """Estimated amount of 0 with entries: remaining goes negative.
 
@@ -221,7 +212,7 @@ class TestComputeRemaining:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _make_entry(txn, seed_user["user"], amount="50.00")
+            entry = _make_entry(txn, amount="50.00")
 
             remaining = entry_service.compute_remaining(
                 Decimal("0"), [entry],
@@ -230,7 +221,7 @@ class TestComputeRemaining:
             assert remaining == Decimal("-50.00")
 
     def test_a_REFUND_carries_remaining_ABOVE_the_budget(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, db, seed_entry_template,
     ):
         """`$100.00` budget, one `-$50.00` refund: remaining is `$150.00`.
 
@@ -249,10 +240,7 @@ class TestComputeRemaining:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _make_entry(
-                txn, seed_user["user"], amount="-50.00",
-                description="Amazon refund",
-            )
+            entry = _make_entry(txn, amount="-50.00", description="Amazon refund")
 
             remaining = entry_service.compute_remaining(
                 Decimal("100.00"), [entry],
@@ -263,7 +251,7 @@ class TestComputeRemaining:
             assert remaining + entry.amount == Decimal("100.00")
 
     def test_a_PARTLY_refunded_envelope_nets_below_its_budget(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, db, seed_entry_template,
     ):
         """The control: `$80.00` spent and `$30.00` back is `$50.00` consumed.
 
@@ -273,12 +261,9 @@ class TestComputeRemaining:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            user = seed_user["user"]
             entries = [
-                _make_entry(txn, user, amount="80.00"),
-                _make_entry(
-                    txn, user, amount="-30.00", description="Amazon refund",
-                ),
+                _make_entry(txn, amount="80.00"),
+                _make_entry(txn, amount="-30.00", description="Amazon refund"),
             ]
 
             assert entry_service.compute_remaining(
@@ -295,7 +280,7 @@ class TestComputeRemaining:
             assert remaining == Decimal("500.00")
 
     def test_compute_remaining_large_amounts(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, db, seed_entry_template,
     ):
         """Large amounts within Numeric(12,2) precision.
 
@@ -303,9 +288,7 @@ class TestComputeRemaining:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _make_entry(
-                txn, seed_user["user"], amount="9999999999.98",
-            )
+            entry = _make_entry(txn, amount="9999999999.98")
 
             remaining = entry_service.compute_remaining(
                 Decimal("9999999999.99"), [entry],
@@ -314,7 +297,7 @@ class TestComputeRemaining:
             assert remaining == Decimal("0.01")
 
     def test_compute_remaining_anchors_on_estimated_only(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, db, seed_entry_template,
     ):
         """C30-3 (E-21 / MED-03 / F-028 / F-056): compute_remaining
         takes only ``estimated_amount`` and therefore cannot anchor on
@@ -330,10 +313,9 @@ class TestComputeRemaining:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            user = seed_user["user"]
             entries = [
-                _make_entry(txn, user, amount="50.00"),
-                _make_entry(txn, user, amount="30.00"),
+                _make_entry(txn, amount="50.00"),
+                _make_entry(txn, amount="30.00"),
             ]
 
             # Even if a hypothetical caller passed actual_amount, the
@@ -390,12 +372,11 @@ class TestPurchasesTotal:
         with app.app_context():
             card = add_card(seed_user)
             txn = seed_entry_template["transaction"]
-            user = seed_user["user"]
 
             entries = [
-                _make_entry(txn, user, amount="200.00"),
-                _make_entry(txn, user, amount="100.00"),
-                _make_entry(txn, user, amount="100.00", account_id=card.id),
+                _make_entry(txn, amount="200.00"),
+                _make_entry(txn, amount="100.00"),
+                _make_entry(txn, amount="100.00", account=card),
             ]
 
             actual = purchases_total(entries)
@@ -408,12 +389,12 @@ class TestPurchasesTotal:
             assert actual == Decimal("0")
 
     def test_purchases_total_single_entry(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, db, seed_entry_template,
     ):
         """Single entry: actual equals that entry's amount."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            entry = _make_entry(txn, seed_user["user"], amount="42.50")
+            entry = _make_entry(txn, amount="42.50")
 
             actual = purchases_total([entry])
             assert actual == Decimal("42.50")
@@ -428,11 +409,10 @@ class TestPurchasesTotal:
         with app.app_context():
             card = add_card(seed_user)
             txn = seed_entry_template["transaction"]
-            user = seed_user["user"]
 
             entries = [
-                _make_entry(txn, user, amount="80.00", account_id=card.id),
-                _make_entry(txn, user, amount="120.00", account_id=card.id),
+                _make_entry(txn, amount="80.00", account=card),
+                _make_entry(txn, amount="120.00", account=card),
             ]
 
             actual = purchases_total(entries)

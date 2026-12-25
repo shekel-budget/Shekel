@@ -46,8 +46,8 @@ from tests._card_items import (
     down_past_the_card_items,
     up_past_the_card_items,
 )
+from tests._events import bought
 from tests._test_helpers import (
-    add_entry,
     create_savings_account,
     generate_row_of,
     load_migration_module,
@@ -171,10 +171,7 @@ class TestTheRevisionRoundTrips:
         that looks right.
         """
         row = _envelope_row(seed_user, seed_periods[0])
-        add_entry(
-            db.session, seed_user, row, Decimal("18.64"),
-            seed_periods[0].start_date,
-        )
+        bought(row, Decimal("18.64"), seed_periods[0].start_date)
         db.session.commit()
         before = db.session.execute(
             text("SELECT count(*) FROM budget.transaction_entries"),
@@ -205,15 +202,8 @@ class TestTheRevisionRoundTrips:
             seed_second_user, seed_second_user["bootstrap_period"],
             name="Theirs",
         )
-        for row, seed, amount in (
-            (mine, seed_user, "18.64"),
-            (mine, seed_user, "7.10"),
-            (theirs, seed_second_user, "42.00"),
-        ):
-            add_entry(
-                db.session, seed, row, Decimal(amount),
-                row.pay_period.start_date,
-            )
+        for row, amount in ((mine, "18.64"), (mine, "7.10"), (theirs, "42.00")):
+            bought(row, Decimal(amount), row.pay_period.start_date)
         db.session.commit()
         ids_by_row = {
             mine.id: [e.id for e in mine.entries],
@@ -264,10 +254,7 @@ class TestTheDowngradeREFUSESAMovementOffItsRowsAccount:
             seed_user, db.session, "Savings", Decimal("0.00"),
         )
         row = _envelope_row(seed_user, seed_periods[0])
-        add_entry(
-            db.session, seed_user, row, Decimal("18.64"),
-            seed_periods[0].start_date,
-        )
+        bought(row, Decimal("18.64"), seed_periods[0].start_date)
         swipe = row.entries[0]
         swipe.account = savings
         db.session.commit()
@@ -293,10 +280,7 @@ class TestTheDowngradeREFUSESAMovementOffItsRowsAccount:
         migration that could never be downgraded at all.
         """
         row = _envelope_row(seed_user, seed_periods[0])
-        add_entry(
-            db.session, seed_user, row, Decimal("18.64"),
-            seed_periods[0].start_date,
-        )
+        bought(row, Decimal("18.64"), seed_periods[0].start_date)
         db.session.commit()
 
         _downgrade(db.session)

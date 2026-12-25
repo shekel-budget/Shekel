@@ -6,7 +6,6 @@ refusal is asserted beside the otherwise-identical line that IS filed, because
 *nothing was filed* is true of a broken door as well as of a working refusal.
 A control that only shows the empty side grades the fixture, not the code.
 
-The rows are built through the ORM (``_builders``), never through the services
-under test, so a broken create door cannot also build the fixture that would
-have caught it.
+No row is built through the filing door these cases grade.  One a case needs
+paid is paid through the app's settle (``_builders``).
 """

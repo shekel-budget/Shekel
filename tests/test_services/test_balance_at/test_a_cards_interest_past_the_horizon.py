@@ -40,7 +40,11 @@ from app.services.balance_at import (
 )
 from app.services.balance_at._card_cycle_doors import card_interest
 from app.services.pay_period_admin import extend_pay_periods
-from tests._test_helpers import make_transfer_template, populate_in_a_fresh_pass
+from tests._test_helpers import (
+    make_transfer_template,
+    populate_in_a_fresh_pass,
+    today_is,
+)
 from tests.test_services.test_balance_at.test_a_card_payment_past_the_horizon import (
     _bill_on_the_10th,
     _past_the_horizon,
@@ -70,9 +74,10 @@ _EVERYTHING = CardPaymentModeEnum.CARD_BALANCE
 
 @pytest.fixture(name="card")
 def _owing(seed_user, seed_periods):
-    """The card, $800.00 bought on it Apr 10."""
+    """The card, $800.00 bought on it Apr 10, which is today only while it is recorded."""
     card = _at_29(_card(seed_user))
-    _spent(seed_user, card, seed_periods[7], "800.00", _APR_10)
+    with today_is(_APR_10):
+        _spent(seed_user, card, seed_periods[7], "800.00", _APR_10)
     return card
 
 

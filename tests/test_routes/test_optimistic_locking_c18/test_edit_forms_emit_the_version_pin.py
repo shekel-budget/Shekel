@@ -247,7 +247,7 @@ class TestEditTemplatesEmitVersionPin:
             _tmpl, txn = _make_envelope_template_and_txn(
                 seed_user, seed_periods[0],
             )
-            entry = _make_entry(txn.id, seed_user["user"].id)
+            entry = _make_entry(txn.id)
             entry_id = entry.id
             v = entry.version_id
 

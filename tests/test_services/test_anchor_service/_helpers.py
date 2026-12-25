@@ -11,14 +11,13 @@ from app.extensions import db
 from app.models.loan_anchor_event import LoanAnchorEvent
 from app.models.loan_params import LoanParams
 from app.models.ref import AccountType
-from app.models.transaction_entry import TransactionEntry
 from app.services import account_service
+from app.utils.dates import display_today
 from tests._test_helpers import (
-    figure_source_columns,
     generate_row_of,
     insert_origination_rate,
     make_expense_template,
-    settle_day_columns,
+    purchase_row,
 )
 
 
@@ -88,16 +87,10 @@ def _make_projected_expense_with_past_dated_entry(seed_user, period, amount):
     )
     txn = generate_row_of(template, period)
 
-    entry = TransactionEntry(
-        **figure_source_columns(),
-        transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-        user_id=seed_user["user"].id,
-        amount=Decimal(amount),
+    entry = purchase_row(
+        txn, Decimal(amount), display_today() - timedelta(days=1),
         description="Past-dated debit",
-        purchased_on=date.today() - timedelta(days=1),
-        **settle_day_columns(None),
     )
-    db.session.add(entry)
     db.session.commit()
     return entry
 

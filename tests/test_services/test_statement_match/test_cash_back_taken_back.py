@@ -34,7 +34,8 @@ from app.services.statement_match._receipt_sentences import income_summary
 from app.services.statement_match._rules import LinePipeline
 from app.utils.dates import display_today
 from tests._card_items import held_cash_back_item
-from tests._test_helpers import add_entry, create_account_of_type
+from tests._events import bought
+from tests._test_helpers import create_account_of_type
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_rule,
@@ -214,9 +215,7 @@ class TestTheImportRecordsItWithNoPress:
             seed_user, name="Groceries", amount="200.00", is_envelope=True,
             account=card,
         )
-        add_entry(
-            db.session, seed_user, envelope, Decimal("26.00"), _day(seed_user),
-        )
+        bought(envelope, Decimal("26.00"), _day(seed_user))
         db.session.commit()
         statement, _ = _import(
             seed_user, card, (_CASH_BACK[0], "-25.00", _day(seed_user)),

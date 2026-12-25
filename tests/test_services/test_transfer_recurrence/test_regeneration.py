@@ -11,13 +11,12 @@ import pytest
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app import ref_cache
-from app.enums import StatusEnum
 from app.services import transfer_recurrence, transfer_service
 from app.exceptions import RecurrenceConflict
 from app.utils.log_events import EVT_TRANSFER_HARD_DELETED
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests._events import transferred
 from tests._test_helpers import APP_PACKAGE_DIR, create_account_of_type, make_cadence_rule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from app.services.amount_ownership import state_own_amount
@@ -235,11 +234,9 @@ class TestTransferRegeneration:
             db.session.flush()
 
             # Mark the first one as done (Paid).
-            done_id_val = ref_cache.status_id(StatusEnum.DONE)
-            created[0].status_id = done_id_val
             original_amount = created[0].amount
             done_id = created[0].id
-            db.session.flush()
+            transferred(created[0])
 
             # Change template amount and regenerate.
             state_template_price(template, Decimal("200.00"))

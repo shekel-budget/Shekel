@@ -50,9 +50,8 @@ from app.services.card_terms import set_terms
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
 from tests._card_items import charged_under, held_cash_back_item
-from tests._events import event, shown as shown_by_the_bank
+from tests._events import bought, event, shown as shown_by_the_bank
 from tests._test_helpers import (
-    add_entry,
     add_txn,
     create_account_of_type,
     make_expense_template,
@@ -125,7 +124,7 @@ def _bought(seed_user, seed_periods, card, *purchases):
         due_date=made_on, account=card, is_envelope=True,
     )
     for amount, on, posted_on in purchases:
-        add_entry(db.session, seed_user, row, Decimal(amount), on, settled_on=posted_on)
+        bought(row, Decimal(amount), on, bank_day=posted_on)
     db.session.commit()
 
 

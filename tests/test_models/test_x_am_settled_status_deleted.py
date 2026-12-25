@@ -75,7 +75,11 @@ def _restore_the_archive(db):
 
 
 def _a_row(db, seed_user, period, status_id, *, income=False, name="row"):
-    """Insert one transaction of the given TYPE in the given status."""
+    """Insert one transaction of the given TYPE in the given status.
+
+    The status is laid by hand, with no payment under it: it is all the migration
+    reads or writes, and no door writes the archived one.
+    """
     txn = one_off_row_of(
         period,
         name=name,

@@ -24,9 +24,9 @@ from app.services import balance_at, transaction_service
 from app.services.card_terms import set_terms
 from app.services.statement_match import accept_match
 from app.utils.dates import CALENDAR_DATE_MAX, days_in_range, display_today
+from tests._events import bought
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
-    add_entry,
     add_test_pay_stub,
     build_pay_stub_world,
     create_account_of_type,
@@ -159,7 +159,7 @@ def _shop(db, seed_user, periods, world):  # pylint: disable=unused-argument
         db.session, seed_user, amount="20.00", name="Errands", category_key="Groceries",
         is_envelope=True, account=account,
     ), period)
-    add_entry(db.session, seed_user, envelope, Decimal("5.00"), day, settled_on=day)
+    bought(envelope, Decimal("5.00"), day, bank_day=day)
     db.session.refresh(envelope)
     transaction_service.settle_from_entries(envelope)
     _seed_import(
@@ -338,9 +338,9 @@ class TestACard:
             seed_user, db.session, "Credit Card", "Visa", anchor_balance=Decimal("0.00"),
             observed_on=day,
         )
-        add_entry(
-            db.session, seed_user, _an_envelope(db, seed_user, periods[3], "Rent"),
-            Decimal("100.00"), day, account_id=card.id,
+        bought(
+            _an_envelope(db, seed_user, periods[3], "Rent"), Decimal("100.00"), day,
+            account=card,
         )
         db.session.commit()
         return card

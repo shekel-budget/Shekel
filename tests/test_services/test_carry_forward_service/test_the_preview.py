@@ -17,6 +17,7 @@ from tests._test_helpers import (
     moved_by_the_owner,
     populate_in_a_fresh_pass,
     repriced_by_the_owner,
+    leftover_answer_for,
 )
 
 from ._helpers import (
@@ -477,7 +478,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
                     db.session, seed_user, name="Spending Money",
                 )
             )
-            template.is_envelope = True
+            template.leftover_answer_id = leftover_answer_for(is_envelope=True)
             source = generate_row_of(template, first_paycheck)
             populate_in_a_fresh_pass(
                 seed_user["user"].id, [target_period.id],

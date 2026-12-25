@@ -32,6 +32,7 @@ from tests._test_helpers import (
     populate_in_a_fresh_pass,
     repriced_by_the_owner,
     typed,
+    leftover_answer_for,
 )
 
 from ._helpers import (
@@ -389,7 +390,7 @@ class TestTwoEnvelopesOfOneDefinitionInOneCarry:
         template, _, source_period = definition_firing_twice_in_a_paycheck(
             db.session, seed_user, name="Spending Money",
         )
-        template.is_envelope = True
+        template.leftover_answer_id = leftover_answer_for(is_envelope=True)
         populate_in_a_fresh_pass(seed_user["user"].id, [source_period.id])
         sources = _rows_in(template, source_period)
         assert len(sources) == 2, "fixture: two envelopes in one paycheck"

@@ -14,7 +14,12 @@ from app.services.amount_ownership import state_own_amount
 from app.services.one_off import place_row_of
 from app.services.template_amount_service import amount_versions
 from app.services.row_valuation import settled_figure
-from tests._test_helpers import derived_span, resolved_amount
+from tests._test_helpers import (
+    derived_span,
+    resolved_amount,
+    leftover_answer_for,
+    is_an_envelope,
+)
 from tests._definition_price import newest_price
 
 from ._helpers import _placed, _submit, _recurring, _rendered_companion
@@ -335,7 +340,7 @@ class TestUnlockEditLock:
     ):
         """THE CONTROL on the other order: the edit precedes the lock.
 
-        Unticking *Track individual purchases* beside Status = Paid needs the
+        Picking "Unpaid until paid" beside Status = Paid needs the
         definition's flag written BEFORE the settle, else the settle asks the
         envelope's purchases (none) and books `$0.00`.
         """
@@ -345,11 +350,11 @@ class TestUnlockEditLock:
             resp = _submit(
                 auth_client, row,
                 status_id=str(ref_cache.status_id(StatusEnum.DONE)),
-                is_envelope="false",
+                leftover_answer_id=leftover_answer_for(),
             )
             assert resp.status_code == 200, resp.data
             db.session.expire_all()
             row = db.session.get(Transaction, row.id)
             assert row.status.is_settled is True
-            assert row.template.is_envelope is False
+            assert is_an_envelope(row.template) is False
             assert settled_figure(row) == Decimal("162.25")

@@ -139,8 +139,9 @@ from app.services.recurrence._spec import (
     RecurrenceSpec,
     _require_month_ceiling_pair,
 )
-from app.utils.books_boundary import row_books_day
+from app.utils.books_boundary import BooksDay, row_books_day
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
+from app.utils.leftover import EnvelopePaychecks
 
 #: The floor ``ck_recurrence_rules_positive_max_per_month`` bounds its column
 #: to (plan step salary:R15-a).  A ceiling of zero would be a rule that never
@@ -177,7 +178,7 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
     recurrence:R8-c as the third field the month coordinate is read from,
     flat beside ``nominal_day`` for the reason the next sentences give that
     pair.  The eleventh and twelfth,
-    ``books_opened_on`` and ``is_envelope`` (rulings **R-PC85**, **R-PC89**),
+    ``books_opened_on`` and ``envelopes`` (rulings **R-PC85**, **R-PC89**),
     are facts about the DEFINITION the read pass attaches as one
     ``balance_at._definition_books.DefinitionBooks`` value and lays here
     flat, each read on its own by the walk -- the floor by the comparison,
@@ -308,15 +309,17 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             and must not become one**: an opening is restated (the owner's
             Van Loan moved 05-21 -> 04-22 on the data this was measured on),
             and a stored copy would need a reconciler (``CLAUDE.md`` rule 14).
-        is_envelope: Whether the definition is an ENVELOPE -- a spending
-            budget whose row takes purchases, the template's
-            ``is_envelope`` -- so the walk compares its paycheck's LAST day
-            with the books rather than its due day (ruling **R-PC89**, plan
-            step ``pay_calendar:C18-a``; :meth:`books_day`).  Attached beside
-            :attr:`books_opened_on` by the same composition
-            (``balance_at.resolved_with_books``) and for the same reason
-            :func:`resolve` leaves it ``False``: it is a fact about the
-            DEFINITION, not the rule.  A transfer is never one.
+        envelopes: For each paycheck, whether the row there is an ENVELOPE -- a
+            spending budget whose row takes purchases -- by what the definition
+            says happens to money left over
+            (:class:`~app.utils.leftover.EnvelopePaychecks`, step#6530), so the
+            walk compares
+            that paycheck's LAST day with the books rather than the due day
+            (ruling **R-PC89**, plan step ``pay_calendar:C18-a``;
+            :meth:`books_day`).  Attached beside :attr:`books_opened_on` by the
+            same composition (``balance_at.resolved_with_books``) and for the
+            same reason :func:`resolve` leaves it unset: it is a fact about the
+            DEFINITION, not the rule.  A transfer's is never one.
         due_dates: The card's :class:`~app.services.card_statement.
             DueDateSchedule` for a repeat on each statement's due date, which
             the walk yields from (plan step credit_card:CC-6,
@@ -352,7 +355,7 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
     max_per_month: int | None
     weekday_reading: WeekdayReading | None = None
     books_opened_on: date | None = None
-    is_envelope: bool = False
+    envelopes: EnvelopePaychecks = EnvelopePaychecks()
     due_dates: DueDateSchedule | None = None
     card_days: CardDays | None = None
 
@@ -491,7 +494,7 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             else self.card_days.since(occurrence, period),
         )
 
-    def books_day(self, occurrence: date, period: DerivedPeriod) -> date:
+    def books_day(self, occurrence: date, period: DerivedPeriod) -> BooksDay:
         """Return the day of the row for *occurrence* that the books are compared with.
 
         :func:`~app.utils.books_boundary.row_books_day` over this value's own
@@ -509,12 +512,12 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
                 projected.
 
         Returns:
-            The day the walk hands
-            :func:`~app.utils.books_boundary.books_hold`.
+            The :class:`~app.utils.books_boundary.BooksDay` whose day the walk
+            hands :func:`~app.utils.books_boundary.books_hold`.
         """
         return row_books_day(
             self.row_date(occurrence, period), period.end_date,
-            is_envelope=self.is_envelope,
+            is_envelope=self.envelopes.on(period.start_date),
         )
 
 
@@ -871,7 +874,7 @@ def resolve(spec: RecurrenceSpec, calendar: PayCalendar) -> ResolvedRecurrence:
         # 2028-11-23 under either spelling (plan step recurrence:R8-c).
         weekday_reading=spec.weekday_reading,
         # ``books_opened_on`` and ``card_days`` stay ``None`` and
-        # ``is_envelope`` ``False``:
+        # ``envelopes`` unset:
         # facts about the DEFINITION, its ACCOUNTS and its ROWS, read by the
         # read pass that attaches them (``BalanceContext.resolved_for``), for the
         # reason the closing's derived half is left empty above.

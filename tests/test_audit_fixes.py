@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from app.extensions import db
 from tests._test_helpers import (
     cadence_payload, one_off_row_of, priced_alone, state_template_price,
+    leftover_answer_for,
 )
 from app.models.user import User, UserSettings
 from app.models.scenario import Scenario
@@ -451,6 +452,7 @@ class TestTemplateOwnership:
             "account_id": str(other["account"].id),
             "category_id": str(seed_user["categories"]["Rent"].id),
             "transaction_type_id": str(expense_type.id),
+            "leftover_answer_id": leftover_answer_for(),
             # A transaction template REQUIRES a cadence since plan step
             # balance:X-bi-7b (R-BAL23); the ownership refusal is what this
             # case grades.  (``recurrence_pattern`` was the retired key.)
@@ -472,6 +474,7 @@ class TestTemplateOwnership:
             "account_id": str(seed_user["account"].id),
             "category_id": str(other["category"].id),
             "transaction_type_id": str(expense_type.id),
+            "leftover_answer_id": leftover_answer_for(),
             # A transaction template REQUIRES a cadence since plan step
             # balance:X-bi-7b (R-BAL23); the ownership refusal is what this
             # case grades.  (``recurrence_pattern`` was the retired key.)

@@ -7,7 +7,13 @@ from app.models.transaction_template import TransactionTemplate
 from app.services import balance_at, income_service, paycheck_calculator, salary_row_pricing
 from tests._tax_configs import payroll_on, tax_configs_for
 from app.services.balance_at import BalanceContext
-from tests._test_helpers import NO_TAX_LAW, all_periods, make_every_period_rule, payroll_basis
+from tests._test_helpers import (
+    NO_TAX_LAW,
+    all_periods,
+    make_every_period_rule,
+    payroll_basis,
+    leftover_answer_for,
+)
 
 from ._helpers import _create_profile, _make_salary_template, _make_txn, _net_map, _derived
 
@@ -142,6 +148,7 @@ class TestSalaryNetFor:
                 account_id=seed_user["account"].id,
                 category_id=category.id,
                 transaction_type_id=income_type.id,
+                leftover_answer_id=leftover_answer_for(),
                 name="Non-salary income",
             )
             db.session.add(other_template)
@@ -208,6 +215,7 @@ class TestSalaryNetFor:
                 account_id=seed_user["account"].id,
                 category_id=category.id,
                 transaction_type_id=income_type.id,
+                leftover_answer_id=leftover_answer_for(),
                 name="Unlinked income",
             )
             db.session.add(unlinked)

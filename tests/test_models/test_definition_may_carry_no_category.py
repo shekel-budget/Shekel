@@ -34,7 +34,7 @@ from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
-from tests._test_helpers import load_migration_module
+from tests._test_helpers import load_migration_module, leftover_answer_for
 
 _MIGRATION = load_migration_module(
     "9c1e4b7a2d3f_a_definition_may_carry_no_category.py",
@@ -66,6 +66,7 @@ def _category_less_definition(seed_user, name="POS DEBIT 4417"):
         account_id=seed_user["account"].id,
         category_id=None,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        leftover_answer_id=leftover_answer_for(),
         name=name,
     )
 

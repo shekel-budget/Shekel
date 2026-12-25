@@ -34,6 +34,7 @@ from tests._test_helpers import (
     repriced_by_the_owner,
     start_test_pay_list,
     state_template_price,
+    leftover_answer_for,
 )
 
 
@@ -88,6 +89,7 @@ def _make_template(user_id, account_id, category_id):
         account_id=account_id,
         category_id=category_id,
         transaction_type_id=expense_type.id,
+        leftover_answer_id=leftover_answer_for(),
         name="Optimistic-Lock Test",
         is_active=True,
     )

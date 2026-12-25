@@ -27,8 +27,7 @@ from app.enums import (
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import balance_at, pay_period_service, status_seam
-from app.services.balance_at import BalanceContext
+from app.services import pay_period_service, status_seam
 from app.utils.balance_predicates import settled_status_ids
 from app.utils.dates import display_today
 

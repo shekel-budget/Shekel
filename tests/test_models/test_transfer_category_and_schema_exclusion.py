@@ -23,6 +23,7 @@ from app.schemas.validation import (
     TransactionCreateSchema,
 )
 from app.models.amount_ownership import AmountOwnership
+from tests._test_helpers import leftover_answer_for
 
 
 class TestTransferCategoryId:
@@ -140,6 +141,7 @@ class TestTransferIdNotInTransactionSchemas:
             "scenario_id": "1",
             "category_id": "1",
             "transaction_type_id": "1",
+            "leftover_answer_id": leftover_answer_for(),
             "account_id": "1",
             "transfer_id": "999",
         })
@@ -153,6 +155,7 @@ class TestTransferIdNotInTransactionSchemas:
             "category_id": "1",
             "pay_period_id": "1",
             "transaction_type_id": "1",
+            "leftover_answer_id": leftover_answer_for(),
             "scenario_id": "1",
             "transfer_id": "999",
         })

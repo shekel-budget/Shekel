@@ -23,6 +23,7 @@ from tests._test_helpers import (
     make_cadence_rule,
     make_expense_template,
     resolved_amount,
+    leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import ANNUAL, MONTHLY
 
@@ -363,9 +364,8 @@ class TestACarriedForwardLeftoverRowIsDated:
     ):
         """The discrete branch's twin of CLOSED (found by 7b-3's adversarial review).
 
-        A bank-born envelope whose *Track individual purchases* the owner
-        unticked (the definition's flag, R-BAL36) leaves plain rows, one
-        per paycheck, and a plain row moves WHOLE (R-BAL44): re-placed on
+        A bank-born envelope the owner made a bill (the definition's
+        setting, R-BAL36) leaves plain rows, one per paycheck, and a plain row moves WHOLE (R-BAL44): re-placed on
         the target's start, it met the occurrence index beside its sibling
         there.  The move refuses in its own words, and nothing moved.
         """
@@ -377,7 +377,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             source = generate_row_of(template, seed_periods[0])
             sibling = generate_row_of(template, seed_periods[1])
             template.recurrence_rule = None
-            template.is_envelope = False
+            template.leftover_answer_id = leftover_answer_for()
             db.session.commit()
             assert source.is_placed and not source.tracks_purchases
 

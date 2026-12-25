@@ -69,9 +69,15 @@ _M_CARD = load_migration_module(
 #: downgrade makes that superkey itself, so this one goes before it.
 _M_ITEM = load_migration_module("b5c8e2d7f914_a_card_owns_one_cash_back_item.py")
 
+#: Another newer dependent of ``_M_CARD``'s (task#6655): one paycheck's choice
+#: names its item with its owner by ``uq_transaction_templates_id_user``, which
+#: ``_M_CARD``'s downgrade drops.
+_M_CHOICE = load_migration_module("d4b7e1a90c36_one_paycheck_can_differ.py")
+
 
 def _downgrade(session):
     """Run this revision's ``downgrade`` after its newer dependents'."""
+    _run(_M_CHOICE.downgrade, session)
     _run(_M_ITEM.downgrade, session)
     _run(_M_CARD.downgrade, session)
     _run(_M_CC5_1.downgrade, session)
@@ -82,6 +88,7 @@ def _upgrade(session):
     _run(_M_CC5_1.upgrade, session)
     _run(_M_CARD.upgrade, session)
     _run(_M_ITEM.upgrade, session)
+    _run(_M_CHOICE.upgrade, session)
 
 
 _NEW_KEYS = (

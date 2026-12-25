@@ -19,6 +19,7 @@ from tests._test_helpers import (
     make_expense_template,
     one_off_row_of,
     resolved_amount,
+    leftover_answer_for,
 )
 from app.services.row_valuation import settled_figure
 
@@ -169,6 +170,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
                 "scenario_id": seed_user["scenario"].id,
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "account_id": str(seed_user["account"].id),
             })
             assert response.status_code == 201

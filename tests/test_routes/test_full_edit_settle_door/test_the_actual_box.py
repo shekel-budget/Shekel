@@ -14,7 +14,13 @@ from app.services import status_seam, transaction_service
 from app.services.cash_ledger import amounts_by_key
 from app.services.row_valuation import settled_figure
 from tests._events import reopened
-from tests._test_helpers import amount_basis_for, create_envelope_txn, priced_alone, typed
+from tests._test_helpers import (
+    amount_basis_for,
+    create_envelope_txn,
+    priced_alone,
+    typed,
+    leftover_answer_for,
+)
 
 from ._helpers import _gas_envelope, _full_edit_save
 
@@ -172,7 +178,7 @@ class TestTheActualBoxExistsOnlyWhereTheSettleHonoursIt:
             )
             # A plain BILL, not an envelope: an envelope's actual is the sum of
             # its purchases and is not correctable (ruling R-FF).
-            txn.template.is_envelope = False
+            txn.template.leftover_answer_id = leftover_answer_for()
             db.session.commit()
             txn_id = txn.id
             assert auth_client.post(
@@ -293,7 +299,7 @@ class TestWhatAReSettleBooksIsWhatTheOfferSHOWED:
         txn = create_envelope_txn(
             seed_user, db.session, period, "Electricity", Decimal("500.00"),
         )
-        txn.template.is_envelope = False
+        txn.template.leftover_answer_id = leftover_answer_for()
         db.session.commit()
         transaction_service.settle_transaction(
             txn, submitted=typed(Decimal("245.32")),

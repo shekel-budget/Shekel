@@ -141,17 +141,12 @@ class TestSettleFromEntriesExpense:
 
 
 class TestSettleFromEntriesIncome:
-    """Settling income transactions produces RECEIVED status.
+    """Income holding purchases is Received at what they come to.
 
-    Phase 2 of the carry-forward aftermath plan (committed in
-    ``feat(template): rename ... reject envelope semantics on income``)
-    rejects ``is_envelope=True`` on income templates at the schema
-    layer, so this branch is not reachable via the normal template
-    create/update flow.  The branch must remain correct because
-    direct DB writes can still produce the combination, and the
-    helper is the lowest-level mutation point -- its behavior
-    documents the contract regardless of how the row got into this
-    state.
+    No door makes such a row: an income definition set to take purchases cannot
+    be stored (``ref.leftover_answers_by_type``, step#6530), and the purchase
+    door refuses income.  A direct write can, and the rule is the same as any
+    row's that holds purchases (ruling **R-BAL78**, step#6230).
     """
 
     def test_income_with_entries_sets_received(

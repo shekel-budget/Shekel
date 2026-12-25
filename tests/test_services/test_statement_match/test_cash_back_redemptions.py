@@ -48,7 +48,7 @@ from app.services.statement_match._card_sections import to_explain_sections
 from app.services.statement_match._directory import NOT_SAID
 from app.services.statement_match._panel import AddAct
 from app.services.statement_match._rules import LinePipeline
-from tests._test_helpers import create_account_of_type
+from tests._test_helpers import create_account_of_type, is_an_envelope
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_rule,
@@ -169,7 +169,7 @@ class TestTheImportRecordsARedemption:
         assert row.transaction_type_id == ref_cache.txn_type_id(
             TxnTypeEnum.EXPENSE,
         )
-        assert item.is_envelope is True
+        assert is_an_envelope(item) is True
         assert row.due_date == seed_user["bootstrap_period"].start_date
         assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
         assert row.settled_on == line.posted_on

@@ -138,13 +138,16 @@ class TestCreateEntry:
     def test_create_entry_rejects_income(
         self, app, db, seed_user, seed_periods,
     ):
-        """Reject entry on an income transaction (even with tracking enabled)."""
+        """Income is refused as income, never advised to hold purchases.
+
+        An income definition set to hold them cannot exist
+        (``ref.leftover_answers_by_type``, step#6530), so the sentence that
+        says how to turn them on would be advice nobody could take.
+        """
         with app.app_context():
-            # An INCOME definition flagged for tracking (the shape the form
-            # refuses and the model admits), and its row.
             template = make_income_template(
                 db.session, seed_user, amount="3000.00",
-                name="Salary", category_key="Salary", is_envelope=True,
+                name="Salary", category_key="Salary",
             )
             txn = generate_row_of(template, seed_periods[0])
 

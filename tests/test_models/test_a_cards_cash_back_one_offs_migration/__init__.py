@@ -27,7 +27,8 @@ balance moves, an undo takes back what it would have, and each refusal is
 fired, naming its rows and leaving the books as they were.
 
 The migration's steps are driven through ``run_migration_callable`` on the
-session's own connection, the idiom the chain's other migration tests use.
+session's own connection, the idiom the chain's other migration tests use,
+with the definitions' ``is_envelope`` back around each (step#6530 dropped it).
 The figures and the store are made up; the cash back names are the bank's own
 words.
 """

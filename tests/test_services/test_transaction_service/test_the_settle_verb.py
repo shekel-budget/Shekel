@@ -14,7 +14,7 @@ from app.services.transaction_service import _settle
 from app.services.row_valuation import settled_contribution, settled_figure
 from app.utils.dates import display_today
 from app.services.cash_ledger import amounts_by_key, derived_amount_basis
-from tests._events import planted
+from tests._events import bought
 from tests._test_helpers import NO_TAX_LAW
 from tests._test_helpers import (
     amount_basis_for,
@@ -228,7 +228,7 @@ class TestSettleTransactionTheVerb:
             expense_tpl = _make_template(seed_user, is_envelope=False)
             expense = generate_row_of(expense_tpl, seed_periods[0])
             income_tpl = _make_template(
-                seed_user, income=True, is_envelope=False,
+                seed_user, income=True,
             )
             income = generate_row_of(income_tpl, seed_periods[0])
             db.session.flush()
@@ -314,7 +314,7 @@ class TestASettleBooksTheFreshestFigure:
         db.session.flush()
 
         template = _make_template(
-            seed_user, income=True, is_envelope=False,
+            seed_user, income=True,
         )
         # The RELATIONSHIP rather than the key, so ``template.salary_profiles``
         # -- which the shared builder's ``set_amount`` already loaded as empty
@@ -496,20 +496,16 @@ class TestASettleBooksTheFreshestFigure:
     ):
         """The envelope branch is untouched: entries beat every derivation.
 
-        Act 1's ordering, re-graded from the X-aq side.  A row that is BOTH
-        envelope-tracked with entries AND income keeps ``sum(entries)`` -- the
-        freshest answer for an envelope is its own record of what it cost, not
-        a recompute of what it was expected to be.  No door makes such a row; it is
-        built past them, as :class:`TestSettleFromEntriesIncome` says of its own.
+        Act 1's ordering, re-graded from the X-aq side.  An envelope with
+        entries keeps ``sum(entries)`` ($12.34 of its $500.00) -- the freshest
+        answer for an envelope is its own record of what it cost, not a
+        recompute of what it was expected to be.
         """
         with app.app_context():
-            template = _make_template(seed_user, income=True)
+            template = _make_template(seed_user)
             txn = generate_row_of(template, seed_periods[0])
             db.session.flush()
-            planted(
-                txn, Decimal("12.34"), date(2026, 1, 5), description="Refund",
-                reason="the app records no purchase on an income row",
-            )
+            bought(txn, Decimal("12.34"), date(2026, 1, 5), description="Refund")
             db.session.commit()
 
             transaction_service.settle_transaction(txn)

@@ -45,6 +45,7 @@ from tests._test_helpers import (
     record_paydays_across_a_hole,
     resolved_amount,
     rhythm_of,
+    leftover_answer_for,
 )
 
 
@@ -343,7 +344,7 @@ class TestAScheduleEditKeepsARowHoldingACarry:
             response = auth_client.post(f"/templates/{template.id}", data={
                 "name": "Spending Money",
                 "amount": "100.00",
-                "is_envelope": "y",
+                "leftover_answer_id": leftover_answer_for(is_envelope=True),
                 "account_id": str(seed_user["account"].id),
                 **cadence_payload(
                     interval_n=2, starts_on=today.end_date + timedelta(days=1),

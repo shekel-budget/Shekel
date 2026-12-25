@@ -19,6 +19,7 @@ from tests._test_helpers import (
     one_off_row_of,
     repriced_by_the_owner,
     start_test_pay_list,
+    leftover_answer_for,
 )
 
 
@@ -119,6 +120,7 @@ def _make_salary_template(seed_user, profile, *, name="Paycheck", account=None):
         account_id=(seed_user["account"] if account is None else account).id,
         category_id=category.id,
         transaction_type_id=income_type.id,
+        leftover_answer_id=leftover_answer_for(),
         name=name,
     )
     db.session.add(template)

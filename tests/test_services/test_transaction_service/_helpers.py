@@ -47,18 +47,19 @@ def _make_template(
     Args:
         seed_user: The seed user fixture dict.
         income: Build an income definition rather than an expense one.
-            The income-side envelope branch is reachable only this way:
-            Phase 2 rejects ``is_envelope=True`` on income at the schema
-            layer, and the helper under test must stay correct for a row
-            that reached that state by direct write.
         amount: The definition's stated price.
-        is_envelope: Whether its rows track purchases.
+        is_envelope: Whether an expense's rows track purchases.  Income's
+            never do (step#6530), so it is not read for one.
     """
-    builder = make_income_template if income else make_expense_template
-    return builder(
+    if income:
+        return make_income_template(
+            db.session, seed_user, amount=amount,
+            name="Tracked Income", category_key="Groceries",
+        )
+    return make_expense_template(
         db.session, seed_user, amount=amount,
-        name=f"Tracked {'Income' if income else 'Expense'}",
-        category_key="Groceries", is_envelope=is_envelope,
+        name="Tracked Expense", category_key="Groceries",
+        is_envelope=is_envelope,
     )
 
 

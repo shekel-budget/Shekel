@@ -4,6 +4,7 @@ generates in a period, a one-off's row, and the statuses a row stores.
 
 from decimal import Decimal
 
+from ._prices_and_rules import leftover_answer_for
 from ._settle_days_and_sides import default_settle_day
 
 
@@ -310,7 +311,7 @@ def one_off_row_of(  # pylint: disable=too-many-arguments
             name=name,
             amount=Decimal(str(amount)),
             category_id=category_id,
-            is_envelope=is_envelope,
+            leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
             companion_visible=companion_visible,
         ),
         placed_in,

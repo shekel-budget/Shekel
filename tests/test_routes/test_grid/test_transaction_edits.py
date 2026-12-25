@@ -14,7 +14,12 @@ from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.services import status_seam
 from app.services.pay_calendar import calendar_for
 
-from tests._test_helpers import generate_row_of, make_expense_template, resolved_amount
+from tests._test_helpers import (
+    generate_row_of,
+    make_expense_template,
+    resolved_amount,
+    leftover_answer_for,
+)
 from app.services.row_valuation import settled_contribution, settled_figure
 
 from ._helpers import _generate_first_row, _TestTransactionCRUDMembers
@@ -127,6 +132,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
                 "scenario_id": seed_user["scenario"].id,
                 "category_id": seed_user["categories"]["Car Payment"].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "status_id": projected.id,
                 "account_id": str(seed_user["account"].id),
             })
@@ -163,6 +169,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
                 "scenario_id": seed_user["scenario"].id,
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "status_id": projected.id,
                 "account_id": str(seed_user["account"].id),
             })
@@ -390,6 +397,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
                 "scenario_id": seed_user["scenario"].id,
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "status_id": projected.id,
                 "account_id": str(seed_user["account"].id),
                 "due_date": "2026-02-20",
@@ -441,6 +449,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
                 "scenario_id": seed_user["scenario"].id,
                 "category_id": seed_user["categories"]["Groceries"].id,
                 "transaction_type_id": expense_type.id,
+                "leftover_answer_id": leftover_answer_for(),
                 "status_id": projected.id,
                 "account_id": str(seed_user["account"].id),
             })

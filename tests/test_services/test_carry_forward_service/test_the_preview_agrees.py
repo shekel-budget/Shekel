@@ -17,6 +17,7 @@ from tests._test_helpers import (
     generate_row_of,
     moved_by_the_owner,
     state_template_price,
+    leftover_answer_for,
 )
 
 from ._helpers import (
@@ -355,7 +356,7 @@ class TestTheGeneratedTargetIsPricedAsItsRow:
                     db.session, seed_user, name="Spending Money",
                 )
             )
-            template.is_envelope = True
+            template.leftover_answer_id = leftover_answer_for(is_envelope=True)
             # The series: the create door's 100 on the owner's today (this
             # package freezes it at 2026-03-20, ``tests/test_services/
             # conftest.py``) and a rise to 150 from 2026-05-15.  The premises

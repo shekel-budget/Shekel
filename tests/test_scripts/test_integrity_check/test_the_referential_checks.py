@@ -7,7 +7,12 @@ from decimal import Decimal
 
 from app.models.ref import Status, TransactionType
 from app.models.transaction_template import TransactionTemplate
-from tests._test_helpers import bare_expense_template, create_account_of_type, create_transfer
+from tests._test_helpers import (
+    bare_expense_template,
+    create_account_of_type,
+    create_transfer,
+    leftover_answer_for,
+)
 from scripts.integrity_check import check_referential_integrity
 
 
@@ -112,12 +117,13 @@ class TestReferentialIntegrity:
         db.session.execute(db.text("""
             INSERT INTO budget.transaction_templates
                 (user_id, account_id, category_id, transaction_type_id,
-                 name)
-            VALUES (:uid, :aid, 99999, :ttid, 'Bad Template')
+                 name, leftover_answer_id)
+            VALUES (:uid, :aid, 99999, :ttid, 'Bad Template', :leftover)
         """), {
             "uid": seed_user["user"].id,
             "aid": seed_user["account"].id,
             "ttid": txn_type.id,
+            "leftover": leftover_answer_for(),
         })
         db.session.flush()
 
@@ -147,6 +153,7 @@ class TestReferentialIntegrity:
             account_id=seed_user["account"].id,
             category_id=None,
             transaction_type_id=txn_type.id,
+            leftover_answer_id=leftover_answer_for(),
             name="Dividend Earned",
         ))
         db.session.flush()

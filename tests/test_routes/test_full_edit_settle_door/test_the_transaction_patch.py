@@ -21,6 +21,7 @@ from tests._test_helpers import (
     an_entered_day,
     append_balance_assertion,
     create_envelope_txn,
+    leftover_answer_for,
     settle_instant_on,
 )
 
@@ -58,7 +59,7 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
                 seed_user, db.session, seed_periods_today[3],
                 "Electricity", Decimal("500.00"),
             )
-            txn.template.is_envelope = False
+            txn.template.leftover_answer_id = leftover_answer_for()
             db.session.commit()
             txn_id = txn.id
 
@@ -112,7 +113,7 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
                 seed_user, db.session, seed_periods_today[3],
                 "Electricity", Decimal("500.00"),
             )
-            txn.template.is_envelope = False
+            txn.template.leftover_answer_id = leftover_answer_for()
             db.session.commit()
             txn_id = txn.id
             assert auth_client.post(
@@ -161,7 +162,7 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
                 seed_user, db.session, seed_periods_today[3],
                 "Electricity", Decimal("500.00"),
             )
-            txn.template.is_envelope = False
+            txn.template.leftover_answer_id = leftover_answer_for()
             db.session.commit()
             txn_id = txn.id
             assert auth_client.post(
@@ -210,7 +211,7 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
                 seed_user, db.session, seed_periods_today[3],
                 "Electricity", Decimal("200.00"),
             )
-            txn.template.is_envelope = False
+            txn.template.leftover_answer_id = leftover_answer_for()
             db.session.commit()
             txn_id = txn.id
             assert auth_client.post(
@@ -270,7 +271,7 @@ class TestAChangedFigureBesideARevert:
         txn = create_envelope_txn(
             seed_user, session, period, "Electricity", Decimal("500.00"),
         )
-        txn.template.is_envelope = False
+        txn.template.leftover_answer_id = leftover_answer_for()
         session.commit()
         txn_id = txn.id
         assert auth_client.post(

@@ -10,6 +10,7 @@ from app.models.transaction_template import TransactionTemplate
 
 from tests._test_helpers import (
     state_template_price,
+    leftover_answer_for,
 )
 from tests._test_helpers import make_cadence_rule
 from app.services.pay_rhythm import FixedDays
@@ -65,6 +66,7 @@ def _make_template_with_cadence(
         account_id=seed_user["account"].id,
         category_id=list(seed_user["categories"].values())[0].id,
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        leftover_answer_id=leftover_answer_for(),
         name=name,
     )
     db_session.add(template)

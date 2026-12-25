@@ -5,7 +5,11 @@ an entry-tracked expense, and a read pass populated over them.
 from decimal import Decimal
 
 from ._rows import generate_row_of
-from ._prices_and_rules import state_template_price, make_every_period_rule
+from ._prices_and_rules import (
+    leftover_answer_for,
+    make_every_period_rule,
+    state_template_price,
+)
 
 
 def create_envelope_txn(seed_user, db_session, period, name, estimated):
@@ -129,7 +133,7 @@ def make_expense_template(
 
 def make_income_template(
     db_session, seed_user, amount="2000.00", is_active=True, *,
-    name="Paycheck", category_key="Salary", is_envelope=False,
+    name="Paycheck", category_key="Salary",
     companion_visible=False, account=None, category=None,
 ):
     """Create and flush an every-period INCOME template on the seed account.
@@ -139,6 +143,8 @@ def make_income_template(
     income definition's row (plan step balance:X-cf) does not restate the
     template stanza with one column changed.  Same contract: priced, carrying
     an every-paycheck rule, and :func:`generate_row_of` is the next line.
+    It takes no ``is_envelope``: income holds no purchases, and the database
+    refuses a definition that says it does (step#6530).
 
     Args:
         db_session: The test session.
@@ -147,7 +153,6 @@ def make_income_template(
         is_active: Whether the definition is live.
         name: The definition's name.
         category_key: A key into ``seed_user["categories"]``.
-        is_envelope: Whether the definition's rows track purchases.
         companion_visible: Whether a companion of the owner may see its rows.
         account: The account the definition pays into; the seed user's
             checking account when omitted.  See :func:`make_expense_template`.
@@ -165,7 +170,7 @@ def make_income_template(
 
     return _priced_repeating_template(
         db_session, seed_user, TxnTypeEnum.INCOME, amount, is_active,
-        name=name, category_key=category_key, is_envelope=is_envelope,
+        name=name, category_key=category_key, is_envelope=False,
         companion_visible=companion_visible, account=account,
         category=category,
     )
@@ -253,7 +258,7 @@ def _priced_repeating_template(
         transaction_type_id=ref_cache.txn_type_id(txn_type),
         name=name,
         is_active=is_active,
-        is_envelope=is_envelope,
+        leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
         companion_visible=companion_visible,
     )
     db_session.add(template)

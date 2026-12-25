@@ -13,6 +13,7 @@ represent shared declarations, not concrete tables.
 
 from datetime import date, datetime
 
+from sqlalchemy import inspect
 from sqlalchemy.orm import declared_attr, validates
 
 from app.extensions import db
@@ -462,6 +463,29 @@ class OptimisticLockMixin:
         SQLAlchemy-mandated convention here.
         """
         return {"version_id_col": cls.version_id}
+
+    def bump_for_its_rows(self) -> None:
+        """Advance the counter for a change held in ANOTHER table's rows.
+
+        A definition's counter guards what its forms show, and some of that is
+        rows of a child table: its dated prices, and its dated answers for
+        money left over.  A child row added or corrected changes no column of
+        this one, so SQLAlchemy sends no UPDATE of it and the counter would
+        stand still, and a second stale form would save over the first.
+
+        Assigning the next value makes the flush ``UPDATE ... SET version_id =
+        n + 1 WHERE id = ? AND version_id = n``: the mapper takes an assigned
+        counter as the new value and still checks the loaded one, so a
+        concurrent writer still raises ``StaleDataError``.  **One save
+        advances it once**, whichever of its writes ask here and whatever
+        column of the row it also writes: a counter already advanced and not
+        yet flushed is left as it is.
+
+        The caller asks only for a row the database holds; one being created
+        has shown no form its counter.
+        """
+        if not inspect(self).attrs.version_id.history.has_changes():
+            self.version_id = self.version_id + 1
 
 
 def reject_settle_instant(value: date | None) -> date | None:

@@ -55,6 +55,9 @@ rows, and drops the table.  **The earlier terms are forgotten**, which is how th
 below this revision stands: it holds one set, and the bills' own rows say the rest.
 
 **DESTRUCTIVE** under the migration rules, both ways (columns and CHECKs dropped).
+
+Review: Josh, 2026-12-26 -- APPROVED (ruling#7138): it copies the terms into the new table
+and then removes their columns, and its undo keeps each item's newest terms alone.
 """
 from datetime import date
 

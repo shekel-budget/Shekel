@@ -37,6 +37,7 @@ from app.models.transfer import Transfer
 from app.services import statement_match
 from app.services.statement_match import RowKind
 from tests._events import event_of
+from tests.test_routes._not_in_the_balance import says_it_is_not_in
 from tests.test_routes._statement_forms import reconcile_form_fields
 from tests.test_routes.test_statement_reconcile._helpers import (
     _CARD_PAYMENT,
@@ -203,6 +204,7 @@ class TestEachPaymentIsOneRow:
         """
         typed = _row(template, _JAN_16)
         _type_over(typed, "300.00")
+        says_it_is_not_in(auth_client, typed)
         rest = _row(template, _JAN_30)
         lines = statement.shows(
             seed_user, [("300.00", _JAN_16), ("200.00", _JAN_30)],
@@ -238,6 +240,7 @@ class TestEachPaymentIsOneRow:
             seed_user, db.session.get(Account, template.newest_to_account_id),
             seed_periods[1], "100.00", _JAN_20,
         )
+        says_it_is_not_in(auth_client, extra)
         lines = statement.shows(
             seed_user, [("400.00", _JAN_16), ("100.00", _JAN_20)],
         )

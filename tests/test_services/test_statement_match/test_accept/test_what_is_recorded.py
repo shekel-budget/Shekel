@@ -245,16 +245,16 @@ class TestTheClearingLinkIsNotWritten:
         assert payment_of(txn).side.in_balance_id is None
         assert txn.reconciled_by_id is None, "the bill's own copy of the link"
 
-    def test_moving_a_day_RELEASES_an_existing_link(self, app, db, seed_user):
-        """The bank has just contradicted the day that link was recorded on.
+    @pytest.mark.parametrize("typed_for", [2, -1], ids=["posted_before", "posted_after"])
+    def test_moving_a_day_leaves_an_existing_link(self, app, db, seed_user, typed_for):
+        """The bank says when it posted, never that the balance typed had not got it.
 
-        The release is the settle doors' own rule (``status_seam``); this pins
-        that the accept door goes THROUGH them rather than writing the column,
-        which is what makes the two facts unable to disagree.
+        Posted before that balance's day or after it, the tick stands, on the bill and on its
+        payment (step#6891, the Decision of 2026-12-26).
         """
         statement = an_import(seed_user)
-        bank_day = seed_user["bootstrap_period"].start_date
-        balance = an_assertion(seed_user, observed_on=bank_day + timedelta(days=2))
+        bank_day = seed_user["bootstrap_period"].start_date + timedelta(days=2)
+        balance = an_assertion(seed_user, observed_on=bank_day + timedelta(days=typed_for))
         txn = a_transaction(seed_user, amount="180.00")
         in_balance(balance, txn)
         assert payment_of(txn).side.in_balance_id == balance.id
@@ -264,8 +264,8 @@ class TestTheClearingLinkIsNotWritten:
         _submit(seed_user, lines=[line], transactions=[txn])
 
         assert payment_of(txn).side.bank_day.day == bank_day
-        assert payment_of(txn).side.in_balance_id is None
-        assert txn.reconciled_by_id is None
+        assert payment_of(txn).side.in_balance_id == balance.id
+        assert txn.reconciled_by_id == balance.id
 
 
 class TestReleasingAMatch:

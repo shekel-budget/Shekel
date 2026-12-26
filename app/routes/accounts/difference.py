@@ -58,7 +58,7 @@ from app.models.account import Account
 from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts._door_meaning import door_meaning_preview_refusal
 from app.routes.accounts._door_meaning import LOAN_ANCHOR_REFUSAL
-from app.routes.accounts._payment_questions import submitted_answers
+from app.routes.accounts._payment_questions import questions_drawn, submitted_answers
 from app.services import (
     anchor_service,
     balance_at,
@@ -92,12 +92,15 @@ class _Previewed:
             save reads it by.
         answers: What the window has been told of each payment so far, by transfer id;
             ``None`` where the form asks (ruling#6697).
+        drawn: The payments the window asks about, by transfer id; none where the form
+            asks.
     """
 
     recorded: Decimal | None
     observed_on: date | None
     asked_owed: bool
     answers: dict[int, transfer_service.PaymentAnswer] | None
+    drawn: frozenset[int]
 
 
 def _preview_submission() -> _Previewed | None:
@@ -161,6 +164,7 @@ def _preview_submission() -> _Previewed | None:
         observed_on=data.get("observed_on"),
         asked_owed=data["asks_owed"],
         answers=submitted_answers(raw) if data["payments_shown"] else None,
+        drawn=questions_drawn(raw),
     )
 
 
@@ -260,6 +264,29 @@ def _previewed_day(
         return None, str(exc)
 
 
+def _waits(form: _Previewed, asked: tuple[transfer_service.PaymentAsked, ...]) -> dict:
+    """Return what the comparison says while a payment is still to be told of.
+
+    In the window an answer can lead to one more question, a payment the card works out
+    (:meth:`app.services.transfer_service.PaymentsAsked.asks`), which its Save asks: then
+    every question in front of him is answered, and saying that they wait would be wrong.
+
+    Args:
+        form: What the form, or the window over it, holds.
+        asked: The payments the save asks about.
+
+    Returns:
+        ``waits_for``, how many of them only the save will ask about; ``asked_here``,
+        whether the window he is in asks about them all; ``more``, whether the save asks
+        after a window he has answered.
+    """
+    unasked = sum(payment.transfer_id not in form.drawn for payment in asked)
+    return {
+        "waits_for": unasked, "asked_here": unasked == 0,
+        "more": form.answers is not None,
+    }
+
+
 def _anchor_difference_context(account: Account) -> dict:
     """Assemble the difference preview's context for one account.
 
@@ -315,7 +342,7 @@ def _anchor_difference_context(account: Account) -> dict:
         (ruling#5060), and ``not_posted`` whenever no purchase was taken off the
         records, an amount spent, positive.  ``waits_for`` is how many payments the
         comparison waits to be told of, present only where it does, with
-        ``asked_here``, whether the window asking them holds this.  The figures are
+        ``asked_here`` and ``more`` (:func:`_waits`).  The figures are
         in the DOOR's language (the amount owed, for a liability; plan step
         credit_card:CC-5-5b) and ``verdict`` is decided on the HELD difference,
         so it means the same thing on every account.
@@ -342,13 +369,13 @@ def _anchor_difference_context(account: Account) -> dict:
     # nothing both ways.
     acct_type = account.account_type
     typed = liability_sign.held_balance(acct_type, form.recorded)
-    asked = transfer_service.payments_asked(account, day, typed, ctx)
-    counted = transfer_service.counted_in(asked, form.answers or {})
+    answers = form.answers or {}
+    asked = transfer_service.payments_asked(
+        account, day, typed, records.balance, ctx,
+    ).asks(answers)
+    counted = transfer_service.counted_in(asked, answers)
     if counted is None:
-        return {
-            **empty,
-            "waits_for": len(asked), "asked_here": form.answers is not None,
-        }
+        return {**empty, **_waits(form, asked)}
     records_come_to = records.balance + counted
     difference = typed - records_come_to
     return {

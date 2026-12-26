@@ -265,14 +265,11 @@ class TestAPurchaseOrAPayment:
             seed_user["account"].id, balance.id, BankDay(day, known),
         )
 
-    @pytest.mark.parametrize("on_a_card, known", [
-        (True, HowKnown.BALANCE), (False, HowKnown.OWNER),
-    ])
-    def test_a_day_the_owner_gave_beside_a_balance(self, app, seed_user, on_a_card, known):
-        """On a card the balance is how the day is known, since its tick stores the two together.
+    @pytest.mark.parametrize("on_a_card", [True, False])
+    def test_a_day_the_owner_gave_beside_a_balance(self, app, seed_user, on_a_card):
+        """A purchase's posting day is still the owner's word: no tick stores it so (step#6891).
 
-        No tick stores them off a card, so there it is still the owner's word, and a tick on
-        checking that wrongly said so is told from a right one.
+        A tick that wrongly said so, on a card or on checking, is told from a right one.
         """
         del app
         account = add_card(seed_user) if on_a_card else seed_user["account"]
@@ -286,7 +283,21 @@ class TestAPurchaseOrAPayment:
         _change(ref, reconciled_by_id=balance.id)
 
         assert event(ref).side == Side(
-            account.id, balance.id, BankDay(day_of(seed_user, 3), known),
+            account.id, balance.id, BankDay(day_of(seed_user, 3), HowKnown.OWNER),
+        )
+
+    def test_a_payment_on_a_card_dated_beside_a_balance(self, app, seed_user):
+        """On a card the balance is how its day is known: its tick stores the two together."""
+        del app
+        card = add_card(seed_user)
+        bill = a_plan(seed_user, "Electric", "120.00", account=card)
+        ref = _events.paid(bill, on=day_of(seed_user, 1)).ref
+        balance = an_assertion(seed_user, observed_on=day_of(seed_user, 5), account=card)
+
+        _change(ref, reconciled_by_id=balance.id)
+
+        assert event(ref).side == Side(
+            card.id, balance.id, BankDay(day_of(seed_user, 1), HowKnown.BALANCE),
         )
 
     def test_a_payment_the_owner_dated_beside_a_balance(self, app, seed_user):

@@ -30,6 +30,7 @@ from app.services.generation_schedule import GenerationSchedule
 from app.utils.account_validation import DUE_DATE_PAYMENTS_KEEP_THEIR_CARD
 from tests._test_helpers import create_account_of_type, restate_account_opening
 from tests.test_routes._coming_dates_list import listed_by
+from tests.test_routes._not_in_the_balance import says_it_is_not_in
 from tests.test_routes.test_a_change_of_rhythm import _repeats
 from tests.test_routes.test_a_line_re_dated import _pay, _rows
 from tests.test_routes.test_a_terms_change_moves_the_payments import _corrected
@@ -117,6 +118,7 @@ def _the_payment(auth_client, seed_user, visa):
     """The payment into the Visa, January's paid on Jan 28."""
     template = _paying(auth_client, seed_user, visa)
     with _later(auth_client, _JAN_28):
+        says_it_is_not_in(auth_client, _row_of(template, _JAN_27))
         _pay(auth_client, _row_of(template, _JAN_27))
     return template
 
@@ -176,6 +178,7 @@ class TestWithNoDateTyped:
         payment = _paying(auth_client, seed_user, visa, starts_on)
         amex = _another(auth_client, seed_user, "Amex", due_day)
         with _later(auth_client, _JAN_28):
+            says_it_is_not_in(auth_client, _row_of(payment, _JAN_27))
             _pay(auth_client, _row_of(payment, _JAN_27))
         with _later(auth_client, _FEB_1):
             assert _moved(auth_client, payment, amex) == [

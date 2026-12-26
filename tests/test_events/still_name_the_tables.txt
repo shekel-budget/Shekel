@@ -48,6 +48,7 @@ tests/test_models/test_a_record_an_act_was_handed_says_so_migration.py: tests a 
 tests/test_models/test_a_record_of_a_made_transfer_keeps_its_definitions_revision_migration.py: tests a migration, and plants the rows it finds
 tests/test_models/test_a_rows_purchases_list_in_one_order.py: stores purchases out of id order, and the app lets nobody choose an id
 tests/test_models/test_a_side_record_holds_no_figure.py: tests a migration, and plants the rows it finds
+tests/test_models/test_a_ticked_purchases_day_basis_migration.py: tests a migration, and plants the rows it finds
 tests/test_models/test_a_transfer_holds_its_settled_figure.py: tests a migration, and plants the rows it finds
 tests/test_models/test_a_transfer_is_one_row/test_a_transfer_written_since.py: tests a migration, and plants the rows it finds
 tests/test_models/test_a_transfer_is_one_row/test_the_downgrade.py: tests a migration, and plants the rows it finds

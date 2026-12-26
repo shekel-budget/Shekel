@@ -646,10 +646,11 @@ def reject_future_settle_day(settle_day: Optional[SettleDay]) -> None:
     cleared whatever its day says, so a linked entry moved to a future day would
     release its reservation and put already-reserved money back in the
     projection -- the very failure this refusal exists to prevent, arriving
-    through the exempt door.  It cannot happen, because
-    ``entry_service.update_entry`` RELEASES the link whenever the posting day
-    moves: a future-dated entry is therefore always unlinked, and the day rule
-    answers it exactly as this paragraph describes.
+    through the exempt door.  It cannot happen, because a day the owner gives
+    after the linked balance's own RELEASES the link
+    (``money_writer.owner_denies``), and no balance is typed for a day to come: a
+    future-dated entry is therefore always unlinked, and the day rule answers it
+    exactly as this paragraph describes.
 
     It lives here, beside :func:`reject_settle_day_without_settled_status` and
     the ``datetime`` refusal, for the reason those are here: ONE door, every

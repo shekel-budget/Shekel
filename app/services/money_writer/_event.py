@@ -21,6 +21,7 @@ from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.settle_day import SettleDay
 from app.services.transfer_legs import leg_label
 
+from ._bank_day import owner_denies
 from ._records import raise_plans_version, records, transfer_of, which_payment
 
 
@@ -211,6 +212,10 @@ def edit(
                 "amount": figure.amount,
                 "figure_source_id": ref_cache.movement_figure_source_id(figure.source),
             }
+        if own_day is not None and owner_denies(row.reconciled_by_id, own_day):
+            # Its line posted Jan 22, so its tick in the balance typed for Jan 20 stood, and
+            # it is then put right to Jan 21: a balance cannot have had money not yet spent.
+            row.reconciled_by_id = None
         changed = _assign(row, stated)
     if changed:
         raise_plans_version(row)

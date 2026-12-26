@@ -461,6 +461,7 @@ class TestAnUntouchedSaveDoesNotLaunderTheDaysBASIS:
             txn = seed_entry_template["transaction"]
             entry = self._ticked_purchase(txn, seed_user)
             corrected = self._ASSERTED_FOR - timedelta(days=3)
+            ticked_in = event(entry.ref).side.in_balance_id
 
             resp = auth_client.patch(
                 f"/transactions/{txn.id}/entries/{entry.ref}",
@@ -471,6 +472,6 @@ class TestAnUntouchedSaveDoesNotLaunderTheDaysBASIS:
             db.session.expire_all()
             saved = event(entry.ref).side
             assert saved.bank_day == BankDay(corrected, HowKnown.OWNER)
-            # A day that MOVED still releases the observation, which is the
-            # rule the echo test above must not have weakened.
-            assert saved.in_balance_id is None
+            # Three days before the balance's own day, so that balance had it still
+            # (step#6891): only a day after it ends the tick.
+            assert ticked_in is not None and saved.in_balance_id == ticked_in

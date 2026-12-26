@@ -257,7 +257,10 @@ def test_a_statement_that_closed_between_the_two_days(seed_user, seed_periods):
 
 @pytest.fixture(name="paid_from_checking")
 def _the_payment_out_of_checking(seed_user, seed_periods, card):
-    """$2,000.00 typed for checking on Jan 17 after the $200.00 had left it, posted Jan 18."""
+    """$2,000.00 typed for checking on Jan 17 after the $200.00 had left it, posted Jan 18.
+
+    It is not in the card's first balance, of Jan 2, which the match asks.
+    """
     checking = seed_user["account"]
     payment = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN[17])
     _checking_typed(seed_user, "2000.00", _JAN[17])
@@ -266,7 +269,7 @@ def _the_payment_out_of_checking(seed_user, seed_periods, card):
         file_name="jan.csv",
     )
     db.session.commit()
-    matched(_line_of(checking, _JAN[18]), payment)
+    matched(_line_of(checking, _JAN[18]), payment, already_in=False)
     _names(payment, checking, 0)
     return payment
 

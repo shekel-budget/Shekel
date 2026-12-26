@@ -32,6 +32,7 @@ from tests._test_helpers import (
     shift_form_value,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
+from tests.test_routes._not_in_the_balance import says_it_is_not_in
 from tests.test_routes._notices import LEFT_IN_PLACE
 from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
 from tests.test_routes.test_a_line_re_dated import _pay, _rows
@@ -494,6 +495,8 @@ class TestMovedToACardAfterItsDay:
         _saved(auth_client, phone, name="Mobile")
         self._reads_as_it_did(phone, card)
 
+        if kind == "transfer":
+            says_it_is_not_in(auth_client, _row_of(phone, _DEC_8))
         _pay(auth_client, _row_of(phone, _DEC_8))
 
         assert _held(card, _DEC_31, _DEC_14) - before == (

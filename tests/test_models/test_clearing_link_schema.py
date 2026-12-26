@@ -651,25 +651,14 @@ class TestALinkCannotOutliveItsSettleDay:
             assert entry.reconciled_by_id is None
             db.session.rollback()
 
-    def test_moving_a_purchases_posting_day_EARLIER_also_releases_it(
+    def test_a_purchases_posting_day_past_the_balance_also_releases_it(
         self, app, db, seed_user, seed_entry_template,
     ):
-        """Any MOVE releases it, not only emptying it -- and that is measured.
+        """The day after the balance's own, on the owner's word, releases it.
 
-        A first version of this rule released the link only when the day was
-        cleared, on the reasoning that moving it earlier is a user REFINING what
-        the panel stamped as an upper bound.  An adversarial review refuted it
-        with money: a link whose day the date rule would not pick cannot be
-        folded while an assertion resets the ledger, and on a production clone
-        one such link made the balance render ``$2,246.58`` on a day its owner
-        had asserted ``$2,746.58``.
-
-        So the day wins and the observation drops back to UNKNOWN, where the
-        date rule answers it exactly as it did before any of this shipped.  The
-        user re-ticks on the next statement, which is one click on the screen
-        they are already reading.  Refusing the edit instead would trap them
-        against the panel's own copy -- *"correct it if your statement shows a
-        different day"*.
+        He says the money moved once that balance was typed, so it had not got it
+        (step#6891, the Decision of 2026-12-26).  A day on or before the balance's leaves
+        the link, which ``test_a_posting_day_typed_on_a_ticked_purchase.py`` works in money.
         """
         with app.app_context():
             parent = seed_entry_template["transaction"]
@@ -734,13 +723,10 @@ class TestALinkCannotOutliveItsSettleDay:
     def test_correcting_a_transactions_settle_day_releases_its_link(
         self, app, db, seed_full_user_data,
     ):
-        """``status_seam`` releases it on a day CORRECTION, not just a revert.
+        """``status_seam`` releases it on a day after the balance's own, not just a revert.
 
-        The transaction twin, and the door is the grid's correction box: a
-        settled row re-submitted with a different day runs the seam's explicit
-        arm, which never touched the link until the review above.  The state it
-        would otherwise leave -- a row named by a statement that closed on
-        another day -- is the one the fold cannot render.
+        The transaction twin, and the door is the grid's correction box: a settled row
+        re-submitted with a later day runs the seam's explicit arm.
         """
         with app.app_context():
             opening = _opening_of(seed_full_user_data["account"].id)

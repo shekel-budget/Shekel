@@ -26,6 +26,7 @@ from app.models.transfer import Transfer
 from app.services.settle_day import recorded_settle_day
 from app.services.transfer_legs import transfer_sides
 from app.utils.balance_predicates import is_projected
+from tests.test_routes._not_in_the_balance import not_in_it
 from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_a_terms_change_moves_the_payments import _figure
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _type_over
@@ -53,13 +54,13 @@ def _on_feb_2():
 
 
 def _switched(client, card, token, left):
-    """Type $300.00 over *left*, switch *card*'s payment to *token*, and return it.
+    """Type $300.00 over *left*, not in the first balance, and switch *card*'s payment to *token*.
 
     Asserts it is on the older dates still.  It is read again by its id: a row the switch
     had removed is no longer the session's, and the one held would go on saying it is there.
     """
     left_id = left.id
-    _type_over(client, left, "300.00")
+    _type_over(client, left, "300.00", **not_in_it(left))
     assert _switch(client, card, token).status_code == 302
     db.session.expire_all()
     left = db.session.get(Transfer, left_id)

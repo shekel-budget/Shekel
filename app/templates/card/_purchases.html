@@ -2,8 +2,8 @@
 {# This cycle's purchases (step#1035, design 3.9; ruling#5671, the picked
    direction): every charge the card's balance takes in during the cycle
    holding the page's day, recorded, planned and estimated past the last saved
-   paycheck, each on the day the statement closing the cycle dates it
-   (app.services.balance_at.card_charges_in, through
+   paycheck, each on the day the card posted it, or the day it counts from until
+   it has (app.services.balance_at.card_charges_in, through
    app.services.card_page.cycle_purchases).  One table of Day,
    Purchase and Owed, as the statement it becomes is one list.
 
@@ -46,7 +46,7 @@
         {% for charge in purchases.charges %}
         {% set ink = '' if charge.recorded else ' text-body-secondary' %}
         <tr>
-          <td class="text-nowrap{{ ink }}">{{ charge.on.strftime('%a, %b %-d') }}</td>
+          <td class="text-nowrap{{ ink }}">{{ charge.listed_on.strftime('%a, %b %-d') }}</td>
           <td{% if not charge.recorded %} class="text-body-secondary"{% endif %}>
             {{- charge.name }}
             {%- if charge.recorded %} <i class="bi bi-check2" aria-hidden="true"></i><span class="visually-hidden">, posted</span>{% endif -%}

@@ -326,6 +326,14 @@ does not say that it was not sent. The same save asks whether a payment is alrea
   payoff sent in full asks for $0.00. One that asked for $0.00 is not asked about, and neither is a
   payoff when a balance that already stands is typed again.
 
+"The records" here are what the form calls "Your records": a purchase entered and not yet ticked as
+posted is left out of them, since the card's site may not show it either (ruling#5060).
+**So one case is missed.** When what was bought since adds up to what he sent, or more, the balance
+typed is no lower than the records, and the save asks nothing about the payoff. Once those purchases
+are ticked, the card's page says that the balance went down with no payment recorded. Typing the
+amount he sent over the payoff then asks, and his Yes puts it right. Asking as he ticks is
+step#7183.
+
 The answers:
 
 - **Yes** marks it paid on the day it was sent, and for a payoff at the amount he says he sent. The
@@ -363,7 +371,8 @@ same of the card's last balance (`_balance_question.py`).
 **Which payments a balance could hold is one test** (`_could_hold.py`), and every door that marks
 one paid asks by it where nobody has said yet: the popup, Paid, a bank line's match, and a tick on
 checking's list. The popup asks as soon as another amount is typed over a payment planned that far
-ahead (ruling#7164).
+ahead (ruling#7164). The Reconcile page's Transfer, which makes a payment out of a bank line, asks
+nothing yet (step#6813).
 
 ## 9. What the screens show
 

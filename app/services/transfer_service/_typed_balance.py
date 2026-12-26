@@ -35,6 +35,11 @@ typed for an earlier day asks nothing about it and leaves that answer alone.
   is never asked about.  :meth:`PaymentsAsked.asks` is the one rule, and the form's preview,
   the window and the save read it.
 
+  The records leave out a purchase entered and not ticked as posted (**ruling#5060**).  So a
+  payoff sent goes unasked here when what was bought since comes to as much: $800.00 sent,
+  $850.00 bought and $850.00 typed is no less than the $800.00 the records come to.  The
+  ticks are what tell it from purchases still to post (step#7183).
+
 **One the card works out is named at what it asked before this balance**, and a Yes says how
 much of it he sent.  $800.00 on the card, the whole of it sent and $0.00 typed: read after, the
 payoff asks $0.00 and there is nothing to ask of.  So :func:`payments_asked` is called before

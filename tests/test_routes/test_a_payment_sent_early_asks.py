@@ -64,8 +64,10 @@ from tests.test_routes.test_statement_reconcile.test_a_match_asks_about_a_paymen
     _on_card,
     _Reconcile,
 )
+from tests.test_services.test_card_bill_counts_from_its_date import _envelope, _swipe
 from tests.test_services.test_card_payment_follows_what_is_owed import _balances, _payoff
 from tests.test_services.test_card_payment_price import _card, _one_off, _spend, _type_over
+from tests.test_services.test_card_reconcile_tick_keeps_its_date import _statement, _tick
 from tests.test_services.test_statement_match._builders import a_bank_line, an_import
 
 _JAN_3 = date(2026, 1, 3)
@@ -531,6 +533,49 @@ class TestThePopupAsks:
 
         _is_as_told(row, already_in)
         ends_right()
+
+    @pytest.fixture(name="bought_since")
+    def _bought_since(self, seed_user, seed_periods, card):
+        """$850.00 more, bought Jan 27 and entered; returns the tick that says it posted."""
+        envelope = _envelope(seed_user, seed_periods[1], "850.00")
+        _swipe(seed_user, envelope, card, "850.00", _JAN_27)
+        return lambda: _tick(_statement(seed_user, card), purchases={event_of(envelope).ref})
+
+    def test_a_payoff_the_save_could_not_ask_about(
+        self, client, seed_user, card, payoff, bought_since,
+    ):
+        """$800.00 sent and $850.00 bought since, not ticked: the amount typed over it asks.
+
+        $850.00 typed for Jan 28 is no less than the $800.00 the records come to, so the save
+        asks nothing.  By hand checking ends at 1,000 - 800 - 850 = -$650.00; until he says so
+        it reads 1,000 - 850 = $150.00, the whole payment too high, and only the ticks bring
+        up a word of it.
+        """
+        assert _save(card, "850.00").outcome is AnchorTrueUpOutcome.COMMITTED
+        page = f"/accounts/{card.id}/card"
+        unexplained = "The balance went down $800.00 by Jan 28 with no payment recorded."
+        assert unexplained not in _says(client.get(page).get_data(as_text=True))
+
+        assert bought_since() == 1
+        assert unexplained in _says(client.get(page).get_data(as_text=True))
+        assert _balances(seed_user, card, _JAN_28, _FEB_13) == (
+            Decimal("150.00"), Decimal("0.00"),
+        )
+
+        balance = cash_anchor_facts(card.id)[-1].anchor_id
+        row = _row_of(payoff, _JAN_30)
+        with pytest.raises(BrowserHoldsThePress):
+            _pressed(client, row, "Save", amount="800.00")
+        assert _pressed(
+            client, row, "Save", amount="800.00", balance_answer=_said(balance, True),
+            balance_sent_on=_JAN_27.isoformat(),
+        ).status_code == 200
+
+        db.session.expire_all()
+        assert _balances(seed_user, card, _JAN_28, _FEB_13) == (
+            Decimal("-650.00"), Decimal("0.00"),
+        )
+        assert unexplained not in _says(client.get(page).get_data(as_text=True))
 
     def test_one_click_paid(self, client, card, planned, ends_right):
         """Added after the $500.00 was typed: one click asks, and the popup's Yes is Paid."""

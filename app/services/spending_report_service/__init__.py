@@ -55,8 +55,8 @@ The surface is MEASURED, never projected, and scoped to the owner's CASH-FLOW
 SET -- the primary grid account and its active cards, read through the one
 clause every plan-item reader appends (ruling ``credit_card:R-CC16``, plan step
 CC-4-3; the audit's target-IA row scoped it to the first active checking account
-before that).  It carries the balance account's name / id so the template can
-label the scope on screen.
+before that).  It carries the balance account's name / id, and the names of the
+others its figures are of, so the template can label the scope on screen.
 
 Boundary discipline: no Flask import.  The route resolves the window from
 query params and passes a :class:`SpendingWindow`; every figure is a
@@ -90,10 +90,13 @@ or a template names, so no consumer reaches into a submodule.
 
 from app.models.user import UserSettings
 from app.services import spending_analysis
+from app.services.account_projection import is_revolving
 from app.services.account_resolver import resolve_cash_flow_set
 from app.services.balance_at import BalanceContext
-from app.services.cash_flow_set import PlanBand
-from app.services.transfer_legs import PlanItem
+from app.services.cash_flow_set import CashFlowSet, PlanBand
+from app.services.money_moved import recorded_for
+from app.services.movement_account import owner_accounts
+from app.services.transfer_legs import PlanItem, TransferLeg
 
 from ._breakdown import _build_breakdown, _build_changes, _totals_by_category
 from ._hero import _build_hero
@@ -135,6 +138,50 @@ __all__ = [
     "Surprises",
     "compute_spending_report",
 ]
+
+
+def _scope(
+    cash_flow: CashFlowSet, spent: list[PlanItem], window_label: str,
+) -> SpendingScope:
+    """Return what the page says its figures are of: the set, and any account that paid beside it.
+
+    The report reads the bills filed on checking and its cards, and a bill can be
+    paid from another account: a $920.00 checking bill Savings paid read "Spending
+    from Checking" (finding#5099, ruling#7096).  The accounts are read off what was
+    recorded for *spent*, the list every figure of the window adds up, so the names
+    and the figures cannot part.  A transfer's side is on an account of the set
+    already (:func:`~app.services.cash_flow_set.leg_accounts_shown`).
+
+    Args:
+        cash_flow: The owner's cash-flow set.
+        spent: The window's items money is recorded for.
+        window_label: The window's name.
+
+    Returns:
+        The :class:`SpendingScope`.
+    """
+    paid_from = {
+        share.side.account_id
+        for item in spent if not isinstance(item, TransferLeg)
+        for share in recorded_for(item)
+    }.difference(cash_flow.member_ids)
+    beside = [
+        account
+        for account in owner_accounts(cash_flow.balance.user_id).by_id.values()
+        if account.id in paid_from
+    ] if paid_from else []
+    return SpendingScope(
+        account_id=cash_flow.balance.id,
+        account_name=cash_flow.balance.name,
+        beside_names=tuple(one.name for one in beside if not is_revolving(one)),
+        card_names=tuple(
+            card.name for card in (
+                *(one for one in cash_flow.members if one.id != cash_flow.balance.id),
+                *(one for one in beside if is_revolving(one)),
+            )
+        ),
+        window_label=window_label,
+    )
 
 
 def compute_spending_report(
@@ -234,11 +281,7 @@ def compute_spending_report(
     prior_by_cat = _totals_by_category(prior_txns)
 
     return SpendingReport(
-        scope=SpendingScope(
-            account_id=cash_flow.balance.id,
-            account_name=cash_flow.balance.name,
-            window_label=resolved.label,
-        ),
+        scope=_scope(cash_flow, txns, resolved.label),
         hero=_build_hero(txns, series, current_by_cat),
         series=series,
         breakdown=_build_breakdown(current_by_cat, prior_by_cat),

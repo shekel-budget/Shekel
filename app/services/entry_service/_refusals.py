@@ -22,6 +22,8 @@ from decimal import Decimal
 
 from app.enums import CardItemKindEnum
 from app.exceptions import ValidationError
+from app.extensions import db
+from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import transfer_legs
@@ -436,17 +438,18 @@ def _reject_tick_beside_another_account(
     Args:
         account_id: The account "Paid from" names, or the row's own where it
             names none.
-        row_account_id: The purchase's parent row's account.
+        row_account_id: The purchase's parent row's account, which the refusal
+            names: the one "Paid from" says when nothing was picked.
 
     Raises:
         ValidationError: When the two accounts differ.
     """
     if account_id != row_account_id:
+        rows_own = db.session.get(Account, row_account_id).name
         raise ValidationError(
             "Tick CC or pick another account under \"Paid from\", not both: CC "
             "says a purchase went on a card. If this one did, keep CC and set "
-            "\"Paid from\" back to the first account in its list; if it did "
-            "not, untick CC."
+            f"\"Paid from\" back to {rows_own}; if it did not, untick CC."
         )
 
 

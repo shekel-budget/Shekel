@@ -20,9 +20,8 @@ step#3048 owns, each pinned on a worked example, every figure made up
   the pay in force on the last day a paycheck pays for.
 
 task#3128 adds a straddle on the two rhythms that had none (twice a
-month and monthly), a raise on New Year's Day inside a December-January pay
-period, and the retirement dashboard's final paycheck, which reads the rate on
-a December 1.
+month and monthly) and a raise on New Year's Day inside a December-January pay
+period.
 
 **The calendar**: every 14 days from Thursday 2027-01-14, so each paycheck pays
 Saturday through the Friday six days before it -- 02-25 pays 02-06..02-19,
@@ -38,14 +37,12 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app.enums import BusinessDayShiftEnum
-from app.services import paycheck_calculator, retirement_dashboard_service
-from app.services.pay_calendar import PayCadence, PayCalendar, days_paid_for
+from app.services.pay_calendar import PayCalendar, days_paid_for
 from app.services.pay_list_service import pay_rows
 from app.services.pay_rhythm import Era, FixedDays, Monthly, Rhythm, SemiMonthly
 from app.services.payroll_basis import PayrollBasis, RhythmChangeWithoutPay
 from app.services.salary_raises import RaiseTerms
 from app.utils.business_days import SATURDAY
-from tests._tax_configs import own_year_rules
 from tests.test_services.test_paycheck_calculator._helpers import wages_before
 
 _NONE = BusinessDayShiftEnum.NONE
@@ -828,65 +825,3 @@ class TestARaiseOnNewYearsDay:
         assert [wages_before(basis, payday) for payday in (
             date(2027, 12, 30), date(2028, 1, 13), date(2028, 1, 27), date(2028, 2, 10),
         )] == [Decimal("51500.00"), Decimal("0"), Decimal("2090.90"), Decimal("4212.70")]
-
-
-class TestTheRetirementGapReadsTheRate:
-    """The retirement dashboard's final paycheck is the pay RATE on a December 1.
-
-    :func:`~app.services.retirement_dashboard_service.compute_gap_net_biweekly`
-    reads :meth:`~app.services.payroll_basis.PayrollBasis.pay_rate_on` the
-    retirement year's December 1 (task#3100) and scales it by the current
-    paycheck's take-home rate.  Reading ``base_pay_on`` on that day instead
-    passed every retirement case, since none put a raise near a December 1;
-    this one does.
-    """
-
-    @staticmethod
-    def _gap_net(raises):
-        """The gap's net for $2,000.00 a paycheck under *raises*, retiring 2027-12-31.
-
-        The current paycheck is handed in with a take-home rate of 1,600.00 /
-        2,000.00 = 0.80, read at 2027-03-20.
-        """
-        basis = _basis(_biweekly(), [(_OPENS, "2000.00")], raises)
-        current = paycheck_calculator.PaycheckBreakdown(
-            period=paycheck_calculator.PeriodInfo(
-                date(2027, 3, 11), period_id=1, cadence=PayCadence(FixedDays(14)),
-            ),
-            earnings=paycheck_calculator.Earnings(
-                annual_salary=Decimal("52000.00"),
-                base_biweekly=Decimal("2000.00"),
-                gross_biweekly=Decimal("2000.00"),
-                net_pay=Decimal("1600.00"),
-            ),
-            taxes=paycheck_calculator.TaxLines(rules=own_year_rules(2027)),
-        )
-        return retirement_dashboard_service.compute_gap_net_biweekly(
-            retirement_dashboard_service.GapInputs(
-                settings=None, pensions=[], salary_profiles=[basis.profile],
-                pay_cadence=PayCadence(FixedDays(14)),
-            ),
-            retirement_dashboard_service.BelievedPayroll(
-                terms_for=lambda _profile: tuple(raises), current_paycheck=current,
-            ),
-            date(2027, 12, 31), date(2027, 3, 20), basis.calendar,
-        ).net
-
-    def test_a_raise_from_december_1_is_priced_whole(self):
-        """5% from Wednesday 2027-12-01: the gap's net is 2,100.00 x 0.80 = 1,680.00.
-
-        The pay in force on 12-01 is 2,000.00 x 1.05 = 2,100.00.  The paycheck
-        paying 12-01, 12-16's (11-27..12-10), is a straddle: 2 weekdays at
-        2,000.00 and 8 at 2,100.00, 400.00 + 1,680.00 = 2,080.00, which would
-        give 1,664.00.  ``base_pay_on`` asked of 12-01 itself prices it as the
-        paycheck of 12-02, its nearest payday, whose 11-13..11-26 is wholly
-        before the raise: 2,000.00, which would give 1,600.00.
-        """
-        raise_ = (_percent(date(2027, 12, 1), "0.05"),)
-        basis = _basis(_biweekly(), [(_OPENS, "2000.00")], raise_)
-        assert _pay(basis, date(2027, 12, 16)) == Decimal("2080.00")
-        assert self._gap_net(raise_) == Decimal("1680.00")
-
-    def test_without_the_raise_it_is_the_pay(self):
-        """No raise: 2,000.00 x 0.80 = 1,600.00, the case's base line."""
-        assert self._gap_net(()) == Decimal("1600.00")

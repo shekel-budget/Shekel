@@ -186,8 +186,8 @@ class LoginSchema(_AuthFormSchema):
     ``EXCLUDE`` drops a ``remember`` a stale cached form still posts.
 
     The ``next`` parameter is intentionally NOT in this schema -- it
-    is a query-string argument validated through ``_is_safe_redirect``
-    in the route, where the open-redirect rule lives.
+    is a query-string argument the route looks up among Shekel's own
+    pages (:func:`~app.utils.auth_helpers.own_page`).
     """
 
     email = _auth_email_field()

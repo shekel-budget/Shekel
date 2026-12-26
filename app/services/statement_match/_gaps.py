@@ -45,6 +45,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from app.services.cash_ledger import books_hold
+from app.utils.money import money_text
 
 from ._offers import BankLine
 from ._pairing import DAY_WINDOW
@@ -153,7 +154,7 @@ class BooksBound:
             f"{self.count} line(s) up to "
             f"{self.last_day.strftime('%b %-d, %Y')} are already inside this "
             "account's opening balance of "
-            f"${self.opening_equity:,.2f}.  Its books open "
+            f"{money_text(self.opening_equity)}.  Its books open "
             f"{self.opened_on.strftime('%b %-d, %Y')}, and an opening equity "
             "is the closing balance for its own day, so the money those "
             "lines moved is already counted."

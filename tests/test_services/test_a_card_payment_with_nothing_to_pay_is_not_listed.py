@@ -81,7 +81,7 @@ def _drawn(summary):
 class TestTheDashboardsDueList:
     """What the current paycheck still has to pay."""
 
-    def test_nothing_owed_lists_no_payment_and_no_station(
+    def test_nothing_owed_lists_no_payment_and_draws_none(
         self, seed_user, seed_periods, monkeypatch,
     ):
         """Read Jan 5, the Jan 2 payment $0.00 and past its date: nothing is due, or overdue."""
@@ -90,7 +90,7 @@ class TestTheDashboardsDueList:
         due, pulse = _due(seed_user, monkeypatch, _JAN_5)
 
         assert due == []
-        assert pulse["due_soon_stations"] == []
+        assert [box["day"] for box in pulse["street"] if box["due"]] == []
         assert pulse["still_due"]["current_period"] == _ZERO
 
     def test_an_amount_typed_over_it_lists_it(self, seed_user, seed_periods, monkeypatch):

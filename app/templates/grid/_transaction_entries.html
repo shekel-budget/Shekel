@@ -123,6 +123,20 @@
       {% set draws_pick = draws_tick and tick_cards | length > 1 %}
       {% set move_caption = owner_viewing and draws_tick
          and removal.frees_a_line %}
+      {#- **A move clears the Posted day** (`settle_day_after_move`), so the form says
+          so before the Save (ruling#7061), naming the account it can go to where
+          there is one alone. -#}
+      {% set day_caption = draws_tick and line.posted_on is not none %}
+      {% if draws_pick %}
+      {% set moves_to = 'the new account' %}
+      {% elif line.on_a_card %}
+      {% set moves_to = accounts[0].name %}
+      {% elif draws_tick %}
+      {% set moves_to = tick_cards[0].name %}
+      {% endif %}
+      {% set tick_notes = [] %}
+      {% if day_caption %}{% set _ = tick_notes.append('cc-clears-' ~ entry_list_host_id ~ '-' ~ line.id) %}{% endif %}
+      {% if move_caption %}{% set _ = tick_notes.append('cc-withdraws-' ~ entry_list_host_id ~ '-' ~ line.id) %}{% endif %}
       {% if owner_viewing %}
       <input type="hidden" name="shown_lines" value="{{ shown_line_ids(removal) if move_caption else '' }}">
       {% endif %}
@@ -206,7 +220,7 @@
         <div class="form-check form-check-inline mb-0">
           <input type="checkbox" name="is_credit" value="true"
                  class="form-check-input" id="edit-cc-{{ entry_list_host_id }}-{{ line.id }}"
-                 {%- if move_caption %} aria-describedby="cc-withdraws-{{ entry_list_host_id }}-{{ line.id }}"{% endif %}
+                 {%- if tick_notes %} aria-describedby="{{ tick_notes | join(' ') }}"{% endif %}
                  {{ 'checked' if line.on_a_card else '' }}>
           <input type="hidden" name="is_credit" value="false">
           {#- The form's word that the box is drawn as the purchase IS, not as
@@ -239,6 +253,11 @@
           <i class="bi bi-x"></i>
         </button>
       </div>
+      {%- if day_caption %}
+      <div class="form-text" id="cc-clears-{{ entry_list_host_id }}-{{ line.id }}">
+        Moving this to another account clears its Posted day ({{ line.posted_on.strftime('%b %-d') }}), because that day was {{ line.account_name }}'s. If you know when {{ moves_to }} took it, type that day.
+      </div>
+      {%- endif %}
       {%- if move_caption and line.on_a_card %}
       <div class="form-text" id="cc-withdraws-{{ entry_list_host_id }}-{{ line.id }}">
         Moving this off {{ line.account_name }}, by un-ticking CC{{ ' or picking another card' if draws_pick }}, {{ frees_lines(removal) }}.
@@ -446,8 +465,9 @@
           for two or more cards").  The door files it on the owner's card,
           dated the day it was bought, and checking pays
           the card through the card's payoff row.  Drawn only where there is
-          a card it could mean and the row does not already live on one
-          (`tick_cards`); a companion's tick files on the owner's card.  It
+          a card it could mean, which under a row that lives on a card is
+          another one (`tick_cards`, ruling#3411); a companion's tick files on
+          the owner's card.  It
           posts as `is_credit`, which the schema loads as `on_card`, so a form
           drawn before the deploy means the same. -#}
       {%- if tick_cards %}

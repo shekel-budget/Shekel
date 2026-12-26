@@ -66,13 +66,12 @@ class PaymentOnPage:
         name: The payment's name, as the Recurring page lists it.
         payer: The name of the account it comes out of.
         choice: The :data:`~app.services.card_payoff.PAYMENT_CHOICES` token
-            of the payment it is, which the form starts from; ``None`` for a
-            repeat the card's page did not set (no door makes one).
+            of the payment it is, which the form starts from.
     """
 
     name: str
     payer: str
-    choice: str | None
+    choice: str
 
 
 @dataclass(frozen=True)

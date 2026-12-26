@@ -1,5 +1,4 @@
-"""Auth route tests: the safe-redirect check, /login, /logout, and lockout through the /login
-route.
+"""Auth route tests: /login, /logout, and lockout through the /login route.
 
 The seed owner is made with two-factor (task#3600), so a sign-in that must
 finish at ``/login`` itself, as the redirect cases' do, is on a browser the
@@ -13,87 +12,9 @@ from datetime import datetime, timedelta, timezone
 from app import create_app
 from app.extensions import db
 from app.models.user import User
-from app.routes.auth._helpers import _is_safe_redirect
 from tests._guess_records import count_of, locked_until_of, set_record
 from tests._trusted_devices import trust_browser
 from tests._two_factor_sign_in import code_now, redirect_path, two_factor_secret_of
-
-
-class TestIsSafeRedirect:
-    """Unit tests for the _is_safe_redirect() helper function.
-
-    This function is the sole defense against open redirect attacks in
-    the login and MFA flows.  Every known bypass technique must be
-    covered here.
-    """
-
-    def test_none_returns_false(self):
-        """None input must be rejected -- no redirect target was provided."""
-        assert _is_safe_redirect(None) is False
-
-    def test_empty_string_returns_false(self):
-        """Empty string must be rejected -- equivalent to no target."""
-        assert _is_safe_redirect("") is False
-
-    def test_whitespace_only_returns_false(self):
-        """Whitespace-only strings must be rejected after stripping."""
-        assert _is_safe_redirect("   ") is False
-
-    def test_relative_path_returns_true(self):
-        """A simple relative path is the expected legitimate input."""
-        assert _is_safe_redirect("/templates") is True
-
-    def test_relative_path_with_query_returns_true(self):
-        """Relative paths with query strings are legitimate."""
-        assert _is_safe_redirect("/settings?section=security") is True
-
-    def test_absolute_http_url_returns_false(self):
-        """Absolute https:// URLs are the primary open redirect vector."""
-        assert _is_safe_redirect("https://evil.com") is False
-
-    def test_absolute_http_url_with_path_returns_false(self):
-        """Absolute URLs with paths are used for phishing pages."""
-        assert _is_safe_redirect("https://evil.com/phishing") is False
-
-    def test_protocol_relative_url_returns_false(self):
-        """Protocol-relative URLs (//host) bypass scheme-only checks."""
-        assert _is_safe_redirect("//evil.com") is False
-
-    def test_backslash_url_returns_false(self):
-        """Backslash-prefixed URLs are normalized to // by some browsers."""
-        assert _is_safe_redirect("\\evil.com") is False
-
-    def test_javascript_scheme_returns_false(self):
-        """javascript: scheme can execute arbitrary code in the browser."""
-        assert _is_safe_redirect("javascript:alert(1)") is False
-
-    def test_data_scheme_returns_false(self):
-        """data: scheme can render attacker-controlled HTML content."""
-        assert _is_safe_redirect("data:text/html,<h1>phish</h1>") is False
-
-    def test_newline_injection_returns_false(self):
-        """Embedded newlines can confuse URL parsers and inject headers."""
-        assert _is_safe_redirect("/safe\nevil.com") is False
-
-    def test_tab_injection_returns_false(self):
-        """Embedded tabs can confuse URL parsers."""
-        assert _is_safe_redirect("/safe\tevil.com") is False
-
-    def test_carriage_return_injection_returns_false(self):
-        """Embedded carriage returns can inject HTTP headers."""
-        assert _is_safe_redirect("/safe\revil.com") is False
-
-    def test_leading_whitespace_with_scheme_returns_false(self):
-        """Leading whitespace before a scheme must still be caught."""
-        assert _is_safe_redirect("  https://evil.com") is False
-
-    def test_mixed_case_scheme_returns_false(self):
-        """urlparse handles mixed-case schemes (HTTP://) correctly."""
-        assert _is_safe_redirect("HTTP://evil.com") is False
-
-    def test_ftp_scheme_returns_false(self):
-        """Non-HTTP schemes like ftp:// must also be rejected."""
-        assert _is_safe_redirect("ftp://evil.com/file") is False
 
 
 class TestLogin:

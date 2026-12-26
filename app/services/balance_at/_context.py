@@ -624,7 +624,7 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
         * :meth:`amounts_or_none` -- the nullable form of this pass's amount
           basis.  Its one caller, since plan step salary:X-av-2, is the
           Recurring surface's salary row
-          (``obligations_aggregator._todays_paycheck``; see that method).
+          (``obligations_aggregator._job_today``; see that method).
           ``resolve_loan_bundle`` read THIS accessor directly until plan step
           X-au-g-2c and that method from then until task#3388, for
           one reason: a loan's payment list was the ONE scenario-scoped input
@@ -822,7 +822,7 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
         bounds to two.
 
         **One caller, and its own rule has an answer here.**  Since plan step
-        salary:X-av-2 it is ``obligations_aggregator._todays_paycheck``: with
+        salary:X-av-2 it is ``obligations_aggregator._job_today``: with
         no baseline no salary profile is in scope, so no definition is priced
         as a paycheck and every other definition is priced by its own series
         (ruling **R-SAL71**; a salary definition is refused one tier down

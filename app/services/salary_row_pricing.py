@@ -112,13 +112,9 @@ class SalaryPricing:
         **The one walk from a recurring definition to its paycheck** (plan step
         salary:X-av-2, ruling **R-SAL71**): :meth:`net_for` reads a ROW's
         figure through it, and the Recurring surface's salary row reads
-        TODAY's paycheck through it
-        (``obligations_aggregator.todays_price``) -- the net AND the
-        rhythm it was priced at
-        (:attr:`~app.services.paycheck_calculator.PeriodInfo.cadence`), which a
-        monthly figure must convert with.  The whole breakdown rather than a
-        net because that pair is what the second reader needs, and one door
-        answering both keeps them one pricing of one paycheck.
+        TODAY's paycheck through it, for its Amount
+        (``obligations_aggregator.todays_price``).  Its monthly figure is
+        :meth:`level_on`'s since step#3129.
 
         Args:
             template_id: The recurring definition.

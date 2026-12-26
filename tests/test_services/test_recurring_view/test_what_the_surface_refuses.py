@@ -198,7 +198,7 @@ class TestAnAbsentCadenceIsRefused:
 #: The price the two cases below hand a prepared row: the $10.00 their
 #: template states, as ``todays_price`` would answer it.  Neither case reads
 #: it; the row requires one (plan step X-bp).
-_PRICE_TEN = TodaysPrice(amount=Decimal("10.00"), paycheck_cadence=None)
+_PRICE_TEN = TodaysPrice(amount=Decimal("10.00"))
 
 
 class TestTheValuesCannotDisagree:

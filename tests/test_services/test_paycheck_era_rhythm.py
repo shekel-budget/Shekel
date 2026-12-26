@@ -644,6 +644,10 @@ class TestTheRecurringSalaryRow:
     was then overwritten with a made-up STALE $1.00, what a stored copy became
     when a raise date passed between saves, until plan step X-bp dropped the
     column: the row is priced live, as it was then.
+
+    Its Amount is still today's paycheck; its other two figures are a year of
+    paychecks since step#3129 (ruling#7125), the same figures here, where
+    every paycheck is alike.
     """
 
     @pytest.fixture(autouse=True)

@@ -48,7 +48,10 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
     CC-4-1), and since leaf ``X-bi-6-1`` (ruling **R-BAL87**) a transfer is
     not among them as a row at all: the set's OWN rows are loaded through
     :func:`~app.services.cash_flow_set.own_rows_clause` -- every member's
-    plan rows, no shadow -- and each transfer the set touches is drawn as a
+    plan rows, no shadow -- **with any row that has money on the balance
+    account beside them** (ruling#7096): a Savings bill checking paid is in
+    checking's totals, so it is a row of checking's grid.  And each transfer the
+    set touches is drawn as a
     :class:`~app.services.transfer_legs.TransferLeg` read off the parent in
     ``budget.transfers``, from the side
     :func:`~app.services.cash_flow_set.leg_accounts_shown` names (ruling
@@ -114,7 +117,7 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
             window=Paychecks(tuple(p.period_id for p in all_periods)),
             band=PlanBand.EVERY,
             expenses_only=False,
-            money_on_balance=False,
+            money_on_balance=True,
         ),
         (
             joinedload(Transaction.template),

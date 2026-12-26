@@ -230,25 +230,33 @@ class Statement:
     def offerable_period_ids(self) -> "frozenset[int]":
         """Return the owned period ids a row could be OFFERED from.
 
-        :attr:`owned_period_ids` narrowed to the periods that had started by
-        the statement's day -- ownership, and the SQL superset of the
-        landing-day bound :func:`lands_on_or_before` applies in Python.
+        Ownership, and the SQL superset of the landing-day bound
+        :func:`lands_on_or_before` applies in Python: it saves loading rows that
+        bound would drop, and decides nothing.
 
-        **The two sets are not interchangeable and the difference is an arm.**
-        The source-row arms bound the ROW's own landing day, so a period that
-        starts after the statement can hold nothing they may offer -- but a
-        card's row or payment dated before its paycheck (:meth:`own_day`), which
-        this set leaves out until that paycheck starts (finding#3042).  The
-        purchase arm bounds the day each was MADE instead and its
-        parent's period is unbounded -- a purchase made today against next
-        period's envelope is a state the app can express, and it is the
-        purchase-date warning ``pay_calendar:C4-a-3`` owns -- so that arm takes
-        :attr:`owned_period_ids` whole.  Handing it this narrower set would
-        silently stop offering those purchases.
+        * **Off a card**, the periods that had started by the statement's day.
+          The plan lands no item before its paycheck
+          (:meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`), so
+          one starting later holds nothing to offer.
+        * **On a card, every one** (finding#3042, **ruling#7062**).  A card dates
+          an item by its own date (:meth:`own_day`), which can come before its
+          paycheck starts, so that start bounds nothing: $800 dated Jan 14 in
+          the Jan 16 paycheck is on the card from Jan 14, and a balance typed
+          for Jan 15 offers it.  The started periods alone left it out until
+          Jan 16.
+
+        **The purchase arm takes** :attr:`owned_period_ids` **on every account.**
+        It bounds the day each purchase was MADE, and its parent's period is
+        unbounded: a purchase made today against next period's envelope is a
+        state the app can express, and it is the purchase-date warning
+        ``pay_calendar:C4-a-3`` owns.  Handing it this set would silently stop
+        offering those purchases off a card.
 
         Returns:
-            The offerable subset, empty when no period had started yet.
+            The offerable subset; off a card, empty when no period had started yet.
         """
+        if self.card_books_open_on is not None:
+            return self.owned_period_ids
         return frozenset(
             period_id
             for period_id, period in self.calendar.saved_by_id().items()
@@ -342,9 +350,7 @@ class Statement:
         ruling#3046): ticked on the statement's day it moved off the
         statement its date put it on, and a payment dated after the statement is
         not offered, as a bill is not.  A worked-out payment's own date is the
-        one it carries, as every other row's is (ruling#4823).  A row
-        dated before a paycheck that has not started is not offered yet
-        (:attr:`offerable_period_ids`, finding#3042).
+        one it carries, as every other row's is (ruling#4823).
         ``None`` off a card, for an item with no date of its own (an
         envelope's unspent budget, an undated transfer), which the card holds forward
         by ruling R-G, and for a row or a payment dated by the card's books'
@@ -445,7 +451,8 @@ def outstanding_scope(statement: Statement) -> list:
     """Return the SQL half of "this row is still waiting on the bank".
 
     A SUPERSET, by construction: the day bound below is on the pay period's
-    start rather than on the row's own landing day, and
+    start, and only where no row lands before it
+    (:attr:`Statement.offerable_period_ids`), and
     :func:`lands_on_or_before` narrows what comes back.  The two halves are
     always applied together by :func:`outstanding_rows`, which is the only
     caller, so there is no shape in which a reader or a writer gets one of

@@ -8,6 +8,7 @@ from decimal import Decimal
 from app.services.cash_ledger import books_hold
 from app.services.pay_calendar import calendar_for
 from app.services.statement_match import awaiting_review_count, reconcile_page, review_set, Tab
+from tests._test_helpers import create_account_via_service
 
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -252,6 +253,24 @@ class TestWhatTheScreenSaysInstead:
         # which is what keeps the bound a bound rather than the whole import.
         assert review.bounds.before_calendar_count == 0
         assert len(review.unmatched) == 1
+
+    def test_a_cards_opening_is_written_as_every_page_writes_a_negative(
+        self, app, db, seed_user,
+    ):
+        """A Visa opened owing $250.00, one line that day: the minus before the dollar sign.
+
+        The statement screen keeps a card's minus sign (ruling#7059).  It read
+        "$-250.00", which no page writes.
+        """
+        opened_on = _the_calendars_first_day(db, seed_user) + timedelta(days=10)
+        card = create_account_via_service(
+            seed_user, db.session, "Credit Card", "Visa", Decimal("-250.00"), opened_on,
+        )
+        a_bank_line(seed_user, an_import(seed_user, account=card), posted_on=opened_on)
+
+        bound = review_set(a_scope(seed_user, account=card)).bounds.books
+
+        assert "opening balance of -$250.00.  Its books open" in bound.said
 
     def test_the_last_day_is_the_LATEST_HELD_LINE_and_not_the_books_day(
         self, app, db, seed_user,

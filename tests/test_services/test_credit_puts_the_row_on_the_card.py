@@ -276,9 +276,7 @@ class TestTheDayTyped:
 class TestARowTrackingItsPurchases:
     """The press refuses a row whose purchases are tracked: Credit is per purchase there."""
 
-    def test_legacy_credit_blocked_on_tracked(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
-    ):
+    def test_legacy_credit_blocked_on_tracked(self, app, seed_entry_template):
         """4.9: mark_as_credit raises ValidationError on tracked transactions.
 
         Entry-capable transactions put each purchase on the card (its CC
@@ -446,6 +444,21 @@ class TestTheCardsAPressCouldMean:
         visa = _card(seed_user)
         db.session.commit()
         row = _groceries(seed_user, seed_periods[0], account=visa)
+        assert not self._cards(row)
+        assert transaction_service.credit_offered(row, self._cards(row)) is False
+
+        amex = add_card(seed_user, name="Amex")
+        db.session.commit()
+
+        assert [c.id for c in self._cards(row)] == [amex.id]
+        assert transaction_service.credit_offered(row, self._cards(row)) is True
+
+    def test_a_row_on_an_archived_card_means_the_active_ones(self, seed_user, seed_periods):
+        """The Visa archived under its row: none, then the Amex alone, never the Visa."""
+        visa = _card(seed_user)
+        row = _groceries(seed_user, seed_periods[0], account=visa)
+        visa.is_active = False
+        db.session.commit()
         assert not self._cards(row)
         assert transaction_service.credit_offered(row, self._cards(row)) is False
 

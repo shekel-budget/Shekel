@@ -427,12 +427,9 @@ class TestCreditDatedInsideTheCardsOpening:
         db.session.commit()
         return card
 
-    @pytest.mark.parametrize("today,says", [
-        (_JAN_20, "press Credit tomorrow with 2026-01-21 or later"),
-        (_JAN_22, "press Credit with 2026-01-21 or later"),
-    ])
+    @pytest.mark.parametrize("today", [_JAN_20, _JAN_22])
     def test_the_refusal_names_a_press_that_works(
-        self, seed_user, seed_periods, monkeypatch, today, says,
+        self, seed_user, seed_periods, monkeypatch, today,
     ):
         """Dated Jan 18, on the opening day and two days after it.
 
@@ -449,7 +446,8 @@ class TestCreditDatedInsideTheCardsOpening:
 
         assert str(refused.value).startswith("Money cannot have moved on 2026-01-18")
         assert str(refused.value).endswith(
-            f'If that balance left Pharmacy out, {says} under "Money moved on".'
+            "If that balance left this out, date it 2026-01-21 or later, once that "
+            "day has come."
         )
 
         freeze_today(monkeypatch, max(today, _JAN_21))

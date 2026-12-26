@@ -28,16 +28,82 @@ from a surface with no popover to redraw -- is the door's own designed error,
 unchanged.  What differs per package is only what the caller passes in: which
 object is re-read and which template draws it, and which error fragment the
 surface answers with.
+
+**A popover opened from a phone's card says every other refusal itself**
+(:func:`said_in_the_popup`, step#6598).  The door's designed error is the grid
+cell, which a phone hides, so the popup closed and the press said nothing.
 """
 
 from typing import Callable, NamedTuple
 
+from flask import render_template, request
 from flask.typing import ResponseReturnValue
 
 from app.exceptions import PageOutOfDate, ShekelError
 from app.extensions import db
 from app.routes._shown_lines import Posted
 from app.utils.error_fragments import designed_error
+
+
+# The header a press carries when its popup was opened from a phone's card.
+# ``static/js/grid_edit.js`` adds it, since what opened the popup is a fact of the
+# page and of no form in it -- the two names must stay in sync.
+POPUP_OVER_CARD_HEADER = "Shekel-Popup-Over-Card"
+
+# Where both popups say a refusal: the top of each, empty until one comes.
+_POPUP_REFUSAL_PLACE = "#popup-refusal"
+
+# Brings the reason into view: the button pressed can stand a screen below it.
+_POPUP_REFUSAL_SWAP = "innerHTML show:top"
+
+# What a press is told when its item was changed after the popup was drawn.  The popup
+# keeps the version it was drawn with, so pressing again is refused again.
+CHANGED_ELSEWHERE_MSG = (
+    "This was changed somewhere else after you opened it, so nothing was saved. "
+    "Close this and open it again."
+)
+
+# One sentence for a pick that is gone and one that was never the owner's.
+PICK_NO_LONGER_EXISTS_MSG = (
+    "The paycheck or category picked here no longer exists, so nothing was saved. "
+    "Close this and open it again."
+)
+
+
+def said_in_the_popup(message: str, status: int) -> ResponseReturnValue | None:
+    """Say a refusal at the top of the popup it came from, when a phone's card opened that.
+
+    The popup stays open with everything typed in it: ``static/js/app.js`` closes it
+    only for an answer that lands outside it.  The caller has rolled the press back.
+
+    Args:
+        message: The refusal, in the words the grid's cell would give.
+        status: The HTTP status the door answers with.
+
+    Returns:
+        The designed error, or ``None`` when the press came from anywhere else, whose
+        door answers on its own surface.
+    """
+    if request.headers.get(POPUP_OVER_CARD_HEADER) != "1":
+        return None
+    return designed_error(
+        render_template("grid/_popup_refusal.html", message=message), status,
+        retarget=_POPUP_REFUSAL_PLACE, reswap=_POPUP_REFUSAL_SWAP,
+    )
+
+
+def not_found(message: str) -> ResponseReturnValue:
+    """Answer a press on something gone, saying so where its popup can show it.
+
+    Args:
+        message: What a phone's popup says.
+
+    Returns:
+        :func:`said_in_the_popup`'s 404, or the bare ``("Not found", 404)`` every other
+        surface gets, which htmx drops.
+    """
+    in_popup = said_in_the_popup(message, 404)
+    return ("Not found", 404) if in_popup is None else in_popup
 
 
 class RedrawnCard(NamedTuple):
@@ -59,6 +125,7 @@ def answer_refused_press(
     *,
     redraw: "Callable[[str], RedrawnCard | None]",
     refuse: "Callable[[], ResponseReturnValue]",
+    gone_says: str,
 ) -> ResponseReturnValue:
     """Answer a press a service refused: the popover's redraw, or the door's error.
 
@@ -70,15 +137,16 @@ def answer_refused_press(
             ``None`` when there is no card to draw.
         refuse: The door's ordinary designed error for *exc*; it rolls back
             itself.
+        gone_says: What a phone's popup is told when there is no card to draw.
 
     Returns:
         A designed 400 swapping the redrawn card into the card the press came
-        from; ``("Not found", 404)`` -- the answer both packages give a gone
+        from; :func:`not_found`'s answer -- the one both packages give a gone
         object, and the card's GET gives the same states -- when there is none
         to draw; or *refuse*'s answer.
 
-    **The "not found" is bare, and that is a known cost, not a design**: it
-    carries no designed-fragment header, so htmx drops it and the press reads
+    **On a computer the "not found" is bare, and that is a known cost, not a
+    design**: it carries no designed-fragment header, so htmx drops it and the press reads
     as doing nothing.  It is reached by a press refused as out of date whose
     object another tab has ALSO changed -- deleted it, or moved the transfer
     endpoint a leg's card was drawn for -- on the owner's own data, moving no
@@ -98,7 +166,7 @@ def answer_refused_press(
     db.session.expire_all()
     card = redraw(exc.facts)
     if card is None:
-        return "Not found", 404
+        return not_found(gone_says)
     return designed_error(
         card.body, 400, retarget=f"#{card.dom_id}", reswap="outerHTML",
     )

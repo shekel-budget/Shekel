@@ -198,9 +198,11 @@ class Press:
     door: str
     posted: "dict[str, list[str]]"
 
-    def send(self, client):
-        """Send the press through *client* and return the response."""
-        return getattr(client, self.method)(self.door, data=MultiDict(self.posted))
+    def send(self, client, headers=None):
+        """Send the press through *client*, with what the page's script adds, if anything."""
+        return getattr(client, self.method)(
+            self.door, data=MultiDict(self.posted), headers=headers,
+        )
 
 
 class _Presses(HTMLParser):

@@ -66,6 +66,9 @@ INVALID_REFERENCE_MSG = (
 # three doors that ruling names.
 ROW_NO_LONGER_EXISTS_MSG = "This transaction no longer exists.  Reload the page."
 
+# The same answer for a transfer, said where its popup can show it (step#6598).
+TRANSFER_NO_LONGER_EXISTS_MSG = "This transfer no longer exists.  Reload the page."
+
 
 def refusal_for_a_gone_row(answer, refusal) -> str:
     """Return what a stale page is told about a row its door no longer serves.

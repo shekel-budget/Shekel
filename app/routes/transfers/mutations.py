@@ -42,6 +42,7 @@ from app.utils.balance_predicates import is_identity_move
 from app.utils.db_errors import is_unique_violation
 from app.utils.error_fragments import (
     INVALID_REFERENCE_MSG,
+    TRANSFER_NO_LONGER_EXISTS_MSG,
     flatten_schema_errors,
 )
 from app.routes._authored_figure import (
@@ -50,7 +51,11 @@ from app.routes._authored_figure import (
 )
 from app.routes._popup_act import take_act
 from app.routes._typed_figure import typed_figure
-from app.routes._refused_press import answer_refused_press
+from app.routes._refused_press import (
+    PICK_NO_LONGER_EXISTS_MSG,
+    answer_refused_press,
+    not_found,
+)
 from app.routes._render_helpers import render_transfer_cell, transfer_side_boxes
 from app.routes._shown_lines import Posted, read_posted
 from app.utils.rendered_figure import as_rendered_field
@@ -125,7 +130,7 @@ def update_transfer(xfer_id):
     """
     xfer = _get_owned_transfer(xfer_id)
     if xfer is None:
-        return "Not found", 404
+        return not_found(TRANSFER_NO_LONGER_EXISTS_MSG)
 
     errors = _xfer_update_schema.validate(request.form)
     if errors:
@@ -166,7 +171,7 @@ def update_transfer(xfer_id):
     # derivation owns ``budget.categories``.
     category_id = data.get("category_id")
     if category_id is not None and not _user_owns(Category, category_id):
-        return "Not found", 404
+        return not_found(PICK_NO_LONGER_EXISTS_MSG)
 
     # A period move relocates the transfer, and both its legs, to another
     # period in the grid, which an in-place cell swap cannot express --
@@ -452,7 +457,7 @@ def delete_transfer(xfer_id):
         logger.info(
             "Stale-data conflict on delete_transfer id=%d", xfer_id,
         )
-        return _stale_transfer_response(xfer_id), 409
+        return _stale_transfer_response(xfer_id)
     except ShekelValidationError as exc:
         # **No page names what this door frees** -- no template renders it --
         # so the service is told nothing was shown, and a delete -- hard, or
@@ -519,7 +524,7 @@ def mark_done(xfer_id):
         logger.info(
             "Stale-data conflict on transfer mark_done id=%d", xfer_id,
         )
-        return _stale_transfer_response(xfer_id), 409
+        return _stale_transfer_response(xfer_id)
     except transfer_service.AskedBeforePaid:
         db.session.rollback()
         return open_the_question(xfer_id)
@@ -552,7 +557,7 @@ def cancel_transfer(xfer_id):
     """
     xfer = _get_owned_transfer(xfer_id)
     if xfer is None:
-        return "Not found", 404
+        return not_found(TRANSFER_NO_LONGER_EXISTS_MSG)
 
     cancelled_id = ref_cache.status_id(StatusEnum.CANCELLED)
     try:
@@ -564,7 +569,7 @@ def cancel_transfer(xfer_id):
         logger.info(
             "Stale-data conflict on cancel_transfer id=%d", xfer_id,
         )
-        return _stale_transfer_response(xfer_id), 409
+        return _stale_transfer_response(xfer_id)
     except ShekelValidationError as exc:
         # Same previously-uncaught state-machine rejection as
         # :func:`mark_done` -- e.g. cancelling a settled transfer from
@@ -603,6 +608,7 @@ def _refused(xfer_id, exc, posted: Posted):
         exc, posted,
         redraw=lambda _facts: redraw_full_edit(xfer_id, exc),
         refuse=lambda: _error_transfer_response(xfer_id, str(exc)),
+        gone_says=TRANSFER_NO_LONGER_EXISTS_MSG,
     )
 
 
@@ -687,7 +693,7 @@ def _stale_form_conflict(xfer, data):
         "(submitted=%d, current=%d)",
         xfer.id, submitted_version, xfer.version_id,
     )
-    return _stale_transfer_response(xfer.id), 409
+    return _stale_transfer_response(xfer.id)
 
 
 def _execute_transfer_update(xfer, data, *, amount_authored, undoes):
@@ -820,9 +826,9 @@ def _execute_transfer_update(xfer, data, *, amount_authored, undoes):
         db.session.commit()
     except StaleDataError:
         logger.info("Stale-data conflict on update_transfer id=%d", xfer.id)
-        return _stale_transfer_response(xfer.id), 409
+        return _stale_transfer_response(xfer.id)
     except NotFoundError:
-        return "Not found", 404
+        return not_found(PICK_NO_LONGER_EXISTS_MSG)
     except ShekelValidationError as exc:
         # State-machine and domain rejections (e.g. an illegal status
         # transition from the grid transfer card) render as designed

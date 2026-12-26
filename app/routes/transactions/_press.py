@@ -29,6 +29,7 @@ from app.routes.transactions._helpers import (
     _error_transaction_response,
 )
 from app.routes.transactions.forms import redraw_full_edit
+from app.utils.error_fragments import ROW_NO_LONGER_EXISTS_MSG
 from app.utils.rendered_figure import as_rendered_field
 
 
@@ -57,6 +58,7 @@ def _refused(txn_id, exc, posted: Posted):
             txn_id, str(exc),
             status=404 if isinstance(exc, NotFoundError) else 400,
         ),
+        gone_says=ROW_NO_LONGER_EXISTS_MSG,
     )
 
 

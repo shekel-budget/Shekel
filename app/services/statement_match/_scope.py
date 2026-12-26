@@ -508,7 +508,9 @@ class ReviewScope:
                 account's books start.  A 400, for the reason
                 :meth:`period_holding`'s is.
         """
-        reject_line_before_books_open(self.books_start, posted_on, subject)
+        reject_line_before_books_open(
+            self.account_id, self.books_start, posted_on, subject,
+        )
 
     @classmethod
     def build(cls, ctx: "BalanceContext", account_id: int) -> "ReviewScope":

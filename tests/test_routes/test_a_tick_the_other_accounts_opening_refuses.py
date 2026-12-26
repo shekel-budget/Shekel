@@ -127,7 +127,7 @@ def test_the_cards_list_names_the_account_and_the_payment(
     assert response.status_code == 400
     assert (
         "Money cannot have moved on 2026-01-05: Second Checking's books open on "
-        "2026-01-10 holding $1,000.00, and that figure is the closing balance for its "
+        "2026-01-10 with $1,000.00, and that figure is the closing balance for its "
         "own day -- so anything that moved by then is already inside it.  Date it after "
         "2026-01-10, or restate that opening to an earlier day if the records really do "
         "start before it.  The payment is Extra to the Visa.  Nothing was saved."

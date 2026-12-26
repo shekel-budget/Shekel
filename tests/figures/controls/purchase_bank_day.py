@@ -7,7 +7,8 @@ not read.
 
 The purchase is one the bank's own record covers on both days, or the bank's side could not show
 it, on an account the grid can show, or ``cash`` could not.  No balance was typed on either, which
-would restate the books that day and hide it.
+would restate the books that day and hide it.  And the books are as far from the bank on both, so
+once it moves they are not, and the bank comparison has no one offset that holds on every day.
 """
 
 from datetime import date, timedelta
@@ -77,6 +78,7 @@ def planted(figures, records):
             all(line in figures for line, _ in purchase.lines(purchase.day))
             and f"cash/{purchase.account}/each-day/{purchase.day}" in figures
             and all(figures.get(name, "None") != "None" for name in compared)
+            and len({figures[f"bank/{purchase.account}/{on}/off_by"] for on in days}) == 1
         ):
             records.execute(_A_DAY_LATER, (purchase.id,))
             return _becomes(figures, purchase, *days)
@@ -107,6 +109,7 @@ def _becomes(figures, purchase, day, later):
             _ahead(reading, f"bank/{purchase.account}/{on}/residue", sign) * way
             for on in (day, later) for reading, way in ((becomes, 1), (figures, -1))
         ), f"bank/{purchase.account}/in-all/{total}")
+    becomes[f"bank/{purchase.account}/in-all/constant_offset"] = "None"
     return becomes
 
 

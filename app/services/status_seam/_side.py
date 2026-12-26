@@ -259,7 +259,7 @@ def _reject_days_before_books(
         if _writes_day(leg.record, day):
             reject_movement_before_books_open(
                 _endpoint(leg).id, day.day,
-                remedy=f"The payment is {leg.transfer.name}.",
+                about=f"The payment is {leg.transfer.name}.",
             )
 
 

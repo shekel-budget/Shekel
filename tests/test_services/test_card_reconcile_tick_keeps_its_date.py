@@ -78,6 +78,7 @@ _JAN_4 = date(2026, 1, 4)
 _JAN_5 = date(2026, 1, 5)
 _JAN_7 = date(2026, 1, 7)
 _JAN_10 = date(2026, 1, 10)
+_JAN_13 = date(2026, 1, 13)
 _JAN_14 = date(2026, 1, 14)
 _JAN_15 = date(2026, 1, 15)
 _JAN_16 = date(2026, 1, 16)
@@ -769,6 +770,85 @@ def _checking_true_up(seed_user, balance, on):
         datetime(on.year, on.month, on.day, 18, tzinfo=timezone.utc),
     )
     db.session.commit()
+
+
+class TestAPaycheckThatHasNotStarted:
+    """Filed in Jan 16's paycheck, the card trued up on Jan 15 (finding#3042, **ruling#7062**).
+
+    The card counts an item from the item's own date, whenever its paycheck starts, so its
+    list offers one dated by the balance's day.  The control: nothing filed in a paycheck
+    was offered before the paycheck started.
+    """
+
+    def test_a_bill_whose_date_has_come_is_offered_and_ticked(self, seed_user, seed_periods):
+        """$800 dated Jan 14, $800 owed on Jan 15: offered by Jan 14 at $800.00, marked Jan 14.
+
+        The card owes $0.00 on Jan 13 and $800.00 from Jan 14, ticked as unticked.
+        """
+        card = _card(seed_user)
+        _spend(seed_user, card, seed_periods[1], "800.00", _JAN_14)
+        _true_up(card, "800.00", _JAN_15)
+        statement = _statement(seed_user, card)
+        row = _the_row(card)
+
+        [offer] = [group.settle for group in outstanding_set_of(statement).groups]
+        assert (offer.key, offer.attributed_on, offer.amount) == (
+            row.id, _JAN_14, Decimal("800.00"),
+        )
+        unticked = [_card_at(seed_user, card, day) for day in (_JAN_13, _JAN_14, _JAN_16)]
+        assert unticked == [_ZERO, _OWED, _OWED]
+        assert _tick(statement, rows={row.id}) == 1
+        assert payment_of(_the_row(card)).side.bank_day.day == _JAN_14
+        assert [
+            _card_at(seed_user, card, day) for day in (_JAN_13, _JAN_14, _JAN_16)
+        ] == unticked
+
+    def test_a_payment_whose_date_has_come_is_offered_and_ticked(
+        self, seed_user, seed_periods,
+    ):
+        """$200 sent to the card dated Jan 14, $600 owed on Jan 15: dated Jan 14 on both sides."""
+        card = _card(seed_user)
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        transfer = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_14)
+        _true_up(card, "600.00", _JAN_15)
+        statement = _statement(seed_user, card)
+
+        assert _offered_rows(statement)[(transfer.id, card.id)] == _JAN_14
+        assert _tick(statement, transfers={transfer.id}) == 1
+        sides = _sides(transfer)
+        assert (sides[card.id][0], sides[seed_user["account"].id][0]) == (_JAN_14, _JAN_14)
+
+    def test_one_whose_date_has_not_come_is_not_offered(self, seed_user, seed_periods):
+        """Dated Jan 16, the day its paycheck starts: a Jan 15 balance cannot show it."""
+        card = _card(seed_user)
+        _spend(seed_user, card, seed_periods[1], "800.00", _JAN_16)
+        _true_up(card, "0.00", _JAN_15)
+        statement = _statement(seed_user, card)
+
+        assert _offered_rows(statement) == {}
+        assert _tick(statement, rows={_the_row(card).id}) == 0
+
+    def test_an_envelope_there_is_not_offered(self, seed_user, seed_periods):
+        """An envelope's unspent budget has no date of its own, so its paycheck's start is it."""
+        card = _card(seed_user)
+        _envelope(seed_user, seed_periods[1], "800.00", on_card=card)
+        _true_up(card, "0.00", _JAN_15)
+
+        assert _offered_rows(_statement(seed_user, card)) == {}
+
+    def test_the_list_of_checking_still_waits_for_the_paycheck(self, seed_user, seed_periods):
+        """The same $800 on checking: the plan holds it to Jan 16, and so does the list."""
+        add_txn(
+            db.session, seed_user, seed_periods[1], "Rent", Decimal("800.00"),
+            due_date=_JAN_14,
+        )
+        db.session.commit()
+        checking = seed_user["account"]
+        _checking_true_up(seed_user, "1000.00", _JAN_15)
+        assert _offered_rows(_statement(seed_user, checking)) == {}
+
+        _checking_true_up(seed_user, "200.00", _JAN_16)
+        assert list(_offered_rows(_statement(seed_user, checking)).values()) == [_JAN_16]
 
 
 class TestCheckingIsUnchanged:

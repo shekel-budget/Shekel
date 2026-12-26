@@ -421,14 +421,14 @@ class TestPulseSectionDegraded:
     def test_has_all_region_keys_when_populated(
         self, app, seed_user, seed_periods, db,
     ):
-        """A populated pulse section carries exactly the eight region keys."""
+        """A populated pulse section carries exactly the seven region keys."""
         with app.app_context():
             result = dashboard_service.compute_pulse_section(
                 dashboard_section(seed_user["user"].id),
             )
             assert set(result.keys()) == {
                 "hero", "chart", "trough", "peak",
-                "still_due", "street", "due_soon", "due_soon_stations",
+                "still_due", "street", "due_soon",
             }
 
 
@@ -488,9 +488,9 @@ class TestOneClockPerRender:
         """The "Today" marker moves with the pass's ``as_of``, not the wall clock.
 
         Period 5 runs 2026-03-13 .. 2026-03-26.  A pass pinned to 2026-03-13
-        puts the marker at offset 0 and a pass pinned to 2026-03-20 at offset
-        7 -- ``(2026-03-20 - 2026-03-13).days``.  A producer reading its own
-        ``date.today()`` would answer 7 for both, the suite's frozen day.
+        marks that day's box and a pass pinned to 2026-03-20 that one's.  A
+        producer reading its own ``date.today()`` would mark 2026-03-20 for
+        both, the suite's frozen day.
         """
         with app.app_context():
             opening = dashboard_service.compute_pulse_section(
@@ -500,11 +500,15 @@ class TestOneClockPerRender:
                 dashboard_section(seed_user["user"].id, as_of=_TODAY),
             )
 
-            assert opening["street"]["today_offset"] == 0
-            assert later["street"]["today_offset"] == 7
-            # Both passes are inside ONE period, so the band itself did not move.
-            assert opening["street"]["days_total"] == 13
-            assert later["street"]["days_total"] == 13
+            def _marked(section):
+                return [box["day"] for box in section["street"] if box["is_today"]]
+
+            assert _marked(opening) == [date(2026, 3, 13)]
+            assert _marked(later) == [_TODAY]
+            # Both passes are inside ONE period, so the days themselves did not move.
+            assert [box["day"] for box in opening["street"]] == [
+                box["day"] for box in later["street"]
+            ]
 
     def test_days_until_due_counts_from_the_pass_day(
         self, app, seed_user, seed_periods, db,

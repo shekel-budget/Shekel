@@ -48,6 +48,7 @@ from decimal import Decimal
 
 from app.services.account_category import is_liability_type
 from app.services.account_projection import is_revolving_type
+from app.utils.money import money_text
 
 #: The word after a figure an account OWES, on a page that speaks owed
 #: (ruling#5542): "$1,000.00 owed".  A zero reads "$0.00 owed": nothing owed is
@@ -289,6 +290,12 @@ class WordedBalance:
 
     figure: Decimal
     word: str | None
+
+    @property
+    def text(self) -> str:
+        """The figure and its word as a sentence says them: ``$1,000.00 owed``."""
+        figure = money_text(self.figure)
+        return figure if self.word is None else f"{figure} {self.word}"
 
 
 def worded_balance(account_type, balance: Decimal) -> WordedBalance:

@@ -99,6 +99,17 @@ class TestFreshLoginRequiredDecorator:
 
         app.register_blueprint(bp)
 
+        @app.route("/form")
+        def form():
+            """The page whose form posts to the decorated endpoints."""
+            return "form"
+
+        @app.route("/decorated-page")
+        @fresh_login_required()
+        def decorated_page():
+            """Decorated page, opened rather than posted to."""
+            return "page-body"
+
         @app.route("/decorated", methods=["POST"])
         @fresh_login_required()
         def decorated():
@@ -298,15 +309,25 @@ class TestFreshLoginRequiredDecorator:
             "jump."
         )
 
-    def test_redirect_includes_next_param(self):
-        """The /reauth URL carries the original request URL as ``next``."""
-        app = self._make_test_app()
-        client = app.test_client()
+    @pytest.mark.parametrize(("method", "asked", "referer", "location"), [
+        # A form's POST names the page that holds the form, never itself.
+        ("POST", "/decorated", "http://localhost/form?tab=2", "/reauth?next=/form?tab%3D2&pressed=1"),
+        # A page names itself, wherever its link was.
+        ("GET", "/decorated-page?a=1", "http://localhost/form", "/reauth?next=/decorated-page?a%3D1"),
+        # No Referer, another site's, or a page only a POST draws: no ``next``.
+        ("POST", "/decorated", None, "/reauth?pressed=1"),
+        ("POST", "/decorated", "https://evil.com/form", "/reauth?pressed=1"),
+        ("POST", "/decorated", "http://localhost/decorated", "/reauth?pressed=1"),
+    ])
+    def test_the_redirect_names_the_page_the_person_was_on(
+        self, method, asked, referer, location,
+    ):
+        """``next`` is the page to come back to, if any; ``pressed`` marks a form's POST."""
+        client = self._make_test_app().test_client()
 
-        resp = client.post("/decorated")
-        location = resp.headers.get("Location", "")
-        assert "next=" in location, (
-            "Decorator must include the original URL as ``next`` so "
-            "/reauth can return the user there after success.  "
-            f"Got Location={location!r}."
+        resp = client.open(
+            asked, method=method, headers={"Referer": referer} if referer else {},
         )
+
+        assert resp.status_code == 302
+        assert resp.headers["Location"] == location

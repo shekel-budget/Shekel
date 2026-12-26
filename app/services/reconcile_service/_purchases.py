@@ -239,8 +239,8 @@ def record_settled_days(
     production hold more than one assertion of Checking and no day could say which.
 
     **On a card each takes the day the card already counts it from**
-    (:meth:`~._rows.Statement.settle_day_of`, task#2958), ``entered``: the day it
-    was made, or the day after the card's books opened where it was made by then
+    (:meth:`~._rows.Statement.settle_day_of`, task#2958), ``asserted`` too: the day
+    it was made, or the day after the card's books opened where it was made by then
     (ruling#5060).  Stamped with the statement's day, $800 bought Jan 3 and ticked
     on the Jan 20 statement left the Jan 5 one, so Jan 27 paid $0.00 and Feb 27
     $800.00.  A row put on the card keeps the day it holds, so its tick changes the

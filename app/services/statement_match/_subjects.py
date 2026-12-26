@@ -535,7 +535,10 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         purchases worth `$3,590.00`**, among them a `$18.64` Food Lion the app
         already held on the bank's own day.  The remedy is to say what the app
         actually knows: the money moved between the day the row was budgeted
-        for and the day the balance was asserted.
+        for and the day the balance was asserted.  On a card the panel stores
+        the day the purchase was made (``reconcile_service._rows.Statement
+        .settle_day_of``), so its two ends meet there, but for one made before
+        the card's books opened, which ends on the first day they count.
 
         **PURCHASES only, and that is a measured scope rather than a
         half-finished one** (developer decision 2026-08-22).  The panel then

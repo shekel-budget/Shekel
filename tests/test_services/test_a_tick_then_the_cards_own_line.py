@@ -34,9 +34,10 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import entry_service, transaction_service
 from app.services.balance_at import BalanceContext, balance_at, records_balance_at
+from app.services.settle_day import submitted_settle_day
 from tests._events import BankDay, HowKnown, event, matched
 from tests._request_race import race_two_requests, signed_in_clients
-from tests._test_helpers import an_entered_day
+from tests._test_helpers import an_asserted_day, an_entered_day
 from tests.test_routes._statement_forms import form_fields, reconcile_form_fields
 from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought, _owed
 from tests.test_services.test_a_credit_row_waits_for_its_tick import (
@@ -107,13 +108,18 @@ def _match(seed_user, card, movement, *, posted_on):
 def _type_its_day(seed_user, movement, kind, day):
     """Type *day* in the one box that says when *movement*'s money moved, and save.
 
-    A purchase's posting day is on its own edit form; a Credit row's is the row's "Money
-    moved on".
+    A purchase's posting day is on its own edit form, which reads the day its tick stored,
+    sent back, as nothing typed (step#6891: how that day is known is what says so); a Credit
+    row's is the row's "Money moved on".
     """
     typed = an_entered_day(day)
     if kind == _PURCHASE:
+        held = event(movement.ref).side.bank_day
         entry_service.update_entry(
-            movement.ref, seed_user["user"].id, settle_day=typed,
+            movement.ref, seed_user["user"].id,
+            settle_day=submitted_settle_day(
+                day, None if held is None else an_asserted_day(held.day),
+            ),
         )
     else:
         [share] = movement.shares

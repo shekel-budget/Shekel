@@ -130,7 +130,8 @@ class TransactionEntry(
                            true-up.
         settled_day_basis_id -- WHICH KIND of day ``settled_on`` is: a day the
                            bank showed (``observed``), the day a balance was
-                           asserted for and so an UPPER BOUND (``asserted``), or
+                           asserted for and so an UPPER BOUND (``asserted``; on
+                           a purchase ticked on a card, the day it was made), or
                            the owner's own entry (``entered``).  Paired to
                            ``settled_on`` by a BICONDITIONAL check, so the two
                            are born and released together.  Plan step **X-az**,

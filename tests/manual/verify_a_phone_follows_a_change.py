@@ -11,11 +11,7 @@ is being read; and once the phone is turned, which shows the table instead.
 a browser shows what this grades: that the read is sent, that its pieces land, what the owner had
 open and typed, and which of two answers is left on the screen.
 
-**The browser talks to the app in-process**, as ``verify_raise_refusal_redraw.py`` says: every
-request is answered by the Flask test client of the suite's own fixtures, on the private cluster
-``./scripts/test.sh`` gives the run.  A read can be HELD here: it is answered as of the moment it
-was sent and delivered when the test says, so "while the first is being read" is a state and never
-a race.
+The browser talks to the app in-process, and a read can be held (``_app_window.py``).
 
 Usage (a module pytest collects only when named)::
 
@@ -27,12 +23,9 @@ Preconditions: Playwright's Chromium for the pinned version (``playwright instal
 from collections.abc import Callable, Iterator
 from decimal import Decimal
 from typing import NamedTuple
-from urllib.parse import urlsplit
 
 import pytest
-from flask.testing import FlaskClient
-from playwright.sync_api import Browser, Page, Route, sync_playwright
-from werkzeug.test import TestResponse
+from playwright.sync_api import Browser, sync_playwright
 
 from app.extensions import db
 from app.models.transaction import Transaction
@@ -49,16 +42,11 @@ from tests._test_helpers import (
     make_expense_template,
 )
 from tests._two_factor_sign_in import sign_in_seed_companion
+from tests.manual._app_window import COMPUTER, AppWindow
 
-#: The origin the page is served from; every request to it is intercepted.
-ORIGIN = "http://shekel.test"
-
-#: A phone upright and on its side, and a computer's window.
+#: A phone upright and on its side.
 PHONE, PHONE_ON_ITS_SIDE = {"width": 390, "height": 844}, {"width": 844, "height": 390}
-COMPUTER = {"width": 1280, "height": 900}
 
-#: Longer than an answer's swap, the reads it sets off and a page read take here.
-SETTLED_MS = 1200
 #: Longer than a card, a Plan paycheck or a tab takes to open.
 OPENED_MS = 500
 
@@ -89,72 +77,12 @@ _ON_A_PHONE = ("header", "cards", "details", "totals", "summary", "plan")
 _ON_THE_TABLE = ("header", "cells", "subtotals", "foot")
 
 
-class Grid:
-    """The app's page in one browser window, and what it sent.
-
-    Attributes:
-        page: The Playwright page.
-        sent: Each request since the page was opened, ``"GET /grid/phone"``.
-        holding: The ends of the paths whose reads are held.
-    """
-
-    def __init__(self, page: Page, client: FlaskClient) -> None:
-        """Answer every request of *page* by *client*."""
-        self.page = page
-        self.sent: list[str] = []
-        self.holding: tuple[str, ...] = ()
-        self._client = client
-        self._held: list[tuple[Route, TestResponse]] = []
-        page.route(f"{ORIGIN}/**", self._receive)
-
-    def _receive(self, route: Route) -> None:
-        """Answer a request now, or keep what it is answered with for later."""
-        request = route.request
-        parts = urlsplit(request.url)
-        if not parts.path.startswith("/static"):
-            self.sent.append(f"{request.method} {parts.path}")
-        headers = {
-            name: value for name, value in request.headers.items()
-            if name.lower().startswith(("hx-", "shekel-"))
-        }
-        if "content-type" in request.headers:
-            headers["Content-Type"] = request.headers["content-type"]
-        response = self._client.open(
-            parts.path + (f"?{parts.query}" if parts.query else ""),
-            method=request.method, headers=headers,
-            data=request.post_data_buffer, follow_redirects=True,
-        )
-        if self.holding and parts.path.endswith(self.holding):
-            self._held.append((route, response))
-        else:
-            self._deliver(route, response)
-
-    @staticmethod
-    def _deliver(route: Route, response: TestResponse) -> None:
-        """Give the browser *response*; one it has stopped waiting for goes nowhere."""
-        route.fulfill(
-            status=response.status_code, headers=dict(response.headers),
-            body=response.get_data(),
-        )
-
-    def deliver_the_held(self) -> int:
-        """Deliver every held answer in the order they were asked for, and say how many."""
-        self.holding = ()
-        held, self._held = self._held, []
-        for route, response in held:
-            self._deliver(route, response)
-        self.settle()
-        return len(held)
-
-    def settle(self) -> None:
-        """Wait past a swap and whatever it sets off."""
-        self.page.wait_for_timeout(SETTLED_MS)
+class Grid(AppWindow):
+    """The grid in one browser window, and what each place of it says of the money."""
 
     def visit(self, path: str = "/grid") -> None:
-        """Open the page, what it sends counted from here."""
-        self.page.goto(f"{ORIGIN}{path}")
-        self.settle()
-        self.sent.clear()
+        """Open the grid, or the page at *path*."""
+        super().visit(path)
 
     def says(self, places: tuple[str, ...]) -> dict[str, list[str]]:
         """What *places* say now."""

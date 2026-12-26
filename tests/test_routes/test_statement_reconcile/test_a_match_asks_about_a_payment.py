@@ -803,8 +803,13 @@ class TestOnThePage:
         }
         for part in pane.split("hx-trigger=\"")[1].split("\"")[0].split(", "):
             assert part.endswith("target:[data-reprices]")
-        # The redraw starts the list at its top, so it brings the row he ticked back.
-        assert pane.split("hx-swap=\"")[1].split("\"")[0] == "outerHTML focus-scroll:true"
+        # The redraw starts the list at its top, so it brings the row he ticked back.  It listens
+        # as it is drawn, and a newer tick stops the read before it (step#7148, its decision of
+        # 2026-12-26): held on the card, which no redraw replaces.
+        assert pane.split("hx-swap=\"")[1].split("\"")[0] == (
+            "outerHTML settle:0ms focus-scroll:true"
+        )
+        assert pane.split("hx-sync=\"")[1].split("\"")[0] == "closest .rec-card:replace"
         marked = [
             tag for tag in pane.split("<input")[1:] if "data-reprices" in tag.split(">")[0]
         ]

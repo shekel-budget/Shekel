@@ -88,17 +88,20 @@ class CardCharge:
         bought_on: The day it was made, never after :attr:`on`: a recorded
             purchase's own (:attr:`app.services.money_moved.Share.happened`),
             which can be days before it posts.  Any other charge has the one
-            day, a bill paid on the card included.
+            day, a bill paid on the card included: its record keeps the day its
+            line posted, so one a typed balance had already was made by that
+            balance's day (:func:`recorded_charges`).
         name: What it is called: a recorded movement's own description
             (:attr:`app.services.money_moved.Share.name`), a
             planned item's name (a row's, a transfer side's label, a purchase in
             flight's), an estimated occurrence's definition's.
         owed: What it adds to what the card owes, positive, through the one
             sign flip (:func:`app.services.liability_sign.owed`).
-        recorded: Whether its money is recorded as moved, a movement the walk
-            holds; ``False`` for a plan item, which a card counts all the same
-            (a bill on the card unmarked, a purchase nobody has seen post, an
-            envelope's unspent budget), and for an estimated occurrence.
+        posted_on: The day its record says the card posted it, for money recorded as
+            moved, a movement the walk holds: the card's own line's, or until one the
+            day a tick or the owner gave.  ``None`` for a plan item, which a card counts
+            all the same (a bill on the card unmarked, a purchase nobody has seen
+            post, an envelope's unspent budget), and for an estimated occurrence.
         interest_for: The close it is the interest of
             (:meth:`~._card_payment_rule._CardTerms.close_charged`); ``None`` for
             anything else charged.
@@ -111,9 +114,23 @@ class CardCharge:
     bought_on: date
     name: str
     owed: Decimal
-    recorded: bool
+    posted_on: "date | None" = None
     interest_for: "date | None" = None
     held_on: "date | None" = None
+
+    @property
+    def recorded(self) -> bool:
+        """Whether its money is recorded as moved: :attr:`posted_on` has a day."""
+        return self.posted_on is not None
+
+    @property
+    def listed_on(self) -> date:
+        """The day the card's page lists it on: the day it posted, or :attr:`on` until then.
+
+        One bought Jan 18, ticked in the balance typed for Jan 20 and posted Jan 22 is
+        listed Jan 22, as the card's own page has it, and counts from Jan 20.
+        """
+        return self.on if self.posted_on is None else self.posted_on
 
     @property
     def counted_on(self) -> date:
@@ -141,6 +158,11 @@ def recorded_charges(walk: CashLedgerWalk, terms: _CardTerms) -> "list[CardCharg
     was asked for twice by a payment on Feb 13.  Which close it is the interest of is asked
     of the day it posted.
 
+    **It was bought by then too.**  A payment's own day is its bank day (ruling
+    **R-BAL39**), so $5,500.00 ticked in the balance typed for Feb 3, its line on Feb 6,
+    says it was made on the 6th.  A balance that had it says it was made by the 3rd, and
+    interest runs from there: nothing would for the statement that closed Feb 5.
+
     Args:
         walk: The card's walk.
         terms: Its terms and records, which say what is interest, and of which close.
@@ -153,10 +175,11 @@ def recorded_charges(walk: CashLedgerWalk, terms: _CardTerms) -> "list[CardCharg
     for share in walk.moved:
         if share.amount < ZERO:
             posted_on = share.side.bank_day.civil
+            counted_from = walk.counted_from(share.side)
             closes = terms.close_charged(share.plan, posted_on)
             charges.append(CardCharge(
-                on=walk.counted_from(share.side), bought_on=share.happened.day,
-                name=share.name, owed=owed(share.amount), recorded=True,
+                on=counted_from, bought_on=min(share.happened.day, counted_from),
+                name=share.name, owed=owed(share.amount), posted_on=posted_on,
                 interest_for=closes,
                 held_on=None if closes is None else day_recorded_held(walk, share),
             ))
@@ -180,7 +203,7 @@ def planned_charges(plan: _CashPlan, terms: _CardTerms) -> "list[CardCharge]":
     return [
         CardCharge(
             on=held.held_from, bought_on=held.held_from,
-            name=held.item.name, owed=owed(held.net), recorded=False,
+            name=held.item.name, owed=owed(held.net),
             interest_for=(
                 terms.close_charged(held.item.plan, held.held_from)
                 if isinstance(held.item, Share) else None
@@ -213,7 +236,7 @@ def estimated_charges(
     return [
         CardCharge(
             on=flow.lands_on(as_of), bought_on=flow.lands_on(as_of),
-            name=flow.template.name, owed=owed(flow.signed), recorded=False,
+            name=flow.template.name, owed=owed(flow.signed),
         )
         for flow in tier.flows_through(last_day)
         if flow.signed < ZERO

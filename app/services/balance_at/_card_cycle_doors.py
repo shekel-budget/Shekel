@@ -89,7 +89,8 @@ def card_charges_in(
         window: The cycle, its close date its last day.
 
     Returns:
-        The :class:`CardCharge` list by day: on one day the recorded, then the
+        The :class:`CardCharge` list by the day the card's page lists each on
+        (:attr:`CardCharge.listed_on`): on one day the recorded, then the
         planned, then the estimated.  Empty for a cycle with none.
 
     Raises:
@@ -107,7 +108,7 @@ def card_charges_in(
     ]
     return sorted(
         (charge for charge in charges if window.contains(charge.counted_on)),
-        key=lambda charge: charge.on,
+        key=lambda charge: charge.listed_on,
     )
 
 

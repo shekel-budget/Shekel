@@ -293,3 +293,8 @@ does not show it.
 the bill's card. With the amount standing still, a click beside it had stopped doing so. The
 direction not picked left the card to the amount alone. Where a cell holds two bills, one above the
 other, the click opens the one it is level with.
+
+**A double click is one act, on what its first press was on.** The card can open over the cell that
+was clicked, and the second press then landed on its Paid or its Cancel. That press now does nothing
+there, on the phone's sheet too. A separate second click still reaches a card that covers its cell:
+where the card opens is a step of its own (step#7135), since it is Josh's to pick.

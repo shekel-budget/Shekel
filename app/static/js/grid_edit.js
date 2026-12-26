@@ -731,6 +731,21 @@ document.addEventListener('invalid', function(e) {
     if (fold) bootstrap.Collapse.getOrCreateInstance(fold, { toggle: false }).show();
 }, true);
 
+// A double click is one act, on what its first press was on.  The card it opens
+// can stand over the very spot pressed, and the second press would be its Paid's
+// or its Cancel's (step#4993): it does nothing there.  `detail` is the browser's
+// own count of a pointer's presses in a row, so 1 begins an act, and a key's click,
+// which counts 0, is never held.  Capture: before the button's own listeners.
+let actBeganInCard = false;
+document.addEventListener('click', function(e) {
+    const inCard = Boolean(activePopover) && activePopover.contains(e.target);
+    if (e.detail === 1) actBeganInCard = inCard;
+    if (e.detail > 1 && inCard && !actBeganInCard) {
+        e.preventDefault();
+        e.stopPropagation();
+    }
+}, true);
+
 // A day changed beside Credit is the payment's, so a Save that leaves the bill
 // unpaid has nowhere to put it (step#5160).  The server refuses that Save, and
 // a refusal closes the popup with every other box typed in it: the browser

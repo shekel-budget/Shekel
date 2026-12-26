@@ -58,6 +58,7 @@ from app.routes._render_helpers import (
     render_transaction_cell,
 )
 from app.routes.transactions._bp import transactions_bp
+from app.routes.transactions._field_updates import the_date_must_stay
 from app.routes.transactions._helpers import (
     _changed_day_records_nothing,
     _get_owned_transaction,
@@ -226,6 +227,8 @@ def render_full_edit(txn, *, page_refusal):
         paycheck_answer=paycheck_answer(txn),
         # A date a move left on a card opens its box (ruling#2991).
         date_left_by_a_move=date_left_by_a_move(txn, calendar),
+        # And whether the browser may let that box be emptied (step#6885).
+        the_date_must_stay=the_date_must_stay(txn),
         page_refusal=page_refusal,
         # **What a paid row's page says of undoing it** (step#6229): what the
         # act is called, the payment it takes away, and why it would be refused

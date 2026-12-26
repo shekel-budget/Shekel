@@ -110,11 +110,8 @@ def _reject_generated_due_date_edit(xfer, data):
     allowed and the price follows the date (amount rule 3 reads the
     definition's series as of the new day).  One nobody gave a day shows its
     paycheck's first day, or into a card the day it was added once that
-    paycheck has started (**ruling#2965**).  CLEARING it is not allowed: the
-    date box shows that day too, so an empty box cannot yet say *no date*
-    (step#6885 makes it so; ruling#6884).  The form renders the input
-    ``required`` for such a transfer, so this is the crafted-request and
-    stale-form backstop.  An AD-HOC transfer (no definition, the shape
+    paycheck has started (**ruling#2965**).  CLEARING it takes the day back
+    (step#6885, ``transfer_service._placed``).  An AD-HOC transfer (no definition, the shape
     ``X-ci-3`` deletes): untouched, clearable, as the developer ratified for
     its door.
 
@@ -148,11 +145,11 @@ def _reject_generated_due_date_edit(xfer, data):
             "transfer to move every instance, or type an amount here to make "
             "this one's figure its own.",
         )
-    if (xfer.is_placed or date_box_open) and data["due_date"] is None:
+    if xfer.recurs and data["due_date"] is None:
         return _error_transfer_response(
             xfer.id,
-            "This transfer's due date can be moved but not cleared: its price "
-            "is resolved on that day.",
+            "This transfer repeats, so its due date can be moved but not cleared: "
+            "its price is resolved on that day.",
         )
     return None
 

@@ -27,6 +27,7 @@ from app.services.generation_schedule import GenerationSchedule
 from app.services.grid_view_service import drawn_status
 from app.services.pay_calendar import calendar_for
 from tests._test_helpers import (
+    make_its_typed_balance_set_it,
     typed,
     make_cadence_rule,
     make_every_period_rule,
@@ -43,6 +44,7 @@ from app.services.row_valuation import settled_figure
 from app.models.amount_ownership import AmountOwnership
 from app.utils.balance_predicates import is_projected
 from tests._cards import DRAWN_CREDIT, add_card_with_its_payoff
+from tests._events import events_of
 
 
 class TestSalaryToGrid:
@@ -195,7 +197,12 @@ class TestAnchorTrueUpBalance:
     """Anchor balance change → all downstream period balances recalculate."""
 
     def test_anchor_change_shifts_all_balances(self, app, db, seed_user, seed_periods):
-        """Changing anchor balance shifts all downstream period balances by the same delta."""
+        """Changing anchor balance shifts all downstream period balances by the same delta.
+
+        On an account a typed balance sets.  Checking's moves none of them
+        (``test_a_typed_balance_checks_checking.py``).
+        """
+        make_its_typed_balance_set_it(seed_user["account"])
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
 
@@ -394,7 +401,7 @@ class TestFullBudgetWorkflow:
             assert drawn_status(by_name_p0["Dining Out"]) == DRAWN_CREDIT
             assert resolved_amount(by_name_p0["Dining Out"]) == Decimal("75.00")
             assert [
-                (m.account_id, m.amount) for m in by_name_p0["Dining Out"].entries
+                (m.side.account_id, m.amount) for m in events_of(by_name_p0["Dining Out"])
             ] == [(card.id, Decimal("75.00"))]
 
             # Period 0 has no projected transactions remaining.

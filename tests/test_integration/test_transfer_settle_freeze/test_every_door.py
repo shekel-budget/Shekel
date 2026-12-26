@@ -3,7 +3,7 @@
 from app import ref_cache
 from app.enums import StatusEnum
 from app.services.pay_calendar import FiledRow, calendar_for
-from tests._test_helpers import transfer_side_figure, transfer_side_record
+from tests._events import Plan, event_of
 from tests.test_integration.test_loan_transfer_live_amount._helpers import _side_leg
 from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import parent_of
@@ -16,7 +16,7 @@ class TestEveryDoorReachesTheSameFigure:
     """The census, from the doors themselves -- three of four used to differ."""
 
     def test_the_transfers_page_mark_done_freezes(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """``POST /transfers/instance/<id>/mark-done``, which did NOT freeze.
 
@@ -38,12 +38,11 @@ class TestEveryDoorReachesTheSameFigure:
                 assert settled_contribution(
                     parent_of(_side_leg(xfer_id, account_id)),
                 ) == _LIVE_PITI
-                assert transfer_side_figure(
-                    db.session, xfer_id, account_id,
-                ) == _LIVE_PITI
+            moved = event_of(Plan(xfer_id, is_transfer=True))
+            assert moved.amount == _LIVE_PITI
 
     def test_the_grid_leg_mark_done_still_freezes(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The grid's Mark Paid on a transfer LEG, the door that always froze.
 
@@ -74,12 +73,11 @@ class TestEveryDoorReachesTheSameFigure:
                 assert settled_contribution(
                     parent_of(_side_leg(xfer_id, account_id)),
                 ) == _LIVE_PITI
-                assert transfer_side_figure(
-                    db.session, xfer_id, account_id,
-                ) == _LIVE_PITI
+            moved = event_of(Plan(xfer_id, is_transfer=True))
+            assert moved.amount == _LIVE_PITI
 
     def test_the_transfer_full_edit_status_dropdown_freezes(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """``PATCH /transfers/instance/<id>`` with the payload the FORM sends.
 
@@ -149,12 +147,11 @@ class TestEveryDoorReachesTheSameFigure:
                 assert settled_contribution(
                     parent_of(_side_leg(xfer_id, account_id)),
                 ) == _LIVE_PITI
-                assert transfer_side_figure(
-                    db.session, xfer_id, account_id,
-                ) == _LIVE_PITI
+            moved = event_of(Plan(xfer_id, is_transfer=True))
+            assert moved.amount == _LIVE_PITI
 
     def test_a_transfer_PATCH_from_a_grid_leg_freezes(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The transfer PATCH asked from a grid LEG -- the FOURTH door.
 
@@ -194,12 +191,11 @@ class TestEveryDoorReachesTheSameFigure:
                 assert settled_contribution(
                     parent_of(_side_leg(xfer_id, account_id)),
                 ) == _LIVE_PITI
-                assert transfer_side_figure(
-                    db.session, xfer_id, account_id,
-                ) == _LIVE_PITI
+            moved = event_of(Plan(xfer_id, is_transfer=True))
+            assert moved.amount == _LIVE_PITI
 
     def test_the_reconcile_panels_tick_freezes_and_dates_by_the_STATEMENT(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The FIFTH door, which plan step X-f2-c3 opens.
 
@@ -247,9 +243,6 @@ class TestEveryDoorReachesTheSameFigure:
                 assert settled_contribution(
                     parent_of(_side_leg(xfer_id, side_account_id)),
                 ) == _LIVE_PITI
-                assert transfer_side_figure(
-                    db.session, xfer_id, side_account_id,
-                ) == _LIVE_PITI
-                assert transfer_side_record(
-                    db.session, xfer_id, side_account_id,
-                ).settled_on == observed
+            moved = event_of(Plan(xfer_id, is_transfer=True))
+            assert moved.amount == _LIVE_PITI
+            assert [side.bank_day.day for side in moved.sides] == [observed] * 2

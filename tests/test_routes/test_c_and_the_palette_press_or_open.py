@@ -32,12 +32,13 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import status_seam, transaction_service
+from app.services import transaction_service
 from app.services.movement_account import owner_accounts
 from app.services.grid_view_service import leg_dom_id
 from app.services.transfer_legs import cell_key, leg_of
 from app.utils.dates import display_today
 from tests._cards import add_card, add_savings
+from tests._events import payment_of
 from tests._test_helpers import (
     add_txn,
     create_transfer,
@@ -94,10 +95,10 @@ def _press_as_the_c_key_does(auth_client, row_id):
 
 
 def _payment(row_id):
-    """The row read fresh, and its one covering movement."""
+    """The row read fresh, and its one payment."""
     db.session.expire_all()
     row = db.session.get(Transaction, row_id)
-    return row, status_seam.covering_movement_of(row)
+    return row, payment_of(row)
 
 
 class TestTheCellSaysPressOrOpen:
@@ -122,8 +123,8 @@ class TestTheCellSaysPressOrOpen:
         response = _press_as_the_c_key_does(auth_client, row.id)
 
         assert response.status_code == 200
-        _row, movement = _payment(row.id)
-        assert (movement.account_id, movement.amount, movement.settled_on) == (
+        _row, payment = _payment(row.id)
+        assert (payment.side.account_id, payment.amount, payment.happened_on) == (
             visa.id, _EIGHT_HUNDRED, display_today(),
         )
 
@@ -187,7 +188,7 @@ class TestTheCellSaysPressOrOpen:
         response = _press_as_the_c_key_does(auth_client, row.id)
 
         assert response.status_code == 200
-        assert _payment(row.id)[1].account_id == visa.id
+        assert _payment(row.id)[1].side.account_id == visa.id
 
     def test_a_bill_on_the_only_card_offers_no_credit(
         self, auth_client, seed_user, seed_periods_today,
@@ -232,8 +233,8 @@ class TestTheCellSaysPressOrOpen:
         assert "Groceries is $0.00, so there is nothing to put on the card" in (
             response.get_data(as_text=True)
         )
-        row, movement = _payment(row.id)
-        assert movement is None
+        row, payment = _payment(row.id)
+        assert payment is None
         assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
 
 class TestNoCreditWhereNoneIsOffered:

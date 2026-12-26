@@ -4,6 +4,7 @@ row's worth read at whatever status the walk leaves it in.
 
 from decimal import Decimal
 
+from tests._events import events_of
 from tests._test_helpers import resolved_amount
 
 from app.extensions import db
@@ -239,7 +240,7 @@ class TestStateMachineViolations:
             assert txn.settled_on is None
             assert txn.reconciled_by_id is None
             # And so did what moved.
-            assert txn.entries == []
+            assert not events_of(txn)
             assert status_seam.recorded_settlement(txn) is None
             # The row is worth its PLAN again: 3,000 - 2,800 = $200.00 above
             # what was really received, which is the danger this case names.

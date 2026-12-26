@@ -253,6 +253,11 @@ class _CashPlan:
     deltas: "dict[_PlanItem, Decimal]"
 
     @cached_property
+    def on_their_way(self) -> "tuple[Share, ...]":
+        """The account's purchases its bank has not been seen to take, whatever their day."""
+        return tuple(item for item in self.rows if isinstance(item, Share))
+
+    @cached_property
     def priced_on_their_dates(self) -> "tuple[OwnDatedItem, ...]":
         """Each of :attr:`on_their_dates` with its day and its price, worked out once per plan.
 
@@ -640,8 +645,26 @@ class OwnDay:
         if day is None:
             return None
         if isinstance(item, Share):
-            return cls(max(day, first_movement_day(opened_on)), moves=True)
+            return cls(purchase_day_on_a_card(day, opened_on), moves=True)
         return cls(day, books_hold(opened_on, day))
+
+
+def purchase_day_on_a_card(made_on: date, opened_on: date) -> date:
+    """Return the day a card counts a purchase made on *made_on* from.
+
+    The day it was made, or the books' first day where it was made by their opening
+    (ruling#5060, :meth:`OwnDay.on_books_from`).  A tick records it (task#2958), so the
+    edit that puts a ticked purchase's date right asks it again
+    (``entry_service._details.day_with_a_new_date``).
+
+    Args:
+        made_on: The day it was made.
+        opened_on: The day the card's books opened (:func:`card_books_open_on`).
+
+    Returns:
+        That day.
+    """
+    return max(made_on, first_movement_day(opened_on))
 
 
 def own_day_on_a_card(item: _PlanItem, opened_on: date) -> "OwnDay | None":
@@ -754,7 +777,7 @@ def tick_day_on_a_card(
     Returns:
         That day, or ``None`` where the card has no date of the item's own (an
         envelope's unspent budget and an undated transfer), and where its date is by
-        the card's books' opening, which already holds the money, but for a
+        the card's books' opening, on which nothing can be recorded, but for a
         purchase, which counts from the day after it.
     """
     own = OwnDay.on_books_from(item, _own_date(item), opened_on)

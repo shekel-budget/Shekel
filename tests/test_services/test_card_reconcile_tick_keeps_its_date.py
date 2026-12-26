@@ -50,6 +50,7 @@ from tests._test_helpers import (
     append_balance_assertion,
     create_account_via_service,
     freeze_today,
+    left_unexplained,
     make_expense_template,
     generate_row_of,
     outstanding_set_of,
@@ -408,33 +409,26 @@ class TestAPaymentIntoTheCard:
             Decimal("800.00"),
         ]
 
-    def test_a_checking_true_up_after_it_left_holds_it(self, seed_user, seed_periods):
-        """Checking trued up to $800 on Jan 10, the $200 gone Jan 5: $800.00 on Jan 21.
+    @pytest.mark.parametrize(("typed", "unexplained"), [
+        ("800.00", "0.00"), ("1000.00", "200.00"),
+    ])
+    def test_a_balance_typed_for_checking_moves_nothing(
+        self, seed_user, seed_periods, typed, unexplained,
+    ):
+        """The $200 left Jan 5: $800.00 on Jan 21, whatever checking was typed at on Jan 10.
 
-        The ruling's first figure.  Jan 5 is inside the Jan 10 true-up, which states
-        $800, so the $200 corrects nothing.  The control: $600.00, the $200 counted
-        again from Jan 20, after the true-up that already held it.
+        1,000 - 200 = 800.  Typed as $800 it had the payment and is explained.  Typed as
+        $1,000, before the $200 had gone, it is $200 more than the records hold, and
+        checking no longer reads that $200 high: a balance typed for it is a check
+        (ruling#5020), where it had set the balance and hidden the payment.
         """
         card = _card(seed_user)
         transfer = _payment(seed_user, seed_periods, card)
-        _checking_true_up(seed_user, "800.00", _JAN_10)
+        _checking_true_up(seed_user, typed, _JAN_10)
 
         assert _tick(_statement(seed_user, card), transfers={transfer.id}) == 1
         assert _checking_at(seed_user, _JAN_21) == Decimal("800.00")
-
-    def test_a_checking_true_up_before_it_left_reads_high(self, seed_user, seed_periods):
-        """Checking trued up to $1,000 on Jan 10, the $200 not yet gone: $1,000.00 on Jan 21.
-
-        The ruling's cost, $200 high until the payment's date is fixed: Jan 5 is
-        inside the Jan 10 true-up, which states $1,000.  The control: $800.00, the
-        $200 counted from Jan 20.
-        """
-        card = _card(seed_user)
-        transfer = _payment(seed_user, seed_periods, card)
-        _checking_true_up(seed_user, "1000.00", _JAN_10)
-
-        assert _tick(_statement(seed_user, card), transfers={transfer.id}) == 1
-        assert _checking_at(seed_user, _JAN_21) == Decimal("1000.00")
+        assert left_unexplained(seed_user["account"], _JAN_21) == Decimal(unexplained)
 
     def test_it_is_offered_by_its_own_date(self, seed_user, seed_periods):
         """Dated Jan 14 with the transfer in Jan 16's paycheck: offered by Jan 14, dated Jan 14.
@@ -616,8 +610,9 @@ class TestAPaymentOnTheCardsBooks:
     ):
         """Dated Jan 1, the day the card's books open: dated Jan 20 on both, not refused.
 
-        The card's opening already holds it, so the card counts it from no day of
-        its own; dated Jan 1 it would be refused as inside the card's opening.
+        Dated Jan 1 it would be refused as inside the card's opening, so the card keeps
+        no day of its own for it.  Unpaid it was still to come off the card, inside no
+        balance (step#6528), so the tick takes it off once.
         """
         card = _card(seed_user)
         transfer = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_1)
@@ -638,8 +633,9 @@ class TestAPaymentOnTheCardsBooks:
 
         Checking's side would borrow Jan 5, inside that account's opening, so the
         settle refuses it, naming the day, as it refuses Jan 5 stated from any door;
-        nothing is written.  The control: ticked, dated Jan 20 on both.  That such a
-        transfer can be made at all is finding#3050.
+        nothing is written.  The control: ticked, dated Jan 20 on both.  An unpaid
+        payment may keep that date, as an overdue one (finding#3050): the refusal names
+        the account and the payment.
         """
         card = _card(seed_user)
         late = create_account_via_service(
@@ -662,7 +658,11 @@ class TestAPaymentOnTheCardsBooks:
         db.session.commit()
         _true_up(card, "0.00", _JAN_20)
 
-        with pytest.raises(ValidationError, match="Money cannot have moved on 2026-01-05"):
+        with pytest.raises(
+            ValidationError,
+            match="Money cannot have moved on 2026-01-05: Second Checking's books open on "
+                  ".*The payment is Extra to the Visa",
+        ):
             _tick(_statement(seed_user, card), transfers={transfer.id})
         db.session.rollback()
         db.session.expire_all()

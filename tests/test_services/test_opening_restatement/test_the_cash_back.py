@@ -24,6 +24,7 @@ import sqlalchemy as sa
 from app import ref_cache
 from app.enums import AcctTypeEnum
 from app.exceptions import ValidationError
+from app.extensions import db as _db
 from app.services import account_service
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import (
@@ -59,9 +60,12 @@ def _stated_figures(db, account):
 
 
 def _restating(account, figure, *, day_shift=0):
-    """Restate *account*'s books on its governing day (shifted) and capital, stating *figure*."""
+    """Restate *account*'s books on its governing day (shifted) and capital, stating *figure*.
+
+    Committed, as the route does.
+    """
     standing = account_opening_fact(account.id)
-    return apply_opening_restatement(
+    outcome = apply_opening_restatement(
         account=account,
         opening=BooksOpening(
             standing.opened_on + timedelta(days=day_shift),
@@ -69,6 +73,8 @@ def _restating(account, figure, *, day_shift=0):
             rewards=figure,
         ),
     )
+    _db.session.commit()
+    return outcome
 
 
 class TestTheFigureIsPartOfTheOpening:
@@ -89,7 +95,7 @@ class TestTheFigureIsPartOfTheOpening:
             before = account_opening_fact(card.id)
             rows = _opening_count(card)
 
-            assert _restating(card, Decimal("6.37")) is OpeningRestatementOutcome.COMMITTED
+            assert _restating(card, Decimal("6.37")) is OpeningRestatementOutcome.RESTATED
 
             after = account_opening_fact(card.id)
             assert _opening_count(card) == rows + 1
@@ -104,7 +110,7 @@ class TestTheFigureIsPartOfTheOpening:
         """$6.37 stated twice: the second is the opening that stands, and appends nothing."""
         with app.app_context():
             card = _card(seed_user, db)
-            assert _restating(card, Decimal("6.37")) is OpeningRestatementOutcome.COMMITTED
+            assert _restating(card, Decimal("6.37")) is OpeningRestatementOutcome.RESTATED
             rows = _opening_count(card)
 
             assert _restating(card, Decimal("6.37")) is OpeningRestatementOutcome.UNCHANGED
@@ -117,9 +123,9 @@ class TestTheFigureIsPartOfTheOpening:
         """$6.37, then cleared: the governing figure is None and the $6.37 row is still there."""
         with app.app_context():
             card = _card(seed_user, db)
-            assert _restating(card, Decimal("6.37")) is OpeningRestatementOutcome.COMMITTED
+            assert _restating(card, Decimal("6.37")) is OpeningRestatementOutcome.RESTATED
 
-            assert _restating(card, None) is OpeningRestatementOutcome.COMMITTED
+            assert _restating(card, None) is OpeningRestatementOutcome.RESTATED
 
             assert account_opening_fact(card.id).opening_rewards is None
             assert _stated_figures(db, card)[-2:] == [Decimal("6.37"), None]
@@ -136,11 +142,11 @@ class TestTheFigureIsPartOfTheOpening:
         with app.app_context():
             card = _card(seed_user, db)
             standing = account_opening_fact(card.id)
-            assert _restating(card, Decimal("6.37")) is OpeningRestatementOutcome.COMMITTED
+            assert _restating(card, Decimal("6.37")) is OpeningRestatementOutcome.RESTATED
 
             assert (
                 _restating(card, Decimal("6.37"), day_shift=-1)
-                is OpeningRestatementOutcome.COMMITTED
+                is OpeningRestatementOutcome.RESTATED
             )
 
             after = account_opening_fact(card.id)

@@ -22,10 +22,10 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import cash_ledger, money_moved, transaction_service
 from app.utils.dates import display_today
 from tests._cards import add_card
+from tests._events import Plan, events_of, purchases_of
 from tests._test_helpers import generate_row_of, make_expense_template, planted_basis
 
 
@@ -63,10 +63,8 @@ def _post(auth_client, row, **fields):
 
 
 def _purchases(row_id):
-    """The purchases stored under *row_id*, straight off the table."""
-    return db.session.query(TransactionEntry).filter_by(
-        transaction_id=row_id,
-    ).all()
+    """Everything stored under *row_id*, its purchases in these tests."""
+    return events_of(Plan(row_id))
 
 
 class TestTheFormDrawsTheTickWhereItMeansACard:
@@ -134,8 +132,8 @@ class TestTheTickFilesThePurchaseOnTheCard:
             response = _post(auth_client, row, is_credit="true")
 
             assert response.status_code == 200
-            [entry] = _purchases(row.id)
-            assert entry.account_id == visa.id
+            [purchase] = _purchases(row.id)
+            assert purchase.side.account_id == visa.id
             assert 'title="On Visa"' in response.get_data(as_text=True)
 
     def test_two_cards_take_the_picked_one(
@@ -152,8 +150,8 @@ class TestTheTickFilesThePurchaseOnTheCard:
             )
 
             assert response.status_code == 200
-            [entry] = _purchases(row.id)
-            assert entry.account_id == amex.id
+            [purchase] = _purchases(row.id)
+            assert purchase.side.account_id == amex.id
 
     def test_two_cards_and_no_pick_is_refused_in_words(
         self, app, auth_client, seed_user, seed_periods,
@@ -171,7 +169,7 @@ class TestTheTickFilesThePurchaseOnTheCard:
                 "You have 2 credit cards: pick the one Kroger went on."
                 in response.get_data(as_text=True)
             )
-            assert _purchases(row.id) == []
+            assert not _purchases(row.id)
 
     def test_a_pick_without_the_tick_is_refused_in_words(
         self, app, auth_client, seed_user, seed_periods,
@@ -193,7 +191,7 @@ class TestTheTickFilesThePurchaseOnTheCard:
                 "A card is picked for Kroger but CC is not ticked"
                 in response.get_data(as_text=True)
             )
-            assert _purchases(row.id) == []
+            assert not _purchases(row.id)
 
     def test_unticked_with_the_pick_on_its_prompt_stays_on_the_rows_account(
         self, app, auth_client, seed_user, seed_periods,
@@ -207,8 +205,8 @@ class TestTheTickFilesThePurchaseOnTheCard:
             response = _post(auth_client, row, card_account_id="")
 
             assert response.status_code == 200
-            [entry] = _purchases(row.id)
-            assert entry.account_id == row.account_id
+            [purchase] = _purchases(row.id)
+            assert purchase.side.account_id == row.account_id
 
     def test_a_form_drawn_before_the_deploy_puts_its_tick_on_the_card(
         self, app, auth_client, seed_user, seed_periods,
@@ -226,8 +224,8 @@ class TestTheTickFilesThePurchaseOnTheCard:
             response = _post(auth_client, row, is_credit="on")
 
             assert response.status_code == 200
-            [entry] = _purchases(row.id)
-            assert entry.account_id == visa.id
+            [purchase] = _purchases(row.id)
+            assert purchase.side.account_id == visa.id
 
     def test_another_owners_card_is_not_found(
         self, app, auth_client, seed_user, seed_second_user, seed_periods,
@@ -244,7 +242,7 @@ class TestTheTickFilesThePurchaseOnTheCard:
                     auth_client, row, is_credit="true", card_account_id=str(named),
                 )
                 assert response.status_code == 404
-            assert _purchases(row.id) == []
+            assert not _purchases(row.id)
 
 
 class TestAPartCardEnvelope:
@@ -267,7 +265,7 @@ class TestAPartCardEnvelope:
             assert _post(auth_client, row, is_credit="true").status_code == 200
             db.session.expire_all()
             row = db.session.get(Transaction, row.id)
-            [entry] = row.purchases
+            [purchase] = purchases_of(row)
 
             assert cash_ledger.planned_deltas([row], planted_basis(row)) == {
                 row: Decimal("-680.00"),
@@ -276,7 +274,7 @@ class TestAPartCardEnvelope:
             on_the_card = money_moved.on_its_way(visa.id, scenario_id)
             assert [
                 (m.side.id, m.amount, m.happened.day) for m in on_the_card
-            ] == [(entry.id, Decimal("-120.00"), display_today())]
+            ] == [(purchase.ref, Decimal("-120.00"), display_today())]
             assert money_moved.on_its_way(
                 seed_user["account"].id, scenario_id,
             ) == []

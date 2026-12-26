@@ -9,15 +9,15 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.utils.dates import display_today
+from tests._events import WhoSaid, event_of, events_of, share_for, side_on
 from tests._test_helpers import (
+    create_hysa_account,
     create_transfer,
     open_books_before_the_first_assertion,
-    transfer_side_figure,
-    transfer_side_record,
 )
 from app.models.transfer import Transfer
 from app.services import account_service, cash_ledger
@@ -25,6 +25,18 @@ from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import leg_of, parent_of
 
 from ._helpers import _ACK_SWAP, _TestTheReconcileRouteMembers
+
+
+@pytest.fixture(name="balance_it_sets")
+def _balance_it_sets(seed_user, seed_periods_today):
+    """Savings whose interest is estimated, holding $1,000.00: a typed balance is its balance.
+
+    What a save says of an account it only CHECKS is ``test_a_check_against_the_bank.py``'s
+    (ruling#7032): there the balance never moves, so whether it moved decides nothing.
+    """
+    return create_hysa_account(
+        seed_user, db.session, seed_periods_today[0], Decimal("1000.00"),
+    )
 
 
 class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
@@ -37,7 +49,8 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
     )
     def test_a_back_dated_true_up_does_not_prompt_to_reconcile(
         self, app, auth_client, seed_user, seed_periods_today, revert,
-    ):
+        balance_it_sets,
+    ):  # pylint: disable=too-many-arguments
         """The prompt follows the COVERAGE BOUNDARY, not the click.
 
         **This is the money defect a neutral adversarial review of plan step
@@ -67,13 +80,14 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         statement from, and the one that already carries the reconcile section.
         """
         with app.app_context():
-            acct_id = seed_user["account"].id
+            acct_id = balance_it_sets.id
             today = display_today()
             statement_day = today - timedelta(days=20)
             # An outstanding purchase the modal WOULD offer.
             self._make_grocery_txn_with_entries(
                 seed_user, seed_periods_today,
                 [("120.00", today - timedelta(days=2), False, None)],
+                account=balance_it_sets,
             )
             # Establish a recent coverage boundary, so the back-dated
             # submission below is genuinely not the account's latest day.
@@ -172,7 +186,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             )
 
     def test_re_recording_the_same_balance_later_is_acknowledged(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today, balance_it_sets,
     ):
         """A real write that changes no figure says so (finding **N-204**).
 
@@ -190,7 +204,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         assertions.
         """
         with app.app_context():
-            acct_id = seed_user["account"].id
+            acct_id = balance_it_sets.id
             statement_day = display_today() - timedelta(days=6)
 
             self._true_up(
@@ -217,7 +231,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             assert "$1,500.00" in ack
 
     def test_a_write_that_moves_the_figure_is_not_acknowledged(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today, balance_it_sets,
     ):
         """The non-vacuity control for the case above.
 
@@ -228,7 +242,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         redundant confirmation.
         """
         with app.app_context():
-            acct_id = seed_user["account"].id
+            acct_id = balance_it_sets.id
             statement_day = display_today() - timedelta(days=6)
 
             self._true_up(
@@ -278,7 +292,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             )
 
     def test_a_blank_date_box_is_acknowledged_for_TODAY(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today, balance_it_sets,
     ):
         """The acknowledgement names the resolved day, not a guess.
 
@@ -292,7 +306,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         it did not.
         """
         with app.app_context():
-            acct_id = seed_user["account"].id
+            acct_id = balance_it_sets.id
             today = display_today()
 
             self._true_up(
@@ -311,7 +325,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             ), "a blank date box means TODAY, not the day that governed before"
 
     def test_an_idempotent_re_assert_does_not_claim_to_have_recorded(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today, balance_it_sets,
     ):
         """Ruling R-EQ's UNCHANGED outcome gets its own copy.
 
@@ -323,7 +337,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         same class of untruth the acknowledgement exists to remove.
         """
         with app.app_context():
-            acct_id = seed_user["account"].id
+            acct_id = balance_it_sets.id
             today = display_today()
 
             self._true_up(auth_client, acct_id, "1500.00", observed_on=today)
@@ -513,23 +527,14 @@ class TestTheTransferArmThroughItsROUTE:
             done_id = ref_cache.status_id(StatusEnum.DONE)
             parent = db.session.get(Transfer, transfer_id)
             assert parent.status_id == done_id
-            resolved = ref_cache.movement_figure_source_id(
-                MovementFigureSourceEnum.RESOLVED,
-            )
+            assert events_of(parent), "the tick recorded no payment"
+            moved = event_of(parent)
             for account_id in (parent.from_account_id, parent.to_account_id):
-                record = transfer_side_record(
-                    db.session, transfer_id, account_id,
-                )
-                assert record is not None, (
-                    f"the tick recorded no payment on account {account_id}"
-                )
-                assert record.settled_on == display_today()
-            # Nobody typed a figure, so the transfer's figure source is
-            # ``resolved`` -- which is where "did a human correct this" lives
-            # since plan step X-au-c3 (on the covering movement since X-bi-4b-2,
-            # and on the transfer, the figure's one home, since X-bi-6-4d-2's
-            # 4d-4 half), rather than in the figure's NULL-ness.
-            assert parent.settled_figure_source_id == resolved
+                assert side_on(moved, account_id).bank_day.day == display_today()
+            # Nobody typed a figure, so the plan stated it -- which is where
+            # "did a human correct this" lives since plan step X-au-c3, rather
+            # than in the figure's NULL-ness.
+            assert share_for(moved, parent).said_by is WhoSaid.PLAN
 
     def test_a_correction_typed_on_a_transfer_lands_on_BOTH_legs(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -562,10 +567,8 @@ class TestTheTransferArmThroughItsROUTE:
 
             db.session.expire_all()
             parent = db.session.get(Transfer, transfer_id)
+            assert event_of(parent).amount == Decimal("80.25")
             for account_id in (parent.from_account_id, parent.to_account_id):
-                assert transfer_side_figure(
-                    db.session, transfer_id, account_id,
-                ) == Decimal("80.25")
                 assert settled_contribution(
                     parent_of(leg_of(parent, account_id)),
                 ) == Decimal("80.25")
@@ -579,10 +582,10 @@ class TestTheTransferArmThroughItsROUTE:
         the figure the row would book anyway.  Without this case the
         correction test is satisfied by a verb that writes whatever it is
         handed, which would record every settled transfer's figure as typed
-        and destroy the signal that says a human typed one: the transfer's
-        figure source, read below, its one home since plan step
-        ``balance:X-bi-6-4d-2``'s 4d-4 half (ruling **R-BAL366**), where each
-        side record carried a copy until then.  Each
+        and destroy the signal that says a human typed one: who stated the
+        transfer's amount, read below, one answer for the transfer since plan
+        step ``balance:X-bi-6-4d-2``'s 4d-4 half (ruling **R-BAL366**), where
+        each side record carried a copy until then.  Each
         leg is its side's payment RECORD since plan step
         ``balance:X-bi-6-4d-2``; the shadows held it until then (ruling
         R-BAL167 class 1, plan step balance:X-bi-6-4d-2).
@@ -605,22 +608,16 @@ class TestTheTransferArmThroughItsROUTE:
 
             db.session.expire_all()
             parent = db.session.get(Transfer, transfer_id)
-            resolved = ref_cache.movement_figure_source_id(
-                MovementFigureSourceEnum.RESOLVED,
-            )
-            # An ECHOED prefill is not a correction: the transfer says
-            # ``resolved`` and states the figure the settle booked.
-            assert parent.settled_figure_source_id == resolved
+            assert events_of(parent), "the tick recorded no payment"
+            moved = event_of(parent)
+            # An ECHOED prefill is not a correction: the plan states the
+            # amount the settle booked.
+            assert share_for(moved, parent).said_by is WhoSaid.PLAN
+            assert moved.amount == Decimal("75.00")
+            assert [side.account_id for side in moved.sides] == [
+                parent.from_account_id, parent.to_account_id,
+            ]
             for account_id in (parent.from_account_id, parent.to_account_id):
-                record = transfer_side_record(
-                    db.session, transfer_id, account_id,
-                )
-                assert record is not None, (
-                    f"the tick recorded no payment on account {account_id}"
-                )
-                assert transfer_side_figure(
-                    db.session, transfer_id, account_id,
-                ) == Decimal("75.00")
                 assert settled_contribution(
                     parent_of(leg_of(parent, account_id)),
                 ) == Decimal("75.00")

@@ -95,13 +95,12 @@ kill.
   **R-FN**): the owner's latest declared balance beside what the account's
   books produce for that same day -- opening equity plus every posting through
   it, with no assertion applied -- which is ONE figure per account rather than
-  the per-assertion plug that telescopes.  It is the post-cutover balance
-  function evaluated today, so what it measures is what plan step X-f3c-5's
-  flip will leave unexplained.  See :mod:`._outstanding`.
+  the per-assertion plug that telescopes.  See :mod:`._outstanding`.
   :func:`cash_last_record_on` is not a balance either: it is the latest
-  day on or before NOW the books hold a record (a settled row or a
-  true-up), which is where the bank comparison's drawn days end when the
-  records run past the last statement line (finding BAL-651,
+  day on or before NOW the books hold a record (a settled row, a
+  true-up, or on a card a bill counted from its date), which is where
+  the bank comparison's drawn days end when the records run past the
+  last statement line (finding BAL-651,
   ruling#2346, ruling#2399 and ruling#2400).  :func:`cash_estimated_flows` is no
   balance either: the cash fold's ESTIMATED occurrences past the last saved
   paycheck one at a time (:class:`EstimatedFlow`), which the analytics month
@@ -279,24 +278,12 @@ that view became, reads ``_positions`` and names ``_context`` as a type only,
 and nothing in the seam imports it.  ``_resolution`` also holds the
 loan-payment IDENTITY and ruling R-R56's arm since R16-b-2 (``_plan`` reads
 them and ``_loan_figures`` sits above ``_plan``).  ``_memoize`` sits at the
-floor, with ``_assertions``, ``_asset_return``, ``_definition_books``,
-``_card_payment_rule``, ``_cash_plan``, ``_definition_card_days`` (since
-task#4849), ``_definition_due_dates``, ``_definition_walk``, ``_fold``,
-``_least_payment``, ``_recorded_transfers`` and ``_statements_due`` -- the
-thirteen modules that import no sibling at runtime (an AST census of
-2026-12-20, on the merge of the card step#1033's branch with ``dev`` at the
-step#2915 cut: ruling#4805 had moved ``_landing`` out of the package, which
-brought ``_card_payment_rule`` and ``_cash_plan`` down to the floor, and
-step#4143 had added ``_recorded_transfers``; the census of 2026-12-15 counted
-ten, after task#4520 made every import of ``_context`` type-only,
-which brought ``_definition_walk`` down).  The census of 2026-09-12 named five,
-and both sides then moved it without the other: pay_calendar:C9 made two of its
-names false (``_asset_contributions`` imports ``_cash_fold`` since
-task#3943 and ``_plan_records`` imports ``_definition_walk`` since
-task#3939) while ``_asset_return`` and ``_definition_books`` joined, and
-credit_card:CC-6 added ``_definition_due_dates``, ``_least_payment`` and
-``_statements_due``.  (It read "three" and named ``_context`` among them until
-recurrence:R7d-f-2.)  ``_context`` sits at the TOP since task#4520
+floor, with ``_assertions``, ``_asset_return``, ``_checked``,
+``_definition_books``, ``_definition_card_days``, ``_definition_due_dates``,
+``_definition_walk``, ``_fold``, ``_least_payment``, ``_recorded_transfers`` and
+``_statements_due`` -- the twelve modules that import no sibling at runtime (an
+AST census of 2026-12-25, on step#1226's branch, which added ``_checked``).
+``_context`` sits at the TOP since task#4520
 (its class docstring says why): it imports ``_card_payment_doors`` (the card
 rule's door its amount basis binds), ``_asset_contributions``, ``_asset_fold``,
 ``_cash_estimate``, ``_cash_fold``, ``_owner_definitions``, ``_plan`` and
@@ -362,7 +349,14 @@ from ._cash_flow import (
     cash_estimated_flows,
     cash_last_record_on,
 )
-from ._cash_plan import OwnDatedItem, OwnDay, card_books_open_on, tick_day_on_a_card
+from ._cash_plan import (
+    OwnDatedItem,
+    OwnDay,
+    card_books_open_on,
+    own_day_on_a_card,
+    purchase_day_on_a_card,
+    tick_day_on_a_card,
+)
 from ._card_books import CardBooks, card_books, movements_on_top
 from ._card_owed import InterestCharge
 from ._card_rewards import AutomaticRedemption, CardRewards, CashBackShort
@@ -608,10 +602,12 @@ __all__ = [
     "money_account_columns",
     "movements_on_top",
     "next_card_payment",
+    "own_day_on_a_card",
     "payments_lowered_on",
     "payments_raised_on",
     "plan_item_day",
     "positions",
+    "purchase_day_on_a_card",
     "records_balance_at",
     "resolved_with_books",
     "row_books_opened_on",

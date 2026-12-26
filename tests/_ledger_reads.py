@@ -44,7 +44,7 @@ from app.services.ledger_lines._account_walk import account_corrections
 from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today
 from app.utils.money import round_money
-from tests._test_helpers import transfer_side_record
+from tests._events import events_of, side_on
 
 _ZERO = Decimal("0.00")
 
@@ -107,7 +107,7 @@ def records_corrections(account_id, scenario_id):
     Returns:
         The :class:`~app.services.ledger_lines.AccountAnchorCorrection` list.
     """
-    walk = walk_cash_ledger(account_id, scenario_id)
+    walk = walk_cash_ledger(db.session.get(Account, account_id), scenario_id)
     return account_corrections(walk, assertion_corrections(walk, None))
 
 
@@ -653,8 +653,8 @@ def loan_correction_lines_at(
 def loan_correction_lines(db_session, transfer_id, loan_account_id):
     """Return the split's lines at a settled payment's key.
 
-    The key is read off the TRANSFER and the loan side's record.  A side with
-    no dated record has no key and is REFUSED rather than answered ``[]``: an
+    The key is read off the TRANSFER and its side on the loan.  A payment that
+    moved nothing has no key and is REFUSED rather than answered ``[]``: an
     empty answer for a reverted payment would let "after the revert the split
     is gone" pass without reading the ledger.  A test holding a reverted or
     deleted payment reads :func:`loan_correction_lines_at` with the key it
@@ -669,20 +669,20 @@ def loan_correction_lines(db_session, transfer_id, loan_account_id):
         The lines at the payment's key, empty when none.
 
     Raises:
-        ValueError: If the loan side holds no dated record.
+        ValueError: If the payment moved nothing.
     """
-    record = transfer_side_record(db_session, transfer_id, loan_account_id)
-    if record is None or record.settled_on is None:
+    transfer = db_session.get(Transfer, transfer_id)
+    moved = events_of(transfer)
+    if not moved:
         raise ValueError(
-            f"loan_correction_lines: transfer {transfer_id}'s side on account "
-            f"{loan_account_id} holds no dated record and so no split key; read "
+            f"loan_correction_lines: transfer {transfer_id} moved nothing and so "
+            f"has no split key on account {loan_account_id}; read "
             f"loan_correction_lines_at with the key captured before the act "
             f"that released the day."
         )
-    transfer = db_session.get(Transfer, transfer_id)
     return loan_correction_lines_at(
         db_session, loan_account_id, transfer.scenario_id,
-        transfer.pay_period_id, record.settled_on,
+        transfer.pay_period_id, side_on(moved[0], loan_account_id).bank_day.day,
     )
 
 

@@ -605,7 +605,11 @@ class TestAnItemThatIsBothInTurn:
     def test_each_row_is_dated_as_what_it_is_in_its_own_paycheck(  # pylint: disable=too-many-arguments
         self, the_card, auth_client, seed_user, seed_periods, *, was_envelope, expected,
     ):
-        """Set up on Jan 22, changed on Jan 25 starting with Jan 30's paycheck."""
+        """Set up on Jan 22, changed on Jan 25 starting with Jan 30's paycheck.
+
+        Pylint: ``too-many-arguments`` (7/5) -- the fixtures the case needs and the two values
+        its table gives each arm.
+        """
         card, _ = the_card
         item = _set_up(
             auth_client, seed_user, card, _EVERY_PAYCHECK,
@@ -629,7 +633,11 @@ class TestAnItemThatIsBothInTurn:
     def test_a_row_a_pass_adds_is_dated_the_same_way(  # pylint: disable=too-many-arguments
         self, the_card, auth_client, seed_user, seed_periods, *, was_envelope, expected,
     ):
-        """Both paychecks' rows gone and filled again on Jan 25, by a pass that is no save."""
+        """Both paychecks' rows gone and filled again on Jan 25, by a pass that is no save.
+
+        Pylint: ``too-many-arguments`` (7/5) -- the fixtures the case needs and the two values
+        its table gives each arm.
+        """
         card, _ = the_card
         item = _set_up(
             auth_client, seed_user, card, _EVERY_PAYCHECK,
@@ -656,6 +664,33 @@ class TestAnItemThatIsBothInTurn:
             db.session.commit()
 
         assert [(row.due_date, row.on_card_from) for row in filled] == expected
+
+    @pytest.mark.parametrize("was_envelope, moved", [
+        # Jan 28's is an envelope in Jan 16's paycheck and a bill in Jan 30's: it comes
+        # onto the card the day of the edit that takes it there.
+        (True, (_JAN_30, _JAN_25)),
+        # And the other way: a bill on the card since Jan 22, an envelope where it goes.
+        (False, (_JAN_30, None)),
+    ])
+    def test_a_row_a_new_date_moves_is_dated_as_what_it_is_where_it_goes(
+        self, the_card, auth_client, seed_user, *, was_envelope, moved,
+    ):
+        """Monthly, due Jan 28, and changed from Jan 30's paycheck: "Next due" Jan 30."""
+        card, _ = the_card
+        item = _set_up(
+            auth_client, seed_user, card, _EVERY_MONTH, starts_on=_JAN_28.isoformat(),
+            leftover_answer_id=leftover_answer_for(is_envelope=was_envelope),
+        )
+        save_answer(item, AnswerSave(
+            answer_id=leftover_answer_for(is_envelope=not was_envelope),
+            type_id=item.transaction_type_id, payday=_JAN_30,
+        ))
+        db.session.commit()
+
+        with _later(auth_client, _JAN_25):
+            _edit(auth_client, item, starts_on=_JAN_30.isoformat())
+
+        assert _dates(item)[0] == moved
 
 
 class TestAStandingTransferIntoTheCard:

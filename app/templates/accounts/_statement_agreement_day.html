@@ -13,8 +13,9 @@
 
    It replaces the whole <tr>, so it renders its own cells.
 
-   Context (accounts.statement_agreement_day): account, detail (DayDetail). #}
-<td colspan="8" class="bg-body-tertiary">
+   Context (accounts.statement_agreement_day): account, detail (DayDetail),
+   only_checks (whether the table has no "You corrected" column). #}
+<td colspan="{{ 7 if only_checks else 8 }}" class="bg-body-tertiary">
   <div class="row g-3 py-2">
     <div class="col-12 col-lg-6">
       <h6 class="text-muted text-uppercase small mb-2">

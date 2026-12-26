@@ -6,7 +6,9 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.services import balance_at
+from tests._test_helpers import make_its_typed_balance_set_it, restate_opening_equity
 
 from ._helpers import _CASES, _bctx
 
@@ -17,9 +19,9 @@ from ._helpers import _CASES, _bctx
 # The ``seed_user`` factory's origination anchor for the checking account
 # (``conftest`` creates it with ``anchor_balance=Decimal("1000.00")``).
 # ``seed_cross_page_account`` leaves that assertion in place and APPENDS the
-# case's own, so the difference between the two is a true-up that lands in the
-# anchor period -- which ruling R-K's Reconciliation row carries and
-# ``TestSubtotalReconciliation`` pins per case.
+# case's own, so on an account a typed balance sets, the difference between the
+# two is a true-up that lands in the anchor period -- which ruling R-K's
+# Reconciliation row carries and ``TestSubtotalReconciliation`` pins per case.
 _FACTORY_ORIGINATION_BALANCE = Decimal("1000.00")
 
 
@@ -49,6 +51,10 @@ class TestSubtotalReconciliation:
     MOVED, so the two reconcile through a named remainder rather than exactly.
     """
 
+    @pytest.mark.parametrize("sets_it", [
+        pytest.param(False, id="checking"),
+        pytest.param(True, id="an account a typed balance sets"),
+    ])
     @pytest.mark.parametrize(
         "case", _CASES, ids=[c["id"] for c in _CASES],
     )
@@ -57,6 +63,7 @@ class TestSubtotalReconciliation:
         app,
         seed_cross_page_account,
         case,
+        sets_it,
     ):
         """C11-5: ``balance delta == net[p] + timing[p] + book_vs_bank[p]``.
 
@@ -69,7 +76,13 @@ class TestSubtotalReconciliation:
         no-transaction reconciliation step, and the case that would catch a
         remainder quietly absorbing a mis-grouped row.
 
-        **The anchor period's remainder is the fixture's own TRUE-UP, and
+        **On Checking there is no such remainder** (step#1226): the balance typed
+        in the anchor period is a check, so the column moves by its rows alone and
+        ``book_vs_bank`` is ``$0.00`` in both.  The rest of this is about the same
+        case made an account a typed balance sets, its books back at the factory's
+        ``$1,000.00``.
+
+        **The anchor period's remainder there is the fixture's own TRUE-UP, and
         pinning its exact value is what keeps the identity from being
         untestable.**  ``seed_cross_page_account`` leaves the ``seed_user``
         factory's ``$1,000.00`` origination assertion in place and appends a
@@ -103,7 +116,11 @@ class TestSubtotalReconciliation:
                 expense_amount=case["expense_amount"],
                 entries=case["entries"],
             )
-
+            if sets_it:
+                restate_opening_equity(
+                    db.session, ctx["account"], _FACTORY_ORIGINATION_BALANCE,
+                )
+                make_its_typed_balance_set_it(ctx["account"])
             columns = balance_at.grid_balance_view(
                 ctx["account"], _bctx(ctx),
             ).columns
@@ -157,7 +174,7 @@ class TestSubtotalReconciliation:
                 Decimal("0.00"),
             )
             assert anchor_column.book_vs_bank == (
-                expected_trueup + expected_opening
+                expected_trueup + expected_opening if sets_it else Decimal("0.00")
             ), (
                 f"case {case['id']!r}: anchor column book-vs-bank "
                 f"{anchor_column.book_vs_bank!r} != the fixture's true-up "

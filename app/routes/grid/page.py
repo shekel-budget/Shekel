@@ -33,6 +33,7 @@ from app.services.account_resolver import (
     resolve_cash_flow_set,
 )
 from app.services.balance_at import BalanceContext
+from app.services.bank_check import bank_check
 from app.services.card_payment_notes import payment_notes_by_key
 from app.services.cash_flow_set import CashFlowSet
 from app.services.movement_account import OwnerAccounts, owner_accounts
@@ -910,6 +911,14 @@ def index():
             "wide" if ctx.num_periods <= 6
             else "medium" if ctx.num_periods <= 13
             else "compact"
+        ),
+        # What the header shows where a typed balance only checks the account (ruling#7035):
+        # off the pass the balance row above was drawn from, so one render says one thing.
+        check=(
+            None if ctx.cash_flow is None
+            else bank_check(
+                ctx.cash_flow.balance, ctx.balance_ctx, current_user.settings,
+            )
         ),
         anchor_balance=anchor.balance if anchor is not None else Decimal("0.00"),
         anchor_as_of=anchor.observed_on if anchor is not None else None,

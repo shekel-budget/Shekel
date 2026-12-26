@@ -1,9 +1,10 @@
 """An account's opening and true-ups as ledger lines: the correction rule.
 
-A non-loan account's books open at its stored opening equity and are corrected
-at every balance assertion to the balance the owner asserted (Build-Order Step
-5, the loan genesis pattern generalised), and this module is the RULE for what
-each correction books, keyed by chart key:
+A non-loan account's books open at its stored opening equity and, on an account
+whose typed balance sets it, are corrected at every balance assertion to the balance
+the owner asserted (Build-Order Step 5, the loan genesis pattern generalised;
+checking's books its opening alone, step#1226).  This module is the RULE for what each
+correction books, keyed by chart key:
 
     linked line           (anchor_balance - ledger_before)
     counter line          (ledger_before - anchor_balance)

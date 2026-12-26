@@ -7,12 +7,9 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.utils.dates import display_today
+from tests._events import event_of, side_on
 from tests._ledger_reads import net_booked_by_day
-from tests._test_helpers import (
-    an_entered_day,
-    on_both_sides,
-    transfer_side_record,
-)
+from tests._test_helpers import an_entered_day, on_both_sides
 
 from ._helpers import _create_savings_account, _create_transfer, _create_other_user_with_template
 
@@ -243,9 +240,8 @@ class TestAdHoc:
         Settling a transfer must record when it was settled so
         the Spending page's "Bills on time" and any other
         report that reads the settle day work.  Both sides are
-        checked because the parent transfer has no ``settled_on``
-        column of its own: each side's day is on its payment RECORD,
-        which hangs off the transfer since plan step
+        checked because a transfer has no one day of its own: each
+        side's money moves on its own day since plan step
         ``balance:X-bi-6-4d-2``, and the transfer's status is the one
         status (ruling R-BAL167 class 1, plan step balance:X-bi-6-4d-2).
         Named ``..._on_both_shadows`` until plan step
@@ -263,10 +259,10 @@ class TestAdHoc:
 
             db.session.expire_all()
             assert db.session.get(Transfer, xfer.id).status.name == "Paid"
+            paid = event_of(xfer)
             for account_id in (xfer.from_account_id, xfer.to_account_id):
-                record = transfer_side_record(db.session, xfer.id, account_id)
-                assert record is not None and record.settled_on is not None, (
-                    f"The side on account {account_id} has no settled_on "
+                assert side_on(paid, account_id).bank_day is not None, (
+                    f"The side on account {account_id} has no bank day "
                     f"after mark-done; the F-048 parity gap is back."
                 )
 
@@ -291,8 +287,7 @@ class TestAdHoc:
         seam; nothing stopped a caller overriding the seam, and that is what
         both mark-done routes did.
 
-        Each side's day is read off its payment RECORD, which hangs off the
-        transfer since plan step ``balance:X-bi-6-4d-2``; the twins keep no
+        Each side's day is asked on that side; the twins keep no
         day (ruling R-BAL167 class 1, plan step balance:X-bi-6-4d-2).
         """
         with app.app_context():
@@ -325,9 +320,7 @@ class TestAdHoc:
             days_before = _ledger_days()
             assert days_before == [settled_a_week_ago]
             side_days_before = {
-                account_id: transfer_side_record(
-                    db.session, xfer.id, account_id,
-                ).settled_on
+                account_id: side_on(event_of(xfer), account_id).bank_day
                 for account_id in sides
             }
             assert None not in side_days_before.values(), (
@@ -342,10 +335,8 @@ class TestAdHoc:
             db.session.expire_all()
             for account_id in sides:
                 moved = (
-                    transfer_side_record(
-                        db.session, xfer.id, account_id,
-                    ).settled_on
-                    - side_days_before[account_id]
+                    side_on(event_of(xfer), account_id).bank_day.day
+                    - side_days_before[account_id].day
                 ).days
                 assert moved == 0, (
                     f"The side on account {account_id} was re-dated by "

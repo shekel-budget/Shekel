@@ -397,6 +397,9 @@ def transfer_side_record(db_session, transfer_id, account_id):
     reading a side's record through ``transfer_legs``, the producer it
     grades, could not catch its fault.
 
+    **For a test of how a side is STORED, or of code handed the stored row.**  A
+    test of what moved asks ``tests/_events/`` (``side_on(event_of(xfer), account)``).
+
     Args:
         db_session: The test ``db.session``.
         transfer_id: The ``budget.transfers`` id.
@@ -437,6 +440,9 @@ def side_records_by_key(xfer):
     which is the record's account (a record's account IS its side's
     endpoint, by the side keys).
 
+    **For a test of the app's own reading of a side.**  A test of what moved asks
+    ``tests/_events/``.
+
     Args:
         xfer: The transfer, loaded.
 
@@ -452,100 +458,6 @@ def side_records_by_key(xfer):
         for leg in transfer_legs.transfer_sides(xfer)
         if leg.record is not None
     }
-
-
-def transfer_side_figure(db_session, transfer_id, account_id):
-    """Return what a transfer's side on *account_id* RECORDS, or ``None``.
-
-    The side-shaped twin of ``row_valuation.settled_figure(shadow)``, which a
-    test asked of the side's shadow until plan step ``balance:X-bi-6-4d-2``
-    stopped keeping a shadow's status (ruling **R-BAL167** class 4): ``None``
-    while the TRANSFER is not settled, and once it is, the figure the
-    TRANSFER stores -- its one home since that step's 4d-4 half (rulings
-    **R-BAL365**, **R-BAL366**), ``0.00`` for a ``$0.00`` close.  Until then
-    it read the side's record's ``amount`` and inferred ``0.00`` from a side
-    holding none, the inference ruling **R-BAL368** deletes.  The answers the
-    shadow gave while its status mirrored its transfer's, so a re-pointed
-    assertion keeps its expected figure.  Read off the stored column, never
-    through the producers a test grades.
-
-    Args:
-        db_session: The test ``db.session``.
-        transfer_id: The ``budget.transfers`` id.
-        account_id: The account the side is on: one of the transfer's two
-            endpoints (a transfer's figure is one, so the side names which
-            account the caller is asserting about, and a wrong one fails).
-
-    Returns:
-        The stored ``Decimal``, or ``None`` when the transfer is not settled.
-    """
-    # pylint: disable=import-outside-toplevel -- same lazy-app-import
-    # convention every helper in this module follows.
-    from app.models.transfer import Transfer
-
-    transfer = db_session.get(Transfer, transfer_id)
-    assert account_id in (transfer.from_account_id, transfer.to_account_id), (
-        f"account {account_id} is neither side of transfer {transfer_id}"
-    )
-    if not transfer.status.is_settled:
-        return None
-    return transfer.settled_figure
-
-
-def transfer_side_settle_day(db_session, transfer_id, account_id):
-    """Return the settle day a transfer's side on *account_id* records, or ``None``.
-
-    The side-shaped twin of ``settle_day.recorded_settle_day(shadow)`` (ruling
-    **R-BAL167** class 4, plan step ``balance:X-bi-6-4d-2``): the
-    :class:`~app.services.settle_day.SettleDay` on the side's record, or
-    ``None`` when the side holds no record or its record carries no day (a
-    side never paid, one paid and undone, a ``$0.00`` close).
-
-    **Decoded by its own query, never the app's decoder** (the X-bi-6-4d-2
-    leaf review's L-7): it read the record through
-    ``settle_day.recorded_settle_day``, the column decoder the writer's own
-    day resolution uses, so a decoder that mis-mapped a basis would have
-    agreed with itself here.  It reads the day and the basis's ``ref`` NAME
-    straight off the tables, and :class:`~app.enums.SettledDayBasisEnum`'s
-    values ARE those names, as :func:`transfer_side_record` and
-    :func:`transfer_side_figure` are already independent SQL.
-
-    Args:
-        db_session: The test ``db.session``.
-        transfer_id: The ``budget.transfers`` id.
-        account_id: The account the side is on.
-
-    Returns:
-        The side's ``SettleDay``, or ``None``.
-    """
-    # pylint: disable=import-outside-toplevel -- same lazy-app-import
-    # convention every helper in this module follows.
-    from app.enums import SettledDayBasisEnum
-    from app.extensions import db
-    from app.models.ref import SettledDayBasis
-    from app.models.transaction_entry import TransactionEntry
-    from app.services.settle_day import SettleDay
-
-    stored = (
-        db_session.query(TransactionEntry.settled_on, SettledDayBasis.name)
-        .outerjoin(
-            SettledDayBasis,
-            SettledDayBasis.id == TransactionEntry.settled_day_basis_id,
-        )
-        .filter(
-            db.or_(
-                TransactionEntry.expense_transfer_id == transfer_id,
-                TransactionEntry.income_transfer_id == transfer_id,
-            ),
-            TransactionEntry.account_id == account_id,
-        )
-        .one_or_none()
-    )
-    if stored is None or stored.settled_on is None:
-        return None
-    return SettleDay(
-        day=stored.settled_on, basis=SettledDayBasisEnum(stored.name),
-    )
 
 
 def press_undo(item):
@@ -661,29 +573,3 @@ def leave_a_kept_payment(item):
         {"id": item.id, "projected": ref_cache.status_id(StatusEnum.PROJECTED)},
     )
     db.session.expire_all()
-
-
-def purchases_of(txn):
-    """Return *txn*'s entries that are PURCHASES: its rows less the seam's mirror.
-
-    Plan step **X-bi-3a**: a settled bill or an envelope closed empty holds
-    one covering movement, written by the status seam and never by a person,
-    so "this row took no purchase" is graded over the entries that are not
-    that mirror -- the app's own reading, ``Transaction.purchases`` (plan
-    step **X-bi-3e-2**, ruling **R-BAL68**), which this helper hand-rolled
-    until that reading existed.  A refused purchase still leaves the row with
-    exactly the movement it had.
-
-    Args:
-        txn: The :class:`~app.models.transaction.Transaction`, or its id.
-
-    Returns:
-        The purchases, in ``entries`` order.
-    """
-    # pylint: disable=import-outside-toplevel  -- same lazy-app-import
-    # convention every helper in this module follows.
-    from app.extensions import db
-    from app.models.transaction import Transaction
-
-    row = txn if isinstance(txn, Transaction) else db.session.get(Transaction, txn)
-    return row.purchases

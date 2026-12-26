@@ -6,7 +6,7 @@ Step#5216, its task#6397.  A new owner who typed the wrong first payday corrects
 payday is kept to count from, so each bill's start went to the first new payday on or after it:
 with Jan 2 corrected to Dec 30, a bill and an income of every paycheck started Jan 13, and the
 first paycheck had neither.  Now the paycheck both schedules have says where to count from
-(``pay_period_lines.PaydayMove.same_paycheck``).
+(``payday_move.PaydayMove.same_paycheck``).
 
 Paydays are every second Friday from Jan 2 to May 8; today is Dec 28, 2025.  Every date is
 worked by hand.

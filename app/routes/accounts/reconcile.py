@@ -58,6 +58,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts._cash_page import load_cash_account_or_404
+from app.routes.accounts._check_message import ticked_message
 from app.schemas.validation.transactions import MarkDoneSchema
 from app.services import (
     cash_ledger,
@@ -65,7 +66,7 @@ from app.services import (
     reconcile_service,
     transfer_service,
 )
-from app.services.account_projection import is_revolving
+from app.services.account_projection import is_revolving, typed_balance_sets_it
 from app.services.account_resolver import holds_anchored_cash
 from app.services.balance_at import BalanceContext
 from app.utils.auth_helpers import require_owner
@@ -205,6 +206,10 @@ _STALE_MESSAGE = (
     "Something on this list changed while you were reconciling, so nothing "
     f"was recorded.  {_TICK_AGAIN}"
 )
+
+#: What follows a refusal's own sentence, which names one item: a statement is saved
+#: whole or not at all, so every tick beside that item is lost with it.
+_NOTHING_SAVED = "Nothing was saved."
 
 #: What a PARTLY-landed submission reads as.  Both arms drop an out-of-scope id
 #: silently by design -- the set-operation form of "404 for not-found and
@@ -408,7 +413,9 @@ def reconcile_context(
         already marked paid (:class:`~app.services.reconcile_service.MarkedPayments`,
         **ruling#5128**), none off a card.  ``not_in_it`` is the unpaid ones he said
         are not in the balance (:class:`~app.services.reconcile_service.NotInIt`),
-        which a card's list leaves out and names.  ``on_a_card`` and ``ticks_open_on``
+        which a card's list leaves out and names.  ``only_checked`` says whether the
+        balance typed is one the records are checked against (ruling#5020), which the
+        list then calls what he typed and not his balance.  ``on_a_card`` and ``ticks_open_on``
         choose the partial's words on a card (ruling#5060): an unticked
         purchase counts on top of the balance, and nothing can be ticked on one
         dated by the day the card's books open
@@ -453,6 +460,7 @@ def reconcile_context(
             )
         ),
         "on_a_card": is_revolving(account),
+        "only_checked": not typed_balance_sets_it(account),
         "ticks_open_on": (
             None if statement is None else statement.ticks_open_on
         ),
@@ -692,8 +700,10 @@ def record_reconciliation(account_id):
         db.session.rollback()
         return _refusal(account, statement, f"{exc.facts} {_TICK_AGAIN}")
     except ValidationError as exc:
+        # One item refused refuses every tick beside it, which the item's own
+        # sentence cannot know to say (finding#3050).
         db.session.rollback()
-        return _refusal(account, statement, str(exc))
+        return _refusal(account, statement, f"{exc}  {_NOTHING_SAVED}")
     except StaleDataError:
         db.session.rollback()
         return _refusal(account, statement, _STALE_MESSAGE)
@@ -720,7 +730,7 @@ def record_reconciliation(account_id):
             "accounts/_reconcile_panel.html",
             error=notice,
             **_panel_after_the_save(account, statement),
-        ),
+        ) + ticked_message(account, statement.anchor),
         200,
         {"HX-Trigger": "balanceChanged"},
     )

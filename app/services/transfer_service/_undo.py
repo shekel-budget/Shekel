@@ -26,6 +26,9 @@ def undo_transfer(
 ) -> Transfer:
     """Take a paid transfer back: both sides' payments go, and it waits to be paid again.
 
+    **But for a card's payment from an earlier schedule**, which is left cancelled: the
+    present schedule's asks for that money (:mod:`app.services.old_card_payment`).
+
     Args:
         transfer_id: The transfer pressed.
         user_id: The expected owner (defense-in-depth).
@@ -33,7 +36,7 @@ def undo_transfer(
             bank lines the transfer's page named.
 
     Returns:
-        The transfer, Projected and flushed.
+        The transfer, Projected or left cancelled, and flushed.
 
     Raises:
         NotFoundError: If the transfer does not exist, does not belong to

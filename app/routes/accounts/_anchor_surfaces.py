@@ -20,6 +20,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from flask import render_template, url_for
+from flask_login import current_user
 
 from app.models.account import Account
 from app.routes.accounts.detail import render_cash_balance_hero
@@ -33,6 +34,8 @@ from app.routes.dashboard import render_balance_section
 from app.routes.investment import render_balance_hero
 from app.routes.savings import render_cockpit_balance
 from app.services import cash_ledger
+from app.services.balance_at import BalanceContext
+from app.services.bank_check import bank_check
 
 
 def cash_cell(account: Account, governing: cash_ledger.AnchorPoint) -> str:
@@ -45,7 +48,13 @@ def cash_cell(account: Account, governing: cash_ledger.AnchorPoint) -> str:
     are summed in (ruling R-CC57) -- so it is NOT crossed; only the editor it
     opens speaks owed.
 
-    **It reads nothing: the governing assertion is its input** (ruling
+    **Where a typed balance only checks the account, the cell says what its bank should
+    show now and how the last check came out** (ruling#7035), off a read pass of its own
+    as the other screens' draws are, which a save runs after its write.  It redraws
+    itself through :func:`~app.routes.accounts.anchor.anchor_display` whenever a balance
+    changes.
+
+    **Everywhere else it reads nothing: the governing assertion is its input** (ruling
     **R-CC79**) -- a save's from its write door's report, Cancel's read by
     :func:`~app.routes.accounts.anchor.anchor_display`, which also holds the
     only loan check on the grid's Cancel path.
@@ -57,6 +66,13 @@ def cash_cell(account: Account, governing: cash_ledger.AnchorPoint) -> str:
     Returns:
         The rendered display cell.
     """
+    check = bank_check(
+        account, BalanceContext.build(current_user.id), current_user.settings,
+    )
+    if check is not None:
+        return render_template(
+            "grid/_checked_balance.html", account=account, check=check,
+        )
     return render_template(
         "grid/_anchor_edit.html",
         account=account,
@@ -129,9 +145,10 @@ class Surface:
             **R-CC79**) in, the rendered cell out -- or ``None`` when the
             screen no longer shows that account (archived, or no longer its
             kind), which a save, whose write has committed, answers with an
-            empty cell.  The grid's reads nothing; the other five adapt a
-            route module's draw that builds its own read pass as its GET does,
-            so the save runs it after the write and builds none for it.
+            empty cell.  The other five adapt a route module's draw; each
+            builds its own read pass as its GET does, as the grid's does for an
+            account a typed balance only checks, so the save runs it after the
+            write and builds none for it.
     """
 
     endpoint: str

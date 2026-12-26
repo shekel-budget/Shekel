@@ -14,17 +14,16 @@ import pytest
 from app import ref_cache
 from app.enums import RoleEnum
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.models.user import User, UserSettings
 from app.services.auth_service import verify_password
 from app.exceptions import AuthError
 from app.utils.dates import display_today
 from tests._companions import another_owners_companion
+from tests._events import bought, event
 from tests._sign_in import stranger_signs_in
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
-    purchase_row,
 )
 
 
@@ -537,11 +536,11 @@ class TestDeactivateCompanion:
         )
         txn = generate_row_of(template, seed_periods_today[0])
 
-        entry = purchase_row(
+        entry = bought(
             txn, Decimal("42.50"), display_today(), description="Kroger", by=comp,
         )
         db.session.commit()
-        entry_id = entry.id
+        entry_id = entry.ref
 
         # Now deactivate the companion.
         resp = auth_client.post(
@@ -551,10 +550,10 @@ class TestDeactivateCompanion:
 
         # Entry still exists with the original data.
         db.session.expire_all()
-        preserved = db.session.get(TransactionEntry, entry_id)
+        preserved = event(entry_id)
         assert preserved is not None
         assert preserved.amount == Decimal("42.50")
-        assert preserved.user_id == comp.id
+        assert preserved.record.recorded_by_id == comp.id
 
     def test_deactivate_idempotent(
         self, auth_client, db, seed_user, seed_companion,

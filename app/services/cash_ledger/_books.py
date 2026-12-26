@@ -98,7 +98,7 @@ from sqlalchemy import func, text
 
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.account import AccountAnchorHistory
+from app.models.account import Account, AccountAnchorHistory
 from app.utils.balance_predicates import owner_declared_clause
 # The ONE comparison every refusal below asks, and re-exported through
 # ``cash_ledger`` under its old name; it lives in a pure leaf since plan step
@@ -140,11 +140,12 @@ def reject_movement_before_books_open(
     defence.**  The fold seeds at the opening equity and
     :func:`~._walk.dated_deltas` emits every source at its own day, so between
     the movement's day and the next assertion the running total carries it a
-    second time.  The next assertion RESETS to what the owner declared, so the
-    rendered balance heals -- but the correction that heals it is booked to the
-    general ledger, and on a MODELLED account (ruling **R-FO**) its counter leg
-    is ``unrealized_change``, not ``anchor_equity``.  A transfer therefore
-    becomes market performance that never unwinds.  Measured on a fixture: a
+    second time.  On an account a typed balance only checks (ruling#5020)
+    nothing ever heals it.  On the others the next assertion RESETS to what the
+    owner declared, so the rendered balance heals -- but the correction that
+    heals it is booked to the general ledger, and on a MODELLED account (ruling
+    **R-FO**) its counter leg is ``unrealized_change``, not ``anchor_equity``.
+    A transfer therefore becomes market performance that never unwinds.  Measured on a fixture: a
     Roth declared ``$1,000.00`` with a ``$1,000.00`` pre-opening transfer
     reports ``$850.00`` of unrealized change against a real ``$150.00``.
 
@@ -170,8 +171,8 @@ def reject_movement_before_books_open(
         day: The civil day the movement's cash moved.
         remedy: What the act's own door offers beside restating the opening, a
             sentence said last: a payment's, on a card
-            (``transaction_service._card_day.past_the_opening``).  Empty where
-            the door has none.
+            (``transaction_service._card_day.past_the_opening``), or a transfer's
+            (``status_seam._side``).  Empty where the door has none.
 
     Raises:
         ValidationError: When *day* is on or before the day the account's
@@ -202,11 +203,11 @@ def reject_movement_before_books_open(
     # (``opening_service.stage_account_opening``) only ever stages, and BOTH
     # of its entrances emit the row before anything else reads: a
     # restatement's opening INSERT is sent by ``apply_opening_restatement``'s
-    # own commit, the door's next act (the posting reconcile's first query
-    # sent it, statement 10 after the INSERT's 9, measured 2026-09-29, until
-    # task#3076 deleted that re-sync), and an origination's is
-    # statement 4 of ``create_account``, sent through the autoflush of
-    # ``stage_anchor_true_up``'s first read,
+    # own flush, the door's next act (its commit until finding#4882, and the
+    # posting reconcile's first query, statement 10 after the INSERT's 9,
+    # measured 2026-09-29, until task#3076 deleted that re-sync), and an
+    # origination's is statement 4 of ``create_account``, sent through the
+    # autoflush of ``stage_anchor_true_up``'s first read,
     # ``cash_ledger.governing_anchor``, at 5 (measured 2026-09-29, statement
     # by statement).  *That read sends it since plan
     # step ``balance:X-bn`` deleted ``stage_anchor_true_up``'s advisory-lock
@@ -220,14 +221,18 @@ def reject_movement_before_books_open(
     # so no pending terms row can hide from this read.
     with db.session.no_autoflush:
         start = required_books_start(account_id)
-    if books_hold(start.opened_on, day):
-        return
-    refusal = _movement_refusal(start, day)
+        if books_hold(start.opened_on, day):
+            return
+        name = db.session.get(Account, account_id).name
+    refusal = _movement_refusal(name, start, day)
     raise ValidationError(f"{refusal}  {remedy}" if remedy else refusal)
 
 
-def _movement_refusal(start: BooksStart, day: date) -> str:
+def _movement_refusal(name: str, start: BooksStart, day: date) -> str:
     """Return the sentence refusing money moved on *day*, before *start* holds it.
+
+    **It names the account** (finding#3050): a transfer moves money in two, and a tick
+    on one account's list can be refused by the other's opening.
 
     Three sentences because the three starts (:class:`BooksStartKind`) have
     three remedies, and each sentence names the one door that can act on it.
@@ -245,16 +250,17 @@ def _movement_refusal(start: BooksStart, day: date) -> str:
     page, which refuses one (``account_resolver.holds_anchored_cash``).
 
     Args:
+        name: The account's name.
         start: Where the account's books start, which does not hold *day*.
         day: The refused day.
 
     Returns:
-        The refusal, naming both days, and the figure the start holds for an
-        opening the owner can restate and for a loan's terms.
+        The refusal, naming the account and both days, and the figure the start
+        holds for an opening the owner can restate and for a loan's terms.
     """
     if start.kind is BooksStartKind.LOAN_TERMS:
         return (
-            f"Money cannot have moved on {day.isoformat()}: this loan started "
+            f"Money cannot have moved on {day.isoformat()}: {name} started "
             f"on {start.opened_on.isoformat()} owing ${start.figure:,.2f}, and "
             "that is what it owed at the end of its first day -- so anything "
             "that moved by then is already inside it.  Date it after "
@@ -262,7 +268,7 @@ def _movement_refusal(start: BooksStart, day: date) -> str:
         )
     if start.kind is BooksStartKind.LOAN_NOT_SET_UP:
         return (
-            f"Money cannot have moved on {day.isoformat()}: this loan is not "
+            f"Money cannot have moved on {day.isoformat()}: {name} is not "
             f"set up yet, so its books open on {start.opened_on.isoformat()}, "
             "and the balance they open with is the closing balance for that "
             "day -- so anything that moved by then is already inside it.  Set "
@@ -270,12 +276,12 @@ def _movement_refusal(start: BooksStart, day: date) -> str:
             "origination date: its books then start on that day."
         )
     return (
-        f"Money cannot have moved on {day.isoformat()}: this account's books "
+        f"Money cannot have moved on {day.isoformat()}: {name}'s books "
         f"open on {start.opened_on.isoformat()} holding "
         f"${start.figure:,.2f}, and that figure is the closing balance "
         "for its own day -- so anything that moved by then is already inside "
-        "it.  Restate the account's opening to an earlier day if the records "
-        "really do start before it."
+        f"it.  Date it after {start.opened_on.isoformat()}, or restate that "
+        "opening to an earlier day if the records really do start before it."
     )
 
 
@@ -638,7 +644,8 @@ def earliest_assertion_day(account_id: int) -> "date | None":
 
     **Every assertion, not the governing one.**  The rule is about the EARLIEST
     balance the owner has stated, because that is the first one the fold resets
-    at -- a later assertion cannot be the one an opening jumps over first.
+    at, or on checking the first one the records are compared with -- a later
+    assertion cannot be the one an opening jumps over first.
 
     Args:
         account_id: The account whose assertions to bound against.
@@ -653,10 +660,9 @@ def earliest_assertion_day(account_id: int) -> "date | None":
         func.min(AccountAnchorHistory.observed_on)
     ).filter(
         AccountAnchorHistory.account_id == account_id,
-        # The first level the fold RESETS at is the owner's earliest; a bank
-        # placement resets nothing until the flip, so it bounds nothing here
-        # (plan step ``balance:X-bj-1``; the same interim narrowing every
-        # cash reader composes, deleted with the reset).
+        # The bound is the owner's earliest typed balance; a bank placement
+        # is no typed balance, so it bounds nothing here (plan step
+        # ``balance:X-bj-1``; the narrowing every cash reader composes).
         owner_declared_clause(),
     ).scalar()
 
@@ -719,16 +725,15 @@ def reject_books_open_after_an_assertion(account_id: int, day: date) -> None:
     with db.session.no_autoflush:
         first = earliest_assertion_day(account_id)
     # **The same predicate, and here it bounds the books from ABOVE.**  An
-    # assertion is the level the fold RESETS to, so the books must open on or
-    # before it: this refuses exactly where books opening on *first* would
-    # hold a movement on *day*, which is the ``>`` the paragraph above calls
-    # the ordinary case at equality.
+    # assertion is the level the fold RESETS to, or on checking the balance the
+    # records are compared with, and books opened later answer neither.  So they
+    # open on or before it: this refuses exactly where books opening on *first*
+    # would hold a movement on *day*, which is the ``>`` the paragraph above
+    # calls the ordinary case at equality.
     if first is None or not books_hold(first, day):
         return
     raise ValidationError(
         f"These books cannot open on {day.isoformat()}: you have already "
-        f"recorded a balance for this account on {first.isoformat()}, and a "
-        "balance you recorded is what the app folds forward from -- so an "
-        "opening after it would be ignored, and the gap would be reported as "
-        "a gain. Open the books on or before that day."
+        f"recorded a balance for this account on {first.isoformat()}. Open the "
+        "books on or before that day."
     )

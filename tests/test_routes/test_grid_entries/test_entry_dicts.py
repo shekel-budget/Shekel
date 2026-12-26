@@ -257,8 +257,8 @@ class TestBuildEntryListsDict:
 
             data = _lists([txn])[txn.id]
 
-            assert _out_of_period(data) == {outside.id}
-            assert inside.id not in _out_of_period(data)
+            assert _out_of_period(data) == {outside.ref}
+            assert inside.ref not in _out_of_period(data)
 
     def test_a_row_whose_paycheck_the_map_omits_RAISES(
         self, app, seed_user, seed_periods_today,

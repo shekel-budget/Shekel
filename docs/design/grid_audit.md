@@ -217,3 +217,48 @@ window as drawn.
 **The card opens under the top bar.** The bar is stuck to the window's top and drawn over the card,
 so a card too tall for the room above its cell hid its title and its close button. In
 `grid_edit.js`, `popoverTopLimit` is the one limit, for where the card starts and how tall it is.
+
+## The Due Date box (step#6885, 2026-12-25): the audit and Loop A
+
+Read on the app at `18493a2fc`, over a copy of production made the same day. No planned one-time
+item there was given a date, so each of their cards shows a day nobody gave in a box that looks
+typed in.
+
+| Surface | What it shows | What it should say | Verdict |
+|---|---|---|---|
+| Card of a one-time bill or income (`_transaction_full_edit.html`), no date given | The box holds its paycheck's first day, as if it had been given | That no date was given, and the day it shows as due | Replace |
+| The same card, a date given | The date, in a box that may not be emptied | The date, in a box that may, but for a bill on a card whose day has come (ruling#2976) | Extend |
+| Card of a one-time transfer (`_transfer_full_edit.html`) | The same two, word for word | The same as the bill's | Replace, extend |
+| The line under the item's name ("Due 12/31") | The day it shows as due | The same: it answers "when", and the box answers "did I say so" | Leave |
+| Card of a repeating item | The date as text, and that the repeat sets it | The same | Leave |
+| Card of a repeating item a move re-dated on a card (ruling#2991) | The date, in a box that may not be emptied | The same: empty, it would show its paycheck's day and not its repeat's | Leave |
+| Paid and cancelled cards (`_paid_item_macros.html`, `_cancelled_item_macros.html`) | The day as a fact, with no box | The same | Leave |
+| The forms that add an item | No due date box | The same | Leave |
+| The grid cell's caption (`grid_view_service.due_captions_by_key`) | The due day where it is not the paycheck's own | The same: a day that says nothing new stays quiet, given or not | Leave |
+
+**Josh's picks (ruling#7006):** the words beside the box's name, small, only where no date was given
+("none given, shows as due Dec 31"); a date is taken back by emptying the box, with no button and no
+words saying so.
+
+## The balance you type for Checking (step#1226, 2026-12-25): the audit and Loop A
+
+Typing a balance for Checking stopped changing what Checking holds: it is now a check of the records
+against the bank (ruling#5020). Read on the app over a copy of production, before and after a
+balance is typed, on every screen that showed one. The same is true of savings whose interest is not
+estimated; a credit card, and an account whose growth is estimated, are still set by what is typed.
+
+| Surface | What it said | What it should say | Verdict |
+|---|---|---|---|
+| Grid, the figure at its head (`_anchor_edit.html`) | The last balance typed, as "Checking Balance, as of" its day | What the bank should show right now, to the cent, and how the last check came out (`_checked_balance.html`) | Replace |
+| Grid, the box that figure opens | The last balance typed | What the bank should show, so Enter says it matches | Replace |
+| Grid, the "Book vs bank" row | What each typed balance moved Checking by | Nothing: it moves none | Gone on Checking |
+| Dashboard, the line under the balance | "last updated" and a day | How the last check came out | Replace |
+| Checking page, the line under the balance | "anchored" and a day | The same line as the grid's | Replace |
+| Checking page, the difference | An "outstanding difference" from the records, whatever had been imported since | "Does your bank agree?", until a bank file made since covers the day (`_does_your_bank_agree.html`) | Replace |
+| Checking page, the balances typed | Each beside the ledger and its correction | The day and the figure | Trim |
+| Bank comparison (`statement_agreement.html`) | A "You corrected" column | Nothing: it could only be zero | Remove |
+| The message after a save | "Balance recorded" | Whether the bank and the records match, and by how much if they do not (`_bank_check_toast.html`) | Replace |
+
+**Josh's picks (ruling#7035, ruling#7032):** the grid's figure is what the bank should show right
+now; the dashboard says when the two differ; the Checking page, the save message and the bank
+comparison as in the mockup. One service answers all of them, `app/services/bank_check.py`.

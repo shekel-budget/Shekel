@@ -315,6 +315,7 @@ class TestAChangeEnteredAfterFromAnEarlierDay:
         apply_opening_restatement(account=card, opening=BooksOpening(
             opened.opened_on, opened.opening_equity, rewards=Decimal("0.00"),
         ))
+        db.session.commit()
         for amount, on in (
             ("1200.00", date(2026, 1, 10)), ("1200.00", date(2026, 1, 20)),
             ("2000.00", date(2026, 4, 28)),

@@ -25,6 +25,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
 from tests._cards import add_card_with_its_payoff
+from tests._events import Kind, event_of, events_of
 from tests._form_controls import press
 from tests._test_helpers import (
     add_txn,
@@ -95,14 +96,14 @@ class World:
         Its payment goes with the undo (step#6229), which is held here.
         """
         db.session.refresh(row)
-        assert len(row.entries) == 1
+        assert event_of(row).kind is Kind.PAYMENT
         response = self.client.patch(f"/transactions/{row.id}", data={
             "status_id": str(ref_cache.status_id(StatusEnum.PROJECTED)),
             "version_id": str(row.version_id),
         })
         assert response.status_code == 200, response.get_data(as_text=True)[:500]
         db.session.refresh(row)
-        assert row.entries == []
+        assert not events_of(row)
 
     def post(self, url, **data) -> None:
         """POST *data* to *url* and require the door to take it."""

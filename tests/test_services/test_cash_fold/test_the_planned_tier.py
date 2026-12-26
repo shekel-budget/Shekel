@@ -13,6 +13,7 @@ from app.services.balance_at._cash_fold import assembled_fold
 from app.services.pay_calendar import calendar_for
 from tests._events import bought
 from tests._test_helpers import (
+    make_its_typed_balance_set_it,
     rhythm_of,
     add_txn,
     append_balance_assertion,
@@ -59,7 +60,8 @@ class TestThePlannedTier:
         answers $2,932.41 forever, which is exactly this test's 04-02 value
         carried forward.
         """
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         as_of = date(2026, 4, 2)
         with today_is(as_of):
             _opened_at(account, _instant(2026, 1, 1))
@@ -233,7 +235,8 @@ class TestThePlannedTier:
         bounds and named that fixture, which is why the SCENARIO moved back
         rather than the assertion moving further out.
         """
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         _opened_at(account, _instant(2026, 3, 19))
         txn = create_envelope_txn(
             seed_user, db.session, seed_periods[6], "Groceries",
@@ -297,7 +300,8 @@ class TestThePlannedTier:
         floor, and this test is what fails if a window is ever re-introduced:
         restoring it answers $800.00 here.
         """
-        account, scenario = seed_user["account"], seed_user["scenario"]
+        account = make_its_typed_balance_set_it(seed_user["account"])
+        scenario = seed_user["scenario"]
         _opened_at(account, _instant(2026, 3, 19))
         txn = create_envelope_txn(
             seed_user, db.session, seed_periods[6], "Groceries",

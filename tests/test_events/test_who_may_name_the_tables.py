@@ -3,8 +3,9 @@
 ``budget.transaction_entries``, the statement-match tables and the settle day on a bill's row
 are being replaced (step#6236, step#6237).  A test that names them breaks with them, so tests
 say what moved through :mod:`tests._events`.  ``still_name_the_tables.txt`` holds the files that
-do not yet, and those that stay because the storage is what they test.  A new file is refused,
-and so is a line whose file no longer needs it.  **step#6237 deletes this module and the list.**
+stay, each with its reason, such as a test of the storage itself or a fact no word here says.
+A new file is refused, and so are a line with no reason and one whose file no longer needs it.
+**step#6237 deletes this module and the list.**
 
 **What counts as naming them** (two Decisions on step#6463): a model, a table or a column that
 a file imports, reads off something, passes by name, or spells in a string or in SQL, where a
@@ -62,7 +63,6 @@ _INSTEAD = {
     "income_movements": _WHAT_MOVED,
     "expense_transfer_id": _WHAT_MOVED,
     "income_transfer_id": _WHAT_MOVED,
-    "purchase_row": _WHAT_MOVED,
     ".settled_on": _WHICH_DAY,
     ".purchased_on": _WHICH_DAY,
     "settled_day_basis_id": _WHICH_DAY,
@@ -163,6 +163,13 @@ def _listed(text: str) -> list[str]:
     return [line.partition(":")[0] for line in lines if line and not line.startswith("#")]
 
 
+def _with_no_reason(text: str) -> list[str]:
+    """The files *text* lists without saying why."""
+    return [
+        path for path in _listed(text) if not re.search(rf"^{re.escape(path)}: \S", text, re.M)
+    ]
+
+
 def _refusals(naming: dict[str, dict[str, int]], listed: list[str]) -> list[str]:
     """What is wrong between the files that name the tables and the files that may."""
     refused = []
@@ -177,8 +184,9 @@ def _refusals(naming: dict[str, dict[str, int]], listed: list[str]) -> list[str]
             "  The words are in tests/_events/ and the day builders in tests/_test_helpers/. "
             f"{_LIST} only gets shorter. A line may be added for text split out of a listed "
             "file, for a test whose subject is the storage itself (a constraint, a trigger, a "
-            "migration), or for a value of the app's own that shares a name. Write which after "
-            "the path and a colon."
+            "migration), for a fact the package has no word for (the day an envelope was closed), "
+            "or for a value of the app's own that shares a name. Write which after the path and a "
+            "colon."
         )
     refused += [
         f"{path} is on {_LIST} and names none of the tables: take its line off."
@@ -218,6 +226,10 @@ class TestThisTree:
     def test_the_list_is_in_order_and_holds_each_file_once(self, listed):
         """So taking one line off takes the file off."""
         assert listed == sorted(set(listed))
+
+    def test_every_line_says_why_its_file_stays(self):
+        """A line with no reason would be a file still to convert."""
+        assert not _with_no_reason((REPO_ROOT / _LIST).read_text(encoding="utf-8"))
 
 
 class TestItFires:
@@ -279,6 +291,12 @@ class TestItFires:
         assert _refusals(naming, [*listed, gone]) == [
             f"{gone} is on {_LIST} and names none of the tables: take its line off."
         ]
+
+    def test_on_a_line_with_no_reason(self):
+        """The path alone, and the path with nothing after its colon."""
+        text = "# why\ntests/a.py: tests a key\ntests/b.py\ntests/c.py: \ntests/d.py:\n"
+
+        assert _with_no_reason(text) == ["tests/b.py", "tests/c.py", "tests/d.py"]
 
 
 @pytest.mark.parametrize("source", [

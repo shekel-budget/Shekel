@@ -82,11 +82,14 @@ no test suite.
      harm is there until then, so the mend stays.
    - Look for M in the whole list, by its subject, not in your batch alone. Where your step is the
      lowest itself, its evidence names the others.
+   - One "asked for by Josh" is M itself, whatever its number; of two of his, the lower.
 3. **Adds nothing** (ruling#6911): nobody would meet what it mends, and neither Josh, his wife nor a
    session would be better off with it built. Trace the sentence CLAUDE.md rule 4 asks for, who
    meets it, doing what, and what they then see, lose or pay, in the code and in the records of what
    they do; the card's own claim is not evidence. It is never wrong money, nor a security hole, that
-   the app lets somebody reach. A safeguard goes by ruling#6809: it stays where it gives a money
+   the app lets somebody reach: that they have never done it is no ground to drop one, and it stays,
+   for the sub-goal that keeps production right, its text opening with who would reach it (CLAUDE.md
+   rule 4, ruling#7103). A safeguard goes by ruling#6809: it stays where it gives a money
    calculation its one home or closes a gap in the one that is there.
 4. **Sub-goal L**: some of L's words are false until it is built. Where that is so of several, L is
    the first of them in Josh's order, his goals' rank and then his order in each, since he cannot
@@ -101,8 +104,8 @@ no test suite.
      or current, so it serves that sub-goal, and the reason says what it waits for.
    - That a step of L needs this one does not make it L's: `quill next` hands out what a step needs
      ahead of it, whatever it serves.
-   - A sub-goal's words mean what the rulings and documents on it say: the checkers of Fences made
-     unnecessary are every fence of `docs/audits/fence_census_2026-10-11.md`.
+   - A sub-goal's words mean what the rulings on it say: building and releasing "even when GitHub is
+     down or blocks me" is the whole move off GitHub, step#4358 with its pieces (ruling#6882).
 5. **The Backlog**: every open sub-goal of a goal, active or proposed, can be ticked without it, and
    it is worth building all the same. The reason says what the step is for, so that a later sub-goal
    can find it.
@@ -125,6 +128,13 @@ When he has closed that goal, or ticked or struck out that sub-goal, it is liste
 Josh", and is judged like any other. A step or a piece he put back after a drop, which
 `quill unsorted` says beneath it was "put back" and "by Josh", is one he wants kept, with each step
 that came back with it: none is dropped again until he says so.
+
+**A step "asked for by Josh"** in `quill unsorted` is one he added himself, and `quill show` prints
+his own words above its spec, or alone while it has none. It is judged by those words, and never
+adds nothing. No spec is written for it here: the session that builds it writes one. One he also put
+in its goal himself is sorted already, and is still read once, for the verdict Repeat alone, by the
+first run whose list holds it: one `quill show` says he added after the last finished run read its
+list, the time of that folder's `unsorted.txt`, never of its `finished`.
 
 **A step only Josh can judge**, because which sub-goal it serves, or whether to build it at all,
 turns on what his money means or what he wants, stays where it is, and its reason begins "Waits on
@@ -175,14 +185,16 @@ lose:
   (`git ls-remote --heads origin 'released/N/*'`);
 - open pieces or open tasks;
 - a ruling or a question it owns;
-- Urgent.
+- Urgent;
+- that Josh asked for it.
 
 Then one of these:
 
 - **None holds any.** The one that already asks all the others do stays; where none does, the lowest
   number.
 - **One does.** That one stays.
-- **The one that stays is claimed, or a second one holds something too.** Nothing is dropped. Each
+- **The one that stays is claimed, or a second one holds something too.** Nothing is dropped. The
+  one that stays is then the one claimed, else the one Josh asked for, else the lowest number. Each
   of the others is made to need the one that stays (`quill block step#L --by step#S`), so it waits.
   It is placed like any step, and a later run finds it finished.
 
@@ -197,12 +209,17 @@ In the first two, before each other step (L) goes, the one that stays (S) takes 
   would fix it where S is split;
 - each label S lacks goes to S.
 
+Where S is one Josh asked for that has no spec yet, L's text becomes its spec whole, by
+`quill edit`, which leaves his words above it, and L's Effort goes with it (`quill effort`).
+
 Then `quill drop step#L --why "..."`, naming S and saying that nothing of L is left.
 
 **A finished step** is dropped with the file and line or the commit as its reason. What waits on it
 waits for nothing, so each such need is removed. Each open finding it owns is dropped if it is
 proved fixed too, else handed on. One that is Urgent, is claimed or has released work is not
-dropped: it is placed where it is, and the report names it.
+dropped: it is placed where it is, and the report names it. One Josh asked for is dropped once he
+says so (`quill drop step#N --josh --why "..."`): ask him with the page below, saying what does what
+he asked for and where he can see it, and place it until he answers.
 
 **A step that adds nothing** is dropped once Josh has seen it, since he can put back only a drop he
 knows of: one page in his own browser, grouped by subject, one sentence a step saying what it would
@@ -270,6 +287,8 @@ you sort too, and `quill goals` marks no sub-goal "(no open step)". Write the re
 - each goal proposed, in a sentence, and that he accepts it or sets it aside on the board's
   Direction page;
 - the largest groups of steps that fit no goal, in one sentence;
+- each step he asked for himself: the goal it went to, or that it is in the Backlog, where he can
+  pick a goal for one he wants sooner, or the step it waits behind;
 - each step a ruling of his keeps where its own words do not fit, and the sub-goal they fit;
 - each step that waits for a date or a paper, and what for: a pause until then is his to set.
 

@@ -44,6 +44,7 @@ from app.routes._commit_helpers import (
 from app.routes._redirect_target import RedirectTarget
 from app.routes._transfer_lifecycle import archive_transfer_definition
 from app.routes.accounts._bp import accounts_bp
+from app.routes.accounts._type_change import balances_held, say_what_moved
 from app.routes.accounts.opening import books_opening_context
 from app.services import (
     account_service,
@@ -224,6 +225,18 @@ def _settle_retype_payoff(account, data):
         data.get("name", account.name),
         becoming=account,
     )
+
+
+def _write_fields(account, data):
+    """Write each submitted field the update door may write back to *account*.
+
+    Args:
+        account: The owned account being saved.
+        data: The update payload, every gate passed.
+    """
+    for field, value in data.items():
+        if field in _ACCOUNT_UPDATE_FIELDS:
+            setattr(account, field, value)
 
 
 def _setup_redirect_url(account, kind):
@@ -486,12 +499,11 @@ def update_account(account_id):
     # gateway keeps the route's return count below Pylint's R0911
     # limit after the C-28 multi-tenant guard was added.
     # The pass the validation reads, the ledger's re-type question among it, on
-    # the owner's day; the payment a re-type into a card makes reads its own,
-    # built after the write (``_reconcile_type_effects``).
-    data, failure = _validate_update_account(
-        account, request.form,
-        BalanceContext.build(current_user.id, as_of=display_today()),
-    )
+    # the owner's day, and what the account holds before a re-type with it; the
+    # payment a re-type into a card makes reads its own, built after the write
+    # (``_reconcile_type_effects``).
+    before_the_write = BalanceContext.build(current_user.id, as_of=display_today())
+    data, failure = _validate_update_account(account, request.form, before_the_write)
     if failure is not None:
         flash(failure[0], failure[1])
         return redirect(url_for("accounts.edit_account", account_id=account_id))
@@ -505,11 +517,11 @@ def update_account(account_id):
         flash(str(exc), "warning")
         return redirect(url_for("accounts.edit_account", account_id=account_id))
 
-    old_type_id = account.account_type_id
-    for field, value in data.items():
-        if field in _ACCOUNT_UPDATE_FIELDS:
-            setattr(account, field, value)
-    type_changed = account.account_type_id != old_type_id
+    type_changed = (
+        data.get("account_type_id", account.account_type_id) != account.account_type_id
+    )
+    held = balances_held([account], before_the_write) if type_changed else {}
+    _write_fields(account, data)
 
     # The side effects run inside a stale-race guard, as the commit does,
     # because the type step below flushes the pending Account mutation -- the
@@ -620,4 +632,5 @@ def update_account(account_id):
 
     logger.info("Updated account: %s (id=%d)", account.name, account.id)
     flash(f"Account '{account.name}' updated.", "success")
+    say_what_moved([account], held)
     return redirect(url_for("savings.dashboard"))

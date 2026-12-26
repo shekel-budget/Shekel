@@ -21,9 +21,8 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.services import transaction_service
-from tests._events import bought
+from tests._events import bought, event
 from tests._test_helpers import add_txn, create_account_via_service
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_row_with_no_date import _held_at
@@ -149,13 +148,19 @@ class TestTheBalanceForm:
         assert "ticked as posted by this day, $55.00, count on top" in words
 
     def test_checking_names_none(self, auth_client, seed_user, seed_periods):
-        """$55.00 bought from checking and not posted: no line about counting on top."""
+        """$55.00 bought from checking and not posted: no line about counting on top.
+
+        The available balance typed there has it out already, 1,000 - 55 = $945.00, so
+        the records leave it out too (step#1226's Decision).  It checks the records, so
+        the form says whether the two match (ruling#7032).
+        """
         row = _envelope(seed_user, seed_periods[1], "500.00")
         bought(row, Decimal("55.00"), _JAN_18)
         db.session.commit()
-        words = _words(_preview(auth_client, seed_user["account"], _JAN_20, "1000.00"))
+        words = _words(_preview(auth_client, seed_user["account"], _JAN_20, "945.00"))
 
-        assert "your records agree with this balance" in words
+        assert "Your records $945.00 You typed $945.00 Difference $0.00" in words
+        assert "They match." in words
         assert "count on top" not in words
 
 
@@ -241,7 +246,7 @@ class TestTheCardsList:
             "card's statement. No purchase made by then is waiting to be ticked."
         ) in words
         assert "held back" not in words
-        assert db.session.get(TransactionEntry, purchase.ref).settled_on == _JAN_18
+        assert event(purchase.ref).side.bank_day.day == _JAN_18
 
     def test_checking_keeps_its_words(
         self, auth_client, seed_user, seed_periods,

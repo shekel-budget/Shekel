@@ -92,7 +92,7 @@ compared, and no span holding one could reconcile.
 **They run on to the books' last record where that is LATER** (plan step
 ``balance:X-bk-2``, step#1192; finding **BAL-651**, ruling#2346,
 ruling#2399 and ruling#2400): the last declared day, or the books' last RECORD --
-a settled row or a true-up
+a settled row, a true-up, or on a card a bill counted from its date, marked or not
 (:func:`~app.services.balance_at.cash_last_record_on`) -- and never past the
 reader's NOW.  *They stopped at the bank's own record until then*, so a
 record made after every statement was never drawn, the Reconcile page's hero
@@ -406,7 +406,8 @@ class BankAgreement:
             too.  Never ``None``: an account's fold cannot be built without
             its opening.
         last_record_on: The latest day on or before the reader's NOW the
-            books hold a record -- a settled row or a true-up
+            books hold a record -- a settled row, a true-up, or on a card a
+            bill counted from its date
             (:func:`~app.services.balance_at.cash_last_record_on`) -- or
             ``None`` where they hold none.  The drawn days run to it when it
             is later than the bank's record (finding **BAL-651**), and the

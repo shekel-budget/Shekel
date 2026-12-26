@@ -3,6 +3,8 @@
 from datetime import date as _real_date
 from decimal import Decimal
 
+from sqlalchemy.orm import object_session
+
 from ._anchors import open_books_before_the_first_assertion
 
 
@@ -317,6 +319,36 @@ def create_account_of_type(
     # two left every caller that wanted a dated assertion with books it could
     # not record against.
     open_books_before_the_first_assertion(db_session, account)
+    return account
+
+
+def make_its_typed_balance_set_it(account):
+    """Make *account* savings whose interest is estimated, whose typed balance SETS it.
+
+    For a case about what a typed balance does to an account it sets
+    (``account_projection.typed_balance_sets_it``): the seeded Checking's is a check
+    since step#1226 (ruling#5020) and books nothing.  Checking and an HYSA share one
+    cash fold and one replay, so the account keeps its records, its books and every
+    figure the case works by hand.  No rate is recorded, so nothing accrues.
+
+    Args:
+        account: The account, attached to a session.  Committed in it, because a case
+            holding the seeded account often reads through another.
+
+    Returns:
+        *account*.
+    """
+    # Pylint: ``import-outside-toplevel`` -- this module imports no app symbol at
+    # top level, its collection-time-safety convention.
+    # pylint: disable=import-outside-toplevel
+    from app.models.ref import AccountType
+
+    session = object_session(account)
+    account.account_type_id = (
+        session.query(AccountType).filter_by(name="HYSA").one().id
+    )
+    session.commit()
+    session.expire(account, ["account_type"])
     return account
 
 

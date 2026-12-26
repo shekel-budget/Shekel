@@ -248,8 +248,8 @@ class TestEditTemplatesEmitVersionPin:
                 seed_user, seed_periods[0],
             )
             entry = _make_entry(txn.id)
-            entry_id = entry.id
-            v = entry.version_id
+            entry_id = entry.ref
+            v = entry.record.version
 
             response = auth_client.get(
                 f"/transactions/{txn.id}/entries?editing={entry_id}",

@@ -1,0 +1,4 @@
+{# What a request flashed and nothing else, for an answer that joins the page's own
+   messages (`error_fragments.refused_with_a_message`). #}
+{% from "_flash_toasts.html" import flash_toasts %}
+{{ flash_toasts(auto_show=true) }}

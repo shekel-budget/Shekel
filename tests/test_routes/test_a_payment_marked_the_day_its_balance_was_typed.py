@@ -4,7 +4,7 @@ Shekel Budget App -- a payment marked paid on the day the card's balance was typ
 Plan step **credit_card:CC-6**, its task#5093.  A balance typed for the card closes its
 own day, so the dates alone put a payment sent after it, that same day, inside it: the card
 went on owing the money and the next payment asked for it again.  The payment now names the
-last balance it is not in (``Transfer.after_balance_id``).
+last balance it is not in.
 
 **The one example.**  Checking opens at $1,000.00.  $800.00 is bought on the card Jan 3 and
 its payoff repeats each payday: Jan 16, Jan 30.  On Jan 17 the card's website says $800.00 and
@@ -38,8 +38,9 @@ from app.services.balance_at import (
     records_balance_at,
 )
 from app.services.transfer_service import SideDay
-from tests._events import shown
+from tests._events import events_of, shown
 from tests._test_helpers import an_entered_day, create_account_via_service, typed
+from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import _not_yet_in
 from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of, _save
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_services.test_card_payment_follows_what_is_owed import (
@@ -173,7 +174,7 @@ class TestThePayoffStaysPaid:
         row, balance = _marked(client, card, payoff)
 
         assert _ends_at(seed_user, card, payoff) == _CLEARED
-        assert row.after_balance_id == balance
+        assert _not_yet_in(row, card) == balance
         assert {day for day, *_ in _sides(row).values()} == {_JAN_17}
 
     def test_marked_the_next_day_it_reads_the_same(self, seed_user, card, payoff):
@@ -193,7 +194,7 @@ class TestThePayoffStaysPaid:
         _true_up(card, "800.00", _JAN_10)
         _paid(client, row)
 
-        assert row.after_balance_id is None
+        assert _not_yet_in(row, card) is None
         assert _ends_at(seed_user, card, payoff) == _CLEARED
         assert _sides(row)[card.id][0] == _JAN_16
 
@@ -203,7 +204,7 @@ class TestThePayoffStaysPaid:
         db.session.expire_all()
         ctx = BalanceContext.build(seed_user["user"].id, as_of=_JAN_17)
         books = card_books(card, ctx)
-        walk = cash_ledger.walk_cash_ledger(card.id, seed_user["scenario"].id)
+        walk = cash_ledger.walk_cash_ledger(card, seed_user["scenario"].id)
 
         steps = [
             *((item.day, item.net) for item in books.on_their_dates),
@@ -234,7 +235,7 @@ class TestALaterChangeKeepsIt:
         assert _ends_at(seed_user, card, payoff) == (
             min(_CLEARED[0], _CLEARED[0] + owed), owed, max(owed, _ZERO),
         )
-        assert row.after_balance_id == balance
+        assert _not_yet_in(row, card) == balance
 
     def test_undone_and_paid_again(self, client, seed_user, card, payoff):
         """$790.00 typed, back to Projected, Paid again: the $800.00 asked, nothing owed.
@@ -254,7 +255,7 @@ class TestALaterChangeKeepsIt:
 
         _paid(client, row)
         assert _ends_at(seed_user, card, payoff) == _CLEARED
-        assert row.after_balance_id == balance
+        assert _not_yet_in(row, card) == balance
 
     def test_reverted_and_typed_over_the_plan_reads_it_too(
         self, client, seed_user, card, payoff,
@@ -364,7 +365,7 @@ class TestALaterChangeKeepsIt:
             db.session.commit()
             assert _ends_at(seed_user, card, payoff, as_of=_JAN_20) == _CLEARED
         db.session.refresh(row)
-        assert row.after_balance_id == balance
+        assert _not_yet_in(row, card) == balance
         assert _sides(row)[card.id][0] == counted
 
     def test_a_day_typed_before_the_balance_puts_it_inside(
@@ -379,7 +380,7 @@ class TestALaterChangeKeepsIt:
         _type_its_day(row, row.from_account_id, _JAN_16)
         db.session.refresh(row)
 
-        assert row.after_balance_id is None
+        assert _not_yet_in(row, card) is None
         assert _ends_at(seed_user, card, payoff) == _STILL_OWED
 
     def test_closed_at_zero_it_names_none(self, client, seed_user, card, payoff):
@@ -387,7 +388,7 @@ class TestALaterChangeKeepsIt:
         row, _ = _marked(client, card, payoff)
         _saved(client, row, settled_amount="0.00")
 
-        assert row.after_balance_id is None
+        assert (events_of(row), row.after_balance_id) == ((), None)
         assert _ends_at(seed_user, card, payoff) == (
             Decimal("200.00"), Decimal("800.00"), Decimal("800.00"),
         )
@@ -407,7 +408,7 @@ class TestThePlanSaysWhichPaymentsComeAfter:
 
         checking, held = _balances(seed_user, card, _JAN_17, _JAN_17)
         assert (checking, -held) == (Decimal("800.00"), Decimal("600.00"))
-        assert extra.after_balance_id == balance
+        assert _not_yet_in(extra, card) == balance
 
     def test_one_dated_the_balances_day_is_inside_it(
         self, seed_user, seed_periods, card,
@@ -426,7 +427,7 @@ class TestThePlanSaysWhichPaymentsComeAfter:
 
         checking, held = _balances(seed_user, card, _JAN_17, _JAN_17)
         assert (checking, -held) == (Decimal("800.00"), Decimal("800.00"))
-        assert extra.after_balance_id is None
+        assert _not_yet_in(extra, card) is None
 
     @pytest.mark.parametrize("day,owes,next_asks", [
         (_JAN_20, _ZERO, _ZERO),
@@ -460,7 +461,7 @@ class TestThePlanSaysWhichPaymentsComeAfter:
         assert _tick(_statement(seed_user, card), transfers={row.id}) == 1
         db.session.refresh(row)
 
-        assert row.after_balance_id is None
+        assert _not_yet_in(row, card) is None
         assert _ends_at(seed_user, card, payoff) == _STILL_OWED
 
     def test_the_cards_own_bank_line_names_it(self, seed_user, card, payoff):
@@ -475,7 +476,7 @@ class TestThePlanSaysWhichPaymentsComeAfter:
         db.session.commit()
         db.session.refresh(row)
 
-        assert row.after_balance_id == balance
+        assert _not_yet_in(row, card) == balance
         assert _ends_at(seed_user, card, payoff) == _CLEARED
 
 

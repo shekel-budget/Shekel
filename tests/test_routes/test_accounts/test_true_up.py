@@ -8,7 +8,7 @@ import pytest
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.utils.dates import display_today
-from tests._test_helpers import current_pay_period
+from tests._test_helpers import create_hysa_account, current_pay_period
 from app.models.ref import AccountType
 from app.services import cash_ledger, pay_period_service
 
@@ -209,7 +209,7 @@ class TestTrueUp:
     )
     def test_the_as_of_snippet_goes_to_the_grid_and_only_the_grid(
         self, app, auth_client, seed_user, seed_periods_today, revert, expected,
-    ):
+    ):  # pylint: disable=too-many-arguments
         """The out-of-band "as of" caption update is the GRID's alone.
 
         **One rule, no per-surface exception list** (plan step X-f1e3): an
@@ -234,9 +234,15 @@ class TestTrueUp:
         The dashboard case is the one this parametrization exists for: with
         the two original tests covering only ``accounts`` and the default, a
         regression that re-emitted the snippet for the dashboard passed.
+
+        On savings whose interest is estimated, where a balance typed is the
+        balance: an account it only checks says its day in the cell itself
+        (ruling#7035, ``test_a_check_against_the_bank.py``).
         """
         with app.app_context():
-            acct_id = seed_user["account"].id
+            acct_id = create_hysa_account(
+                seed_user, db.session, seed_periods_today[0], Decimal("1000.00"),
+            ).id
             url = f"/accounts/{acct_id}/true-up"
             if revert is not None:
                 url = f"{url}?revert={revert}"

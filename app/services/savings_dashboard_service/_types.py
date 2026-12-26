@@ -23,6 +23,7 @@ from app.models.escrow_line import EscrowLine
 from app.models.interest_params import InterestParams
 from app.models.investment_params import InvestmentParams
 from app.models.loan_params import LoanParams
+from app.services.account_projection import typed_balance_sets_it
 from app.services.balance_at import LoanFigures
 from app.services.balance_at import BalanceContext
 from app.services.card_figures import CardNextPayment, CreditUsed
@@ -280,7 +281,7 @@ class CardDetail:
         next_payment: The card's next payment
             (:func:`app.services.card_figures.next_payment`), the Recurring
             page's row at its figure; ``None`` for a card no payment names and
-            for one with no row dated from the pass's day on, whose tile draws
+            for one whose payment has none to come, whose tile draws
             no payment line.
     """
 
@@ -523,6 +524,19 @@ class AccountProjection:  # pylint: disable=too-many-instance-attributes
         return self.category is AcctCategoryEnum.LIABILITY
 
     @property
+    def only_checked(self) -> bool:
+        """Whether a balance typed for this account only checks its records.
+
+        Ruling#5020, by the one predicate that says so
+        (:func:`app.services.account_projection.typed_balance_sets_it`).  The tile then
+        asks what the bank shows, since what is typed there moves nothing.
+
+        Returns:
+            ``True`` on checking, and on savings whose interest is not estimated.
+        """
+        return not typed_balance_sets_it(self.account)
+
+    @property
     def owed(self) -> Decimal:
         """What the account OWES today: :func:`~app.services.liability_sign.owed` of its balance.
 
@@ -577,53 +591,37 @@ class AccountProjection:  # pylint: disable=too-many-instance-attributes
 
 @dataclass(frozen=True)
 class ArchivedAccount:
-    """One archived NON-DEBT account's drawer row: the account and its last anchor.
+    """One archived NON-DEBT account's drawer row: the account and its last balance.
 
     What :func:`.._data._load_archived_accounts` returns for an account that is
     not a liability; an archived DEBT is an :class:`ArchivedDebt` (ruling
     **R-CC67**).  With it, the ONLY per-account shapes on this page that are not
     an :class:`AccountProjection` -- deliberately, because an archived account
-    receives no projection: no engine call, no goal calculation, and for this
-    kind no seam read.  It is history.
+    receives no projection: no engine call and no goal calculation.  It is
+    history.
 
-    **The figure is named for what it IS** (plan step X-w2, ruling R-CH, finding
-    N-114).  It was an untyped ``{account, current_balance}`` dict, and
-    ``current_balance`` is what :class:`AccountProjection` calls the
-    SEAM-DERIVED balance every live tile renders.  This is not that: it is the
-    account's latest balance ASSERTION, read straight from
-    ``account_anchor_history`` via
-    :func:`app.services.cash_ledger.resolve_anchor`, and for an amortizing loan
-    it is not a balance at all --
-    :class:`~app.services.cash_anchor_service.AmortizingAccountAnchorError` says so in
-    terms (a loan's balance is ledger-derived) and a loan true-up appends a
-    ledger event that never becomes a cash assertion.  Two different facts under
-    one key on one page is the shape this arc keeps finding; the key now says
-    which one this is.
+    **Which balance is last turns on what a typed one is** (ruling#5020).  Where it
+    sets the account's balance, it is the last one typed, read straight from
+    ``account_anchor_history``, and the balance estimated since is left out.  Where it
+    only checks the account (checking, and savings whose interest is not estimated) the
+    account's records are its balance, and its row shows what its live tile did.  The
+    name is not :attr:`AccountProjection.current_balance`'s, because the first of those
+    is not a balance as of today (plan step X-w2, ruling R-CH, finding N-114).
 
     **A loan is never this row** (ledger row CC-362, rulings R-CC53 and
-    R-CC67, plan step credit_card:CC-5-5c).  Finding N-103 asked whether the
-    line belonged on a loan at all: the ACTIVE Van Loan's latest cash
-    assertion read ``$0.00`` against ``$15,663.59`` owed at X-w's trace, and
-    on the 2026-09-22 17:06 production dump an archived Mortgage would have
-    read its typed ``$178,103.41`` where it owed ``$176,719.77``.  Every
-    archived liability is an :class:`ArchivedDebt` now, which carries no
-    assertion to render.
+    R-CC67, plan step credit_card:CC-5-5c): every archived liability is an
+    :class:`ArchivedDebt`, which carries no assertion to render.
 
     Attributes:
         account: The archived :class:`~app.models.account.Account`.
-        last_anchor_balance: The account's latest balance ASSERTION -- the last
-            balance the user declared for it, NOT a seam-derived balance.  Every
-            account carries at least an origination assertion (E-19), so
-            it is always a real figure; the ``or Decimal("0.00")`` the loader
-            used to apply could fire only on a genuine ``$0.00`` and return
-            ``$0.00``, and it is the truthiness-on-money shape ruling R-CA
-            deleted eight of.
+        last_balance: The balance its row shows, always a real figure: every
+            account carries at least the balance it was opened with (E-19).
     """
 
     is_debt: ClassVar[bool] = False
 
     account: Account
-    last_anchor_balance: Decimal
+    last_balance: Decimal
 
 
 @dataclass(frozen=True)

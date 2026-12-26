@@ -8,13 +8,15 @@ account's line then matches the same transfer's other side.
 
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import AmountSourceEnum, StatusEnum
 from app.services import statement_match
 from app.services.amount_ownership import derived_ownership
 from app.services.template_amount_service import amount_versions
 from tests._events import BankDay, HowKnown, Match, Plan, made_by, matches
-from tests._test_helpers import transfer_amount
+from tests._test_helpers import make_its_typed_balance_set_it, transfer_amount
 
 from .._builders import a_scope, a_submission, accepted_acts, an_assertion
 from ._helpers import (
@@ -334,13 +336,25 @@ class TestTheBorrowedDayAgainstAStatedBalance:
     5 the transfer is inside day 6's $1,000.00, so Savings reads $1,000.00
     where its bank holds $1,500.00; once Savings' line is matched its side is
     day 7, after the statement, and it reads $1,000.00 + $500.00 = $1,500.00.
+
+    **So it goes on savings whose interest Shekel estimates**, which a stated
+    balance sets.  Where one is only a check (step#1226) the transfer counts
+    from the day it borrowed, and it reads $1,500.00 throughout.
     """
 
+    @pytest.mark.parametrize(("sets_it", "while_borrowed"), [
+        (True, "1000.00"), (False, "1500.00"),
+    ])
     def test_the_other_account_reads_short_until_its_own_line_is_matched(
-        self, app, db, seed_user,
-    ):
-        """$1,000.00 while borrowed, $1,500.00 once Savings' line is matched."""
+        self, app, db, seed_user, sets_it, while_borrowed,
+    ):  # pylint: disable=too-many-arguments
+        """*while_borrowed*, then $1,500.00 once Savings' line is matched.
+
+        Pylint: ``too-many-arguments`` -- the fixtures, and the kind with what it reads.
+        """
         savings = a_savings(seed_user)
+        if sets_it:
+            make_its_typed_balance_set_it(savings)
         an_assertion(
             seed_user, observed_on=a_day(seed_user, 6), balance="1000.00",
             account=savings,
@@ -349,7 +363,7 @@ class TestTheBorrowedDayAgainstAStatedBalance:
         db.session.commit()
         read_on = a_day(seed_user, 8)
 
-        assert balance_of(seed_user, savings, read_on) == Decimal("1000.00")
+        assert balance_of(seed_user, savings, read_on) == Decimal(while_borrowed)
 
         (transfer,) = transfers_of(seed_user)
         theirs = a_line(

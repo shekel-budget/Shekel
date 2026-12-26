@@ -64,6 +64,7 @@ from app.models.transfer import Transfer
 from app.services import status_seam
 from app.services.cash_ledger import CashAnchorFact
 from app.services.match_press import Press
+from app.services.old_card_payment import is_an_old_payment
 from app.services.planned_rows_books import reject_revert_below_the_books
 from app.services.settle_day import recorded_settle_day
 from app.services.state_machine import verify_transition
@@ -73,7 +74,7 @@ from app.services.transfer_service._card_dates import (
     balance_it_came_after,
     balances_without_it,
     pair_card_dates,
-    repeats_on_due_dates,
+    taken_on_its_due_date,
 )
 from app.services.transfer_service._side_days import (
     NO_DAYS,
@@ -213,10 +214,10 @@ def _fallback_day(transfer: Transfer) -> date:
       Pressed before the date, it is today.  Decided under ruling **R-BAL207**,
       revisitable: the card's worked-out scheduled payment and a fixed one set
       up as a plain recurring transfer alike
-      (:func:`~._card_dates.repeats_on_due_dates`).  Any other payment into a
-      card, sent by hand, leaves the paying account on the click day, and the
-      card keeps the payment's own date (:func:`~._side_days.borrowed_day`,
-      **ruling#4906**).
+      (:func:`~._card_dates.taken_on_its_due_date`).  Any other payment into a
+      card, one of these the owner moved among them (step#6885), is sent by hand:
+      it leaves the paying account on the click day, and the card keeps the
+      payment's own date (:func:`~._side_days.borrowed_day`, **ruling#4906**).
       No door shows the day before the press: the popover's day boxes render
       for a settled transfer alone.
     * **A pair ALREADY settled with no day on either side is a ``$0.00``
@@ -237,16 +238,12 @@ def _fallback_day(transfer: Transfer) -> date:
     writes the transfer's status, so "already settled" is the status the act
     is leaving.
 
-    **It reads the due date the transfer HAS when the act begins.**  An act
-    that moves a ``$0.00`` pair's due date AND corrects its figure would date
-    the pair by the old due date, because ``_update`` applies the status arm
-    before the due-date arm.  No door sends both: the PATCH refuses a
-    due-date edit on a settled transfer (``routes/transfers/_gates``'
-    ``_LOCKED_EDIT_FIELDS``, unlocked only by a revert, which carries no
-    figure), and the service's other callers edit Projected transfers or
-    state only days (the cp2a review's p19, decided under ruling **R-BAL207**
-    and not built: reordering the two arms would move which day ruling
-    **R-PC97**'s revert refusal grades on a revert that moves the date).
+    **It reads the due date the act LEAVES the transfer with** (step#6885):
+    ``_update`` writes the paycheck and the dates ahead of the status
+    (``_update._apply_the_plan``), so Paid beside a changed date records the
+    payment by the new one.  Ruling **R-PC97**'s refusal of a revert reads the
+    same day, the one the transfer would be planned for again, as a bill's save
+    already did.
 
     Args:
         transfer: The transfer being written.
@@ -257,7 +254,7 @@ def _fallback_day(transfer: Transfer) -> date:
     today = display_today()
     if transfer.due_date is not None and (
         transfer.status_id in settled_status_ids()
-        or repeats_on_due_dates(transfer)
+        or taken_on_its_due_date(transfer)
     ):
         return min(transfer.due_date, today)
     return today
@@ -389,6 +386,12 @@ def apply_status_to_all_three(
     first write -- so an illegal request leaves the transfer and both records
     untouched (F-047 / commit C-21).
 
+    **An undone payment is left CANCELLED where it is a card's old one** (step#4601,
+    :mod:`app.services.old_card_payment`): the card is paid on another schedule now, so
+    unpaid again it would ask for the money that schedule's own payment asks for.  Two
+    moves in one act, since a paid transfer becomes nothing but unpaid
+    (``state_machine``).
+
     Args:
         transfer: The transfer; only it and its sides' records are written.
         new_status_id: The ``ref.statuses.id`` the transfer moves to.  The
@@ -461,7 +464,12 @@ def apply_status_to_all_three(
         # A balance it is not in did not show it: a Yes given as that one, or one
         # before it, was typed had linked the two.
         status_seam.release_side_clearing(legs[1], balances_without_it(transfer))
+    undoes = transfer.status_id in settled_status_ids() and not settles
     status_seam.apply_status_change(transfer, new_status_id)
+    if undoes and is_an_old_payment(transfer):
+        status_seam.apply_status_change(
+            transfer, ref_cache.status_id(StatusEnum.CANCELLED),
+        )
 
 
 def return_to_plan(transfer: Transfer, *, took_off: bool) -> None:

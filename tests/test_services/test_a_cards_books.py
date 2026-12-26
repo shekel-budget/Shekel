@@ -30,7 +30,7 @@ from app.services.balance_at import (
 from app.services.balance_at._cash_fold import assembled_fold
 from app.services.balance_at._cash_periods import period_view_of
 from app.services.cash_ledger import _flows, walk_cash_ledger
-from tests._test_helpers import add_txn
+from tests._test_helpers import add_txn, make_its_typed_balance_set_it
 from tests.test_services.test_card_bill_counts_from_its_date import (
     _envelope,
     _named_lines,
@@ -177,7 +177,7 @@ class TestACardsTrueUps:
             (_JAN_10, Decimal("-800.00"), Decimal("200.00")),
         ]
         of_the_records = assertion_corrections(
-            walk_cash_ledger(card.id, seed_user["scenario"].id), (),
+            walk_cash_ledger(card, seed_user["scenario"].id), (),
         )
         assert of_the_records[-1].balance_before == _ZERO
 
@@ -185,11 +185,11 @@ class TestACardsTrueUps:
 class TestOffACard:
     """Only a card counts an item from its own date."""
 
-    def test_checking_holds_no_item_and_its_records_corrections(
+    def test_an_account_its_typed_balance_sets_holds_its_records_corrections(
         self, seed_user, seed_periods,
     ):
-        """$100.00 on checking dated Jan 3 and overdue: no item, the records' corrections."""
-        checking = seed_user["account"]
+        """$100.00 on it dated Jan 3 and overdue: no item, the records' corrections."""
+        checking = make_its_typed_balance_set_it(seed_user["account"])
         add_txn(
             db.session, seed_user, seed_periods[0], "Rent", Decimal("100.00"),
             due_date=_JAN_3,
@@ -201,8 +201,20 @@ class TestOffACard:
         assert books.on_their_dates == ()
         assert books.corrections
         assert books.corrections == tuple(assertion_corrections(
-            walk_cash_ledger(checking.id, seed_user["scenario"].id), None,
+            walk_cash_ledger(checking, seed_user["scenario"].id), None,
         ))
+
+    def test_checking_holds_neither(self, seed_user, seed_periods):
+        """The same bill on checking: no item, and no correction for a typed balance."""
+        add_txn(
+            db.session, seed_user, seed_periods[0], "Rent", Decimal("100.00"),
+            due_date=_JAN_3,
+        )
+        db.session.commit()
+
+        books = card_books(seed_user["account"], _pass(seed_user, _JAN_10))
+
+        assert (books.on_their_dates, books.corrections) == ((), ())
 
 
 class TestAnItemIsPricedOnce:

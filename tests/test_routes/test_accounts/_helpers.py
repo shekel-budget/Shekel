@@ -8,7 +8,7 @@ from decimal import Decimal
 from sqlalchemy import text
 
 from app.extensions import db
-from tests._events import bought
+from tests._events import Plan, bought, events_of
 from tests._test_helpers import (
     create_account_of_type,
     generate_row_of,
@@ -190,16 +190,9 @@ class _TestTheReconcileRouteMembers:
 
     @staticmethod
     def _entries_of(txn_id):
-        """Return a transaction's entries, freshest read, ordered by id."""
-        from app.models.transaction_entry import TransactionEntry
-
+        """Return what moved under a transaction, freshest read, in the order recorded."""
         db.session.expire_all()
-        return (
-            db.session.query(TransactionEntry)
-            .filter_by(transaction_id=txn_id)
-            .order_by(TransactionEntry.id)
-            .all()
-        )
+        return events_of(Plan(txn_id))
 
 
 # ── Commit 7: canonical entries-aware producer routing ─────────────
@@ -216,29 +209,6 @@ class _TestTheReconcileRouteMembers:
 # the dated ``AccountAnchorHistory`` SoT, so both divergence axes
 # (entries seam, NULL-anchor fork) close.  The NULL-anchor fork is
 # dead post-Commit-3 and was deleted rather than left unreachable.
-
-
-def _override_account_anchor(db_session, account, pay_period, anchor_balance):
-    """Replace ``account``'s current anchor with the given balance + period.
-
-    Appends a fresh :class:`AccountAnchorHistory` row (latest-wins by
-    ``created_at``) and syncs the cache columns so the resolver's
-    cache-reconciliation log does NOT fire.  Required because the
-    ``seed_user`` factory writes an origination anchor of $1,000
-    against the seed_periods anchor period; the Commit-7 symptom
-    reproductions need $614.29 anchored to today's period.
-
-    Mirrors ``tests/test_services/test_savings_dashboard_service/_helpers.py``'s
-    ``_override_anchor`` (Commit 6).  Kept private to this module so
-    later moves to a shared fixture remain a refactor rather than a
-    contract change.
-    """
-    from tests._test_helpers import override_anchor  # pylint: disable=import-outside-toplevel
-
-    override_anchor(
-        db_session, account, pay_period, anchor_balance,
-    )
-    db_session.commit()
 
 
 #: The civil day :func:`_add_cleared_debit_entry` buys and settles on.  Named

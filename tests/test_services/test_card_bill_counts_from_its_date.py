@@ -549,7 +549,7 @@ class TestATrueUpIncludesARowDatedByIt:
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         _true_up(card, "300.00", _JAN_4)
 
-        walk = walk_cash_ledger(card.id, seed_user["scenario"].id)
+        walk = walk_cash_ledger(card, seed_user["scenario"].id)
 
         assert assertion_corrections(walk, ())[-1].balance_before == _ZERO
 

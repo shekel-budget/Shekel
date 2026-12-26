@@ -5,14 +5,23 @@ Split from ``tests/test_services/test_savings_dashboard_service.py`` by ``tools/
 R-BAL301).
 """
 
+from datetime import date
 from decimal import Decimal
 
+import pytest
+
+from app.extensions import db
 from app.models.ref import AccountType
 from app.services import savings_dashboard_service
 from app.services import account_service
 from app.services.balance_at import BalanceContext
 
 from app.models.amount_ownership import AmountOwnership
+from tests._test_helpers import (
+    append_balance_assertion,
+    create_account_of_type,
+    settle_instant_on,
+)
 
 from ._helpers import _create_small_loan
 
@@ -409,14 +418,14 @@ class TestArchivedAccounts:
     def test_archived_has_balance_only(
         self, app, db, seed_user, seed_periods,
     ):
-        """An archived row carries the last anchor balance and nothing else.
+        """An archived row carries its last balance and nothing else.
 
-        The field is ``last_anchor_balance`` since plan step X-w2 (ruling
-        R-CH): it is the ``current_anchor_balance`` COLUMN, not the
-        seam-derived balance the live tiles call ``current_balance``, and an
-        archived account gets no seam read at all.  The negative arms pin BOTH
-        -- the old name must not come back, and no projection field may appear
-        on a shape that is deliberately not an ``AccountProjection``.
+        The balance is never called ``current_balance``, the name the live
+        tiles give a balance as of today (plan step X-w2, ruling R-CH): on an
+        account a typed balance sets, the last one typed is not that.  The
+        negative arms pin BOTH -- that name must not come back, and no
+        projection field may appear on a shape that is deliberately not an
+        ``AccountProjection``.
         """
         with app.app_context():
             savings_type = (
@@ -439,9 +448,37 @@ class TestArchivedAccounts:
                 BalanceContext.build(seed_user["user"].id),
             )
             archived_row = result["archived_accounts"][0]
-            assert archived_row.last_anchor_balance == Decimal("3000.00")
+            assert archived_row.last_balance == Decimal("3000.00")
             assert not hasattr(archived_row, "current_balance"), (
-                "the archived drawer's figure is the anchor COLUMN, not the "
-                "seam-derived balance the live tiles publish under that name"
+                "the archived drawer's figure can be a balance typed long ago, "
+                "not the one the live tiles publish under that name"
             )
             assert not hasattr(archived_row, "projected")
+
+    @pytest.mark.parametrize(("kind", "shown"), [
+        ("Savings", "3000.00"), ("HYSA", "2900.00"),
+    ])
+    def test_the_last_balance_is_what_a_typed_one_is_to_the_account(
+        self, seed_user, seed_periods, kind, shown,
+    ):
+        """Opened with $3,000.00 and $2,900.00 typed since, then archived.
+
+        On savings whose interest is not estimated the $2,900.00 only checked its
+        records, which come to $3,000.00 (ruling#5020).  On one whose interest is, it
+        is the balance.
+        """
+        account = create_account_of_type(
+            seed_user, db.session, kind, "Old savings",
+            anchor_balance=Decimal("3000.00"), observed_on=date(2026, 1, 2),
+        )
+        append_balance_assertion(
+            db.session, account, Decimal("2900.00"), settle_instant_on(date(2026, 3, 1)),
+        )
+        account.is_active = False
+        db.session.commit()
+
+        row, = savings_dashboard_service.compute_dashboard_data(
+            BalanceContext.build(seed_user["user"].id),
+        )["archived_accounts"]
+
+        assert row.last_balance == Decimal(shown)

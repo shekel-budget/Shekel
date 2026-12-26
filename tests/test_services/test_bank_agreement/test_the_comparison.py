@@ -9,7 +9,11 @@ from app.services import bank_agreement, cash_ledger
 from app.services.balance_at import BalanceContext
 from app.services.scenario_resolver import get_baseline_scenario
 from app.services.statement_match._hero import hero as statement_hero
-from tests._test_helpers import append_balance_assertion, today_is
+from tests._test_helpers import (
+    append_balance_assertion,
+    make_its_typed_balance_set_it,
+    today_is,
+)
 from tests.test_services.test_cash_fold._helpers import _instant
 from tests.test_services.test_outstanding_difference import _settle
 from tests.test_services.test_statement_import._placement_builder import _seed_import
@@ -29,7 +33,11 @@ class TestThereIsNothingToCompareWithoutAStatement:
 
 
 class TestATrueUpCannotHideADisagreement:
-    """The measurement the design turns on."""
+    """The measurement the design turns on, on an account a typed balance sets.
+
+    Checking's sets nothing since step#1226, so it hides nothing either: its
+    ``asserted`` is ``0.00`` on every day.
+    """
 
     def test_a_day_whose_gap_is_ZERO_still_reports_its_residue(
         self, app, seed_user, seed_periods, db,
@@ -43,6 +51,7 @@ class TestATrueUpCannotHideADisagreement:
         exists on exactly one of the two records.
         """
         with app.app_context():
+            make_its_typed_balance_set_it(seed_user["account"])
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 4), proved=True,
@@ -78,6 +87,7 @@ class TestATrueUpCannotHideADisagreement:
         two balances are engineered equal on the very day the records differ.
         """
         with app.app_context():
+            make_its_typed_balance_set_it(seed_user["account"])
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 4), proved=True,
@@ -335,13 +345,14 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             assert hero.unpriced_after == 21
             assert hero.records_through == date(2026, 2, 23)
 
-    @pytest.mark.parametrize(("declared", "moved"), [
-        ("980.00", "-20.00"),
-        ("1000.00", "0.00"),
+    @pytest.mark.parametrize(("sets_it", "declared", "moved"), [
+        (True, "980.00", "-20.00"),
+        (True, "1000.00", "0.00"),
+        (False, "980.00", "0.00"),
     ])
     def test_a_TRUE_UP_after_every_statement_is_a_record(
-        self, app, seed_user, seed_periods, db, declared, moved,
-    ):
+        self, app, seed_user, seed_periods, db, sets_it, declared, moved,
+    ):  # pylint: disable=too-many-arguments
         """ruling#2400: a true-up speaks for the books on a day no statement priced.
 
         No row is recorded after Feb 2, only a true-up on Feb 20 declaring
@@ -351,10 +362,16 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
         ``declared - 1000.00``: ``980.00 - 1000.00 = -20.00``, or
         ``1000.00 - 1000.00 = 0.00`` for one agreeing with the records to the
         cent, which is a record all the same because a record is read by its
-        day.  The hero stays on the bank's last line, Feb 2, and names Feb 20
-        as how far the records run.
+        day.  On checking, where it is a check (step#1226), it moves nothing
+        and is a record still.  The hero stays on the bank's last line, Feb 2,
+        and names Feb 20 as how far the records run.
+
+        Pylint: ``too-many-arguments`` -- the fixtures, and the kind with what is typed
+        and what it moves.
         """
         with app.app_context():
+            if sets_it:
+                make_its_typed_balance_set_it(seed_user["account"])
             self._statement(db, seed_user, (self._LAST_LINE, "-20.00"))
             append_balance_assertion(
                 db.session, seed_user["account"],
@@ -432,7 +449,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
         """
         with app.app_context():
             walk = cash_ledger.walk_cash_ledger(
-                seed_user["account"].id,
+                seed_user["account"],
                 get_baseline_scenario(seed_user["user"].id).id,
             )
             opening = walk.anchor_facts[0].observed_on.civil

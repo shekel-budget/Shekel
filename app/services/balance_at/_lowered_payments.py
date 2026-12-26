@@ -12,7 +12,7 @@ one rule, compared row by row.  So the figure is exact in every amount: $25.00
 off a payment of everything owed, and $0.50 off a 2% minimum of a statement $25.00
 lower.  A payment the redemptions leave as it was is not named, and nor is one
 they raise.  They raise one where a payment each payday counts a redemption later
-in its paycheck and a row kept past an earlier paycheck
+in its paycheck and a row dated past an earlier paycheck
 (:func:`~._card_payment_rule._payment_of`) is dated between the two: that row
 counts none, and pays what the first left.
 

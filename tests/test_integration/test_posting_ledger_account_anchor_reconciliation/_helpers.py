@@ -10,13 +10,14 @@ from decimal import Decimal
 
 from app.extensions import db as _db
 from app.models.account import Account, AccountAnchorHistory
+from app.models.account_opening import AccountOpening
 from app.models.ref import AccountType
 from app.models.scenario import Scenario
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
-from app.models.transfer import Transfer
 from app.utils.balance_predicates import settled_status_ids
+from tests._events import payment_of
 from tests._ledger_reads import account_net, trial_balance
+from tests._records_oracle import paid_transfer_sides
 from tests._test_helpers import create_settled_cash_transaction, observed_day_of
 from app.services.row_valuation import settled_contribution
 
@@ -27,7 +28,7 @@ from app.services.row_valuation import settled_contribution
 #
 # The ledger side of this oracle is the worked-out read (``tests/_ledger_reads.py``,
 # step#2913).  The source side below re-derives each account's effect
-# from ``transactions`` / the transfers' side records / ``account_anchor_history``
+# from ``transactions``, what each plan moved and ``account_anchor_history``
 # with independently-written code, and both are also pinned to hand-computed
 # literals.
 
@@ -83,26 +84,57 @@ def _latest_assertion(account_id: int) -> tuple[date, Decimal]:
     return row.observed_on, Decimal(str(row.anchor_balance))
 
 
-def _source_settled_day(txn) -> date:
-    """Return a settled source's civil settle day, independently, or REFUSE.
+def _is_only_checked(account_id: int) -> bool:
+    """Return whether a balance typed for the account is a check that moves nothing.
 
-    The source's stored ``settled_on`` -- the day its cash moved.  It derived
-    the day from ``paid_at``, falling back to the pay period's ``start_date``,
-    until plan step X-f1 replaced the instant with the stored day and the
-    fallback with a refusal; this restates that refusal rather than importing
-    it, because an oracle that shares the engine's accessor cannot catch the
-    engine dating a row it should have refused.
-
-    An ordinary cash transaction's only.  A transfer side's day is its
-    RECORD's, read by :func:`_independent_transfer_side_effects`: it was the
-    side's shadow's own ``settled_on`` until plan step ``balance:X-bi-6-4d-2``
-    stopped keeping a shadow's day (ruling R-BAL167 class 4).
+    By the type's own flags, in this oracle's SQL rather than the predicate the walk
+    asks (``account_projection.typed_balance_sets_it``): checking, and savings whose
+    interest is not estimated, carry none of the four (step#1226, ruling#5020).
     """
-    assert txn.settled_on is not None, (
-        f"transaction {txn.id} is settled but carries no settled_on -- the "
+    return (
+        _db.session.query(Account.id)
+        .join(AccountType, Account.account_type_id == AccountType.id)
+        .filter(
+            Account.id == account_id,
+            AccountType.has_interest.is_(False),
+            AccountType.has_appreciation.is_(False),
+            AccountType.has_parameters.is_(False),
+            AccountType.has_revolving_credit.is_(False),
+        )
+        .first()
+    ) is not None
+
+
+def _opening_equity(account_id: int) -> Decimal:
+    """Return what the account's books opened with: its latest recorded opening's figure."""
+    return (
+        _db.session.query(AccountOpening.opening_equity)
+        .filter_by(account_id=account_id)
+        .order_by(AccountOpening.id.desc())
+        .limit(1)
+        .scalar()
+    )
+
+
+def _source_settled_day(txn) -> date:
+    """Return the day a settled source's money moved, independently, or REFUSE.
+
+    The day its payment happened.  It derived the day from ``paid_at``, falling
+    back to the pay period's ``start_date``, until plan step X-f1 replaced the
+    instant with a stored day and the fallback with a refusal; this restates
+    that refusal rather than importing it, because an oracle that shares the
+    engine's accessor cannot catch the engine dating a row it should have
+    refused.
+
+    An ordinary cash transaction's only.  A transfer's day is its side's, read by
+    :func:`tests._records_oracle.paid_transfer_sides`.
+    """
+    payment = payment_of(txn)
+    assert payment is not None, (
+        f"transaction {txn.id} is settled but holds no payment -- the "
         "engine refuses this row, so a fixture that produced it is broken"
     )
-    return txn.settled_on
+    return payment.happened_on
 
 
 def _independent_source_effect(txn) -> Decimal:
@@ -114,74 +146,11 @@ def _independent_source_effect(txn) -> Decimal:
     ``estimated``).  It subtracted the purchases carrying the old CC flag
     until step#1034 put each on the card it was bought on.  Independent of the worked-out read (it
     reads nothing of ``ledger_lines``); the linked line for *txn* equals this.
-    A transfer side's effect is its transfer's settled figure on its
-    record's day, read by :func:`_independent_transfer_side_effects` (it was
-    its shadow's settled figure here until plan step
-    ``balance:X-bi-6-4d-2``, and its record's until that step's 4d-4 half;
-    ruling R-BAL167 class 4).
+    A transfer side's effect is its transfer's one figure on the side's own
+    day, read by :func:`tests._records_oracle.paid_transfer_sides`.
     """
     effect = settled_contribution(txn)
     return effect if txn.is_income else -effect
-
-
-def _independent_transfer_side_effects(
-    account_id: int, scenario_id: int,
-) -> list[tuple[date, Decimal]]:
-    """Return ``(settle day, signed effect)`` per settled transfer side on an account.
-
-    Over the RECORDS on *account_id* filed under a side of a settled
-    (``status.is_settled``), non-deleted transfer in *scenario_id*: the
-    record's stored ``settled_on`` and the TRANSFER's settled figure
-    (``budget.transfers.settled_figure``) as ``+figure`` for a to-side record
-    (``income_transfer_id``, money in) or ``-figure`` for a from-side record
-    (``expense_transfer_id``, money out).  The figure is stored once on the
-    transfer since plan step ``balance:X-bi-6-4d-2`` (its 4d-4 half); each
-    side's record carried it until then and states no figure now.  A settled
-    transfer holding no record is a ``$0.00`` close and moves nothing
-    (R-BAL82).  A settled side's
-    record carries its day, and an undated one under a settled transfer is a
-    state the database refuses, so a missing day is REFUSED here as
-    :func:`_source_settled_day` refuses one.  The transfer's status and the
-    side links are read by this oracle's own SQL, never through
-    ``transfer_legs``, the producer the worked-out ledger joins: the record hangs
-    off the transfer since plan step ``balance:X-bi-6-4d-2``, and this read
-    the side's shadow's status, day and figure until then (ruling R-BAL167
-    class 4).
-    """
-    rows = (
-        _db.session.query(
-            TransactionEntry.id,
-            TransactionEntry.settled_on,
-            Transfer.settled_figure,
-            TransactionEntry.income_transfer_id,
-        )
-        .select_from(Transfer)
-        .join(
-            TransactionEntry,
-            _db.or_(
-                TransactionEntry.income_transfer_id == Transfer.id,
-                TransactionEntry.expense_transfer_id == Transfer.id,
-            ),
-        )
-        .filter(
-            TransactionEntry.account_id == account_id,
-            Transfer.scenario_id == scenario_id,
-            Transfer.is_deleted.is_(False),
-            Transfer.status_id.in_(settled_status_ids()),
-        )
-        .all()
-    )
-    effects = []
-    for record_id, settled_on, figure, income_transfer_id in rows:
-        assert settled_on is not None, (
-            f"record {record_id} is a settled transfer side's but carries no "
-            "settled_on -- the database refuses this state, so a fixture "
-            "that produced it is broken"
-        )
-        effects.append(
-            (settled_on, figure if income_transfer_id is not None else -figure)
-        )
-    return effects
 
 
 def _independent_post_assertion_source_effect(
@@ -192,17 +161,15 @@ def _independent_post_assertion_source_effect(
     Over the account's settled (``status.is_settled``), non-deleted ordinary
     transactions in *scenario_id* (:func:`_independent_source_effect`) AND
     the sides of its settled transfers there
-    (:func:`_independent_transfer_side_effects`), add each source's signed
+    (:func:`tests._records_oracle.paid_transfer_sides`), add each source's signed
     effect iff its settle day is STRICTLY
     AFTER *latest_asserted_day* -- the sources that ride on top of the asserted
     balance.  An assertion is the CLOSING balance for its own civil day (ruling
     R-DH (a)), so a source dated ON that day is already inside it and is
     absorbed by the opening / true-up delta; only a strictly later day rides.
-    Read from ``transactions``, ``transfers`` and ``transaction_entries`` (not
-    the ledger side's tables), so asserting the equality reconciles what the
-    producers wrote against the transaction source of truth.  It read the
-    transfer shadows as sources beside the ordinary rows until plan step
-    ``balance:X-bi-6-4d-2`` (ruling R-BAL167 class 4).
+    Read from the plans and what each one moved (nothing of the ledger side), so
+    asserting the equality reconciles what the
+    producers wrote against the transaction source of truth.
     """
     txns = (
         _db.session.query(Transaction)
@@ -225,9 +192,7 @@ def _independent_post_assertion_source_effect(
     return cash + sum(
         (
             effect
-            for day, effect in _independent_transfer_side_effects(
-                account_id, scenario_id,
-            )
+            for day, effect in paid_transfer_sides(account_id, scenario_id)
             if day > latest_asserted_day
         ),
         Decimal("0"),
@@ -245,7 +210,9 @@ def _assert_account_anchors_reconcile(scenario_id: int) -> None:
     For each of the scenario owner's non-loan real accounts, the worked-out net
     of its own line equals the latest anchor balance plus the independent
     post-assertion source effect -- the Step-5 absolute invariant, holding over
-    EVERY such account, not only the ones a given test hand-computes.  Amortizing
+    EVERY such account, not only the ones a given test hand-computes.  On one a
+    typed balance only checks, it equals the opening equity plus EVERY source's
+    effect, whatever was typed (:func:`_is_only_checked`).  Amortizing
     loans are excluded: their absolute invariant couples on the amortization
     split and is the loan oracle's job.  The trial balance is a global self-check
     on the read.
@@ -273,6 +240,17 @@ def _assert_account_anchors_reconcile(scenario_id: int) -> None:
         "(expected at least the Checking account)"
     )
     for account_id in account_ids:
+        if _is_only_checked(account_id):
+            opening = _opening_equity(account_id)
+            moved = _independent_post_assertion_source_effect(
+                account_id, scenario_id, date.min,
+            )
+            held = account_net(_db.session, account_id, scenario_id)
+            assert held == opening + moved, (
+                f"account {account_id}: linked ledger {held} != opening equity "
+                f"{opening} + every source's effect {moved} in scenario {scenario_id}"
+            )
+            continue
         latest_asserted_day, latest_anchor = _latest_assertion(account_id)
         ledger = account_net(_db.session, account_id, scenario_id)
         effect = _independent_post_assertion_source_effect(

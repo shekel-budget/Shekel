@@ -37,17 +37,24 @@ class TestThePostedLedgerFollows:
     holds.
     """
 
+    @pytest.mark.parametrize(("kind", "then"), [
+        ("Checking", []), ("HYSA", [Decimal("-250.00")]),
+    ])
     def test_the_opening_entry_moves_to_the_new_day_and_the_old_one_nets_to_zero(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, db, seed_user, seed_periods, kind, then,
+    ):  # pylint: disable=unused-argument,too-many-arguments
         """The opening books on its new day and holds nothing on its old one.
 
         The account's OWN line sums to the new equity at the new day and to
-        nothing at the old one, rather than to both.
+        nothing at the old one, rather than to both.  The $400.00 typed for it
+        stands beside it: a check on Checking, which books nothing (step#1226), and
+        the savings' own balance, 400.00 - 650.00 = -250.00.
+
+        Pylint: ``too-many-arguments`` -- the fixtures, and the kind with what it books.
         """
         with app.app_context():
             account = _cash_account(
-                seed_user, "LedgerFollows", anchor_balance=Decimal("400.00"),
+                seed_user, "LedgerFollows", anchor_balance=Decimal("400.00"), kind=kind,
             )
             db.session.commit()
             old_day = account_opening_fact(account.id).opened_on
@@ -68,13 +75,13 @@ class TestThePostedLedgerFollows:
             assert _linked_ledger_total(
                 scenario_id, account, old_day,
             ) == Decimal("0.00")
-            # And ACROSS every day: the opening books exactly once, and the one
-            # other line is the standing $400.00 check's, 400.00 - 650.00.
+            # And ACROSS every day: the opening books exactly once, beside what
+            # the standing $400.00 books, if anything.
             assert [
                 line.amount for line in unbudgeted_lines(
                     db.session, linked_key(account), scenario_id,
                 )
-            ] == [Decimal("650.00"), Decimal("-250.00")]
+            ] == [Decimal("650.00"), *then]
 
     def test_the_opening_books_its_counter_to_ANCHOR_EQUITY(
         self, app, db, seed_user, seed_periods,
@@ -134,11 +141,13 @@ class TestThePostedLedgerFollows:
         the account's assertions still say what they said, so raising the
         opening by ``$100.00`` drops the first assertion's correction by the
         same ``$100.00`` rather than being absorbed.  An owner told nothing
-        would read the unchanged balance as the door having failed.
+        would read the unchanged balance as the door having failed.  Savings that
+        estimates interest, since a balance typed for Checking corrects nothing
+        and its restated opening moves its balance (step#1226).
         """
         with app.app_context():
             account = _cash_account(
-                seed_user, "Rebased", anchor_balance=Decimal("400.00"),
+                seed_user, "Rebased", anchor_balance=Decimal("400.00"), kind="HYSA",
             )
             db.session.commit()
             standing = account_opening_fact(account.id)
@@ -276,7 +285,7 @@ class TestTheDoorRefusesAMatchedLineItWouldSwallow:
                 ),
             )
 
-            assert outcome is OpeningRestatementOutcome.COMMITTED
+            assert outcome is OpeningRestatementOutcome.RESTATED
             assert account_opening_fact(
                 account.id,
             ).opened_on == early - timedelta(days=1)

@@ -8,10 +8,12 @@ the balance typed for the account that paid it, and under a Yes the app asks
 
     "Was it already out of the $2,000.00 you typed for Checking?"
 
-**The example** (made up).  On Jan 13 $200.00 is sent to the card, then $2,000.00 is typed
-for checking and $800.00 for the card, and he answers Yes.  Already out: checking holds
-$2,000.00.  Not yet: it holds 2,000 - 200 = $1,800.00.  *Before this was asked, both read
-$2,000.00.*
+**The example** (made up).  Checking's records hold $2,000.00.  On Jan 13 $200.00 is sent to
+the card, then $2,000.00 is typed for checking and $800.00 for the card, and he answers Yes.
+Checking holds 2,000 - 200 = $1,800.00 either way, a balance typed for it being a check
+(ruling#5020, step#1226); the answer says what the $2,000.00 is compared with.  Already out:
+the $1,800.00, so $200.00 is unexplained.  Not yet: the $2,000.00 it still held, so nothing is.
+An account its typed balance SETS takes the answer into its balance: $2,000.00, or $1,800.00.
 
 **A day cannot hold the answer**: a balance closes its own day, and with both typed on the
 day he sent it, the next day is in the future, which Paid refuses.  So No names the balance on
@@ -19,8 +21,8 @@ the payment's own record of that account
 (:attr:`~app.models.transaction_entry.TransactionEntry.after_balance_id`), and only a balance
 typed later holds the money.  **Yes links the record to the balance** (step#6768), which then
 holds it whatever day the account's own line posts: $2,000.00 typed for checking for Jan 17,
-the $200.00 already out of it, and checking's line of Jan 18 matched reads $2,000.00.  With
-the Yes unstored it read $1,800.00.
+the $200.00 already out of it, and checking's line of Jan 18 matched, is still compared with
+the $1,800.00.
 
 **The balance asked about is the last typed for the account**, and only where the payment was
 sent on or before its day: one sent after it was plainly not out of it.

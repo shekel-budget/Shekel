@@ -95,7 +95,8 @@ class CashDayFacts:  # pylint: disable=too-many-instance-attributes
             difference between what the owner declared and what the books held,
             which is ``0.00`` wherever the two agree and a real movement
             wherever a BACK-DATED assertion disagrees with the recorded
-            opening.
+            opening.  Always ``0.00`` on checking, where one moves nothing
+            (step#1226).
         planned: What still-Projected rows contribute that day, each landing at
             ``max(its attribution date, as_of + 1)`` (ruling R-G), and a card's
             priced payments the same.  Zero for every day at or before *as_of*,

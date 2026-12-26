@@ -102,7 +102,7 @@ def _due_date_repeat(schedule, starts_at_place):
             unit=RecurrenceUnitEnum.DUE_DATE, starts_on=date(2026, 12, 4),
             starts_at_place=starts_at_place,
         ),
-        due_dates=schedule,
+        due_dates=ByDay(schedule),
     )
 
 

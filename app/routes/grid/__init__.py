@@ -23,6 +23,8 @@ Module map:
 * :mod:`app.routes.grid._shared` -- the four producers the page and the
   partials BOTH read, which is what keeps a re-rendered fragment agreeing
   with the page it replaces (rulings R-K / R-AI / R-P).
+* :mod:`app.routes.grid._rows` -- what turns the loaded items into the rows a
+  template lists, and into the phone's Plan tab.
 * :mod:`app.routes.grid.page` -- ``GET /grid`` and its context builders, plus
   the ``POST /create-baseline`` repair door.
 * :mod:`app.routes.grid.partials` -- the three self-refreshing HTMX

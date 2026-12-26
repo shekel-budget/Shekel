@@ -25,7 +25,7 @@ class TestMobilePlanTab:
     items behind each balance.  It is decoupled from the URL's
     ``periods`` / ``offset`` params -- always anchored at
     ``current_period`` and covering
-    :data:`app.routes.grid.PLAN_WINDOW_MONTHS` months of the owner's own
+    :data:`app.routes.grid._rows.PLAN_WINDOW_MONTHS` months of the owner's own
     paychecks regardless of how the user is navigating in This Period.
 
     Pinned contracts:

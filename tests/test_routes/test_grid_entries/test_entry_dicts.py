@@ -267,7 +267,7 @@ class TestBuildEntryListsDict:
 
         ``build_entry_lists_dict`` documents this refusal and nothing measured
         it (adversarial review of plan step C4-a-3).  It is load-bearing prose
-        rather than decoration: ``grid/page._build_entry_maps`` argues that its
+        rather than decoration: ``grid/_rows._build_entry_maps`` argues that its
         span map and its row set are cut from ONE window *because* passing the
         narrower visible slice would raise here, and an untested refusal makes
         that argument unfalsifiable.

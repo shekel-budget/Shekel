@@ -2,8 +2,8 @@
 Shekel Budget App -- The reconcile panel's routes
 
 The "which of these has your bank actually taken?" panel: its shared
-context builder, the two DOM-id helpers its two mounts share, and its
-GET / POST endpoints.
+context builder, the DOM ids of its two mounts, and its GET / POST
+endpoints.
 
 **The POST is ``record_reconciliation`` and the partial is
 ``_reconcile_panel.html``; both were named ``..._purchases`` until plan step
@@ -663,8 +663,8 @@ def record_reconciliation(account_id):
     surface showing a projection recomputes, and ``itemsChanged``, so the budget
     grid draws the items themselves again (step#7156), since this answer draws
     none of them and a save can move one nobody ticked, such as a card's payment.
-    A save that landed on nothing says both, because the items it named were
-    changed somewhere else.  A ``ValidationError`` from the
+    A save that landed on nothing says both: what it named was changed somewhere
+    else, and one that named nothing costs a read.  A ``ValidationError`` from the
     settle verb -- an illegal transition a stale panel can still submit -- is
     the designed 400 the app's error handlers already render; nothing is caught
     here, because a half-written reconciliation must not commit.

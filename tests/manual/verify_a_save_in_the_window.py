@@ -31,6 +31,8 @@ from playwright.sync_api import Browser, Locator, Route
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
+from app.models.transfer import Transfer
+from app.services import transfer_service
 from app.utils.dates import display_today
 from tests._events import bought
 from tests._test_helpers import add_txn, current_pay_period, derived_span
@@ -176,6 +178,28 @@ _KINDS: "dict[str, Callable[[World, int], list[tuple[str, int]]]]" = {
 }
 
 
+#: What is done in a card's own list: the box, and whether it is left ticked.
+_ON_THE_CARD: dict[str, tuple[str, bool]] = {
+    "a purchase ticked": ('input[name="entry_ids"]', True),
+    "a payment unticked": ('input[type="checkbox"][name^="transfer_balance_answer"]', False),
+}
+
+
+def _open_the_cards_list(grid: Grid, world: World, act: tuple[str, bool]) -> Locator:
+    """Mark the Visa's next payment paid, type the $75.00 it is owed, and do *act* in its list."""
+    card = db.session.query(Account).filter_by(name="Visa").one()
+    payment = db.session.query(Transfer).filter_by(
+        to_account_id=card.id, pay_period_id=world.next_paycheck).one()
+    transfer_service.settle_transfer(payment.id, payment.user_id)
+    db.session.commit()
+    grid.visit(f"/grid?account_id={card.id}")
+    window = _type_the_balance(grid, "75.00")
+    box, ticked = act
+    assert window.locator(box).first.is_checked() is not ticked
+    window.locator(box).first.set_checked(ticked)
+    return window
+
+
 # ── On a computer ───────────────────────────────────────────────────
 
 
@@ -215,12 +239,10 @@ class TestOnAComputer:
         assert not _was_loaded_again(computer)
         _says_what_a_reload_says(computer, TABLE)
 
-    def test_a_cards_own_list(self, computer):
-        """The grid of the Visa: $75.00 of Restaurant is ticked as on its statement."""
-        card = db.session.query(Account).filter_by(name="Visa").one()
-        computer.visit(f"/grid?account_id={card.id}")
-        window = _type_the_balance(computer, "75.00")
-        window.locator('input[name="entry_ids"]').check()
+    @pytest.mark.parametrize("done", _ON_THE_CARD)
+    def test_a_cards_own_list(self, computer, world, done):
+        """The Visa's grid: a purchase put on it is ticked, or a payment it holds is unticked."""
+        window = _open_the_cards_list(computer, world, _ON_THE_CARD[done])
         _save(computer, window)
         _close(computer, window)
 
@@ -506,6 +528,17 @@ class TestOnAPhone:
         _save(phone, window)
         assert not _was_loaded_again(phone)
         assert _reads(phone) == 0
+        _close(phone, window)
+
+        _is_loaded_again(phone)
+        assert _reads(phone) == 1
+        _says_what_a_reload_says(phone, CARDS)
+
+    @pytest.mark.parametrize("done", _ON_THE_CARD)
+    def test_a_cards_own_list(self, phone, world, done):
+        """The Visa's grid: a purchase put on it is ticked, or a payment it holds is unticked."""
+        window = _open_the_cards_list(phone, world, _ON_THE_CARD[done])
+        _save(phone, window)
         _close(phone, window)
 
         _is_loaded_again(phone)

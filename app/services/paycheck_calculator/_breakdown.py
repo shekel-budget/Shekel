@@ -573,11 +573,10 @@ class Earnings:
             and no existing line moves when an earning joins).
         gross_biweekly: ``base_biweekly`` plus the TAXABLE earning lines:
             the money the paycheck pays before anything leaves it
-            (**ruling#5262**), which take-home, debt-to-income and the
-            retirement pay target read.  The TAXED gross is this plus the
-            "Taxed, not paid to you" lines (:attr:`taxed_gross`,
-            step#2638): the gross a stub prints when it holds one and the
-            wages the Taxes tab sums.
+            (**ruling#5262**), which take-home and debt-to-income read.  The
+            TAXED gross is this plus the "Taxed, not paid to you" lines
+            (:attr:`taxed_gross`, step#2638): the gross a stub prints when it
+            holds one and the wages the Taxes tab sums.
         taxable_income: The income-tax wage,
             :attr:`PayTotals.taxable_wages`: the table's income-tax column
             over base pay and the lines, floored at zero.
@@ -652,10 +651,11 @@ class Earnings:
         when ``gross_biweekly`` is non-positive so the template can
         render a placeholder ``--`` without dividing by zero.
 
-        **FULL precision, never quantized here** (plan step salary:S3-f-2a):
-        ``retirement_dashboard_service.compute_gap_net_biweekly`` scales the
-        retirement income target by this ratio, so a display rounding added
-        here would move a money figure; the template rounds at its own edge.
+        **One paycheck's ratio, and no other's**: a third paycheck of a month
+        skips the lines taken twice a month, so its rate is higher than a
+        regular one's.  The retirement income target scaled another year's pay
+        by it until step#1090, and moved with whichever paycheck was current.
+        Unrounded; the template rounds at its own edge.
         """
         if self.gross_biweekly <= ZERO:
             return None
@@ -696,16 +696,19 @@ class PeriodInfo:
             :attr:`Earnings.annual_salary` and annualised the withholding.
             **The one count any reader turns this paycheck into a monthly or
             yearly figure with** (ruling **R-SAL70**, plan step
-            salary:X-av-2): debt-to-income, a goal stated in months of
-            income, the retirement gap's current-pay fallback.  Those readers
-            multiplied by the LATEST era's count, which was right only while
-            the engine divided by the same wrong one; with the division per
-            payday they would have read a monthly-era paycheck of
-            ``$5,000.00`` as ``$10,833.33`` a month under a later biweekly era
-            (made-up figures).  A fact of the PAYDAY, so it sits here beside
-            it rather than among the figures it converts.  REQUIRED and
-            keyword-only, so no constructor can forget it and none can slip a
-            figure into it by position.
+            salary:X-av-2): each paycheck of the retirement target's last
+            working year (step#1090; the current paycheck, standing in for
+            that year, until then), and debt-to-income and a goal stated in
+            months of income until step#3129 gave them a year's average pay
+            (:class:`~app.services.paycheck_calculator.PayLevel`, which holds
+            its own).  Those readers multiplied by the LATEST era's count,
+            which was right only while the engine divided by the same wrong
+            one; with the division per payday they would have read a
+            monthly-era paycheck of ``$5,000.00`` as ``$10,833.33`` a month
+            under a later biweekly era (made-up figures).  A fact of the
+            PAYDAY, so it sits here beside it rather than among the figures it
+            converts.  REQUIRED and keyword-only, so no constructor can forget
+            it and none can slip a figure into it by position.
     """
     payday: date
     period_id: "int | None"

@@ -34,10 +34,11 @@ derived by the code under test:
 
 **The paycheck also CARRIES the rhythm it was priced at** (ruling
 **R-SAL70**): the savings page's debt-to-income denominator and months-of-income
-goals, the retirement gap's current-pay fallback and the salary cockpit's
-third-paycheck chip all turned today's paycheck into a month at the LATEST
-era's count, which agreed with the engine only while it divided every payday
-by that count.  :class:`TestTodaysPaycheckBecomesAMonthAtItsOwnRhythm` and
+goals and the salary cockpit's third-paycheck chip all turned today's paycheck
+into a month at the LATEST era's count, which agreed with the engine only while
+it divided every payday by that count.  (So did the retirement gap's current-pay
+fallback, until step#1090 deleted it.)
+:class:`TestTodaysPaycheckBecomesAMonthAtItsOwnRhythm` and
 :class:`TestTheRecurringSalaryRow` grade each surface for an owner paid
 biweekly today with a weekly rhythm recorded to start later (rulings
 **R-SAL71** and **R-SAL73** for the Recurring page's salary row, which reads
@@ -91,7 +92,6 @@ from tests.test_services.test_paycheck_calculator._helpers import (
     FakeStateTaxRules,
     wages_before,
 )
-from tests.test_services.test_retirement_dashboard_service._helpers import _picture
 from tests.test_services.test_salary_cockpit_service import _pair
 from tests.test_services.test_savings_dashboard_service._helpers import _create_small_loan
 
@@ -615,22 +615,6 @@ class TestTodaysPaycheckBecomesAMonthAtItsOwnRhythm:
                 "the ratio is too coarse to grade the denominator"
             )
             assert summary.dti.ratio != ratio_over(Decimal("8666.67"))
-
-    def test_the_retirement_gaps_current_pay_fallback(
-        self, app, db, seed_user, seed_periods_today,
-    ):
-        """With no retirement date the gap reads today's net: 1,847 x 26 / 12.
-
-        Expected: pre-retirement net $4,001.83 a month.  At the latest count
-        it read 1,847 x 52 / 12 = $8,003.67.  The fallback is the branch the
-        projection cannot serve -- no pension and no stated retirement date
-        -- asserted as the premise.
-        """
-        with app.app_context():
-            self._seed(db, seed_user, seed_periods_today)
-            picture = _picture(seed_user["user"].id)
-            assert picture.retirement_date is None
-            assert picture.net.pre_retirement_net_monthly == Decimal("4001.83")
 
 
 class TestTheRecurringSalaryRow:

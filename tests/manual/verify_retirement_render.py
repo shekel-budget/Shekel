@@ -699,7 +699,7 @@ def _pass_counts(user_id):
 #: the shared ``counting_calls`` instrument rather than a copy of it, so the
 #: architecture gate and this harness can never grade different questions.
 _COUNTED_PRODUCERS = (
-    ("app.services.retirement_dashboard_service", "load_gap_inputs"),
+    ("app.services.retirement_dashboard_service", "load_retirement_rows"),
     ("app.services.retirement_projection", "build_projection_context"),
     ("app.services.retirement_projection", "load_projection_batch"),
     ("app.services.retirement_projection", "project_accounts_with_batch"),
@@ -714,7 +714,7 @@ def _producer_counts(user_id):
     proves the leaf is every figure identical beside them.
 
     On a production clone before that leaf, one page render ran
-    ``load_gap_inputs`` twice, ``build_projection_context`` twice,
+    ``load_gap_inputs`` (the rows' loader then) twice, ``build_projection_context`` twice,
     ``load_projection_batch`` twice and ``project_accounts_with_batch`` ten
     times -- nine of which are the retire-later search's real candidate dates
     and the tenth of which is the readiness verdict, computed again.

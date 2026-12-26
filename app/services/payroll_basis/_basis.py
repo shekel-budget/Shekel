@@ -4,6 +4,7 @@ A leaf of :mod:`app.services.payroll_basis` (task#3576); the package's
 docstring states what the value is and why it holds what it holds.
 """
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
@@ -18,8 +19,11 @@ from app.services.pay_calendar import (
     days_paid_for,
     first_paycheck_at,
     previous_payday,
+    rhythm_held_at,
 )
 from app.services.recurrence import (
+    NEVER_ENDS,
+    Closing,
     ResolvedRecurrence,
     cadence_of,
     has_ended,
@@ -138,11 +142,57 @@ class PayrollBasis:
             plan point's rule forbids: it stands for the rows, which are the
             one home of the stored fact, and this value is an input rather
             than a memo key -- the pricer's memo is keyed on the tuple itself.
+        terms_held_on: The payday whose terms every later paycheck is priced
+            on, or ``None`` for each paycheck's own.  Set by
+            :meth:`hold_terms_on` alone, which holds the calendar with it.
     """
 
     profile: Any
     calendar: PayCalendar
     raise_terms: "tuple[RaiseTerms, ...] | None" = None
+    terms_held_on: "date | None" = None
+
+    def hold_terms_on(self, payday: date) -> "PayrollBasis":
+        """Return this contract with *payday*'s paycheck's terms held from then on.
+
+        **What the job pays NOW, carried forward** (step#3129,
+        ruling#7125): a paycheck after *payday* is priced as this one's terms
+        would pay it, so a year of them is the year's pay with nothing that
+        has not happened yet.  Four terms are held, each read where the
+        engine already reads it:
+
+        * **the pay**: the rate on the last day *payday*'s paycheck pays for
+          (:meth:`_in_force_on`), so no later raise or recorded pay is in it,
+          and a paycheck a raise starts inside gives the new pay, not its
+          blend;
+        * **the rhythm** (:func:`~app.services.pay_calendar.rhythm_held_at`);
+        * **the lines in force** (:meth:`_taken_on`): one no paycheck has
+          taken yet is left out, one still to take a paycheck keeps on, one
+          already ended stays ended, and one taken only once is not repeated;
+        * **a line's inflation** (:meth:`terms_day`).
+
+        A yearly cap and the Social Security limit are not terms: they apply
+        within whichever year is priced.  The tax law is not this value's to
+        hold; its caller holds it (:class:`~app.services.paycheck_calculator
+        .Payroll`).  Paychecks on or before *payday* are unchanged, so a pay
+        stub's own paycheck is still priced as it was paid.
+
+        Args:
+            payday: One of the calendar's paydays, saved or projected past
+                the record.
+
+        Returns:
+            The held :class:`PayrollBasis`, with memos of its own.
+        """
+        return replace(
+            self, calendar=rhythm_held_at(self.calendar, payday), terms_held_on=payday,
+        )
+
+    def terms_day(self, payday: date) -> date:
+        """Return the payday whose terms price *payday*'s paycheck: its own, or the held one's."""
+        if self.terms_held_on is None:
+            return payday
+        return min(payday, self.terms_held_on)
 
     @cached_property
     def raises(self) -> "tuple[RaiseTerms, ...]":
@@ -217,9 +267,51 @@ class PayrollBasis:
                 continue
             resolved = resolve(recurrence_spec(rule), self.calendar)
             if resolved not in walks:
-                walks[resolved] = _WalkedCadence(paydays_taken(resolved, self.calendar))
+                walks[resolved] = _WalkedCadence(self._taken_on(resolved))
             cadences[deduction] = walks[resolved]
         return cadences
+
+    def _taken_on(self, resolved: ResolvedRecurrence) -> Iterator[date]:
+        """Yield the paydays a line's rule is taken on, under this basis's terms.
+
+        :func:`~app.services.recurrence.paydays_taken`, and with terms held
+        (:meth:`hold_terms_on`) the line as the held paycheck finds it:
+
+        * no paycheck on or before the held one has taken it: it is not in
+          force yet, so it is taken on none;
+        * it repeats, and still takes a paycheck on or after the held one: it
+          is in force, so the end its rule states is put aside;
+        * it takes none from the held one on: it has ended, and stays ended;
+        * only one paycheck ever takes it: it does not repeat, so it keeps
+          its end.  A $1,000.00 bonus entered to be paid once would otherwise
+          be paid on every paycheck after it, $26,000.00 a year.
+
+        **Asked of the walk, not of the rule's dates**: a line starting on a
+        day between two paydays is first taken by the paycheck its placement
+        names, and one ending after a number of times ends on a payday no
+        column states.
+
+        Args:
+            resolved: The line's rule, resolved against this calendar.
+
+        Returns:
+            The paydays, ascending, read as far as they are asked for.
+        """
+        held_on = self.terms_held_on
+        if held_on is None:
+            return paydays_taken(resolved, self.calendar)
+        taken = paydays_taken(resolved, self.calendar)
+        first = next(taken, None)
+        if first is None or first > held_on:
+            return iter(())
+        # A walk names a payday once for each occurrence taken on it, so the
+        # second PAYCHECK is the first later payday, not the next one named.
+        second = next((payday for payday in taken if payday > first), None)
+        if second is not None and (
+            second >= held_on or any(payday >= held_on for payday in taken)
+        ):
+            resolved = replace(resolved, closing=Closing(NEVER_ENDS))
+        return paydays_taken(resolved, self.calendar)
 
     def line_applies_on(self, line, payday: date) -> bool:
         """Whether *line* is taken on the paycheck of *payday*.
@@ -370,7 +462,13 @@ class PayrollBasis:
         return {}
 
     def _in_force_on(self, day: date) -> _InForce:
-        """Return *day*'s :class:`_InForce`, walking it only the first time it is asked."""
+        """Return *day*'s :class:`_InForce`, walking it only the first time it is asked.
+
+        With terms held (:meth:`hold_terms_on`), a day after the last one the
+        held paycheck pays for is that last day's: the pay stops moving there.
+        """
+        if self.terms_held_on is not None:
+            day = min(day, self._paid_days_of(self.terms_held_on).last)
         in_force = self._in_force.get(day)
         if in_force is None:
             in_force = self._in_force[day] = self._walk(day)

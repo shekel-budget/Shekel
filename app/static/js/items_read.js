@@ -10,11 +10,11 @@
  *
  * Wide enough for the table, the page is asked for again at once and the inside of
  * its table put in place (`#items-read`, grid/grid.html), so the owner's place in the
- * table and the message about their bank stay.  While the window is open nothing behind it
- * can be pressed, so the answer never lands over a newer press.  That is why the
- * read is stopped as the window closes: one that has not landed by then, or that
- * failed, is paid by loading the page.  A narrow page shows cards, which have no
- * such read, and is loaded as the window closes.
+ * table and the message about their bank stay.  Nothing behind the window can be
+ * pressed until it begins to close, and the read is stopped then, so its answer
+ * never lands over a newer press.  One that had not landed, or that failed, is paid
+ * by loading the page once the window is gone.  A narrow page shows cards, which
+ * have no such read, and is loaded then too.
  *
  * The other pages that open the window have no `#items-read`: each redraws its own
  * figures on `balanceChanged`.  A change here runs
@@ -29,9 +29,7 @@
 
     // By `gridRefresh`, which app.js answers with a page load and grid_edit.js
     // holds while a popup is open or a press in one is unanswered.
-    function loadThePage(read) {
-        owed = false;
-        htmx.trigger(read, 'htmx:abort');
+    function loadThePage() {
         htmx.trigger(document.body, 'gridRefresh');
     }
 
@@ -41,19 +39,23 @@
         owed = true;
         // The window was closed before its save was answered.
         if (!e.target.closest('.modal.show')) {
-            loadThePage(read);
+            loadThePage();
         } else if (!narrow.matches) {
             htmx.trigger(read, 'refresh');
         }
     });
 
-    // An answer that held no table, such as a sign-in page, has emptied this one,
-    // so the page is still owed.
+    // An answer that held no table of this page's paychecks has emptied this one, so
+    // the page is still owed: a sign-in page, or the grid itself after a payday.
     document.body.addEventListener('htmx:afterSwap', function(e) {
         if (e.detail.requestConfig?.elt.id === 'items-read') owed = !e.target.tHead;
     });
 
+    document.body.addEventListener('hide.bs.modal', function() {
+        if (owed) htmx.trigger(document.getElementById('items-read'), 'htmx:abort');
+    });
+
     document.body.addEventListener('hidden.bs.modal', function() {
-        if (owed) loadThePage(document.getElementById('items-read'));
+        if (owed) loadThePage();
     });
 })();

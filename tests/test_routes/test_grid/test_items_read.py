@@ -46,7 +46,8 @@ def test_the_read_is_the_page_the_owner_is_looking_at(auth_client, query):
     read = _named(parsed(page), "items-read")
 
     assert read.attributes["hx-target"] == ".grid-table"
-    assert read.attributes["hx-select"] == ".grid-table > *"
+    paychecks = _table(page).attributes["data-paychecks"]
+    assert read.attributes["hx-select"] == f".grid-table[data-paychecks='{paychecks}'] > *"
     assert _named(_table(page), "items-read") is None
     answer = auth_client.get(read.attributes["hx-get"], headers={"HX-Request": "true"})
     assert answer.status_code == 200

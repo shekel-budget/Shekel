@@ -176,7 +176,9 @@
 {# --- Desktop Grid (hidden on mobile) --- #}
 <div class="d-none d-md-block">
 <div class="table-responsive grid-wrapper grid-scroll-wrapper position-relative">
-  <table class="table table-bordered table-sm grid-table grid-{{ col_size }}">
+  {# `data-paychecks` is what its columns are: `#items-read` below takes no other table. #}
+  <table class="table table-bordered table-sm grid-table grid-{{ col_size }}"
+         data-paychecks="{{ periods|map(attribute='period_id')|join(' ') }}">
     <caption class="visually-hidden">Budget grid showing income and expenses by pay period</caption>
     {# Column contract -- table-layout:fixed sizes columns from the first
        row, and that row is the colspan month band, so widths declared on
@@ -395,15 +397,17 @@
      items_read.js sends `refresh` here, and the page's own address answers, so each cell,
      heading and total is what loading the page again would draw.  The inside of the table is
      put in place, never the table itself, which grid_keyboard.js holds.  This element is
-     outside the table, so the answer never replaces it.
-     `this:replace` drops a read a newer save has overtaken, and `settle:0ms` leaves no moment
-     in which the new cells are there and not yet finished. #}
+     outside the table, so the answer never replaces it, and `this:replace` drops a read a
+     newer save has overtaken.
+     Only a table of the paychecks this page shows is taken.  The address counts from today's,
+     so after a payday it answers with other columns, and whatever outside the table names a
+     paycheck would name another: the table is then emptied, and items_read.js loads the page. #}
 <div id="items-read" hidden
      hx-get="{{ request.full_path }}"
      hx-trigger="refresh"
      hx-target=".grid-table"
-     hx-select=".grid-table > *"
-     hx-swap="innerHTML settle:0ms"
+     hx-select=".grid-table[data-paychecks='{{ periods|map(attribute='period_id')|join(' ') }}'] > *"
+     hx-swap="innerHTML"
      hx-sync="this:replace"></div>
 
 {# --- Mobile Grid (shown only on mobile) --- #}

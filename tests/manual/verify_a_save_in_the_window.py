@@ -21,17 +21,22 @@ Preconditions: Playwright's Chromium for the pinned version (``playwright instal
 """
 
 from collections.abc import Callable
+from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 
 import pytest
-from playwright.sync_api import Locator, Route
+import time_machine
+from playwright.sync_api import Browser, Locator, Route
 
 from app.extensions import db
 from app.models.account import Account
+from app.models.transaction import Transaction
 from app.utils.dates import display_today
 from tests._events import bought
+from tests._test_helpers import add_txn, current_pay_period, derived_span
 # Pylint: ``unused-import`` -- a fixture is used by its name, which pylint does not follow.
 from tests.manual.verify_a_phone_follows_a_change import (  # pylint: disable=unused-import
+    COMPUTER,
     OPENED_MS,
     Grid,
     World,
@@ -62,7 +67,7 @@ _PLACE = """() => {
 TABLE, CARDS = ".grid-table", "#mobile-grid"
 
 
-@pytest.fixture(name="bought_at_the_store", autouse=True)
+@pytest.fixture(name="bought_at_the_store")
 def _bought_at_the_store(world: World) -> int:
     """A $30.00 purchase in Groceries nobody has seen the bank take, and its id."""
     made = bought(world.groceries, Decimal("30.00"), display_today())
@@ -105,6 +110,14 @@ def _close(grid: Grid, window: Locator) -> None:
     grid.settle()
 
 
+def _click_the_cell(grid: Grid, item_id: int) -> None:
+    """Click a row's cell in the table and close its popup: the keyboard's cell is then that one."""
+    grid.page.locator(f"#txn-cell-{item_id} .txn-open").click()
+    grid.page.wait_for_timeout(OPENED_MS)
+    grid.page.keyboard.press("Escape")
+    grid.settle()
+
+
 # ── What the page did ───────────────────────────────────────────────
 
 
@@ -116,6 +129,19 @@ def _mark_the_page(grid: Grid) -> None:
 def _was_loaded_again(grid: Grid) -> bool:
     """Whether the page was loaded since it was marked."""
     return not grid.page.evaluate("Boolean(window.opened)")
+
+
+def _is_loaded_again(grid: Grid) -> None:
+    """Wait for the page to be loaded since it was marked, however busy the machine is."""
+    grid.page.wait_for_function("!window.opened")
+    grid.settle()
+
+
+def _totals_reads(grid: Grid) -> list[str]:
+    """The addresses the table's totals are asked for at after a change, by the page's own word."""
+    return grid.page.evaluate("""() => Array.from(
+        document.querySelectorAll('.d-md-block [hx-trigger*="balanceChanged"]'),
+        (read) => new URL(read.getAttribute('hx-get'), location).pathname)""")
 
 
 def _reads(grid: Grid) -> int:
@@ -157,7 +183,7 @@ class TestOnAComputer:
     """The table is read again behind the window."""
 
     @pytest.mark.parametrize("kind", _KINDS)
-    def test_each_kind(self, computer, world, bought_at_the_store, kind):
+    def test_each_kind(self, bought_at_the_store, computer, world, kind):
         """One read, no load, and the message, its link and the table's place are kept."""
         computer.page.set_viewport_size({"width": 800, "height": 420})
         computer.page.evaluate(
@@ -212,8 +238,9 @@ class TestOnAComputer:
 
         _press_paid(computer, world.groceries)
         computer.settle()
-        assert computer.sent.count("GET /grid/balance-row") == 1
-        assert computer.sent.count("GET /grid/subtotal-rows") == 1
+        reads = _totals_reads(computer)
+        assert reads
+        assert [computer.sent.count(f"GET {read}") for read in reads] == [1] * len(reads)
         computer.page.locator(f"#txn-cell-{world.water.id} .txn-open").click()
         computer.page.wait_for_timeout(OPENED_MS)
         assert "Water" in computer.page.locator("#txn-popover").inner_text()
@@ -245,7 +272,7 @@ class TestOnAComputer:
         _save(computer, window)
         computer.holding = ()
         _close(computer, window)
-        assert _was_loaded_again(computer)
+        _is_loaded_again(computer)
         assert _reads(computer) == 2
         _mark_the_page(computer)
         _press_paid(computer, world.groceries)
@@ -256,9 +283,7 @@ class TestOnAComputer:
 
     def test_a_popup_opened_by_a_key_as_the_window_fades(self, computer, world):
         """It holds the load, so the read on its way must not take its cell from under it."""
-        computer.page.locator(f"#txn-cell-{world.groceries.id} .txn-open").click()
-        computer.page.wait_for_timeout(OPENED_MS)
-        computer.page.keyboard.press("Escape")
+        _click_the_cell(computer, world.groceries.id)
         window = _type_the_balance(computer)
         _tick(window, ("transaction_ids", world.water.id))
         computer.holding = ("/grid",)
@@ -276,8 +301,59 @@ class TestOnAComputer:
         assert computer.page.evaluate("activePopoverAnchor.isConnected")
         computer.page.keyboard.press("Escape")
         computer.settle()
-        assert _was_loaded_again(computer)
+        _is_loaded_again(computer)
         _says_what_a_reload_says(computer, TABLE)
+
+    def test_space_pays_a_bill_as_the_window_fades(self, computer, world):
+        """The read made before that press lands in the fade: the bill it paid still says so."""
+        _click_the_cell(computer, world.groceries.id)
+        window = _type_the_balance(computer)
+        _tick(window, ("transaction_ids", world.water.id))
+        computer.holding = ("/grid", "/mark-done")
+        _save(computer, window)
+        window.evaluate("(fading) => { fading.style.transitionDuration = '1s'; }")
+        window.locator(".modal-footer button").click(no_wait_after=True)
+        paid = f"/transactions/{world.groceries.id}/mark-done"
+        with computer.page.expect_request(lambda asked: asked.url.endswith(paid)):
+            computer.page.keyboard.press("Space")
+        computer.page.wait_for_timeout(100)
+        assert computer.deliver_the_held() == 2
+        computer.settle()
+
+        assert "Paid" in _cell(computer, world.groceries.id)
+        assert "Paid" in _cell(computer, world.water.id)
+        _says_what_a_reload_says(computer, TABLE)
+
+    def test_space_after_a_save_pays_no_bill_that_was_not_picked(self, computer, world, seed_user):
+        """Zebra's cell is picked, and Aardvark, added elsewhere since, moves every row down.
+
+        The totals land just before the table, and what they set off lands just after it.
+        """
+        paycheck = current_pay_period(seed_user["user"].id)
+        zebra = add_txn(db.session, seed_user, paycheck, "Zebra", "10.00")
+        db.session.commit()
+        computer.visit()
+        _click_the_cell(computer, zebra.id)
+        add_txn(db.session, seed_user, paycheck, "Aardvark", "10.00")
+        db.session.commit()
+        window = _type_the_balance(computer)
+        _tick(window, ("transaction_ids", world.groceries.id))
+        computer.holding = ("/grid", *_totals_reads(computer))
+        _save(computer, window)
+        assert computer.deliver_the_held() == len(_totals_reads(computer)) + 1
+        _close(computer, window)
+        assert not _was_loaded_again(computer)
+        assert computer.page.locator("td.cell-focused").count() == 0
+        computer.sent.clear()
+        computer.page.keyboard.press("Space")
+        computer.settle()
+
+        assert not computer.sent
+        said = db.session.query(Transaction).filter(Transaction.name.in_(["Water", "Zebra"]))
+        db.session.expire_all()
+        assert {bill.name: bill.status.name for bill in said} == {
+            "Water": "Projected", "Zebra": "Projected",
+        }
 
     @pytest.mark.parametrize("saved_before", [False, True], ids=["the first", "a second"])
     def test_the_window_closed_before_its_save_is_answered(self, computer, world, saved_before):
@@ -293,7 +369,7 @@ class TestOnAComputer:
         assert not _was_loaded_again(computer)
         assert computer.deliver_the_held() == 1
 
-        assert _was_loaded_again(computer)
+        _is_loaded_again(computer)
         assert "Paid" in _cell(computer, world.water.id)
         _says_what_a_reload_says(computer, TABLE)
 
@@ -314,7 +390,7 @@ class TestOnAComputer:
         assert box.input_value() == "212.34"
         computer.page.keyboard.press("Escape")
         computer.settle()
-        assert _was_loaded_again(computer)
+        _is_loaded_again(computer)
         _says_what_a_reload_says(computer, TABLE)
 
     def test_paid_pressed_just_after_an_early_close(self, computer, world):
@@ -352,7 +428,7 @@ class TestOnAComputer:
         assert not _was_loaded_again(computer)
         _close(computer, window)
 
-        assert _was_loaded_again(computer)
+        _is_loaded_again(computer)
         assert "Paid" in _cell(computer, world.water.id)
         _says_what_a_reload_says(computer, TABLE)
 
@@ -376,6 +452,45 @@ class TestOnAComputer:
         _says_what_a_reload_says(computer, TABLE)
 
 
+def test_a_page_left_open_over_a_payday(
+    browser: Browser, seed_user, seed_periods_today, request: pytest.FixtureRequest,
+):
+    """Opened the evening before, saved in the next morning: the page is loaded at the close.
+
+    The grid begins at today's paycheck, so what the read is answered with begins one paycheck
+    later than the page, and anything outside the table that names a paycheck names the old one.
+    """
+    now = derived_span(current_pay_period(seed_user["user"].id))
+    this, after = (
+        paycheck for paycheck in seed_periods_today
+        if derived_span(paycheck).period_index in (now.period_index, now.period_index + 1)
+    )
+    # 6 or 7 in the evening of the paycheck's last day, the owner's clock.
+    evening = datetime.combine(now.end_date, time(23), UTC)
+    with time_machine.travel(evening, tick=True):
+        client = request.getfixturevalue("auth_client")
+        old = add_txn(db.session, seed_user, this, "Water", "61.00")
+        new = add_txn(db.session, seed_user, after, "Power", "100.00")
+        db.session.commit()
+        context = browser.new_context(viewport=COMPUTER)
+        grid = Grid(context.new_page(), client)
+        grid.visit()
+        first = grid.page.locator(".period-header").first.inner_text()
+    with time_machine.travel(evening + timedelta(hours=12), tick=True):
+        window = _type_the_balance(grid, "900.00")
+        _tick(window, ("transaction_ids", old.id))
+        _save(grid, window)
+        assert not _was_loaded_again(grid)
+        _close(grid, window)
+        _is_loaded_again(grid)
+        assert grid.page.locator(".period-header").first.inner_text() != first
+
+        _press_paid(grid, new)
+        grid.settle()
+        _says_what_a_reload_says(grid, TABLE)
+    context.close()
+
+
 # ── On a phone ──────────────────────────────────────────────────────
 
 
@@ -383,7 +498,7 @@ class TestOnAPhone:
     """The page is loaded as the window closes."""
 
     @pytest.mark.parametrize("kind", _KINDS)
-    def test_each_kind(self, phone, world, bought_at_the_store, kind):
+    def test_each_kind(self, bought_at_the_store, phone, world, kind):
         """An opened card's buttons and its purchases say what was ticked."""
         _open(phone, world.groceries)
         window = _type_the_balance(phone)
@@ -393,7 +508,7 @@ class TestOnAPhone:
         assert _reads(phone) == 0
         _close(phone, window)
 
-        assert _was_loaded_again(phone)
+        _is_loaded_again(phone)
         assert _reads(phone) == 1
         _says_what_a_reload_says(phone, CARDS)
 

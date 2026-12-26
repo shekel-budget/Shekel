@@ -147,7 +147,12 @@ def _shop(db, seed_user, periods, world):  # pylint: disable=unused-argument
 
     Pylint: ``unused-argument`` -- ``world`` is asked for so its rows are there to read.
     """
-    period = periods[2]
+    return _open_the_shop(db, seed_user, periods[2], bank_took="7.00", bank_holds="993.00")
+
+
+def _open_the_shop(db, seed_user, period, *, bank_took, bank_holds):
+    """Make the shop's account, its purchase and the bank's file, which says what it took that
+    day and what it held four days after."""
     opened = period.start_date
     account = create_account_via_service(
         seed_user, db.session, "Checking", "Shop", Decimal("1000.00"), observed_on=opened,
@@ -163,8 +168,8 @@ def _shop(db, seed_user, periods, world):  # pylint: disable=unused-argument
     db.session.refresh(envelope)
     transaction_service.settle_from_entries(envelope)
     _seed_import(
-        db, account, stated="993.00", effective_on=opened + 6 * _DAY, lines=[(day, "-7.00")],
-        period=(opened - _DAY, opened + 6 * _DAY),
+        db, account, stated=bank_holds, effective_on=opened + 6 * _DAY,
+        lines=[(day, f"-{bank_took}")], period=(opened - _DAY, opened + 6 * _DAY),
     )
     db.session.commit()
     return _Shop(
@@ -184,7 +189,8 @@ def test_a_purchase_the_bank_took_a_day_later(plant_and_read, read_near, shop, f
     Held that day: 960.00, 500.00, 25.00 and the shop's 995.00, so 2,480.00, against 12,000.00
     owed: equity of -9,520.00, 40.00 and 5.00 of it spent.  The books were 2.00 above the bank;
     with the 5.00 still in them they are 7.00 above, and the day after it is the books' alone,
-    which end that day 2.00 above the bank either way.
+    which end that day 2.00 above the bank either way.  They agreed until that day, so no one
+    offset holds before the change or after it.
     """
     account, day, later = shop.account, shop.day, shop.day + _DAY
     books = f"line/linked-Asset-{account}", f"line/category-Expense-{shop.category}"
@@ -214,13 +220,32 @@ def test_a_purchase_the_bank_took_a_day_later(plant_and_read, read_near, shop, f
     }
     worked = {name: before for name, (before, _) in moves.items() if before is not None} | {
         f"bank/{account}/{later}/{figure}": value for figure, value in (
-            ("app_balance", "995.00"), ("gap", "2.00"), ("off_by", "2.00"))}
+            ("app_balance", "995.00"), ("gap", "2.00"), ("off_by", "2.00"))
+    } | {f"bank/{account}/in-all/constant_offset": "None"}
     read_near(day)
     planted = plant_and_read("purchase_bank_day", *families, beside=worked)
     assert worked.items() <= planted.before.items()
     assert planted.moves == moves
     assert planted.after == planted.read
     assert {name.partition("/")[0] for name in planted.after} == {"owner", *families}
+
+
+def test_a_purchase_a_day_later_ends_an_offset_that_held(
+    plant_and_read, read_near, seed_user, periods, db,
+):
+    """The bank took the 5.00 the books say, so they agree on every day: a constant 0.00.
+
+    With the 5.00 in the books a day longer they are 5.00 above it that day and level on every
+    other, so no one offset holds.
+    """
+    shop = _open_the_shop(db, seed_user, periods[2], bank_took="5.00", bank_holds="995.00")
+    read_near(shop.day)
+
+    planted = plant_and_read("purchase_bank_day", *_BY_ITS_DAY, "past")
+
+    assert planted.moves[f"bank/{shop.account}/{shop.day}/off_by"] == ("0.00", "5.00")
+    assert planted.moves[f"bank/{shop.account}/in-all/constant_offset"] == ("0.00", "None")
+    assert planted.after == planted.read
 
 
 def test_a_planned_bill_a_dollar_more(plant_and_read, world):

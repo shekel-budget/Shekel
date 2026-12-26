@@ -72,6 +72,11 @@ grid's do; they asked which account the ROW is on too, and added a
 checking row's whole worth though part of it was bought on the card, until
 task#4808.
 
+**Those two screens draw one kind of row the set does not hold**: a bill filed
+outside it that has money on the balance account, a Savings bill checking paid,
+since their totals count it (ruling#4938, ruling#7096;
+:attr:`PlanScope.money_on_balance`).
+
 The rule's subject -- the transfers with both endpoints in the set -- is
 spelled ONCE, by :func:`leg_accounts_shown`'s test of a transfer its caller
 already holds, which decides the LEGS every display reader draws (a reader
@@ -292,6 +297,47 @@ def own_rows_clause(cash_flow: CashFlowSet):
         A SQLAlchemy boolean clause over :class:`Transaction`.
     """
     return Transaction.account_id.in_(cash_flow.member_ids)
+
+
+def _rows_with_money_too(cash_flow: CashFlowSet) -> ColumnElement[bool]:
+    """Return the clause selecting the set's own rows, and any row with money on its balance.
+
+    What :attr:`PlanScope.money_on_balance` asks for: a Savings bill marked Paid
+    from checking is on no account of checking's set, and its money is in
+    checking's totals (ruling#4938, ruling#7096).
+
+    Args:
+        cash_flow: The set.
+
+    Returns:
+        A SQLAlchemy boolean clause over :class:`Transaction`.
+    """
+    return or_(own_rows_clause(cash_flow), rows_moving_money_on(cash_flow.balance.id))
+
+
+def draws_with_its_money(cash_flow: CashFlowSet, row: Transaction) -> bool:
+    """Return whether a screen that draws rows by where their money is still draws *row*.
+
+    Asked after a change to *row* by a door whose answer redraws its cell alone
+    (ruling#7096): a Savings bill is on checking's grid while checking's money
+    is in it, and a "Paid from" put back on Savings takes it off, so the page has
+    to be read again.  The clause is the loader's own
+    (:func:`_rows_with_money_too`).  Which paycheck the row is in, and whether it
+    is deleted, are not asked: a door that changes either reads the page again
+    already.
+
+    Args:
+        cash_flow: The set the screen draws.
+        row: The row, its change flushed.
+
+    Returns:
+        ``True`` while the screen draws it.
+    """
+    return db.session.query(
+        db.session.query(Transaction)
+        .filter(Transaction.id == row.id, _rows_with_money_too(cash_flow))
+        .exists()
+    ).scalar()
 
 
 def leg_accounts_shown(
@@ -622,10 +668,10 @@ class PlanScope:
         money_on_balance: ``True`` also loads a row filed OUTSIDE the set that
             has money on the balance account
             (:func:`~app.services.money_moved.rows_moving_money_on`): a
-            Savings bill marked Paid from checking.  The calendar's, whose
-            totals count that money and so must draw the row it belongs to
-            (ruling#4938).  A transfer needs no such arm: a side of it on
-            the balance account is a side the set touches.
+            Savings bill marked Paid from checking.  The calendar's and the
+            grid's, whose totals count that money and so must draw the row it
+            belongs to (ruling#4938, ruling#7096).  A transfer needs no such
+            arm: a side of it on the balance account is a side the set touches.
     """
 
     cash_flow: CashFlowSet
@@ -699,11 +745,9 @@ def load_plan_items(
     """
     if scope.window.selects_nothing:
         return []
-    filed_where = own_rows_clause(scope.cash_flow)
-    if scope.money_on_balance:
-        filed_where = or_(
-            filed_where, rows_moving_money_on(scope.cash_flow.balance.id),
-        )
+    filed_where = (
+        _rows_with_money_too if scope.money_on_balance else own_rows_clause
+    )(scope.cash_flow)
     rows = _scoped(scope, Transaction).options(*row_loads).filter(filed_where)
     if scope.expenses_only:
         rows = rows.filter(

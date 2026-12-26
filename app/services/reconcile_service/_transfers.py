@@ -281,7 +281,7 @@ def _in_scope(
     """Return every unpaid leg on this account the statement's day has reached.
 
     The owner's live, still-Projected transfers with a leg on this account in
-    a period that had started by the statement's day
+    a period that could hold one
     (``transfer_legs.offerable_transfer_legs``, over
     :attr:`~._rows.Statement.offerable_period_ids` -- the scope the
     transaction arm's rows take), narrowed by the shared landing-day bound

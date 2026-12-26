@@ -7,9 +7,12 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.utils.dates import display_today
+from tests._cards import add_card
+from tests._events import bought
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
+    create_savings_account,
     resolved_amount,
     leftover_answer_for,
 )
@@ -609,8 +612,67 @@ class TestTheCashFigureRendersBesideTheBookedOne:
             ).data.decode()
 
             assert "$100.00" in body, "the figure a tick BOOKS"
-            assert "$40.00 leaves your account now" in body
-            assert "on a card or has already posted" in body
+            assert (
+                "$40.00 leaves Checking now. The rest was paid from another account "
+                "or has already posted."
+            ) in body
+
+    def test_a_purchase_paid_from_SAVINGS_is_not_said_to_be_on_a_card(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """`$40.00` from checking and `$60.00` from savings: no card is in it (task#3150).
+
+        The line said the rest was "on a card" whatever account had paid it.
+        """
+        with app.app_context():
+            past = display_today() - timedelta(days=1)
+            savings = create_savings_account(
+                seed_user, db.session, "Savings", Decimal("1000.00"),
+            )
+            txn = self._make_grocery_txn_with_entries(
+                seed_user, seed_periods_today, [("40.00", past, False, None)],
+            )
+            bought(txn, Decimal("60.00"), past, account=savings)
+            db.session.commit()
+            self._true_up(auth_client, seed_user["account"].id, "4537.66")
+
+            body = auth_client.get(
+                f"/accounts/{seed_user['account'].id}/reconcile",
+            ).data.decode()
+
+            assert "$100.00" in body, "the figure a tick BOOKS"
+            assert (
+                "$40.00 leaves Checking now. The rest was paid from another account "
+                "or has already posted."
+            ) in body
+
+    def test_on_a_cards_own_list_the_money_goes_ON_the_card(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """An envelope living on the card, `$40.00` charged there and `$60.00` from checking.
+
+        Closing it puts `$40.00` on the card: no money leaves a card.
+        """
+        with app.app_context():
+            past = display_today() - timedelta(days=1)
+            card = add_card(seed_user, "Capital One")
+            txn = self._make_grocery_txn_with_entries(
+                seed_user, seed_periods_today, [("40.00", past, False, None)], account=card,
+            )
+            bought(txn, Decimal("60.00"), past, account=seed_user["account"])
+            db.session.commit()
+            saved = auth_client.patch(f"/accounts/{card.id}/true-up", data={
+                "anchor_balance": "500.00", "asks_owed": "true",
+            })
+            assert saved.status_code == 200, saved.get_data(as_text=True)
+
+            body = auth_client.get(f"/accounts/{card.id}/reconcile").data.decode()
+
+            assert (
+                "$40.00 goes on Capital One now. The rest was paid from another account "
+                "or has already posted."
+            ) in body
+            assert "leaves Capital One" not in body
 
     def test_an_envelope_with_NO_card_purchase_prints_one_figure(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -637,5 +699,5 @@ class TestTheCashFigureRendersBesideTheBookedOne:
                 f"/accounts/{seed_user['account'].id}/reconcile",
             ).data.decode()
 
-            assert "leaves your account now" not in body
-            assert "on a card or has already posted" not in body
+            assert "leaves Checking now" not in body
+            assert "or has already posted" not in body

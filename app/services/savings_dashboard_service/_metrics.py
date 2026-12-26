@@ -197,7 +197,7 @@ def _current_pay(balance_ctx, current_period):
     order immaterial.  ``$0.00`` on the developer's data.
 
     **The query is scenario-blind, as the old door's was** (and as
-    ``retirement_dashboard_service.load_gap_inputs`` is).  Reported rather
+    ``retirement_dashboard_service.load_retirement_rows`` is).  Reported rather
     than changed: ``projection_inputs.load_active_salary_profiles`` is the
     scenario-scoped home, and moving onto it decides what a non-baseline
     profile means to this page, a state no scenario writer today produces.

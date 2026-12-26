@@ -42,7 +42,7 @@ from app.services.pay_calendar import (
     calendar_for,
 )
 from app.services import pay_schedule_service
-from app.services.pay_rhythm import FixedDays
+from app.services.pay_rhythm import FixedDays, Monthly
 from app.utils.dates import add_months
 from app.utils.money import MONTHS_PER_YEAR, round_money
 from tests._test_helpers import (
@@ -238,6 +238,31 @@ class TestTheRateAndSpanConversions:
         assert PayCadence(FixedDays(7)).months_to_paychecks(
             Decimal("6"),
         ) == Decimal("26")
+
+    def test_paychecks_to_months_is_the_exact_inverse_span(self):
+        """52 paychecks biweekly are 24 months exactly, and 27 are 12.46.
+
+        Hand-computed: 52 * 12 / 26 = 24 and 52 * 12 / 52 = 12; 27 * 12 / 26 =
+        12.461538...; and 13 biweekly or 6 monthly are the 6 months
+        ``months_to_paychecks`` reads the other way.  The 24 is exact because
+        the multiply comes first: 52 shares of 12 / 26 added one at a time
+        fall short of it, which is asserted as the control.
+        """
+        biweekly = PayCadence(FixedDays(14))
+        assert biweekly.paychecks_to_months(Decimal("52")) == Decimal("24")
+        assert sum(
+            [biweekly.paychecks_to_months(Decimal("1"))] * 52, Decimal("0"),
+        ) < Decimal("24")
+        assert PayCadence(FixedDays(7)).paychecks_to_months(
+            Decimal("52"),
+        ) == Decimal("12")
+        assert biweekly.paychecks_to_months(Decimal("27")).quantize(
+            Decimal("0.000001"),
+        ) == Decimal("12.461538")
+        assert biweekly.paychecks_to_months(Decimal("13")) == Decimal("6")
+        assert PayCadence(Monthly(1)).paychecks_to_months(
+            Decimal("6"),
+        ) == Decimal("6")
 
     def test_nothing_here_quantizes(self):
         """Full precision out, so a caller keeps its single rounding point.

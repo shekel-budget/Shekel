@@ -7,14 +7,13 @@ bulk session invalidation, forgetting one trusted device, step-up
 re-authentication (``/reauth``), and the security-event banner
 acknowledgement.  Each route registers
 against the shared ``auth_bp`` from :mod:`~app.routes.auth._bp`; the
-TOTP replay-prevention helper, open-redirect guard, and form-error
-flattener come from :mod:`~app.routes.auth._helpers` so ``/reauth``
-enforces the same replay policy as the MFA routes.
+TOTP replay-prevention helper and form-error flattener come from
+:mod:`~app.routes.auth._helpers` so ``/reauth`` enforces the same replay
+policy as the MFA routes.
 """
 
 import logging
 from datetime import datetime, timezone
-from urllib.parse import urlparse
 
 from flask import flash, redirect, render_template, request, url_for
 from flask_login import current_user
@@ -30,12 +29,12 @@ from app.routes.auth._bp import auth_bp
 from app.routes.auth._helpers import (
     _complete_re_confirm,
     _first_validation_message,
-    _is_safe_redirect,
     _known_device,
     _landing_page,
     _spend_a_try,
     _totp_accepted_or_key_failure,
 )
+from app.utils.auth_helpers import own_page
 from app.utils.log_events import (
     AUTH,
     EVT_PASSWORD_CHANGED,
@@ -206,7 +205,7 @@ def _render_reauth_form(safe_next: str | None) -> str:
         The rendered ``/reauth`` page.
     """
     return render_template(
-        "auth/reauth.html", next=safe_next,
+        "auth/reauth.html", next=safe_next, pressed=request.args.get("pressed"),
         home=_landing_page(current_user, None),
         passkey_offered=passkey_service.has_passkey(current_user.id),
     )
@@ -221,7 +220,7 @@ def reauth():
     than ``FRESH_LOGIN_MAX_AGE_MINUTES``.  Successful POST stamps
     ``_fresh_login_at`` to ``now`` via
     :func:`~app.utils.session_helpers.stamp_reauth_session` and
-    redirects to the validated ``next`` URL.
+    redirects to the page ``next`` names, the one the user was on.
 
     For an account holding a passkey the page offers it too, beside the
     password and code, which stay (ruling#3541): its answer posts to
@@ -278,20 +277,18 @@ def reauth():
     record is read again for the renewal, is
     :func:`~app.routes.auth._helpers._complete_re_confirm`'s to say.
 
-    The ``next`` parameter is validated through ``_is_safe_redirect``
-    on every read (storage time and post-success redirect) so an
-    attacker cannot stage an open-redirect via the step-up flow.
-    ``fresh_login_required`` sends ``request.url``, which is absolute, so
-    ``_is_safe_redirect`` refuses it and the user lands where a finished
-    sign-in lands them, to re-issue their action, as does direct navigation
-    to /reauth: the one landing rule (``_landing_page``), so an owner lands
-    on the dashboard and a companion on her own page, never on the owner's
-    dashboard, which answers her 404 (step#2407).  An owner's relative
-    ``next`` is honoured; a companion always lands on her own page, as at
-    sign-in.
+    The ``next`` parameter is looked up among Shekel's own pages on every
+    read (:func:`~app.utils.auth_helpers.own_page`), so an attacker cannot
+    stage an open redirect via the step-up flow.  ``fresh_login_required``
+    writes there the page the user was on, and an owner or a companion comes
+    back to it, to press the button again, told so where a button was pressed
+    (``pressed``, which the page's forms keep; step#2174).  With no ``next``, or
+    one that names no page here, as on direct navigation to /reauth, the user
+    lands where a finished sign-in lands them (``_landing_page``): an owner on
+    the dashboard and a companion on her own page, never on the owner's
+    dashboard, which answers her 404 (step#2407).
     """
-    next_url = request.args.get("next")
-    safe_next = next_url if _is_safe_redirect(next_url) else None
+    safe_next = own_page(request.args.get("next"))
 
     if request.method == "GET":
         return _render_reauth_form(safe_next)
@@ -405,31 +402,10 @@ def dismiss_security_event():
     if request.headers.get("HX-Request") == "true":
         return ("", 204)
 
-    # Non-HTMX fallback: bounce to the referring page so the user
-    # sees the banner gone on reload.  Two layers of validation guard
-    # against an open-redirect via a tampered Referer:
-    #
-    #   1. Reject any non-empty scheme that is not ``http`` / ``https``.
-    #      A ``javascript:`` Referer parses to scheme=``javascript``,
-    #      path=``alert(1)`` -- using ``parsed.path`` directly would
-    #      hand the JS source string to ``redirect()`` and trip the
-    #      same open-redirect surface the safe-redirect helper exists
-    #      to close.
-    #   2. Run the candidate path through ``_is_safe_redirect`` so a
-    #      ``\\evil.com`` or whitespace-prefixed path is rejected.
-    #
-    # Either failure mode, and a request with no Referer, falls back to where
-    # a sign-in lands this user (``_landing_page``): the owner's dashboard,
-    # or a companion's own page, since the banner shows to her too and the
-    # dashboard answers her 404 (step#2407).
-    home = _landing_page(current_user, None)
-    referer = request.headers.get("Referer", "")
-    parsed = urlparse(referer)
-    if parsed.scheme and parsed.scheme.lower() not in ("http", "https"):
-        return redirect(home)
-    next_target = parsed.path or home
-    if parsed.query:
-        next_target = f"{next_target}?{parsed.query}"
-    if not _is_safe_redirect(next_target):
-        next_target = home
-    return redirect(next_target)
+    # Non-HTMX fallback: back to the page the banner was dismissed on, so the
+    # user sees it gone.  The Referer is only looked up among Shekel's own
+    # pages, never followed.  One that names none, and a request with none,
+    # goes where a sign-in lands this user (``_landing_page``): the owner's
+    # dashboard, or a companion's own page, since the banner shows to her too
+    # and the dashboard answers her 404 (step#2407).
+    return redirect(own_page(request.referrer) or _landing_page(current_user, None))

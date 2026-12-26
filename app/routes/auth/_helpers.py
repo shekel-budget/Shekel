@@ -30,13 +30,11 @@ password (and code), or a passkey (step#2538).
 backup-code sibling :func:`_consume_backup_code`) is shared by
 ``/mfa/verify`` and the step-up ``/reauth`` so both enforce one
 replay-prevention policy.
-:func:`_first_validation_message` and :func:`_is_safe_redirect` are the
-cross-module form-error and open-redirect utilities.
+:func:`_first_validation_message` is the cross-module form-error utility.
 """
 
 import logging
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlparse
 
 from flask import flash, g, redirect, request, session as flask_session, url_for
 from flask_login import login_user
@@ -56,6 +54,7 @@ from app.services import (
     sign_in_service,
 )
 from app.services.known_device_service import BrowserStanding
+from app.utils.auth_helpers import own_page
 from app.utils.device_cookie import device_token, device_tokens, set_device_cookie
 from app.utils.log_events import (
     AUTH,
@@ -117,6 +116,14 @@ _MFA_PENDING_KEYS = (
 # ``_MFA_PENDING_KEYS``, which carry a sign-in's pending code: the code
 # form's failed exits clear those too, and a setup has nothing to do with them.
 _MFA_SETUP_FINGERPRINT_KEY = "_mfa_setup_fingerprint"
+
+# What a finished re-confirm says on the page it returns to, where it was a
+# form's act that asked for it (step#2174).  The fact first: a message stays
+# five seconds.
+_NOTHING_CHANGED_YET = (
+    "Nothing has been changed yet: enter anything you had typed again, then "
+    "press the button again."
+)
 
 
 def _clear_mfa_pending_state():
@@ -368,7 +375,7 @@ def _complete_sign_in(
     Args:
         user: The :class:`~app.models.user.User` whose proof was accepted.
         next_page: Where the sign-in was asked for from, or ``None``.
-            Validated here, at redirect time, whatever validated it before.
+            Looked up here, at redirect time, whatever looked it up before.
         checked: What the strangers' record of the account's email held when
             this sign-in's checks were judged: the ``/login`` judgment's
             (:attr:`~app.services.auth_service.PasswordProof.held`) or the
@@ -383,8 +390,8 @@ def _complete_sign_in(
 
     Returns:
         A redirect carrying the device cookie: a companion to
-        ``companion.index`` always, anyone else to a safe *next_page* or the
-        dashboard.
+        ``companion.index`` always, anyone else to the page of Shekel's own
+        *next_page* names or the dashboard.
     """
     _clear_mfa_pending_state()
     # A pending setup key is shown again only in the sign-in that made it
@@ -432,10 +439,16 @@ def _complete_re_confirm(
     response.  Then ``_fresh_login_at`` restarts and the request is activity
     (:func:`~app.utils.session_helpers.stamp_reauth_session`); the session's
     sign-in stamp and the record's thirty days do not move, because a
-    re-confirm is not a sign-in (ruling#3069).  It lands where a sign-in
-    lands the user (:func:`_landing_page`): an owner on the safe ``next`` or
-    the dashboard, and a companion on her own page always, never on the
-    owner's dashboard, which answers her 404.
+    re-confirm is not a sign-in (ruling#3069).  It lands on the page the
+    re-confirm was asked for from, whoever the user is: Shekel writes there
+    only a page they had open, or one they opened and may see, since a role's
+    refusal comes before the re-confirm's (step#2174).  With none it lands
+    where a sign-in lands the user (:func:`_landing_page`): an owner on the
+    dashboard, and a companion on her own page, never on the owner's
+    dashboard, which answers her 404.  Where a form's act was what asked for
+    it (``pressed`` in the address), the page says nothing was changed yet:
+    the form comes back as it first was, and saved again as it stands would
+    answer "updated" for a password that was never kept.
 
     The record is read again for the renewal, never handed in: with a code,
     the code's commit has ended the transaction that read it, and a copy of
@@ -448,9 +461,9 @@ def _complete_re_confirm(
         user: The signed-in :class:`~app.models.user.User` whose proof was
             accepted.
         safe_next: Where the re-confirm was asked for from, as the door read
-            it through :func:`_is_safe_redirect`, or ``None``.  Each door reads
-            its ``next`` once, so the page it renders, a refusal's redirect and
-            this one name the same place.
+            it through :func:`~app.utils.auth_helpers.own_page`, or ``None``.
+            Each door reads its ``next`` once, so the page it renders, a
+            refusal's redirect and this one name the same place.
         known: Whether this browser's record was found, under the owner's
             lock, when the re-confirm's tries were spent.
         checked: What the strangers' record of the account's email held when
@@ -469,7 +482,7 @@ def _complete_re_confirm(
     # Both read before the commit expires the row, so this function reads
     # nothing of it afterwards.
     user_id = user.id
-    landing = _landing_page(user, safe_next)
+    landing = safe_next or _landing_page(user, None)
     token = None
     if known:
         token = known_device_service.record_re_confirm(
@@ -483,6 +496,8 @@ def _complete_re_confirm(
         logger, logging.INFO, EVT_REAUTH_SUCCESS, AUTH,
         "Step-up re-auth succeeded", user_id=user_id, **logged,
     )
+    if "pressed" in request.args:
+        flash(_NOTHING_CHANGED_YET, "warning")
     response = redirect(landing)
     if token is not None:
         set_device_cookie(response, user_id, token)
@@ -497,14 +512,13 @@ def _landing_page(user, next_page: str | None) -> str:
         next_page: Where the sign-in was asked for from, or ``None``.
 
     Returns:
-        ``companion.index`` for a companion always, else a safe *next_page* or
-        the dashboard.
+        ``companion.index`` for a companion always, else the page of Shekel's
+        own *next_page* names (:func:`~app.utils.auth_helpers.own_page`) or the
+        dashboard.
     """
     if user.role_id == ref_cache.role_id(RoleEnum.COMPANION):
         return url_for("companion.index")
-    if not _is_safe_redirect(next_page):
-        next_page = None
-    return next_page or url_for("dashboard.page")
+    return own_page(next_page) or url_for("dashboard.page")
 
 
 def _verify_totp_with_replay_logging(mfa_config, code, user_id):
@@ -725,47 +739,3 @@ def _first_validation_message(exc):
                 inner = MarshmallowValidationError(value)
                 return _first_validation_message(inner)
     return "Invalid input."
-
-
-def _is_safe_redirect(target):
-    """Check that a redirect target is a safe, relative URL.
-
-    Prevents open redirect attacks by rejecting any URL that contains
-    a scheme (http, https, javascript, data, etc.) or a network
-    location (netloc).  Also rejects protocol-relative URLs (//evil.com),
-    backslash-prefixed URLs (\\\\evil.com -- some browsers normalize \\\\ to //),
-    and targets with embedded newlines or whitespace that could bypass
-    parsing.
-
-    Args:
-        target: The redirect URL string from request.args or session.
-
-    Returns:
-        True if the target is a safe relative path (e.g. /templates,
-        /settings?section=security).  False for None, empty strings,
-        absolute URLs, protocol-relative URLs, and malformed inputs.
-    """
-    if not target:
-        return False
-
-    # Strip leading/trailing whitespace -- browsers may normalize this.
-    stripped = target.strip()
-    if not stripped:
-        return False
-
-    # Reject targets containing newlines, carriage returns, or tabs
-    # (header injection / parser confusion), and backslash-prefixed paths
-    # (some browsers normalize \\ to //, making \\evil.com a protocol-
-    # relative URL).
-    if any(c in stripped for c in ("\n", "\r", "\t")) or stripped.startswith("\\"):
-        return False
-
-    parsed = urlparse(stripped)
-
-    # Reject any URL with a scheme (http, https, javascript, data, ftp,
-    # etc.) or a network location (//evil.com parses with netloc="evil.com"
-    # and no scheme).
-    if parsed.scheme or parsed.netloc:
-        return False
-
-    return True

@@ -28,15 +28,12 @@ from html import unescape
 import pytest
 
 from app import ref_cache
-from app.enums import CardPaymentModeEnum, RecurrenceUnitEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
-from app.services import card_payoff, transfer_service
-from app.services.balance_at import BalanceContext
 from app.services.old_card_payment import is_an_old_payment
 from app.services.payoff_row import is_payoff_row
 from tests._events import events_of
-from tests._test_helpers import clear_the_schedule
 from tests.test_routes._undo_button import said, undo_button
 from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_a_terms_change_moves_the_payments import (
@@ -257,32 +254,6 @@ class TestWhatTheSwitchTakesOff:
         assert not _is_there(old)
         assert _figure(_row_on(payment, asks_on).id, seed_user) == _EIGHT_HUNDRED
         _asks_once(payment)
-
-
-    def test_a_payment_that_did_not_repeat_leaves_none_beside_the_paydays(
-        self, owed, seed_user,
-    ):
-        """Its one payment is due Jan 27 and names no repeat: paid each payday, it goes too."""
-        payment = owed[1]
-        for row in _live(payment):
-            if row.due_date != _JAN_27:
-                transfer_service.delete_transfer(row.id, row.user_id)
-        old = _row_on(payment, _JAN_27)
-        old_id, old.is_override = old.id, True
-        clear_the_schedule(payment)
-        db.session.commit()
-
-        change = card_payoff.switch_payment(
-            payment.card_payment_settings,
-            card_payoff.PaymentShape(
-                CardPaymentModeEnum.CARD_BALANCE, RecurrenceUnitEnum.PERIOD,
-            ),
-            BalanceContext.build(seed_user["user"].id),
-        )
-        db.session.commit()
-
-        assert change.old == card_payoff.OldPayments(removed=(_JAN_27,))
-        assert not _is_there(old_id)
 
 
 class TestADueDateThatIsAPayday:

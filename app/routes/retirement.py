@@ -127,12 +127,12 @@ def dashboard():
     equal ones, so the two cards cannot state different figures for one plan.
     **And this render is single-clock as of pay-calendar plan step C2-f2e**,
     which closed ledger row **P55**: ``compute_pension_summary``,
-    ``compute_gap_net_biweekly`` and ``build_employer_salary_basis`` (deleted
-    at plan step salary:S3-e-2) each took ``date.today().year`` for
-    themselves, once per plan point over about ten probes, so a render
-    crossing a NEW YEAR could project the verdict card's salary path from
-    year N and the lever card's from N+1.  Both survivors take the pass's day
-    now.  The gates are
+    the income target and ``build_employer_salary_basis`` (deleted at plan
+    step salary:S3-e-2) each took ``date.today().year`` for themselves, once
+    per plan point over about ten probes, so a render crossing a NEW YEAR
+    could project the verdict card's salary path from year N and the lever
+    card's from N+1.  The pension takes the pass's day now, and the income
+    target reads no day at all (step#1090).  The gates are
     ``tests/test_arch/test_one_read_pass_per_render/`` for the pass and
     ``tests/test_services/test_retirement_dashboard_service/``'s
     ``TestTheRenderDayOpensTheSalaryPath``
@@ -464,8 +464,9 @@ def readiness_fragment():
     the lever outcome -- and the panel's whole purpose is to state the DELTA
     between the first two, so every input the halves share had better BE
     shared.  They are, and since pay-calendar plan step C2-f2e that includes the
-    DAY: the three producers that opened a salary path from
-    ``date.today().year`` take the pass's ``as_of``, which closed row **P55**.
+    DAY: no producer below opens a salary path from ``date.today().year``,
+    which closed row **P55**; the one that still opens one, the pension's,
+    takes the pass's ``as_of``.
     """
     if not request.headers.get("HX-Request"):
         return redirect(url_for("retirement.dashboard"))
@@ -496,9 +497,8 @@ def readiness_fragment():
             raise_probes=query_data.get("raise_probes"),
         )
     except retirement_plan.RaiseProbeError as exc:
-        # The pass's bundle IS the rail's rows (plus the cadence); a second
-        # load of them here would be the redundant read the pass exists to
-        # remove.
+        # The picture's rows ARE the rail's; a second load of them here would
+        # be the redundant read the pass exists to remove.
         return _refused_rail(inputs.gap, _refused_probes_by_control(exc.errors))
     whatif = retirement_readiness.compute_readiness_whatif(inputs, point)
     return render_template(
@@ -537,9 +537,8 @@ def _render_rail(rows: RetirementRows, errors, form_data) -> str:
 
     Args:
         rows: The owner's :class:`~app.services.retirement_dashboard_service
-            .RetirementRows` -- loaded for the request, or the read pass's
-            :class:`~app.services.retirement_dashboard_service.GapInputs`,
-            which extends it.
+            .RetirementRows` -- loaded for the request, or the picture's
+            own.
         errors: ``{control name: [messages]}``, or ``None`` for a clean rail.
         form_data: The submitted payload to echo, or ``None`` to state every
             stored value.

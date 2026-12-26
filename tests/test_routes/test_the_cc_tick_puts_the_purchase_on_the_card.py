@@ -68,7 +68,7 @@ def _purchases(row_id):
 
 
 class TestTheFormDrawsTheTickWhereItMeansACard:
-    """``movement_account.tick_cards``: no card no tick, one card the tick, two a pick."""
+    """``movement_account.credit_cards``: no card no tick, one card the tick, two a pick."""
 
     def test_with_no_card_there_is_no_tick(
         self, app, auth_client, seed_user, seed_periods,
@@ -110,7 +110,11 @@ class TestTheFormDrawsTheTickWhereItMeansACard:
     def test_a_row_on_a_card_has_no_tick(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """An envelope that lives on the card files every purchase there already."""
+        """An envelope that lives on the only card files every purchase there already.
+
+        With another card the tick offers that one (ruling#3411):
+        ``test_the_cc_tick_under_a_row_on_a_card``.
+        """
         with app.app_context():
             visa = add_card(seed_user, "Visa")
             row = _envelope(seed_user, seed_periods[0], account=visa)

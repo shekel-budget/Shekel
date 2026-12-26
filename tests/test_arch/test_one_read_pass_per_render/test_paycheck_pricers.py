@@ -316,7 +316,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
             "construction this render has left"
         )
 
-    def test_retirement_prices_its_current_paycheck_through_the_pricer(
+    def test_retirement_prices_its_income_target_through_the_pricer(
         self, app, db, auth_client, seed_user, seed_periods_today,
     ):
         """GET /retirement builds the pricer even when the profile funds nothing.
@@ -324,18 +324,19 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         **The case above cannot see plan step salary:S3-f-2a, and this one
         exists because it cannot.**  There the profile FUNDS the account, so
         the feed loader builds its pricer and the count reads 1 whether the
-        verdict's current paycheck comes off that pricer or off a direct
-        engine call beside it -- the direct call (``_compute_current_pay``,
-        the door that priced without the calibration) constructed no
+        verdict's income target comes off that pricer or off a direct engine
+        call beside it -- the direct call (``_compute_current_pay``, the door
+        that priced without the calibration) constructed no
         ``ProfilePaychecks`` at all.  Here nothing funds the account, so the
         feed loader wires no profile and builds nothing: the ONE pricer this
-        render builds is the one the current paycheck is priced through.  On
-        the tree before S3-f-2a this count read 0.
+        render builds is the one the last working year's paychecks are priced
+        through (step#1090; the current paycheck, which the target was scaled
+        from, until then).  On the tree before S3-f-2a this count read 0.
 
         It is still within the budget the class states -- one per active
         profile -- and it is the direction the case above is blind to: a
-        regression re-pricing the current paycheck outside the pass reads 0
-        here and 1 there.
+        regression pricing the target outside the pass reads 0 here and 1
+        there.
         """
         with app.app_context():
             _seed_projecting_account(db, seed_user, seed_periods_today)
@@ -347,9 +348,9 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         assert counts["ProfilePaychecks"] == 1, (
             f"/retirement built the owner's paycheck pricer "
             f"{counts['ProfilePaychecks']} times for a profile that funds no "
-            "account; the verdict's current paycheck must be priced through "
-            "the pass's pricer (plan step salary:S3-f-2a), which is the one "
-            "construction this render has left"
+            "account; the verdict's last working year must be priced through "
+            "the pass's pricer (step#1090), which is the one construction this "
+            "render has left"
         )
 
     @staticmethod
@@ -376,7 +377,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         stored plan and builds one pricer -- the probe cannot be told from a
         plain refresh.  At a NON-stored year the request derives the stored
         picture (the what-if panel's baseline) AND the probed one, and the
-        probed set is a legitimate second pricer: the current paycheck, the
+        probed set is a legitimate second pricer: the income target, the
         payroll feed and every retire-later probe at that set must all read
         that ONE pricer, so the count is exactly two.  Three or more is a
         reader that built its own instead of asking the pass's memo.

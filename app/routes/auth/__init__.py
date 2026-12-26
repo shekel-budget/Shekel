@@ -23,9 +23,8 @@ Module map:
   MFA pending-state pair (``_clear_mfa_pending_state`` /
   ``_mfa_pending_is_fresh``), the replay-logging TOTP verifier
   (``_verify_totp_with_replay_logging``) and backup-code consumer
-  (``_consume_backup_code``), the form-error flattener
-  (``_first_validation_message``), and the open-redirect guard
-  (``_is_safe_redirect``).
+  (``_consume_backup_code``), and the form-error flattener
+  (``_first_validation_message``).
 * :mod:`app.routes.auth.credentials` -- primary credentials
   (``login``, ``register_form``, ``register``, ``logout``).
 * :mod:`app.routes.auth.mfa` -- the MFA lifecycle, co-located

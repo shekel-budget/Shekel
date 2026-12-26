@@ -135,8 +135,8 @@ class TestTheDoorsRefuseALoanLineByItsStart:
                 scope.reject_line_before_books_open(_ORIGINATED, "this match")
 
             assert (
-                "Your bank posted this line on 2026-01-01, and this account's "
-                "books open on 2026-01-01 holding $5,000.00"
+                "Your bank posted this line on 2026-01-01, and Test Loan's "
+                "books open on 2026-01-01 with $5,000.00"
             ) in str(refused.value)
 
     def test_a_line_after_the_origination_and_before_the_record_is_accepted(

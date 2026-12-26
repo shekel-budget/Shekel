@@ -34,6 +34,7 @@ from app.services.cash_ledger import (
     settled_amounts_by_key,
 )
 from app.services.account_resolver import resolve_cash_flow_set
+from app.services.cash_flow_set import CashFlowSet, draws_with_its_money
 from app.services.movement_account import owner_accounts
 from app.services.entry_service import build_entry_sums_dict
 from app.services.row_valuation import settled_figure
@@ -501,8 +502,10 @@ def _page_account_override() -> int | None:
 
     **What makes reading ``account_id`` off ANY host page safe is a census,
     and the census is this paragraph** (the re-review of CC-4-2 asked for
-    it; re-taken at step#6210): the one fragment that reaches
-    :func:`fragment_balance_line` is the transfer cell
+    it; re-taken at step#6210 and step#4602): two answers reach
+    :func:`_page_cash_flow`.  One is a row's changed on a grid
+    (:func:`refresh_after`), whose cell and purchase list only ``/grid`` draws
+    for the row's owner.  The other is the transfer cell
     (:func:`render_transfer_cell`).  No page draws that cell (step#6222): a
     transfer door answers with it when the press names no side, or one that
     is no longer an end of the transfer, and those presses are made from
@@ -563,10 +566,45 @@ def fragment_balance_line() -> Account | None:
         owner with no grid-eligible account, as the page's own context is,
         which the template reads as "no arrow".
     """
-    view = resolve_cash_flow_set(
+    view = _page_cash_flow()
+    return view.balance if view is not None else None
+
+
+def _page_cash_flow() -> CashFlowSet | None:
+    """Return the cash-flow set of the grid the request came from, as that page resolved it.
+
+    Returns:
+        The set, seen from the page's own balance line; ``None`` for an owner
+        with no grid-eligible account.
+    """
+    return resolve_cash_flow_set(
         current_user.id, current_user.settings, _page_account_override(),
     )
-    return view.balance if view is not None else None
+
+
+def refresh_after(txn: Transaction) -> str:
+    """Return the ``HX-Trigger`` of a change to *txn* that redraws its one cell.
+
+    ``balanceChanged``, which redraws the totals beside the cell; or
+    ``gridRefresh``, which reads the page again, where the change took *txn* off
+    it.  A Savings bill is on checking's grid while checking's money is in it
+    (ruling#7096), so its payment put back on Savings, or its last checking
+    purchase deleted or moved, leaves a row there that the totals no longer
+    count.
+
+    **The requester IS the row's owner**, as :func:`fragment_balance_line` asks
+    of its caller: a companion draws no grid.
+
+    Args:
+        txn: The row, after the change is committed.
+
+    Returns:
+        The event's name.
+    """
+    page = _page_cash_flow()
+    if page is None or draws_with_its_money(page, txn):
+        return "balanceChanged"
+    return "gridRefresh"
 
 
 def render_transfer_cell(xfer: Transfer, **extra: Any) -> str:

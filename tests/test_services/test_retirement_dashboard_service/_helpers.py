@@ -14,19 +14,11 @@ from app.models.salary_pay_entry import SalaryPayEntry
 from app.models.salary_profile import SalaryProfile
 from app.models.user import UserSettings
 from app.services.balance_at import BalanceContext
-from app.services.pay_calendar import PayCadence
-from app.services import (
-    account_service,
-    cash_ledger,
-    paycheck_calculator,
-    retirement_dashboard_service,
-)
-from app.services.pay_rhythm import FixedDays
+from app.services import account_service, cash_ledger
 from app.services.projection_inputs import load_investment_params_for_accounts
 from app.services.retirement_plan import load_retirement_inputs, picture_at
 from app.services.salary_raises import terms_of
 from tests._events import bought
-from tests._tax_configs import own_year_rules
 from tests._test_helpers import (
     derived_calendar,
     generate_row_of,
@@ -60,14 +52,6 @@ def _picture(user_id, as_of=None):
     return picture_at(inputs, inputs.stored_plan)
 
 
-#: The read pass's day these pure-unit gap cases pin.  ``compute_gap_net_biweekly``
-#: takes it since pay-calendar plan step C2-f2e.  Its YEAR is the horizon
-#: guard's (a retirement year before it answers the current net); the two
-#: scaling cases retire in 2055, well past it, and the other three return
-#: before the guard -- which is why one literal serves all five.
-_AS_OF = date(2026, 3, 20)
-
-
 #: The first payday of the pure cases' calendar, and the payday their
 #: profiles' one pay entry is recorded from.
 _FIRST_PAYDAY = date(2026, 1, 2)
@@ -76,10 +60,9 @@ _FIRST_PAYDAY = date(2026, 1, 2)
 def _pay_calendar(cadence_days=14):
     """The owner's calendar for the pure cases: one payday, :data:`_FIRST_PAYDAY`.
 
-    ``compute_gap_net_biweekly`` and ``compute_pension_summary`` walk a
-    profile's pay list at the calendar's rhythms since plan step
-    salary:X-av-3a, so a case that reaches the walk hands one in; a derived
-    calendar keeps the case free of the database.
+    ``compute_pension_summary`` walks a profile's pay list at the calendar's
+    rhythms since plan step salary:X-av-3a, so a case that reaches the walk
+    hands one in; a derived calendar keeps the case free of the database.
     """
     return derived_calendar([_FIRST_PAYDAY], cadence_days=cadence_days)
 
@@ -89,7 +72,7 @@ def _paid(pay):
 
     The pay list's one entry is the salary's stored fact since plan step
     salary:X-av-3a (ruling R-SAL59); with no raise the walk answers the
-    entry's pay on every later payday, so a projected final year is exactly
+    entry's pay on every later payday, so each projected year is flat at
     *pay* and the case's figures depend only on the arithmetic it grades.
     Its pay periods end six days before payday (ruling#3096), as every
     profile the suite builds states.
@@ -100,40 +83,6 @@ def _paid(pay):
     )
 
 
-def _gap_inputs(profile, cadence_days=14):
-    """Wrap a profile in the bundle the producer takes.
-
-    ``compute_gap_net_biweekly`` reads the owner's salary profiles off its
-    :class:`~app.services.retirement_dashboard_service.GapInputs` since
-    pay-calendar plan step C2-f2e, so the pure-unit cases build the bundle the
-    one production caller builds rather than handing the values in loose.
-    Two fields are inert: the producer reads neither the settings nor the
-    pensions.  **The pay cadence is NOT one of them since plan step R-F16**,
-    which is what divides the projected final-year salary into a paycheck --
-    it read a ``pay_periods_per_year`` column off the profile until then, and
-    this docstring said the field was inert.  *A third inert field, the
-    bundle's STORED merit horizon, went with the setting at plan step
-    salary:S3-c; the current-pay snapshot left it at plan step salary:S3-f-2a,
-    when the paycheck became a per-point argument the cases below hand in as
-    the engine's own breakdown (:func:`_current_paycheck`).*
-
-    Args:
-        profile: The owner's primary :class:`SalaryProfile`.
-        cadence_days: Days between the owner's paydays.  Stated rather than
-            fixed so a case can vary the one axis a 14-day fixture cannot
-            see: at 26 the derived count equals the constant it replaced.
-
-    Returns:
-        The :class:`GapInputs` bundle.
-    """
-    return retirement_dashboard_service.GapInputs(
-        settings=None,
-        pensions=[],
-        salary_profiles=[profile],
-        pay_cadence=PayCadence(FixedDays(cadence_days)),
-    )
-
-
 def _stored_terms(profile):
     """The raise set a profile is believed under when nothing is probed: its rows.
 
@@ -141,61 +90,6 @@ def _stored_terms(profile):
     the stored plan, spelled directly so these pure cases need no plan point.
     """
     return terms_of(profile.raises)
-
-
-def _believed(pay):
-    """The believed payroll ``compute_gap_net_biweekly`` takes, at the stored set.
-
-    Since plan step salary:S3-f-2b the producer takes the current paycheck
-    and the believed raise set together as one
-    :class:`~app.services.retirement_dashboard_service.BelievedPayroll`; these
-    cases hand in the paycheck each names under the rows' own terms.
-    """
-    return retirement_dashboard_service.BelievedPayroll(
-        terms_for=_stored_terms, current_paycheck=pay,
-    )
-
-
-def _current_paycheck(
-    net_pay, gross_biweekly, annual_salary, cadence=PayCadence(FixedDays(14)),
-):
-    """The engine's breakdown for one current paycheck, with hand-set figures.
-
-    ``compute_gap_net_biweekly`` takes the current paycheck as the engine's own
-    :class:`~app.services.paycheck_calculator.PaycheckBreakdown` since plan
-    step salary:S3-f-2a (inside :func:`_believed` since S3-f-2b), and reads
-    three things off it: ``net_pay``, the ``take_home_rate_pct`` the earnings
-    derive from net over gross, and -- through that rate's ``None`` -- whether
-    the gross is positive.  These cases are pure unit cases over the scaling
-    arithmetic, so the breakdown is built here with the figures each case
-    names rather than priced by the engine, which is what keeps the asserted
-    numbers hand-checkable.
-
-    Args:
-        net_pay: The paycheck's net, as the case states it.
-        gross_biweekly: Its gross -- the take-home rate's denominator.  A
-            case may hand in ``0`` to reach the no-positive-gross arm, a
-            state the engine cannot price into being.
-        annual_salary: The annual figure the earnings record carries.
-        cadence: The rhythm the paycheck was priced at (ruling R-SAL70):
-            biweekly, the gap inputs' own, unless a case prices the current
-            paycheck under an earlier era than the latest.
-
-    Returns:
-        The :class:`~app.services.paycheck_calculator.PaycheckBreakdown`.
-    """
-    return paycheck_calculator.PaycheckBreakdown(
-        period=paycheck_calculator.PeriodInfo(
-            date(2026, 1, 2), period_id=1, cadence=cadence,
-        ),
-        earnings=paycheck_calculator.Earnings(
-            annual_salary=annual_salary,
-            base_biweekly=gross_biweekly,
-            gross_biweekly=gross_biweekly,
-            net_pay=net_pay,
-        ),
-        taxes=paycheck_calculator.TaxLines(rules=own_year_rules(2026)),
-    )
 
 
 # ── C8: retirement projection uses the canonical entries-aware producer ─
@@ -271,7 +165,7 @@ def _seed_active_salary_profile(db_session, user, scenario):
     the ``_project_retirement_accounts`` path.
 
     The retirement dashboard's gap computation short-circuits without
-    one (the net-biweekly path is gated on a salary profile being
+    one (the income target is gated on a salary profile being
     present), so the C20 fixtures must guarantee the projection code
     actually runs for the bug repro.
     """

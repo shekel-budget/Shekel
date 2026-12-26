@@ -448,8 +448,7 @@ class PayrollBasis:
         step rounded to the cent as a stub prints it (:meth:`_walk` states
         the rules).  A paycheck's base reads it for each weekday it pays for
         and its rate for its last day (:meth:`base_pay_on`); the pension's
-        yearly salary and the retirement dashboard's final paycheck read it
-        for a December 1.
+        yearly salary reads it for a December 1.
 
         Args:
             day: Any day: a day a paycheck pays for, or a day the pension

@@ -146,10 +146,9 @@ def _after_tax_projected_savings(
     return round_money(traditional_total * (1 - estimated_tax_rate) + roth_total)
 
 
-def calculate_gap(  # pylint: disable=too-many-arguments
+def calculate_gap(
     *,
-    net_biweekly_pay,
-    pay_cadence,
+    pre_retirement_net_monthly,
     monthly_pension_income=ZERO,
     retirement_account_projections=None,
     safe_withdrawal_rate=Decimal("0.04"),
@@ -158,34 +157,20 @@ def calculate_gap(  # pylint: disable=too-many-arguments
     """Calculate the retirement income gap analysis.
 
     **Every argument is KEYWORD-ONLY**, which plan step R7a-2a made structural
-    rather than conventional.  All three production call sites and all 30-odd
-    tests already passed them by name, and the reason is worth enforcing: six
-    of these are money or rates, several are ``Decimal``, and a transposed pair
-    -- a pension benefit read as a withdrawal rate -- would produce a plausible
-    wrong retirement plan rather than an error.  Adding the sixth parameter is
-    what forced the question; the ``*`` is the answer that removes the hazard
-    instead of counting it.
+    rather than conventional: four of these are money or rates, several are
+    ``Decimal``, and a transposed pair -- a pension benefit read as a
+    withdrawal rate -- would produce a plausible wrong retirement plan rather
+    than an error.
 
-    Pylint: ``too-many-arguments`` (6/5) -- the six are independent
-    assumptions of one analysis, not a cohesive entity: the income basis and
-    the cadence it is measured in, the pension benefit, the projected balances,
-    and the two rates.  Each call site supplies a different subset of the
-    defaults, so a parameter object would be a bag assembled to satisfy a count
-    rather than a concept -- and it would have to be constructed at each of
-    them from values they hold individually.  Grouping the two rates was
-    weighed and rejected: they are resolved by two different resolvers from two
-    different settings columns (``resolve_swr_fraction`` /
-    ``resolve_estimated_tax_rate``), and pairing them would imply a
-    relationship the settings do not have.
+    **The income is a MONTHLY figure since step#1090.**  It was one paycheck
+    and a count of them until then, converted here, and one paycheck and one
+    count cannot say what a year of paychecks at two rhythms comes to: the
+    producer that prices the year converts it
+    (:func:`~app.services.retirement_dashboard_service.compute_final_year_net_monthly`).
 
     Args:
-        net_biweekly_pay:              Decimal net pay for one paycheck.
-        pay_cadence:                   The owner's
-            :class:`~app.services.pay_calendar.PayCadence` -- how often that
-            paycheck arrives, which is what turns it into monthly income.
-            A hardcoded 26/year until plan step R7a-2a, which made a
-            weekly-paid owner's pre-retirement income read at half its true
-            monthly value and so understated the retirement gap they face.
+        pre_retirement_net_monthly:    Decimal take-home a month before
+            retiring: the income the pension and the savings must replace.
         monthly_pension_income:        Decimal monthly pension benefit.
         retirement_account_projections: list of dicts with keys:
             - projected_balance: Decimal
@@ -196,22 +181,15 @@ def calculate_gap(  # pylint: disable=too-many-arguments
     Returns:
         RetirementGapAnalysis dataclass.
     """
-    net_biweekly_pay = Decimal(str(net_biweekly_pay))
+    pre_retirement_net_monthly = Decimal(str(pre_retirement_net_monthly))
     monthly_pension_income = Decimal(str(monthly_pension_income))
     safe_withdrawal_rate = Decimal(str(safe_withdrawal_rate))
 
     if retirement_account_projections is None:
         retirement_account_projections = []
 
-    # Step 1: Pre-retirement net monthly income.  The paycheck-to-monthly
-    # conversion is the OWNER's, through the one value that owns it, so this
-    # site cannot drift from /obligations and /savings (E-24, HIGH-05, and
-    # plan step R7a-2a, which made the rate per-owner).
-    pre_retirement_net_monthly = round_money(
-        pay_cadence.per_paycheck_to_monthly(net_biweekly_pay),
-    )
-
-    # Step 2: Monthly pension income (passed in directly).
+    # Steps 1 and 2: the pre-retirement net monthly income and the monthly
+    # pension income, both passed in directly.
 
     # Step 2b: After-tax pension income (when tax rate provided).
     after_tax_monthly_pension = None

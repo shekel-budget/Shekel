@@ -143,13 +143,17 @@ class SettledDayBasisEnum(enum.Enum):
         asserted  -- the owner asserted a BALANCE for this day and this money
                      was inside it, so the money moved on or before it.  It is
                      an UPPER BOUND and not a point; the true posting day may
-                     be days earlier.
+                     be days earlier.  A purchase ticked on a CARD's list is
+                     known the same way and stores the day it was made instead
+                     (task#2958), which is no posting day: the link names the
+                     balance that has it, and the money posted between the two.
         entered   -- the owner's own word with no bank document behind it:
                      the owner typed the day, or a settle door stamped the day
                      the act happened on a plain row.  A POINT, on the owner's
-                     word.  A tick on a card's reconcile panel records the
-                     item's own date so (task#2958): the day is the owner's,
-                     and the link names the statement that showed it.
+                     word.  A bill or a payment ticked on a card's list records
+                     its own date so (task#2958), the day the card counts it
+                     from ticked or not; a purchase ticked there does not
+                     (``asserted``), so on one this means he typed it.
         borrowed  -- NO evidence of its own: one side of a TRANSFER whose day
                      is its other side's, or when neither side has one the
                      writer's fallback day, the day Paid was pressed or a

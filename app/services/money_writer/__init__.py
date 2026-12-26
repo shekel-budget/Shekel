@@ -35,7 +35,7 @@ caller owns the session boundary; an act that flushes says so.
 
 from ._account import move_account
 from ._balance_link import in_balance, not_in_balance
-from ._bank_day import state_bank_day
+from ._bank_day import owner_denies, state_bank_day
 from ._bank_line import Joined, Made, attach, release
 from ._event import Figure, NewEvent, NewSide, close_at_nothing, edit, record
 from ._freeing import LEFT_THE_BOOKS, RE_RECORDED, UNDONE
@@ -56,6 +56,7 @@ __all__ = [
     "in_balance",
     "move_account",
     "not_in_balance",
+    "owner_denies",
     "record",
     "release",
     "remove",

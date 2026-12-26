@@ -59,8 +59,8 @@ def not_posted_by(
     have.  $40.00 bought Dec 20, $960.00 typed for Dec 21 and the purchase posted Dec 23:
     that purchase for Dec 21, before the 23rd and after it.  A $200.00 bill marked Paid on
     Dec 21 whose line is dated Dec 23 the same.  A purchase ticked as in the balance is
-    dated by it (``reconcile_service``), so it is one of the records, and a later day its
-    own line gives it ends that tick (``entry_service.update_entry``).
+    one of the records, whatever later day its own line gives it: the tick stands
+    (``money_writer.owner_denies``), so *held* has it.
 
     **Left out**: a refund or a deposit still to come, which no bank has available, and a
     payment he said was not yet out of the day's balance or a later one (ruling#6763).

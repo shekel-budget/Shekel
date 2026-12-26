@@ -53,12 +53,10 @@ if ('serviceWorker' in navigator) {
   });
 })();
 
-// Listen for HTMX gridRefresh events to reload the full page, once however many
-// ask: an answer can raise it and then close a phone card's popover, which raises
-// it too (closeFullEdit, grid_edit.js).
+// Listen for HTMX gridRefresh events to reload the full page.
 document.body.addEventListener("gridRefresh", function() {
   window.location.reload();
-}, { once: true });
+});
 
 // Reset the Add Transaction form whenever its modal opens.
 var addModal = document.getElementById("addTransactionModal");

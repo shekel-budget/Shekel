@@ -75,7 +75,8 @@ def said_in_the_popup(message: str, status: int) -> ResponseReturnValue | None:
     """Say a refusal at the top of the popup it came from, when a phone's card opened that.
 
     The popup stays open with everything typed in it: ``static/js/app.js`` closes it
-    only for an answer that lands outside it.  The caller has rolled the press back.
+    only for an answer that lands outside it.  A caller whose press wrote anything
+    has rolled it back.
 
     Args:
         message: The refusal, in the words the grid's cell would give.

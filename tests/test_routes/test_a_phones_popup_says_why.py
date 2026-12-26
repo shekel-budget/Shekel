@@ -33,6 +33,7 @@ from app.routes._refused_press import (
     answer_refused_press,
 )
 from app.routes._shown_lines import Posted
+from app.services import transfer_service
 from app.services.match_press import NOTHING_SHOWN
 from app.utils.dates import display_today
 from app.utils.error_fragments import (
@@ -289,6 +290,19 @@ def _a_gone_transfer_cancelled(budget: _Budget) -> _Refused:
     )
 
 
+def _an_archived_transfer_cancelled(budget: _Budget) -> _Refused:
+    """Cancel on a transfer archived since its popup was drawn: its row is kept, deleted."""
+    xfer = budget.transfer()
+    transfer_service.delete_transfer(xfer.id, budget.owner["user"].id, soft=True)
+    db.session.commit()
+    return _Refused(
+        lambda headers: budget.client.post(
+            f"/transfers/instance/{xfer.id}/cancel", headers=headers,
+        ),
+        404, TRANSFER_NO_LONGER_EXISTS_MSG,
+    )
+
+
 _CASES = (
     _a_name_too_long,
     _a_paid_bill_cancelled,
@@ -307,6 +321,7 @@ _CASES = (
     _a_transfers_category_gone,
     _a_transfers_paycheck_gone,
     _a_gone_transfer_cancelled,
+    _an_archived_transfer_cancelled,
 )
 
 

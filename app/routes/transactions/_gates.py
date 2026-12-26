@@ -276,7 +276,7 @@ def _place_a_day_changed_beside_credit(txn, data):
     dropping the day there left a later Paid to be dated the day it was
     pressed, not the day typed.
 
-    **The popup holds that Save before it is sent** (``static/js/grid_edit.js``),
+    **The popup holds that Save before it is sent** (``static/js/popup_form.js``),
     so nothing else typed in it is lost.  The refusal here is for a page whose
     script did not load, where the day would otherwise go with no word.
 

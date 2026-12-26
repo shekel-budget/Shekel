@@ -570,6 +570,11 @@ def cancel_transfer(xfer_id):
             "Stale-data conflict on cancel_transfer id=%d", xfer_id,
         )
         return _stale_transfer_response(xfer_id)
+    except NotFoundError:
+        # Archived since the popup was drawn: the row is kept, marked deleted, so
+        # the read above finds it and the service does not.
+        db.session.rollback()
+        return not_found(TRANSFER_NO_LONGER_EXISTS_MSG)
     except ShekelValidationError as exc:
         # Same previously-uncaught state-machine rejection as
         # :func:`mark_done` -- e.g. cancelling a settled transfer from

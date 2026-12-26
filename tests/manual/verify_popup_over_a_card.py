@@ -29,6 +29,7 @@ from urllib.parse import urlsplit
 import pytest
 from flask.testing import FlaskClient
 from playwright.sync_api import Page, Route, sync_playwright
+from werkzeug.test import TestResponse
 
 from app.extensions import db
 from app.models.transaction import Transaction
@@ -78,7 +79,7 @@ _READ = """() => {
         reasonSeen: seen(reason) && seen(popup.querySelector('.btn-close')),
         warned: document.querySelectorAll(
             '.grid-table .bi-exclamation-octagon, .grid-table .bi-exclamation-triangle').length,
-        kept: document.querySelectorAll('.popup-kept').length,
+        left: document.querySelectorAll('body > .d-none:not([id])').length,
     };
 }"""
 
@@ -119,6 +120,14 @@ class Grid:
 
     def _answer(self, route: Route) -> None:
         """Give *route* the app's answer."""
+        response = self._ask_the_app(route)
+        route.fulfill(
+            status=response.status_code, headers=dict(response.headers),
+            body=response.get_data(),
+        )
+
+    def _ask_the_app(self, route: Route) -> TestResponse:
+        """Send what *route* holds to the app, and return its response."""
         request = route.request
         parts = urlsplit(request.url)
         headers = {
@@ -127,28 +136,32 @@ class Grid:
         }
         if "content-type" in request.headers:
             headers["Content-Type"] = request.headers["content-type"]
-        response = self._client.open(
+        return self._client.open(
             parts.path + (f"?{parts.query}" if parts.query else ""),
             method=request.method, headers=headers,
             data=request.post_data_buffer, follow_redirects=True,
         )
-        route.fulfill(
-            status=response.status_code, headers=dict(response.headers),
-            body=response.get_data(),
-        )
 
     def answer_the_held(self) -> None:
-        """Answer every held press, and let what follows happen."""
+        """Answer every held press in turn, letting what follows each happen."""
         self.holding = False
         while self._held:
             self._answer(self._held.pop(0))
+            self.settle()
+
+    def answer_the_last_held(self) -> None:
+        """Answer the newest held press alone."""
+        self._answer(self._held.pop())
         self.settle()
 
-    def lose_the_held(self) -> None:
-        """Drop the connection of every held press."""
+    def lose_the_held(self, *, stored: bool) -> None:
+        """Drop the connection of every held press, after the app has taken it if *stored*."""
         self.holding = False
         while self._held:
-            self._held.pop(0).abort()
+            route = self._held.pop(0)
+            if stored:
+                self._ask_the_app(route)
+            route.abort()
         self.settle()
 
     def settle(self) -> None:
@@ -189,9 +202,10 @@ class Grid:
         ).first.tap()
         self._wait_for_the_popup()
 
-    def open_from_cell(self, item: Transaction) -> None:
+    def open_from_cell(self, item: Transaction | Transfer) -> None:
         """Click *item*'s amount in the table."""
-        self.page.locator(f'.txn-open[data-txn-id="{item.id}"]:visible').first.click()
+        kind = "txn" if isinstance(item, Transaction) else "xfer"
+        self.page.locator(f'.grid-table [data-{kind}-id="{item.id}"]:visible').first.click()
         self._wait_for_the_popup()
 
     def _wait_for_the_popup(self) -> None:
@@ -224,6 +238,14 @@ class Grid:
         self.page.fill(f'{form} [name="description"]', "Store")
         self.page.locator(f"{form} button[type=submit]").click()
         self.settle()
+
+    def remove_every_purchase(self) -> None:
+        """Press each purchase's X in the open popup and say yes, waiting for no answer."""
+        buttons = self.page.locator("#txn-popover [hx-delete*='/entries/']")
+        for one in range(buttons.count()):
+            buttons.nth(one).click()
+            self.settle()
+            self.confirm()
 
 
 def _window(client: FlaskClient, size: dict, *, touch: bool) -> Iterator[Grid]:
@@ -457,17 +479,94 @@ class TestOpenedFromACard:
         assert (phone.reads, phone.says()["open"]) == (1, False)
         phone.says_what_is_stored()
 
-    def test_a_lost_connection_lets_go_of_it(self, phone, bill):
-        """No answer came, so the popup can be closed, and there is nothing to read again."""
+    def test_a_lost_answer_is_read_from_the_page(self, phone, bill):
+        """Paid at ``$64.12`` is stored and its answer lost: closed, the page says what is stored.
+
+        The popup says nothing of it, so he closes a popup whose bill reads unpaid; the
+        page cannot know whether the press arrived, and only a read says.
+        """
+        phone.visit()
+        phone.open_from_card(bill)
+        phone.type("estimated_amount", "64.12")
+        phone.holding = True
+        phone.press("Paid")
+        phone.lose_the_held(stored=True)
+        assert phone.says()["open"]
+
+        phone.close()
+        now = phone.says()
+        assert (phone.reads, now["open"]) == (1, False)
+        assert "$64" in now["cards"] and "$935.88" in now["plan"]
+        phone.says_what_is_stored()
+
+    def test_two_purchases_removed_at_once_let_go_of_it(self, phone, groceries):
+        """The first answer draws the list again without the second button, whose answer follows.
+
+        ``$200.00`` with ``$30.00`` and ``$12.00`` bought, both removed.
+        """
+        for amount in ("30.00", "12.00"):
+            bought(groceries, Decimal(amount), display_today())
+        db.session.commit()
+        phone.visit()
+        phone.open_from_card(groceries)
+        phone.page.wait_for_selector(f"#txn-popover #entry-list-{groceries.id} form")
+        phone.holding = True
+        phone.remove_every_purchase()
+        phone.answer_the_held()
+
+        phone.close()
+        now = phone.says()
+        assert (phone.reads, now["open"]) == (1, False)
+        assert "Groceries $200" in now["cards"]
+        phone.says_what_is_stored()
+
+    def test_no_answer_at_all_holds_it_for_twenty_seconds(self, phone, bill):
+        """A phone with no signal hears neither an answer nor a failure: then it may close."""
         phone.visit()
         phone.open_from_card(bill)
         phone.holding = True
         phone.press("Paid")
-        phone.lose_the_held()
+        phone.page.wait_for_timeout(15000)
+        phone.close()
         assert phone.says()["open"]
 
+        phone.page.wait_for_timeout(5000)
         phone.close()
-        assert (phone.reads, phone.says()["open"]) == (0, False)
+        assert (phone.reads, phone.says()["open"]) == (1, False)
+
+    def test_a_save_and_a_cancel_at_once_read_once(self, phone, bill):
+        """Cancel answers "read the page again" with the Save unanswered: the read waits.
+
+        The Save reaches a bill cancelled since, so it is refused, and the popup stays to
+        say so; the one read follows its X.
+        """
+        phone.visit()
+        phone.open_from_card(bill)
+        phone.type("estimated_amount", "64.12")
+        phone.holding = True
+        phone.press("Save")
+        phone.press("Cancel this")
+        phone.answer_the_last_held()
+        assert (phone.reads, phone.says()["open"]) == (0, True)
+
+        phone.answer_the_held()
+        now = phone.says()
+        assert (phone.reads, now["open"], now["reason"]) == (0, True, CHANGED_ELSEWHERE_MSG)
+        phone.close()
+        assert (phone.reads, phone.says()["open"]) == (1, False)
+        assert "Cancelled" in phone.says()["cards"]
+        phone.says_what_is_stored()
+
+    def test_a_pencil_is_no_press(self, phone, groceries):
+        """A purchase's pencil draws its boxes and stores nothing: closed, nothing is read."""
+        bought(groceries, Decimal("30.00"), display_today())
+        db.session.commit()
+        phone.visit()
+        phone.open_from_card(groceries)
+        phone.page.locator("#txn-popover [hx-get*='editing=']").first.click()
+        phone.settle()
+        phone.close()
+        assert (phone.reads, phone.says()["open"], phone.marked) == (0, False, [])
 
     def test_a_phone_turned_with_it_open_is_still_over_its_card(self, phone, bill):
         """Turned on its side, where the table is drawn: the page is read again all the same."""
@@ -508,8 +607,8 @@ class TestOpenedFromTheTable:
     def test_closed_before_its_answer_the_totals_still_move(self, computer, bill, rent):
         """``$64.12`` saved, the popup closed and the next bill's opened, then the answer.
 
-        The first closes at once and the second opens, as they did; what the first held
-        leaves the page once it is answered.
+        The first closes at once and the second opens, as they did; the button put back
+        for its answer is gone again.
         """
         computer.visit()
         computer.open_from_cell(bill)
@@ -522,8 +621,53 @@ class TestOpenedFromTheTable:
 
         computer.answer_the_held()
         now = computer.says()
-        assert (computer.reads, now["open"], now["kept"]) == (0, True, 0)
+        assert (computer.reads, now["open"], now["left"]) == (0, True, 0)
         assert "$64" in now["cells"] and "$736" in now["foot"]
         assert computer.page.input_value(
             '#txn-popover [name="estimated_amount"]',
         ) == "200.00"
+
+    def test_a_read_waits_for_the_popup_opened_since(self, computer, xfer, rent):
+        """A transfer's Paid, answered once the next bill is open and typed in.
+
+        Its answer is "read the page again", which would throw the typing away: the page
+        is read when that bill's popup closes.
+        """
+        computer.visit()
+        computer.open_from_cell(xfer)
+        computer.holding = True
+        computer.press("Paid")
+        computer.page.mouse.click(5, 300)
+        computer.open_from_cell(rent)
+        computer.type("estimated_amount", "210.00")
+
+        computer.answer_the_held()
+        assert (computer.reads, computer.says()["open"]) == (0, True)
+        assert computer.page.input_value('#txn-popover [name="estimated_amount"]') == "210.00"
+
+        computer.press("Save")
+        assert (computer.reads, computer.says()["open"]) == (1, False)
+        assert "$740" in computer.says()["foot"]
+        computer.says_what_is_stored()
+
+    def test_two_purchases_removed_at_once(self, computer, groceries):
+        """The second answer finds its button redrawn away: the totals are right all the same.
+
+        ``$200.00`` with ``$250.00`` bought twice: one removed plans ``$250.00``, both
+        ``$200.00``.
+        """
+        for _ in range(2):
+            bought(groceries, Decimal("250.00"), display_today())
+        db.session.commit()
+        computer.visit()
+        computer.open_from_cell(groceries)
+        computer.page.wait_for_selector(f"#txn-popover #entry-list-{groceries.id} form")
+        computer.holding = True
+        computer.remove_every_purchase()
+        computer.answer_the_held()
+        computer.close()
+
+        now = computer.says()
+        assert (computer.reads, now["open"], now["left"]) == (0, False, 0)
+        assert "$800" in now["foot"] and "$200" in now["cells"]
+        assert "$250" not in now["cells"]

@@ -28,18 +28,21 @@ var activePopoverQuickForm = null;
 // every open -- so each open below just starts a fresh controller.
 var activePopoverFetchController = null;
 
-// Whether a phone's card opened the popover, not a cell of the table.  Its
-// answers land in cells a phone hides, so the server says a refusal in the
-// popover itself (popupOverCard's header, below) and the page is read again once
-// it closes (step#6598).  What opened it decides, never the window's width: a
-// phone turned on its side with it open is still over its card.  A change here
-// runs tests/manual/verify_popup_over_a_card.py: pytest sees none of it.
+// Whether a phone's card opened the popover, not a cell of the table: its answers
+// land in cells a phone hides, so a refusal is said in the popover and the page is
+// read again once it closes (step#6598).  Never asked of the window's width, since a
+// phone can be turned with it open.  A change here runs
+// tests/manual/verify_popup_over_a_card.py: pytest sees none of it.
 var popupOverCard = false;
 
-// The presses made in a popover and not yet answered, each by its request; and
-// whether one made in a card's popover has been.
+// The presses in a popover not yet answered, each by its request, and whether the
+// page is to be read again once nothing is left to wait for.
 const waitingPresses = new Set();
-var cardPressAnswered = false;
+var pageReadOwed = false;
+
+// How long an unanswered press may hold a card's popover open: a phone with no signal
+// hears neither an answer nor a failure.
+const LONGEST_WAIT_MS = 20000;
 
 // Fallback dimensions used only before content has been injected and the
 // popover has zero offsetHeight/Width.  Real values come from
@@ -538,7 +541,6 @@ function closeFullEdit() {
         popover.style.bottom = '';
 
         popover.classList.add('d-none');
-        if (waitingPresses.size) keepUntilAnswered(popover);
         popover.innerHTML = '';
     }
     activePopover = null;
@@ -560,9 +562,8 @@ function closeFullEdit() {
         wrapper.removeEventListener('scroll', closeFullEdit);
     }
 
-    if (cardPressAnswered) htmx.trigger(document.body, 'gridRefresh');
     popupOverCard = false;
-    cardPressAnswered = false;
+    readThePageIfOwed();
     return true;
 }
 
@@ -572,39 +573,63 @@ function closeFullEdit() {
 document.addEventListener('htmx:configRequest', function(e) {
     if (popupOverCard && activePopover?.contains(e.target)) {
         e.detail.headers['Shekel-Popup-Over-Card'] = '1';
+        e.detail.timeout = LONGEST_WAIT_MS;
     }
 });
 
-// A press waits from its sending to its answer.  "beforeOnLoad" is the answer's
-// first event, before the swap that closes the popover; "afterRequest" is the only
-// one of the two a lost connection raises, and it is no answer.
+// A press waits until its request ends.  The REQUEST is asked: htmx tells the button,
+// which another press's answer may have redrawn away.  "readystatechange" comes before
+// htmx handles the answer, "loadend" after.
 document.addEventListener('htmx:beforeRequest', function(e) {
-    if (activePopover?.contains(e.target) && e.detail.requestConfig.verb !== 'get') {
-        waitingPresses.add(e.detail.xhr);
-    }
-});
-document.addEventListener('htmx:beforeOnLoad', function(e) {
-    if (waitingPresses.delete(e.detail.xhr) && popupOverCard) cardPressAnswered = true;
-});
-document.addEventListener('htmx:afterRequest', function(e) {
-    waitingPresses.delete(e.detail.xhr);
-    if (!waitingPresses.size) {
-        for (const kept of document.querySelectorAll('.popup-kept')) kept.remove();
-    }
+    if (!activePopover?.contains(e.target) || e.detail.requestConfig.verb === 'get') return;
+    const press = e.detail.xhr;
+    const button = e.target;
+    const overCard = popupOverCard;
+    let holder = null;
+    waitingPresses.add(press);
+    press.addEventListener('readystatechange', function() {
+        if (press.readyState !== XMLHttpRequest.DONE) return;
+        waitingPresses.delete(press);
+        // A lost answer too: the press may have been stored.
+        if (overCard) pageReadOwed = true;
+        if (!button.isConnected) holder = putBackUnseen(button);
+    });
+    press.addEventListener('loadend', function() {
+        holder?.remove();
+        readThePageIfOwed();
+    });
 });
 
 /**
- * Keep what a closing popover held on the page, unseen, until its press is answered.
+ * Put a pressed button back on the page, unseen, while its answer is handled.
  *
- * htmx raises an answer's news, "the balances changed" among it, on the button
- * pressed.  Emptied with the popover, that button was off the page and nobody heard:
- * the bill was stored and the totals stayed as they were (finding#7145).
+ * htmx raises an answer's news ("the balances changed") on the button; off the page
+ * nobody hears, and the totals stay old (finding#7145).  What it stood in comes with
+ * it: htmx reads there how to place the answer.  Returns what holds it.
  */
-function keepUntilAnswered(popover) {
-    const kept = document.createElement('div');
-    kept.className = 'popup-kept d-none';
-    kept.append(...popover.childNodes);
-    document.body.append(kept);
+function putBackUnseen(button) {
+    let root = button;
+    while (root.parentNode) root = root.parentNode;
+    const holder = document.createElement('div');
+    holder.className = 'd-none';
+    holder.append(root);
+    document.body.append(holder);
+    return holder;
+}
+
+// "Read the page again" (app.js does it) waits for every other press, which the read
+// would miss, and for a popover opened since, whose typing it would throw away.
+document.addEventListener('gridRefresh', function(e) {
+    pageReadOwed = waitingPresses.size > 0
+        || Boolean(activePopover && !activePopover.contains(e.target));
+    if (pageReadOwed) e.stopPropagation();
+}, true);
+
+/** Read the page again if a press asked for it and nothing is left to wait for. */
+function readThePageIfOwed() {
+    if (pageReadOwed && !waitingPresses.size && !activePopover) {
+        htmx.trigger(document.body, 'gridRefresh');
+    }
 }
 
 /**
@@ -792,52 +817,6 @@ function openCellFullEdit(opener) {
 document.addEventListener('askBeforePaid', function(e) {
     openTransferFullEdit(e.detail.xferId, e.target, e.detail.legAccountId, true);
 });
-
-// A box the browser refuses can sit folded under the card's "More options":
-// the name emptied, or the due date.  The browser can neither focus nor point
-// at a box that is not drawn, so the press did nothing and said nothing
-// (step#5160).  "invalid" reaches the box before the browser looks for the one
-// to point at, so the fold opened here is where it says why.  Capture: the
-// event does not bubble.
-document.addEventListener('invalid', function(e) {
-    if (!activePopover || !activePopover.contains(e.target)) return;
-    const fold = e.target.closest('.collapse:not(.show)');
-    if (fold) bootstrap.Collapse.getOrCreateInstance(fold, { toggle: false }).show();
-}, true);
-
-// A double click is one act, on what its first press was on.  The card it opens
-// can stand over the very spot pressed, and the second press would be its Paid's
-// or its Cancel's (step#4993): it does nothing there.  `detail` is the browser's
-// own count of a pointer's presses in a row, so 1 begins an act, and a key's click,
-// which counts 0, is never held.  Capture: before the button's own listeners.
-let actBeganInCard = false;
-document.addEventListener('click', function(e) {
-    const inCard = Boolean(activePopover) && activePopover.contains(e.target);
-    if (e.detail === 1) actBeganInCard = inCard;
-    if (e.detail > 1 && inCard && !actBeganInCard) {
-        e.preventDefault();
-        e.stopPropagation();
-    }
-}, true);
-
-// A day changed beside Credit is the payment's, so a Save that leaves the bill
-// unpaid has nowhere to put it (step#5160).  The server refuses that Save, and
-// a refusal closes the popup with every other box typed in it: the browser
-// holds the press here instead, pointing at the day in the server's words.
-// Every press of the form is judged again, so Paid, Credit or the day put back
-// goes through.  Capture on "click": Enter clicks the form's first submit, and
-// the browser checks the boxes only after the click.
-document.addEventListener('click', function(e) {
-    const button = e.target.closest('button[type="submit"]');
-    if (!button || !button.form || !activePopover || !activePopover.contains(button)) return;
-    const boxes = button.form.elements;
-    const day = boxes.credit_on;
-    if (!day) return;
-    const changed = day.value !== '' && day.value !== boxes.credit_on_as_rendered.value;
-    const settles = boxes.status_id.selectedOptions[0].hasAttribute('data-settles');
-    const held = changed && button.name !== 'act' && !settles;
-    day.setCustomValidity(held ? day.dataset.unpaidSays : '');
-}, true);
 
 /**
  * The amount whose card a click on the grid opens, or null for a click that

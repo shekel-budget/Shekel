@@ -339,7 +339,7 @@ def _changed_day_records_nothing(txn):
     step#5160's Decision: a day changed under "Money moved on" is the
     payment's, and a Save that leaves the bill unpaid records none.  Said in
     two places from here, so they cannot come to differ: on the popup's day
-    box, where ``static/js/grid_edit.js`` holds the press with the popup open,
+    box, where ``static/js/popup_form.js`` holds the press with the popup open,
     and in the door's refusal of one that was sent all the same
     (:func:`._gates._place_a_day_changed_beside_credit`).
 

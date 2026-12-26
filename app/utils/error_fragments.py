@@ -114,7 +114,8 @@ def designed_error(
             body built for the request's target, which is every caller but
             the readiness what-if's refusal (plan step salary:S3-f-4,
             ruling **R-SAL33**), a full-edit popover's out-of-date
-            refusal (ruling **R-CC128**) and the window that asks about a
+            refusal (ruling **R-CC128**), a refusal said at the top of a popup
+            a phone's card opened (step#6598) and the window that asks about a
             card's unpaid payments, drawn again in its own place (ruling#6697).
         reswap: An htmx swap style that replaces the request's own
             (:data:`RESWAP_HEADER`), or ``None`` to keep it.  ``"outerHTML"``

@@ -1,0 +1,383 @@
+"""
+Shekel Budget App -- a payment sent before its planned day is asked about, by every door
+
+**ruling#7037**, **ruling#7164** and **ruling#7165** (developer 2026-12-25 and 2026-12-26),
+step#6682.  He may send a card payment early and type the card's new balance before he marks it
+Paid, so the day it is planned for does not say it was sent after the balance.  Every door that
+could tell asks: the balance's own save, the payment's popup, Paid, a bank line's match and a tick
+on checking's list.
+
+**The example**, made up.  Checking opens at $1,000.00 and $800.00 is bought on the card Jan 20.
+$300.00 is planned for Jan 30, and the rest is paid off each payday.  By hand, whichever payday
+pays what is left, once it is all paid the card owes $0.00 and checking holds
+1,000 - 800 = $200.00:
+
+* **Yes**, sent Jan 27, so $500.00 is typed for Jan 28: 1,000 - 300 - 500 = $200.00.
+* **No**, not sent, so $800.00 is typed: 800 - 300 = $500.00 is left to pay, and
+  1,000 - 300 - 500 = $200.00.
+
+**The failing control**, measured at 3e25cb7fa: nothing asked, the $300.00 came off the $500.00 a
+second time, and checking read $500.00.
+
+Every save posts what the page rendered, with what a person typed over it.
+"""
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from app.enums import StatementSourceEnum
+from app.extensions import db
+from app.models.transfer import Transfer
+from app.services.cash_anchor_service import apply_anchor_true_up
+from app.services.transfer_service import PaymentAnswer, PaymentsUnanswered
+from app.utils.balance_predicates import is_projected
+from tests._events import event_of
+from tests._form_controls import BrowserHoldsThePress
+from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
+    _checking_typed,
+    _List,
+    _popup,
+    _said,
+    _typed,
+    _words,
+)
+from tests.test_routes.test_an_unpaid_payment_asks_before_paid import _pressed
+from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of
+from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_statement_reconcile.test_a_match_asks_about_a_payment import (
+    _on_card,
+    _Reconcile,
+)
+from tests.test_services.test_card_payment_follows_what_is_owed import _balances, _payoff
+from tests.test_services.test_card_payment_price import _card, _one_off, _spend, _type_over
+from tests.test_services.test_statement_match._builders import a_bank_line, an_import
+
+_JAN_20 = date(2026, 1, 20)
+_JAN_27 = date(2026, 1, 27)
+_JAN_28 = date(2026, 1, 28)
+_JAN_29 = date(2026, 1, 29)
+_JAN_30 = date(2026, 1, 30)
+_JAN_31 = date(2026, 1, 31)
+_FEB_12 = date(2026, 2, 12)
+_FEB_13 = date(2026, 2, 13)
+
+#: ``(what is typed for the card, whether the $300.00 is already in it)``.
+_TOLD = pytest.mark.parametrize(
+    ("typed", "already_in"), [("500.00", True), ("800.00", False)],
+    ids=["sent early", "not sent"],
+)
+_KINDS = pytest.mark.parametrize("kind", ["typed over the payoff", "an extra one"])
+
+
+@pytest.fixture(name="today")
+def _today():
+    """The day the balance is typed for, unless a class says otherwise."""
+    return _JAN_28
+
+
+@pytest.fixture(name="clock", autouse=True)
+def _clock(today):
+    """The clock at *today*, from before the client signs in."""
+    with _held_at(today):
+        yield
+
+
+@pytest.fixture(name="client")
+def _client(clock, request):  # pylint: disable=unused-argument
+    """The signed-in client.
+
+    Pylint: ``unused-argument`` -- *clock* is set before the sign-in.
+    """
+    return request.getfixturevalue("auth_client")
+
+
+@pytest.fixture(name="card")
+def _the_card(seed_user, seed_periods):
+    """The module's card: $800.00 bought on it Jan 20."""
+    card = _card(seed_user)
+    _spend(seed_user, card, seed_periods[1], "800.00", _JAN_20)
+    return card
+
+
+@pytest.fixture(name="payoff")
+def _the_payoff(seed_user, card):
+    """What is left is paid each payday."""
+    return _payoff(seed_user, card)
+
+
+@pytest.fixture(name="planned")
+def _planned(seed_user, seed_periods, card, payoff):
+    """Plan the module's $300.00 for Jan 30, as either kind; the payment."""
+    def plan(kind="an extra one"):
+        if kind == "an extra one":
+            return _one_off(seed_user, card, seed_periods[2], "300.00", _JAN_30)
+        row = _row_of(payoff, _JAN_30)
+        _type_over(row, "300.00")
+        return row
+    return plan
+
+
+@pytest.fixture(name="ends_right")
+def _ends_right(seed_user, card, today):
+    """Assert the module's one right ending, read on *today*."""
+    def check():
+        db.session.expire_all()
+        assert _balances(seed_user, card, today, _FEB_13) == (
+            Decimal("200.00"), Decimal("0.00"),
+        )
+    return check
+
+
+def _save(card, owes, answers=None):
+    """Save *owes* as the card's balance for Jan 28, as its form does, and re-read everything."""
+    try:
+        apply_anchor_true_up(
+            account=card, new_balance=-Decimal(owes), observed_on=_JAN_28, answers=answers or {},
+        )
+    finally:
+        db.session.expire_all()
+
+
+def _asks(owes):
+    """What a page asks about the balance of Jan 28."""
+    return f"Is this payment already in the ${owes} you typed for Jan 28?"
+
+
+def _is_paid(payment, sent_on=None):
+    """Assert the $300.00 is Paid, on *sent_on* on both accounts where the door says the day."""
+    db.session.expire_all()
+    payment = db.session.get(Transfer, payment.id)
+    assert not is_projected(payment)
+    event = event_of(payment)
+    assert event.amount == Decimal("300.00")
+    if sent_on is not None:
+        assert {side.bank_day.day for side in event.sides} == {sent_on}
+
+
+def _is_unpaid(payment):
+    """Assert the $300.00 is still to be paid."""
+    db.session.expire_all()
+    assert is_projected(db.session.get(Transfer, payment.id))
+
+
+def _is_as_told(payment, already_in):
+    """Assert a Yes marked the $300.00 Paid on Jan 27, and a No left it to be paid."""
+    if already_in:
+        _is_paid(payment, _JAN_27)
+    else:
+        _is_unpaid(payment)
+
+
+class TestTheSaveAsks:
+    """Typing the card's balance (ruling#7165)."""
+
+    @_KINDS
+    @_TOLD
+    def test_it_ends_right(  # pylint: disable=too-many-arguments
+        self, card, planned, ends_right, kind, typed, already_in,
+    ):
+        """Asked about the $300.00 alone, its day filled in with the balance's.
+
+        Pylint: ``too-many-arguments`` -- the three fixtures the example stands on, and its
+        case.
+        """
+        payment = planned(kind)
+        with pytest.raises(PaymentsUnanswered) as refused:
+            _save(card, typed)
+        (asked,) = refused.value.payments
+        assert (asked.transfer_id, asked.amount, asked.dated, asked.yes.sent_on) == (
+            payment.id, Decimal("300.00"), _JAN_30, _JAN_28,
+        )
+
+        _save(card, typed, {payment.id: PaymentAnswer(
+            asked.shown, already_in, _JAN_27 if already_in else None,
+        )})
+
+        _is_as_told(payment, already_in)
+        ends_right()
+
+    @pytest.mark.parametrize(("planned_for", "period", "is_asked"), [
+        (_FEB_12, 2, True), (_FEB_13, 3, False),
+    ], ids=["the next paycheck's last day", "the paycheck after that"])
+    def test_how_far_ahead(  # pylint: disable=too-many-arguments
+        self, seed_user, seed_periods, card, planned_for, period, is_asked,
+    ):
+        """This paycheck or the next: Feb 12 closes the one after Jan 28's.
+
+        Pylint: ``too-many-arguments`` -- the three fixtures the example stands on, and its
+        case.
+        """
+        _one_off(seed_user, card, seed_periods[period], "300.00", planned_for)
+        if is_asked:
+            with pytest.raises(PaymentsUnanswered):
+                _save(card, "800.00")
+        else:
+            _save(card, "800.00")
+
+    def test_the_next_balance_asks_again(self, card, planned):
+        """A No is about Jan 28's balance, and the same balance typed twice asks once."""
+        payment = planned()
+        with pytest.raises(PaymentsUnanswered) as refused:
+            _save(card, "800.00")
+        _save(card, "800.00", {
+            payment.id: PaymentAnswer(refused.value.payments[0].shown, False),
+        })
+        _save(card, "800.00")
+
+        with pytest.raises(PaymentsUnanswered) as again:
+            _save(card, "790.00")
+        assert [asked.transfer_id for asked in again.value.payments] == [payment.id]
+
+
+class TestThePopupAsks:
+    """Another amount typed over the payoff (ruling#7164), and Paid."""
+
+    @_TOLD
+    def test_another_amount(  # pylint: disable=too-many-arguments
+        self, client, card, payoff, ends_right, typed, already_in,
+    ):
+        """$300.00 typed over Jan 30's payoff asks before it is saved.
+
+        Pylint: ``too-many-arguments`` -- the four fixtures the example stands on, and its
+        case.
+        """
+        balance = _typed(card, typed, _JAN_28)
+        row = _row_of(payoff, _JAN_30)
+        assert _asks(typed) in _words(_popup(client, row))
+        with pytest.raises(BrowserHoldsThePress):
+            _pressed(client, row, "Save", amount="300.00")
+
+        said = {"balance_answer": _said(balance, already_in)}
+        if already_in:
+            said["balance_sent_on"] = _JAN_27.isoformat()
+        assert _pressed(client, row, "Save", amount="300.00", **said).status_code == 200
+
+        _is_as_told(row, already_in)
+        ends_right()
+
+    def test_one_click_paid(self, client, card, planned, ends_right):
+        """Added after the $500.00 was typed: one click asks, and the popup's Yes is Paid."""
+        balance = _typed(card, "500.00", _JAN_28)
+        payment = planned()
+
+        client.post(f"/transfers/instance/{payment.id}/mark-done", data={})
+        _is_unpaid(payment)
+
+        assert _pressed(
+            client, payment, "Paid", balance_answer=_said(balance, True),
+            balance_sent_on=_JAN_27.isoformat(),
+        ).status_code == 200
+        _is_paid(payment, _JAN_27)
+        ends_right()
+
+    def test_a_payoff_at_what_it_asks_is_paid_with_one_click(self, client, card, payoff):
+        """What Jan 30 asks was worked out from the $800.00, so it came after it."""
+        _typed(card, "800.00", _JAN_28)
+        row = _row_of(payoff, _JAN_30)
+        assert _reads(row, _JAN_28) == Decimal("800.00")
+
+        assert client.post(
+            f"/transfers/instance/{row.id}/mark-done", data={},
+        ).status_code == 200
+        db.session.expire_all()
+        assert not is_projected(db.session.get(Transfer, row.id))
+
+
+class TestTheBankShowsIt:
+    """A statement's line, and checking's list, once Jan 28's balance is typed."""
+
+    @pytest.fixture(name="today")
+    def _today(self):
+        """Jan 31, when checking's bank has taken the money."""
+        return _JAN_31
+
+    @_TOLD
+    @pytest.mark.parametrize("posted", [_JAN_28, _JAN_29], ids=["Jan 28", "Jan 29"])
+    def test_a_line_on_checking(  # pylint: disable=too-many-arguments
+        self, client, seed_user, card, planned, ends_right, typed, already_in, posted,
+    ):
+        """The bank took it by the balance's day or after: only he knows when he sent it.
+
+        Pylint: ``too-many-arguments`` -- the five fixtures the example stands on, and its
+        case.
+        """
+        balance = _typed(card, typed, _JAN_28)
+        payment = planned()
+        line = a_bank_line(
+            seed_user, an_import(seed_user), amount="-300.00", posted_on=posted,
+        )
+        db.session.commit()
+        page = _Reconcile(client, seed_user["account"]).picks(line, "-300.00")
+        assert _asks(typed) in page.pane(line)
+
+        assert "1 applied" in page.applies(line, **_on_card(line, payment, balance, already_in))
+
+        _is_paid(payment)
+        ends_right()
+
+    def test_a_line_on_checking_from_before_the_balance(
+        self, client, seed_user, card, planned, ends_right,
+    ):
+        """Taken Jan 27, so the card had it by Jan 28: nothing to ask."""
+        _typed(card, "500.00", _JAN_28)
+        payment = planned()
+        line = a_bank_line(
+            seed_user, an_import(seed_user), amount="-300.00", posted_on=_JAN_27,
+        )
+        db.session.commit()
+        page = _Reconcile(client, seed_user["account"]).picks(line, "-300.00")
+        assert "Is this payment already in" not in page.pane(line)
+
+        assert "1 applied" in page.applies(line)
+
+        _is_paid(payment)
+        ends_right()
+
+    @_TOLD
+    def test_a_line_of_the_cards(  # pylint: disable=too-many-arguments
+        self, client, seed_user, card, planned, ends_right, typed, already_in,
+    ):
+        """Sent on the balance's own day, which does not say the hour.
+
+        Pylint: ``too-many-arguments`` -- the five fixtures the example stands on, and its
+        case.
+        """
+        balance = _typed(card, typed, _JAN_28)
+        payment = planned()
+        line = a_bank_line(
+            seed_user,
+            an_import(seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX),
+            amount="300.00", posted_on=_JAN_29, transaction_on=_JAN_28,
+        )
+        db.session.commit()
+        page = _Reconcile(client, card).picks(line, "300.00")
+        assert _asks(typed) in page.pane(line)
+
+        assert "1 applied" in page.applies(line, **_on_card(line, payment, balance, already_in))
+
+        _is_paid(payment)
+        ends_right()
+
+    @_TOLD
+    def test_a_tick_on_the_checking_list(  # pylint: disable=too-many-arguments
+        self, client, seed_user, card, planned, ends_right, typed, already_in,
+    ):
+        """Checking is typed for Jan 30 with the $300.00 gone, and the list asks beside it.
+
+        Pylint: ``too-many-arguments`` -- the five fixtures the example stands on, and its
+        case.
+        """
+        balance = _typed(card, typed, _JAN_28)
+        payment = planned()
+        _checking_typed(seed_user, "700.00", _JAN_30)
+        listed = _List(client, seed_user["account"])
+        assert _asks(typed) in _words(listed.page)
+
+        assert listed.saved(payment, **{
+            f"transfer_balance_answer__{payment.id}": _said(balance, already_in),
+        }).status_code == 200
+
+        _is_paid(payment)
+        ends_right()

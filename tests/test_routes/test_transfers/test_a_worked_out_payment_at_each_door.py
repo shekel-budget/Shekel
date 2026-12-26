@@ -42,6 +42,7 @@ from app.services.generation_schedule import GenerationSchedule
 from app.services.statement_match import RowKind
 from tests._events import WhoSaid, event_of, events_of, share_for
 from tests._test_helpers import outstanding_set_of, priced_alone
+from tests.test_routes._not_in_the_balance import not_in_it
 from tests.test_routes._statement_forms import reconcile_form_fields
 from tests.test_routes.test_statement_reconcile._helpers import _open, _post, _row_tokens
 from tests.test_services.test_card_payment_price import (
@@ -159,6 +160,7 @@ class TestTheTransferDoors:
                 # What the quick edit renders beside its box, as a browser posts.
                 "amount_as_rendered": "500.00",
                 "version_id": str(row.version_id),
+                **not_in_it(row),
             },
         ))
 
@@ -322,6 +324,7 @@ class TestTheReconcilePanel:
         checking_id = seed_user["account"].id
         first_id = _row(template, _JAN_16).id
         second_id = _row(template, _JAN_30).id
+        said = not_in_it(_row(template, _JAN_16))
         _body(_true_up(auth_client, checking_id, "1000.00", "2026-02-01"))
 
         _body(auth_client.post(
@@ -330,6 +333,7 @@ class TestTheReconcilePanel:
                 "transfer_ids": [str(first_id), str(second_id)],
                 f"transfer_amount-{first_id}": "300.00",
                 f"transfer_amount-{second_id}": "200.00",
+                f"transfer_balance_answer-{first_id}": said["balance_answer"],
             },
         ))
 
@@ -349,6 +353,7 @@ class TestTheReconcilePanel:
         """
         checking_id = seed_user["account"].id
         first_id = _row(template, _JAN_16).id
+        said = not_in_it(_row(template, _JAN_16))
         _body(_true_up(auth_client, checking_id, "1000.00", "2026-02-01"))
 
         html = _body(auth_client.post(
@@ -356,6 +361,7 @@ class TestTheReconcilePanel:
             data={
                 "transfer_ids": [str(first_id)],
                 f"transfer_amount-{first_id}": "300.00",
+                f"transfer_balance_answer-{first_id}": said["balance_answer"],
             },
         ))
 

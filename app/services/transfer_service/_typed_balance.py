@@ -22,10 +22,11 @@ payoff asks $800.00 and checking ends at 2,000 - 200 - 800 = $1,000.00.  No: it 
 after, the payoff asks 800 - 200 = $600.00 and checking ends at 2,000 - 200 - 600 =
 $1,200.00.
 
-**Who is asked about**: a payment whose amount the card does not work out, dated on or
-before the balance's day, that he has not already said is outside this balance or one after
-it.  A payment not in Jan 17's balance was not in Jan 10's either, so a balance typed for an
-earlier day asks nothing about it and leaves that answer alone.
+**Who is asked about**: a payment whose amount the card does not work out, planned by the
+end of the paycheck after the balance's (**ruling#7165**, :mod:`._could_hold`), that he has
+not already said is outside this balance or one after it.  A payment not in Jan 17's balance
+was not in Jan 10's either, so a balance typed for an earlier day asks nothing about it and
+leaves that answer alone.
 
 The one question the payment's popup also asks is worded and stored by
 :mod:`._balance_question`, whose parts this composes.  That module asks about the card's
@@ -58,7 +59,6 @@ from app.services.cash_ledger import (
     governing_anchor_on,
 )
 from app.services.money_moved import payment_of
-from app.services.scenario_resolver import get_baseline_scenario
 from app.services.transfer_legs import (
     TransferLeg,
     cell_key,
@@ -69,16 +69,18 @@ from app.services.transfer_service._balance_question import (
     AnswerRefused,
     BalanceAnswer,
     days_it_was_sent,
-    filled_in_day,
-    has_an_amount_of_its_own,
     key_after,
-    may_be_in,
     read_spelled,
     record_yes,
     records_reach,
     spelled,
 )
 from app.services.transfer_service._card_dates import dated_from
+from app.services.transfer_service._could_hold import (
+    filled_in_day,
+    has_an_amount_of_its_own,
+    may_be_in,
+)
 from app.services.transfer_service._paying_balance import (
     PayingQuestion,
     last_balance_of,
@@ -267,7 +269,7 @@ def payments_asked(
         if already_stands(governing_anchor_on(card.id, read_on), balance, read_on)
         else CashAnchorFact.unsaved(card.id, read_on)
     )
-    return _as_asked(typed, _unanswered(card, [typed, *since]), ctx)
+    return _as_asked(typed, _unanswered(card, [typed, *since], ctx), ctx)
 
 
 def counted_in(
@@ -327,14 +329,13 @@ def record_payment_answers(
         index for index, fact in enumerate(facts) if fact.observed_on.civil == read_on
     )
     balance = facts[at]
+    # A pass of its own, read after the balance was staged.
+    ctx = BalanceContext.build(card.user_id)
     asked = {
         leg.transfer.id: leg
-        for leg in _unanswered(card, facts[at:])
+        for leg in _unanswered(card, facts[at:], ctx)
     }
-    # A pass of its own, read after the balance was staged.
-    payments = _as_asked(
-        balance, list(asked.values()), BalanceContext.build(card.user_id),
-    )
+    payments = _as_asked(balance, list(asked.values()), ctx)
     changed = any(
         payment.transfer_id in answers and payment.heard(answers) is None
         for payment in payments
@@ -359,31 +360,31 @@ def record_payment_answers(
 
 
 def _unanswered(
-    card: Account, since: Sequence[CashAnchorFact],
+    card: Account, since: Sequence[CashAnchorFact], ctx: BalanceContext,
 ) -> "list[TransferLeg]":
     """Return the card's side of each payment a balance must ask about, oldest first.
 
     Args:
         card: The card.
         since: The balance and every one after it, in their one order.
+        ctx: The read pass.
 
     Returns:
         The legs; none where the card's records start on the balance's day or later,
         since no Yes about it could be recorded.
     """
     balance = since[0]
-    scenario = get_baseline_scenario(card.user_id)
     # An owner with no scenario has no transfer: each names one.
-    if scenario is None or not records_reach(card, balance.observed_on.civil):
+    if ctx.scenario is None or not records_reach(card, balance.observed_on.civil):
         return []
     answered = {fact.anchor_id for fact in since}
     legs = [
         leg
         for leg in planned_transfer_legs(
-            card.id, scenario.id, options=(joinedload(Transfer.pay_period),),
+            card.id, ctx.scenario.id, options=(joinedload(Transfer.pay_period),),
         )
         if leg.is_income
-        and may_be_in(leg.transfer, balance.observed_on.civil)
+        and may_be_in(leg.transfer, balance.observed_on.civil, ctx.calendar())
         and has_an_amount_of_its_own(leg.transfer)
         and leg.transfer.after_balance_id not in answered
     ]

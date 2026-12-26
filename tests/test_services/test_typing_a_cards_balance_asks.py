@@ -235,14 +235,19 @@ class TestWhatIsAsked:
 
     @pytest.mark.usefixtures("on_jan_10")
     def test_every_payment_oldest_first(self, seed_user, seed_periods, card, extra):
-        """$50.00 for Jan 4 beside the $200.00 for Jan 5; the one for Jan 11 is after."""
+        """$50.00 for Jan 4, the $200.00 for Jan 5 and $70.00 for Jan 11, still to come.
+
+        ruling#7165: the one for Jan 30 is past the paycheck after Jan 10's.
+        """
         earlier = _one_off(seed_user, card, seed_periods[0], "50.00", _JAN_4)
-        _one_off(seed_user, card, seed_periods[0], "70.00", _JAN_11)
+        later = _one_off(seed_user, card, seed_periods[0], "70.00", _JAN_11)
+        _one_off(seed_user, card, seed_periods[2], "90.00", _JAN_30)
 
         asked = _refusal(card, "800.00", _JAN_10)
 
         assert [(payment.transfer_id, payment.amount) for payment in asked.payments] == [
             (earlier.id, Decimal("50.00")), (extra.id, Decimal("200.00")),
+            (later.id, Decimal("70.00")),
         ]
 
     @pytest.mark.usefixtures("on_jan_17")

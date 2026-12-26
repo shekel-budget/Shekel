@@ -50,6 +50,7 @@ from app.enums import CardPaymentModeEnum, RecurrenceUnitEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from tests._test_helpers import freeze_today
+from tests.test_routes._not_in_the_balance import not_in_it
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_a_terms_change_moves_the_payments import (
     _live_dates,
@@ -153,9 +154,13 @@ def _save_in_popover(auth_client, seed_user, row, **typed):
 
 
 def _type_over(auth_client, seed_user, template, day, figure):
-    """Type *figure* over the payment on *day* in its popover; what its box offered."""
+    """Type *figure* over the payment on *day* in its popover; what its box offered.
+
+    It is not in the card's first balance, which the popover asks.
+    """
+    row = _row_on(template, day)
     rendered = _save_in_popover(
-        auth_client, seed_user, _row_on(template, day), amount=figure,
+        auth_client, seed_user, row, amount=figure, **not_in_it(row),
     )
     return rendered["amount"]
 

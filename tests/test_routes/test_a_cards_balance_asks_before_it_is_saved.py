@@ -19,7 +19,7 @@ Every save posts what the page rendered, with what a person typed over it.
 """
 
 import re
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from html import unescape
 
@@ -87,6 +87,7 @@ _JAN_10 = date(2026, 1, 10)
 _JAN_16 = date(2026, 1, 16)
 _JAN_17 = date(2026, 1, 17)
 _JAN_30 = date(2026, 1, 30)
+_FEB_13 = date(2026, 2, 13)
 
 _SAVE = "Save balance"
 _UNANSWERED = "Nothing was saved. Say whether each payment is already in this balance."
@@ -239,9 +240,9 @@ def _compared(client, html, **said):
 
 
 def _each_payday(seed_user, card, amount):
-    """*amount* into the card each payday at a set price, and Jan 16's payment of it.
+    """*amount* into the card each payday at a set price, and Jan 30's payment of it.
 
-    The payments before it are cancelled, so one is asked about.
+    Every other one is cancelled, so one is asked about.
     """
     template = TransferTemplate(
         user_id=seed_user["user"].id, newest_from_account_id=seed_user["account"].id,
@@ -253,11 +254,11 @@ def _each_payday(seed_user, card, amount):
     make_every_period_rule(db.session, template)
     db.session.flush()
     _generated(seed_user, transfer_recurrence.generate_for_template, template)
-    for early in db.session.query(Transfer).filter(
-        Transfer.transfer_template_id == template.id, Transfer.due_date < _JAN_16,
+    for other in db.session.query(Transfer).filter(
+        Transfer.transfer_template_id == template.id, Transfer.due_date != _JAN_30,
     ).all():
-        _cancel(early)
-    return _row_of(template, _JAN_16)
+        _cancel(other)
+    return _row_of(template, _JAN_30)
 
 
 def _set_price(client, template, amount):
@@ -388,8 +389,8 @@ class TestTheWindow:
         assert press(html, _SAVE).posted["observed_on"] == [_JAN_17.isoformat()]
 
     def test_nothing_to_ask(self, client, seed_user, seed_periods, card):
-        """A payment dated after the balance's day: Enter saves, as it always has."""
-        _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_30 - timedelta(days=1))
+        """A payment planned past the paycheck after the balance's: Enter saves."""
+        _one_off(seed_user, card, seed_periods[3], "200.00", _FEB_13)
 
         assert _enter(client, card, "800.00").status_code == 200
         assert _stored(card)[-1] == (_JAN_17, Decimal("-800.00"))
@@ -512,10 +513,14 @@ class TestAnsweredShort:
 
     @pytest.fixture(name="priced", params=["its popup", "the Recurring page"])
     def _priced_by_its_definition(self, request, client, seed_user, card):
-        """A $200.00 payment its definition prices, and the act that makes it $500.00."""
+        """A $200.00 payment its definition prices, and the act that makes it $500.00.
+
+        For Jan 30, which the balance of Jan 17 could hold and the card's first, Jan 2's,
+        could not: its popup asks nothing as the $500.00 is typed.
+        """
         paychecks = request.getfixturevalue("seed_periods")
         if request.param == "its popup":
-            row = _one_time(client, seed_user, card, paychecks[1], amount="200.00")
+            row = _one_time(client, seed_user, card, paychecks[2], amount="200.00")
 
             def make_it_500():
                 assert _submit(client, row, amount="500.00").status_code == 200
@@ -600,13 +605,16 @@ class TestYourRecords:
     """
 
     @pytest.fixture(name="payment")
-    def _the_payment(self, seed_user, seed_periods, card):
-        """The payoff at $300.00, once the $800.00 bill is ticked on Jan 10's balance."""
+    def _the_payment(self, request, seed_user, seed_periods, card):
+        """The payoff at $300.00, once the $800.00 bill is ticked on Jan 10's balance.
+
+        Jan 16's, unless a case names another payday.
+        """
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         payoff = _payoff(seed_user, card)
         _typed(card, "800.00", _JAN_10)
         assert _tick(_statement(seed_user, card), rows={_the_row(card).id}) == 1
-        row = _row_of(payoff, _JAN_16)
+        row = _row_of(payoff, getattr(request, "param", _JAN_16))
         _type_over(row, "300.00")
         return row
 
@@ -660,11 +668,15 @@ class TestYourRecords:
         )
 
     @pytest.mark.usefixtures("payment")
-    def test_nothing_waits_before_its_date(self, client, card):
-        """A balance for Jan 11, before the payment: the figures, as they always have shown."""
+    @pytest.mark.parametrize(("payment", "reads"), [
+        (_JAN_16, "Your records show once you answer:"),
+        (_JAN_30, "Your records $800.00 You entered $800.00 Difference $0.00"),
+    ], indirect=["payment"])
+    def test_one_past_the_next_paycheck_does_not_wait(self, client, card, reads):
+        """A balance for Jan 11 could hold Jan 16's payment, sent early, and not Jan 30's."""
         assert _compared(
             client, _editor(client, card), anchor_balance="800.00", observed_on="2026-01-11",
-        ).startswith("Your records $800.00 You entered $800.00 Difference $0.00")
+        ).startswith(reads)
 
 
 class TestTheListAfterTheSave:

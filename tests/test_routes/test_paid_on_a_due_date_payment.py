@@ -40,6 +40,7 @@ from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext, balance_at
 from tests._events import BankDay, HowKnown, event_of, shown
 from tests._test_helpers import freeze_today
+from tests.test_routes._not_in_the_balance import says_it_is_not_in
 from tests.test_routes._statement_forms import form_fields
 from tests.test_services.test_card_payment_price import (
     _card,
@@ -152,6 +153,7 @@ class TestAScheduledPaymentRecordsItsDueDate:
             db.session.commit()
             row = _row(template, _JAN_27)
             assert row.pay_period_id == seed_periods[1].id
+            says_it_is_not_in(auth_client, row)
 
             _press_paid(auth_client, row)
 

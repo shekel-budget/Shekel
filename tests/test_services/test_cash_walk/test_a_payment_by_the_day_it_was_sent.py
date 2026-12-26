@@ -211,21 +211,25 @@ class TestAPaymentTheLinePays:
     """Unpaid until the card's own line is matched to it."""
 
     @pytest.mark.parametrize(("dated", "sent", "owes"), [
-        pytest.param(17, 16, "800.00", id="dated by the balance, sent before it"),
-        pytest.param(20, 16, "800.00", id="dated after the balance, sent before it"),
-        pytest.param(20, 17, "600.00", id="dated after the balance, sent on its day"),
+        pytest.param((1, _JAN[17]), 16, "800.00", id="dated by the balance, sent before it"),
+        pytest.param((1, _JAN[20]), 16, "800.00", id="dated after the balance, sent before it"),
+        pytest.param(
+            (3, date(2026, 2, 13)), 17, "600.00", id="two paychecks on, sent on its day",
+        ),
     ])
     def test_the_line_places_it(  # pylint: disable=too-many-arguments
         self, seed_user, seed_periods, card, dated, sent, owes,
     ):
         """Sent before the balance's day, the $800.00 had it: 800, else 800 - 200 = 600.
 
-        Sent on the day itself, the two days cannot say, and the plan does: a payment still
-        to come when the balance was typed is not in it (task#5093).
+        Sent on the day itself, the two days cannot say, and the plan does of a payment
+        planned past the paycheck after the balance's: still to come when it was typed, it is
+        not in it (task#5093).  Of a nearer one the match asks (step#6682).
 
         Pylint: ``too-many-arguments`` -- the example's fixtures and its row of the table.
         """
-        payment = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN[dated])
+        period, day = dated
+        payment = _one_off(seed_user, card, seed_periods[period], "200.00", day)
         _true_up(card, "800.00", _JAN[17])
         _matched(_line(seed_user, card, sent=sent), payment)
 

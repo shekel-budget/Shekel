@@ -66,6 +66,7 @@ _JAN_20 = date(2026, 1, 20)
 _JAN_24 = date(2026, 1, 24)
 _JAN_27 = date(2026, 1, 27)
 _JAN_30 = date(2026, 1, 30)
+_FEB_13 = date(2026, 2, 13)
 _FEB_27 = date(2026, 2, 27)
 
 _ZERO = Decimal("0.00")
@@ -395,14 +396,15 @@ class TestALaterChangeKeepsIt:
 
 
 class TestThePlanSaysWhichPaymentsComeAfter:
-    """What was still to leave when the balance was typed comes off it."""
+    """What was planned past the paycheck after the balance's comes off it."""
 
     def test_a_one_time_payment_sent_early(self, client, seed_user, seed_periods, card):
-        """$200.00 dated Jan 20, paid Jan 17 after the balance: owes 800 - 200 = $600.00.
+        """$200.00 dated Feb 13, paid Jan 17 after the balance: owes 800 - 200 = $600.00.
 
-        The control read $800.00 owed.
+        The control read $800.00 owed.  One planned nearer is asked about (step#6682,
+        ``test_a_payment_sent_early_asks``).
         """
-        extra = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_20)
+        extra = _one_off(seed_user, card, seed_periods[3], "200.00", _FEB_13)
         balance = _balance_typed(card, "800.00")
         _paid(client, extra)
 

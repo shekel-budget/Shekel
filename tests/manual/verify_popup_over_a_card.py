@@ -1,0 +1,529 @@
+"""Press the grid's popups in a real browser, opened from a phone's card and from the table.
+
+step#6598.  ``/grid`` draws one item in up to three places: the table's cell, which a phone
+hides, the This Period card and the Plan tab's line.  A popup opened from a card reads the
+page again once a press in it is answered and it closes, says a refusal at its own top, and
+cannot be closed while a press is unanswered.  One opened from the table redraws its cell and
+the totals in place, closed before its answer or after (finding#7145).
+
+``tests/test_routes/test_a_phones_popup_says_why.py`` grades what each door answers.  Only a
+browser shows what this grades: which presses the script marks, a cell that is drawn and
+hidden, a page read again, and an answer that arrives once its popup is closed.
+
+**The browser talks to the app in-process**, as ``verify_raise_refusal_redraw.py`` says:
+every request is answered by the Flask test client of the suite's own fixtures, on the
+private cluster ``./scripts/test.sh`` gives the run.  A press can be HELD here, its answer
+given when the test says, so "before the answer" is a state and never a race.
+
+Usage (a module pytest collects only when named)::
+
+    ./scripts/test.sh tests/manual/verify_popup_over_a_card.py
+
+Preconditions: Playwright's Chromium for the pinned version (``playwright install chromium``).
+"""
+
+from collections.abc import Iterator
+from decimal import Decimal
+from urllib.parse import urlsplit
+
+import pytest
+from flask.testing import FlaskClient
+from playwright.sync_api import Page, Route, sync_playwright
+
+from app.extensions import db
+from app.models.transaction import Transaction
+from app.models.transfer import Transfer
+from app.routes._refused_press import CHANGED_ELSEWHERE_MSG, POPUP_OVER_CARD_HEADER
+from app.utils.dates import display_today
+from tests._cards import add_card, add_savings
+from tests._events import bought, paid
+from tests._form_controls import press
+from tests._popups import bills_popup
+from tests._test_helpers import add_txn, create_envelope_txn, create_transfer
+
+#: The origin the page is served from; every request to it is intercepted.
+ORIGIN = "http://shekel.test"
+
+#: A phone upright and on its side, and a computer's window.
+PHONE, PHONE_ON_ITS_SIDE = {"width": 390, "height": 844}, {"width": 844, "height": 390}
+COMPUTER = {"width": 1280, "height": 900}
+
+#: This paycheck in ``seed_periods_today``.
+_NOW = 4
+
+#: Longer than an answer's swap, the reads it sets off and a page read take here.
+SETTLED_MS = 1200
+
+#: What each place says of the money, and of the popup.  ``""`` where it is not drawn.
+#: A reason is seen when it and the popup's X are what a tap at their middle would touch.
+_READ = """() => {
+    const says = (all) => Array.from(document.querySelectorAll(all))
+        .map((e) => e.textContent.replace(/\\s+/g, ' ').trim()).join(' | ');
+    const popup = document.getElementById('txn-popover');
+    const reason = popup.querySelector('#popup-refusal .alert');
+    const seen = (part) => {
+        const at = part && part.getBoundingClientRect();
+        return Boolean(at) && part.contains(
+            document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2));
+    };
+    return {
+        cells: says('.grid-table .txn-cell, .grid-table [id^="txn-cell-"]'),
+        cards: says('#mobile-this-period .mobile-txn-card, [id^="card-tp-"] .mobile-txn-card'),
+        plan: says('#plan-accordion .accordion-item'),
+        summary: says('[id^="mobile-tp-summary-"]'),
+        foot: says('tfoot'),
+        open: !popup.classList.contains('d-none'),
+        slid: popup.style.transform,
+        reason: reason ? reason.textContent.trim() : '',
+        reasonSeen: seen(reason) && seen(popup.querySelector('.btn-close')),
+        warned: document.querySelectorAll(
+            '.grid-table .bi-exclamation-octagon, .grid-table .bi-exclamation-triangle').length,
+        kept: document.querySelectorAll('.popup-kept').length,
+    };
+}"""
+
+#: Where the money is said, which a page read again would say the same.
+_MONEY = ("cells", "cards", "plan", "summary", "foot")
+
+
+class Grid:
+    """The grid in one browser window, and what its presses sent.
+
+    Attributes:
+        page: The Playwright page.
+        marked: For each press sent, whether it said a card opened its popup.
+        reads: How many times ``/grid`` itself has been read since it was opened.
+        holding: Whether a press is held rather than answered.
+    """
+
+    def __init__(self, page: Page, client: FlaskClient) -> None:
+        self.page = page
+        self.marked: list[bool] = []
+        self.reads = 0
+        self.holding = False
+        self._client = client
+        self._held: list[Route] = []
+        page.route(f"{ORIGIN}/**", self._receive)
+
+    def _receive(self, route: Route) -> None:
+        """Answer a request, count a read of the page, or hold a press."""
+        request = route.request
+        if request.is_navigation_request():
+            self.reads += 1
+        if request.method != "GET":
+            self.marked.append(POPUP_OVER_CARD_HEADER.lower() in request.headers)
+            if self.holding:
+                self._held.append(route)
+                return
+        self._answer(route)
+
+    def _answer(self, route: Route) -> None:
+        """Give *route* the app's answer."""
+        request = route.request
+        parts = urlsplit(request.url)
+        headers = {
+            name: value for name, value in request.headers.items()
+            if name.lower().startswith(("hx-", "shekel-"))
+        }
+        if "content-type" in request.headers:
+            headers["Content-Type"] = request.headers["content-type"]
+        response = self._client.open(
+            parts.path + (f"?{parts.query}" if parts.query else ""),
+            method=request.method, headers=headers,
+            data=request.post_data_buffer, follow_redirects=True,
+        )
+        route.fulfill(
+            status=response.status_code, headers=dict(response.headers),
+            body=response.get_data(),
+        )
+
+    def answer_the_held(self) -> None:
+        """Answer every held press, and let what follows happen."""
+        self.holding = False
+        while self._held:
+            self._answer(self._held.pop(0))
+        self.settle()
+
+    def lose_the_held(self) -> None:
+        """Drop the connection of every held press."""
+        self.holding = False
+        while self._held:
+            self._held.pop(0).abort()
+        self.settle()
+
+    def settle(self) -> None:
+        """Wait past a swap and whatever it sets off."""
+        self.page.wait_for_timeout(SETTLED_MS)
+
+    def visit(self) -> None:
+        """Open the page, its reads counted from here."""
+        self.page.goto(f"{ORIGIN}/grid")
+        self.settle()
+        self.reads = 0
+
+    def says(self) -> dict:
+        """What the page says now."""
+        return self.page.evaluate(_READ)
+
+    def says_what_is_stored(self) -> None:
+        """Assert that every place says what the page read afresh says."""
+        now = self.says()
+        self.page.reload()
+        self.settle()
+        fresh = self.says()
+        assert {place: now[place] for place in _MONEY} == {
+            place: fresh[place] for place in _MONEY
+        }
+
+    def open_from_card(self, item: Transaction | Transfer) -> None:
+        """Tap *item*'s card on This Period, then its Open Full."""
+        of_a_bill = isinstance(item, Transaction)
+        card = (
+            f'[data-mobile-txn-id="{item.id}"]' if of_a_bill
+            else f'[data-mobile-leg^="{item.id}-"]'
+        )
+        self.page.locator(f"{card}:visible").first.tap()
+        self.page.wait_for_timeout(500)
+        self.page.locator(
+            f'.txn-expand-btn[data-{"txn" if of_a_bill else "xfer"}-id="{item.id}"]:visible',
+        ).first.tap()
+        self._wait_for_the_popup()
+
+    def open_from_cell(self, item: Transaction) -> None:
+        """Click *item*'s amount in the table."""
+        self.page.locator(f'.txn-open[data-txn-id="{item.id}"]:visible').first.click()
+        self._wait_for_the_popup()
+
+    def _wait_for_the_popup(self) -> None:
+        self.page.wait_for_selector("#txn-popover form[hx-patch]")
+        self.page.wait_for_timeout(300)
+
+    def type(self, box: str, value: str) -> None:
+        """Type *value* over what the popup's *box* holds."""
+        self.page.fill(f'#txn-popover [name="{box}"]', value)
+
+    def press(self, says: str) -> None:
+        """Press the popup's button that says *says*."""
+        self.page.locator("#txn-popover button:visible", has_text=says).first.click()
+        self.settle()
+
+    def confirm(self) -> None:
+        """Say yes to the page's own question, whose first button says no."""
+        self.page.locator(".modal.show .modal-footer button:visible").last.click()
+        self.settle()
+
+    def close(self) -> None:
+        """Press the popup's X."""
+        self.page.locator('#txn-popover [data-action="close-popover"]').first.click()
+        self.settle()
+
+    def buy(self, item: Transaction, amount: str) -> None:
+        """Add a purchase of *amount* in the open popup's own list."""
+        form = f"#txn-popover #entry-list-{item.id} form[hx-post]"
+        self.page.fill(f'{form} [name="amount"]', amount)
+        self.page.fill(f'{form} [name="description"]', "Store")
+        self.page.locator(f"{form} button[type=submit]").click()
+        self.settle()
+
+
+def _window(client: FlaskClient, size: dict, *, touch: bool) -> Iterator[Grid]:
+    """A browser window of *size* on the owner's grid; no script error is let by."""
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        page = browser.new_context(
+            viewport=size, has_touch=touch, is_mobile=touch,
+        ).new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        yield Grid(page, client)
+        browser.close()
+        assert not errors, errors
+
+
+@pytest.fixture(name="phone")
+def _phone(auth_client) -> Iterator[Grid]:
+    """The grid on a phone held upright."""
+    yield from _window(auth_client, PHONE, touch=True)
+
+
+@pytest.fixture(name="computer")
+def _computer(auth_client) -> Iterator[Grid]:
+    """The grid on a computer."""
+    yield from _window(auth_client, COMPUTER, touch=False)
+
+
+@pytest.fixture(name="bill")
+def _bill(seed_user, seed_periods_today) -> Transaction:
+    """A ``$50.00`` one-time bill on checking's ``$1,000.00`` this paycheck."""
+    row = add_txn(db.session, seed_user, seed_periods_today[_NOW], "Water", "50.00")
+    db.session.commit()
+    return row
+
+
+@pytest.fixture(name="rent")
+def _rent(seed_user, seed_periods_today) -> Transaction:
+    """A second bill this paycheck, ``$200.00``."""
+    row = add_txn(db.session, seed_user, seed_periods_today[_NOW], "Rent", "200.00")
+    db.session.commit()
+    return row
+
+
+@pytest.fixture(name="xfer")
+def _xfer(seed_user, seed_periods_today) -> Transfer:
+    """A ``$50.00`` one-time transfer from checking to savings this paycheck."""
+    row = create_transfer(
+        seed_user, seed_user["account"], add_savings(seed_user),
+        seed_periods_today[_NOW], Decimal("50.00"),
+    )
+    db.session.commit()
+    return row
+
+
+@pytest.fixture(name="groceries")
+def _groceries(seed_user, seed_periods_today) -> Transaction:
+    """A ``$200.00`` envelope this paycheck."""
+    row = create_envelope_txn(
+        seed_user, db.session, seed_periods_today[_NOW], "Groceries", "200.00",
+    )
+    db.session.commit()
+    return row
+
+
+def _change_it_elsewhere(client: FlaskClient, bill: Transaction) -> None:
+    """Save the bill's notes from another popup, so one already open is out of date."""
+    other = press(bills_popup(client, bill), "Save", notes="Meter read")
+    assert other.send(client).status_code == 200
+
+
+class TestOpenedFromACard:
+    """A phone's popup: its page is read again, and its refusals are said in it."""
+
+    @pytest.mark.parametrize("button", ["Save", "Paid"])
+    def test_a_change_is_shown_everywhere(self, phone, bill, button):
+        """``$64.12`` over ``$50.00``: the card, the Plan tab and the totals, on one read."""
+        phone.visit()
+        phone.open_from_card(bill)
+        phone.type("estimated_amount", "64.12")
+        phone.press(button)
+
+        now = phone.says()
+        assert (phone.reads, now["open"], phone.marked) == (1, False, [True])
+        assert "$64" in now["cards"] and "$50" not in now["cards"]
+        assert "$64" in now["plan"] and "$935.88" in now["plan"]
+        assert "$935.88" in now["summary"]
+        phone.says_what_is_stored()
+
+    @pytest.mark.parametrize("button", ["Save", "Paid"])
+    def test_a_transfers_change_is_shown_everywhere(self, phone, xfer, button):
+        """The same of a transfer, whose Paid read the page again already."""
+        phone.visit()
+        phone.open_from_card(xfer)
+        phone.type("amount", "64.12")
+        phone.press(button)
+
+        now = phone.says()
+        assert (phone.reads, now["open"], phone.marked) == (1, False, [True])
+        assert "$64" in now["cards"] and "$935.88" in now["plan"]
+        phone.says_what_is_stored()
+
+    @pytest.mark.parametrize("button, card_says", [
+        ("Credit", "Water CC $50"), ("Cancel this", "Water Cancelled"), ("Delete", ""),
+    ])
+    def test_a_press_that_read_the_page_already_reads_it_once(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self, phone, bill, seed_user, button, card_says,
+    ):
+        """Credit, Cancel and Delete are answered with a page read, and closing asks for none.
+
+        Pylint: ``too-many-arguments``, ``too-many-positional-arguments`` (6/5) -- two
+        fixtures of what is pressed, the owner a card is added for, and the case.
+        """
+        add_card(seed_user)
+        db.session.commit()
+        phone.visit()
+        phone.open_from_card(bill)
+        phone.press(button)
+        if button == "Delete":
+            phone.confirm()
+
+        now = phone.says()
+        assert (phone.reads, now["open"], phone.marked) == (1, False, [True])
+        assert card_says in now["cards"] and bool(card_says) == ("Water" in now["cards"])
+        phone.says_what_is_stored()
+
+    def test_an_undone_payment_is_planned_again(self, phone, bill):
+        """Undo payment on a paid bill: its card is a planned one again, on one read."""
+        paid(bill)
+        db.session.commit()
+        phone.visit()
+        phone.open_from_card(bill)
+        phone.press("Undo payment")
+        phone.confirm()
+        assert (phone.reads, phone.says()["open"], phone.marked) == (1, False, [True])
+        phone.says_what_is_stored()
+
+    def test_two_purchases_then_close_read_once(self, phone, groceries):
+        """``$30.00`` and ``$12.00``: the popup stays for both, and one read follows its X."""
+        phone.visit()
+        phone.open_from_card(groceries)
+        phone.page.wait_for_selector(f"#txn-popover #entry-list-{groceries.id} form")
+        phone.buy(groceries, "30.00")
+        phone.buy(groceries, "12.00")
+        assert (phone.reads, phone.says()["open"]) == (0, True)
+
+        phone.close()
+        now = phone.says()
+        assert (phone.reads, now["open"], phone.marked) == (1, False, [True, True])
+        assert "$42 / $200" in now["cards"]
+        phone.says_what_is_stored()
+
+    def test_closed_with_nothing_pressed_reads_nothing(self, phone, bill):
+        """Opened, typed in and closed: nothing was asked of the server."""
+        phone.visit()
+        phone.open_from_card(bill)
+        phone.type("estimated_amount", "64.12")
+        phone.close()
+        assert (phone.reads, phone.says()["open"], phone.marked) == (0, False, [])
+
+    def test_a_bill_changed_elsewhere_is_said_and_the_typing_kept(
+        self, phone, bill, auth_client,
+    ):
+        """Paid at ``$64.12`` in a popup out of date: refused in words he can see, then closed."""
+        phone.visit()
+        phone.open_from_card(bill)
+        _change_it_elsewhere(auth_client, bill)
+        phone.type("estimated_amount", "64.12")
+        phone.press("Paid")
+
+        now = phone.says()
+        assert now["open"] and now["reason"] == CHANGED_ELSEWHERE_MSG and now["reasonSeen"]
+        assert phone.page.input_value('#txn-popover [name="estimated_amount"]') == "64.12"
+        assert phone.reads == 0
+
+        phone.close()
+        assert (phone.reads, phone.says()["open"]) == (1, False)
+        phone.says_what_is_stored()
+
+    def test_a_transfer_changed_elsewhere_is_said(self, phone, xfer, auth_client):
+        """The transfer's popup, out of date: refused at its top, its amount kept."""
+        phone.visit()
+        phone.open_from_card(xfer)
+        other = auth_client.patch(f"/transfers/instance/{xfer.id}", data={"notes": "Rent"})
+        assert other.status_code == 200
+        phone.type("amount", "64.12")
+        phone.press("Paid")
+
+        now = phone.says()
+        assert now["open"] and now["reason"] == CHANGED_ELSEWHERE_MSG and now["reasonSeen"]
+        assert phone.page.input_value('#txn-popover [name="amount"]') == "64.12"
+        assert phone.reads == 0
+
+    def test_a_refused_cancel_is_said(self, phone, groceries):
+        """Cancel on an envelope holding a purchase, which the grid's cell alone said."""
+        bought(groceries, Decimal("40.00"), display_today())
+        db.session.commit()
+        phone.visit()
+        phone.open_from_card(groceries)
+        phone.page.evaluate("document.getElementById('txn-popover').scrollTop = 60")
+        phone.press("Cancel this")
+
+        now = phone.says()
+        assert now["open"] and now["reasonSeen"]
+        assert "Groceries holds 1 purchase ($40.00)" in now["reason"]
+
+    def test_it_stays_until_it_is_answered(self, phone, bill):
+        """The X, a tap beside it and a drag down do nothing while Paid is unanswered."""
+        phone.visit()
+        phone.open_from_card(bill)
+        phone.type("estimated_amount", "64.12")
+        phone.holding = True
+        phone.press("Paid")
+
+        phone.close()
+        assert phone.says()["open"]
+        phone.page.touchscreen.tap(195, 20)
+        assert phone.says()["open"]
+        phone.page.evaluate("""() => {
+            const handle = document.querySelector('.bottom-sheet-handle');
+            const at = (y) => ({ bubbles: true, touches: y === null ? [] : [
+                new Touch({ identifier: 1, target: handle, clientX: 195, clientY: y })] });
+            handle.dispatchEvent(new TouchEvent('touchstart', at(200)));
+            handle.dispatchEvent(new TouchEvent('touchmove', at(800)));
+            handle.dispatchEvent(new TouchEvent('touchend', at(null)));
+        }""")
+        now = phone.says()
+        assert (now["open"], now["slid"], phone.reads) == (True, "", 0)
+
+        phone.answer_the_held()
+        assert (phone.reads, phone.says()["open"]) == (1, False)
+        phone.says_what_is_stored()
+
+    def test_a_lost_connection_lets_go_of_it(self, phone, bill):
+        """No answer came, so the popup can be closed, and there is nothing to read again."""
+        phone.visit()
+        phone.open_from_card(bill)
+        phone.holding = True
+        phone.press("Paid")
+        phone.lose_the_held()
+        assert phone.says()["open"]
+
+        phone.close()
+        assert (phone.reads, phone.says()["open"]) == (0, False)
+
+    def test_a_phone_turned_with_it_open_is_still_over_its_card(self, phone, bill):
+        """Turned on its side, where the table is drawn: the page is read again all the same."""
+        phone.visit()
+        phone.open_from_card(bill)
+        phone.type("estimated_amount", "64.12")
+        phone.page.set_viewport_size(PHONE_ON_ITS_SIDE)
+        phone.press("Save")
+        assert (phone.reads, phone.says()["open"], phone.marked) == (1, False, [True])
+        phone.says_what_is_stored()
+
+
+class TestOpenedFromTheTable:
+    """A computer's popup: its cell and the totals redrawn in place, as before."""
+
+    def test_a_save_redraws_its_cell_and_the_totals(self, computer, bill):
+        """``$64.12`` over ``$50.00``: no page read, and the press says nothing of a card."""
+        computer.visit()
+        computer.open_from_cell(bill)
+        computer.type("estimated_amount", "64.12")
+        computer.press("Save")
+
+        now = computer.says()
+        assert (computer.reads, now["open"], computer.marked) == (0, False, [False])
+        assert "$64" in now["cells"] and "$936" in now["foot"]
+
+    def test_a_refusal_marks_its_cell(self, computer, bill, auth_client):
+        """Out of date: the popup closes and the cell carries its warning mark."""
+        computer.visit()
+        computer.open_from_cell(bill)
+        _change_it_elsewhere(auth_client, bill)
+        computer.press("Paid")
+
+        now = computer.says()
+        assert (computer.reads, now["open"], now["warned"]) == (0, False, 1)
+        assert computer.marked == [False]
+
+    def test_closed_before_its_answer_the_totals_still_move(self, computer, bill, rent):
+        """``$64.12`` saved, the popup closed and the next bill's opened, then the answer.
+
+        The first closes at once and the second opens, as they did; what the first held
+        leaves the page once it is answered.
+        """
+        computer.visit()
+        computer.open_from_cell(bill)
+        computer.type("estimated_amount", "64.12")
+        computer.holding = True
+        computer.press("Save")
+        computer.page.mouse.click(5, 300)
+        assert not computer.says()["open"]
+        computer.open_from_cell(rent)
+
+        computer.answer_the_held()
+        now = computer.says()
+        assert (computer.reads, now["open"], now["kept"]) == (0, True, 0)
+        assert "$64" in now["cells"] and "$736" in now["foot"]
+        assert computer.page.input_value(
+            '#txn-popover [name="estimated_amount"]',
+        ) == "200.00"

@@ -2,8 +2,8 @@
 Shekel Budget App -- the window that asks about a card's unpaid payments
 
 A card's balance is saved with an answer for each unpaid payment it could already hold
-(**ruling#6503**, **ruling#6516**).  The form asks nothing while it is typed in: Enter
-sends it, the save says what it needs to know
+(**ruling#6503**, **ruling#6516**, **ruling#7165**).  The form asks nothing while it is
+typed in: Enter sends it, the save says what it needs to know
 (:class:`~app.services.transfer_service.PaymentsUnanswered`), and that is drawn here as a
 window over the form (**ruling#6697**).
 
@@ -30,6 +30,7 @@ from app.services.transfer_service import (
 from app.utils.account_validation import _payment_answer_schema
 from app.utils.digit_strings import parse_row_id
 from app.utils.error_fragments import designed_error
+from app.utils.money import ZERO
 
 #: What the controls of one payment are named by, before its transfer id.
 _ANSWER_PREFIX = "payment_answer-"
@@ -37,6 +38,19 @@ _DRAWN_PREFIX = "payment_asked-"
 _DAY_PREFIX = "payment_sent_on-"
 _AMOUNT_PREFIX = "payment_amount-"
 _PAYING_PREFIX = "payment_paying-"
+
+
+@dataclass(frozen=True)
+class AmountBox:
+    """How much was sent of a payment the card works out, as the window's box holds it.
+
+    Attributes:
+        value: The amount given, else the one the payment asked.
+        is_wrong: Whether the one given was refused: blank, or no more than ``$0.00``.
+    """
+
+    value: Decimal
+    is_wrong: bool
 
 
 @dataclass(frozen=True)
@@ -48,8 +62,8 @@ class PaymentQuestion:
         chosen: The answer given already, where the window is drawn again; ``None`` until
             there is one, and for one given before the payment last changed.
         sent_on: The day in the Yes's box: the one given, else the one filled in for him.
-        amount: The amount in the Yes's box, given or filled in as :attr:`sent_on` is;
-            ``None`` where the payment has an amount of its own, and no box.
+        amount: The Yes's box for how much was sent; ``None`` where the payment has an
+            amount of its own.
         paying_chosen: What was said already of the paying account's balance, as
             :attr:`chosen` is; ``None`` too for one said of a balance typed since.
         error: Why the answer was refused, or ``None``.
@@ -60,7 +74,7 @@ class PaymentQuestion:
     payment: PaymentAsked
     chosen: bool | None
     sent_on: date
-    amount: Decimal | None
+    amount: AmountBox | None
     paying_chosen: bool | None
     error: str | None
     starts_here: bool
@@ -163,6 +177,7 @@ def payment_questions_response(
         "typed": liability_sign.worded_balance(account.account_type, balance),
         "figure": liability_sign.shown_figure(account.account_type, balance),
         "read_on": refused.asked.read_on,
+        "lower_by": refused.asked.lower_by if refused.asked.lower_by > ZERO else None,
         "save_url": url_for(
             "accounts.true_up", account_id=account.id, revert=revert_context,
         ),
@@ -216,11 +231,14 @@ def _question(
         starts_here: Whether the cursor starts on it.
     """
     chosen = paying_chosen = None
-    sent_on, amount = payment.yes.sent_on, payment.amount
+    sent_on, amount = payment.yes.sent_on, AmountBox(payment.amount, is_wrong=False)
     if answer is not None:
         chosen = answer.already_in
         sent_on = sent_on if answer.sent_on is None else answer.sent_on
-        amount = amount if answer.amount is None else answer.amount
+        amount = AmountBox(
+            amount.value if answer.amount is None else answer.amount,
+            is_wrong=answer.already_in and payment.sent(answer) is None,
+        )
         if payment.yes.paying is not None:
             paying_chosen = payment.yes.paying.heard(answer.paying)
     return PaymentQuestion(

@@ -314,13 +314,24 @@ said.
   keeps its date: no balance takes it in, so waiting need not change it. A payoff typed over waits
   too, past the end of its paycheck, until the owner marks it paid or cancels it.
 
-**So typing a card's balance asks** (ruling#6503, ruling#6516). For each such payment dated on or
-before the balance's day, the same save asks whether it is already in that balance. It never asks
-about one whose amount the app works out, since that figure comes from the balance.
+**So typing a card's balance asks** (ruling#6503, ruling#6516, ruling#7165). The owner may send a
+payment early and type the card's new balance before he marks it paid, so the day it is planned for
+does not say that it was not sent. The same save asks whether a payment is already in that balance:
 
-- **Yes** marks it paid on the day it was sent. The question holds that day, filled in with the
-  payment's own date while its paycheck is running, and with the balance's day once it has ended. An
-  old date would say the money left checking before a balance typed there since.
+- **One with an amount of its own**, planned by the end of the paycheck after the balance's, every
+  time.
+- **The card's payoff**, planned that far ahead at most, only while what he types is less than the
+  records come to. They are asked about one at a time, oldest first, until the payments answered Yes
+  explain the difference. Each is named at what it asked before this balance: read after it, a
+  payoff sent in full asks for $0.00. One that asked for $0.00 is not asked about, and neither is a
+  payoff when a balance that already stands is typed again.
+
+The answers:
+
+- **Yes** marks it paid on the day it was sent, and for a payoff at the amount he says he sent. The
+  question holds that day, filled in with the payment's own date while its paycheck is running, and
+  with the balance's day once it has ended, or for a payment planned after it. An old date would say
+  the money left checking before a balance typed there since.
 - **No** records that it came after that balance (`transfers.after_balance_id`), and the next
   balance typed asks again. It says that of a payoff whose paycheck has ended too: "not in it" does
   not say "never sent", since the card's site may not show it yet. Only the owner cancels it.
@@ -338,9 +349,21 @@ Checking holds $2,000.00. The card is typed at $800.00 on Jan 10, and an unpaid 
 | Yes: it was sent | $800.00 | $1,000.00 |
 | No: it was not | $600.00 | $1,200.00 |
 
+A payoff sent before it was marked paid. Checking holds $1,000.00, and the card owes $800.00, which
+the Jan 30 payoff asks for. He sends all of it on Jan 27 and types $0.00 for Jan 28:
+
+| answer | the next payoff asks | checking after it |
+|---|---:|---:|
+| Yes: he sent $800.00 | $0.00 | $200.00 |
+| No: a refund brought it down | $0.00 | $1,000.00 |
+
 The balance's own save asks and records (`app/services/transfer_service/_typed_balance.py`), its
 window is drawn by `app/routes/accounts/_payment_questions.py`, and the payment's popup asks the
 same of the card's last balance (`_balance_question.py`).
+**Which payments a balance could hold is one test** (`_could_hold.py`), and every door that marks
+one paid asks by it where nobody has said yet: the popup, Paid, a bank line's match, and a tick on
+checking's list. The popup asks as soon as another amount is typed over a payment planned that far
+ahead (ruling#7164).
 
 ## 9. What the screens show
 

@@ -22,6 +22,7 @@ second time, and checking read $500.00.
 Every save posts what the page rendered, with what a person typed over it.
 """
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -36,7 +37,18 @@ from app.services.cash_ledger import cash_anchor_facts
 from app.services.transfer_service import PaymentAnswer, PaymentsUnanswered
 from app.utils.balance_predicates import is_projected
 from tests._events import event_of
-from tests._form_controls import BrowserHoldsThePress
+from tests._form_controls import BrowserHoldsThePress, press
+from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
+    _answered,
+    _compared,
+    _enter,
+    _no,
+    _question,
+    _refused,
+    _says,
+    _window,
+    _yes,
+)
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _checking_typed,
     _List,
@@ -256,6 +268,22 @@ class TestTheSaveAsks:
         assert [asked.transfer_id for asked in again.value.payments] == [payment.id]
 
 
+    def test_more_bought_than_sent(self, seed_user, card, today, planned):
+        """$300.00 sent and $350.00 bought since: $850.00 typed is no lower, and he is asked.
+
+        By hand: 1,000 - 300 - 850 = -$150.00.  Asked only when lower, checking ended $300.00
+        too high.
+        """
+        planned("typed over the payoff")
+        (asked,) = _refusal(card, "850.00").payments
+
+        _save(card, "850.00", _in_it(asked))
+
+        assert _balances(seed_user, card, today, _FEB_13) == (
+            Decimal("-150.00"), Decimal("0.00"),
+        )
+
+
 @pytest.mark.usefixtures("payoff")
 class TestTheSaveAsksAboutThePayoff:
     """The payment the card works out, while the balance is lower than the records (ruling#7165).
@@ -387,6 +415,94 @@ class TestTheSaveAsksAboutThePayoff:
 
         assert _balances(seed_user, card, today, _FEB_13) == (
             Decimal("-300.00"), Decimal("0.00"),
+        )
+
+
+class TestTheWindow:
+    """What the window says and holds, and what its Save posts, about each kind."""
+
+    _LESS = "less than your records come to"
+
+    @staticmethod
+    def _saved_in(client, window, row, **typed):
+        """Answer Yes of *row* in *window*, sent Jan 27, with *typed* over its boxes; Save."""
+        said = {f"payment_{box}-{row.id}": value for box, value in typed.items()}
+        response = _answered(client, window, **_yes(row, _JAN_27.isoformat()), **said)
+        assert response.status_code == 200, response.data[:400]
+
+    def test_the_whole_payoff(self, client, card, payoff, ends_right):
+        """$0.00 typed: named and filled in at the $800.00 it asked, for Jan 28."""
+        row = _row_of(payoff, _JAN_30)
+        window = _window(client, card, "0.00")
+        asks = _says(_question(window, row))
+
+        assert (
+            f"You typed $0.00 owed for Jan 28 . That is $800.00 {self._LESS}." in _says(window)
+        )
+        assert "Is the $800.00 payment" in asks
+        assert "(Jan 30) already in this balance?" in asks
+        assert "Yes, it is already in it Mark it Paid You sent $ on " in asks
+        posted = press(window, "Save balance", **_yes(row)).posted
+        assert posted[f"payment_amount-{row.id}"] == ["800.00"]
+        assert posted[f"payment_sent_on-{row.id}"] == ["2026-01-28"]
+        assert f"payment_amount-{row.id}" not in press(window, "Save balance", **_no(row)).posted
+
+        self._saved_in(client, window, row)
+
+        ends_right()
+
+    def test_part_of_the_payoff(self, client, card, payoff, ends_right):
+        """$300.00 typed over the $800.00: the comparison counts it, and so does the save."""
+        row = _row_of(payoff, _JAN_30)
+        window = _window(client, card, "500.00")
+        part = {f"payment_amount-{row.id}": "300.00"}
+        assert _compared(client, window, **_yes(row), **part).startswith(
+            "Your records $500.00 You entered $500.00 Difference $0.00",
+        )
+        assert _compared(
+            client, window, **_yes(row), **{f"payment_amount-{row.id}": ""},
+        ) == "Your records show here once you have answered."
+
+        self._saved_in(client, window, row, amount="300.00")
+
+        assert event_of(db.session.get(Transfer, row.id)).amount == Decimal("300.00")
+        ends_right()
+
+    @pytest.mark.parametrize(("typed", "says_less"), [("500.00", True), ("800.00", False)])
+    def test_an_amount_of_its_own(self, client, card, planned, typed, says_less):
+        """No box for the amount; how much less is said only where it is less."""
+        row = planned("typed over the payoff")
+
+        window = _window(client, card, typed)
+
+        assert (f"That is $300.00 {self._LESS}." in _says(window)) is says_less
+        assert (self._LESS in _says(window)) is says_less
+        assert "Mark it Paid, sent on" in _says(_question(window, row))
+        assert "payment_amount" not in window
+
+    @pytest.mark.parametrize(("typed", "drawn"), [("", "800.00"), ("0.00", "0.00")])
+    def test_an_amount_that_cannot_be(self, client, card, payoff, typed, drawn):
+        """Said beside the payment, the cursor in the box; blank, it is filled in again."""
+        row = _row_of(payoff, _JAN_30)
+        window = _window(client, card, "0.00")
+
+        again = _refused(client, card, window, **_yes(row), **{f"payment_amount-{row.id}": typed})
+
+        asks = _question(again, row)
+        assert "Enter the amount you sent. It must be more than $0.00." in _says(asks)
+        (box,) = re.findall(r"<input[^>]*payment_amount[^>]*>", asks)
+        assert f'value="{drawn}"' in box
+        assert "autofocus" in box
+        assert again.count("autofocus") == 1
+        _is_unpaid(row)
+
+    def test_typed_higher(self, client, seed_user, card, today, payoff):
+        """$840.00: no window, as today.  Jan 30 pays it: 1,000 - 840 = $160.00."""
+        assert _enter(client, card, "840.00").status_code == 200
+
+        _is_unpaid(_row_of(payoff, _JAN_30))
+        assert _balances(seed_user, card, today, _FEB_13) == (
+            Decimal("160.00"), Decimal("0.00"),
         )
 
 

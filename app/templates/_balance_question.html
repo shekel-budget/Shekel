@@ -19,17 +19,21 @@
      control -- the prefix of the controls' ids.
      chosen  -- the answer drawn chosen: True, False, or none until somebody has said.
      day     -- the Yes's box: ``field``, and the days ``value`` and ``max``, or none.
+     amount  -- the box before it, for a payment the card works out, which has no amount
+                of its own to say (ruling#7165): ``field``, ``value``, and ``is_wrong``,
+                whether the one given was refused; or none.
      paying  -- what a Yes goes on to ask of the paying account (ruling#6763), or none:
                 ``question``, a ``transfer_service.PayingQuestion``; ``field``; and
                 ``chosen``, as above.  With a day it is asked only while the day in the
                 box is on or before that balance's.
      if_not  -- what a No does, in one sentence, or none.
      starts_here -- whether the cursor starts here: on the first answer until one is
-                    chosen.  Under a chosen Yes, on what it still has to say of the paying
-                    account, else on its day, since only that can then be wrong.
+                    chosen.  Under a chosen Yes, on an amount that was refused, else on
+                    what it still has to say of the paying account, else on its day, since
+                    only that can then be wrong.
      holds_the_save -- whether the browser holds the form's save until this is answered.
                     A match's is not held: its form is every bank line's. #}
-{% macro balance_answers(ask, field, control, chosen, day=none, if_not=none, starts_here=false, paying=none, holds_the_save=true) %}
+{% macro balance_answers(ask, field, control, chosen, day=none, if_not=none, starts_here=false, paying=none, holds_the_save=true, amount=none) %}
 {% for already_in, label in [(true, 'Yes, it is already in it'), (false, 'No, not in it')] %}
 {%- set answer_id = control ~ ('-in' if already_in else '-out') %}
 {%- set is_chosen = chosen is not none and chosen == already_in %}
@@ -44,15 +48,33 @@
 {% if already_in and (day is not none or paying is not none) %}
 {%- set asks_payer = paying is not none
     and (day is none or paying.question.asks_of(day.value)) %}
-{%- set payer_first = asks_payer and paying.chosen is none %}
+{%- set amount_first = amount is not none and amount.is_wrong %}
+{%- set payer_first = asks_payer and paying.chosen is none and not amount_first %}
 <fieldset class="ps-4 mb-1" data-shown-by="{{ answer_id }}"
           {%- if not is_chosen %} hidden disabled{% endif %}>
   {% if day is not none %}
+  {% if amount is not none %}
+  <div class="text-body-secondary">Mark it Paid</div>
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <label class="text-body-secondary" for="{{ answer_id }}-amount">You sent</label>
+    <div class="input-group input-group-sm mw-px-130">
+      <span class="input-group-text">$</span>
+      <input type="number" class="form-control font-mono" required
+             step="0.01" min="0.01" inputmode="decimal" autocomplete="off"
+             name="{{ amount.field }}" id="{{ answer_id }}-amount" value="{{ amount.value }}"
+             {%- if starts_here and is_chosen and amount_first %} autofocus{% endif %}>
+    </div>
+    <label class="text-body-secondary" for="{{ answer_id }}-day">on</label>
+  {% else %}
   <label class="text-body-secondary" for="{{ answer_id }}-day">Mark it Paid, sent on</label>
+  {% endif %}
   <input type="date" class="form-control form-control-sm w-auto" required
          name="{{ day.field }}" id="{{ answer_id }}-day"
          value="{{ day.value.isoformat() }}" max="{{ day.max.isoformat() }}"
-         {%- if starts_here and is_chosen and not payer_first %} autofocus{% endif %}>
+         {%- if starts_here and is_chosen and not payer_first and not amount_first %} autofocus{% endif %}>
+  {% if amount is not none %}
+  </div>
+  {% endif %}
   {% endif %}
   {% if paying is not none %}
   <fieldset class="mt-2"

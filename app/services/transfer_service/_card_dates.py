@@ -27,13 +27,15 @@ worked out from the balance (ruling#4906's exception: "A payoff row you didn't t
 over, when you trued up after its date: it still comes off the card on the day you
 mark it"; one on the card's due dates that he moved is sent as a payoff is,
 :func:`taken_on_its_due_date`), and any payment dated after the balance and sent early,
-on its day.  Any other payment dated by the balance could be either, so the person
-marking it paid is asked and the key keeps the answer (ruling#5127, ruling#6698,
-:mod:`._balance_question`); where nobody is asked, as for a bank line, its dates place
-it.  *Until then the exception was decided again at every save, from who had written the
-figure*, so correcting the amount put the payment back in.  **The card's own line**,
-matched to a payment already paid, replaces the day that said which balances it came
-after, so the last of them is written down in that act too (step#6768).
+on its day.  **The plan answers only where nobody was asked.**  A payment planned by the
+end of the paycheck after the balance's could be either (step#6682), so the person marking
+it paid is asked and the key keeps the answer (ruling#5127, ruling#6698,
+:mod:`._balance_question`); where nobody is asked, as for a bank line whose day has
+answered, its dates and the plan place it.  *Until task#5093 the exception was decided
+again at every save, from who had written the figure*, so correcting the amount put the
+payment back in.  **The card's own line**, matched to a payment already paid, replaces the
+day that said which balances it came after, so the last of them is written down in that act
+too (step#6768).
 
 This leaf READS those facts; the rule over the days is :mod:`._side_days`', which
 stays pure.  Flask-isolated like the rest of the package, and it writes nothing.
@@ -218,9 +220,9 @@ class DatedPayment:
         settlement: What the act records, or ``None`` when it records no figure.
         before: Each side's day as its record holds it before the act.
         by_date: Each side's day by the payment's dates alone.
-        said_on_card: Whether the act states a day for the card that is no bank
-            line's: a person said its balance holds the payment, by answering Yes or
-            by a tick on the card's own list.
+        said_on_card: Whether a person said in the act that its balance holds the
+            payment: by a day he typed for the card, by a tick on the card's own list,
+            or by answering Yes beside the card's bank line.
     """
 
     transfer: Transfer

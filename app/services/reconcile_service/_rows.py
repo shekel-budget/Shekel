@@ -372,16 +372,26 @@ class Statement:
     def settle_day_of(self, item: "_Ticked") -> SettleDay:
         """Return the day a tick records for *item*: its own on a card, else :attr:`settle_day`.
 
-        Its own day is the owner's date, so it is ``entered``; the link the
-        tick writes says which statement showed it.  For a payment's leg it is
-        the card's side's day, and checking's side borrows it unless it holds a
-        day of its own (ruling **R-BAL142**), so the payment is dated by its own
-        date on both accounts (ruling#3046).  Where checking's books
-        already hold that date the settle refuses it, naming the day: its one
-        writer grades every side's day before it writes
-        (:mod:`app.services.money_writer`), whichever door states
-        it, so ``settle_transfer`` stating the card's day from any door is
-        refused alike (finding#3050).
+        **How it is known differs by what is ticked** (step#6891), and the balance reads
+        the difference (``balance_at._assertions``):
+
+        * **a purchase: a balance has it** (``asserted``), as off a card.  The day is when
+          the money was spent and says nothing of when the card took it, so it must never
+          read as a posting day the owner typed: bought Jan 17 and ticked in the $305.00
+          typed for Jan 20, the $250.00 typed for Jan 18 had not got it, where Posted Jan 17
+          typed by hand says it had.  A row Credit put on the card keeps the day it holds
+          and how that is known (``money_writer.state_bank_day``), so its tick changes the
+          link alone;
+        * **a bill, or a payment's leg: the owner's own date** (``entered``), which is the
+          day the card counts it from whether or not it is ticked (ruling#2926,
+          ruling#3046).  For a leg it is the card's side's day, and checking's side
+          borrows it unless it holds a day of its own (ruling **R-BAL142**), so the
+          payment is dated by its own date on both accounts.  Where checking's books
+          already hold that date the settle refuses it, naming the day: its one
+          writer grades every side's day before it writes
+          (:mod:`app.services.money_writer`), whichever door states
+          it, so ``settle_transfer`` stating the card's day from any door is
+          refused alike (finding#3050).
 
         Args:
             item: A row, a purchase, or a leg on this account.
@@ -392,7 +402,11 @@ class Statement:
         day = self.own_day(item)
         if day is None:
             return self.settle_day
-        return SettleDay(day=day, basis=SettledDayBasisEnum.ENTERED)
+        known = (
+            SettledDayBasisEnum.ASSERTED if isinstance(item, Share)
+            else SettledDayBasisEnum.ENTERED
+        )
+        return SettleDay(day=day, basis=known)
 
 
 @dataclass(frozen=True)

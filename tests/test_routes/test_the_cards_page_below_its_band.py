@@ -28,6 +28,7 @@ import pytest
 from app.extensions import db
 from app.services.card_apr import set_apr
 from app.services.card_terms import set_terms
+from tests._events import event, events_of, shown
 from tests._test_helpers import freeze_today
 from tests.test_routes._card_terms_page import first_match, terms_form, whole_div
 from tests.test_routes.test_the_card_payment_door import _card
@@ -41,13 +42,22 @@ from tests.test_routes.test_the_cards_own_page import (
 from tests.test_services.test_card_page_figures import (
     _bill,
     _bought_this_cycle,
+    _envelope,
     _Item,
+    _swipe,
     _terms_from,
 )
+from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
 from tests.test_services.test_card_payment_price import _dormant_card, _spend
+from tests.test_services.test_card_reconcile_tick_keeps_its_date import (
+    _statement,
+    _tick,
+)
 from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM
 
 _JAN_3 = date(2026, 1, 3)
+_JAN_6 = date(2026, 1, 6)
+_JAN_7 = date(2026, 1, 7)
 _JAN_8 = date(2026, 1, 8)
 _JAN_12 = date(2026, 1, 12)
 
@@ -144,6 +154,32 @@ class TestThisCyclesPurchases:
         assert _words(key.group(1)) == (
             "posted. The rest are planned, or bought and not posted yet."
         )
+
+    def test_one_ticked_before_its_line_is_on_the_day_it_posted(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """Kroger of Jan 6, ticked in that day's $55.00 and posted Jan 8, is under Jan 7's Shell.
+
+        It counts from Jan 6, the balance that had it, and the page says the day its card's
+        own page does (step#6891).
+        """
+        card = _card(seed_user)
+        groceries = _envelope(seed_user, seed_periods[0], "200.00")
+        _swipe(seed_user, groceries, card, _Item("Kroger", "55.00", _JAN_6))
+        [kroger] = events_of(groceries)
+        _true_up(card, "55.00", _JAN_6)
+        assert _tick(_statement(seed_user, card), purchases={kroger.ref}) == 1
+        shown(event(kroger.ref), Decimal("-55.00"), _JAN_8, account=card)
+        _swipe(
+            seed_user, groceries, card, _Item("Shell", "25.00", _JAN_7), posted_on=_JAN_7,
+        )
+        db.session.commit()
+
+        page = _page(auth_client, card)
+
+        assert [[words for _, words in cells][:2] for cells, _ in _purchases(page)] == [
+            ["Wed, Jan 7", "Shell, posted"], ["Thu, Jan 8", "Kroger, posted"],
+        ]
 
     def test_a_cycle_with_nothing_on_it_says_so(self, auth_client, seed_user, seed_periods):
         """$800 Jan 3 is the Jan 5 statement's: nothing this cycle, no table, a sentence."""

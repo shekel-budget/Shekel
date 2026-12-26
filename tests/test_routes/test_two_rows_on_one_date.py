@@ -36,6 +36,7 @@ from app.services import recurrence_engine, transfer_recurrence
 from tests._test_helpers import rebuild_calendar
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from tests.test_routes._coming_dates_list import listed_by
+from tests.test_routes._not_in_the_balance import not_in_it
 from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
 from tests.test_routes.test_a_line_re_dated import _pay, _rows
 from tests.test_routes.test_an_answer_takes_the_whole_edit import (
@@ -472,7 +473,8 @@ def test_a_transfer_put_on_a_cards_due_dates(auth_client, seed_user, paid_into, 
     if paid_into == "another card":
         _saved(auth_client, paying, to_account_id=str(discover.id))
     march = _row_of(paying, date(2026, 3, 10))
-    _type_over(auth_client, march, "120.00")
+    said = not_in_it(march) if paid_into == "another card" else {}
+    _type_over(auth_client, march, "120.00", **said)
     before = {row.occurs_on: row.id for row in _live(paying)}
     was_paid_into = march.to_account_id
 

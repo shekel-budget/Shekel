@@ -5,6 +5,7 @@ transfer's two sides alike, each rule once with the kinds side by side.
 """
 
 from collections.abc import Collection, Mapping
+from datetime import date
 
 from app.enums import SettledDayBasisEnum
 from app.extensions import db
@@ -16,9 +17,7 @@ from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
 from ._records import raise_plans_version, records, transfer_of, which_payment
 
 
-def state_bank_day(
-    days: Mapping[int, SettleDay | None], *, follows_its_date: bool = False,
-) -> frozenset[int]:
+def state_bank_day(days: Mapping[int, SettleDay | None]) -> frozenset[int]:
     """State the day the bank took each record's money, or that it has not been seen to.
 
     **A transfer's two sides are stated together**, so that a day the second account's books
@@ -32,10 +31,6 @@ def state_bank_day(
 
     Args:
         days: ``{record id: its day}``, ``None`` for a purchase not seen at the bank.
-        follows_its_date: Whether a purchase's day moves only because the owner corrected
-            the day it was made, which its bank day repeats
-            (``entry_service._details.day_with_a_new_date``).  Nobody has said the
-            balance it was ticked in lacks it, so that balance holds it still.
 
     Returns:
         The records written.
@@ -55,10 +50,7 @@ def state_bank_day(
             record.account_id, day.day, about=which_payment(transfer_of(record)),
         )
     for record, day in changed:
-        _write(
-            record, day, typed=_typed(day, days.values()),
-            follows_its_date=follows_its_date,
-        )
+        _write(record, day, typed=_typed(day, days.values()))
     # After both sides: writing the second may read, and so save, the first.
     for record, _ in changed:
         raise_plans_version(record)
@@ -127,10 +119,7 @@ def _typed(day: SettleDay | None, days: Collection[SettleDay | None]) -> bool:
     return any(other is not None and other.basis is word for other in days)
 
 
-def _write(
-    record: TransactionEntry, day: SettleDay | None, *,
-    typed: bool, follows_its_date: bool,
-) -> None:
+def _write(record: TransactionEntry, day: SettleDay | None, *, typed: bool) -> None:
     """Write *day* on *record*, and end what it says of a balance that *day* denies.
 
     A payment's own day is its bank day, a purchase's is not (ruling **R-BAL39**).
@@ -139,11 +128,10 @@ def _write(
         record: The record.
         day: Its day.
         typed: Whether the owner typed it (:func:`_typed`).
-        follows_its_date: See :func:`state_bank_day`.
     """
     moves = day is None or record.settled_on != day.day
-    if _leaves_its_balance(
-        record, day, corrects=moves and not follows_its_date, typed=typed,
+    if (day is None or typed) and owner_denies(
+        record.reconciled_by_id, None if day is None else day.day,
     ):
         record.reconciled_by_id = None
     if _was_out_by_then(record, day):
@@ -154,32 +142,35 @@ def _write(
         record.purchased_on = day.day
 
 
-def _leaves_its_balance(
-    record: TransactionEntry, day: SettleDay | None, *, corrects: bool, typed: bool,
-) -> bool:
-    """Return whether *day* denies the balance that was found to hold *record*.
+def owner_denies(balance_id: int | None, day: date | None) -> bool:
+    """Return whether *day*, on the owner's word, says a typed balance had not got the money.
 
-    * **A purchase, or a bill's payment:** any new day does (ruling **R-FL**).  The balance
-      showed the money ON the day it held, and a new one corrects that.  But not a day that
-      moves with a purchase's own corrected date (finding#3043): a tick on a card says which
-      balance has it, whatever its date (ruling#5060).  step#6891 owns this half.
-    * **A side of a transfer:** only a day the OWNER typed after that balance (step#6768).
-      Any new day did until then, so $200.00 in the $800.00 typed for Jan 17 came off a
-      second time once the bank's line of Jan 18 was matched: $600.00 owed.
+    **The one rule for what ends a tick, whatever kind of money it is on** (step#6891, the
+    Decision of 2026-12-26): he takes the day back, or gives one after the balance's own.
+    The day a line posted is never asked about: a bank posts money days after the figure it
+    showed already had it.  $55.00 bought on a card Jan 18, ticked in the $305.00 typed for
+    Jan 20, its line posted Jan 22: ended by the line, the tick left the card owing $360.00
+    from Jan 22.  A day on or before the balance's says nothing against it either.
 
     Args:
-        record: The record, before *day* is written.
-        day: Its day.
-        corrects: Whether the day itself changes, not only how it is known, and by more
-            than a purchase's own date.
-        typed: Whether the owner typed it.
+        balance_id: The ``budget.account_anchor_history`` row said to have the money, or
+            ``None`` for none.
+        day: The day he gives: when the bank took it, or when a purchase was made, which a
+            line that says it was made earlier may put right too.  ``None`` where he takes
+            the bank's day back.
+
+    Returns:
+        Whether what is said of that balance ends.
     """
-    if record.reconciled_by_id is None:
+    if balance_id is None:
         return False
-    if transfer_of(record) is None:
-        return corrects
-    named = db.session.get_one(AccountAnchorHistory, record.reconciled_by_id)
-    return typed and day.day > named.observed_on
+    if day is None:
+        return True
+    # A purchase's own date is written before the posting day that repeats it: a read that
+    # flushed between them would show the database one without the other.
+    with db.session.no_autoflush:
+        named = db.session.get_one(AccountAnchorHistory, balance_id)
+    return day > named.observed_on
 
 
 def _was_out_by_then(record: TransactionEntry, day: SettleDay | None) -> bool:

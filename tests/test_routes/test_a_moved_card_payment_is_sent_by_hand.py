@@ -30,6 +30,7 @@ from app.services import transfer_service
 from app.services.settle_day import recorded_settle_day
 from app.services.transfer_legs import transfer_sides
 from app.utils.balance_predicates import is_projected
+from tests.test_routes._not_in_the_balance import not_in_it
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _answer,
     _typed,
@@ -57,10 +58,9 @@ _ZERO = Decimal("0.00")
 #: ``(checking, what the card owes, what Feb 27 asks)`` on Jan 30, by hand above.
 _CAME_TRUE = (Decimal("200.00"), _ZERO, _ZERO)
 
-_SAVE_IT_FIRST = (
-    "Nothing was saved. Dated as you changed it, this payment may already be in the "
-    "balance you typed for this card for Jan 14. Save the change by itself, then press "
-    "Paid."
+_UNANSWERED = (
+    "Nothing was saved. Say whether this payment is already in the balance you typed for "
+    "this card for Jan 14."
 )
 
 
@@ -218,7 +218,7 @@ class TestThePressIsTheDayItLeaves:
         row = _row(fixed, _JAN_27)
         self._moved(row, seed_periods[0])
 
-        assert _save(client, row, **_paid()).status_code == 200
+        assert _save(client, row, **_paid(), **not_in_it(row)).status_code == 200
 
         assert _days(row) == (_JAN_15, _JAN_14)
         checking, held = _balances(seed_user, card, _JAN_15, _JAN_30)
@@ -228,12 +228,13 @@ class TestThePressIsTheDayItLeaves:
 class TestAnAmountHeTypes:
     """$300.00 sent early: the $800.00 could hold it or not, so he is asked."""
 
-    def test_beside_the_move_and_paid_it_is_saved_first(
+    def test_beside_the_move_and_paid_he_is_asked(
         self, client, seed_user, seed_periods, card, due,
     ):
-        """Refused whole; the amount and the move saved, No leaves 800 - 300 = $500.00.
+        """Refused whole and asked; No in the same save leaves 800 - 300 = $500.00.
 
-        Checking holds 1,000 - 300 = $700.00 and Feb 27 asks the $500.00 left.
+        Planned for the paycheck after Jan 14's, the popup asks before the move as well
+        (ruling#7164).  Checking holds 1,000 - 300 = $700.00 and Feb 27 asks the $500.00 left.
         """
         balance = _typed(card, "800.00", _JAN_14)
         row = _row_of(due, _JAN_27)
@@ -242,13 +243,12 @@ class TestAnAmountHeTypes:
         response = _save(client, row, **change, **_paid())
 
         assert response.status_code == 400
-        assert _SAVE_IT_FIRST in _words(response)
+        assert _UNANSWERED in _words(response)
         db.session.expire_all()
         assert is_projected(row)
         assert (row.amount, row.due_date) == (None, _JAN_27)
 
-        assert _save(client, row, **change).status_code == 200
-        response = _save(client, row, **_answer(balance, False), **_paid())
+        response = _save(client, row, **change, **_answer(balance, False), **_paid())
         assert response.status_code == 200, response.data[:400]
         assert _ends_at(seed_user, card, due) == (
             Decimal("700.00"), Decimal("500.00"), Decimal("500.00"),

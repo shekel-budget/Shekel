@@ -153,7 +153,7 @@ def _apply_day(
     The dispatch, and every arm is an existing verb rather than a column write:
 
     * a PURCHASE stamps its posting day through ``entry_service.update_entry``,
-      which refuses a future day and releases the row's clearing link -- and
+      which refuses a future day and leaves its tick standing (step#6891) -- and
       takes the bank's own transaction day in the SAME call where the app's
       recorded purchase day is refuted (ruling **R-FW**, see
       :func:`~._offers.corrected_purchase_day`), and the bank's own figure
@@ -247,12 +247,10 @@ def _apply_day(
     #
     # It writes through the row's own settle door rather than assigning the
     # column, exactly as the other arms do, so the basis keeps the single writer
-    # bank's day has.  Each door compares the resulting DAY with the stored
-    # one to decide whether to release the clearing link, and the day is equal
-    # here -- so a confirmation strengthens the observation the link records
-    # instead of dropping it.  (No transfer has a move to lose here:
-    # :mod:`._paying_day` says why a side already observed on this day never
-    # carries one.)
+    # bank's day has.  No bank line ends a tick (``money_writer.owner_denies``),
+    # so a confirmation strengthens what the tick says.  (No transfer has a move
+    # to lose here: :mod:`._paying_day` says why a side already observed on this
+    # day never carries one.)
     if (
         outcome == "unchanged"
         and row.bank_day.basis is SettledDayBasisEnum.OBSERVED

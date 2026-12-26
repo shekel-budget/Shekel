@@ -2,16 +2,17 @@
 Shekel Budget App -- Transfer Service: IS A PAYMENT ALREADY IN THE BALANCE HE TYPED?
 
 A card's typed balance is the figure its website showed, which drops as soon as he pays
-(ruling#6700).  Whether a payment dated by then is in it is a fact only he has, so the
-app asks, and never guesses, of a payment whose amount the card does not work out
-(**ruling#5127**, **ruling#6503** and **ruling#6516**):
+(ruling#6700).  Whether a payment planned by then, or for the paycheck after it
+(:mod:`._could_hold`), is in it is a fact only he has, so the app asks, and never guesses,
+of a payment whose amount the card does not work out (**ruling#5127**, **ruling#6503**,
+**ruling#6516** and **ruling#7164**):
 
     "Is this payment already in the $800.00 you typed for Jan 17?"
 
-A payment at the figure the card works out is not asked about.  Unpaid, its figure came
-from that balance, so it is on top of it (ruling#4906), and one made each payday stays so
-once it is marked paid.  One that repeats on the statement's due date does not: its date
-then places it (step#6756).
+A payment at the figure the card works out is asked about only as the balance itself is
+typed (:mod:`._typed_balance`).  Later its figure has come from that balance, so it is on
+top of it (ruling#4906), and one made each payday stays so once it is marked paid.  One that
+repeats on the statement's due date does not: its date then places it (step#6756).
 
 **What either guess cost** (measured at 1acc8d187).  Checking $1,000.00, the card owes
 $800.00, the Jan 16 payoff asks $800.00 and $300.00 is sent.  By hand the card is left
@@ -72,19 +73,23 @@ from app.models.transfer import Transfer
 from app.services import liability_sign, money_writer, status_seam
 from app.services.account_projection import is_revolving
 from app.services.cash_ledger import (
-    AmountRule,
     CashAnchorFact,
     books_hold,
     cash_anchor_facts,
     coverage_for,
     required_books_start,
-    transfer_amount_rule,
 )
 from app.services.money_moved import Side, payment_of
-from app.services.pay_calendar import FiledRow, PayCalendar, calendar_for
+from app.services.pay_calendar import PayCalendar, calendar_for
 from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
 from app.services.transfer_legs import TransferLeg, transfer_sides
-from app.services.transfer_service._card_dates import dated_from, named_balance
+from app.services.transfer_service._card_dates import named_balance
+from app.services.transfer_service._could_hold import (
+    could_be_in,
+    filled_in_day,
+    has_an_amount_of_its_own,
+    may_be_in,
+)
 from app.services.transfer_service._side_days import PairDays, SideDay
 from app.services.transfer_service._status import days_by_date
 from app.utils.balance_predicates import (
@@ -286,8 +291,8 @@ def balance_question(
     """Return the question *transfer* raises, or ``None`` where the app need not ask.
 
     It is raised by any payment into a card that the card's last typed balance could
-    hold: an unpaid one dated on or before that balance's day, a payment with no due
-    date by its paycheck's first day, and a paid one its days put there.  Not by one the
+    hold: an unpaid one planned by the end of the paycheck after that balance's
+    (:func:`~._could_hold.may_be_in`), and a paid one its days put there.  Not by one the
     app knows to be after every balance, nor by one closed at ``$0.00``, which moved
     nothing, nor by one cancelled.  Nor of a balance typed for the day the card's records
     start, its first or the same day's put right: they start after that day, so no Yes
@@ -310,7 +315,7 @@ def balance_question(
             balance=last, already_in=a_balance_has(_on_the_card(transfer)),
             decides=True, sent_on=None,
         )
-    if not may_be_in(transfer, last.observed_on.civil):
+    if not may_be_in(transfer, last.observed_on.civil, calendar):
         return None
     return BalanceQuestion(
         balance=last,
@@ -336,64 +341,6 @@ def _balance_asked_about(transfer: Transfer) -> CashAnchorFact | None:
     if not records_reach(transfer.to_account, last.observed_on.civil):
         return None
     return last
-
-
-def may_be_in(transfer: Transfer, read_on: date) -> bool:
-    """Return whether *transfer* is unpaid and dated by a balance read on *read_on*.
-
-    Args:
-        transfer: The transfer.
-        read_on: The day the balance was typed for.
-
-    Returns:
-        ``True`` where the website's figure for that day could already count it.
-    """
-    return is_projected(transfer) and dated_from(transfer) <= read_on
-
-
-def has_an_amount_of_its_own(transfer: Transfer) -> bool:
-    """Return whether the card does not work out what *transfer* pays.
-
-    A figure the card works out came from its balance, so the payment came after it
-    (ruling#4906) and nobody is asked.
-
-    Args:
-        transfer: The transfer.
-
-    Returns:
-        ``True`` for an extra payment, a repeating one of a set price, and an automatic
-        one with an amount typed over it.
-    """
-    return transfer_amount_rule(transfer) is not AmountRule.CARD_PAYMENT
-
-
-def filled_in_day(
-    transfer: Transfer, balance: CashAnchorFact, calendar: PayCalendar,
-) -> date:
-    """Return the day a Yes about an unpaid payment is filled in with, his to change.
-
-    The payment's own date where its paycheck was still running on the balance's day,
-    else the balance's day: $200.00 dated Dec 5 and sent Jan 8 is in the card's Jan 10
-    balance, and recorded on Dec 5 it would be inside a checking balance typed on Dec
-    31, which then reads $200.00 too high.  Never before an earlier balance he said it
-    was not in.
-
-    Args:
-        transfer: The unpaid transfer.
-        balance: The balance the question is about.
-        calendar: The owner's pay calendar.
-
-    Returns:
-        The day, never after *balance*'s.
-    """
-    paycheck = calendar.require_period(FiledRow.for_row(transfer))
-    if paycheck.end_date < balance.observed_on.civil:
-        return balance.observed_on.civil
-    day = dated_from(transfer)
-    named = named_balance(transfer)
-    if named is None or named.anchor_id == balance.anchor_id:
-        return day
-    return max(day, named.observed_on.civil)
 
 
 def _could_be_in(transfer: Transfer, balance: CashAnchorFact) -> bool:
@@ -570,10 +517,11 @@ def said_of_the_card(
     """
     yes = None
     if "balance_answer" in updates and is_revolving(transfer.to_account):
-        question = balance_question(transfer, calendar_for(transfer.user_id))
+        calendar = calendar_for(transfer.user_id)
+        question = balance_question(transfer, calendar)
         answer = updates["balance_answer"]
         if answer is None:
-            _refuse_unanswered(transfer, question, updates, dated)
+            _refuse_unanswered(transfer, question, updates, dated, calendar)
         else:
             after_balance_id = _heard(transfer, question, answer)
             if answer.already_in is not question.already_in:
@@ -697,10 +645,13 @@ def days_a_statement_shows(
 ) -> "tuple[SideDay, ...]":
     """Return the days a statement's settle of *transfer* states: its own, rarely the card's.
 
-    **The card's day beside the paying account's** is stated for one case.  The card's side
-    keeps the payment's own date (**ruling#4906**), and a payment with no due date has none,
-    so it would take the statement's day: a Yes about the card's Jan 17 balance, on
-    checking's Jan 20 statement, would put it after the balance that holds it.
+    **The card's day beside the paying account's** is stated where a Yes is about a balance
+    the payment's own date does not put it in.  The card's side keeps that date
+    (**ruling#4906**), so one planned after the balance would stand after the balance that
+    holds it; and a payment with no due date has none and would take the statement's day:
+    a Yes about the card's Jan 17 balance, on checking's Jan 20 statement.  **On the card's
+    own statement the bank's day stands and the Yes goes beside it**: planned for Jan 30 and
+    sent on the balance's Jan 28, it was put after the balance by its plan, over his word.
 
     Args:
         transfer: The payment.
@@ -711,12 +662,12 @@ def days_a_statement_shows(
     Returns:
         The stated days.
     """
-    if (
-        answer is None or not answer.already_in
-        or shown.account_id == transfer.to_account_id
-        or transfer.due_date is not None
-        or shown.day.day <= question.balance.observed_on.civil
-    ):
+    if answer is None or not answer.already_in:
+        return (shown,)
+    if shown.account_id == transfer.to_account_id:
+        return (replace(shown, in_a_balance=True),)
+    own = shown.day.day if transfer.due_date is None else transfer.due_date
+    if own <= question.balance.observed_on.civil:
         return (shown,)
     return (shown, SideDay(
         transfer.to_account_id,
@@ -726,13 +677,14 @@ def days_a_statement_shows(
 
 def _refuse_unanswered(
     transfer: Transfer, question: BalanceQuestion | None,
-    updates: "dict[str, object]", dated: date,
+    updates: "dict[str, object]", dated: date, calendar: PayCalendar,
 ) -> None:
     """Refuse a save that needs an answer nobody gave: Paid, or another amount typed.
 
     **Paid is judged on the day the save leaves the payment planned for** (step#6885).
-    $200.00 planned for Jan 20 and $800.00 typed for Jan 17: given Jan 16 and marked Paid
-    in one save it was recorded with nobody asked, where the same date saved first asks.
+    $800.00 typed for Jan 17 and $200.00 planned for Feb 13, two paychecks on: given Jan 16
+    and marked Paid in one save it was recorded with nobody asked, where the same date
+    saved first asks.
     The page such a save came from drew no question, so there is nowhere on it to answer,
     and it is told to save the date by itself.
 
@@ -742,6 +694,7 @@ def _refuse_unanswered(
             the page drew.
         updates: The save's fields.
         dated: The day the save leaves it planned for.
+        calendar: Its owner's pay calendar.
 
     Raises:
         AskedBeforePaid: The save marks Paid a payment whose amount the card does not
@@ -751,7 +704,9 @@ def _refuse_unanswered(
     """
     types_an_amount = bool(_TYPES_AN_AMOUNT & updates.keys())
     if enters_settled_band(transfer, updates.get("status_id", transfer.status_id)):
-        balance = _paid_must_ask_about(transfer, dated, types_an_amount=types_an_amount)
+        balance = _paid_must_ask_about(
+            transfer, dated, calendar, types_an_amount=types_an_amount,
+        )
         if balance is None:
             return
         if question is None:
@@ -765,13 +720,14 @@ def _refuse_unanswered(
 
 
 def _paid_must_ask_about(
-    transfer: Transfer, dated: date, *, types_an_amount: bool,
+    transfer: Transfer, dated: date, calendar: PayCalendar, *, types_an_amount: bool,
 ) -> CashAnchorFact | None:
     """Return the balance a Paid of *transfer* must ask about, or ``None``.
 
     Args:
         transfer: The transfer, before any write.
         dated: The day it is planned for once the save is written.
+        calendar: Its owner's pay calendar.
         types_an_amount: Whether the save types an amount, which is then the owner's and
             not the card's.
 
@@ -784,7 +740,7 @@ def _paid_must_ask_about(
     if (
         balance is None
         or not is_projected(transfer)
-        or dated > balance.observed_on.civil
+        or not could_be_in(dated, balance.observed_on.civil, calendar)
         or transfer.after_balance_id == balance.anchor_id
         or not (types_an_amount or has_an_amount_of_its_own(transfer))
     ):

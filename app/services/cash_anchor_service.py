@@ -33,8 +33,10 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.services import anchor_service, cash_ledger, transfer_service
+from app.services.account_projection import is_revolving
 from app.services.anchor_service import AnchorTrueUpOutcome
-from app.services.transfer_service import PaymentAnswer
+from app.services.balance_at import BalanceContext, records_balance_at
+from app.services.transfer_service import PaymentAnswer, PaymentsAsked
 
 logger = logging.getLogger(__name__)
 
@@ -133,7 +135,9 @@ def apply_anchor_true_up(
     be in *answers*, or nothing is saved and the refusal names them
     (:func:`app.services.transfer_service.record_payment_answers`).  Its answers
     are stored with the balance or not at all.  Typed again, the balance that
-    stands takes the answers it lacks and is not stored twice.
+    stands takes the answers it lacks and is not stored twice.  **What must be
+    asked is worked out before the balance is stored** (step#6682,
+    :func:`_asked_of_a_card`), as the form's preview works it out.
 
     Stages the assertion via
     :func:`app.services.anchor_service.stage_anchor_true_up` and commits.  Returns
@@ -152,7 +156,8 @@ def apply_anchor_true_up(
     :func:`app.services.anchor_service.stage_anchor_true_up` reads
     the latest assertion once for its own
     compare, under the lock the request's transaction already holds, and
-    hands it back, so this door reads nothing before the write (the stager
+    hands it back, so this door reads nothing before the write but, on a card,
+    what must be asked (the stager
     took the lock itself until plan step ``balance:X-bn``).  The after-read
     precedes the commit that releases the lock.  Reads of the governing
     assertion per call: TWO for a save dated on
@@ -324,7 +329,8 @@ def apply_anchor_true_up(
     # owner's lock the request's transaction already holds, and hands it back
     # -- what governed today, read inside the same serialisation as the write,
     # so a concurrent save cannot land between it and the after-read below.
-    # This door reads nothing first.
+    # A card's questions are read first, under the same lock.
+    asked = _asked_of_a_card(account, day.civil_day, new_balance)
     staging = anchor_service.stage_anchor_true_up(
         account=account, new_balance=new_balance, observed_on=day,
     )
@@ -334,8 +340,8 @@ def apply_anchor_true_up(
     # answer can name it.  A refusal is rolled back HERE: what the caller draws
     # next would otherwise read the refused balance as the one that stands.
     try:
-        answered = transfer_service.record_payment_answers(
-            account, day.civil_day, answers,
+        answered = asked is not None and transfer_service.record_payment_answers(
+            account, asked, answers,
         )
     except ValidationError:
         db.session.rollback()
@@ -378,4 +384,35 @@ def apply_anchor_true_up(
         outcome=AnchorTrueUpOutcome.COMMITTED,
         governing_before=governing_before,
         governing_after=governing_after,
+    )
+
+
+def _asked_of_a_card(
+    account: Account, read_on: date, balance: Decimal,
+) -> PaymentsAsked | None:
+    """Return what a card's save must ask, read before the balance is stored.
+
+    **Before, because a payment the card works out changes with the balance**
+    (step#6682).  $800.00 owed, all of it sent, and $0.00 typed: the payment asked
+    $800.00, which is what the owner may have sent, and asks $0.00 once the balance
+    stands.
+
+    Args:
+        account: The account the balance is typed for.
+        read_on: The day it is typed for.
+        balance: The held balance typed.
+
+    Returns:
+        The :class:`~app.services.transfer_service.PaymentsAsked`, or ``None`` for any
+        account but a card.  Checking's records are never read here: the walk they need is
+        the whole account's, and its save asks nothing.
+    """
+    if not is_revolving(account):
+        return None
+    # A pass of its own, for a save that writes after it (the developer's ruling of
+    # 2026-08-16): nothing below the write reads it.
+    ctx = BalanceContext.build(account.user_id)
+    records = records_balance_at(account, ctx, read_on)
+    return transfer_service.payments_asked(
+        account, read_on, balance, records.balance, ctx,
     )

@@ -67,6 +67,7 @@ _JAN_20 = date(2026, 1, 20)
 _JAN_24 = date(2026, 1, 24)
 _JAN_27 = date(2026, 1, 27)
 _JAN_30 = date(2026, 1, 30)
+_FEB_13 = date(2026, 2, 13)
 
 #: ``(checking on Jan 30, what the card owes, what Jan 30's payoff asks)``, by hand above.
 _RIGHT = (Decimal("200.00"), Decimal("500.00"), Decimal("500.00"))
@@ -335,23 +336,20 @@ class TestThePopupAsks:
 class TestItAsksOnlyWhereItCannotTell:
     """Everywhere else the dates say it, and another amount saves as it always did."""
 
-    @pytest.mark.parametrize("typed_on", [None, _JAN_10])
-    def test_no_balance_since_its_date(self, client, card, payoff, typed_on):
-        """No balance typed, or one for Jan 10: Jan 16's payment came after it."""
+    @pytest.mark.parametrize(("typed_on", "planned"), [
+        (None, _JAN_30), (_JAN_10, _JAN_30), (_JAN_17, _FEB_13),
+    ])
+    def test_a_payoff_two_paychecks_on(self, client, card, payoff, typed_on, planned):
+        """Past the paycheck after the balance's, the card's first being Jan 2's (ruling#7164)."""
         if typed_on is not None:
             _typed(card, "800.00", typed_on)
-        self._saves_without_asking(client, _row_of(payoff, _JAN_16))
+        self._saves_without_asking(client, _row_of(payoff, planned))
 
-    def test_the_next_payoff(self, client, card, payoff):
-        """Jan 30's payoff is after Jan 17's balance."""
-        _typed(card, "800.00")
-        self._saves_without_asking(client, _row_of(payoff, _JAN_30))
-
-    def test_a_one_time_payment_dated_after_it(
+    def test_a_one_time_payment_two_paychecks_on(
         self, client, seed_user, seed_periods, card,
     ):
-        """$200.00 dated Jan 20: Jan 17's balance came first."""
-        extra = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_20)
+        """$200.00 dated Feb 13: Jan 17's balance came first."""
+        extra = _one_off(seed_user, card, seed_periods[3], "200.00", _FEB_13)
         _typed(card, "800.00")
         self._saves_without_asking(client, extra)
 

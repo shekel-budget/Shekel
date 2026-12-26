@@ -18,6 +18,7 @@ from app.enums import AcctCategoryEnum, CompoundingFrequencyEnum
 from app.schemas.validation._helpers import (
     BaseSchema,
     RowId,
+    _MONETARY_INPUT_CEILING,
     _normalize_empty_inputs,
     _normalize_percent_fields,
 )
@@ -94,28 +95,34 @@ class AnchorUpdateSchema(BaseSchema):
 class PaymentAnswerSchema(BaseSchema):
     """What the balance form's window posts of one payment (ruling#6503, task#6704).
 
-    Loads a :class:`~app.services.transfer_service.PaymentAnswer`.  The day, and whether
-    the paying account's balance had lost the money (ruling#6763), come with a Yes alone,
-    which opens both; a Yes with one missing is the service's to refuse.
+    Loads a :class:`~app.services.transfer_service.PaymentAnswer`.  The day, the amount of
+    a payment the card works out (ruling#7165), and whether the paying account's balance had
+    lost the money (ruling#6763), come with a Yes alone, which opens them.  A Yes with one
+    missing, or an amount no more than ``$0.00``, is the service's to refuse, naming the
+    payment: an answer refused here is dropped whole and reads as none given.
     """
 
     @pre_load
     def strip_empty_strings(self, data, **kwargs):
-        """Drop a day left blank, and an answer not given."""
+        """Drop a box left blank, and an answer not given."""
         return _normalize_empty_inputs(self, data)
 
     answer = BalanceAnswerField(PaymentAnswer, required=True)
     sent_on = fields.Date()
+    amount = fields.Decimal(
+        places=2, validate=validate.Range(max=_MONETARY_INPUT_CEILING),
+    )
     paying = BalanceAnswerField()
 
     @post_load
     def complete_the_answer(self, data, **kwargs):
-        """Put the day the payment was sent, and the paying account's answer, on a Yes."""
+        """Put what a Yes goes on to say on it: the day, the amount and the paying account."""
         answer = data["answer"]
         if not answer.already_in:
             return answer
         return replace(
-            answer, sent_on=data.get("sent_on"), paying=data.get("paying"),
+            answer, sent_on=data.get("sent_on"), amount=data.get("amount"),
+            paying=data.get("paying"),
         )
 
 

@@ -45,8 +45,8 @@ tomorrow, counts here from its own day, one the app works out for what is known 
 have gone by each day (:mod:`._card_rows_known`).  A refund comes off ``old`` even when it
 returns a newer purchase, because the due date counts it toward the statement
 (step#1246's Decision 11).  **A purchase counts from the day it was bought**, and
-never before the cycle opened: its posting day decides only which cycle holds it
-(:class:`~._card_charges.CardCharge`).
+never before the cycle opened: the day its card's balance takes it in decides only
+which cycle holds it (:class:`~._card_charges.CardCharge`).
 
 **A balance update is read by what those since the cycle opened moved the card by
 together** (ruling#4178), measured against the books of the statement it opened on

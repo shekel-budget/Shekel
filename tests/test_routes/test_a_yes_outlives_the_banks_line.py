@@ -624,13 +624,29 @@ class TestTheCardsOwnLineAsks:
 
         assert owner.owes(17, 18, 22) == owes
 
-    def test_planned_for_after_the_balance(self, owner, balance):
-        """Planned Jan 20 and sent Jan 17: still to come when he typed the balance, so $600.00.
+    @pytest.mark.parametrize(("already_in", "owes"), [(True, _IN_IT), (False, _NOT_IN_IT)])
+    def test_planned_for_after_the_balance(self, owner, balance, already_in, owes):
+        """Planned Jan 20 and sent Jan 17: the plan does not say it came later, so he does."""
+        owner.payment.stated_due_date = _JAN[20]
+        db.session.commit()
+        line = owner.line(owner.card, sent=17)
+        page = _Reconcile(owner.client, owner.card)
+        assert _ASKS in page.picks(line, "200.00").pane(line)
+
+        owner.matches(
+            owner.card, line, **_on_card(line, owner.payment, balance, already_in),
+        )
+
+        assert owner.owes(17, 18, 22) == owes
+        assert _chosen(owner.client, owner.payment) == _said(balance, already_in)
+
+    def test_planned_for_two_paychecks_on(self, owner, balance):
+        """Planned Feb 13 and sent Jan 17: still to come when he typed the balance, so $600.00.
 
         Nothing asks beside the line.  The popup shows how it is counted, and a Yes there
         puts it in the $800.00.
         """
-        owner.payment.stated_due_date = _JAN[20]
+        owner.payment.stated_due_date = date(2026, 2, 13)
         db.session.commit()
         owner.matches(owner.card, owner.line(owner.card, sent=17))
         assert owner.owes(17, 18, 22) == _NOT_IN_IT

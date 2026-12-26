@@ -227,9 +227,10 @@ class TestTheMirrorNeverLowersEvidence:
             )
             assert same.reconciled_by_id is not None
 
-    def test_a_settle_day_correction_moves_the_movements_day_and_releases(
+    def test_a_settle_day_correction_moves_the_movements_day(
         self, app, seed_user, seed_periods,
     ):
+        """The day before the balance's own: that balance had it, so both ticks stand."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             day = seed_periods[0].start_date + timedelta(days=1)
@@ -246,7 +247,27 @@ class TestTheMirrorNeverLowersEvidence:
             same = _only_movement(txn)
             assert same.settled_on == moved_to
             assert same.purchased_on == moved_to
-            assert same.reconciled_by_id is None
+            assert same.reconciled_by_id is not None
+            assert txn.reconciled_by_id == same.reconciled_by_id
+
+    def test_a_settle_day_after_the_balance_ends_both_ticks(
+        self, app, seed_user, seed_periods,
+    ):
+        """The day after the balance's own: it had not got the money, on the row or its payment."""
+        with app.app_context():
+            txn = _bill(seed_user, seed_periods[0])
+            day = seed_periods[0].start_date + timedelta(days=1)
+            in_balance(an_assertion(seed_user, observed_on=day), txn)
+            assert txn.reconciled_by_id is not None
+
+            status_seam.apply_status_change(
+                txn, txn.status_id,
+                settle_day=an_entered_day(day + timedelta(days=1)),
+            )
+            db.session.flush()
+
+            assert _only_movement(txn).reconciled_by_id is None
+            assert txn.reconciled_by_id is None
 
 
 class TestThePurchaseDoorsStateTheSource:

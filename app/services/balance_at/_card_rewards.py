@@ -34,7 +34,8 @@ is its one producer:
 
 **Where each figure and its days come from.**  Recorded, a movement on the card's
 walk: earned on the day it posted (``settled_on``) at the rate of the day it was
-made (``purchased_on``); a recorded redemption on the day the card credited it.
+made (``purchased_on``); a recorded redemption on the day the card's balance
+counts it from (:func:`_recorded`).
 A redemption recorded by hand that no statement has shown yet is in flight, and
 counts on the day it was made, the day the card's own balance counts it from.
 Planned, the items the card's fold holds (:class:`~._cash_plan._CashPlan`), each
@@ -602,7 +603,11 @@ def _recorded(
     """Yield the steps the card's recorded movements take: earned, or redeemed.
 
     An entry under the Cash back item redeems, or puts back what the card took
-    back (:func:`_redemption_step`), on the day the card posted it; an entry
+    back (:func:`_redemption_step`), on the day the card's balance counts it from:
+    the day it posted, or that of the typed balance that already had it, where its
+    line posted later (step#6891).  With $53.00 held, $25.00 redeemed Feb 4 in the
+    balance typed that day and posted Feb 6 left the $25.00 the card redeems by itself
+    on Feb 5 worked out for Feb 4, inside that balance and so lost.  An entry
     under none of the card's own items (a purchase or refund, under an expense
     row) earns on the day it posted, at its purchase day's rate.  Interest, a
     fee, a payment into the card, income and a movement that moves nothing take
@@ -624,7 +629,7 @@ def _recorded(
         posted_on = share.side.bank_day.civil
         item = items.get(share.plan.id)
         if item is CardItemKindEnum.CASH_BACK:
-            yield _redemption_step(posted_on, share.amount)
+            yield _redemption_step(walk.counted_from(share.side), share.amount)
         elif item is None and not share.plan.is_income:
             yield _Step(
                 posted_on, _earned(versions, share.happened.day, -share.amount),

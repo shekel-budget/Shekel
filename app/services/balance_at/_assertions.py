@@ -171,20 +171,24 @@ class CashAnchorCorrection:
         return self.anchor.anchor_balance - self.balance_before
 
 
-def _on_the_owners_word(share: Share) -> bool:
-    """Return whether only its owner says a share's money moved on its account, and when.
+def _posting_unsaid(share: Share) -> bool:
+    """Return whether a share's day is the day the money was spent, not the day it posted.
 
-    A purchase, or a row's own payment on another account than the row is planned
-    on (a row Credit put on a card, or a refund planned on checking and Received
-    into it), dated by the owner (``entered``) and not by a bank line
-    (``observed``).  On a card its tick says which balance typed for the card holds
-    it (**ruling#5060** and **ruling#5061**; :func:`_true_up_holding`); a bank
-    line's own day outranks the tick.  A bill paid on the account it lives on is not
-    one of these (**ruling#2926**), nor is a transfer's side, whose leg is on its
-    side's own account.
+    On a card the tick alone then says which balance typed for it has the money
+    (**ruling#5060** and **ruling#5061**; :func:`_true_up_holding`).  Two kinds:
 
-    True off a card too, for a bill planned on Savings and paid from checking,
-    where both callers have asked first whether the account is a card.
+    * **a purchase dated by its tick** (``asserted``), which records the day it was made.
+      One whose owner typed a posting day (``entered``) goes by that day, ticked or not;
+    * **a row's own payment on another account than the row is planned on**, dated by the
+      owner (``entered``): a row Credit put on a card, or a refund planned on checking and
+      Received into it.  Its one day box is the day it was bought, whoever typed it.
+
+    A bank line's own day (``observed``) says when either posted.  A bill paid on the
+    account it lives on is not one of these (**ruling#2926**), nor is a transfer's side,
+    whose leg is on its side's own account.
+
+    True off a card too, for a purchase ticked there and for a bill planned on Savings and
+    paid from checking, where both callers have asked first whether the account is a card.
 
     Args:
         share: Money the bank took.
@@ -192,9 +196,12 @@ def _on_the_owners_word(share: Share) -> bool:
     Returns:
         ``True`` for such a share, ticked or not.
     """
+    known = share.side.bank_day.basis
+    if share.is_purchase:
+        return known is SettledDayBasisEnum.ASSERTED
     return (
-        (share.is_purchase or share.side.account_id != share.plan.account_id)
-        and share.side.bank_day.basis is SettledDayBasisEnum.ENTERED
+        share.side.account_id != share.plan.account_id
+        and known is SettledDayBasisEnum.ENTERED
     )
 
 
@@ -219,7 +226,7 @@ def _waits_to_post(share: Share, *, on_a_card: bool) -> bool:
     """
     return (
         on_a_card
-        and _on_the_owners_word(share)
+        and _posting_unsaid(share)
         and share.side.balance_id is None
         and not share.is_purchase
     )
@@ -231,16 +238,19 @@ def _true_up_holding(
     """Return the assertion a recorded movement not waiting to post is inside.
 
     The clearing rule for every movement but one kind on a card, a purchase ticked
-    CC or a row Credit put there, ticked on the card's list while only the owner has
-    dated it (:func:`_on_the_owners_word`).
+    CC or a row Credit put there, ticked on the card's list while nobody has said when
+    it posted (:func:`_posting_unsaid`).
     The day is then the day the money was spent and not the day it posted, so the
     date rule would put it in the first balance typed from that day, which may have
     left it out: **ticked, it is inside the balance it was ticked on, that one
     exactly** (ruling#5060 and ruling#5061; its tick keeps the day it was bought,
     task#2958).  Not ticked, a row Credit put on the card is waiting to post and
-    inside none (:func:`_waits_to_post`), which its caller asks first, and a
-    purchase with no tick is dated only by a posting day the owner typed, and goes
-    by it.
+    inside none (:func:`_waits_to_post`), which its caller asks first.
+
+    **A purchase whose posting day its owner typed goes by that day, ticked or not**
+    (step#6891).  Bought Jan 17, $250.00 typed for Jan 18, $305.00 for Jan 20 and ticked
+    there: Jan 18 owes $305.00.  Posted Jan 18, typed, the $250.00 held it, and Jan 18
+    owes $250.00.
 
     **A bank line matched to either states the day it posted, and it goes by that
     day, ticked or not** (task#5094).  Bought Jan 18, $250.00 typed for Jan 20,
@@ -265,7 +275,7 @@ def _true_up_holding(
         yet.
     """
     if (
-        on_a_card and _on_the_owners_word(share)
+        on_a_card and _posting_unsaid(share)
         and share.side.balance_id is not None
     ):
         return coverage.named_anchor_id(share.side)

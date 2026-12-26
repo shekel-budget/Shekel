@@ -28,6 +28,7 @@ from app.services.balance_at import (
 )
 from tests._events import bought, in_balance, shown
 from tests._test_helpers import (
+    add_txn,
     append_balance_assertion,
     create_account_of_type,
     create_envelope_txn,
@@ -120,8 +121,8 @@ def test_one_ticked_as_in_the_balance_comes_off_once(seed_user, groceries):
 def test_one_ticked_and_then_shown_later_comes_off_once(seed_user, groceries):
     """Ticked as in the $960.00, and SECU's file then has it Jan 13: still $960.00.
 
-    The line's day ends the tick, so on Jan 10 it is a purchase that had not posted, taken
-    off once: never in the records as well, which would read $920.00.
+    The tick outlives the line (step#6891), so on Jan 10 it is one of the records, 1,000 - 40,
+    and nothing is left to take off for it: taken off as well it would read $920.00.
     """
     checking = seed_user["account"]
     purchase = bought(groceries, Decimal("40.00"), _JAN_8)
@@ -130,9 +131,25 @@ def test_one_ticked_and_then_shown_later_comes_off_once(seed_user, groceries):
     shown(purchase, Decimal("-40.00"), _JAN_13)
     db.session.commit()
 
-    assert _on_the_page(seed_user, checking) == (
-        Decimal("960.00"), Decimal("-40.00"), _ZERO,
+    assert _on_the_page(seed_user, checking) == (Decimal("960.00"), _ZERO, _ZERO)
+
+
+def test_a_bill_ticked_and_then_shown_later_is_explained(seed_user, seed_periods):
+    """A $40.00 bill ticked as in the $960.00, its line on Jan 13: $960.00, none unexplained.
+
+    *Until step#6891 the line ended the tick.  The tick had recorded the bill after Jan 10, so
+    nothing took it off, and $40.00 read as spent and never recorded.*
+    """
+    checking = seed_user["account"]
+    bill = add_txn(
+        db.session, seed_user, seed_periods[0], "Electric", "40.00", due_date=_JAN_8,
     )
+    typed, _ = _once_typed(seed_user, checking, "960.00")
+    paid = in_balance(typed, bill)
+    shown(paid, Decimal("-40.00"), _JAN_13)
+    db.session.commit()
+
+    assert _on_the_page(seed_user, checking) == (Decimal("960.00"), _ZERO, _ZERO)
 
 
 def test_one_bought_after_the_day_is_not(seed_user, groceries):

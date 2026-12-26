@@ -16,7 +16,7 @@ Architecture:
   - Reads the named account and the owner's accounts; never writes.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from app.enums import CardItemKindEnum, SettledDayBasisEnum
@@ -326,28 +326,37 @@ def charged_on(txn: Transaction, details: EntryDetails) -> SettleDay | None:
     return SettleDay(day=details.purchased_on, basis=SettledDayBasisEnum.ENTERED)
 
 
-def _day_its_date_gives(entry: Share, made_on: date) -> date | None:
+def _day_its_date_gives(entry: Share, made_on: date) -> SettleDay | None:
     """Return the posting day *entry*'s own date gives it, were that date *made_on*.
 
-    Two entries on a card are posted on the owner's word for the day the money was
-    spent, and hold a copy of it: a charge the card makes itself (:func:`charged_on`),
-    and a purchase ticked on the card's list, which records the day the card counts it
-    from (``balance_at.purchase_day_on_a_card``, task#2958).
+    Two entries on a card hold a posting day that is their own date said again: a purchase
+    ticked on the card's list, which records the day the card counts it from
+    (``balance_at.purchase_day_on_a_card``, task#2958) and says a balance is how it is
+    known (``asserted``, step#6891); and a charge the card makes itself, while its posting
+    day is the day it was recorded with (:func:`charged_on`).
 
     Args:
         entry: The entry as stored.
         made_on: The date.
 
     Returns:
-        The day; ``None`` for any other entry, whose date says nothing of when the bank
-        took it.
+        The day, known as the stored one is; ``None`` for any other entry, whose posting
+        day is a fact of its own or has not been seen.
     """
-    if item_kind_of_row(entry.plan) in _CHARGED_BY_THE_CARD:
-        return made_on
-    if entry.side.balance_id is None:
+    recorded = settle_day_of(entry.side.bank_day)
+    if recorded is None:
         return None
-    opened_on = card_books_open_on(db.session.get(Account, entry.side.account_id))
-    return None if opened_on is None else purchase_day_on_a_card(made_on, opened_on)
+    if recorded.basis is SettledDayBasisEnum.ASSERTED:
+        opened_on = card_books_open_on(db.session.get(Account, entry.side.account_id))
+        return None if opened_on is None else replace(
+            recorded, day=purchase_day_on_a_card(made_on, opened_on),
+        )
+    if (
+        item_kind_of_row(entry.plan) in _CHARGED_BY_THE_CARD
+        and recorded == SettleDay(entry.happened.day, SettledDayBasisEnum.ENTERED)
+    ):
+        return replace(recorded, day=made_on)
+    return None
 
 
 def day_with_a_new_date(
@@ -363,7 +372,7 @@ def day_with_a_new_date(
     (finding#3043).
 
     **Only where the two are still that one day**: a day a bank line showed, one the owner
-    typed apart from the date, and one cleared are each their own, and stay.
+    typed, and one cleared are each their own, and stay.
 
     **A tick stays with the day it moves.**  It says which balance typed holds the
     purchase (ruling#5060), whatever its date; without it a balance typed earlier could
@@ -378,23 +387,20 @@ def day_with_a_new_date(
     Returns:
         The day the save moves it to; ``None`` where it moves none.
     """
-    was_made_on = entry.happened.day
-    made_on = valid_updates.get("purchased_on", was_made_on)
+    made_on = valid_updates.get("purchased_on", entry.happened.day)
     recorded = settle_day_of(entry.side.bank_day)
-    given = _day_its_date_gives(entry, was_made_on)
+    given = _day_its_date_gives(entry, made_on)
     if (
-        made_on == was_made_on
+        made_on == entry.happened.day
         or given is None
-        or recorded != SettleDay(day=given, basis=SettledDayBasisEnum.ENTERED)
         or valid_updates.get("settle_day", recorded) != recorded
     ):
         return None
-    day = _day_its_date_gives(entry, made_on)
-    if entry.side.balance_id is not None and day > db.session.get(
+    if entry.side.balance_id is not None and given.day > db.session.get(
         AccountAnchorHistory, entry.side.balance_id,
     ).observed_on:
         return None
-    return SettleDay(day=day, basis=SettledDayBasisEnum.ENTERED)
+    return given
 
 
 def posting_day_update(

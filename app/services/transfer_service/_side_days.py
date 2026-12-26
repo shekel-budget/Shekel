@@ -65,10 +65,14 @@ class SideDay:
             is DERIVED (:func:`borrowed_day`), never stated, so no door can
             hand one in and the "is this evidence" question is asked only of
             what is stored.
+        in_a_balance: Whether the owner said, in the same act, that a balance
+            typed for this account already had the payment.  A bank's day
+            cannot say it of a balance typed for that very day (step#6682).
     """
 
     account_id: int
     day: SettleDay
+    in_a_balance: bool = False
 
     def __post_init__(self) -> None:
         """Refuse a value that states nothing or states a guess.
@@ -99,10 +103,18 @@ class PairDays(NamedTuple):
     written in (``transfer_legs.transfer_sides``).  ``None`` on a side means "no day" --
     for a stated pair, that nothing was stated for that side; for a current
     pair, that the side holds no day in the settled band.
+
+    Attributes:
+        expense: The paying side's day.
+        income: The receiving side's day.
+        in_a_balance: For a stated pair, whether a side came with the owner's word that a
+            typed balance already had it (:attr:`SideDay.in_a_balance`).
     """
 
     expense: SettleDay | None
     income: SettleDay | None
+    in_a_balance: bool = False
+
 
 
 #: A pair stating nothing for either side.
@@ -277,6 +289,7 @@ def stated_by_side(
         by_side[side] = side_day.day
     return PairDays(
         expense=by_side.get("expense"), income=by_side.get("income"),
+        in_a_balance=any(side_day.in_a_balance for side_day in side_days),
     )
 
 

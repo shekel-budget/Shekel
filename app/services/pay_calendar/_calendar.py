@@ -668,9 +668,11 @@ class PayCalendar:
         **C2-f** retired ``pay_period_service.get_next_period`` -- a query on
         ``period_index + 1`` -- and "add a day, then search from there" is an
         off-by-one each of its callers would otherwise carry a copy of.  A copy
-        that got it wrong would answer with the SAME paycheck.  TWO ``app/``
-        call sites (2026-12-22): the dashboard's pulse, and the companion
-        view's ``_period_neighbours``, which asks this and its mirror together.
+        that got it wrong would answer with the SAME paycheck.  THREE ``app/``
+        call sites (2026-12-26): the dashboard's pulse; the companion view's
+        ``_period_neighbours``, which asks this and its mirror together; and
+        ``transfer_service._could_hold.could_be_in``, which payments a card's
+        typed balance could hold.
 
         Equal to the ordinal query it replaces by construction: this calendar's
         ``period_index`` IS payday order, so "the next index" and "the next
@@ -682,9 +684,10 @@ class PayCalendar:
         **MATERIALISED, and that filter is what makes the answer's id safe to
         use** -- the same enforcement :meth:`filing_period`
         carries, put in before shipping by
-        an adversarial review of C2-f1.  Both callers read the period's id, the
-        dashboard to load that paycheck's rows and the companion view to link to
-        it, and :attr:`~._derive.DerivedPeriod.period_id` is nullable in general.
+        an adversarial review of C2-f1.  Two of the callers read the period's
+        id, the dashboard to load that paycheck's rows and the companion view to
+        link to it (the third reads its end date), and
+        :attr:`~._derive.DerivedPeriod.period_id` is nullable in general.
         A projection is NOT the risk (this search never projects); the risk is
         the OTHER way a period is unmaterialised -- an unsaved candidate, which
         :func:`~._derive.derive_periods` accepts by design and which plan step

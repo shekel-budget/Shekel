@@ -137,8 +137,8 @@ def _resolved_days(
         transfer=transfer, settlement=settlement, before=current, by_date=by_date,
         # A Yes and the card's own list each state a day a person gave
         # (``_balance_question.mark_as_sent``, ``reconcile_service._transfers``);
-        # the card's bank line is ``observed``.
-        said_on_card=(
+        # the card's bank line is ``observed``, and a Yes goes beside its day.
+        said_on_card=stated.in_a_balance or (
             stated.income is not None
             and stated.income.basis is not SettledDayBasisEnum.OBSERVED
         ),
@@ -272,7 +272,7 @@ def reject_stated_days_without_settle(status_id: int, stated: PairDays) -> None:
     Raises:
         ValidationError: When a day is stated and *status_id* is not settled.
     """
-    for day in stated:
+    for day in (stated.expense, stated.income):
         status_seam.reject_settle_day_without_settled_status(status_id, day)
 
 
@@ -452,7 +452,7 @@ def apply_status_to_all_three(
     # The sides BEFORE the transfer's status, so the arm reads the status the
     # act is leaving.
     status_seam.sync_side_records(
-        legs, new_status_id, days=tuple(days), settlement=settlement,
+        legs, new_status_id, days=(days.expense, days.income), settlement=settlement,
         press=press,
     )
     undoes = transfer.status_id in settled_status_ids() and not settles

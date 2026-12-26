@@ -32,7 +32,7 @@ from app.enums import SettledDayBasisEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import pay_period_service
+from app.services import money_writer, pay_period_service
 from app.services.match_press import Press
 from app.services.planned_rows_books import reject_revert_below_the_books
 from app.services.settle_day import SettleDay, submitted_settle_day
@@ -687,33 +687,19 @@ def apply_status_change(
     # with neither, which is what
     # ``ck_transactions_settle_day_basis_pairing`` refuses to store otherwise.
     if isinstance(row, Transaction):
-        # **Any MOVE of the settle day releases the clearing fact** (plan step
-        # X-f3a-1, ruling **R-FL**), and the three arms below are exactly the
-        # three ways it can move.  ``reconciled_by_id`` records that a named
-        # statement was seen to show this money ON that day: a revert says the
-        # money did not move at all, and a correction says it moved on a
-        # different day, and neither leaves the observation standing.
-        #
-        # **It is not tidiness, it is what keeps the ledger renderable.**  A link
-        # whose day the date rule would not pick cannot be folded while an
-        # assertion RESETS the balance -- the fold emits the source on its
-        # settle day and the correction on the statement's, so the balance stops
-        # equalling what the user asserted (``StatementCoverage``'s
-        # ``_index_holding`` carries the theorem and the production
-        # figure).  ``ck_transactions_cleared_needs_settle_day`` catches only the
-        # NULL half of that; this catches the move.
-        #
-        # Re-settling afterwards is a fresh act, which the reconcile panel
-        # records against whatever statement is current then.
-        # **The release is about the DAY, never about the BASIS** (plan step
-        # X-az).  ``reconciled_by_id`` records that a named statement was seen
-        # to show this money ON a named day; re-stating the same day on a
-        # better-known basis does not contradict that -- it agrees with it.
-        # That is exactly what the statement matcher does when a bank line
-        # CONFIRMS a day the reconcile panel had recorded as an upper bound:
-        # the day is unchanged, the basis rises from ``asserted`` to
-        # ``observed``, and the observation the link records still stands.
-        released = settle_day is not None and settle_day.day != row.settled_on
+        # **THE ROW'S OWN COPY OF ITS TICK, ended as its payment's is** (step#6891):
+        # ``reconciled_by_id`` names the typed balance that already had this money, and only
+        # the owner's word against that ends it, by the one rule the payment's writer asks
+        # (``money_writer.owner_denies``): a day he gives after the balance's own, or, below,
+        # the revert that takes the day back.  A bank line posted later does not.  The day
+        # said again, however it is known, says nothing new, and the payment is not written
+        # then either (``money_writer.state_bank_day``).  step#6236 deletes this copy.
+        released = (
+            settle_day is not None
+            and settle_day.day != row.settled_on
+            and settle_day.basis is SettledDayBasisEnum.ENTERED
+            and money_writer.owner_denies(row.reconciled_by_id, settle_day.day)
+        )
         if settle_day is not None:
             record_settle_day(row, settle_day)
         elif new_status_id not in settled_status_ids():

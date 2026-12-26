@@ -253,7 +253,11 @@ def test_a_match_saved_while_the_tick_waits_keeps_its_day(
 
 
 class TestADayTypedAfterTheTick:
-    """The owner's own correction: the same day changes nothing, another day drops the tick."""
+    """The owner's own correction: a day on or before the balance's leaves the tick standing.
+
+    Only a day after the balance he ticked it in says that balance had not got it (step#6891,
+    the Decision of 2026-12-26).
+    """
 
     @_BOTH_KINDS
     def test_the_same_day_leaves_the_tick(self, seed_user, seed_periods, kind):
@@ -266,32 +270,32 @@ class TestADayTypedAfterTheTick:
         assert _owed_by_day(seed_user, card) == ["55.00", "305.00", "305.00", "305.00"]
 
     def test_a_purchases_posting_day_decides(self, seed_user, seed_periods):
-        """Posted Jan 19, typed: the $250.00 held it, as it would with no tick before."""
+        """Posted Jan 19, typed: the $250.00 held it, as it would with no tick before.
+
+        The $305.00 of Jan 22 he ticked it in had it too, so the tick stands.
+        """
         card, _, movement = _ticked(seed_user, seed_periods, _PURCHASE)
 
         _type_its_day(seed_user, movement, _PURCHASE, _JAN_19)
 
-        assert event(movement.ref).side.in_balance_id is None
+        assert event(movement.ref).side.in_balance_id is not None
         assert _owed_by_day(seed_user, card) == ["0.00", "250.00", "250.00", "305.00"]
         assert _offers(seed_user, card).is_empty
 
-    def test_a_credit_rows_day_puts_it_back_on_the_list(self, seed_user, seed_periods):
-        """Its box says the day it was bought, not that it posted, so it waits again.
+    def test_a_credit_rows_day_leaves_it_in_the_balance(self, seed_user, seed_periods):
+        """Its box says the day it was bought, not that it posted, so the tick alone decides.
 
-        Moved to Jan 19 it is on top of both balances and listed: 250 + 55 and 305 + 55.
-        Ticked again on the Jan 22 list it is inside that one, as before.
+        Moved to Jan 19 it is on top of the $250.00, 250 + 55, and in the $305.00 of Jan 22
+        still, with nothing listed.  *Until step#6891 it was on top of both, 305 + 55 =
+        $360.00, and asked to be ticked again.*
         """
         card, _, movement = _ticked(seed_user, seed_periods, _CREDIT)
 
         _type_its_day(seed_user, movement, _CREDIT, _JAN_19)
 
-        assert event(movement.ref).side.in_balance_id is None
-        assert _owed_by_day(seed_user, card) == ["0.00", "305.00", "305.00", "360.00"]
-        assert _offers(seed_user, card).purchase_total == Decimal("55.00")
-
-        assert _tick(_statement(seed_user, card), purchases={movement.ref}) == 1
-
+        assert event(movement.ref).side.in_balance_id is not None
         assert _owed_by_day(seed_user, card) == ["0.00", "305.00", "305.00", "305.00"]
+        assert _offers(seed_user, card).is_empty
 
 
 class TestTheListIsWhatCountsOnTop:

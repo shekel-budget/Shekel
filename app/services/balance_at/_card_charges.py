@@ -22,10 +22,11 @@ falls in the cycle whose statement holds it.  The day it was bought is held besi
 that one (:attr:`CardCharge.bought_on`), because interest runs from it
 (:mod:`._card_interest`), and it decides no cycle:
 
-* a recorded charge on the day it posted
-  (:attr:`app.services.money_moved.Side.bank_day`), the day the
-  walk steps on.  A purchase bought Jan 3 and posted Jan 6, after a Jan 5
-  close, is on the Feb 5 statement, and listed in that cycle;
+* a recorded charge on the day the walk steps on
+  (:meth:`~app.services.cash_ledger.CashLedgerWalk.counted_from`): the day it
+  posted, or the day of a typed balance that already had it.  A purchase bought
+  Jan 3 and posted Jan 6, after a Jan 5 close, is on the Feb 5 statement, and
+  listed in that cycle;
 * a planned one on the day it lands (ruling R-G) or, counted from its own
   date (ruling#2926), on that date (:attr:`~._cash_plan._CashPlan.held`);
 * an estimated one, an occurrence past the last saved paycheck that no row
@@ -130,7 +131,15 @@ class CardCharge:
 
 
 def recorded_charges(walk: CashLedgerWalk, terms: _CardTerms) -> "list[CardCharge]":
-    """Return the movements out of the card the walk records, each on its posting day.
+    """Return the movements out of the card the walk records, each on the day it counts from.
+
+    The day the card's balance counts it from
+    (:meth:`~app.services.cash_ledger.CashLedgerWalk.counted_from`), as the money coming in
+    is dated (:mod:`._card_credits`): the day it posted, or the day of the typed balance
+    that already had it, where its line posted later (step#6891).  By its posting day
+    alone, $19.94 of interest ticked in the $819.94 typed for Feb 10, its line on Feb 14,
+    was asked for twice by a payment on Feb 13.  Which close it is the interest of is asked
+    of the day it posted.
 
     Args:
         walk: The card's walk.
@@ -146,7 +155,7 @@ def recorded_charges(walk: CashLedgerWalk, terms: _CardTerms) -> "list[CardCharg
             posted_on = share.side.bank_day.civil
             closes = terms.close_charged(share.plan, posted_on)
             charges.append(CardCharge(
-                on=posted_on, bought_on=share.happened.day,
+                on=walk.counted_from(share.side), bought_on=share.happened.day,
                 name=share.name, owed=owed(share.amount), recorded=True,
                 interest_for=closes,
                 held_on=None if closes is None else day_recorded_held(walk, share),

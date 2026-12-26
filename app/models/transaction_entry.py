@@ -354,10 +354,9 @@ class TransactionEntry(
             "after_balance_id <> reconciled_by_id",
             name="ck_transaction_entries_after_balance_not_shown",
         ),
-        # A statement cannot have shown money that never moved: the link and the
-        # posting day are one fact in two columns, and every door that clears
-        # one releases the other (``entry_service.update_entry``).  This refuses
-        # the pair a third writer would leave behind.
+        # A statement cannot have shown money that never moved: a day cleared takes
+        # the link with it (``money_writer.owner_denies``).  This refuses the pair
+        # another writer would leave behind.
         db.CheckConstraint(
             "reconciled_by_id IS NULL OR settled_on IS NOT NULL",
             name="ck_transaction_entries_cleared_needs_settle_day",

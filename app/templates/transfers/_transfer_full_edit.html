@@ -46,13 +46,15 @@
     <button type="button" class="btn-close btn-close-sm" aria-label="Close"
             data-action="close-popover"></button>
   </div>
-  {#- Drawn only on a redraw: nothing was saved, and the card below is what
-      is true now (ruling R-CC128). -#}
-  {% if refusal and answer_refused %}
-  <div class="small text-danger mb-2" role="alert">{{ refusal.facts }}</div>
-  {% elif refusal %}
-  {{ page_refusal_banner(refusal.facts) }}
-  {% endif %}
+  {#- Where a refused press says why, as the bill card's does
+      (`grid/_transaction_full_edit.html`, which says when). -#}
+  <div id="popup-refusal">
+    {% if refusal and answer_refused %}
+    <div class="small text-danger mb-2" role="alert">{{ refusal.facts }}</div>
+    {% elif refusal %}
+    {{ page_refusal_banner(refusal.facts) }}
+    {% endif %}
+  </div>
 
   {% if undo %}
   {% include "transfers/_transfer_full_edit_paid.html" %}

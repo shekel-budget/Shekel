@@ -23,6 +23,11 @@ from app.models.transaction import Transaction
 from app.models.category import Category
 from app.models.ref import Status
 from app.routes._mobile_card import RenderTarget, render_mobile_card
+from app.routes._refused_press import (
+    CHANGED_ELSEWHERE_MSG,
+    not_found,
+    said_in_the_popup,
+)
 from app.routes._render_helpers import render_transaction_cell
 from app.routes.transactions._bp import transactions_bp
 from app.schemas.validation import (
@@ -45,6 +50,7 @@ from app.utils.auth_helpers import (
 )
 from app.utils.error_fragments import (
     INVALID_REFERENCE_MSG,
+    ROW_NO_LONGER_EXISTS_MSG,
     designed_error,
     refusal_for_a_gone_row,
 )
@@ -198,7 +204,9 @@ def _stale_transaction_response(txn_id, target=None):
             the owner-vs-companion edit affordance.
 
     Returns:
-        Flask response tuple ``(html, 409)``.
+        Flask response tuple ``(html, 409)``; for a press in a popup a phone's card
+        opened, the reason said in it (:func:`~app.routes._refused_press.
+        said_in_the_popup`), as each refusal here is.
 
     Raises:
         _RowGone: When the re-fetch finds no row this surface may draw.
@@ -218,6 +226,9 @@ def _stale_transaction_response(txn_id, target=None):
     txn = _get_owned_transaction(txn_id)
     if txn is None:
         raise _RowGone()
+    in_popup = said_in_the_popup(CHANGED_ELSEWHERE_MSG, 409)
+    if in_popup is not None:
+        return in_popup
     return render_transaction_cell(txn, conflict=True), 409
 
 
@@ -274,6 +285,9 @@ def _error_transaction_response(txn_id, message, target=None, status=400):
     txn = _get_owned_transaction(txn_id)
     if txn is None:
         raise _RowGone()
+    in_popup = said_in_the_popup(message, status)
+    if in_popup is not None:
+        return in_popup
     return designed_error(render_transaction_cell(txn, error=message), status)
 
 
@@ -314,9 +328,9 @@ def _row_gone_is_not_found(_exc):
     the two :func:`_door_naming_a_gone_row` opens among them.
 
     Returns:
-        ``("Not found", 404)``.
+        :func:`~app.routes._refused_press.not_found`'s answer.
     """
-    return "Not found", 404
+    return not_found(ROW_NO_LONGER_EXISTS_MSG)
 
 
 def _changed_day_records_nothing(txn):
@@ -325,7 +339,7 @@ def _changed_day_records_nothing(txn):
     step#5160's Decision: a day changed under "Money moved on" is the
     payment's, and a Save that leaves the bill unpaid records none.  Said in
     two places from here, so they cannot come to differ: on the popup's day
-    box, where ``static/js/grid_edit.js`` holds the press with the popup open,
+    box, where ``static/js/popup_form.js`` holds the press with the popup open,
     and in the door's refusal of one that was sent all the same
     (:func:`._gates._place_a_day_changed_beside_credit`).
 
@@ -395,6 +409,9 @@ def _gone_transaction_response(gone, refusal, txn_id, target=None):
         A designed-fragment Flask response tuple at 404.
     """
     message = refusal_for_a_gone_row(gone, refusal)
+    in_popup = said_in_the_popup(message, 404)
+    if in_popup is not None:
+        return in_popup
     if target is not None and target.render_mode == "mobile_card":
         body = render_template(
             "grid/_mobile_card_error.html",

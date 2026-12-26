@@ -97,9 +97,13 @@
     <button type="button" class="btn-close btn-close-sm" aria-label="Close"
             data-action="close-popover"></button>
   </div>
-  {#- Drawn only on a redraw: nothing was saved, and the card below is what
-      is true now (ruling R-CC128). -#}
-  {% if page_refusal %}{{ page_refusal_banner(page_refusal) }}{% endif %}
+  {#- Where a refused press says why.  Drawn full on a redraw: nothing was
+      saved, and the card below is what is true now (ruling R-CC128).  A press
+      in a popup a phone's card opened is answered into it
+      (`grid/_popup_refusal.html`). -#}
+  <div id="popup-refusal">
+    {% if page_refusal %}{{ page_refusal_banner(page_refusal) }}{% endif %}
+  </div>
 
   {# Context line: where and what this row is, so an action taken from
      the card cannot land on the wrong period. #}
@@ -203,7 +207,7 @@
       Paid too.
 
       **A changed day holds a Save that leaves the bill unpaid**, which has no
-      payment to date by it: `grid_edit.js` marks the box with
+      payment to date by it: `popup_form.js` marks the box with
       `data-unpaid-says` and the browser keeps the popup open, every box as
       typed.  The Status options that mark it paid carry `data-settles`. -#}
   {%- if credit_offered %}

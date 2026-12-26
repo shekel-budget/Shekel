@@ -66,6 +66,9 @@ INVALID_REFERENCE_MSG = (
 # three doors that ruling names.
 ROW_NO_LONGER_EXISTS_MSG = "This transaction no longer exists.  Reload the page."
 
+# The same answer for a transfer, said where its popup can show it (step#6598).
+TRANSFER_NO_LONGER_EXISTS_MSG = "This transfer no longer exists.  Reload the page."
+
 
 def refusal_for_a_gone_row(answer, refusal) -> str:
     """Return what a stale page is told about a row its door no longer serves.
@@ -111,7 +114,8 @@ def designed_error(
             body built for the request's target, which is every caller but
             the readiness what-if's refusal (plan step salary:S3-f-4,
             ruling **R-SAL33**), a full-edit popover's out-of-date
-            refusal (ruling **R-CC128**) and the window that asks about a
+            refusal (ruling **R-CC128**), a refusal said at the top of a popup
+            a phone's card opened (step#6598) and the window that asks about a
             card's unpaid payments, drawn again in its own place (ruling#6697).
         reswap: An htmx swap style that replaces the request's own
             (:data:`RESWAP_HEADER`), or ``None`` to keep it.  ``"outerHTML"``

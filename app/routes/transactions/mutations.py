@@ -62,6 +62,7 @@ from app.routes.transactions._press import (
 )
 from app.routes._authored_figure import figure_was_authored
 from app.routes._popup_act import take_act
+from app.routes._refused_press import PICK_NO_LONGER_EXISTS_MSG, said_in_the_popup
 from app.routes._typed_figure import typed_figure
 from app.utils.rendered_figure import as_rendered_field
 from app.routes._render_helpers import (
@@ -79,6 +80,7 @@ from app.routes.transactions._helpers import (
     _mark_done_schema,
     _mark_done_success_response,
     _delete_dialog_schema,
+    _RowGone,
     _stale_transaction_response,
     _update_schema_for,
     _verify_owned_fks_in_update,
@@ -564,7 +566,7 @@ def update_transaction(txn, _target):
     # the field write, which re-places a moved one-off on its start.
     target_period, fk_error = _verify_owned_fks_in_update(data)
     if fk_error is not None:
-        return fk_error
+        return said_in_the_popup(PICK_NO_LONGER_EXISTS_MSG, 404) or fk_error
 
     # Stale-form check.  Performed before any mutation so audit-log
     # triggers record only successful edits.  Conditional on the
@@ -620,7 +622,7 @@ def delete_transaction(txn_id):
     """
     txn = _get_owned_transaction(txn_id)
     if txn is None:
-        return "Not found", 404
+        raise _RowGone()
     # What the card's dialog named, which htmx sends as a DELETE's query
     # string: the bank lines (ruling **R-CC127**) and the purchases (ruling
     # **R-CC131**).  A request without them named none.
@@ -810,7 +812,7 @@ def cancel_transaction(txn_id):
     """
     txn = _get_owned_transaction(txn_id)
     if txn is None:
-        return "Not found", 404
+        raise _RowGone()
 
     cancelled_id = ref_cache.status_id(StatusEnum.CANCELLED)
 

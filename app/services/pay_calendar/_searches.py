@@ -282,7 +282,7 @@ def period_by_id(
     **"Still not built" is a claim about THIS FUNCTION, and plan step C4-a-3
     is what made the distinction worth stating** (adversarial review,
     2026-08-31, which read the paragraph above as refusing the shape).
-    ``routes.grid._rows._build_entry_maps`` builds a
+    ``routes.grid._rows._build_entry_lists`` builds a
     ``{period_id: DerivedPeriod}`` index once per render and indexes it once
     per envelope row -- which is not the shape refused here, it is the
     **0.019 ms** one this measurement found TEN TIMES faster than the scan.

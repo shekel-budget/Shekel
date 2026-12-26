@@ -7,7 +7,7 @@ pay periods and whose rows are income / expense line items -- plus the
 
 The three HTMX fragments this page then re-renders on its own events live in
 :mod:`~app.routes.grid.partials`; the producers both halves read are in
-:mod:`~app.routes.grid._shared`.
+:mod:`~app.routes.grid._shared` and :mod:`~app.routes.grid._figures`.
 """
 
 import logging
@@ -20,7 +20,6 @@ from flask_login import current_user
 from app.db_transaction import write_transaction
 from app.extensions import db
 from app.models.account import Account
-from app.models.category import Category
 from app.models.ref import Status, TransactionType
 from app.services import baseline_service, pay_period_rolling
 from app.services.account_resolver import (
@@ -29,9 +28,7 @@ from app.services.account_resolver import (
 )
 from app.services.balance_at import BalanceContext
 from app.services.bank_check import bank_check
-from app.services.card_payment_notes import payment_notes_by_key
 from app.services.cash_flow_set import CashFlowSet
-from app.services.movement_account import OwnerAccounts, owner_accounts
 from app.services.statement_match import awaiting_review_count
 from app.services.transaction_service import credit_opens_the_popover_by_key
 from app.services.pay_calendar import DerivedPeriod, PayCadence, PeriodWindow
@@ -47,19 +44,13 @@ from app.utils.period_projections import (
 
 from app.routes._period_population import populate_new_periods
 from app.routes.grid._bp import grid_bp
-from app.routes.grid._items import build_amount_maps, load_grid_items
+from app.routes.grid._figures import _phone_figures, _read_figures
 from app.routes.grid._rows import (
-    _build_entry_maps,
+    _build_entry_lists,
     _build_grid_row_data,
-    _build_plan_view,
     _drawn_items,
 )
-from app.routes.grid._shared import (
-    _accrual_row_label,
-    _build_grid_view,
-    _resolve_low_balance_threshold,
-    _resolve_visible_window,
-)
+from app.routes.grid._shared import _resolve_visible_window
 
 logger = logging.getLogger(__name__)
 
@@ -155,17 +146,6 @@ class _GridContext(NamedTuple):
             post-Commit-3 user-with-zero-accounts edge case).  The rows this
             page loads are every member's; the balance, the anchor and the
             bank control are :attr:`account`'s.
-        owner_accounts: The OWNER's accounts by the act that names them --
-            what a payment or a purchase under any row on this page may be
-            paid from (every account of the owner's that holds cash,
-            ruling#3227) and the cards Credit and the CC tick may put it on
-            (:class:`~app.services.movement_account.OwnerAccounts`,
-            task#3232).  Read for the owner whatever the page's override: an
-            override outside the cash-flow set collapses the view to one
-            account, while what a movement may name is the owner's whatever
-            page it is recorded from, and the doors test against exactly
-            that.  And every account a purchase drawn here was paid from, an
-            archived card among them.
         num_periods: Count of visible pay-period columns.
         start_offset: Offset added to the current period's
             ``period_index`` for the leftmost visible column.
@@ -185,7 +165,6 @@ class _GridContext(NamedTuple):
 
     balance_ctx: BalanceContext
     cash_flow: CashFlowSet | None
-    owner_accounts: OwnerAccounts
     num_periods: int
     start_offset: int
     current_period: DerivedPeriod
@@ -231,7 +210,7 @@ def _resolve_grid_context(user_id, request_args, settings):
     ruling R-BW).  This route used to render ``errors/no_baseline.html`` itself
     and was the only surface in the app that did, while `/savings` fabricated a
     ``$0.00`` hero and three other pages returned a 500.  The raise comes from
-    the caller's :func:`~app.routes.grid._items.load_grid_items`, which asks the context for
+    the caller's :func:`~app.routes.grid._figures._read_figures`, which asks the context for
     the scenario id it scopes its query with; ONE application-level handler
     renders that same card, so every surface answers the state identically and
     this route states no policy about it.
@@ -273,7 +252,7 @@ def _resolve_grid_context(user_id, request_args, settings):
     # account's single-account grid as it always was.
     #
     # What a payment or a purchase under any row may name is the OWNER's
-    # accounts (``owner_accounts`` below, task#3232), not this view:
+    # accounts (``_GridFigures.owner``, task#3232), not this view:
     # an override outside the set has just collapsed the view to one account.
     cash_flow = resolve_cash_flow_set(
         user_id, settings, request_args.get("account_id", type=integer_arg),
@@ -297,7 +276,6 @@ def _resolve_grid_context(user_id, request_args, settings):
     return _GridContext(
         balance_ctx=balance_ctx,
         cash_flow=cash_flow,
-        owner_accounts=owner_accounts(user_id),
         num_periods=num_periods,
         start_offset=start_offset,
         current_period=current_period,
@@ -390,16 +368,10 @@ def index():
     periods extending to the right.  The number of visible periods is
     controlled by query params or user settings.  Orchestrates
     :func:`_resolve_grid_context` (period range + early returns),
-    :func:`~app.routes.grid._items.load_grid_items`, :func:`_build_grid_balances`,
-    :func:`_build_grid_subtotals`, :func:`_build_grid_row_data` and
-    :func:`_build_entry_maps`, then dispatches to ``grid/grid.html``.
-
-    *Two of those names resolve to nothing and have since before this
-    function was decomposed*: ``_build_grid_balances`` and
-    ``_build_grid_subtotals`` exist nowhere in ``app/``.  Recorded rather
-    than repaired here (``CLAUDE.md`` rule 6) by the adversarial review of
-    plan step ``pay_calendar:C4-a-3``, 2026-08-31, which is the step that
-    added the last name in the list.
+    :func:`~app.routes.grid._figures._read_figures`, :func:`_build_grid_row_data`,
+    :func:`_build_entry_lists` and
+    :func:`~app.routes.grid._figures._phone_figures`, then dispatches to
+    ``grid/grid.html``.
     """
     user_id = current_user.id
 
@@ -433,95 +405,20 @@ def index():
     if isinstance(ctx, str):
         return ctx
 
-    items = load_grid_items(
-        ctx.cash_flow, ctx.balance_ctx, ctx.all_periods,
-    )
-    grid_view, anchor = _build_grid_view(ctx.cash_flow, ctx.balance_ctx)
-    # The ONE map every cell on this page reads its amount from, built by the
-    # ONE rule every OTHER surface reads it by (``amounts_by_key``): what the
-    # row's amount RESOLVES to (ruling R-Q).  It reads the pass's own basis, so
-    # the cell and the balance row beside it cannot price one row two ways.
-    #
-    # **It was ``display_amounts_by_id`` -- that resolve with a live recompute
-    # laid over it -- until plan step X-au-d.**  The composition had been
-    # written twice and differently before X-au-c2b extracted it (the fragments
-    # and the companion published the resolved map ALONE under the same context
-    # key, so the grid showed a drifted salary row its live net while the
-    # quick-edit box the same click opened showed the stale column).  What the
-    # cutovers then did was delete the second term rather than the second
-    # spelling: a derived row stores no figure, so there is nothing for a
-    # recompute to supersede and the composition collapsed onto the resolve.
-    #
-    # **That fall-through was ``txn.estimated_amount`` until plan step
-    # X-au-c2b**, annotated onto each row as a transient
-    # ``live_estimated_amount`` the cell templates read behind an
-    # ``is defined`` guard.  Both halves of that had to go: a derived row
-    # stores nothing in the column, so the fallback would render an empty
-    # string where a figure belongs, and a Jinja ``Undefined`` answers
-    # silently, so a render path that forgot to set the attribute showed the
-    # stale column with nothing to say it had.  A published MAP is what a
-    # template cannot read half of.
-    #
-    # What each item's money DID sits beside what its amount IS (plan step
-    # X-au-c3).  A settled row shows the figure it RECORDED and an unsettled
-    # one shows its plan, and the two questions have two maps because they are
-    # two questions: merging them would put "has this settled" back inside a
-    # figure, which is the overload ``actual_amount`` carried.  Since leaf
-    # X-bi-6-1 each map holds the transfer LEGS too, by the same two rules
-    # over the leg's shape (``_items.build_amount_maps``).
-    amounts = build_amount_maps(items, ctx.balance_ctx.amounts())
-
-    # Load ALL categories (including archived) for row-key building so
-    # transactions with archived categories still render correctly;
-    # the Add Transaction modal dropdown filters to active only.
-    all_categories = (
-        db.session.query(Category)
-        .filter_by(user_id=user_id)
-        .order_by(Category.group_name, Category.item_name)
-        .all()
-    )
+    figures = _read_figures(ctx.balance_ctx, ctx.cash_flow)
     show_all = request.args.get("show_all", type=integer_arg) == 1
 
     row_data = _build_grid_row_data(
-        items, ctx.periods, show_all, all_categories,
-    )
-
-    # Build the parallel context for the mobile "Plan" tab.  Decoupled
-    # from ctx.periods so a `?periods=1&offset=N` URL (driven by the
-    # This Period arrow nav) does not starve Plan of forward visibility.
-    plan_view = _build_plan_view(
-        ctx, items, grid_view, all_categories,
-    )
-
-    # The envelope cards' two maps (pay-calendar plan step C4-a-3).  It takes
-    # ``ctx.all_periods`` -- the SAME field ``_items.load_grid_items`` scoped
-    # its ``pay_period_id IN (...)`` with, eleven lines up -- so the paycheck
-    # spans it derives cannot cover fewer rows than it is handed.
-    #
-    # **That is also what keeps balance finding N-358 out of THIS lookup**, and
-    # it says nothing about the rest of the page: the spans and the rows are
-    # cut from one window, so there is no second read for a concurrent payday
-    # write to land between, which is the argument ``require_period``'s own
-    # docstring makes for a precondition carried by the QUERY.  The rolling
-    # top-up above commits BEFORE ``_resolve_grid_context`` opens the pass that
-    # window comes from, which is what makes it hold the paydays just appended.
-    # Over EVERY item, rows and transfer sides alike: a side holds no purchase
-    # and tracks none, so neither builder draws it (finding#2050; the
-    # entry-list builder filters before it asks anything else), and the card
-    # macro reads both maps with ``.get``.
-    entry_maps = _build_entry_maps(
-        items, amounts.budgets, ctx.all_periods, ctx.owner_accounts,
+        figures.items, ctx.periods, show_all, figures.categories,
     )
 
     return render_template(
         "grid/grid.html",
-        # The TWO amount maps every cell on this page reads (plan steps
-        # X-au-c2b and X-au-c3): what the row's amount IS and what its money
-        # DID.  Published as
-        # context rather than annotated onto each row, so a template cannot read
-        # a stale column when a render path forgets.
-        budgets=amounts.budgets,
-        settled=amounts.settled,
+        # Every figure a phone draws, the table's among them: the one dict the
+        # phone's own read answers from (step#4866).  The Plan tab in it is
+        # decoupled from ctx.periods so a `?periods=1&offset=N` URL (driven by
+        # the This Period arrow nav) does not starve it of forward visibility.
+        **_phone_figures(figures, ctx.current_period, ctx.periods[0]),
         # The ID, not the Scenario ROW (plan step X-v2): the template needs
         # exactly the id for its hidden create-form field, and the two sibling
         # create fragments already take ``scenario_id``.  Passing the nullable
@@ -530,8 +427,6 @@ def index():
         # the seam now answers before the render, and one more reader of the
         # nullable this step exists to stop handing out.
         scenario_id=ctx.balance_ctx.scenario_id,
-        # The BALANCE line's account; the rows above are the whole set's.
-        account=ctx.account,
         # The set's members, for the Add Transaction modal's account picker
         # (plan step CC-4-2): a picker over more than one, the hidden input
         # as before over one.
@@ -542,21 +437,10 @@ def index():
         bank_control=_bank_control(ctx.account, ctx.balance_ctx.calendar()),
         periods=ctx.periods,
         current_period=ctx.current_period,
-        columns=grid_view.columns,
-        row_flags=grid_view.row_flags(ctx.periods),
-        # The mobile "This Period" card is a ONE-period surface -- it renders
-        # ``periods[0]`` -- so ruling R-O's "at least one visible column" is
-        # that column alone.  Scoping it here rather than reusing the desktop
-        # window's flags is what keeps the initial include and the
-        # ``mobileCardSettled`` refresh (which sees one period and no window)
-        # from disagreeing about whether a row is on screen.
-        period_row_flags=grid_view.row_flags([ctx.periods[0]]),
-        # ONE label for the three surfaces this render feeds -- the desktop
-        # <tfoot>, the mobile This Period card and the Plan recap all read it
-        # from this context (ruling R-AI / R-P), so the form factors cannot name
-        # the same row differently.
-        accrual_label=_accrual_row_label(ctx.account),
-        categories=[c for c in all_categories if c.is_active],
+        row_flags=figures.view.row_flags(ctx.periods),
+        # Active only: these are the Add Transaction modal's choices, where the
+        # rows above draw an item under an archived category too.
+        categories=[c for c in figures.categories if c.is_active],
         income_row_keys=row_data.income_row_keys,
         expense_row_keys=row_data.expense_row_keys,
         statuses=db.session.query(Status).all(),
@@ -583,8 +467,13 @@ def index():
                 ctx.cash_flow.balance, ctx.balance_ctx, current_user.settings,
             )
         ),
-        anchor_balance=anchor.balance if anchor is not None else Decimal("0.00"),
-        anchor_as_of=anchor.observed_on if anchor is not None else None,
+        anchor_balance=(
+            figures.anchor.balance if figures.anchor is not None
+            else Decimal("0.00")
+        ),
+        anchor_as_of=(
+            figures.anchor.observed_on if figures.anchor is not None else None
+        ),
         # The USER's today, not the server's UTC one: it drives the
         # past-period column styling AND the add-entry form's hidden
         # ``entry_date`` default, which the entry service refuses on that same
@@ -594,26 +483,25 @@ def index():
         # rejects.
         today=display_today(),
         all_periods=ctx.all_periods,
-        low_balance_threshold=_resolve_low_balance_threshold(),
-        entry_sums=entry_maps.entry_sums,
-        entry_lists=entry_maps.entry_lists,
+        # The inline purchase list of each envelope card.  It takes
+        # ``ctx.all_periods``, which IS the window ``_read_figures`` loaded the
+        # items by (the pass's ``reported_periods``), so the paycheck spans it
+        # derives cannot cover fewer rows than it is handed, and no second read
+        # stands between the two for a payday write to land in.
+        entry_lists=_build_entry_lists(
+            figures.items, figures.amounts.budgets, ctx.all_periods,
+            figures.owner,
+        ),
         matched_by_row_period=row_data.matched_by_row_period,
         due_captions=row_data.due_captions,
-        # Why a card's payment asks for more, where the card charged interest, or
-        # for less, where it redeems cash back by itself: over every item, because
-        # the desktop cells, the phone cards and the Plan rows, whose window reaches
-        # further, all index it.  Only a card's worked-out payment asks the pass
-        # anything.
-        payment_notes=payment_notes_by_key(items, ctx.balance_ctx),
         # What the C key and the palette's Credit do on each cell drawn (
         # task#3114, ruling#3112): press at once, or open the
         # popover.  The producer the cell fragment asks too
         # (``_render_helpers.render_transaction_cell``), over the OWNER's
         # accounts, the ones ``credit_cards`` takes.
         credit_opens_popover=credit_opens_the_popover_by_key(
-            _drawn_items(row_data.matched_by_row_period), ctx.owner_accounts,
+            _drawn_items(row_data.matched_by_row_period), figures.owner,
         ),
-        **plan_view,
     )
 
 

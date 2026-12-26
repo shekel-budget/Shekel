@@ -145,13 +145,13 @@ class TestTheGridReadsCheckingAndItsCards:
     def test_the_mobile_summary_partial_reads_the_net_of_checking(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """``/grid/this-period-summary`` reads checking's own net for its one period."""
+        """``/grid/phone`` reads checking's own net for its one period."""
         with app.app_context():
             checking, card, paycheck, phone = self._world(seed_user, seed_periods_today)
             del checking, card, phone
             period_id = paycheck.id
             response = auth_client.get(
-                f"/grid/this-period-summary?period_id={period_id}",
+                f"/grid/phone?period_id={period_id}",
             )
         html = response.get_data(as_text=True)
         assert response.status_code == 200

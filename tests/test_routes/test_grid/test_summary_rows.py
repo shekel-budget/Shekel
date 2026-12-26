@@ -276,7 +276,7 @@ class TestTheTwoRemainderRows:
         DESKTOP window's flags while the card renders ``periods[0]`` alone, so
         a window carrying a figure in some other column would have turned the
         card's bar on for a period that has none -- and the
-        ``mobileCardSettled`` refresh, which sees one period and no window,
+        phone's read after a change, which sees one period and no window,
         would have turned it back off.  A flicker between two renders of the
         same card, and with the redundant per-cell guard now gone (the flag
         alone decides) it would render ``None`` as money.
@@ -840,7 +840,7 @@ class TestTheAccrualRowLabelIsPerKind:
     def test_the_mobile_summary_refresh_labels_the_row_too(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """And so does the ``mobileCardSettled`` refresh."""
+        """And so does the phone's read after a change."""
         hysa = create_hysa_account(
             seed_user, db.session, seed_periods_today[0], Decimal("100000.00"),
         )
@@ -849,7 +849,7 @@ class TestTheAccrualRowLabelIsPerKind:
                 seed_user["user"].id,
             )
         resp = auth_client.get(
-            f"/grid/this-period-summary?period_id={current.id}"
+            f"/grid/phone?period_id={current.id}"
             f"&account_id={hysa.id}",
         )
         assert resp.status_code == 200

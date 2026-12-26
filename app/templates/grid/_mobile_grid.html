@@ -49,6 +49,21 @@
     </li>
   </ul>
 
+  {# --- What draws this page's figures again after a change (step#4866) ---
+       mobile_grid.js sends `refresh` here on every `balanceChanged` below
+       768px, and grid/_phone_figures.html answers: the Plan tab's body,
+       and by their ids This Period's totals and each card's heading and
+       progress.  It is an element the answer never replaces, and
+       `this:replace` drops a read a newer change has overtaken, so two
+       changes made quickly both show.  `settle:0ms` leaves no moment in
+       which the new markup is there and not yet finished. #}
+  <div id="phone-read" hidden
+       hx-get="{{ url_for('grid.phone_figures', period_id=periods[0].period_id, account_id=account.id if account else none) }}"
+       hx-trigger="refresh"
+       hx-target="#mobile-plan"
+       hx-swap="innerHTML settle:0ms"
+       hx-sync="this:replace"></div>
+
   <div class="tab-content">
     {# --- This Period tab-pane: single-period view via the partial. --- #}
     <div class="tab-pane fade show active" id="mobile-this-period"

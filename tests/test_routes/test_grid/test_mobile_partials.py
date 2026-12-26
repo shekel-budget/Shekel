@@ -493,7 +493,7 @@ class TestMobileCardActionBar:
         ``_render_action_bar`` renders the macro without an
         ``id_prefix``), the ``outerHTML`` swap mode, and the hidden
         ``render=mobile_card`` field that routes the response to the
-        in-place single-card render (+ ``HX-Trigger: mobileCardSettled``)
+        in-place single-card render (+ ``HX-Trigger: balanceChanged``)
         instead of the desktop cell + full-page-reload ``gridRefresh``.
         The old ``#txn-cell-<id>`` target only existed in the
         CSS-hidden desktop table on /grid (and not at all on the

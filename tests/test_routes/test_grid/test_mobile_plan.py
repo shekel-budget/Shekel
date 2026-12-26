@@ -736,7 +736,7 @@ class TestMobileJumpToPeriod:
 
 
 class TestTheMobileSummaryRefusesAnotherOwnersPaycheck:
-    """``/grid/this-period-summary`` answers only for the requester's own periods.
+    """``/grid/phone`` answers only for the requester's own periods.
 
     **This class did not exist until plan step C2-f2b, and the endpoint's IDOR
     guard had no direct test at all** -- which is exactly why it is here, since
@@ -772,7 +772,7 @@ class TestTheMobileSummaryRefusesAnotherOwnersPaycheck:
                 "test proves nothing"
             )
         resp = auth_client.get(
-            f"/grid/this-period-summary?period_id={foreign.id}",
+            f"/grid/phone?period_id={foreign.id}",
         )
         assert resp.status_code == 204
         assert resp.data == b"", (
@@ -789,6 +789,6 @@ class TestTheMobileSummaryRefusesAnotherOwnersPaycheck:
         The project's security response rule, on the one endpoint whose answer
         to both is a swap-nothing ``204`` rather than a ``404``.
         """
-        resp = auth_client.get("/grid/this-period-summary?period_id=99999999")
+        resp = auth_client.get("/grid/phone?period_id=99999999")
         assert resp.status_code == 204
         assert resp.data == b""

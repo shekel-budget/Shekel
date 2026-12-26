@@ -155,7 +155,7 @@ def _build_partial_context(
     accounts = owner_accounts(owner_id)
     entry_sums = build_entry_sums_dict(transactions, budgets, accounts)
     # Pre-render context for the inline envelope entries list -- see
-    # app/routes/grid/_rows.py::_build_entry_maps for the rate-limit
+    # app/routes/grid/_rows.py::_build_entry_lists for the rate-limit
     # rationale.  Companion shares the macro with owner mobile
     # (mobile-first v3 plan Commit 13), so it needs the same context shape.
     #

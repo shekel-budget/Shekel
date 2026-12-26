@@ -335,9 +335,9 @@ class TestTheTransferDoorsServeTheLeg:
 
         The card's Mark Paid form posts ``render=mobile_card`` and its tab
         prefix; the response is one card (``card-tp-xfer-<id>-<account>``)
-        drawn settled, with ``HX-Trigger: mobileCardSettled`` so the This
-        Period summary blocks its self-refresh -- the transaction card's
-        shape, on the leg's door.
+        drawn settled, with ``HX-Trigger: balanceChanged`` so the page draws
+        its other figures again (step#4866) -- the transaction card's shape,
+        on the leg's door.
         """
         with app.app_context():
             savings = _create_savings(seed_user)
@@ -359,7 +359,7 @@ class TestTheTransferDoorsServeTheLeg:
         assert f'data-mobile-leg="{xfer_id}-{checking_id}"' in html
         assert "badge-done" in html
         assert "Mark Paid" not in html
-        assert resp.headers.get("HX-Trigger") == "mobileCardSettled"
+        assert resp.headers.get("HX-Trigger") == "balanceChanged"
 
     def test_a_refused_mobile_mark_paid_on_a_cancelled_leg_keeps_the_cards_id(
         self, app, auth_client, seed_user, seed_periods_today,

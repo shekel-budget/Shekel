@@ -1,0 +1,34 @@
+{# What a phone shows, drawn again after a change -- the HTMX answer of
+   ``grid.phone_figures`` (step#4866).
+
+   The page (``_mobile_this_period.html``, ``_mobile_plan.html``) and this
+   answer draw each figure by the same partials and macros, over the one
+   context ``routes/grid/_figures._phone_figures`` builds for both.
+
+   The Plan tab's body is the answer proper, swapped into ``#mobile-plan``.
+   The rest goes to its place by its id: This Period's summary, its two
+   section totals, and each card's heading and detail.  NEVER a whole card:
+   one may be open, with a purchase half typed in it, and a card's own
+   buttons and purchase list are redrawn by what is pressed in it.
+
+   Expected context: ``_phone_figures``'s own, and
+     period *                -- the DerivedPeriod This Period shows.
+     income_row_keys *       -- its RowKeys, as the page lists them.
+     expense_row_keys *
+     matched_by_row_period * -- the items each one draws there.
+#}
+{% from "grid/_grid_row_macros.html" import card_detail, card_heading, section_total %}
+{% include "grid/_mobile_plan.html" %}
+{% set oob = true %}
+{% include "grid/_mobile_tp_summary.html" %}
+{% set col = columns.get(period.period_id) %}
+{% if col is not none %}
+{{ section_total('income', period.period_id, col.income, oob=true) }}
+{{ section_total('expense', period.period_id, col.expense, oob=true) }}
+{% endif %}
+{% for rk in income_row_keys + expense_row_keys %}
+{% for txn in matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id), []) %}
+{{ card_heading(rk, txn, entry_sums, budgets, settled, payment_notes, 'tp', oob=true) }}
+{{ card_detail(txn, entry_sums, payment_notes, 'tp', oob=true) }}
+{% endfor %}
+{% endfor %}

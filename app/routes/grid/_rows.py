@@ -3,12 +3,11 @@ Shekel Budget App -- Grid route package: the rows of a window, and the Plan tab'
 
 What turns the items a request loaded (:mod:`~app.routes.grid._items`) into what a
 template lists: the row keys and matched items of a window
-(:func:`_build_grid_row_data`), the envelope cards' two maps (:func:`_build_entry_maps`)
-and the phone's Plan tab (:func:`_build_plan_view`).
+(:func:`_build_grid_row_data`), the envelope cards' purchase lists
+(:func:`_build_entry_lists`) and the phone's Plan tab (:func:`_build_plan_view`).
 
-Moved whole out of :mod:`~app.routes.grid.page` at step#4866, whose read of a phone's
-figures (:mod:`~app.routes.grid.partials`) draws from the builders the page draws from,
-so what a phone shows after a change is what the page would show if it were loaded again.
+Moved out of :mod:`~app.routes.grid.page` at step#4866, whose read of a phone's figures
+(:mod:`~app.routes.grid.partials`) draws from the builders the page draws from.
 """
 
 from typing import NamedTuple
@@ -20,7 +19,6 @@ from app.services import grid_view_service
 from app.services.entry_service import (
     PurchaseList,
     build_entry_lists_dict,
-    build_entry_sums_dict,
 )
 from app.services.grid_view_service import RowKey
 from app.services.transfer_legs import PlanItem
@@ -56,9 +54,8 @@ class _GridRowData(NamedTuple):
     ``R0914`` local-count threshold and names each value at the call
     site.
 
-    **The two ENTRY maps left at pay-calendar plan step C4-a-3** for
-    :func:`_build_entry_maps`, which :func:`index` alone calls; the whole
-    argument for the move is stated there rather than four times over.
+    **No purchase list is among them** (pay-calendar plan step C4-a-3):
+    :func:`_build_entry_lists` builds those for the page alone.
 
     Attributes:
         income_row_keys: Ordered income-section row keys for the row
@@ -165,97 +162,58 @@ def _drawn_items(
     return [item for cell in matched_by_row_period.values() for item in cell]
 
 
-class _GridEntryMaps(NamedTuple):
-    """What the grid's ENVELOPE cards render their purchase lists from.
-
-    Attributes:
-        entry_sums: ``{txn_id -> sums}``, the cell template's
-            "spent / budget" progress aggregate.
-        entry_lists: ``{txn_id -> its PurchaseList}``, the inline mobile
-            entries list per envelope card, rendered server-side to avoid
-            per-card HTMX fan-out.
-    """
-
-    entry_sums: dict[int, dict]
-    entry_lists: dict[int, PurchaseList]
-
-
-def _build_entry_maps(
+def _build_entry_lists(
     transactions, budgets, all_periods, owner,
-) -> _GridEntryMaps:
-    """Build the two ENVELOPE maps, and the paycheck spans one of them needs.
+) -> dict[int, PurchaseList]:
+    """Build the purchase list each ENVELOPE card opens onto, for the page.
 
-    **They were built inside :func:`_build_grid_row_data` until pay-calendar
-    plan step C4-a-3**, which is the whole of that step's five-argument fork.
-    That helper runs TWICE per render and :func:`_build_plan_view` DISCARDS
-    both maps it returns -- it publishes six ``plan_*`` keys and neither is
-    one of them, while its own docstring had claimed since the tab was built
-    that no entry data was computed for it.  So the fork's answer was a
-    DELETION rather than a move (ruling **R-PC35**): nothing gained an
-    argument, ``_GridRowData`` lost two fields, and that helper and
-    ``_build_plan_view`` each lost ``budgets``.
+    Called once, by :func:`~app.routes.grid.page.index`: the phone's read draws no purchase
+    list, since each is redrawn by the purchase saved in it and may hold what the owner is
+    typing (step#4866).
 
-    **It is a FUNCTION rather than two calls written into**
-    :func:`index`'s ``render_template`` **arguments**, and an adversarial
-    review of this step measured why (2026-08-31): naming those two results
-    as locals there takes :func:`index` to ``R0914`` at 16/15, so leaving
-    them inline would have been load-bearing rather than stylistic -- a
-    quieter way past a ceiling than the scoped disable this step refused,
-    because a disable is greppable and an inlined producer call is not.  One
-    named value costs one local, which is what ``period_spans`` cost before
-    it moved in here beside its only consumer.
+    Drawn on the server rather than by each card asking for its own
+    (``hx-trigger="load"``): with 6 paychecks and about 10 envelopes in each, one page sent
+    some 60 requests, past the ``RATELIMIT_DEFAULT`` ceiling of "30 per minute", and the
+    cards over it stuck on the loading spinner.
 
     Args:
         transactions: Every item the page loaded, rows and transfer sides
             alike (finding#2050) -- NOT the visible-window slice.  A
-            side holds no purchase and tracks none, so neither map holds one.
-            The mobile card macro indexes these maps by ``txn.id``
-            for any row it draws, and narrowing them to the rendered window
-            is a behaviour question this leaf does not open (R-PC35's own
+            side holds no purchase and tracks none, so the map holds none.
+            The mobile card macro indexes it by ``txn.id``
+            for any row it draws, and narrowing it to the rendered window
+            is a behaviour question plan step C4-a-3 did not open (R-PC35's own
             rejected list).
         budgets: The page's ONE ``{transaction_id: amount}`` map.
         all_periods: The window *transactions* was LOADED by --
-            ``ctx.all_periods``, the same value :func:`~app.routes.grid._items.load_grid_items`
-            scopes its ``pay_period_id IN (...)`` with, read one field by both
-            so the span map below cannot cover fewer paychecks than the rows
-            it is handed.  Passing the visible slice instead would be a
-            ``KeyError`` on a live render, which is why the two reads sit in
-            one function rather than being resolved apart.
-        owner: ``ctx.owner_accounts`` -- the owner's accounts, from which
+            the pass's ``reported_periods()``, the value
+            :func:`~app.routes.grid._figures._read_figures` scopes the load with, so the span
+            map below cannot cover fewer paychecks than the rows it is handed.  Passing the
+            visible slice instead would be a ``KeyError`` on a live render.  The spans are
+            what the out-of-period purchase warning is judged against, keyed the way a row
+            names its paycheck.
+        owner: The owner's accounts, from which
             each envelope's add-purchase picker and CC tick are derived (plan
             step ``credit_card:CC-5-2``, task#3232), and which say what is on
             a card.
 
     Returns:
-        The :class:`_GridEntryMaps` for this render.
+        ``{txn_id -> its PurchaseList}``.
     """
-    return _GridEntryMaps(
-        entry_sums=build_entry_sums_dict(transactions, budgets, owner),
-        # Pre-render context for the inline mobile entries list on envelope
-        # cards.  Computed server-side rather than via per-card HTMX
-        # ``hx-trigger="load"`` fan-out to keep one grid page load from
-        # blowing past the ``RATELIMIT_DEFAULT`` ceiling of "30 per minute"
-        # on the entries endpoint -- with 6 visible periods and ~10 envelope
-        # templates each, the lazy-load shape generated ~60 parallel GETs
-        # and the over-limit cards stuck on the loading spinner forever.
-        #
-        # The SPANS the out-of-period purchase warning is judged against
-        # (plan step C4-a-3), keyed the way a row names its paycheck.  They
-        # are DERIVED, where the warning read the stored ``end_date`` plan
-        # step C4-c dropped.
-        entry_lists=build_entry_lists_dict(
-            transactions, budgets,
-            {period.period_id: period for period in all_periods},
-            owner,
-            # The OWNER is looking: the grid is owner-only, so its purchase
-            # lists name the owner's bank lines (plan step
-            # ``credit_card:CC-5-4a-5``).
-            current_user.id,
-        ),
+    return build_entry_lists_dict(
+        transactions, budgets,
+        {period.period_id: period for period in all_periods},
+        owner,
+        # The OWNER is looking: the grid is owner-only, so its purchase
+        # lists name the owner's bank lines (plan step
+        # ``credit_card:CC-5-4a-5``).
+        current_user.id,
     )
 
 
-def _build_plan_view(ctx, all_transactions, grid_view, all_categories):
+def _build_plan_view(
+    balance_ctx, current_period, all_transactions, grid_view, all_categories,
+):
     """Build the read-only "Plan" tab context window.
 
     The Plan tab on the mobile grid answers "what does the next half-
@@ -265,22 +223,16 @@ def _build_plan_view(ctx, all_transactions, grid_view, all_categories):
     slice anchored at ``current_period`` and walking forward far enough to
     cover :data:`PLAN_WINDOW_MONTHS` months of the OWNER's paychecks.
 
-    **No entry sums or entry lists are computed, and that sentence became
-    TRUE at pay-calendar plan step C4-a-3** -- Plan renders future periods
-    read-only and envelope entries are by design a current / past concept.
-    It stood here while :func:`_build_grid_row_data` built both maps over
-    every loaded row on this call as well, and returned them into a
-    ``row_data`` this function drops on the floor: the claim described the
-    OUTPUT and the work was done anyway.  Both builds now live at
-    :func:`index`, the one caller that renders them, which is also why this
-    function no longer takes the ``budgets`` map it only ever forwarded.
+    **No entry sums or entry lists are computed** (pay-calendar plan step
+    C4-a-3): Plan renders future periods read-only and envelope entries are
+    by design a current / past concept.
 
     Args:
-        ctx: The :class:`_GridContext` for this request.  Supplies
-            ``current_period`` (the plan window's anchor) and, through
-            ``balance_ctx``, the pass's own pay calendar -- the same memoized
-            derivation the visible window was cut from, so Plan and This Period
-            are two views of one schedule rather than two reads of the table.
+        balance_ctx: The request's read pass, for its own pay calendar -- the
+            same memoized derivation the visible window was cut from, so Plan
+            and This Period are two views of one schedule rather than two
+            reads of the table.
+        current_period: The paycheck the owner is in, the plan window's anchor.
         all_transactions: The items (rows and legs) already loaded by
             :func:`~app.routes.grid._items.load_grid_items`.  Re-used here instead of
             re-querying; ``_build_grid_row_data`` filters by visible
@@ -296,8 +248,8 @@ def _build_plan_view(ctx, all_transactions, grid_view, all_categories):
             transactions still render.
 
     Returns:
-        Dict with six ``plan_*`` keys ready to splice into the
-        ``render_template`` kwargs of :func:`index`:
+        Dict with six ``plan_*`` keys, spliced into the phone's context by
+        :func:`~app.routes.grid._figures._phone_figures`:
 
           - ``plan_periods``: a
             :class:`~app.services.pay_calendar.PeriodWindow` starting at
@@ -318,7 +270,7 @@ def _build_plan_view(ctx, all_transactions, grid_view, all_categories):
             visible one -- the Plan tab reaches periods the grid may not
             show).
     """
-    calendar = ctx.balance_ctx.calendar()
+    calendar = balance_ctx.calendar()
     # How many of THIS owner's paychecks land inside the plan span (plan step
     # R-F17), where a hardcoded 13 stood for "six months, biweekly".
     #
@@ -336,7 +288,7 @@ def _build_plan_view(ctx, all_transactions, grid_view, all_categories):
         calendar.cadence.paychecks_within(PLAN_WINDOW_MONTHS), 1,
     )
     plan_periods = calendar.window(
-        ctx.current_period.period_index, plan_window,
+        current_period.period_index, plan_window,
     )
 
     # The tab opens no card, so a cancelled item drawn here could not be

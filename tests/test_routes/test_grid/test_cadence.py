@@ -113,9 +113,9 @@ class TestGridInterestAccrual:
     ):
         """The mobile This-Period summary refresh shows the Interest bar (HYSA).
 
-        The self-refreshing mobile summary endpoint must reproduce the
+        The phone's read after a change must reproduce the
         interest accrual (it reads the same seam view the full render does),
-        so a mobile mark-paid that fires ``mobileCardSettled`` keeps the
+        so a mobile mark-paid that fires ``balanceChanged`` keeps the
         Interest bar instead of reverting to the cash-flow view.
         """
         hysa = create_hysa_account(
@@ -123,7 +123,7 @@ class TestGridInterestAccrual:
         )
         current = current_pay_period(seed_user["user"].id)
         resp = auth_client.get(
-            f"/grid/this-period-summary?period_id={current.id}"
+            f"/grid/phone?period_id={current.id}"
             f"&account_id={hysa.id}",
         )
         assert resp.status_code == 200
@@ -135,7 +135,7 @@ class TestGridInterestAccrual:
         """The mobile This-Period summary refresh shows no Interest bar (PLAIN)."""
         current = current_pay_period(seed_user["user"].id)
         resp = auth_client.get(
-            f"/grid/this-period-summary?period_id={current.id}",
+            f"/grid/phone?period_id={current.id}",
         )
         assert resp.status_code == 200
         assert b"modelled-accrual-row" not in resp.data

@@ -468,7 +468,6 @@ def _the_windows_are_all_there(named, world, job):
     lists = f"accounts/{world.checking}/statements"
     for path, windows in {
         "grid": {f"on-{account}" for account in (world.checking, world.savings)},
-        "grid/this-period-summary": paychecks,
         "analytics/calendar": months | years,
         "analytics/income-statement": paychecks | months | years,
         "analytics/spending": months,

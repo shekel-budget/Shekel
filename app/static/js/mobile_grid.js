@@ -151,10 +151,12 @@
     });
 
     // A phone on its side is wide enough for the table, and a change
-    // draws again only what is on the screen, so the other layout still
-    // says what it was loaded with: turned after a change, the page is
-    // loaded again (step#4866).  The table's cells have no read of their
-    // own to send instead.  With nothing changed, turning does nothing.
+    // leaves the layout that is hidden partly as it was loaded: the
+    // cards are not read again on a wide screen, and the table's cells
+    // have no read at all.  So once something has changed, crossing the
+    // breakpoint loads the page again (step#4866), a computer's window
+    // made narrow as a phone turned.  With nothing changed, it does
+    // nothing.
     narrow.addEventListener('change', function() {
         if (changed) window.location.reload();
     });

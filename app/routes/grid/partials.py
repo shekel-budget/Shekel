@@ -306,13 +306,14 @@ def phone_figures():
     A phone draws one item in several places: its card, the totals of its paycheck, its line on
     the Plan tab and every later balance there.  This answers with all of them at once, from
     the one builder ``GET /grid`` draws them from
-    (:func:`~app.routes.grid._figures._phone_figures`), so no two of them can disagree and what
-    is on the screen is what loading the page again would show (step#4866).
+    (:func:`~app.routes.grid._figures._phone_figures`), so no two of them can disagree and each
+    is what loading the page again would show (step#4866).
 
     ``#phone-read`` (``grid/_mobile_grid.html``) asks for it on every ``balanceChanged`` below
     768 px.  The Plan tab's body is the answer proper; the rest goes to its place by its id.
     The purchase lists, the forms and the buttons are not in it, since a card may be open with
-    a purchase half typed (``grid/_phone_figures.html``).
+    a purchase half typed: one changed from outside its card waits for a reload
+    (``grid/_phone_figures.html``).
 
     Query parameters: ``period_id``, the paycheck This Period shows; ``account_id``, the
     balance line's account, as on the page.  By id and never by ``offset``, which counts from

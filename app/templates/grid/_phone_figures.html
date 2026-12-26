@@ -8,8 +8,10 @@
    The Plan tab's body is the answer proper, swapped into ``#mobile-plan``.
    The rest goes to its place by its id: This Period's summary, its two
    section totals, and each card's heading and detail.  NEVER a whole card:
-   one may be open, with a purchase half typed in it, and a card's own
-   buttons and purchase list are redrawn by what is pressed in it.
+   one may be open, with a purchase half typed in it.  So a card's buttons
+   and purchase list are redrawn by what is pressed in that card alone: what
+   another window or another person changed there waits for a reload
+   (step#7156 is the window that follows a typed balance).
 
    Expected context: ``_phone_figures``'s own, and
      period *                -- the DerivedPeriod This Period shows.

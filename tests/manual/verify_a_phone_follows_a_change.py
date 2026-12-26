@@ -61,11 +61,14 @@ SETTLED_MS = 1200
 #: Longer than a card, a Plan paycheck or a tab takes to open.
 OPENED_MS = 500
 
-#: What each place says of the money.  A progress bar says its width too.
+#: What each place says of the money.  A progress bar says its width too, and a table's cell
+#: what a screen reader is told it is, "Paid" or "Projected": the button of an unpaid one draws
+#: a tick, as a paid one's words do.
 _READ = """() => {
     const says = (all) => Array.from(document.querySelectorAll(all)).map((e) => [
         e.textContent.replace(/\\s+/g, ' ').trim(),
         ...Array.from(e.querySelectorAll('.progress-bar'), (bar) => bar.style.width),
+        ...Array.from(e.querySelectorAll('.txn-open'), (cell) => cell.ariaLabel),
     ].join(' '));
     return {
         header: says('#anchor-cell'),
@@ -315,9 +318,9 @@ def _edit_the_purchase(grid: Grid, world: World) -> None:
 
 
 def _delete_the_purchase(grid: Grid, world: World) -> None:
-    """Press the X beside the one purchase of Groceries, and say yes."""
-    grid.page.once("dialog", lambda dialog: dialog.accept())
+    """Press the X beside the one purchase of Groceries, and Confirm in the app's own window."""
     grid.tap(f"#entry-list-tp-{world.groceries.id} button[hx-delete]")
+    grid.tap("#confirmModalYes")
     grid.settle()
 
 
@@ -334,20 +337,22 @@ class TestEveryPlaceFollowsAChange:
         assert phone.sent.count("GET /grid/phone") == 1
         phone.says_what_a_reload_says(_ON_A_PHONE)
 
-    @pytest.mark.parametrize(("change", "says"), [
-        (lambda grid, world: _buy(grid, world.groceries, "230.00"), "$230 / $200"),
-        (lambda grid, world: _buy(grid, world.groceries, "20.00", on_the_card=True), "$50 / $200"),
-        (_edit_the_purchase, "$80 / $200"),
-        (_delete_the_purchase, "$200"),
+    @pytest.mark.parametrize(("change", "sent", "says"), [
+        (lambda grid, world: _buy(grid, world.groceries, "230.00"),
+         "POST", "Groceries $230 / $200"),
+        (lambda grid, world: _buy(grid, world.groceries, "20.00", on_the_card=True),
+         "POST", "Groceries $50 / $200"),
+        (_edit_the_purchase, "PATCH", "Groceries $80 / $200"),
+        (_delete_the_purchase, "DELETE", "Groceries $200"),
     ], ids=["past the budget", "on the card", "edited", "deleted"])
     def test_a_purchase_in_an_open_card(
-        self, phone, world, change: Callable[[Grid, World], None], says: str,
+        self, phone, world, change: Callable[[Grid, World], None], sent: str, says: str,
     ):
         """Its card stays open, and is announced as open, whatever the read put back.
 
         Groceries holds $30.00 of its $200.00 before each but the first.
         """
-        if says != "$230 / $200":
+        if says != "Groceries $230 / $200":
             bought(world.groceries, Decimal("30.00"), display_today())
             db.session.commit()
             phone.visit()
@@ -356,7 +361,8 @@ class TestEveryPlaceFollowsAChange:
         change(phone, world)
 
         card = phone.page.locator(f'[data-mobile-txn-id="{world.groceries.id}"]')
-        assert says in " ".join(card.inner_text().split())
+        assert [press.split()[0] for press in phone.sent if not press.startswith("GET")] == [sent]
+        assert " ".join(card.inner_text().split()) == says
         assert _announced(phone, world.groceries) == "true"
         assert phone.page.locator(f"#card-expansion-tp-{world.groceries.id}").is_visible()
         phone.says_what_a_reload_says(_ON_A_PHONE)

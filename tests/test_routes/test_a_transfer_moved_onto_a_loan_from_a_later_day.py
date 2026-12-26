@@ -1,0 +1,194 @@
+"""
+Shekel Budget App -- a transfer moved onto a loan from a later day pays the loan from then
+
+Step#5218, its task#7044 (a Decision on the card).  A loan states the due dates of its own
+payment, and the amount of one that follows it.  A transfer moved onto the loan from Mar 1 still
+goes to Savings until then, so what it pays before keeps its day and its amount.  Before,
+January's and February's moved to the loan's day; and once the payment followed the loan the
+grid could not price them and did not open.
+
+Paydays are every second Friday from Nov 28, 2025.  The transfer is $300.00 from Checking to
+Savings on the 5th from Dec 5.  The loan is $10,000.00 over 60 months, its payment due on the
+15th.  Every save is made on Dec 10 and posts what its page renders.
+"""
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from app.enums import RecurrenceUnitEnum
+from app.extensions import db
+from app.services.balance_at import BalanceContext
+from app.services.obligations_aggregator import todays_price
+from tests._test_helpers import create_loan_account, rebuild_calendar
+from tests.oracles.recurrence_baseline import MONTHLY
+from tests.test_routes._coming_dates_list import listed_by
+from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
+from tests.test_routes.test_a_line_re_dated import _rows
+from tests.test_routes.test_a_transfer_move_asks_about_rows_changed_by_hand import _said
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _saved
+from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
+from tests.test_routes.test_card_repeating_row_moved import _reads
+from tests.test_routes.test_what_a_loans_start_leaves_alone import _set_payment_day
+
+_NOV_28 = date(2025, 11, 28)
+_DEC_5 = date(2025, 12, 5)
+_DEC_10 = date(2025, 12, 10)
+_JAN_5 = date(2026, 1, 5)
+_FEB_5 = date(2026, 2, 5)
+_MAR_10 = date(2026, 3, 10)
+_MAR_15 = date(2026, 3, 15)
+_FROM_MAR_1 = {"effective_from": "2026-03-01"}
+_TO_SAVINGS = [(_DEC_5, "Savings"), (_JAN_5, "Savings"), (_FEB_5, "Savings")]
+_STATED = Decimal("300.00")
+#: What the loan asks each month: 10000.00 * r / (1 - (1 + r) ** -60), r = 0.05 / 12.
+_CONTRACT = Decimal("188.71")
+
+
+@pytest.fixture(name="loan")
+def _loan(seed_user):
+    """The loan, taken out on Nov 28."""
+    rebuild_calendar(seed_user["user"].id, _NOV_28, 14, 14)
+    return create_loan_account(
+        seed_user, db.session, "Car loan", principal=Decimal("10000.00"), term=60,
+        origination_date=_NOV_28, payment_day=15,
+    )
+
+
+@pytest.fixture(name="transfer")
+def _transfer(auth_client, seed_user, loan):
+    """The transfer, moved onto the loan from Mar 1.  Today is Dec 10."""
+    transfer = _made(seed_user, "transfer", MONTHLY, _DEC_5, "300.00")
+    with _later(auth_client, _DEC_10):
+        _saved(auth_client, transfer, to_account_id=str(loan.id), **_FROM_MAR_1)
+        yield transfer
+
+
+def _into_the_loan(*days):
+    """What :func:`_due` answers for payments into the loan on *days*."""
+    return [(day, "Car loan") for day in days]
+
+
+def _in_order(transfer):
+    """The transfer's rows, the earliest due first."""
+    return sorted(_rows(transfer).values(), key=lambda row: row.due_date)
+
+
+def _due(transfer):
+    """When each of the transfer's rows is due, and the account it goes to."""
+    return [(row.due_date, row.to_account.name) for row in _in_order(transfer)]
+
+
+def _priced(transfer):
+    """What each of the transfer's rows is worth on Dec 10, the earliest due first."""
+    return [_reads(row, _DEC_10) for row in _in_order(transfer)]
+
+
+def _press(client, loan, transfer, door, **typed):
+    """Press one of the loan page's controls on *transfer*."""
+    response = client.post(
+        f"/accounts/{loan.id}/loan/payments/{transfer.id}/{door}", data=typed,
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    db.session.expire_all()
+
+
+class TestItsDates:
+    """The loan's day from its first payment, and the transfer's own before."""
+
+    def test_what_goes_to_savings_keeps_its_day(self, transfer):
+        """Feb 5 is the last into Savings, and Mar 15 the first into the loan."""
+        assert _due(transfer) == _TO_SAVINGS + _into_the_loan(
+            _MAR_15, date(2026, 4, 15), date(2026, 5, 15),
+        )
+
+    def test_the_edit_page_lists_them_before_the_save(self, auth_client, seed_user, loan):
+        """The list shows what the save then leaves."""
+        transfer = _made(seed_user, "transfer", MONTHLY, _DEC_5, "300.00")
+        with _later(auth_client, _DEC_10):
+            listing = listed_by(
+                auth_client, transfer, to_account_id=str(loan.id), **_FROM_MAR_1,
+            )
+
+        assert [one.due_after for one in listing.still_due][:5] == [
+            _DEC_5, _JAN_5, _FEB_5, _MAR_15, date(2026, 4, 15),
+        ]
+
+    def test_the_loans_day_changed_while_the_move_waits(self, auth_client, loan, transfer):
+        """Its payments follow the loan to the 20th, and the ones into Savings stay."""
+        _set_payment_day(auth_client, loan, 20)
+
+        assert _due(transfer) == _TO_SAVINGS + _into_the_loan(
+            date(2026, 3, 20), date(2026, 4, 20), date(2026, 5, 20),
+        )
+
+    def test_made_every_paycheck_while_the_move_waits(self, auth_client, transfer):
+        """The loan is paid each payday from Mar 6, and Savings as it was until then."""
+        _saved(auth_client, transfer, **_repeats(RecurrenceUnitEnum.PERIOD))
+
+        assert _due(transfer) == _TO_SAVINGS + _into_the_loan(
+            date(2026, 3, 6), date(2026, 3, 20), date(2026, 4, 3), date(2026, 4, 17),
+            date(2026, 5, 1), date(2026, 5, 15), date(2026, 5, 29),
+        )
+
+
+class TestItsAmounts:
+    """What the loan's page says of its payment is said of what goes into the loan alone."""
+
+    def test_one_set_to_follow_the_loan(self, auth_client, loan, transfer):
+        """$300.00 into Savings each month, and what the loan asks from Mar 15."""
+        _press(auth_client, loan, transfer, "track")
+
+        assert _priced(transfer) == [_STATED] * 3 + [_CONTRACT] * 3
+        assert auth_client.get("/grid").status_code == 200
+
+    def test_an_extra_on_top_of_it(self, auth_client, loan, transfer):
+        """$50.00 more to the loan each month, and none of it to Savings."""
+        _press(auth_client, loan, transfer, "settings", extra_principal="50.00")
+
+        assert _priced(transfer) == [_STATED] * 3 + [Decimal("350.00")] * 3
+
+    def test_todays_price(self, auth_client, seed_user, loan, transfer):
+        """The Recurring page's Amount: what goes to Savings today, and the loan's in March."""
+        _press(auth_client, loan, transfer, "track")
+
+        assert [
+            todays_price(
+                [transfer], BalanceContext.build(seed_user["user"].id, as_of=day),
+            )[transfer].amount
+            for day in (_DEC_10, _MAR_10)
+        ] == [_STATED, _CONTRACT]
+
+    def test_the_loans_page_names_its_first_payment(self, auth_client, loan, transfer):
+        """The next payment into the loan is Mar 15's, not January's into Savings."""
+        page = auth_client.get(f"/accounts/{loan.id}/loan").data.decode()
+
+        assert transfer.name in page
+        assert "next payment, Mar 15" in page
+
+
+def test_onto_a_loan_taken_out_after_an_unpaid_one(auth_client, seed_user):
+    """Dec 5's is unpaid on Dec 14, and the loan began Dec 8 owing what it owed then.
+
+    With no day typed Dec 5's would be paid into the loan, so the save is refused and names it.
+    From Mar 1 it stays in Savings.
+    """
+    rebuild_calendar(seed_user["user"].id, _NOV_28, 14, 14)
+    loan = create_loan_account(
+        seed_user, db.session, "Car loan", principal=Decimal("10000.00"), term=60,
+        origination_date=date(2025, 12, 8), payment_day=15,
+    )
+    transfer = _made(seed_user, "transfer", MONTHLY, _DEC_5, "300.00")
+    with _later(auth_client, date(2025, 12, 14)):
+        page = _said(_edit(auth_client, transfer, to_account_id=str(loan.id)))
+        assert (
+            'This change cannot be saved: "Rent" is still projected and due 2025-12-05, '
+            "and Car loan's books open 2025-12-08."
+        ) in page
+        assert {name for _day, name in _due(transfer)} == {"Savings"}
+
+        _saved(auth_client, transfer, to_account_id=str(loan.id), **_FROM_MAR_1)
+
+    assert _due(transfer)[:4] == _TO_SAVINGS + _into_the_loan(_MAR_15)

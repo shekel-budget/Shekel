@@ -150,11 +150,13 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from app.models.account import Account
 from app.models.recurrence_rule import RecurrenceRule
 from app.models.transfer_template import TransferTemplate
 from app.services.account_projection import pays_a_card
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import is_card_payment_definition
+from app.services.definition_accounts import accounts_of
 from app.services.obligations_aggregator import (
     RecurringTemplate,
     TodaysPrice,
@@ -182,6 +184,7 @@ from app.services.recurring_definition import (
     read_definition,
     resolved_definition,
 )
+from app.services.recurring_transfer_query import endpoints
 from app.utils.money import round_money
 
 _HUNDRED = Decimal("100")
@@ -238,17 +241,11 @@ class RecurringRow:
             paycheck -- before the first saved payday, that first paycheck
             (**R-SAL79**) -- a loan payment amount rule 4's figure, its
             standing extra included, and every other definition its price
-            series as of the day.  The template read ``default_amount``
-            itself until plan step salary:X-av-2 (rulings **R-SAL71** and
-            **R-SAL73**), and this field read it for every definition but a
-            salary one until plan step X-bp: the NEWEST stated price, so a
-            scheduled rise showed before it took effect.
-        pays_a_card: True for a transfer definition whose money goes into a
-            card (:func:`~app.services.account_projection.pays_a_card`): its
-            Amount and monthly figure stand (a payment the card works out has
-            none, task#3700), and it is in no subtotal, share or band
-            figure, because the card's bills it pays are (ruling#3527).
-            False for every other row.
+            series as of the day (rulings **R-SAL71** and **R-SAL73**), so a
+            scheduled rise shows once it takes effect.
+        between: The two accounts a transfer moves money between on the read pass's day,
+            source first, as *amount* is that day's price (step#5218); ``None`` for every
+            other row.
     """
 
     template: RecurringTemplate
@@ -257,7 +254,17 @@ class RecurringRow:
     next_date: date | None
     share_pct: Decimal | None
     amount: Decimal
-    pays_a_card: bool
+    between: tuple[Account, Account] | None
+
+    @property
+    def pays_a_card(self) -> bool:
+        """Whether it is a transfer whose money goes into a card.
+
+        Its Amount and monthly figure stand (a payment the card works out has none,
+        task#3700), and it is in no subtotal, share or band figure, because the card's bills
+        it pays are (ruling#3527).
+        """
+        return _goes_into_a_card(self.between)
 
     @property
     def goes_with_its_card(self) -> bool:
@@ -463,7 +470,8 @@ def next_placement(
         own_day: The definition's bill due on its own day, or ``None``
             (:func:`~app.services.own_day_bills.due_on_their_own_day`, asked
             for every definition the caller shows at once).
-        as_of: The surface's display boundary -- the read pass's ``as_of``.
+        as_of: The surface's display boundary -- the read pass's ``as_of``, or for a
+            loan's page the first day from then that the payment is the loan's (step#5218).
 
     Returns:
         ``(period, due)`` for the next one on or after *as_of* -- the
@@ -471,9 +479,16 @@ def next_placement(
         ``None`` when nothing more is due.
     """
     scheduled = _next_scheduled(rule, reading, as_of)
-    if own_day is not None and (scheduled is None or own_day.due < scheduled[1]):
+    if own_day is not None and own_day.due >= as_of and (
+        scheduled is None or own_day.due < scheduled[1]
+    ):
         return own_day.paycheck, own_day.due
     return scheduled
+
+
+def _goes_into_a_card(between: tuple[Account, Account] | None) -> bool:
+    """Whether *between*, a transfer's two accounts or ``None``, ends in a card."""
+    return between is not None and pays_a_card(between[1])
 
 
 def _next_scheduled(
@@ -544,8 +559,7 @@ class _PreparedRow:
             pass, or ``None`` exactly when *rule* is -- the two are set and
             cleared together, so a row cannot be described from a reading of a
             rule it does not have.
-        pays_a_card: Whether it is a transfer definition into a card, which
-            no total counts (:attr:`RecurringRow.pays_a_card`).
+        between: See :attr:`RecurringRow.between`.
     """
 
     template: RecurringTemplate
@@ -554,7 +568,7 @@ class _PreparedRow:
     rule: RecurrenceRule | None
     reading: RuleReading | None
     own_day: OwnDayBill | None
-    pays_a_card: bool
+    between: tuple[Account, Account] | None
 
     @property
     def resolved(self) -> ResolvedRecurrence | None:
@@ -766,21 +780,20 @@ def _build_section(
             None if reading is None
             else monthly_or_none(template, reading, price, own_day, ctx)
         )
-        # Only a transfer definition names an account its money goes to; an
-        # income or expense definition never pays a card.
-        pays = isinstance(template, TransferTemplate) and pays_a_card(
-            template.newest_to_account,
-        )
-        prepared.append(_PreparedRow(
+        item = _PreparedRow(
             template=template,
             price=price,
             monthly_full=monthly_full,
             rule=template_rule(template),
             reading=reading,
             own_day=own_day,
-            pays_a_card=pays,
-        ))
-        if monthly_full is not None and not pays:
+            between=(
+                endpoints(accounts_of(template).on(ctx.as_of))
+                if isinstance(template, TransferTemplate) else None
+            ),
+        )
+        prepared.append(item)
+        if monthly_full is not None and not _goes_into_a_card(item.between):
             section_total_full += monthly_full
 
     rows = [
@@ -790,11 +803,11 @@ def _build_section(
             recurrence=described(item.rule, item.resolved),
             next_date=_next_date(item, ctx.as_of),
             share_pct=_share_pct(
-                None if item.pays_a_card else item.monthly_full,
+                None if _goes_into_a_card(item.between) else item.monthly_full,
                 section_total_full,
             ),
             amount=item.price.amount,
-            pays_a_card=item.pays_a_card,
+            between=item.between,
         )
         for item in prepared
     ]

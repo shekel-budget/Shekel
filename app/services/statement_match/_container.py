@@ -47,6 +47,7 @@ from app.services import (
 )
 from app.services.card_item_row import item_row_for
 from app.services.cash_ledger import books_hold, required_books_start
+from app.services.definition_accounts import accounts_of
 from app.services.one_off import (
     OneOffToPlace,
     another_row_answers,
@@ -582,7 +583,9 @@ def _placed_or_held(
             f"paycheck.  Reload the page and pick another place.  Nothing "
             f"was changed."
         )
-    _reject_before_the_envelopes_books(definition.newest_account_id, act)
+    _reject_before_the_envelopes_books(
+        accounts_of(definition).on(period.start_date).account_id, act,
+    )
     return place_row_of(definition, period, scenario_id=scenario_id), True
 
 

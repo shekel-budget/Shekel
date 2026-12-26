@@ -147,6 +147,7 @@ from app.services.cash_ledger import (
     stated_prices,
     transfer_definition_rule,
 )
+from app.services.definition_accounts import accounts_of
 from app.services.own_day_bills import (
     OwnDayBill,
     due_on_their_own_day,
@@ -423,7 +424,9 @@ def _definition_prices(
         rule: [] for rule in _TODAYS_PRICE_BY_RULE
     }
     for template in templates:
-        by_rule[transfer_definition_rule(template)].append(template)
+        by_rule[transfer_definition_rule(
+            template, accounts_of(template).on(ctx.as_of).to_account_id,
+        )].append(template)
     prices: dict[RecurringTemplate, TodaysPrice] = {}
     for rule, arm in _TODAYS_PRICE_BY_RULE.items():
         prices.update(arm(by_rule[rule], ctx))
@@ -498,7 +501,7 @@ def _loan_payments_today(
             template=template,
             due_date=ctx.as_of,
             period_start=ctx.as_of,
-            to_account_id=template.newest_to_account_id,
+            to_account_id=accounts_of(template).on(ctx.as_of).to_account_id,
             series_number=None,
         ): _price_subject(template, ctx)
         for template in templates

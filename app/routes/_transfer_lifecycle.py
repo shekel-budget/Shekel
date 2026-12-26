@@ -59,7 +59,11 @@ from app.routes._standing_payment import (
 )
 from app.routes._unarchive_act import unarchive_definition
 from app.services import transfer_service
+from app.services.account_use import is_on_it_from_now
+from app.services.balance_at import BalanceContext
+from app.services.definition_accounts import accounts_of, accounts_on
 from app.utils.balance_predicates import is_projected_clause
+from app.utils.dates import display_today
 
 #: The refusal of an unarchive while an account the transfer moves money
 #: between is archived (task#3697).  Formatted with the transfer's name,
@@ -73,6 +77,12 @@ UNARCHIVE_NEEDS_ITS_ACCOUNTS = (
     "Nothing was unarchived: '{transfer}' moves money from '{source}' to "
     "'{destination}', and {archived} {verb} archived. Unarchive {archived} "
     "first."
+)
+
+#: The same, of an account *transfer* was on before the ones it names now.
+UNARCHIVE_NEEDS_ITS_EARLIER_ACCOUNTS = (
+    "Nothing was unarchived: '{transfer}' still has transfers into or out of "
+    "{archived}, which {verb} archived. Unarchive {archived} first."
 )
 
 
@@ -199,8 +209,9 @@ def unarchive_transfer_definition(
     (:func:`~app.routes._unarchive_act.unarchive_definition`, task#6143).
 
     **Refused first while either account is archived**
-    (:func:`_archived_endpoint_refusal`).  Then the transfers the archive hid come
-    back, less any the books now drop.  Then --
+    (:func:`_archived_endpoint_refusal`), or an account it was on earlier is and money
+    would still move there (:func:`_restore_through_the_service`).  Then the transfers the
+    archive hid come back, less any the books now drop.  Then --
     BEFORE anything generates from it -- it re-derives the standing payment
     of the loan it pays into (ruling **R-R85**): the restored definition is
     that payment once more, or newly if it is older than the live one, and
@@ -240,19 +251,79 @@ def unarchive_transfer_definition(
 
     return unarchive_definition(
         template, ctx,
-        restore=_restore_through_the_service,
+        restore=lambda transfers: _restore_through_the_service(
+            template, transfers, ctx,
+        ),
         bring_into_line=lambda: _settle_the_loan_then_maintain(template, ctx),
     )
 
 
-def _restore_through_the_service(transfers: list[Transfer]) -> None:
+def _restore_through_the_service(
+    template: TransferTemplate, transfers: list[Transfer], ctx: StaleConflictContext,
+) -> Response | None:
     """Restore each of *transfers* by the transfer service, which every write goes through.
 
+    Refused, before one is restored, while an account *template* was on earlier is archived
+    and money would still move there (:func:`_archived_where_it_still_pays`).
+
     Args:
+        template: Their definition, set active and flushed.
         transfers: The hidden transfers an unarchive brings back.
+        ctx: The door's stale-race context, for its redirect.
+
+    Returns:
+        ``None``, or the refusal redirect, the session rolled back and
+        :data:`UNARCHIVE_NEEDS_ITS_EARLIER_ACCOUNTS` flashed.
     """
+    archived = _archived_where_it_still_pays(template, transfers)
+    if archived:
+        sentence = UNARCHIVE_NEEDS_ITS_EARLIER_ACCOUNTS.format(
+            transfer=template.name,
+            archived=" and ".join(f"'{account.name}'" for account in archived),
+            verb="is" if len(archived) == 1 else "are",
+        )
+        db.session.rollback()
+        flash(sentence, "warning")
+        return ctx.redirect.to_response()
     for xfer in transfers:
         transfer_service.restore_transfer(xfer.id, current_user.id)
+    return None
+
+
+def _archived_where_it_still_pays(
+    template: TransferTemplate, transfers: list[Transfer],
+) -> list[Account]:
+    """Return the archived accounts *template* would still move money in, once unarchived.
+
+    A transfer moved to another account from a later date pays the account it leaves until
+    then (step#5218), and an unpaid one can sit on an account its definition has left for
+    good.  An account's archive is held up by neither while the transfer is archived.
+
+    Args:
+        template: The definition being unarchived, the accounts it names now both active.
+        transfers: The hidden transfers that would come back, each on the account it was on.
+
+    Returns:
+        The accounts, by name.  Empty when every payment to come has an active account.
+    """
+    holding = {account_id for xfer in transfers for account_id in accounts_on(xfer).ids}
+    left = {
+        account_id for _until_day, held in accounts_of(template).ended
+        for account_id in held.ids
+    }
+    archived = (
+        db.session.query(Account)
+        .filter(Account.id.in_(holding | left), Account.is_active.is_(False))
+        .order_by(Account.name)
+        .all()
+    )
+    if not archived:
+        return []
+    read, today = BalanceContext.build(current_user.id), display_today()
+    return [
+        account for account in archived
+        if account.id in holding or is_on_it_from_now(template, account.id, read, today)
+    ]
 
 
 def _settle_the_loan_then_maintain(
@@ -383,6 +454,7 @@ def destroy_transfer_definition(
 
 __all__ = [
     "UNARCHIVE_NEEDS_ITS_ACCOUNTS",
+    "UNARCHIVE_NEEDS_ITS_EARLIER_ACCOUNTS",
     "archive_transfer_definition",
     "destroy_transfer_definition",
     "remove_transfer_definition",

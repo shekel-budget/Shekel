@@ -12,7 +12,9 @@ questions, and a reader asks one of them by name:
   a planned row is written on, and which account's balance counts it.
 
 $1,200.00 of rent on the 1st, moved to Savings "from Mar 1", is on Savings, and February's,
-due Feb 1, is on Checking.
+due Feb 1, is on Checking.  **A screen that shows an item as it stands, with no bill's day in
+hand, asks for today's** (a Decision on the card), as it asks for today's price: what Checking
+must cover each month holds the rent until Mar 1.
 
 **The day is the one its schedule gives it, before a card dates it later** (a Decision on the
 card): whether it is on a card is what the answer says.  An occurrence nothing has saved is
@@ -105,6 +107,25 @@ class EndedSet(NamedTuple):
     account_id: int | None = None
     from_account_id: int | None = None
     to_account_id: int | None = None
+
+
+def pays_its_account_from(definition: object, day: date) -> date:
+    """Return the first day from *day* on that a transfer pays the account it pays now.
+
+    *day* itself, unless a move onto that account is still to come: $300.00 a month into
+    Savings, moved to a loan from Mar 1, pays the loan from Mar 1.
+
+    Args:
+        definition: See :func:`accounts_of`.
+        day: The first day asked about.
+
+    Returns:
+        The day.
+    """
+    accounts = accounts_of(definition)
+    return accounts.first_day(
+        day, lambda one: one.to_account_id == accounts.newest.to_account_id,
+    )
 
 
 def accounts_of(definition: object) -> ByDay[MoneyAccounts]:
@@ -311,22 +332,23 @@ def row_account_columns(model: type) -> tuple:
 
 
 def moves_money_in(
-    model: type[TransactionTemplate] | type[TransferTemplate], account_id: int,
+    model: type[TransactionTemplate] | type[TransferTemplate], *account_ids: int,
 ) -> ColumnElement[bool]:
-    """Return the criterion for *model*'s items with a bill on *account_id*, now or before.
+    """Return the criterion for *model*'s items with a bill on *account_ids*, now or before.
 
     Args:
         model: The kind of item.
-        account_id: The account.
+        account_ids: The accounts, one or more.
 
     Returns:
-        True of an item that is on it, and of one that was up to a day.
+        True of an item that is on one of them, and of one that was up to a day.  Which day is
+        asked of the item itself (:func:`accounts_of`).
     """
     ended = _ended_model(model)
     return or_(
-        *(column == account_id for column in newest_account_columns(model)),
+        *(column.in_(account_ids) for column in newest_account_columns(model)),
         model.ended_accounts.any(or_(*(
-            column == account_id for column in row_account_columns(ended)
+            column.in_(account_ids) for column in row_account_columns(ended)
         ))),
     )
 

@@ -40,7 +40,7 @@ from app.services.balance_at import BalanceContext
 def unarchive_definition(
     template: TransactionTemplate | TransferTemplate, ctx: StaleConflictContext,
     *,
-    restore: Callable[[list[Transaction] | list[Transfer]], None],
+    restore: Callable[[list[Transaction] | list[Transfer]], Response | None],
     bring_into_line: Callable[[], Response | None],
 ) -> tuple[int, str | None] | Response:
     """Set *template* active, restore the rows its archive hid, bring them into line, commit.
@@ -60,7 +60,8 @@ def unarchive_definition(
         template: The owner-checked definition, archived (the caller has asked; an active
             one's soft-deleted rows are its owner's own deletions).
         ctx: The door's stale-race context; a refusal redirects to its ``redirect``.
-        restore: Clears the deletion of the rows it is handed, by the kind's own writer.
+        restore: Clears the deletion of the rows it is handed, by the kind's own writer:
+            ``None``, or a refusal :class:`Response` with the session rolled back.
         bring_into_line: What the kind runs once they are back: ``None``, or a refusal
             :class:`Response` with the session rolled back.
 
@@ -89,9 +90,7 @@ def unarchive_definition(
     rows = db.session.query(model).filter(*scope.restores()).all()
     # Taken now: the pass may delete a row, which then has no id to read.
     row_ids = [row.id for row in rows]
-    restore(rows)
-
-    refused = bring_into_line()
+    refused = restore(rows) or bring_into_line()
     if refused is not None:
         return refused
     restored = db.session.query(model.id).filter(

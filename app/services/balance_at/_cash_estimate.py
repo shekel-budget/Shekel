@@ -805,7 +805,9 @@ def _is_card_payment(template: _Definition) -> bool:
     """
     return (
         isinstance(template, TransferTemplate)
-        and transfer_definition_rule(template) is AmountRule.CARD_PAYMENT
+        and transfer_definition_rule(
+            template, template.newest_to_account_id,
+        ) is AmountRule.CARD_PAYMENT
     )
 
 

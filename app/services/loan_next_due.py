@@ -21,7 +21,9 @@ in the one order they can go in.  Where the new one starts (:func:`_takes_over`)
   covers.  Monthly with Mar 1 paid, made every paycheck on Mar 20: April's days are the first
   not paid for, so it starts on Apr 10, the first payday from Apr 1;
 * **one that has not begun, and one the save moves onto the loan**, has paid the loan
-  nothing, so no day is covered and it starts on the loan's next installment.
+  nothing, so no day is covered and it starts on the loan's next installment;
+* **neither starts before the transfer pays the loan** (step#5218): what goes to another
+  account until then repeats as it did.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): a line, a submission and the
 accounts the save leaves in, plain values out; no Flask symbol, no write, and today is the
@@ -32,6 +34,7 @@ from dataclasses import replace
 from datetime import date
 
 from app.services import loan_loaders
+from app.services.definition_accounts import pays_its_account_from
 from app.services.line_places import DefinitionLine, reading_on
 from app.services.loan_payment_line import LoanInstallments, contract_start_in_line
 from app.services.loan_recurrence_sync import loan_cadence_spec
@@ -127,11 +130,12 @@ def _takes_over(
         contract=rhythm.resolved, calendar=line.ctx.calendar(),
     )
     is_moved = line.template.newest_to_account_id != definition.newest_to_account_id
+    pays_from = pays_its_account_from(definition, line.today)
     if is_moved or not rhythm.has_begun():
-        day = installments[installments.first_payable(line.today)]
-        place = rhythm.first_open_from(line.today).number
+        day = installments[installments.first_payable(pays_from)]
+        place = rhythm.first_open_from(pays_from).number
     else:
-        opens = rhythm.opens_on()
+        opens = max(rhythm.opens_on(), pays_from)
         day = installments[installments.first_payable(opens)]
         place = max(rhythm.taking(day).number, rhythm.first_open_from(opens).number)
     return day, reading_on(rhythm.resolved.newest, day), place

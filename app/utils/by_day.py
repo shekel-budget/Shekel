@@ -15,7 +15,7 @@ A leaf: the standard library only.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Generic, TypeVar
@@ -95,15 +95,34 @@ class ByDay(Generic[Answer]):
         Returns:
             The answers, the earliest first.
         """
-        found, begins = [], first
-        for until_day, answer in (*self.ended, (None, self.newest)):
-            if last is not None and begins > last:
-                break
-            if until_day is None or until_day >= begins:
-                found.append(answer)
-            if until_day is not None:
-                begins = max(begins, until_day + _ONE_DAY)
-        return tuple(found)
+        return tuple(
+            answer for begins, answer in self._from(first)
+            if last is None or begins <= last
+        )
+
+    def first_day(
+        self, first: date, wanted: Callable[[Answer], bool],
+    ) -> date:
+        """Return the first day from *first* on whose answer is *wanted*.
+
+        Args:
+            first: The first day asked about.
+            wanted: Whether an answer is one looked for.  :attr:`newest` is one, so there
+                is such a day.
+
+        Returns:
+            The day.
+        """
+        return next(begins for begins, answer in self._from(first) if wanted(answer))
+
+    def _from(self, first: date) -> Iterator[tuple[date, Answer]]:
+        """Yield each answer that holds on *first* or later, with its first such day."""
+        begins = first
+        for until_day, answer in self.ended:
+            if until_day >= begins:
+                yield begins, answer
+                begins = until_day + _ONE_DAY
+        yield begins, self.newest
 
     def map(self, make: Callable[[Answer], Made]) -> ByDay[Made]:
         """Return what *make* says of each answer, for the days that answer holds.

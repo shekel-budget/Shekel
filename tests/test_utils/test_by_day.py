@@ -60,3 +60,16 @@ def test_what_is_made_of_each_holds_the_same_days():
 def test_what_held_during_some_days(first, last, held):
     """Each answer with a day of its own among them, both ends counted."""
     assert _CHANGED_TWICE.during(first, last) == held
+
+
+@pytest.mark.parametrize("first, begins", [
+    (date(2026, 1, 1), _FEB_10), (_FEB_10, _FEB_10), (date(2026, 2, 20), date(2026, 2, 20)),
+])
+def test_the_first_day_of_an_answer(first, begins):
+    """The day asked from where the answer holds it, else the day the answer began."""
+    assert _CHANGED_TWICE.first_day(first, lambda one: one != "old") == begins
+
+
+def test_the_first_day_of_an_answer_that_never_changed():
+    """The day asked from."""
+    assert ByDay("only").first_day(_FEB_9, lambda one: one == "only") == _FEB_9

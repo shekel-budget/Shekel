@@ -10,7 +10,7 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.models.ended_accounts import BillEndedAccount
+from app.models.ended_accounts import BillEndedAccount, TransferEndedAccounts
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
@@ -24,6 +24,7 @@ from app.services.definition_accounts import (
     moved,
     moves_money_in,
     newest_account_columns,
+    pays_its_account_from,
     row_account_columns,
     write_accounts,
 )
@@ -302,6 +303,24 @@ def test_the_items_with_a_bill_on_an_account(seed_user):
         )
     } == {on_it.id, left_it.id}
     assert never.newest_account_id == seed_user["account"].id
+
+
+@pytest.mark.parametrize("before, begins", [
+    ((_CHECKING, _CREDIT_UNION), _MAR_1),
+    ((_HOUSE_FUND, _SAVINGS), _FEB_10),
+])
+def test_when_a_transfer_begins_to_pay_its_account(before, begins):
+    """A move of where it goes is waited for, and one of where it comes from is not."""
+    source, destination = before
+    transfer = TransferTemplate(
+        newest_from_account_id=_CHECKING, newest_to_account_id=_SAVINGS,
+        ended_accounts=[TransferEndedAccounts(
+            until_day=_FEB_28, from_account_id=source, to_account_id=destination,
+        )],
+    )
+
+    assert pays_its_account_from(transfer, _FEB_10) == begins
+    assert pays_its_account_from(transfer, _MAR_11) == _MAR_11
 
 
 def test_what_a_form_posts_takes_the_items_names():

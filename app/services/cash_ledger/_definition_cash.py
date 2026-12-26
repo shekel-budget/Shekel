@@ -70,12 +70,14 @@ from typing import TYPE_CHECKING, NoReturn
 
 from app.exceptions import AmountUnresolvable
 from app.services import template_amount_service
+from app.services.definition_accounts import accounts_of
 from app.services.recurring_transfer_query import loan_payment_config
 from app.utils.money import round_money
 
 from ._amount_basis import AmountBasis
 from ._amount_rule import (
     AmountRule,
+    is_before_its_loan,
     is_paycheck_definition,
     transfer_definition_rule,
 )
@@ -114,7 +116,7 @@ class DefinitionRow:
             serves an AD-HOC loan payment too, which names no definition and
             may carry no date; on this row the date is always present and
             the fallback is never reached.
-        to_account_id: The account the definition pays into.
+        to_account_id: The account the row pays into, or would on its day.
         series_number: The price series the row names (``Transfer.series_number``,
             step#5216's task#6205), or would (:func:`~app.services.recurrence
             .price_series_at`): an older one than its definition's current one where a
@@ -133,7 +135,8 @@ class DefinitionRow:
 
 
 def _stated_amount(
-    template, on_date: date, subject: str, *, series_number: int | None,
+    template, on_date: date, subject: str, *,
+    series_number: int | None, to_account_id: int | None,
 ) -> Decimal:
     """Return what *template* states for ``on_date``, refusing when it states nothing.
 
@@ -154,7 +157,9 @@ def _stated_amount(
       difference**: a template switched from manual to derive-mode KEEPS the
       versions stated while it was manual (X-au-a's stated behaviour -- they are
       the record of what was stated then), so an emptiness test would answer a
-      derive-mode payment from a price nobody is stating any more.
+      derive-mode payment from a price nobody is stating any more.  They still
+      price what it pays another account before it reaches the loan
+      (:func:`._amount_rule.is_before_its_loan`).
     * **no first price** on a definition that DOES own its amount: its creator
       never stated one through ``template_amount_service.open_series``, the one
       door that does, so its series is empty or, on a day before every change it
@@ -187,6 +192,7 @@ def _stated_amount(
             (``"Transfer 123"``) or an occurrence.
         series_number: The price series the bill reads, or ``None`` for the
             definition's current one.
+        to_account_id: The account the row pays into, or ``None`` for a bill's.
 
     Returns:
         The stated amount on ``on_date``.
@@ -206,7 +212,10 @@ def _stated_amount(
             "where budget.transactions.template_id has been ON DELETE "
             "RESTRICT since plan step balance:X-bi-7d-2."
         )
-    if not template_amount_service.owns_its_amount(template):
+    if not (
+        template_amount_service.owns_its_amount(template)
+        or is_before_its_loan(template, to_account_id)
+    ):
         raise AmountUnresolvable(
             f"{subject} is priced by template "
             f"{template.id}, whose own amount is DERIVED rather than stated -- "
@@ -274,7 +283,8 @@ def _loan_payment_cash_from(
             )
         return live
     stated = _stated_amount(
-        row.template, row.due_date, subject, series_number=row.series_number,
+        row.template, row.due_date, subject,
+        series_number=row.series_number, to_account_id=row.to_account_id,
     )
     return round_money(stated + extra)
 
@@ -380,7 +390,10 @@ def stated_prices(
     """
     _load_inputs((ask.template for ask in asks), DEFINITION)
     return {
-        ask: _stated_amount(ask.template, ask.on_date, subject, series_number=None)
+        ask: _stated_amount(
+            ask.template, ask.on_date, subject, series_number=None,
+            to_account_id=accounts_of(ask.template).on(ask.on_date).to_account_id,
+        )
         for ask, subject in asks.items()
     }
 
@@ -410,7 +423,7 @@ def _occurrence_cash(
     **Which rule prices a generated transfer is the one reading the written
     row's classifier asks too** (:func:`._amount_rule.transfer_definition_rule`,
     ruling#4548), dispatched through :data:`_DEFINITION_RULE_ANSWERS`: a
-    definition with a loan-payment settings row is rule 4
+    definition with a loan-payment settings row is rule 4 where it pays the loan
     (:func:`_loan_payment_cash_from`, either mode), a card's worked-out
     payment is refused by name (:func:`_card_payment_refusal`: the card's
     balance prices it, ruling#4547), and any other definition is rule 3
@@ -452,9 +465,9 @@ def _occurrence_cash(
         BaselineMissingError: From *basis_source*, for a loan payment priced
             for an owner with no baseline scenario.
     """
-    return _DEFINITION_RULE_ANSWERS[transfer_definition_rule(row.template)](
-        row, basis_source, subject=subject,
-    )
+    return _DEFINITION_RULE_ANSWERS[
+        transfer_definition_rule(row.template, row.to_account_id)
+    ](row, basis_source, subject=subject)
 
 
 def _series_cash(
@@ -478,7 +491,8 @@ def _series_cash(
         AmountUnresolvable: See :func:`_stated_amount`.
     """
     return _stated_amount(
-        row.template, row.due_date, subject, series_number=row.series_number,
+        row.template, row.due_date, subject,
+        series_number=row.series_number, to_account_id=row.to_account_id,
     )
 
 
@@ -713,7 +727,8 @@ def _transaction_occurrence_cash(
     """
     if not is_paycheck_definition(row.template):
         return _stated_amount(
-            row.template, row.due_date, subject, series_number=row.series_number,
+            row.template, row.due_date, subject,
+            series_number=row.series_number, to_account_id=None,
         )
     # Pylint: ``import-outside-toplevel`` -- the paycheck / tax stack stays off
     # this module's load path (finding N-267), as at

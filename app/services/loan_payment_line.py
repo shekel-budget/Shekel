@@ -16,6 +16,10 @@ already paid reaches past the next one, it is a later one.  A NEW payment has no
 keep: it starts at the loan's first installment, at its first place
 (:func:`~app.services.loan_recurrence_sync.loan_cadence_start`).
 
+**A transfer that pays another account until a later day** (step#5218) goes on from the first
+installment from that day, and what it pays before keeps the dates it had: $300.00 on the 5th
+into Savings, moved from Mar 1 to a loan due on the 15th, is due Feb 5 and then Mar 15.
+
 **Which place.**  :func:`_place_paying` states the rule, and :func:`_is_in_step` which
 dates are left alone.  Both are about a payment that repeats as often as it did: a change
 of that ends the line and starts another (:mod:`app.services.loan_next_due`), settled before
@@ -31,6 +35,11 @@ from datetime import date
 from itertools import pairwise
 
 from app.enums import RecurrenceUnitEnum
+from app.services.definition_accounts import (
+    MoneyAccounts,
+    accounts_of,
+    pays_its_account_from,
+)
 from app.services.line_places import DefinitionLine, LinePlace, apart, reading_on
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import (
@@ -46,6 +55,7 @@ from app.services.recurrence import (
     books_admit,
     occurrences,
 )
+from app.utils.by_day import ByDay
 from app.utils.dates import CALENDAR_DATE_MAX, month_ordinal
 
 
@@ -164,14 +174,14 @@ def contract_start_in_line(
         ),
         calendar=line.ctx.calendar(),
     )
-    due = installments.first_payable(line.today)
+    due = installments.first_payable(pays_its_account_from(definition, line.today))
     if _is_in_step(line.resolved.newest, installments, installments[due]):
         return None
     first_day = installments[installments.first_payable(installments[0])]
     stop = contract.end_bound.columns().end_date
     if stop is not None and stop < first_day:
         raise EmptyAuthoredWindowError(starts_on=first_day, end_date=stop)
-    place, paid = _place_paying(line, installments, due)
+    place, paid = _place_paying(line, installments, due, accounts_of(definition))
     day = installments[paid]
     if not contract.end_bound.admits(place_in_line=place, occurrence=day):
         return None
@@ -213,6 +223,7 @@ def _is_in_step(
 
 def _place_paying(
     line: DefinitionLine, installments: LoanInstallments, due: int,
+    accounts: ByDay[MoneyAccounts],
 ) -> tuple[int, int]:
     """Return the place *line*'s dates are to start at, and the installment it pays.
 
@@ -240,14 +251,15 @@ def _place_paying(
     owner left out, so that payment stays as it is too: a start put there would owe the month
     again.
 
-    **A place from before the loan's first installment pays none**
-    (:func:`_is_before_the_loan`), so what went to a savings account before the transfer was
-    moved onto a loan is counted against nothing.
+    **A place that pays another account pays none of them**, so what goes to Savings before
+    the transfer reaches the loan is counted against nothing.  Nor does one from before the
+    loan's first installment (:func:`_is_before_the_loan`).
 
     Args:
         line: The line as it stands.
         installments: The loan's installments.
         due: The index of the next one.
+        accounts: The accounts the transfer moves money between, by day.
 
     Returns:
         The place's number, and the index of the installment it pays: *due* or later.
@@ -257,7 +269,10 @@ def _place_paying(
     pays: list[tuple[int, date, int]] = []
     for place in line.of_this_rhythm(line.places_through(installments[due])):
         day = place.day if place.scheduled is None else place.scheduled
-        if _is_before_the_loan(place, day, installments, first, line.today):
+        if (
+            accounts.on(day).to_account_id != accounts.newest.to_account_id
+            or _is_before_the_loan(place, day, installments, first, line.today)
+        ):
             continue
         paid = max(paid + 1, installments.nearest(day))
         pays.append((place.number, day, paid))

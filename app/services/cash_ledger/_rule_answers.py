@@ -234,7 +234,7 @@ def _template_answer(txn, _basis: AmountBasis) -> Decimal:
     """
     return _stated_amount(
         txn.template, txn.due_date, f"Transaction {txn.id}",
-        series_number=txn.series_number,
+        series_number=txn.series_number, to_account_id=None,
     )
 
 
@@ -284,7 +284,7 @@ def _transfer_template_answer(xfer, _basis: AmountBasis) -> Decimal:
     """
     return _stated_amount(
         xfer.template, xfer.due_date, f"Transfer {xfer.id}",
-        series_number=xfer.series_number,
+        series_number=xfer.series_number, to_account_id=xfer.to_account_id,
     )
 
 

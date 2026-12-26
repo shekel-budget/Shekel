@@ -27,6 +27,7 @@ from app.models.category import Category
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.card_item import not_a_card_item
+from app.services.definition_accounts import accounts_of, moves_money_in
 from app.utils.dates import display_today
 from app.utils.leftover import LeftoverSetting
 
@@ -128,13 +129,15 @@ def offerable_template_rows(
         The rows, in no order: a control sorts the names it draws.  An envelope
         is one that takes purchases in the current paycheck or a later one
         (step#6530): an item made a bill from this paycheck on is offered to no
-        new answer, though its older rows still take a line made then.
+        new answer, though its older rows still take a line made then.  The same
+        of its account (step#5218): one is offered while it is on one of
+        *account_ids* today, or on any day after.
     """
     today = display_today()
     definitions = (
         db.session.query(TransactionTemplate)
         .filter(
-            TransactionTemplate.newest_account_id.in_(account_ids),
+            moves_money_in(TransactionTemplate, *account_ids),
             TransactionTemplate.is_active.is_(True),
             # The reference rule: IDs for logic, strings for display.
             TransactionTemplate.transaction_type_id != ref_cache.txn_type_id(
@@ -148,7 +151,10 @@ def offerable_template_rows(
     )
     return [
         definition for definition in definitions
-        if definition.leftover_setting.is_envelope_from(today)
+        if definition.leftover_setting.is_envelope_from(today) and any(
+            accounts.account_id in account_ids
+            for accounts in accounts_of(definition).during(today, None)
+        )
     ]
 
 

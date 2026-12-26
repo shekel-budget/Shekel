@@ -79,11 +79,11 @@ def _using(
     )
     return [
         definition for definition in named
-        if _is_on_it_from_now(definition, account_id, ctx, today)
+        if is_on_it_from_now(definition, account_id, ctx, today)
     ]
 
 
-def _is_on_it_from_now(
+def is_on_it_from_now(
     definition: TransactionTemplate | TransferTemplate, account_id: int,
     ctx: BalanceContext, today: date,
 ) -> bool:
@@ -92,6 +92,15 @@ def _is_on_it_from_now(
     Still to come is in a paycheck that has not ended.  One that does not repeat has none.
     An item whose dates cannot be worked out is taken to have one: a door refuses what it
     cannot read.
+
+    Args:
+        definition: An item that is on the account or was.
+        account_id: The account.
+        ctx: The door's read pass.
+        today: The owner's day.
+
+    Returns:
+        ``True`` while the account is in use by it.
     """
     accounts = accounts_of(definition)
     if account_id in accounts.newest.ids:
@@ -118,4 +127,4 @@ def _is_on_it_from_now(
     )
 
 
-__all__ = ["bills_using", "transfers_using"]
+__all__ = ["bills_using", "is_on_it_from_now", "transfers_using"]

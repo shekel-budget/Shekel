@@ -24,7 +24,11 @@ from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.services.balance_at import BalanceContext, balance_at
-from tests._test_helpers import create_account_of_type, rebuild_calendar
+from tests._test_helpers import (
+    create_account_of_type,
+    rebuild_calendar,
+    shift_form_value,
+)
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._notices import LEFT_IN_PLACE
 from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
@@ -287,6 +291,44 @@ class TestAChangeStillToCome:
 
         assert _row_of(rent, _FEB_25).id == march
         assert _on(rent, _JAN_25, _FEB_25, _MAR_25) == [before, before, holiday_fund.id]
+
+    def test_due_next_on_a_day_typed(self, auth_client, rent, before, holiday_fund):
+        """January's is due the 12th and so is each after it: March's is Mar 12's."""
+        _saved(auth_client, rent, starts_on="2026-01-12")
+
+        assert _on(rent, date(2026, 1, 12), date(2026, 2, 12), date(2026, 3, 12)) == [
+            before, before, holiday_fund.id,
+        ]
+
+    def test_the_paydays_moved(self, auth_client, rent, before, holiday_fund):
+        """Every paycheck, then paid ten days later: Dec 12's payday is Dec 22, and so on.
+
+        Jan 9's is Jan 19's now and Feb 6's Feb 16's.  Feb 20's is Mar 2's, after Mar 1.
+        """
+        _saved(auth_client, rent, **_repeats(RecurrenceUnitEnum.PERIOD))
+
+        assert auth_client.post("/pay-periods/regenerate", data={
+            "new_start_date": "2025-12-22", "num_periods": "12",
+            "cadence_kind": "fixed_days", "cadence_days": "14",
+            "shift": shift_form_value(),
+        }).status_code == 302
+        db.session.expire_all()
+
+        assert _on(rent, date(2026, 1, 19), date(2026, 2, 16), date(2026, 3, 2)) == [
+            before, before, holiday_fund.id,
+        ]
+
+    @pytest.mark.parametrize("kind", ["transfer"], indirect=True)
+    def test_its_repeat_taken_off_and_put_back(
+        self, auth_client, rent, before, holiday_fund,
+    ):
+        """Only a transfer's form offers "Does not repeat"."""
+        _saved(auth_client, rent, recurrence_unit="")
+        assert {row.occurs_on for row in _rows(rent).values()} == {_DEC_1}
+
+        _saved(auth_client, rent, **_repeats(RecurrenceUnitEnum.MONTH), starts_on="2026-01-01")
+
+        assert _on(rent, _JAN_1, _FEB_1, _MAR_1) == [before, before, holiday_fund.id]
 
     def test_archived_and_brought_back(self, auth_client, rent, before, holiday_fund):
         """Each comes back on its own."""

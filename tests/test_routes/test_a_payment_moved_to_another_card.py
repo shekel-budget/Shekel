@@ -16,6 +16,7 @@ otherwise, and every save posts what its page renders.
 
 from datetime import date
 from decimal import Decimal
+from html import unescape
 
 import pytest
 
@@ -25,6 +26,7 @@ from app.models.account import Account
 from app.services import transfer_recurrence
 from app.services.balance_at import BalanceContext, balance_at
 from app.services.generation_schedule import GenerationSchedule
+from app.utils.account_validation import DUE_DATE_PAYMENTS_KEEP_THEIR_CARD
 from tests._test_helpers import create_account_of_type
 from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes.test_a_change_of_rhythm import _repeats
@@ -41,6 +43,7 @@ from tests.test_routes.test_an_answer_takes_the_whole_edit import (
     _type_over,
 )
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
+from tests.test_routes.test_card_payment_doors import _store_credit_type
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
 from tests.test_routes.test_card_repeating_row_moved import _row_of, _save
 from tests.test_services.test_due_date_repeat_read_pass import _card, _payment
@@ -380,6 +383,23 @@ class TestFromADateTyped:
             assert _moved(auth_client, payment, visa) == [
                 (_JAN_27, "Visa"), (_FEB_27, "Visa"), (_MAR_27, "Visa"), (_APR_27, "Visa"),
             ]
+
+    def test_the_card_it_leaves_stays_a_card(
+        self, auth_client, seed_user, payment, visa, amex,
+    ):
+        """February's and March's are for the Visa's statements, whatever April's are for."""
+        store_credit = _store_credit_type(seed_user)
+        with _later(auth_client, _FEB_1):
+            _moved(auth_client, payment, amex, **_FROM_APR_1)
+            page = auth_client.post(f"/accounts/{visa.id}", data={
+                "account_type_id": str(store_credit.id),
+            }, follow_redirects=True).data.decode()
+
+        assert DUE_DATE_PAYMENTS_KEEP_THEIR_CARD.format(
+            card="Visa", payment="Pay the Visa",
+        ) in unescape(page)
+        db.session.expire_all()
+        assert visa.account_type_id != store_credit.id
 
     def test_made_every_month_while_the_move_waits(self, auth_client, payment, amex):
         """On the 15th of each month from Mar 15: the Visa's until Apr 1, then the Amex's."""

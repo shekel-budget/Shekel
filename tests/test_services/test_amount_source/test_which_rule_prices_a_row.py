@@ -165,7 +165,9 @@ class TestOneReadingOfATransferDefinition:
         """No settings row: the definition's own dated series prices it."""
         template = _priced_transfer_template(seed_user)
         xfer = _template_transfer(seed_periods[_PAYCHECK_UNDER_OLD_PRICE], template)
-        assert transfer_definition_rule(template) is AmountRule.TEMPLATE
+        assert transfer_definition_rule(
+            template, template.newest_to_account_id,
+        ) is AmountRule.TEMPLATE
         assert transfer_amount_rule(xfer) is AmountRule.TEMPLATE
 
     @pytest.mark.usefixtures("seed_periods")
@@ -173,8 +175,19 @@ class TestOneReadingOfATransferDefinition:
     def test_a_loan_payment_in_either_mode_is_rule_4(self, seed_user, derive):
         """The settings row decides the rule; the mode only picks rule 4's arm."""
         xfer = _loan_payment(seed_user, derive=derive)
-        assert transfer_definition_rule(xfer.template) is AmountRule.LOAN_PAYMENT
+        assert transfer_definition_rule(
+            xfer.template, xfer.to_account_id,
+        ) is AmountRule.LOAN_PAYMENT
         assert transfer_amount_rule(xfer) is AmountRule.LOAN_PAYMENT
+
+    @pytest.mark.usefixtures("seed_periods")
+    @pytest.mark.parametrize("derive", [True, False], ids=["derive", "manual"])
+    def test_a_loan_payments_row_into_another_account_is_rule_3(self, seed_user, derive):
+        """What it paid into Checking before the loan is the definition's own price."""
+        xfer = _loan_payment(seed_user, derive=derive)
+        assert transfer_definition_rule(
+            xfer.template, seed_user["account"].id,
+        ) is AmountRule.TEMPLATE
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_cards_worked_out_payment_is_the_cards_rule(self, seed_user):
@@ -182,7 +195,9 @@ class TestOneReadingOfATransferDefinition:
         template = _works_out(
             seed_user, _card(seed_user), CardPaymentModeEnum.CARD_BALANCE,
         )
-        assert transfer_definition_rule(template) is AmountRule.CARD_PAYMENT
+        assert transfer_definition_rule(
+            template, template.newest_to_account_id,
+        ) is AmountRule.CARD_PAYMENT
         assert template.transfers
         assert {transfer_amount_rule(row) for row in template.transfers} == {
             AmountRule.CARD_PAYMENT,
@@ -197,7 +212,9 @@ class TestOneReadingOfATransferDefinition:
             newest_to_account_id=_card(seed_user).id,
             name="Fixed to the Visa",
         )
-        assert transfer_definition_rule(template) is AmountRule.TEMPLATE
+        assert transfer_definition_rule(
+            template, template.newest_to_account_id,
+        ) is AmountRule.TEMPLATE
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_transaction_template_reads_rule_3(self, seed_user):
@@ -207,7 +224,7 @@ class TestOneReadingOfATransferDefinition:
         definition of either kind once no paycheck prices it, so a bill reads
         rule 3 here rather than raising on a relationship it does not have.
         """
-        assert transfer_definition_rule(_priced_template(seed_user)) is (
+        assert transfer_definition_rule(_priced_template(seed_user), None) is (
             AmountRule.TEMPLATE
         )
 

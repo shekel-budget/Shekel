@@ -103,6 +103,28 @@ from app.services.salary_raises import terms_of
 from app.services.tax_config_service import configs_by_year, profile_tax_series
 
 
+def _priced(
+    payroll: paycheck_calculator.Payroll, periods,
+) -> list[paycheck_calculator.PaycheckBreakdown]:
+    """Run the paycheck engine over *periods*: the app's ONE call of it.
+
+    :class:`ProfilePaychecks` alone calls this, for its paychecks at their own
+    terms (:meth:`~ProfilePaychecks.over`) and for a year of them at one
+    paycheck's (:meth:`~ProfilePaychecks.level`), so a paycheck is priced
+    nowhere the pricer does not hold the law
+    (``tests/test_arch/test_the_calendar_wide_projection_has_one_spelling.py``).
+
+    Args:
+        payroll: What the paychecks are priced from.
+        periods: The :class:`~app.services.pay_calendar.DerivedPeriod` values
+            to price.
+
+    Returns:
+        One breakdown for each, in order.
+    """
+    return paycheck_calculator.project_salary(payroll, periods)
+
+
 class ProfilePaychecks:
     """What ONE salary profile pays, asked a PAYDAY at a time and remembered.
 
@@ -260,6 +282,7 @@ class ProfilePaychecks:
         self._series = profile_tax_series(profile)
         self._by_payday: "dict[date, paycheck_calculator.PaycheckBreakdown]" = {}
         self._law_by_year: "dict[int, dict[str, object]]" = {}
+        self._level_at: "dict[date, paycheck_calculator.PayLevel]" = {}
         self._payroll = paycheck_calculator.Payroll(
             PayrollBasis(profile, calendar, raise_terms), self.law,
         )
@@ -392,9 +415,7 @@ class ProfilePaychecks:
                 # GENERATES the stored amount with, and each pay stub on its
                 # own payday's (ruling R-SAL77), a year already resolved this
                 # pass never resolved again (plan step salary:X-at-5).
-                for breakdown in paycheck_calculator.project_salary(
-                    self._payroll, unpriced,
-                )
+                for breakdown in _priced(self._payroll, unpriced)
             )
         return [self._by_payday[period.start_date] for period in periods]
 
@@ -410,6 +431,32 @@ class ProfilePaychecks:
             .PaycheckBreakdown`.
         """
         return self.over([period])[0]
+
+    def level(self, period) -> paycheck_calculator.PayLevel:
+        """Return what this profile pays at *period*'s terms, as a year of its paychecks.
+
+        The figure every surface that states a month of salary, or an average
+        paycheck, reads (step#3129, ruling#7125): the year
+        :func:`~app.services.paycheck_calculator.year_at_terms_of` names off
+        the one ``Payroll`` this pricer holds, priced and added up.
+        Remembered by payday, since one dashboard asks for it once for its
+        goals and once for debt-to-income, and each answer prices a year of
+        paychecks.  None of them enters the per-payday memo :meth:`over`
+        reads: they are paydays at another day's terms.
+
+        Args:
+            period: The :class:`~app.services.pay_calendar.DerivedPeriod`
+                whose terms are read, saved or projected.
+
+        Returns:
+            The :class:`~app.services.paycheck_calculator.PayLevel`.
+        """
+        payday = period.start_date
+        if payday not in self._level_at:
+            self._level_at[payday] = paycheck_calculator.pay_level(
+                _priced(*paycheck_calculator.year_at_terms_of(self._payroll, payday)),
+            )
+        return self._level_at[payday]
 
     def line_per_paycheck(self, line, period) -> Decimal:
         """Return what *line* is set to come to per paycheck, at *period*'s pay.

@@ -31,8 +31,9 @@ salary:S11-c-2c, and the year's Social Security and Medicare, counted forward
 a payday at a time at what each was charged from the latest stub's printed
 year to date, since step#2637, each earlier paycheck added up by
 :func:`~._breakdown.pay_totals`, in the one :class:`~._stubs.Payroll` a
-pricer holds, since ruling#5356) and :mod:`._pricing` (the two public
-entries, which compose the rest).  The
+pricer holds, since ruling#5356), :mod:`._pricing` (the two public
+entries, which compose the rest) and :mod:`._level` (which paychecks are a
+year of the job's pay, and what they add up to, since step#3129).  The
 engine sat at EXACTLY 1000 of pylint's 1000-line ceiling as one module on
 2026-08-17, ``recurrence:R-F16`` bought 127 lines
 of room two days later, and the steps since had spent all but three of them
@@ -227,6 +228,7 @@ from ._breakdown import (
     pay_totals,
     pay_totals_from_taxed_gross,
 )
+from ._level import PayLevel, pay_level, year_at_terms_of
 from ._lines import line_per_paycheck
 from ._pricing import calculate_paycheck, project_salary
 from ._stub_figures import (
@@ -242,6 +244,7 @@ from ._stubs import Payroll
 __all__ = [
     "DeductionBreakdown",
     "Earnings",
+    "PayLevel",
     "PaycheckBreakdown",
     "PayTotals",
     "Payroll",
@@ -253,10 +256,12 @@ __all__ = [
     "line_per_paycheck",
     "project_salary",
     "one_offs_change_taxes",
+    "pay_level",
     "pay_totals",
     "pay_totals_from_taxed_gross",
     "printed_year_to_date",
     "records_year_to_date",
     "stub_totals",
+    "year_at_terms_of",
     "year_to_date_stubs",
 ]

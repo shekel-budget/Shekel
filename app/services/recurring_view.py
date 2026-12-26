@@ -161,6 +161,7 @@ from app.services.obligations_aggregator import (
     monthly_or_none,
     template_rule,
     todays_price,
+    years_pay,
 )
 from app.services.own_day_bills import OwnDayBill, due_on_their_own_day
 from app.services.pay_calendar import DerivedPeriod, PayCadence
@@ -196,6 +197,16 @@ class UnitPair:
 
     monthly: Decimal | None
     per_paycheck: Decimal | None
+
+
+def _pays_a_card(template: RecurringTemplate) -> bool:
+    """Whether *template* moves money into a card, which no total here counts.
+
+    Only a transfer definition names an account its money goes to
+    (:func:`~app.services.account_projection.pays_a_card`); an income or
+    expense definition never pays a card.
+    """
+    return isinstance(template, TransferTemplate) and pays_a_card(template)
 
 
 @dataclass(frozen=True)
@@ -238,12 +249,11 @@ class RecurringRow:
             **R-SAL73**), and this field read it for every definition but a
             salary one until plan step X-bp: the NEWEST stated price, so a
             scheduled rise showed before it took effect.
-        pays_a_card: True for a transfer definition whose money goes into a
-            card (:func:`~app.services.account_projection.pays_a_card`): its
-            Amount and monthly figure stand (a payment the card works out has
-            none, task#3700), and it is in no subtotal, share or band
-            figure, because the card's bills it pays are (ruling#3527).
-            False for every other row.
+        is_a_years_average: True where *equivalent* is a year of a job's
+            paychecks averaged rather than *amount* converted
+            (:func:`~app.services.obligations_aggregator.years_pay`), so the
+            page says so beside it (ruling#7125): the two are different
+            figures wherever a paycheck of the year is not like today's.
     """
 
     template: RecurringTemplate
@@ -252,7 +262,17 @@ class RecurringRow:
     next_date: date | None
     share_pct: Decimal | None
     amount: Decimal
-    pays_a_card: bool
+    is_a_years_average: bool
+
+    @property
+    def pays_a_card(self) -> bool:
+        """Whether this row is a transfer whose money goes into a card.
+
+        Its Amount and monthly figure stand (a payment the card works out has
+        none, task#3700), and it is in no subtotal, share or band figure,
+        because the card's bills it pays are (ruling#3527).
+        """
+        return _pays_a_card(self.template)
 
     @property
     def goes_with_its_card(self) -> bool:
@@ -747,17 +767,15 @@ def _build_section(
         own_day = own_days.get(template)
         # Priced ONCE (plan step X-bp), in the page's one ask (task#4236):
         # the Amount column and the monthly figure are two questions about
-        # one price, and for a salary definition it is the paycheck the
-        # monthly figure converts from (rulings R-SAL71, R-SAL73), so the row
-        # cannot show one figure and total another.
+        # one price, so the row cannot show one figure and total another.  A
+        # salary definition's monthly figure is the one that is not: a year
+        # of its job's paychecks (``years_pay``), which its row says.
         price = prices[template]
         monthly_full = (
             None if reading is None
             else monthly_or_none(template, reading, price, own_day, ctx)
         )
-        # Only a transfer definition names an account its money goes to; an
-        # income or expense definition never pays a card.
-        pays = isinstance(template, TransferTemplate) and pays_a_card(template)
+        pays = _pays_a_card(template)
         prepared.append(_PreparedRow(
             template=template,
             price=price,
@@ -781,7 +799,10 @@ def _build_section(
                 section_total_full,
             ),
             amount=item.price.amount,
-            pays_a_card=item.pays_a_card,
+            is_a_years_average=(
+                item.monthly_full is not None
+                and years_pay(item.template, ctx) is not None
+            ),
         )
         for item in prepared
     ]
